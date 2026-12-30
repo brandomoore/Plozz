@@ -2,7 +2,7 @@ import CoreModels
 @testable import CoreUI
 import FeatureAuth
 import FeatureHomeCore
-import MetadataKit
+@testable import MetadataKit
 import Observation
 import SwiftUI
 import UIKit
@@ -640,16 +640,69 @@ final class HeroLogoContinuityTests: XCTestCase {
         XCTAssertFalse(isolated.hasWhite)
     }
 
+    func testUpcomingMovieAndDetailsUseTheSameLogoBeforeAndAfterLibraryAddition() async throws {
+        let fixture = try Fixture(size: CGSize(width: 400, height: 480))
+        defer { fixture.close() }
+        let online = try fixture.seedLogo()
+        let library = try fixture.seedLogo(color: .blue)
+        let artwork = try fixture.seedArtwork()
+        let id = String(Int.random(in: 1_000_000_000...Int(Int32.max)))
+        var movie = MediaItem(id: id, title: "Orbit", kind: .movie, backdropURL: artwork,
+                              providerIDs: ["Tmdb": id], allowsTitleBasedMetadataMatching: false)
+        let query = MetadataQuery(movie).forArtworkLanguage("en")
+        let key = ArtworkRouter.providerCacheKey(query: query, kind: .logo, source: .tmdb)
+        await MetadataDiskCache.shared.storeForLookup(online, for: key)
+        // A discarded card's lookup completes after another consumer found the logo.
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await MetadataDiskCache.shared.storeForLookup(nil, for: key)
+        }.value
+        let cached = await MetadataDiskCache.shared.cached(key)
+        XCTAssertEqual(cached ?? nil, online)
+        for (owned, preference) in [(false, ArtworkPreference.library), (true, .library), (true, .online)] {
+            if owned {
+                movie.sourceAccountID = "library"
+                movie.logoURL = library
+            }
+            let release = UpcomingRelease(id: id, titleKey: id, item: movie, date: .now,
+                                          datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+            let settings = ArtworkSettings(preference: preference)
+            let expectsLibrary = owned && preference == .library
+            for detail in [false, true] {
+                let content = detail ? AnyView(DetailMetadataFixture(
+                    state: SubjectState(item: movie), root: movie,
+                    fallback: PlozziOSHeroMetadata.tmdbLogoFallback(for: movie), artworkSettings: settings
+                )) : AnyView(UpcomingHomeRow(releases: [release], onSeeAll: {})
+                    .environment(\.plozziOSHomeViewportWidth, 400)
+                    .environment(\.plozzMetrics, .touch(density: .standard)))
+                fixture.host.rootView = AnyView(content
+                    .environment(\.plozzArtworkArea, detail ? .details : .home)
+                    .environment(\.locale, Locale(identifier: "en_US"))
+                    .environment(\.plozzArtworkSettings, settings)
+                    .background(.black))
+                try await waitUntil { try expectsLibrary ? fixture.hasBlueLogo() : fixture.hasRedLogo() }
+                let shot = XCTAttachment(image: try fixture.redSample(afterScreenUpdates: true).image)
+                shot.name = "\(owned ? "Library" : "Catalog") \(detail ? "Details" : "Upcoming") - \(preference)"
+                shot.lifetime = .keepAlways
+                add(shot)
+                fixture.host.rootView = AnyView(Color.black)
+                try await waitUntil { try !fixture.hasRedLogo() && !fixture.hasBlueLogo() }
+            }
+        }
+    }
+
     func testContinueWatchingLogoIsOpaqueWhenMovieOrParentShowOpens() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }
         let app = PlozziOSAppModel(accountStore: AccountStore(secureStore: InMemorySecureStore()))
         for kind in [MediaItemKind.movie, .episode] {
             let logo = try fixture.seedLogo()
+            let backdrop = try fixture.seedArtwork()
             let item = MediaItem(
                 id: UUID().uuidString, title: "Watching", kind: kind,
                 parentTitle: kind == .episode ? "The show" : nil,
-                seriesID: kind == .episode ? UUID().uuidString : nil, logoURL: logo,
+                seriesID: kind == .episode ? UUID().uuidString : nil,
+                backdropURL: backdrop, fallbackArtworkURL: backdrop, logoURL: logo,
                 providerIDs: kind == .episode ? ["SeriesTmdb": "123", "Tmdb": "456"] : [:],
                 sourceAccountID: "server"
             )
@@ -659,9 +712,13 @@ final class HeroLogoContinuityTests: XCTestCase {
             )
             .environment(app)
             .environment(\.plozzArtworkArea, .continueWatching)
+            .environment(\.plozziOSHomeViewportWidth, 400)
             .environment(\.horizontalSizeClass, .compact)
             .environment(\.plozzMetrics, .touch(density: .standard, dynamicTypeSize: .large)))
             try await waitUntil { try fixture.hasRedLogo() }
+            // A red pixel from the outgoing card must not count as a warm detail logo.
+            fixture.host.rootView = AnyView(Color.black)
+            try await waitUntil { try !fixture.hasRedLogo() }
             let target = PlozziOSHomeMediaCard.resolvedItem(item, appModel: app, playsDirectly: false)
             let root = target.seriesID.map {
                 SeriesEpisodeEntry.seriesSeed(from: target, seriesID: $0, sourceAccountID: target.sourceAccountID)
@@ -1267,6 +1324,10 @@ final class HeroLogoContinuityTests: XCTestCase {
 
         func hasRedLogo() throws -> Bool {
             try hasVisiblePixels { $0 > 180 && $1 < 70 && $2 < 70 }
+        }
+
+        func hasBlueLogo() throws -> Bool {
+            try hasVisiblePixels { $0 < 70 && $1 < 70 && $2 > 180 }
         }
 
         func hasGreenArtwork() throws -> Bool {

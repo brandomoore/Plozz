@@ -183,7 +183,7 @@ final class MacProfilePortraits {
             guard Scope(session) == scope, !OfflineMode.shared.isEnabled else { throw CancellationError() }
             if let account = first.account {
                 guard !RemovedAccountsStore(defaults: session.cloud.defaults).isRemoved(account.id),
-                      store.loadAccounts().contains(account) else { throw CancellationError() }
+                      store.sessionAccounts().contains(account) else { throw CancellationError() }
             }
             let roster = try session.profiles.readProfiles()
             for request in batch {

@@ -483,6 +483,12 @@ launching session in `launching`. The shell's bootstrap owns profile/PIN gates
 and automatic sign-in restoration before emitting `restored`; an early
 `accountsChanged` must not skip that step while Home's cache is prewarming.
 
+Apple TV prepares the launch roster and recovers interrupted share mutations
+off the main actor. Bootstrap rechecks the account generation before using
+that roster. A validated share supplies its session token in the same read.
+Avatar-only updates preserve a complete, matching local roster; other stores
+still invalidate their cached copies. Partial reads are never reusable.
+
 ## Where to look first
 
 - `SessionStateMachine.swift` — the pure auth-state reducer (start here

@@ -2,88 +2,48 @@
 import CoreModels
 import CoreUI
 @testable import FeatureHome
-import QuartzCore
 import SwiftUI
 import UIKit
 import XCTest
 
-/// NEON point 4: on legacy Apple TV hardware the Showcase rows drop their
-/// full-screen `layer.mask` offscreen pass for a rectangular clip.
 @MainActor
 final class LegacyCompositingUITests: XCTestCase {
-    /// The clip window replaces the Showcase rows' `layer.mask`. Its edge must
-    /// follow the viewport exactly as the mask did, while the rows it clips stay
-    /// exactly where the unclipped host put them.
-    func testFocusHeroClipWindowEdgeFollowsTheViewportWhileContentStaysStill() {
-        let viewSize = CGSize(width: 1920, height: 1080)
-        let parent = UIView(frame: CGRect(origin: .zero, size: viewSize))
-        let clip = FocusHeroClipWindow()
-        let content = UIView()
-        parent.addSubview(clip)
-        clip.addSubview(content)
-        let geometry = FocusHeroClipWindow.Geometry(viewSize: viewSize)
-        clip.bounds.size = geometry.size
-        clip.center = geometry.center
-        content.bounds = CGRect(origin: .zero, size: viewSize)
-        content.center = geometry.contentCenter(viewSize: viewSize)
+    func testShowcaseRowsRevealTheBackdropGraduallyAboveThePinnedHeading() throws {
+        for tier in HardwarePerformanceTier.allCases {
+            let model = FocusHeroModel()
+            let host = UIHostingController(rootView: FocusHeroScrollingRows(
+                rows: [FocusHeroRow(id: "first", itemIDs: ["movie"], leadItem: nil)],
+                model: model, rowContent: { _, _ in Color.white.frame(height: 300) }
+            ).environment(\.plozzHardwareTier, tier))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true; window.rootViewController = nil }
+            host.view.layoutIfNeeded()
 
-        XCTAssertTrue(clip.clipsToBounds)
-        XCTAssertNil(clip.layer.mask, "The legacy path must not install a layer mask.")
-        let restingOrigin = content.convert(CGPoint.zero, to: parent)
-        XCTAssertEqual(restingOrigin.x, 0, accuracy: 0.01)
-        XCTAssertEqual(restingOrigin.y, 0, accuracy: 0.01)
-
-        for offset: CGFloat in [0, 320, 612.5, 48] {
-            UIView.performWithoutAnimation {
-                clip.transform = CGAffineTransform(translationX: 0, y: offset)
+            let mask = try XCTUnwrap(model.motion.mask)
+            func usesMask(_ view: UIView) -> Bool {
+                view.layer.mask === mask.layer || view.subviews.contains(where: usesMask)
             }
-            let origin = content.convert(CGPoint.zero, to: parent)
-            XCTAssertEqual(origin.x, 0, accuracy: 0.01, "offset=\(offset)")
-            XCTAssertEqual(origin.y, 0, accuracy: 0.01, "Rows must not travel with the clip edge (offset=\(offset)).")
-            let visibleTop = clip.convert(clip.bounds.origin, to: parent).y
-            XCTAssertEqual(
-                visibleTop, offset + FocusHeroLayout.fadeBand / 2, accuracy: 0.01,
-                "The hard edge sits mid-band, where the mask kept half the row."
-            )
+            XCTAssertTrue(usesMask(host.view), "The scrolling rows must use the fade on \(tier).")
+            let band = FocusHeroLayout.fadeBand
+            func alpha(at y: CGFloat) throws -> UInt8 {
+                var pixel = [UInt8](repeating: 0, count: 4)
+                try pixel.withUnsafeMutableBytes { bytes in
+                    let context = try XCTUnwrap(CGContext(
+                        data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                    ))
+                    context.translateBy(x: -mask.bounds.midX, y: -y)
+                    mask.layer.render(in: context)
+                }
+                return pixel[3]
+            }
+            XCTAssertLessThan(try alpha(at: 0), 16)
+            XCTAssertEqual(Double(try alpha(at: band / 2)), 128, accuracy: 12)
+            XCTAssertEqual(try alpha(at: band + 1), 255)
+            XCTAssertEqual(try alpha(at: mask.bounds.maxY - 1), 255)
         }
-        // Same horizontal reach as the mask: the focus-lift overhang stays visible.
-        XCTAssertEqual(geometry.size.width, viewSize.width + FocusHeroLayout.maskHorizontalOverhang * 2)
-    }
-
-    func testFocusHeroClipWindowMirrorsTheViewportAnimationOntoItsBounds() throws {
-        let clip = FocusHeroClipWindow()
-        let animation = CAKeyframeAnimation(keyPath: "transform.translation.y")
-        animation.values = [0, 40, 120]
-        animation.duration = 0.4
-        clip.layer.add(animation, forKey: "plozz.home.viewport-height")
-
-        let mirrorKey = "plozz.home.viewport-height" + FocusHeroClipWindow.Layer.followSuffix
-        let mirror = try XCTUnwrap(clip.layer.animation(forKey: mirrorKey) as? CAKeyframeAnimation)
-        XCTAssertEqual(mirror.keyPath, "bounds.origin.y")
-        XCTAssertEqual(mirror.values as? [Int], [0, 40, 120])
-        XCTAssertEqual(mirror.duration, 0.4)
-
-        clip.layer.removeAnimation(forKey: "plozz.home.viewport-height")
-        XCTAssertNil(clip.layer.animation(forKey: "plozz.home.viewport-height"))
-        XCTAssertNil(clip.layer.animation(forKey: mirrorKey))
-
-        // Unrelated animations are not mirrored.
-        let fade = CABasicAnimation(keyPath: "opacity")
-        clip.layer.add(fade, forKey: "fade")
-        XCTAssertNil(clip.layer.animation(forKey: "fade" + FocusHeroClipWindow.Layer.followSuffix))
-    }
-
-    func testFocusHeroRowMotionDrivesTheClipWindowLikeTheMask() {
-        let motion = FocusHeroRowMotion()
-        let clip = FocusHeroClipWindow()
-        let content = UIView()
-        clip.addSubview(content)
-        motion.mask = clip
-        motion.height = 300
-        motion.applyTargets()
-        let offset = clip.transform.ty
-        XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.01,
-                       "Stationary targets must keep the clipped content in place.")
     }
 }
 #endif

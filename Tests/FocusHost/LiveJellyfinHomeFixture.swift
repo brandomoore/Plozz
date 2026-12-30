@@ -13,6 +13,132 @@ import ProviderPlex
 import SwiftUI
 import UIKit
 import notify
+import Security
+
+struct LiveShowcaseProbe: View {
+    @State private var app: AppState?
+    @State private var status = "Preparing"
+    @State private var audit = ShowcaseAudit()
+
+    var body: some View {
+        Group {
+            if let app { RootView(appState: app) } else { Text(verbatim: status) }
+        }
+        .task {
+            guard app == nil else { return }
+            do {
+                let session = try await LiveJellyfinHomeFixture.configuration()
+                guard session.server.provider == .plex, !AppState.isRunningUnitTests else { throw AppError.invalidResponse }
+                SyncSetupFeatureFlag().isEnabled = false
+                let accounts = AccountStore(secureStore: InMemorySecureStore())
+                let account = Account(id: "showcase-hardware", from: session)
+                try accounts.add(account, token: session.accessToken)
+                let defaults = UserDefaults(suiteName: "ShowcaseHardwareProbe")!
+                let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+                profiles.setActiveAccountIDs([account.id], for: profiles.activeProfileID)
+                profiles.markFirstRunProfileSetupComplete()
+                ProfileAppearanceSetupStore().markCompleted(profileID: profiles.activeProfileID)
+                FeatureIntroductionStore().markCompleted(.navigationStyles)
+                FeatureIntroductionStore().markCompleted(.homeLayout)
+                let state = AppState(accountStore: accounts, profilesModel: profiles, appAdmissionStore: AppAdmissionStore(defaults: defaults))
+                state.profileFlow.setAutomaticallySignIn(true)
+                state.crashReportingModel.isEnabled = false
+                let settings = state.profileSettings
+                // A server's pinned hubs can change between measurements.
+                settings.homeLibraryVisibilityModel.useRowDefaults(.provider)
+                settings.homeLibraryVisibilityModel.setMergeLibrariesOnHome(false)
+                settings.heroSettingsModel.settings.style = .heroShowcase
+                settings.heroSettingsModel.settings.isEnabled = true
+                settings.heroSettingsModel.settings.trailersEnabled = false
+                settings.heroSettingsModel.settings.autoAdvance = false
+                settings.heroBackgroundModel.settings.homeTrailerEnabled = false
+                settings.navigationStyleModel.style = .sidebar
+                audit.start()
+                app = state
+            } catch {
+                status = "Setup failed"
+            }
+        }
+    }
+}
+
+@MainActor
+private final class ShowcaseAudit: NSObject {
+    var log = [String]()
+    var token: Int32 = 0
+    private var updates: UIUpdateLink?
+    private var commits: [(Double, Double, Double, Double)] = []
+    private let samplesMotion = ProcessInfo.processInfo.arguments.contains("--showcase-motion-audit")
+    private weak var viewport: UIScrollView?
+    private weak var rail: UIScrollView?
+    private var motion: [(Double, CGFloat, CGFloat, CGFloat, CGFloat)] = []
+
+    func start() {
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            let link = UIUpdateLink(windowScene: scene)
+            var start = 0.0
+            var commit = 0.0
+            link.addAction(to: .beforeEventDispatch) { _, _ in start = CACurrentMediaTime() }
+            link.addAction(to: .beforeCATransactionCommit) { _, _ in commit = CACurrentMediaTime() }
+            link.addAction(to: .afterCATransactionCommit) { [weak self] _, info in
+                self?.commits.append((start, commit, CACurrentMediaTime(), info.completionDeadlineTime))
+                if let self, samplesMotion { sampleMotion() }
+            }
+            link.isEnabled = true
+            updates = link
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(updated), name: UIFocusSystem.didUpdateNotification, object: nil)
+        let run = ProcessInfo.processInfo.environment["PLOZZ_LIVE_HOME_RUN_ID"]!
+        notify_register_dispatch("com.thatcube.Plozz.audit.\(run)", &token, .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                do {
+                    try self.log.joined(separator: "\n").write(to: URL.cachesDirectory.appendingPathComponent("\(run)-focus.txt"), atomically: true, encoding: .utf8)
+                    let frames = self.commits.map { "\($0.0) \($0.1) \($0.2) \($0.3)" }
+                    try frames.joined(separator: "\n").write(to: URL.cachesDirectory.appendingPathComponent("\(run)-frames.txt"), atomically: true, encoding: .utf8)
+                    if self.samplesMotion {
+                        let rows = self.motion.map { "\($0.0) \($0.1) \($0.2) \($0.3) \($0.4)" }
+                        try rows.joined(separator: "\n").write(to: URL.cachesDirectory.appendingPathComponent("\(run)-motion.txt"), atomically: true, encoding: .utf8)
+                    }
+                } catch { preconditionFailure("Audit write failed") }
+            }
+        }
+        log.append("start \(CACurrentMediaTime()) \(getpid()) \(UIScreen.main.scale) \(UIScreen.main.maximumFramesPerSecond)")
+    }
+
+    private func sampleMotion() {
+        guard let viewport, let presented = viewport.layer.presentation() else { return }
+        motion.append((CACurrentMediaTime(), viewport.contentOffset.y, presented.bounds.minY,
+                       rail?.contentOffset.x ?? .nan, rail?.layer.presentation()?.bounds.minX ?? .nan))
+    }
+
+    @objc func updated(_ event: Notification) {
+        guard let context = event.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
+        let heading: String = switch context.focusHeading {
+        case .up: "U"
+        case .down: "D"
+        case .left: "L"
+        case .right: "R"
+        default: "-"
+        }
+        log.append("\(heading) \(CACurrentMediaTime()) \(Int(context.nextFocusedItem?.frame.width ?? 0))")
+        guard samplesMotion else { return }
+        viewport = nil
+        rail = nil
+        var view = context.nextFocusedItem as? UIView
+        while let current = view {
+            if let scroll = current as? UIScrollView {
+                if !scroll.isScrollEnabled, scroll.contentSize.height > scroll.bounds.height {
+                    viewport = scroll
+                    break
+                }
+                if rail == nil { rail = scroll }
+            }
+            view = current.superview
+        }
+        sampleMotion()
+    }
+}
 
 /// Explicit opt-in only. Numeric reports exclude credentials and media identities.
 struct LiveJellyfinHomeFixture: View {
@@ -102,6 +228,25 @@ final class LiveFixtureBroker: NSObject, URLSessionTaskDelegate {
     }
 
     static func read<Value: Decodable>(_ key: String) async throws -> Value {
+        if ProcessInfo.processInfo.arguments.contains("--showcase-hardware"),
+           let run = ProcessInfo.processInfo.environment["PLOZZ_LIVE_HOME_RUN_ID"], UUID(uuidString: run) != nil {
+            let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits: 4096]
+            guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, nil),
+                  let pub = SecKeyCopyPublicKey(privateKey), let data = SecKeyCopyExternalRepresentation(pub, nil) else { throw AppError.invalidResponse }
+            let root = URL.cachesDirectory
+            try (data as Data).write(to: root.appendingPathComponent(run + ".pub"), options: .atomic)
+            let response = root.appendingPathComponent(run + ".bin")
+            let deadline = ContinuousClock.now + .seconds(75)
+            while (try? FileManager.default.attributesOfItem(atPath: response.path)[.size] as? Int) != SecKeyGetBlockSize(privateKey) {
+                guard ContinuousClock.now < deadline else { throw AppError.invalidResponse }
+                try await Task.sleep(for: .milliseconds(120))
+            }
+            let sealed = try Data(contentsOf: response)
+            try FileManager.default.removeItem(at: response)
+            try FileManager.default.removeItem(at: root.appendingPathComponent(run + ".pub"))
+            guard let payload = SecKeyCreateDecryptedData(privateKey, .rsaEncryptionOAEPSHA256, sealed as CFData, nil) else { throw AppError.invalidResponse }
+            return try JSONDecoder().decode(Value.self, from: payload as Data)
+        }
         guard let address = ProcessInfo.processInfo.environment[key], let url = URL(string: address),
               url.scheme == "http", url.host == "127.0.0.1", url.port != nil,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil

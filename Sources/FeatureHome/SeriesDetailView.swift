@@ -81,7 +81,7 @@ struct SeriesDetailView: View {
     /// action row too, and treating that as a browser entry receded the hero and
     /// scrolled the page out from under the menu.
     @State private var browserHoldsFocus = false
-    /// Bumped whenever focus enters the season tab bar. Handed to the episode rail
+    /// Bumped when focus enters the hero, season bar or lower details. Handed to the episode rail
     /// as its `focusResetToken` so the rail re-arms its entry gate deterministically
     /// when focus has truly left it (gone up to the bar) — rather than inferring it
     /// from a transient `nil` during a fast horizontal hold, which could strand the
@@ -150,9 +150,13 @@ struct SeriesDetailView: View {
     /// each card and made scrolling the rail snap back; a stable target keeps it
     /// silky smooth while still re-pointing on open/season-change/switch.
     @State private var railTargetID: String?
-    /// Cosmetic-only series hero recede state. The parent writes it but never reads
-    /// it, so episode focus changes do not invalidate this page or its rail.
-    @State private var recedeModel = SeriesHeroRecedeModel()
+    // Bind the moving leaves to one SwiftUI transaction. A focus handoff can
+    // arrive while the column is updating, before observation has rearmed.
+    @State private var isReceded = false {
+        didSet {
+            if oldValue != isReceded { SeriesFocusTrace.record(isReceded ? "recede" : "restore") }
+        }
+    }
     /// This device's capabilities, used to order version candidates.
     private let capabilities: MediaCapabilities
     /// Remembered version choices. Episodes share their SERIES' key (see
@@ -415,7 +419,7 @@ struct SeriesDetailView: View {
                         // the hero rests on the show, marking watched must not
                         // sweep the entire series.
                         actionItem: playTarget,
-                        seriesRecedeModel: recedeModel,
+                        browserReceded: $isReceded,
                         scheduleLine: upcomingHeroLine,
                         spoilerSettings: spoilerSettings,
                         playTitle: playTarget.map { viewModel.playButtonTitle(for: $0) },
@@ -537,7 +541,7 @@ struct SeriesDetailView: View {
                     VStack(alignment: .leading, spacing: 0) {
                     SeriesEpisodeBrowser(
                         series: series,
-                        recedeModel: recedeModel,
+                        isReceded: $isReceded,
                         showsSeasons: showsSeasonEntry || requestAvailability?.hasSeasonRequestContent == true,
                         focusAnchorID: Self.browserFocusAnchorID,
                         seasonContent: {
@@ -550,7 +554,7 @@ struct SeriesDetailView: View {
                             // A native season handoff must make the chips visible
                             // even before the browser reveal has finished.
                             SeriesRecedeReveal(
-                                recedeModel: recedeModel,
+                                isReceded: $isReceded,
                                 forceVisible: seasonBarEngaged
                             ) {
                                 seasonTabBar { revealBrowser(using: proxy) }
@@ -588,7 +592,7 @@ struct SeriesDetailView: View {
                             ?? playVersions.first(where: \.isDefault)
                             ?? playTarget.map { MediaVersion.synthesized(from: $0) },
                         leadingInset: PlozzTheme.Metrics.heroLeadingPadding,
-                        seriesRecedeModel: recedeModel,
+                        seriesReceded: $isReceded,
                         revealsSeriesCastWithoutBrowser: revealsCastWithoutBrowser,
                         suppressesFocus: hasChildOnTop || holdsHeroFocusDuringEntrance,
                         onCastFocusEntered: {
@@ -622,7 +626,7 @@ struct SeriesDetailView: View {
                         .padding(.top, SeriesEpisodeBrowserLayout.extrasBrowsingGap)
                         // Parallax on top of the column's shared drop.
                         .modifier(SeriesRecedeOffset(
-                            recedeModel: recedeModel,
+                            isReceded: $isReceded,
                             restingOffset: SeriesEpisodeBrowserLayout.extrasParallaxDrop
                         ))
                         .id(Self.extrasAnchorID)
@@ -638,7 +642,7 @@ struct SeriesDetailView: View {
                     // Read in a leaf modifier: a hero↔browser recede then
                     // re-evaluates only this offset, never the page or its rail.
                     .modifier(SeriesRecedeOffset(
-                        recedeModel: recedeModel,
+                        isReceded: $isReceded,
                         restingOffset: SeriesEpisodeBrowserLayout.browserRestDrop
                     ))
                 }
@@ -676,53 +680,6 @@ struct SeriesDetailView: View {
                     handleHeroFocus(using: proxy)
                 }
             }
-            // THE recede driver — byte-for-byte Home's mechanism, and the reason
-            // the "hybrid" state is now structurally impossible.
-            //
-            // Every earlier attempt drove the recede off FOCUS events ("focus
-            // entered the browser → recede"). Focus and scroll offset are two
-            // independent quantities on tvOS, so they could disagree: pressing UP
-            // quickly out of the episode rail lands focus on the season bar, but
-            // the focus engine's own reveal scrolls the page much further than
-            // that (it anticipates the move toward the top), dragging the hero
-            // back into view while `isReceded` was still true. Result: full hero
-            // artwork sharing the screen with a receded layout.
-            //
-            // Reading the recede FROM the scroll offset makes the two quantities
-            // one quantity. However far tvOS decides to scroll — slow, fast, or
-            // overshooting — the hero's state is a pure function of where the page
-            // actually is, so the visuals can never contradict the geometry. We
-            // never fight the focus engine; we follow it.
-            //
-            // Note this only flips on the threshold CROSSING, not per scroll
-            // frame, so it costs one state write per transition rather than
-            // invalidating the page dozens of times a second.
-            // The page must NOT drive the recede any more.
-            //
-            // Reading it from `contentOffset` was correct while the browser
-            // depended on the page scrolling to bring the episode rail on screen.
-            // Now the receded stage is fully visible at offset 0, so the page
-            // legitimately never moves during the hero↔browser transition and a
-            // scroll-derived flag would be stuck at `false` forever. The recede is
-            // driven by focus entering the browser instead — which is safe here
-            // precisely *because* no scroll happens: the two quantities that used
-            // to disagree can no longer both change.
-            // Freeze the PAGE while focus lives inside the browser.
-            //
-            // This is the rule that makes the transition deterministic: moving
-            // between Seasons and Episodes must never move the page. tvOS's focus
-            // engine otherwise runs its own reveal scroll on every such move, and
-            // that reveal deliberately overshoots to "anticipate" where focus is
-            // heading — pressing UP from a card to the season bar would sail the
-            // page all the way back toward the hero even though focus stopped at
-            // Season 1. No amount of animation tuning could fix that, because the
-            // page was being moved by something we didn't control.
-            //
-            // `scrollDisabled` turns off the underlying scroll view's
-            // focus-driven scrolling, so within the browser the page simply
-            // cannot move. Programmatic `scrollTo` still works, which is how the
-            // two deliberate exits (up to the hero, down to the cast) own their
-            // own animated transitions.
             .task {
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 proxy.scrollTo(Self.topAnchorID, anchor: .top)
@@ -730,23 +687,6 @@ struct SeriesDetailView: View {
         }
     }
 
-    /// Focus returning to a hero button scrolls the page back to the top, exactly
-    /// like Home's `onFocusGained`.
-    ///
-    /// The recede is cleared HERE, inside the same `withAnimation` as the scroll,
-    /// so the hero content travels back down **in parallel with** the return
-    /// scroll. Leaving it to the scroll observer alone means the un-recede can't
-    /// even start until the page has already scrolled back under the threshold —
-    /// which stacks scroll-time + un-recede-time and reads as the page catching
-    /// and then animating the hero down as a second, separate motion. The
-    /// observer still runs as a backstop for every other way the page can move
-    /// (notably the focus engine's own reveal scrolls), which is what keeps the
-    /// state and the geometry from ever disagreeing.
-    ///
-    /// The explicit scroll is needed because the focus engine won't do it for us:
-    /// the hero buttons stay focusable (never hidden) while transformed
-    /// off-screen, so from the engine's point of view they are already "revealed"
-    /// and it sees no reason to move the page.
     /// Focus has entered the season bar or the episode rail. Every moving part —
     /// browser drop, hero content lift, backdrop parallax, logo fade — is a
     /// render-only transform, so the state change is the whole visual transition.
@@ -773,10 +713,10 @@ struct SeriesDetailView: View {
             reduceMotion ? nil : SeriesHeroRevealTransition.ambient,
             completionCriteria: .logicallyComplete
         ) {
-            recedeModel.isReceded = true
+            isReceded = true
             proxy.scrollTo(Self.topAnchorID, anchor: .top)
         } completion: {
-            guard generation == browserPresentationGeneration, recedeModel.isReceded else { return }
+            guard generation == browserPresentationGeneration, isReceded else { return }
             browserRevealInFlight = false
             browserPresentationSettled = true
             if browserEntry == .browser, !seasonBarEngaged {
@@ -798,7 +738,7 @@ struct SeriesDetailView: View {
         browserHoldsFocus = false
         suppressesDuplicateHeroFocus = true
         withAnimation(reduceMotion ? nil : SeriesHeroRevealTransition.ambient) {
-            recedeModel.isReceded = false
+            isReceded = false
             proxy.scrollTo(Self.topAnchorID, anchor: .top)
         }
         DispatchQueue.main.async {
@@ -832,7 +772,7 @@ struct SeriesDetailView: View {
         return ScrollViewReader { proxy in
             if seasons.isEmpty, showsSeasonEntry {
                 LoadingSeasonTab(isFocused: focusedSeasonID == Self.loadingSeasonID)
-                    .modifier(SeriesRecedeFocusable(recedeModel: recedeModel, browserHoldsFocus: browserHoldsFocus))
+                    .modifier(SeriesRecedeFocusable(isReceded: $isReceded, browserHoldsFocus: browserHoldsFocus))
                     .focusEffectDisabled()
                     .focused($focusedSeasonID, equals: Self.loadingSeasonID)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -888,7 +828,7 @@ struct SeriesDetailView: View {
 
     private func enterSeasonBrowser(onFocusEntered: () -> Void) {
         let entering = !seasonBarEngaged && browserEntry != .loadingSeasons
-        let shouldReveal = !browserHoldsFocus || !recedeModel.isReceded
+        let shouldReveal = !browserHoldsFocus || !isReceded
         let loading = seasons.isEmpty && showsSeasonEntry
         seasonBarEngaged = !loading
         browserEntry = loading ? .loadingSeasons : .browser
@@ -1021,7 +961,7 @@ struct SeriesDetailView: View {
         // Before the active season receives focus, remove this geometrically-near
         // trailing control so DOWN from the hero cannot skip the active season.
         .modifier(SeriesRecedeEnabled(
-            recedeModel: recedeModel,
+            isReceded: $isReceded,
             browserHoldsFocus: browserHoldsFocus,
             isEligible: SeriesRequestFocusPolicy.accessoryEnabled(
                 hasOwnedSeasons: !seasons.isEmpty,
@@ -1117,7 +1057,7 @@ struct SeriesDetailView: View {
         // Remove non-active seasons from the focus system until the bar is engaged,
         // so directional entry can only ever land on the active season (no snap).
         .modifier(SeriesRecedeEnabled(
-            recedeModel: recedeModel, browserHoldsFocus: browserHoldsFocus, isEligible: isEligible
+            isReceded: $isReceded, browserHoldsFocus: browserHoldsFocus, isEligible: isEligible
         ))
     }
 
@@ -1258,18 +1198,20 @@ struct SeriesDetailView: View {
 
     private func enterLowerDetails() {
         guard !ignoresSystemFocusMoves else { return }
+        // Save the browsed episode before a rapid return through the rail.
+        if browserHoldsFocus { episodeRailResetToken &+= 1 }
         seasonBarEngaged = false
         browserHoldsFocus = false
     }
 
     private func enterEpisodeBrowser(isPlaceholder: Bool, onFocusEntered: () -> Void) {
         guard !ignoresSystemFocusMoves else { return }
-        let shouldReveal = !browserHoldsFocus || !recedeModel.isReceded
+        let shouldReveal = !browserHoldsFocus || !isReceded
         seasonBarEngaged = false
         browserEntry = .browser
         browserHoldsFocus = true
         if !isPlaceholder { hasUserDirectedFocus = true }
-        if browserPresentationSettled && recedeModel.isReceded {
+        if browserPresentationSettled && isReceded {
             hasPresentedEpisodeBrowser = true
         }
         if shouldReveal { onFocusEntered() }
@@ -1401,13 +1343,10 @@ struct SeriesDetailView: View {
     /// own (`initializeWithCopy for MediaItem` and array-buffer growth were among
     /// the few symbolicated hot frames).
     ///
-    /// Safe to key on counts rather than contents: placeholders describe UNAIRED
-    /// episodes, which are derived from the schedule and the owned episodes'
-    /// numbering. They carry no watched state or badges, so the in-place
-    /// mutations that do change owned episodes cannot change these.
+    /// A verified early copy can replace a catalog preview without changing the season count.
     private var upcomingPlaceholders: [MediaItem] {
-        guard let schedule = viewModel.state.value?.upcomingSchedule,
-              !schedule.upcomingEpisodes.isEmpty else { return [] }
+        let schedule = viewModel.upcomingEpisodes(for: [selectedSeasonID ?? series.id])
+        guard !schedule.isEmpty else { return [] }
         let seasonNumber = selectedSeasonID
             .flatMap { id in seasons.first { $0.id == id } }?
             .seasonNumber
@@ -1415,15 +1354,15 @@ struct SeriesDetailView: View {
         return placeholderCache.placeholders(
             seasonNumber: seasonNumber,
             seriesID: series.id,
-            ownedCount: owned.count,
-            scheduleCount: schedule.upcomingEpisodes.count
+            ownedNumbers: owned.compactMap(\.episodeNumber),
+            schedule: schedule
         ) {
             SeriesUpcoming.placeholders(
                 for: seasonNumber,
                 seriesID: series.id,
                 seriesTitle: series.title,
                 ownedEpisodes: owned,
-                schedule: schedule.upcomingEpisodes,
+                schedule: schedule,
                 seriesArtwork: series
             )
         }
@@ -1872,8 +1811,8 @@ private final class SeriesPlaceholderCache {
     private struct Key: Hashable {
         let seasonNumber: Int?
         let seriesID: String
-        let ownedCount: Int
-        let scheduleCount: Int
+        let ownedNumbers: [Int]
+        let schedule: [UpcomingEpisode]
     }
 
     private var key: Key?
@@ -1882,15 +1821,15 @@ private final class SeriesPlaceholderCache {
     func placeholders(
         seasonNumber: Int?,
         seriesID: String,
-        ownedCount: Int,
-        scheduleCount: Int,
+        ownedNumbers: [Int],
+        schedule: [UpcomingEpisode],
         build: () -> [MediaItem]
     ) -> [MediaItem] {
         let candidate = Key(
             seasonNumber: seasonNumber,
             seriesID: seriesID,
-            ownedCount: ownedCount,
-            scheduleCount: scheduleCount
+            ownedNumbers: ownedNumbers,
+            schedule: schedule
         )
         if key == candidate { return value }
         let built = build()
@@ -2085,11 +2024,11 @@ private struct SeasonChipFramesKey: PreferenceKey {
 /// Reads the recede state in its own body, so a hero↔browser recede
 /// re-evaluates this offset alone rather than `SeriesDetailView` and its rail.
 struct SeriesRecedeOffset: ViewModifier {
-    let recedeModel: SeriesHeroRecedeModel
+    @Binding var isReceded: Bool
     let restingOffset: CGFloat
 
     func body(content: Content) -> some View {
-        content.offset(y: recedeModel.isReceded ? 0 : restingOffset)
+        content.offset(y: isReceded ? 0 : restingOffset)
     }
 }
 
@@ -2097,23 +2036,23 @@ struct SeriesRecedeOffset: ViewModifier {
 /// browser holds it or the hero has receded. Leaf-isolated like
 /// ``SeriesRecedeOffset``.
 struct SeriesRecedeFocusable: ViewModifier {
-    let recedeModel: SeriesHeroRecedeModel
+    @Binding var isReceded: Bool
     let browserHoldsFocus: Bool
 
     func body(content: Content) -> some View {
-        content.focusable(browserHoldsFocus || recedeModel.isReceded)
+        content.focusable(browserHoldsFocus || isReceded)
     }
 }
 
 /// `.disabled` gate for browser controls: enabled only when `isEligible` and
 /// the browser holds focus or the hero has receded.
 struct SeriesRecedeEnabled: ViewModifier {
-    let recedeModel: SeriesHeroRecedeModel
+    @Binding var isReceded: Bool
     let browserHoldsFocus: Bool
     var isEligible: Bool = true
 
     func body(content: Content) -> some View {
-        content.disabled(!(isEligible && (browserHoldsFocus || recedeModel.isReceded)))
+        content.disabled(!(isEligible && (browserHoldsFocus || isReceded)))
     }
 }
 

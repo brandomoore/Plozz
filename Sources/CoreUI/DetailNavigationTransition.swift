@@ -584,7 +584,7 @@ public enum DetailTransitionNavigation {
     private static var activeWindow: UIWindow? {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
-            .filter { $0.activationState == .foregroundActive }
+            .filter(\.isInFront)
             .flatMap(\.windows).first(where: \.isKeyWindow)
     }
 
@@ -593,6 +593,12 @@ public enum DetailTransitionNavigation {
         for item: MediaItem, artworkSnapshot: UIImage? = nil, preservingVideo: Bool = false
     ) {
         guard let window = activeWindow else { return }
+        for old in window.gestureRecognizers?.compactMap({ $0 as? MovieOpeningPress }) ?? [] {
+            old.stop()
+        }
+        if item.kind == .movie {
+            MovieOpeningPress(item: item).install(in: window)
+        }
         prepare(for: item, in: window, source: nil, artworkSnapshot: artworkSnapshot, preservingVideo: preservingVideo)
     }
 
@@ -1770,6 +1776,95 @@ enum DetailTransitionSnapshot {
     static func crop(_ image: UIImage, to frame: CGRect) -> UIImage? {
         guard let source = image.cgImage, let cropped = source.cropping(to: frame) else { return nil }
         return UIImage(cgImage: cropped)
+    }
+}
+
+/// A native push can temporarily remove the destination from its window.
+/// Observe, never consume, a Down that would otherwise miss both pages.
+@MainActor
+package final class MovieOpeningPress: UIGestureRecognizer {
+    private let itemID: String
+    private let accountID: String?
+    package private(set) var pendingDown = false
+    package var onDown: (() -> Void)?
+    package var onUp: (() -> Void)?
+    package weak var loadingTarget: UIView?
+    package var onStop: (() -> Void)? {
+        didSet {
+            // A cold native push can spend most of the orphan timeout just
+            // mounting its destination. Bound the attached handoff separately.
+            if oldValue == nil, onStop != nil { expireIfUnclaimed() }
+        }
+    }
+    private var expiry: DispatchWorkItem?
+
+    init(item: MediaItem) {
+        itemID = item.id
+        accountID = item.sourceAccountID
+        super.init(target: nil, action: nil)
+        allowedTouchTypes = []
+        allowedPressTypes = [UIPress.PressType.downArrow, .upArrow, .leftArrow, .rightArrow, .select, .menu]
+            .map { NSNumber(value: $0.rawValue) }
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    func install(in window: UIWindow) {
+        window.addGestureRecognizer(self)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(stop), name: UIApplication.willResignActiveNotification, object: nil
+        )
+        expireIfUnclaimed()
+    }
+
+    // A cancelled navigation may never mount a destination. A fresh Down
+    // near the end of a slow push needs its own handoff window, though.
+    private func expireIfUnclaimed() {
+        expiry?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // Once the loading card owns the handoff, its page lifetime,
+            // not the server response time, bounds the request.
+            if let target = self.loadingTarget, target.window === self.view { return }
+            self.stop()
+        }
+        expiry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    package static func matching(_ item: MediaItem, in window: UIWindow) -> MovieOpeningPress? {
+        window.gestureRecognizers?.compactMap { $0 as? MovieOpeningPress }.first {
+            $0.itemID == item.id && ($0.accountID == nil || $0.accountID == item.sourceAccountID)
+        }
+    }
+
+    package override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        if loadingTarget != nil, presses.allSatisfy({ $0.type == .leftArrow || $0.type == .rightArrow }) {
+            state = .failed
+            return
+        }
+        pendingDown = presses.allSatisfy { $0.type == .downArrow }
+        if pendingDown {
+            expireIfUnclaimed()
+            onDown?()
+        } else if presses.contains(where: { $0.type == .upArrow }) {
+            onUp?()
+        }
+        state = .failed
+    }
+
+    @objc package func stop() {
+        expiry?.cancel()
+        expiry = nil
+        NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
+        pendingDown = false
+        loadingTarget = nil
+        onDown = nil
+        onUp = nil
+        view?.removeGestureRecognizer(self)
+        onStop?()
+        onStop = nil
     }
 }
 

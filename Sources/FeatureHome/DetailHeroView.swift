@@ -30,9 +30,8 @@ struct DetailHeroView: View, Equatable {
     ///
     /// `playButtonFocus` is deliberately absent: a `FocusState` binding drives
     /// focus through its own graph dependency, not through the view value.
-    /// `seriesRecedeModel` is compared by identity because it is `@Observable` —
-    /// reading `isReceded` registers an observation that invalidates the body on
-    /// its own.
+    /// The browser binding belongs to this page for its lifetime; its value
+    /// updates the moving leaves independently of the hero inputs.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.item == rhs.item
             && lhs.backdropItem == rhs.backdropItem
@@ -41,11 +40,13 @@ struct DetailHeroView: View, Equatable {
             && lhs.offersParentNavigation == rhs.offersParentNavigation
             && lhs.presentsEpisodeStill == rhs.presentsEpisodeStill
             && lhs.actionItem == rhs.actionItem
-            && lhs.seriesRecedeModel === rhs.seriesRecedeModel
+            && (lhs.browserReceded == nil) == (rhs.browserReceded == nil)
             && lhs.scheduleLine == rhs.scheduleLine
             && lhs.spoilerSettings == rhs.spoilerSettings
             && lhs.playTitle == rhs.playTitle
             && lhs.showsPlayPlaceholder == rhs.showsPlayPlaceholder
+            && lhs.movieStreamCheck == rhs.movieStreamCheck
+            && lhs.movieRelease == rhs.movieRelease
             && lhs.isRetryingPlaybackInventory == rhs.isRetryingPlaybackInventory
             && lhs.allowsDeferredActivation == rhs.allowsDeferredActivation
             && lhs.deferredActionOwner == rhs.deferredActionOwner
@@ -87,7 +88,6 @@ struct DetailHeroView: View, Equatable {
     @Environment(HeroTrailerController.self) private var heroTrailerController
     @Environment(HeroBackgroundSettingsModel.self) private var heroBackground
     @Environment(\.detailHeaderSettings) private var detailHeaderSettings
-    @Environment(\.personalRatingMenu) private var personalRatingMenu
     @Environment(\.supplementalRatings) private var supplementalRatings
     @Environment(\.discPlaybackDefault) private var discPlaybackDefault
     @Environment(\.plozzHeroBaseTextScale) private var appTextScale
@@ -136,9 +136,7 @@ struct DetailHeroView: View, Equatable {
     /// Watchlist is deliberately excluded: you save a *show*, not an episode, so
     /// it keeps targeting `item`.
     var actionItem: MediaItem?
-    /// Optional series-only cosmetic recede state. The model is consumed by leaf
-    /// modifiers so changing it never invalidates the parent page or episode rail.
-    var seriesRecedeModel: SeriesHeroRecedeModel? = nil
+    var browserReceded: Binding<Bool>?
     /// A short air-schedule line for a still-airing series, e.g. "New episodes
     /// Fridays" or "New season Aug 5". `nil` when nothing is known.
     var scheduleLine: LocalizedStringResource? = nil
@@ -151,6 +149,8 @@ struct DetailHeroView: View, Equatable {
     var onPlayDisc: ((DiscPlaybackBehavior) -> Void)? = nil
     var onPlayExternal: ((ExternalPlayer) -> Void)? = nil
     var showsPlayPlaceholder: Bool = false
+    var movieStreamCheck: ItemDetailViewModel.MovieStreamCheck?
+    var movieRelease: ExternalTitleAvailability?
     var onRetryPlaybackInventory: (() -> Void)?
     var isRetryingPlaybackInventory = false
     /// The parent cancels deferred input when covered or when episode browsing changes the target.
@@ -280,7 +280,7 @@ struct DetailHeroView: View, Equatable {
     /// to the hero top" correction (see ``onHeroActionFocused``); the per-button
     /// bool focus states above still own their local colour/behaviour tweaks.
     private enum HeroRowAction: Hashable {
-        case play, trailer, watchlist, watched, rating, refresh, more, request, parent
+        case play, trailer, watchlist, watched, refresh, more, request, parent
     }
 
     /// The action-row control that currently holds focus, or `nil` when focus is
@@ -652,7 +652,7 @@ struct DetailHeroView: View, Equatable {
     private var hasHeroActionButtons: Bool {
         heroWatchlistAction != nil || heroWatchedAction != nil
             || heroParentNavigationAction != nil
-            || showsMoreMenu || personalRatingMenu != nil
+            || showsMoreMenu
     }
 
     /// Whether the discovery request/status pill should render: a discovery title
@@ -803,7 +803,7 @@ struct DetailHeroView: View, Equatable {
             ? Self.horizontalSafeAreaInset + PlozzTheme.Metrics.heroLeadingPadding
             : PlozzTheme.Metrics.screenVerticalPadding
         let unshiftedBottomInset = baseBottomInset
-            + (seriesRecedeModel == nil ? 0 : SeriesEpisodeBrowserLayout.heroContentBottomLift)
+            + (browserReceded == nil ? 0 : SeriesEpisodeBrowserLayout.heroContentBottomLift)
         // Nudge the whole hero content block (logo → subtitle/metadata → Starring
         // → overview → action row) DOWN by roughly one action-button height (~70pt)
         // plus ~20pt of breathing room, per design — done by trimming the bottom
@@ -815,6 +815,12 @@ struct DetailHeroView: View, Equatable {
         let bottomInset = max(
             unshiftedBottomInset - heroContentDownShift,
             min(unshiftedBottomInset, Self.horizontalSafeAreaInset)
+        )
+        // Movies retain their original full-screen action baseline. Series
+        // leave room below the actions for the episode preview.
+        let restingDrop = item.kind == .movie ? bottomInset - baseBottomInset : SeriesEpisodeBrowserLayout.heroContentRestDrop
+        let contentLift = DetailHeroContentLiftModifier(
+            browserReceded: browserReceded, restingDrop: restingDrop, isMovie: item.kind == .movie
         )
         // The leading-aligned content column. It is the ONLY thing that sizes the
         // hero, so the hero always reports the safe viewport width — never the
@@ -962,11 +968,12 @@ struct DetailHeroView: View, Equatable {
                 .detailEntranceStage(.metadata)
             }
             .padding(.trailing, showsCreditColumn ? Self.creditColumnWidth + 60 : 0)
+            let release = movieRelease?.primaryLine()
             if isDiscoveryItem
                 ? (showsRequestPill
                     || onPlayTrailer != nil
-                    || heroWatchlistAction != nil || personalRatingMenu != nil)
-                : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || onPlayTrailer != nil || hasHeroActionButtons) {
+                    || heroWatchlistAction != nil)
+                : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || release != nil || onPlayTrailer != nil || hasHeroActionButtons) {
                 HStack(spacing: 24) {
                     if isDiscoveryItem {
                         // Discovery keeps library-only actions suppressed but a
@@ -992,6 +999,8 @@ struct DetailHeroView: View, Equatable {
                     } else {
                     if (playTitle != nil && onPlay != nil) || showsPlayPlaceholder {
                         playButton(title: playTitle ?? "Play", action: onPlay)
+                    } else if let release {
+                        movieReleaseLabel(release)
                     }
                     if onPlayTrailer != nil {
                         Button { trailerFullscreenButtonRequest &+= 1 } label: {
@@ -1016,11 +1025,6 @@ struct DetailHeroView: View, Equatable {
                     if showsMoreMenu {
                         moreMenu()
                     }
-                    }
-                    if let personalRatingMenu {
-                        personalRatingMenu
-                            .modifier(HeroActionButtonStyle(prominent: false))
-                            .focused($heroActionRowFocus, equals: .rating)
                     }
                 }
                 .padding(.top, 8)
@@ -1083,10 +1087,10 @@ struct DetailHeroView: View, Equatable {
         // proposed width), never the full 1920pt panel.
         .frame(maxWidth: .infinity, minHeight: heroHeight, alignment: .bottomLeading)
         .frame(
-            height: seriesRecedeModel == nil ? nil : heroHeight,
+            height: browserReceded == nil ? nil : heroHeight,
             alignment: .bottomLeading
         )
-        .modifier(SeriesHeroContentLiftModifier(model: seriesRecedeModel))
+        .modifier(contentLift)
         .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
         // The full-bleed backdrop lives in a `.background`, which by definition is
         // sized to the host and does NOT contribute to the host's measured size.
@@ -1152,7 +1156,7 @@ struct DetailHeroView: View, Equatable {
                 .padding(.bottom, bottomInset)
                 .contentTransition(.opacity)
                 .allowsHitTesting(false)
-                .modifier(SeriesHeroContentLiftModifier(model: seriesRecedeModel))
+                .modifier(contentLift)
                 .modifier(DetailHeroContentReveal(isVisible: heroVisible || hasStagedEntrance, reduceMotion: reduceMotion))
                 .detailEntranceStage(.metadata)
             }
@@ -1185,12 +1189,12 @@ struct DetailHeroView: View, Equatable {
         // Artwork (including an inherited trailer) is visible immediately. Only
         // the foreground fades, keeping its focus targets and geometry stable.
         .overlay(alignment: .top) {
-            TrailerPlaybackCue(isEligible:
+            TrailerPlaybackCue(heroFocused:
                 isVisible && heroBackground.settings.detailTrailerEnabled
                     && heroTrailerController.isPlaying
                     && heroTrailerController.isClaimed(by: .detail, itemID: backdrop.id)
-                    && (heroActionRowFocus != nil || playButtonHasFocus || playButtonFocus?.wrappedValue == true)
-                    && seriesRecedeModel?.isReceded != true
+                    && (heroActionRowFocus != nil || playButtonHasFocus || playButtonFocus?.wrappedValue == true),
+                isReceded: browserReceded ?? .constant(false)
             )
             .padding(.top, 40)
         }
@@ -1254,6 +1258,24 @@ struct DetailHeroView: View, Equatable {
 
     }
 
+    private func movieReleaseLabel(_ title: LocalizedStringResource) -> some View {
+        let today = Calendar.current.startOfDay(for: Date())
+        let dated = movieRelease?.releaseEvents.contains { $0.date >= today } == true
+        return HStack(spacing: 12) {
+            if dated { Image(systemName: "calendar").accessibilityHidden(true) }
+            Text(title)
+        }
+        .font(.callout.weight(.medium))
+        .foregroundStyle(Color.primary.opacity(0.8))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.horizontal, 28)
+        .frame(minHeight: 68)
+        .background(Color.primary.opacity(0.09), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.11)))
+        .accessibilityIdentifier("detail-movie-release")
+    }
+
     private var primaryActionScope: PrimaryActionScope {
         let root = backdropItem ?? item
         return PrimaryActionScope(
@@ -1297,6 +1319,7 @@ struct DetailHeroView: View, Equatable {
         }
         switch pending.kind {
         case .play:
+            guard movieStreamCheck == nil else { cancelPendingPrimaryAction(); return }
             if let onRetryPlaybackInventory, !isRetryingPlaybackInventory {
                 preparePrimaryAction()
                 onRetryPlaybackInventory()
@@ -1390,7 +1413,8 @@ struct DetailHeroView: View, Equatable {
             width: Self.screenWidth,
             height: Self.screenHeight * heroHeightFraction,
             scrimTone: scrimTone,
-            recedeModel: seriesRecedeModel,
+            receded: browserReceded ?? .constant(false),
+            isMovie: item.kind == .movie,
             trailerController: heroTrailerController,
             showsTrailer: heroBackground.settings.detailTrailerEnabled
                 && heroTrailerController.isShowing((backdropItem ?? item).id)
@@ -1424,7 +1448,7 @@ struct DetailHeroView: View, Equatable {
         let liveResumeText = opensMenu ? nil : resumeText
         let sizingText = reservedResumeText ?? liveResumeText
         let button = Button {
-            guard !isRetryingPlaybackInventory, pendingPrimaryAction == nil else { return }
+            guard movieStreamCheck != .checking, !isRetryingPlaybackInventory, pendingPrimaryAction == nil else { return }
             if let onRetryPlaybackInventory {
                 preparePrimaryAction()
                 onRetryPlaybackInventory()
@@ -1440,7 +1464,9 @@ struct DetailHeroView: View, Equatable {
                 if let sizingText, !opensMenu, onRetryPlaybackInventory == nil {
                     playResumeSizer(remaining: sizingText).hidden()
                 }
-                if onRetryPlaybackInventory != nil {
+                if movieStreamCheck == .failed {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                } else if onRetryPlaybackInventory != nil {
                     NoStreamsButtonLabel(
                         isLoading: isRetryingPlaybackInventory,
                         onLight: playButtonHasFocus || colorScheme == .light
@@ -2198,13 +2224,20 @@ final class HeroPresentationCache {
     }
 }
 
-private struct SeriesHeroContentLiftModifier: ViewModifier {
-    let model: SeriesHeroRecedeModel?
+private struct DetailHeroContentLiftModifier: ViewModifier {
+    @Binding var receded: Bool
+    let restingDrop: CGFloat
+    let returnFade: Animation
+
+    init(browserReceded: Binding<Bool>?, restingDrop: CGFloat, isMovie: Bool) {
+        _receded = browserReceded ?? .constant(false)
+        self.restingDrop = browserReceded == nil ? 0 : restingDrop
+        returnFade = isMovie ? SeriesHeroRevealTransition.movieContentReturn : SeriesHeroRevealTransition.ambient
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let receded = model?.isReceded == true
         // Render-only, deliberately. The hero action row's LAYOUT frame stays
         // parked above the season bar at all times, so tvOS can always reach it
         // with UP and never has to scroll the page to reveal it. What the viewer
@@ -2217,6 +2250,9 @@ private struct SeriesHeroContentLiftModifier: ViewModifier {
         // that ambient transaction, letting the hero travel at a different speed
         // from everything else.
         content
+            // Late badges and the source menu must inherit the foreground's
+            // in-flight position, not start at the end of an interrupted lift.
+            .geometryGroup()
             .offset(y: heroOffset(receded: receded))
             // A MASK, not `.opacity`: UIKit will not focus a view whose alpha is
             // zero, and this content has to stay reachable with UP from the
@@ -2230,27 +2266,22 @@ private struct SeriesHeroContentLiftModifier: ViewModifier {
             .mask {
                 Rectangle()
                     .padding(-600)
-                    .opacity(model == nil || !receded ? 1 : 0)
+                    .opacity(receded ? 0 : 1)
                     // Scoped to the mask, so only the fade is retimed — the
                     // content's travel still runs on the ambient clock with the
                     // rest of the transition.
                     .animation(
-                        reduceMotion
-                            ? nil
-                            : (receded
-                                ? SeriesHeroRevealTransition.heroContentFadeExit
-                                : SeriesHeroRevealTransition.ambient),
+                        reduceMotion ? nil : (receded ? SeriesHeroRevealTransition.heroContentFadeExit : returnFade),
                         value: receded
                     )
             }
     }
 
     private func heroOffset(receded: Bool) -> CGFloat {
-        guard model != nil else { return 0 }
         // This is the resting layout, not optional animation travel.
         return receded
             ? -SeriesEpisodeBrowserLayout.heroContentRecedeLift
-            : SeriesEpisodeBrowserLayout.heroContentRestDrop
+            : restingDrop
     }
 }
 
@@ -2263,7 +2294,8 @@ private struct SeriesDetailHeroBackdrop: View {
     let width: CGFloat
     let height: CGFloat
     let scrimTone: Color
-    let recedeModel: SeriesHeroRecedeModel?
+    @Binding var receded: Bool
+    let isMovie: Bool
     let trailerController: HeroTrailerController
     let showsTrailer: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2272,7 +2304,6 @@ private struct SeriesDetailHeroBackdrop: View {
     #endif
 
     var body: some View {
-        let receded = recedeModel?.isReceded == true
         HeroBackdropLayer(
             references: references,
             asyncFallbackURL: asyncFallbackURL,
@@ -2314,7 +2345,10 @@ private struct SeriesDetailHeroBackdrop: View {
         // Keep parallax on the browser's clock and transform the completed layer
         // so its mask/artwork do not re-render on every animation frame.
         .offset(y: receded ? -SeriesEpisodeBrowserLayout.heroBackdropRecedeLift : 0)
-        .animation(reduceMotion ? nil : SeriesHeroRevealTransition.ambient, value: receded)
+        .animation(
+            reduceMotion ? nil : (isMovie && !receded ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.ambient),
+            value: receded
+        )
     }
 }
 #endif

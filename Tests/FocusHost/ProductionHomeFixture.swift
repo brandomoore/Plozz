@@ -22,6 +22,16 @@ fileprivate final class HeldHomeArtworkState {
     var completed = 0
 }
 
+// Observing these in ProductionHomeFixture would rebuild Home for every request.
+private struct HeldHomeArtworkCounts: View {
+    var body: some View {
+        Text(verbatim: "\(HeldHomeArtworkState.shared.started)")
+            .accessibilityIdentifier("home-held-artwork-started")
+        Text(verbatim: "\(HeldHomeArtworkState.shared.completed)")
+            .accessibilityIdentifier("home-held-artwork-completed")
+    }
+}
+
 private actor HeldHomeArtworkLoader: ArtworkNetworkFileLoading {
     func loadArtwork(_ reference: NetworkArtworkReference, maximumBytes: Int) async throws -> Data {
         await MainActor.run { HeldHomeArtworkState.shared.started += 1 }
@@ -422,10 +432,7 @@ struct ProductionHomeFixture: View {
                                 .accessibilityIdentifier("home-native-focus-history")
                         }
                         if ProcessInfo.processInfo.arguments.contains("--held-home-artwork") {
-                            Text(verbatim: "\(HeldHomeArtworkState.shared.started)")
-                                .accessibilityIdentifier("home-held-artwork-started")
-                            Text(verbatim: "\(HeldHomeArtworkState.shared.completed)")
-                                .accessibilityIdentifier("home-held-artwork-completed")
+                            HeldHomeArtworkCounts()
                         }
                         if ProcessInfo.processInfo.arguments.contains("--library-detail-sequence") {
                             Text(verbatim: "\(libraryPath.count)")
@@ -489,6 +496,7 @@ struct ProductionHomeFixture: View {
         }
         .task {
             guard fixture == nil else { return }
+            FocusTrailRecorder.shared.start()
             fixture = await ProductionHomeState.load()
         }
         .task {
@@ -1385,13 +1393,19 @@ private struct ProductionHomeContent: View {
 @MainActor
 private final class ProductionHomeActions: MediaItemActionHandling {
     private(set) var performed: [MediaItemAction] = []
+    weak var home: HomeViewModel?
 
     func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] {
-        MediaItemActionCatalog.actions(for: item, supportsWatchState: true, supportsWatchlist: true, context: context)
+        let actions = MediaItemActionCatalog.actions(for: item, supportsWatchState: true, supportsWatchlist: true, context: context)
+        return ProcessInfo.processInfo.arguments.contains("--remove-only-menu")
+            ? actions.filter { $0 == .removeFromContinueWatching } : actions
     }
 
     func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
         performed.append(action)
+        if action == .removeFromContinueWatching {
+            home?.applyWatchedState(.init(itemIDs: [item.id], resumePosition: 0, item: item))
+        }
     }
 }
 
@@ -1541,6 +1555,7 @@ private final class ProductionHomeState {
                 return [:]
             }
         )
+        actions.home = model
         var settings = heroSettings.settings
         settings.isEnabled = !ProcessInfo.processInfo.arguments.contains("--hero-disabled-home")
         settings.sources = [.continueWatching, .recentlyAdded]

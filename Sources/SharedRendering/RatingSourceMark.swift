@@ -264,6 +264,12 @@ package struct MacHeroScore: View {
 }
 #endif
 
+package extension Font {
+    static func ratingStar(size: CGFloat) -> Font {
+        .system(size: size * 0.8, weight: .semibold)
+    }
+}
+
 /// The app and CoreUI package ship the same rating catalog in different bundles.
 /// Only the generic critic glyph needs the host's focus-aware foreground style.
 package struct RatingSourceMark<Critic: View>: View {
@@ -321,7 +327,7 @@ package struct RatingSourceMark<Critic: View>: View {
         switch icon {
         case .star, .custom:
             Image(systemName: "star.fill")
-                .font(.system(size: size * 0.8, weight: .semibold))
+                .font(.ratingStar(size: size))
                 .foregroundStyle(Self.starGold)
         case .letterboxd:
             ratingArtwork("LetterboxdDots", aspect: 2.7)

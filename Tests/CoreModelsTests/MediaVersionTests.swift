@@ -5,6 +5,33 @@ import XCTest
 /// prediction, and the smart "recommended selection" used as the picker default.
 final class MediaVersionTests: XCTestCase {
 
+    func testVersionDisplayIsIndependentOfSelectionAndDefaultsToStandard() throws {
+        var settings = try JSONDecoder().decode(PlaybackSettings.self, from: Data("{}".utf8))
+        XCTAssertFalse(settings.useServerVersionFormatting)
+        settings.versionSelectionMode = .automatic
+        settings.useServerVersionFormatting = true
+        let restored = try JSONDecoder().decode(PlaybackSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertTrue(restored.useServerVersionFormatting)
+        XCTAssertEqual(restored.versionSelectionMode, .automatic)
+    }
+
+    func testServerFormattingPreservesDescriptionAlongsideStandardFilename() {
+        let description = "🔥 4K UHD\nAudio: English / French\n📁 Movie.mkv\n  Ready"
+        let row = MediaVersion.PickerPresentation(.init(id: "one", name: description, fileName: "Movie.mkv", height: 2160))
+        XCTAssertEqual(row.serverDescription, description)
+        XCTAssertEqual(row.releaseName, "Movie.mkv")
+        XCTAssertFalse(row.badges.isEmpty)
+    }
+
+    func testServerFormattingFallsBackForLocatorsOrMissingDescription() {
+        for name in [" ", "Movie.mkv", "/library/film", "4K\nhttps://example.org/a?token=test", "4K\nfile_name=Film",
+                     "4K\n" + String(repeating: "a", count: 64)] {
+            let row = MediaVersion.PickerPresentation(.init(id: "one", name: name, fileName: "Film.mkv", height: 1080))
+            XCTAssertNil(row.serverDescription)
+            XCTAssertEqual(row.releaseName, "Film.mkv")
+        }
+    }
+
     // MARK: - Labels
 
     func testResolutionLabelBuckets() {
@@ -258,7 +285,11 @@ final class MediaVersionTests: XCTestCase {
             (.init(id: "dtsx-channels", audioCodec: "dts", audioChannels: 8, audioProfile: "DTS:X"),
              [MediaBadge("DTS", style: .dts, detail: "7.1"), MediaBadge("DTS:X", style: .dts)]),
             (.init(id: "dts", audioCodec: "dts", audioChannels: 8, audioProfile: "DTS-HD MA"),
-             [MediaBadge("DTS-HD", style: .dts, detail: "MA 7.1")]),
+             [MediaBadge("DTS-HD MA", style: .dts, detail: "7.1")]),
+            (.init(id: "master-x", audioCodec: "dca", audioChannels: 8, audioProfile: "MA + DTS:X"),
+             [MediaBadge("DTS-HD MA", style: .dts, detail: "7.1"), MediaBadge("DTS:X", style: .dts)]),
+            (.init(id: "hra", audioCodec: "dts", audioChannels: 7, audioProfile: "HRA"),
+             [MediaBadge("DTS-HD", style: .dts, detail: "6.1")]),
             (.init(id: "aac", audioCodec: "aac", audioChannels: 6),
              [MediaBadge("AAC", style: .audio, detail: "5.1")]),
             (.init(id: "channels", audioChannels: 6), [MediaBadge("5.1", style: .audio)])

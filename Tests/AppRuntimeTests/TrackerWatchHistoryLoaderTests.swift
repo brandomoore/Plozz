@@ -2,7 +2,7 @@
 import Observation
 import XCTest
 @testable import TrackerRuntime
-#if !os(macOS)
+#if SWIFT_PACKAGE
 import FeatureHomeCore
 import ProviderJellyfin
 import TraktService
@@ -64,7 +64,24 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
 
     private enum WaitError: Error { case timedOut }
 
-    #if !os(macOS)
+    func testFirstSnapshotReservationEndsOnSuccessFailureOrDisconnect() async throws {
+        for fails in [false, true] {
+            let reader = Reader("trakt")
+            reader.fails = fails
+            let history = TrackerWatchHistory(enabled: true)
+            let loader = TrackerWatchHistoryLoader(readers: [reader]) { (history, "p", true, true) }
+            defer { withExtendedLifetime(loader) {} }
+            XCTAssertTrue(history.preparingSnapshot)
+            try await wait { !history.preparingSnapshot }
+            XCTAssertEqual(history.refreshFailed, fails)
+            XCTAssertEqual(history.observations.isEmpty, fails)
+            reader.setTrackerEnabled(false)
+            try await wait { history.observations.isEmpty }
+            XCTAssertFalse(history.preparingSnapshot)
+        }
+    }
+
+    #if SWIFT_PACKAGE
     func testJellyfinRailMarkWatchedSurvivesChangingTraktTotalsAndReopening() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let library = RecordingHTTPClient(), detail = RecordingHTTPClient()
@@ -152,7 +169,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         })
         let handler = MediaItemActionCoordinator(
             providerResolver: { _ in provider }, primaryAccountID: { "a" }, crossServerWatchSyncEnabled: { true },
-            trackerOnlyWatchHistory: { true }, enqueueWatchMutation: { mutation in
+            trackerOnlyWatchHistory: { true }, trackerHistory: { history }, enqueueWatchMutation: { mutation in
                 XCTAssertTrue(mutation.targets.isEmpty)
                 Task { await queue.enqueue(mutation); await queue.drain() }
             }

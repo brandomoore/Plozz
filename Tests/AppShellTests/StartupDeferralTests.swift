@@ -1,14 +1,41 @@
 import XCTest
 import CoreModels
 import CoreSecureStore
+import CoreTrackerAuth
 import CoreUI
 import FeatureAuth
 import FeatureHomeCore
+import MDBListService
 @testable import AppRuntime
 @testable import AppShell
 
 @MainActor
 final class StartupDeferralTests: XCTestCase {
+    private final class LaunchStore: SecureStore, @unchecked Sendable {
+        private let base = InMemorySecureStore()
+        private let lock = NSLock()
+        private var firstRosterReadOnMain: Bool?
+
+        func beginLaunch() { lock.withLock { firstRosterReadOnMain = nil } }
+        var launchedOnMain: Bool? { lock.withLock { firstRosterReadOnMain } }
+
+        func readString(for key: String) throws -> String? {
+            if key == "com.plozz.accounts.v2" {
+                lock.withLock {
+                    if firstRosterReadOnMain == nil { firstRosterReadOnMain = Thread.isMainThread }
+                }
+            }
+            return try base.readString(for: key)
+        }
+
+        func string(for key: String) -> String? { base.string(for: key) }
+        func setString(_ value: String, for key: String) throws { try base.setString(value, for: key) }
+        func insertStringIfAbsent(_ value: String, for key: String) throws -> Bool {
+            try base.insertStringIfAbsent(value, for: key)
+        }
+        func removeValue(for key: String) throws { try base.removeValue(for: key) }
+    }
+
     private final class StubHomeProvider: MediaProvider, @unchecked Sendable {
         let kind: ProviderKind = .jellyfin
         let session: UserSession
@@ -44,10 +71,11 @@ final class StartupDeferralTests: XCTestCase {
     }
 
     private func makeSeededStore(
+        secureStore: any SecureStore = InMemorySecureStore(),
         resume: [MediaItem] = [],
         latestItems: @escaping @Sendable () async -> [MediaItem] = { [] }
     ) throws -> (AccountStore, ProviderRegistry) {
-        let store = AccountStore(secureStore: InMemorySecureStore())
+        let store = AccountStore(secureStore: secureStore)
         let server = MediaServer(
             id: "srv-1",
             name: "Stub JF",
@@ -159,7 +187,8 @@ final class StartupDeferralTests: XCTestCase {
 
     func testHomePreloadRespectsAuthorizationAndReleasesStartupGateWhenLiveLoadSettles() async throws {
         let defaults = makeDefaults()
-        let (store, registry) = try makeSeededStore()
+        let secureStore = LaunchStore()
+        let (store, registry) = try makeSeededStore(secureStore: secureStore)
         let gate = StartupBackgroundWorkGate(fallbackDelay: .seconds(30))
         let appState = AppState(
             accountStore: store,
@@ -167,7 +196,9 @@ final class StartupDeferralTests: XCTestCase {
             profilesModel: ProfilesModel(store: ProfileStore(defaults: defaults)),
             startupBackgroundWorkGate: gate
         )
-        appState.bootstrap()
+        secureStore.beginLaunch()
+        await appState.bootstrapForLaunch()
+        XCTAssertEqual(secureStore.launchedOnMain, false)
         XCTAssertTrue(appState.isActiveProfileAuthorized)
         XCTAssertFalse(gate.isReleased, "Bootstrap must keep background work gated until Home settles")
 
@@ -183,6 +214,48 @@ final class StartupDeferralTests: XCTestCase {
 
         // The preloaded HomeViewModel must be reused under the exact same scope key.
         XCTAssertNotNil(homeBox.existingValue(forKey: appState.currentHomeScopeKey))
+    }
+
+    func testCatalogReadinessKeepsThePreloadedHomeAndItsInFlightShelves() async throws {
+        let started = expectation(description: "Home started fetching a shelf")
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        defer { continuation.finish() }
+        let itemID = UUID().uuidString
+        let (store, registry) = try makeSeededStore {
+            started.fulfill()
+            for await _ in release { break }
+            return [MediaItem(id: itemID, title: "First movie", kind: .movie)]
+        }
+        let defaults = makeDefaults()
+        let service = MDBListService(
+            config: .init(deviceClientID: "fixture"), tokenStore: InMemoryTrackerTokenStore(), defaults: defaults
+        )
+        let app = AppState(
+            accountStore: store, registry: registry,
+            profilesModel: ProfilesModel(store: ProfileStore(defaults: defaults)), mdbListService: service
+        )
+        app.bootstrap()
+        let box = LazyViewState<HomeViewModel>()
+        let load = try XCTUnwrap(HomeTabRuntime.preloadHomeIfAuthorized(appState: app, homeViewModelBox: box))
+        let model = try XCTUnwrap(box.existingValue(forKey: app.currentHomeScopeKey))
+        defer { model.invalidate() }
+        let initialKey = app.homeCatalogKey
+        XCTAssertNil(model.mdbListHome)
+        await fulfillment(of: [started], timeout: 5)
+        await app.ensureTrackersScopedToActiveProfile()
+        XCTAssertNotEqual(app.homeCatalogKey, initialKey)
+        app.updateHomeCatalog(model)
+        let reader = try XCTUnwrap(model.mdbListHome)
+        XCTAssertTrue(reader.isCurrent())
+        continuation.finish()
+        await load.value
+        XCTAssertTrue(model.state.value?.latest.contains { $0.id == itemID } == true)
+        let revisit = HomeTabRuntime.preloadHomeIfAuthorized(appState: app, homeViewModelBox: box)
+        await revisit?.value
+        XCTAssertTrue(box.existingValue(forKey: app.currentHomeScopeKey) === model)
+        app.profileFlow.requestProfileSelection()
+        XCTAssertFalse(reader.isCurrent())
+        XCTAssertNil(model.recommendationScope)
     }
 
     func testRevokedProfileCannotPublishInFlightHomeResponse() async throws {

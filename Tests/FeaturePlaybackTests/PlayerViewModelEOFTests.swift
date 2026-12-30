@@ -695,9 +695,9 @@ final class PlayerViewModelEOFTests: XCTestCase {
                 model.selectAudioOption(id: 2)
                 model.controls.videoZoom.setCustomPercent(117)
                 let memory = SeriesTrackMemory(store: store, accountFallbackID: account,
-                                               rememberAudio: false, rememberSubtitle: false)
+                                               rememberAudio: false, rememberSubtitle: false, zoomPlatform: .current)
                 XCTAssertEqual(memory.rememberedAudioLanguage(for: item), "fr")
-                XCTAssertEqual(store.preference(forKey: try XCTUnwrap(memory.localKey(for: item)))?.videoZoom,
+                XCTAssertEqual(memory.rememberedVideoZoom(for: item),
                                .init(mode: .custom, customPercent: 117))
             }
             await model.stop()
@@ -774,7 +774,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
                                      sourceAccountID: "account")
                 if visit.id == "old-title" {
                     let memory = SeriesTrackMemory(store: titles, accountFallbackID: "account",
-                                                   rememberAudio: false, rememberSubtitle: false)
+                                                   rememberAudio: false, rememberSubtitle: false, zoomPlatform: .current)
                     memory.recordVideoZoom(.init(mode: .picture), for: item)
                 }
                 let engine = SpyVideoEngine()
@@ -2441,6 +2441,65 @@ final class PlayerViewModelEOFTests: XCTestCase {
         publisher.command?(.play)
         XCTAssertFalse(engine.isPaused)
         await viewModel.stop()
+    }
+
+    func testViewerResumeSeeksBeforePlayingAndHonorsTheSelectedInterval() async throws {
+        let (model, engine, _) = makeViewModel(playbackSettings: .init(resumeRewindInterval: .ten))
+        engine.duration = 120
+        await model.load()
+        engine.currentTime = 47
+        model.togglePlayPause()
+        model.togglePlayPause()
+        XCTAssertEqual(model.controls.pendingSeekTarget, 37)
+        XCTAssertTrue(engine.isPaused)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while engine.isPaused, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(engine.isPaused)
+        XCTAssertEqual(engine.currentTime, 37)
+        await model.stop()
+    }
+
+    func testSystemResumeClampsToStartAndAnotherPauseWins() async {
+        let publisher = VideoNowPlayingPublisherSpy()
+        let (model, engine, _) = makeViewModel(nowPlayingPublisher: publisher)
+        engine.duration = 120
+        await model.load()
+        engine.currentTime = 3
+        publisher.command?(.pause)
+        publisher.command?(.play)
+        XCTAssertEqual(model.controls.pendingSeekTarget, 0)
+        model.togglePlayPause()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while model.controls.isSeeking, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertFalse(model.controls.isSeeking)
+        XCTAssertTrue(engine.isPaused)
+        XCTAssertEqual(engine.currentTime, 0)
+        await model.stop()
+    }
+
+    func testResumeRespectsOffScrubAutomaticPauseAndExplicitSeek() async {
+        for interval in [ResumeRewindInterval.off, .five] {
+            let (model, engine, _) = makeViewModel(playbackSettings: .init(resumeRewindInterval: interval))
+            engine.duration = 120
+            await model.load()
+            engine.currentTime = 47
+            model.controls.isScrubbing = interval != .off
+            model.togglePlayPause()
+            model.togglePlayPause()
+            model.controls.isScrubbing = false
+            XCTAssertNil(model.controls.pendingSeekTarget)
+            model.setPaused(true)
+            model.togglePlayPause()
+            XCTAssertNil(model.controls.pendingSeekTarget)
+            model.togglePlayPause()
+            await model.seek(to: 80)
+            model.togglePlayPause()
+            XCTAssertEqual(model.controls.pendingSeekTarget, 80)
+            XCTAssertFalse(engine.isPaused)
+            await model.stop()
+        }
     }
 
     func testSystemPlayPauseRevealsTransportWithTheIntentAlreadyApplied() async {

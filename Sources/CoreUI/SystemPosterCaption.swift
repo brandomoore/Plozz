@@ -14,16 +14,20 @@ struct SystemPosterCaption: UIViewRepresentable {
     func makeUIView(context: Context) -> CaptionView { CaptionView() }
 
     func updateUIView(_ view: CaptionView, context: Context) {
+        configure(view, environment: context.environment)
+    }
+
+    func configure(_ view: CaptionView, environment: EnvironmentValues) {
         let previousHeight = view.intrinsicContentSize.height
-        let metrics = context.environment.plozzMetrics
-        let palette = context.environment.themePalette
+        let metrics = environment.plozzMetrics
+        let palette = environment.themePalette
         let color = UIColor(isFocused ? palette.primaryText : palette.secondaryText)
-        let scrolls = isFocused && !context.environment.accessibilityReduceMotion
-        let direction: UISemanticContentAttribute = context.environment.layoutDirection == .rightToLeft
+        let scrolls = isFocused && !environment.accessibilityReduceMotion
+        let direction: UISemanticContentAttribute = environment.layoutDirection == .rightToLeft
             ? .forceRightToLeft : .forceLeftToRight
         if view.semanticContentAttribute != direction { view.semanticContentAttribute = direction }
         view.title.configure(
-            text: title.resolve(locale: context.environment.locale),
+            text: title.resolve(locale: environment.locale),
             font: .systemFont(ofSize: metrics.cardTitleFontSize, weight: .semibold),
             color: color, scrolls: scrolls
         )
@@ -34,7 +38,7 @@ struct SystemPosterCaption: UIViewRepresentable {
         )
         view.setProviderBadge(
             providerKind, transport: mediaShareTransport, size: metrics.cardTitleFontSize,
-            colorScheme: context.environment.colorScheme
+            colorScheme: environment.colorScheme
         )
         if providerKind != nil { view.setNeedsLayout() }
         let hidesSubtitle = subtitle == nil && !reservesSubtitleSpace
@@ -44,7 +48,7 @@ struct SystemPosterCaption: UIViewRepresentable {
             view.setNeedsLayout()
         }
         view.setFocused(isFocused, travel: metrics.nativePosterCaptionFocusTravel,
-                        animated: !context.environment.accessibilityReduceMotion)
+                        animated: !environment.accessibilityReduceMotion)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: CaptionView, context: Context) -> CGSize? {

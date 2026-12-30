@@ -49,6 +49,7 @@ public final class SeasonEpisodesState {
     public let seasonID: String
     /// The cached list: live, restored from the snapshot, or `[]` after a failure.
     public private(set) var episodes: [MediaItem]?
+    fileprivate var catalogPreviews: [UpcomingEpisode] = []
     /// The last fetch failed, so `episodes` is a placeholder, not an answer.
     public private(set) var loadFailed = false
     /// `episodes` came from the on-disk snapshot and still awaits a live fetch.
@@ -262,6 +263,7 @@ public final class ItemDetailViewModel {
 
     private func clearSeasonEpisodes() {
         for state in seasonStates.values {
+            state.catalogPreviews = []
             state.setEpisodes(nil)
             state.setLoadFailed(false)
             state.setFromSnapshot(false)
@@ -404,6 +406,51 @@ public final class ItemDetailViewModel {
             && playbackInventoryState.noStreamItemIDs.contains(item.id)
     }
 
+    public enum MovieStreamCheck: Equatable {
+        case checking, failed, unavailable
+    }
+
+    public var unavailableMovieRelease: ExternalTitleAvailability? { playbackInventoryState.movieRelease }
+
+    public func loadUnavailableMovieRelease(for item: MediaItem) async {
+        guard movieStreamCheck(for: item) == .unavailable, !Task.isCancelled else { return }
+        let generation = sourceGeneration
+        let availability = await movieAvailabilityResolver(item, availabilityRegionCode)
+        guard !Task.isCancelled, isStillLoaded(item, sourceGeneration: generation),
+              movieStreamCheck(for: item) == .unavailable else { return }
+        playbackInventoryState.movieRelease = availability.releaseDatesAvailable == false ? nil : availability
+    }
+
+    public func movieStreamCheck(for item: MediaItem) -> MovieStreamCheck? {
+        guard item.kind == .movie, item.id == activeItemID, !isDiscoveryItem,
+              item.locallyValidatedPlayableSource, !item.opensExternalSource,
+              activeProvider?.kind == .jellyfin, activeProvider?.playbackInventoryRequiresEnrichment == true,
+              item.sourceAccountID == nil || item.sourceAccountID == activeSourceAccountID else { return nil }
+        if hasNoPlaybackStreams(for: item) { return .unavailable }
+        // The search seed can arrive before the detail projection identifies a pointer.
+        guard case .streamPointer = item.filePresentationEvidence else {
+            return state.value?.childrenLoaded == false && item.versions.isEmpty
+                && item.mediaInfo == nil && item.filePresentationEvidence == nil ? .checking : nil
+        }
+        return playbackInventoryState.failedMovieCheckID == item.id ? .failed : .checking
+    }
+
+    public func checkMovieStreams(for item: MediaItem) async {
+        guard case .streamPointer = item.filePresentationEvidence,
+              state.value?.item.filePresentationEvidence == item.filePresentationEvidence,
+              let check = movieStreamCheck(for: item), check != .unavailable, !Task.isCancelled else { return }
+        let generation = sourceGeneration
+        playbackInventoryState.failedMovieCheckID = nil
+        do {
+            _ = try await loadPlaybackVersions(for: item)
+        } catch {
+            guard generation == sourceGeneration, !Task.isCancelled, !(error is CancellationError),
+                  (error as? AppError) != .cancelled, (error as? StreamingQualityError) != .noStreams else { return }
+            playbackInventoryState.failedMovieCheckID = item.id
+            _ = PlaybackVersionChoiceModel.reportFailure(error, stage: "movie-availability")
+        }
+    }
+
     public func isRetryingPlaybackInventory(for item: MediaItem) -> Bool {
         (item.sourceAccountID == nil || item.sourceAccountID == activeSourceAccountID)
             && playbackInventoryState.retryingItemIDs.contains(item.id)
@@ -493,6 +540,7 @@ public final class ItemDetailViewModel {
     @ObservationIgnored private var externalMetadataResolver:
         @Sendable (MediaItem, String) async -> ExternalTitleMetadata
     private let availabilityRegionCode: String
+    private let movieAvailabilityResolver: @Sendable (MediaItem, String) async -> ExternalTitleAvailability
 
     /// The currently *active* source the page is showing. Defaults to the base
     /// `provider`/`itemID`/`sourceAccountID` the page was opened with, but is
@@ -812,6 +860,9 @@ public final class ItemDetailViewModel {
         loadSeasonEpisodeRoster:
             (@Sendable (MediaItem, Int) async -> SeasonEpisodeRosterResult)? = nil,
         externalMetadataResolver: (@Sendable (MediaItem, String) async -> ExternalTitleMetadata)? = nil,
+        movieAvailabilityResolver: @escaping @Sendable (MediaItem, String) async -> ExternalTitleAvailability = {
+            await ExternalTitleMetadataResolver.shared.availability(for: $0, regionCode: $1)
+        },
         availabilityRegionCode: String =
             Locale.current.region?.identifier ?? "US",
         ratingsProvider: any ExternalRatingsProviding = DisabledRatingsProvider(),
@@ -855,6 +906,7 @@ public final class ItemDetailViewModel {
             )
         }
         self.availabilityRegionCode = availabilityRegionCode
+        self.movieAvailabilityResolver = movieAvailabilityResolver
         // Fall back to the library-origin account when a direct source tag is
         // absent, so a played item is always attributed to the account it was
         // browsed from (a local media share persists resume/played state keyed by
@@ -1718,6 +1770,18 @@ public final class ItemDetailViewModel {
         seasonState(for: seasonID).episodes
     }
 
+    public func upcomingEpisodes(for seasonIDs: [String]) -> [UpcomingEpisode] {
+        var schedule = state.value?.upcomingSchedule?.upcomingEpisodes ?? []
+        for id in seasonIDs {
+            for preview in seasonState(for: id).catalogPreviews where !schedule.contains(where: {
+                $0.seasonNumber == preview.seasonNumber && $0.episodeNumber == preview.episodeNumber
+            }) {
+                schedule.append(preview)
+            }
+        }
+        return schedule
+    }
+
     /// `seasonID`'s episodes from a live fetch, or `nil` while only a bounded
     /// snapshot (or nothing, or a failure) is known. Automatic choices such as
     /// the next episode to play must not act on a truncated snapshot.
@@ -1828,8 +1892,7 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Called only by explicit version selection or inventory retry, never by
-    /// detail/episode presentation or its speculative enrichment.
+    /// Shared by explicit selection, retry and the visible movie pointer check.
     public func loadPlaybackVersions(for item: MediaItem) async throws -> [MediaVersion] {
         guard let provider = activeProvider,
               item.kind == .movie || item.kind == .episode,
@@ -1878,6 +1941,7 @@ public final class ItemDetailViewModel {
                 }
             }
             playbackInventoryState.noStreamItemIDs.remove(item.id)
+            if item.id == rootID { playbackInventoryState.movieRelease = nil }
             playbackInventoryState.authoritativeSourceIDs.subtract(discoveredSourceIDs)
             playbackInventoryState.authoritativeSourceIDs.formUnion(
                 inventory.sources.filter {
@@ -3159,6 +3223,7 @@ public final class ItemDetailViewModel {
                     } else {
                         state.setLoadFailed(false)
                         self.listEvidence.seasons[seasonID] = listing?.evidence ?? .unknown
+                        state.catalogPreviews = listing?.upcoming ?? []
                         state.setEpisodes(self.preparedSeasonEpisodes(episodes))
                         if provider.kind == .mediaShare, self.seasonOverviewLoader != nil {
                             self.listEvidence.overviews[seasonID] = .init(revision: token)

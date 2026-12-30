@@ -5,6 +5,24 @@ import Observation
 /// main actor; readers take one immutable index and never consult another profile.
 @Observable
 public final class TrackerWatchHistory: @unchecked Sendable {
+    /// A selection identifies the library episodes to check, not a successful write.
+    package struct SeriesSelection: Sendable {
+        package static let notification = Notification.Name("PlozzTrackerSeriesSelected")
+        package let history: TrackerWatchHistory
+        package let source: MediaItemSourceIdentity
+        package let episodes: [MediaItem]
+
+        @MainActor package func post() {
+            NotificationCenter.default.post(name: Self.notification, object: self)
+        }
+
+        package init(history: TrackerWatchHistory, source: MediaItemSourceIdentity, episodes: [MediaItem]) {
+            self.history = history
+            self.source = source
+            self.episodes = episodes
+        }
+    }
+
     private let lock = NSLock()
     private let sessionID = UUID()
     @ObservationIgnored private var index: Index?
@@ -12,9 +30,64 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @ObservationIgnored @MainActor public weak var libraryIndex: IdentityIndexSnapshotStore?
     @ObservationIgnored let feedIndexHints = TrackerFeedIndexHints()
     @MainActor public private(set) var revision: UInt64 = 0
+    @MainActor package private(set) var authorityRevision: UInt64 = 0
     @MainActor public private(set) var refreshGeneration: UInt64 = 0
     @MainActor package private(set) var writeGeneration: UInt64?
     @MainActor public var refreshFailed = false
+    @MainActor package var preparingSnapshot = false
+    @MainActor private var dismissalKey: String?
+    @MainActor private var dismissed: [String: Date] = [:]
+    @MainActor private var removePause: ((TrackerHistoryObservation?) async throws -> Void)?
+
+    @MainActor package func configureDismissal(
+        key: String?, remove: @escaping (TrackerHistoryObservation?) async throws -> Void
+    ) {
+        removePause = remove
+        guard key != dismissalKey else { return }
+        let replacingConnection = dismissalKey != nil
+        dismissalKey = key
+        let restored = key.flatMap { UserDefaults.standard.dictionary(forKey: $0) as? [String: Date] } ?? [:]
+        guard replacingConnection || restored != dismissed else { return }
+        dismissed = restored
+        if replacingConnection { authorityRevision &+= 1 }
+        revision &+= 1
+    }
+
+    private static func dismissalID(_ item: MediaItem) -> String? {
+        let ids = item.kind == .episode ? MediaItemIdentity.seriesIdentities(for: item)
+            : MediaItemIdentity.identities(for: item)
+        let keys = ids.compactMap { id -> String? in
+            guard case let .external(source, value) = id else { return nil }
+            return "\(item.kind.rawValue):\(source):\(value)"
+        }
+        return keys.sorted().first
+    }
+
+    @MainActor package func canDismiss(_ item: MediaItem) -> Bool {
+        enabled && dismissalKey != nil && (item.kind == .movie || item.kind == .episode)
+            && Self.dismissalID(item) != nil
+    }
+
+    @MainActor package func dismiss(_ item: MediaItem) async throws {
+        guard canDismiss(item), let key = dismissalKey, let id = Self.dismissalID(item), let removePause,
+              let current = lock.withLock({ index }) else { throw TrackerHistoryError.scopeChanged }
+        let pause = try current.traktPause(for: item)
+        let date = max(Date(), item.lastPlayedAt ?? .distantPast)
+        try await removePause(pause)
+        guard enabled, dismissalKey == key else { throw TrackerHistoryError.scopeChanged }
+        dismissed[id] = date
+        UserDefaults.standard.set(dismissed, forKey: key)
+        revision &+= 1
+        if pause != nil { requestRefresh(afterWrite: true) }
+    }
+
+    @MainActor package func visibleEntries(_ items: [MediaItem]) -> [MediaItem] {
+        guard !dismissed.isEmpty else { return items }
+        return items.filter { item in
+            guard let id = Self.dismissalID(item), let date = dismissed[id] else { return true }
+            return (item.lastPlayedAt ?? .distantPast) > date
+        }
+    }
 
     public init(enabled: Bool = false) { index = enabled ? Index([]) : nil }
 
@@ -29,11 +102,19 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         return enabled ? "\(sessionID.uuidString):\(version)" : nil
     }
 
+    /// Live rows observe revisions in place; only a viewer or mode change replaces them.
+    @MainActor package var viewerScope: String? {
+        _ = revision
+        return enabled ? sessionID.uuidString : nil
+    }
+
     @MainActor public func setEnabled(_ enabled: Bool) {
         guard self.enabled != enabled else { return }
         lock.withLock { index = enabled ? Index([]) : nil }
+        preparingSnapshot = false
         refreshFailed = false
         refreshGeneration &+= 1
+        authorityRevision &+= 1
         revision &+= 1
     }
 
@@ -44,17 +125,19 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     @MainActor public func replace(snapshots: [TrackerHistorySnapshot]) {
-        install(Index(snapshots))
+        install(Index(snapshots), replacingAuthority: true)
     }
 
-    @MainActor package func install(_ replacement: Index) {
+    @MainActor package func install(_ replacement: Index, replacingAuthority: Bool = false) {
         guard enabled else { return }
         let previous = lock.withLock { index }
-        guard previous?.numberedWatchRecords != replacement.numberedWatchRecords
+        guard previous?.numberedEpisodeRecords != replacement.numberedEpisodeRecords
+                || previous?.traktRecords != replacement.traktRecords
                 || previous?.displayRecords != replacement.displayRecords
                 || previous?.observations.count != replacement.observations.count
                 || previous?.animeRanges != replacement.animeRanges else { return }
         lock.withLock { index = replacement }
+        if replacingAuthority { authorityRevision &+= 1 }
         revision &+= 1
     }
 
@@ -96,21 +179,28 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         private let byIdentity: [MediaIdentity: [Int]]
         private let seriesCounts: [MediaIdentity: [Int]]
         private let mappedOriginals: IndexSet
-        let numberedWatchRecords: IndexSet
+        let numberedEpisodeRecords: IndexSet
+        let traktRecords: IndexSet
         let animeRanges: [String: [AnimeRange]]
 
         package init(_ snapshots: [TrackerHistorySnapshot], animeAliases: [AnimeAlias] = [],
                      animeRanges: [AnimeRange] = []) {
             var records: [TrackerHistoryObservation] = []
             var numbered = IndexSet()
+            var trakt = IndexSet()
             var mapped = IndexSet()
             var remappedIDs = Dictionary(grouping: animeRanges, by: \.trackerID).mapValues { Set($0.map(\.hint.recordID)) }
             if !animeAliases.isEmpty { remappedIDs["simkl"] = Set(animeAliases.map(\.relative.recordID)) }
             for snapshot in snapshots.sorted(by: { $0.trackerID < $1.trackerID }) {
                 let start = records.count
                 records.append(contentsOf: snapshot.observations)
-                if snapshot.trackerID == "trakt" || snapshot.trackerID == "simkl" {
+                if snapshot.trackerID == "trakt" {
+                    trakt.insert(integersIn: start..<records.count)
                     numbered.insert(integersIn: start..<records.count)
+                } else if snapshot.trackerID == "simkl" {
+                    for i in start..<records.count {
+                        if case .watched = records[i].fact { numbered.insert(i) }
+                    }
                 }
                 if let ids = remappedIDs[snapshot.trackerID] {
                     for i in start..<records.count where ids.contains(records[i].recordID) {
@@ -124,13 +214,16 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             if !animeAliases.isEmpty {
                 records.append(contentsOf: animeAliases.map(\.relative))
                 records.append(contentsOf: animeAliases.compactMap(\.absolute))
-                numbered.insert(integersIn: observations.count..<records.count)
+                for i in observations.count..<records.count {
+                    if case .watched = records[i].fact { numbered.insert(i) }
+                }
             }
             self.animeRanges = Dictionary(grouping: animeRanges, by: \.tmdb)
             // Feed discovery needs the parent IDs. Never index a cour's completed
             // list status as completion of the entire TMDb series.
             displayRecords = animeRanges.isEmpty ? records : records + animeRanges.map(\.hint)
-            numberedWatchRecords = numbered
+            numberedEpisodeRecords = numbered
+            traktRecords = trakt
             var lookup: [MediaIdentity: [Int]] = [:]
             var counts: [MediaIdentity: [Int]] = [:]
             for (i, record) in records.enumerated() {
@@ -144,6 +237,22 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             }
             byIdentity = lookup
             seriesCounts = counts
+        }
+
+        func traktPause(for item: MediaItem) throws -> TrackerHistoryObservation? {
+            guard let fraction = item.playedPercentage, fraction > 0, fraction < 1 else { return nil }
+            let ids = MediaItemIdentity.identities(for: item)
+            let matches = Set(ids.flatMap { byIdentity[$0] ?? [] }).compactMap { i -> TrackerHistoryObservation? in
+                guard traktRecords.contains(i) else { return nil }
+                let record = observations[i]
+                guard case let .pausedPercentage(percent, date) = record.fact, date == item.lastPlayedAt,
+                      percent / 100 == fraction,
+                      record.matches(item) || Self.matchesNumberedEpisode(record, item: item, ids: ids)
+                else { return nil }
+                return record
+            }
+            guard matches.count <= 1 else { throw TrackerHistoryError.invalidSelection }
+            return matches.first
         }
 
         func project(_ original: MediaItem) -> MediaItem {
@@ -222,7 +331,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     continue
                 }
                 guard record.matches(item) || Self.matchesTitledPause(record, item: item, parentIDs: parentIDs)
-                        || (numberedWatchRecords.contains(i) && Self.matchesNumberedWatch(record, item: item, ids: ids)) else { continue }
+                        || (numberedEpisodeRecords.contains(i) && Self.matchesNumberedEpisode(record, item: item, ids: ids)) else { continue }
                 switch record.fact {
                 case .watched(let date):
                     completed = max(completed ?? .distantPast, date ?? .distantPast)
@@ -281,12 +390,18 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             return item
         }
 
-        // Trakt and Simkl report individual numbered watches. Use these only
-        // for display when the library has parent IDs but no episode IDs.
-        private static func matchesNumberedWatch(
+        // Trakt pauses and numbered watches are display evidence only. Simkl
+        // pauses still require a matching title or an exact episode identity.
+        private static func matchesNumberedEpisode(
             _ record: TrackerHistoryObservation, item: MediaItem, ids: [MediaIdentity]
         ) -> Bool {
-            guard case .watched = record.fact, record.kind == .episode, item.kind == .episode,
+            switch record.fact {
+            case .watched: break
+            case .pausedPercentage:
+                guard record.verifiedEpisodeIdentities == nil, record.requiresExactEpisodeIdentity else { return false }
+            default: return false
+            }
+            guard record.kind == .episode, item.kind == .episode,
                   record.season == item.seasonNumber, record.episode == item.episodeNumber,
                   item.episodeNumberEnd == nil || item.episodeNumberEnd == item.episodeNumber,
                   item.episodeOrdering == nil || item.episodeOrdering == .aired || item.episodeOrdering == .tmdb,

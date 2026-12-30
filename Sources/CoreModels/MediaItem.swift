@@ -424,6 +424,8 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
     /// can reuse previously resolved choices for display, never to authorize Play.
     public enum FilePresentationEvidence: Codable, Hashable, Sendable {
         case catalog(String)
+        /// A catalog pointer, not evidence that its destination has a stream.
+        case streamPointer(String?)
         case resolved(String)
     }
     public var filePresentationEvidence: FilePresentationEvidence?
@@ -1037,6 +1039,13 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         let ordered = prefersPortrait ? local + remote : sidecars + remote + local
         var seen = Set<ArtworkReference>()
         return libraryArtworkReferences(ordered).filter { seen.insert($0).inserted }
+    }
+
+    /// Featured cards draw their own title over the picture. Landscape cards
+    /// can already have a wordmark baked into the image.
+    package func featuredArtworkReferences(spoilers: SpoilerSettings, includePoster: Bool = false) -> [ArtworkReference] {
+        guard !spoilers.shouldHideThumbnail(for: self) else { return protectedSeriesArtworkReferences() }
+        return artworkReferences(for: .homeHero) + (includePoster ? artworkReferences(for: .poster) : [])
     }
 
     package func protectedSeriesArtworkReferences(prefersPortrait: Bool = false) -> [ArtworkReference] {

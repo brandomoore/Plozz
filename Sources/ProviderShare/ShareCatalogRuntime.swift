@@ -55,6 +55,7 @@ final class ShareCatalogRuntime {
     var enricher: ShareEnricher?
     var localEnricher: ShareLocalMetadataEnricher?
     var artworkProbeWorker: ShareLocalArtworkProbeWorker?
+    var folderCovers: ShareFolderCoverResolver?
     /// Credential rotation may arrive while the catalog is suspended. The reset is
     /// durable SQLite work, so the coordinator defers it until this store's exact
     /// foreground-resume barrier has completed.
@@ -110,6 +111,7 @@ final class ShareCatalogRuntime {
         scanner = nil
         scannerID = nil
         scannerRevision = nil
+        folderCovers = nil
         lastBackgroundScanCompletedAt = nil
     }
 

@@ -2312,6 +2312,7 @@ struct PlozziOSHomeHeroForeground: View {
     let presentation: HeroPresentation
     let style: HeroArtworkStyle
     let onPlay: (MediaItem) -> Void
+    var movieUnavailable = false
     var heroRequest: PlozziOSHeroRequest?
     /// "New episode every Friday" for a returning series, from the shared
     /// `HeroScheduleLines` the tvOS hero already uses.
@@ -2488,7 +2489,7 @@ struct PlozziOSHomeHeroForeground: View {
     }
 
     private var hasPlayAction: Bool {
-        !DetailOpenEnvironment.isDiscovery(
+        !movieUnavailable && !DetailOpenEnvironment.isDiscovery(
             item,
             identitySources:
                 appModel.identityIndex.identitySourcesProvider
@@ -2516,7 +2517,6 @@ struct PlozziOSHomeHeroForeground: View {
 }
 
 struct PlozziOSDetailHeroForeground: View {
-    @Environment(\.personalRatingMenu) private var personalRatingMenu
     @State private var isVersionPickerPresented = false
     @State var sourceMenu = PlaybackSourceMenuState()
     @Environment(\.colorScheme) private var colorScheme
@@ -2838,16 +2838,9 @@ struct PlozziOSDetailHeroForeground: View {
             ForEach(inline) { extra in
                 inlineExtraButton(extra)
             }
-            ratingButton
             if hasSourceVersionOptions || !menu.isEmpty || fileBrowserAction != nil || dropAction != nil {
                 sourceVersionMenuButton(actions: menu, fileBrowserAction: fileBrowserAction, dropAction: dropAction)
             }
-        }
-    }
-
-    @ViewBuilder private var ratingButton: some View {
-        if let personalRatingMenu {
-            personalRatingMenu.buttonStyle(PlozziOSHeroActionButtonStyle(kind: .secondary))
         }
     }
 
@@ -2861,12 +2854,11 @@ struct PlozziOSDetailHeroForeground: View {
         ) {
             playActionButton(wrapsText: true)
             heroRequestButton
-            if !extras.isEmpty || personalRatingMenu != nil || hasSourceVersionOptions || fileBrowserAction != nil || dropAction != nil {
+            if !extras.isEmpty || hasSourceVersionOptions || fileBrowserAction != nil || dropAction != nil {
                 WrappingHStackLayout(alignment: style == .compactPortrait ? .center : .leading) {
                     ForEach(extras) { extra in
                         inlineExtraButton(extra)
                     }
-                    ratingButton
                     if hasSourceVersionOptions || fileBrowserAction != nil || dropAction != nil {
                         sourceVersionMenuButton(actions: [], fileBrowserAction: fileBrowserAction, dropAction: dropAction)
                     }

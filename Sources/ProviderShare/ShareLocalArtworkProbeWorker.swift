@@ -165,7 +165,11 @@ actor ShareLocalArtworkProbeWorker {
             await store.setArtworkProbeResult(file, result: .tooLarge)
             return .settled
         }
-        guard let locator = makeLocator(file) else {
+        guard let locator = Self.makeLocator(
+            relPath: file.relPath, size: file.size, modifiedAt: file.modifiedAt,
+            stableFileID: file.stableFileID, strongETag: file.strongETag,
+            accountID: accountID, credentialRevision: credentialRevision
+        ) else {
             await store.setArtworkProbeResult(file, result: .malformed)
             return .settled
         }
@@ -190,26 +194,34 @@ actor ShareLocalArtworkProbeWorker {
         return .settled
     }
 
-    private func makeLocator(_ file: PendingLocalArtworkFile) -> NetworkFileLocator? {
+    static func makeLocator(
+        relPath: String,
+        size: Int64,
+        modifiedAt: Date,
+        stableFileID: String?,
+        strongETag: String?,
+        accountID: String,
+        credentialRevision: CredentialRevision
+    ) -> NetworkFileLocator? {
         let identity: RemoteFileIdentity?
-        if let etag = file.strongETag {
-            identity = try? .init(kind: .strongETag, value: etag)
-        } else if let fileID = file.stableFileID {
-            identity = try? .init(kind: .fileIdentifier, value: fileID)
+        if let strongETag {
+            identity = try? .init(kind: .strongETag, value: strongETag)
+        } else if let stableFileID {
+            identity = try? .init(kind: .fileIdentifier, value: stableFileID)
         } else {
-            identity = try? .init(kind: .modificationTime, modifiedAt: file.modifiedAt)
+            identity = try? .init(kind: .modificationTime, modifiedAt: modifiedAt)
         }
         guard let identity,
               let representation = try? RemoteFileRepresentation(
-                size: file.size, identity: identity, consistency: .changeDetecting
+                size: size, identity: identity, consistency: .changeDetecting
               ) else { return nil }
         return try? NetworkFileLocator(
             accountID: accountID,
             sourceID: accountID,
             credentialRevision: credentialRevision,
-            relativePath: file.relPath,
+            relativePath: relPath,
             representation: representation,
-            formatHint: .init(container: (file.relPath as NSString).pathExtension)
+            formatHint: .init(container: (relPath as NSString).pathExtension)
         )
     }
 }

@@ -2,6 +2,7 @@ import CoreModels
 import CoreNetworking
 import Foundation
 import Observation
+import TraktService
 
 /// Observes the same profile/connection grants as tracker delivery. Reading
 /// tracker-only history never creates a history-import session or server grant.
@@ -62,9 +63,16 @@ package final class TrackerWatchHistoryLoader {
         let state = withObservationTracking { current() } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
-        guard let (next, history) = state, next != request else { return }
+        guard let (next, history) = state else {
+            load?.cancel()
+            owner?.preparingSnapshot = false
+            request = nil
+            return
+        }
+        guard next != request else { return }
         load?.cancel()
         if owner !== history {
+            owner?.preparingSnapshot = false
             owner?.replace(snapshots: [])
             owner = history
             cache.removeAll()
@@ -81,7 +89,26 @@ package final class TrackerWatchHistoryLoader {
         }
         let refreshing = history.writeGeneration == next.refresh && request?.refresh != next.refresh
         request = next
+        let grants = next.connections.map { "\($0.tracker):\($0.activation)" }.sorted().joined(separator: "|")
+        let key = grants.isEmpty ? nil : SettingsKey.scoped(
+            "com.plozz.trackerDismissals." + WatchlistReconciliationIdentity.credential(grants), namespace: scope()?.1
+        )
+        history.configureDismissal(key: key) { [weak self] pause in
+            let validate: @MainActor @Sendable () throws -> Void = { [weak self] in
+                try Task.checkCancellation()
+                guard let state = self?.current()?.0, state.foreground, state.owner == next.owner,
+                      state.connections == next.connections else { throw TrackerHistoryError.scopeChanged }
+            }
+            try validate()
+            guard let pause else { return }
+            guard let trakt = self?.readers.compactMap({ $0 as? TraktService }).first,
+                  let grant = next.connections.first(where: { $0.tracker == "trakt" }),
+                  self?.cache[grant]?.observations.contains(pause) == true else { throw TrackerHistoryError.scopeChanged }
+            try await trakt.removePause(pause, validate: validate)
+            try validate()
+        }
         if next.connections.isEmpty { history.refreshFailed = false }
+        history.preparingSnapshot = next.foreground && !next.connections.isEmpty && cache.isEmpty
         guard next.foreground, !next.connections.isEmpty else { return }
         load = Task(priority: .utility) { [weak self] in
             guard let self else { return }
@@ -148,6 +175,7 @@ package final class TrackerWatchHistoryLoader {
                 installedRevision = history.revision
             }
             history.refreshFailed = failed
+            history.preparingSnapshot = false
             guard needsMappings, let mappings = await mappingStore.mappings(), mappings !== animeMappings,
                   !Task.isCancelled, current()?.0 == next else { return }
             let enriched = await Self.index(Array(fresh.values), mappings: mappings)

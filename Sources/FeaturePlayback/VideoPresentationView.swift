@@ -227,25 +227,22 @@ final class VideoPresentationView: UIView {
         backgroundColor = .black
         clipsToBounds = true
         isUserInteractionEnabled = false
-        pictureObservers = [
-            NotificationCenter.default.addObserver(
-                forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
-            ) { [weak self] _ in
+        var lifecycle = [(UIApplication.willResignActiveNotification, true), (UIApplication.didBecomeActiveNotification, false)]
+        #if os(tvOS)
+        // An already-inactive scene can lose focus or background without resigning again.
+        lifecycle += [(SceneForeground.cameToFrontUnannounced, false), (SceneForeground.lostUnannouncedFocus, true),
+                      (UIApplication.didEnterBackgroundNotification, true)]
+        #endif
+        pictureObservers = lifecycle.map { name, suspended in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.pictureSuspended = true
-                    self?.stopPictureSampling()
-                    self?.updateAmbientLighting()
-                }
-            },
-            NotificationCenter.default.addObserver(
-                forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.pictureSuspended = false
+                    self?.pictureSuspended = suspended
                     self?.updatePictureSampling()
                     self?.updateAmbientLighting()
                 }
-            },
+            }
+        }
+        pictureObservers.append(
             NotificationCenter.default.addObserver(
                 forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main
             ) { [weak self] _ in
@@ -256,7 +253,7 @@ final class VideoPresentationView: UIView {
                     #endif
                 }
             }
-        ]
+        )
         #if os(iOS)
         addSubview(reflection)
         reflection.onMirrorActivityChange = { [weak self] in self?.updateColorSampling() }
@@ -454,7 +451,7 @@ final class VideoPresentationView: UIView {
     }
 
     private var permitsAmbientMode: Bool {
-        guard ambientMode, !pictureSuspended, window?.windowScene?.activationState == .foregroundActive,
+        guard ambientMode, !pictureSuspended, window?.windowScene?.isInFront == true,
               !UIAccessibility.isReduceTransparencyEnabled, let engine, surface?.superview === surfaceHost,
               engine.nowPlayingPlayer?.isExternalPlaybackActive != true else { return false }
         #if os(iOS)

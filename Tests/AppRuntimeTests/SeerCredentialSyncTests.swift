@@ -3,7 +3,9 @@ import CoreSecureStore
 import FeatureAuthCore
 import FeatureSyncCloud
 import Foundation
+import Observation
 import SeerService
+import Synchronization
 import XCTest
 @testable import CloudSyncRuntime
 
@@ -20,6 +22,27 @@ final class SeerCredentialSyncTests: XCTestCase {
 
     private func snapshot(_ records: [String: Data], account: String = "A", sequence: UInt64 = 1) -> SyncChannelSnapshot {
         .init(sequence: sequence, authority: "", records: records, cloudAccountID: account)
+    }
+
+    func testPeriodicCaptureOnlyInvalidatesThePermissionPresenterForNewConsent() async throws {
+        let secure = InMemorySecureStore()
+        let sync = SeerCredentialSync(secure: secure, enabled: { true }, roster: { [viewer] in [viewer] }, restored: { _ in })
+        let channel = sync.channel(in: directory)
+        let capture = try XCTUnwrap(channel.captureSnapshot)
+        try await channel.onAccountVerified("A", "")
+        let changed = Mutex(false)
+        withObservationTracking {
+            XCTAssertNil(sync.permission)
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+
+        _ = try await capture(snapshot([:]))
+        XCTAssertFalse(changed.withLock { $0 })
+        try install(SeerAccountConnectionStore(secureStore: secure), profile: viewer)
+        _ = try await capture(snapshot([:]))
+        XCTAssertTrue(changed.withLock { $0 })
+        XCTAssertNotNil(sync.permission)
     }
 
     func testConsentIsBoundToExactSignInAndCloudAccount() async throws {

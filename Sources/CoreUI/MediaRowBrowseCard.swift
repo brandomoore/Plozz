@@ -57,7 +57,7 @@ public struct MediaRowBrowseCard: View {
             .frame(width: width)
             .accessibilityLabel(Text("See all"))
             .accessibilityIdentifier("home-row-see-all")
-            .onChange(of: focused) { _, value in if value { onFocus() } }
+            .onPlozzCardFocusChange($focused) { if $0 { onFocus() } }
     }
 
     @ViewBuilder

@@ -5,6 +5,15 @@ import XCTest
 /// makes that carry across a series, where every episode's files have their own
 /// provider ids and an id-based memory can never match.
 final class MediaVersionDescriptorTests: XCTestCase {
+    func testOlderCompactAudioChoicesStillMatchCorrectedBadges() {
+        let seven = MediaVersion(id: "seven", audioChannels: 7)
+        let master = MediaVersion(id: "master", sourceMetadata: .init(audio: .init(codec: "dts", profile: "MA")))
+        XCTAssertEqual(seven.audioLabel, "6.1")
+        XCTAssertEqual(master.audioLabel, "DTS-HD MA")
+        XCTAssertGreaterThan(MediaVersionDescriptor(audioProfile: "5.1").score(against: seven), 0)
+        XCTAssertGreaterThan(MediaVersionDescriptor(audioProfile: "dts-hd").score(against: master), 0)
+    }
+
     private func version(
         id: String,
         height: Int? = nil,

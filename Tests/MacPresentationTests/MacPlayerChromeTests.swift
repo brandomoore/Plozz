@@ -4,6 +4,8 @@ import AVFoundation
 import Combine
 import CoreModels
 import FeatureAuthCore
+import ProviderJellyfin
+import ProviderPlex
 import ScreenCaptureKit
 import SharedRendering
 import SwiftUI
@@ -674,6 +676,48 @@ final class MacPlayerChromeTests: XCTestCase {
         }
     }
 
+    func testServerDisplayGeometryBeforePlayback() async throws {
+        let http = StubHTTPClient()
+        let address = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        func login(_ kind: ProviderKind) -> UserSession {
+            let server = MediaServer(id: "fixture", name: "Cinema", baseURL: address, provider: kind)
+            return UserSession(server: server, userID: "u1", userName: "Viewer", deviceID: "test", accessToken: "fixture")
+        }
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let provider = JellyfinProvider(session: login(kind), http: http)
+            http.stubPresentation("1", kind: kind, json: """
+            {"Id":"1","Name":"Bay","Type":"Movie","MediaStreams":[
+              {"Index":0,"Type":"Video","Width":720,"Height":576,"AspectRatio":"16:9"}]}
+            """)
+            let item = try await provider.item(id: "1")
+            XCTAssertEqual(item.mediaInfo?.video?.displayAspectRatio, 16.0 / 9)
+        }
+        let plex = PlexProvider(session: login(.plex), http: http)
+        http.stub(pathSuffix: "/library/metadata/1", json: """
+        {"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"movie","title":"Bay","Media":[
+          {"id":1,"aspectRatio":1.78,"Part":[{"id":1,"key":"/p","Stream":[
+            {"streamType":1,"width":720,"height":576,"pixelAspectRatio":"64:45"}]}]},
+          {"id":2,"width":1920,"height":800,"videoResolution":"1080","aspectRatio":"0:0"},
+          {"id":3,"width":720,"height":576,"aspectRatio":"1.78"}]}]}}
+        """)
+        let movie = try await plex.item(id: "1")
+        let versions = movie.versions
+        XCTAssertEqual(versions.first?.sourceMetadata?.video?.displayAspectRatio, 16.0 / 9)
+        XCTAssertEqual(MacPlayer.videoSize(for: versions.first { $0.id == "2" }), CGSize(width: 1920, height: 800))
+        XCTAssertEqual(versions.last?.sourceMetadata?.video?.displayAspectRatio, 1.78)
+    }
+
+    func testInitialVideoSizePrefersDisplayRatioAndFallsBackToCompleteDimensions() throws {
+        let version = MediaVersion(id: "wide", width: 720, height: 576,
+                                   sourceMetadata: .init(video: .init(displayAspectRatio: 16.0 / 9)))
+        let size = try XCTUnwrap(MacPlayer.videoSize(for: version, metadata: .init(video: .init(width: 720, height: 576))))
+        XCTAssertEqual(size.width / size.height, 16.0 / 9, accuracy: 0.0001)
+        XCTAssertEqual(MacPlayer.videoSize(for: nil, metadata: .init(video: .init(width: 1920, height: 800,
+                                                                                  displayAspectRatio: .infinity))),
+                       CGSize(width: 1920, height: 800))
+        XCTAssertNil(MacPlayer.videoSize(for: MediaVersion(id: "unknown", height: 1080)))
+    }
+
     func testTitleDrawersUseMatchingArtworkAndSwitchEpisodes() async throws {
         let movie = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4")))
         let alternate = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "multilingual-boost", withExtension: "mp4")))
@@ -719,7 +763,7 @@ final class MacPlayerChromeTests: XCTestCase {
             case "/Items/e0/PlaybackInfo", "/Items/e1/PlaybackInfo":
                 return .json("""
                 {"MediaSources":[{"Id":"hd","Container":"mp4","SupportsDirectPlay":true,
-                 "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":960,"Height":720}]}]}
+                 "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":960,"Height":720,"AspectRatio":"16:9"}]}]}
                 """)
             case "/Videos/e0/stream.mp4", "/Videos/e1/stream.mp4":
                 for await _ in videoGate.stream { break }
@@ -777,10 +821,20 @@ final class MacPlayerChromeTests: XCTestCase {
         try await waitFor("Cancelling preparation did not restore the browser") {
             window.aspectRatio == .zero && window.frame.size == browserFrame.size
         }
+        var wide = version
+        wide.sourceMetadata = .init(video: .init(width: 960, height: 720, displayAspectRatio: 16.0 / 9))
+        session.play(item, version: wide)
+        XCTAssertNil(session.player)
+        XCTAssertEqual(window.frame.width / window.frame.height, 16.0 / 9, accuracy: 0.005)
+        session.cancelPreparation()
+        try await waitFor("Cancelling widescreen preparation did not restore the browser") {
+            window.aspectRatio == .zero && window.frame.size == browserFrame.size
+        }
         // No local width: the playback response must size the window before presenting the player.
         session.play(item, version: MediaVersion(id: "hd", height: 720, container: "mp4"))
         try await waitFor("Missing buffering player") { session.player != nil }
-        XCTAssertEqual(window.frame.width / window.frame.height, 4.0 / 3, accuracy: 0.005)
+        let loadingFrame = window.frame
+        XCTAssertEqual(loadingFrame.width / loadingFrame.height, 16.0 / 9, accuracy: 0.005)
         XCTAssertFalse(try XCTUnwrap(session.player).engine.hasFirstFrameReadyForDisplay)
         try await captureCompositedPlayer(window, name: "InitialVideoSize")
         videoGate.continuation.finish()
@@ -791,6 +845,8 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(player.engine.volume, 0)
         XCTAssertTrue(player.window === window)
         try await waitFor("Movie did not advance in the actual scene") { player.engine.currentTime > 0.5 }
+        XCTAssertFalse(player.awaitingWindowFit)
+        XCTAssertEqual(window.frame, loadingFrame)
         try await waitFor("The window did not fit the 16:9 video") {
             window.aspectRatio.height > 0 && abs(window.frame.width / window.frame.height - 16.0 / 9) < 0.005
         }
@@ -1328,6 +1384,17 @@ final class MacPlayerChromeTests: XCTestCase {
         XCTAssertEqual(window.frame, frame)
         func checkDrags() throws {
             let state = player.state
+            let beyond = CGPoint(x: frame.width + 50, y: track.midY)
+            try dragSlider(volume, from: CGPoint(x: track.maxX - 9, y: track.midY),
+                           through: [center, CGPoint(x: track.maxX, y: track.midY),
+                                     CGPoint(x: track.maxX + 20, y: track.midY)], to: beyond)
+            XCTAssertEqual(player.volume, 1)
+            XCTAssertEqual(player.engine.volume, 1)
+            try dragSlider(volume, from: center, through: [beyond], to: center)
+            XCTAssertEqual(player.volume, 0.5, accuracy: 0.01)
+            try dragSlider(volume, from: center, through: [beyond], to: CGPoint(x: -40, y: track.midY))
+            XCTAssertEqual(player.volume, 0)
+            XCTAssertEqual(player.engine.volume, 0)
             for start in [
                 CGPoint(x: track.minX + 20, y: track.maxY - 1),
                 CGPoint(x: track.maxX - 20, y: track.minY + 1),

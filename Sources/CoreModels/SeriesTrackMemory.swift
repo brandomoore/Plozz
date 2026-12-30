@@ -25,6 +25,7 @@ public struct SeriesTrackMemory: Sendable {
     let rememberAudio: Bool
     /// Whether per-series subtitle memory is enabled (profile toggle).
     let rememberSubtitle: Bool
+    private let zoomPlatform: VideoZoomDefaults.Platform?
 
     /// The side effects the caller should apply to live playback after a
     /// cross-server reconcile. Fields default to "nothing to do".
@@ -40,11 +41,13 @@ public struct SeriesTrackMemory: Sendable {
     }
 
     public init(store: (any SeriesTrackPreferenceStoring)?, accountFallbackID: String?,
-                rememberAudio: Bool, rememberSubtitle: Bool) {
+                rememberAudio: Bool, rememberSubtitle: Bool,
+                zoomPlatform: VideoZoomDefaults.Platform? = nil) {
         self.store = store
         self.accountFallbackID = accountFallbackID
         self.rememberAudio = rememberAudio
         self.rememberSubtitle = rememberSubtitle
+        self.zoomPlatform = zoomPlatform
     }
 
     // MARK: Key derivation
@@ -176,12 +179,19 @@ public struct SeriesTrackMemory: Sendable {
 
     // MARK: Title zoom
 
+    // Track choices stay shared. Legacy zoom on an unqualified title has no
+    // known device type, so it must not override any platform's default.
+    private func zoomKeys(_ keys: [String]) -> [String] {
+        guard let zoomPlatform else { return [] }
+        return keys.map { "zoom:\(zoomPlatform.rawValue):\($0)" }
+    }
+
     public func rememberedVideoZoom(for item: MediaItem) -> VideoZoomPreference? {
-        firstVideoZoom(preferenceKeys(for: item))
+        firstVideoZoom(zoomKeys(preferenceKeys(for: item)))
     }
 
     public func recordVideoZoom(_ zoom: VideoZoomPreference, for item: MediaItem) {
-        for key in preferenceKeys(for: item) {
+        for key in zoomKeys(preferenceKeys(for: item)) {
             store?.setVideoZoom(zoom, forKey: key)
         }
     }
@@ -239,12 +249,14 @@ public struct SeriesTrackMemory: Sendable {
             }
         }
 
+        let localZoomKeys = zoomKeys(localKeys)
+        let crossZoomKeys = zoomKeys(crossKeys)
         if viewerChangedVideoZoom {
-            if let zoom = firstVideoZoom(localKeys) {
-                for key in allKeys { store.setVideoZoom(zoom, forKey: key) }
+            if let zoom = firstVideoZoom(localZoomKeys) {
+                for key in crossZoomKeys { store.setVideoZoom(zoom, forKey: key) }
             }
-        } else if let zoom = firstVideoZoom(crossKeys), zoom != firstVideoZoom(localKeys) {
-            for key in localKeys { store.setVideoZoom(zoom, forKey: key) }
+        } else if let zoom = firstVideoZoom(crossZoomKeys), zoom != firstVideoZoom(localZoomKeys) {
+            for key in localZoomKeys { store.setVideoZoom(zoom, forKey: key) }
             outcome.importedVideoZoom = zoom
         }
 

@@ -5,6 +5,20 @@ import Foundation
 public enum MediaSourceDisplayName {
     private static let fileNameQueryKeys: Set<String> = ["filename", "file_name"]
 
+    /// Unlike a filename, a formatter can use spaced slashes to separate languages.
+    /// Reject locators and opaque identifiers rather than displaying their raw text.
+    static func serverDescription(from rawValue: String?) -> String? {
+        guard let value = nonempty(rawValue),
+              !value.contains("://"), !value.contains("\\"), !value.contains("?"),
+              !value.contains("="), !value.contains("//"),
+              value.range(of: #"(?:^|\s)/\S|(?i:\b(?:file:|magnet:|bearer\s|authorization:))"#,
+                          options: .regularExpression) == nil else { return nil }
+        let lines = value.components(separatedBy: .newlines).compactMap(nonempty)
+        guard !lines.contains(where: isOpaqueComponent),
+              lines.count > 1 || (!hasMediaExtension(value) && !value.contains("/")) else { return nil }
+        return value
+    }
+
     public static func name(from rawValue: String?) -> String? {
         guard let value = nonempty(rawValue) else { return nil }
         let lines = value.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)

@@ -112,6 +112,16 @@ actor ShareCatalogStore {
     /// Runtime-only credential-safe context used solely to materialize transport
     /// references. The SQLite inventory never stores credentials, endpoints, or URLs.
     private var artworkReferenceContext: (accountID: String, credentialRevision: CredentialRevision)?
+    /// Folder paths behind the cover references handed out for folders no scan has listed.
+    private let unlistedCoverFolders: NSCache<NSString, NSString> = {
+        let paths = NSCache<NSString, NSString>()
+        paths.countLimit = 8_192
+        return paths
+    }()
+    /// Part of every such reference, so that a tile asks again after a relaunch, when
+    /// the paths above are gone, and once the answer it was given has aged.
+    private var unlistedCoverCheck = (revision: UUID(), startedAt: Date())
+    static let unlistedCoverLifetime: TimeInterval = 5 * 60
     /// Persisted only as an opaque hash of account identity + credential revision.
     /// This avoids rematerializing every item after a process relaunch while never
     /// storing credentials or artwork paths in catalog metadata.
@@ -1346,28 +1356,178 @@ actor ShareCatalogStore {
         }
     }
 
+    /// One displayable artwork file, in the column order `artworkRow` reads.
+    private struct ArtworkRow {
+        var placement: ArtworkPlacement
+        var path: String
+        var catalogArtworkID: String
+        var size: Int64
+        var modifiedAt: Date
+        var stableID: String?
+        var etag: String?
+        var fingerprint: String
+        var contentType: String?
+        var width: Int?
+        var height: Int?
+        var rank: Int
+        var scanGenerationBound: Bool
+        var lastScan: Int64
+    }
+
+    private func artworkRow(_ stmt: OpaquePointer?) -> ArtworkRow? {
+        guard let placement = columnText(stmt, 0).map(ArtworkPlacement.init(rawValue:)),
+              let path = columnText(stmt, 1),
+              let catalogArtworkID = columnText(stmt, 2),
+              let fingerprint = columnText(stmt, 7) else { return nil }
+        return .init(
+            placement: placement, path: path, catalogArtworkID: catalogArtworkID,
+            size: sqlite3_column_int64(stmt, 3),
+            modifiedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4)),
+            stableID: columnText(stmt, 5), etag: columnText(stmt, 6),
+            fingerprint: fingerprint, contentType: columnText(stmt, 8),
+            width: columnOptInt(stmt, 9), height: columnOptInt(stmt, 10),
+            rank: Int(sqlite3_column_int64(stmt, 11)),
+            scanGenerationBound: sqlite3_column_int64(stmt, 12) != 0,
+            lastScan: sqlite3_column_int64(stmt, 13)
+        )
+    }
+
+    private func networkArtworkReference(
+        _ row: ArtworkRow,
+        context: (accountID: String, credentialRevision: CredentialRevision)
+    ) -> NetworkArtworkReference? {
+        guard let identity = artworkIdentity(stableID: row.stableID, etag: row.etag, modifiedAt: row.modifiedAt),
+              let representation = try? RemoteFileRepresentation(
+                size: row.size, identity: identity, consistency: .changeDetecting
+              ) else { return nil }
+        return try? NetworkArtworkReference(
+            accountID: context.accountID, credentialRevision: context.credentialRevision,
+            catalogArtworkID: row.catalogArtworkID, representation: representation,
+            sourceRevision: opaqueArtworkRevision(
+                accountID: context.accountID,
+                path: row.path,
+                fingerprint: artworkSourceFingerprint(
+                    fingerprint: row.fingerprint,
+                    scanGenerationBound: row.scanGenerationBound,
+                    lastScan: row.lastScan
+                )
+            ),
+            contentType: row.contentType,
+            dimensions: dimensions(width: row.width, height: row.height)
+        )
+    }
+
+    // MARK: - Folder covers
+
+    func foldersWithCovers(_ items: [MediaItem], usingInventory: Bool) async -> [MediaItem] {
+        await foldersWithCovers(items, usingInventory: usingInventory, now: Date())
+    }
+
+    func foldersWithCovers(_ items: [MediaItem], usingInventory: Bool, now: Date) async -> [MediaItem] {
+        await withCatalogRead(unavailable: items) {
+            guard let context = artworkReferenceContext else { return items }
+            // A folder that stands for a title or season already shows that title's artwork.
+            let paths = items.map { item in
+                item.artworkLookupSubject == nil && item.artworkSelections.isEmpty && item.posterURL == nil
+                    ? ShareCatalogBrowseProjection.folderPath(item) : nil
+            }
+            let inventoried = usingInventory
+                ? inventoriedFolderCovers(paths.compactMap { $0 }, context: context) : [:]
+            if now.timeIntervalSince(unlistedCoverCheck.startedAt) >= Self.unlistedCoverLifetime {
+                unlistedCoverCheck = (UUID(), now)
+            }
+            return zip(items, paths).map { item, path in
+                guard let path,
+                      let covers = inventoried[path]
+                          ?? unlistedFolderCover(path, context: context).map({ [$0] }),
+                      !covers.isEmpty else { return item }
+                var item = item
+                item.artworkSelections = [.init(placement: .poster, references: covers.map { .networkFile($0) })]
+                return item
+            }
+        }
+    }
+
+    /// Covers of the folders a scan has listed. A listed folder without a picture
+    /// maps to an empty list; a folder no scan has listed is absent. So is one named
+    /// like a folder of extras, where a scan records videos but no artwork.
+    private func inventoriedFolderCovers(
+        _ paths: [String],
+        context: (accountID: String, credentialRevision: CredentialRevision)
+    ) -> [String: [NetworkArtworkReference]] {
+        var covers: [String: [NetworkArtworkReference]] = [:]
+        let paths = paths.filter { ShareExtraDiscoveryPolicy.folderKind(($0 as NSString).lastPathComponent) == nil }
+        for start in stride(from: 0, to: paths.count, by: 150) {
+            let chunk = Array(paths[start..<min(start + 150, paths.count)])
+            query("SELECT rel_path FROM dir_state WHERE rel_path IN (\(placeholders(chunk.count)));", bind: { stmt in
+                for (offset, path) in chunk.enumerated() { self.bindText(stmt, Int32(offset + 1), path) }
+            }) { stmt in
+                if let path = self.columnText(stmt, 0) { covers[path] = [] }
+            }
+            let ranked = Dictionary(grouping: storedArtworkCandidates(inDirectories: Set(chunk)), by: \.parentDir)
+                .filter { covers[$0.key] != nil }
+                .mapValues { ShareFolderCoverPolicy.covers(in: $0).map(\.relPath) }
+            let files = ranked.values.flatMap { $0 }
+            guard !files.isEmpty else { continue }
+            var references: [String: NetworkArtworkReference] = [:]
+            query("""
+            SELECT 'poster',f.rel_path,f.catalog_artwork_id,f.size,f.modified_at,f.stable_file_id,f.strong_etag,
+                   f.fingerprint,f.content_type,f.width,f.height,0,
+                   f.scan_generation_bound,f.last_scan
+            FROM local_artwork_files f
+            WHERE f.probe_status IN ('pending','unvalidated','validated')
+              AND f.rel_path IN (\(placeholders(files.count)));
+            """, bind: { stmt in
+                for (offset, path) in files.enumerated() { self.bindText(stmt, Int32(offset + 1), path) }
+            }) { stmt in
+                guard let row = self.artworkRow(stmt) else { return }
+                references[row.path] = self.networkArtworkReference(row, context: context)
+            }
+            for (folder, files) in ranked { covers[folder] = files.compactMap { references[$0] } }
+        }
+        return covers
+    }
+
+    /// Stands in for the cover of a folder no scan has listed. The folder's path
+    /// stays here: a reference may be persisted with its item, a path may not.
+    private func unlistedFolderCover(
+        _ path: String,
+        context: (accountID: String, credentialRevision: CredentialRevision)
+    ) -> NetworkArtworkReference? {
+        let id = NetworkArtworkReference.folderCoverPrefix + opaqueArtworkRevision(accountID: context.accountID, path: path, fingerprint: "cover")
+        let revision = opaqueArtworkRevision(
+            accountID: context.accountID, path: path, fingerprint: unlistedCoverCheck.revision.uuidString
+        )
+        guard let identity = try? RemoteFileIdentity(kind: .snapshot, value: revision),
+              let representation = try? RemoteFileRepresentation(
+                size: 0, identity: identity, consistency: .changeDetecting
+              ),
+              let reference = try? NetworkArtworkReference(
+                accountID: context.accountID, credentialRevision: context.credentialRevision,
+                catalogArtworkID: id, representation: representation,
+                sourceRevision: revision
+              ) else { return nil }
+        unlistedCoverFolders.setObject(path as NSString, forKey: id as NSString)
+        return reference
+    }
+
+    func unlistedCoverFolder(for reference: NetworkArtworkReference) -> String? {
+        guard let context = artworkReferenceContext,
+              context.accountID == reference.accountID,
+              context.credentialRevision == reference.credentialRevision else { return nil }
+        return unlistedCoverFolders.object(forKey: reference.catalogArtworkID as NSString) as String?
+    }
+
+    private func placeholders(_ count: Int) -> String {
+        Array(repeating: "?", count: count).joined(separator: ",")
+    }
+
     @discardableResult
     private func materializeArtworkSelectionsInTransaction(itemID: String) -> Bool {
         guard let context = artworkReferenceContext else {
             return artworkRepo.replaceSelections(itemID: itemID, fields: [], now: Date())
         }
-        struct Row {
-            var placement: ArtworkPlacement
-            var path: String
-            var catalogArtworkID: String
-            var size: Int64
-            var modifiedAt: Date
-            var stableID: String?
-            var etag: String?
-            var fingerprint: String
-            var contentType: String?
-            var width: Int?
-            var height: Int?
-            var rank: Int
-            var scanGenerationBound: Bool
-            var lastScan: Int64
-        }
-        var rows: [Row] = []
+        var rows: [ArtworkRow] = []
         query("""
         SELECT a.placement,f.rel_path,f.catalog_artwork_id,f.size,f.modified_at,f.stable_file_id,f.strong_etag,
                f.fingerprint,f.content_type,f.width,f.height,a.rank,
@@ -1385,21 +1545,7 @@ actor ShareCatalogStore {
           )
         ORDER BY a.placement,a.rank,f.rel_path;
         """, bind: { self.bindText($0, 1, itemID) }) { stmt in
-            guard let placement = self.columnText(stmt, 0).map(ArtworkPlacement.init(rawValue:)),
-                  let path = self.columnText(stmt, 1),
-                  let catalogArtworkID = self.columnText(stmt, 2),
-                  let fingerprint = self.columnText(stmt, 7) else { return }
-            rows.append(.init(
-                placement: placement, path: path, catalogArtworkID: catalogArtworkID,
-                size: sqlite3_column_int64(stmt, 3),
-                modifiedAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4)),
-                stableID: self.columnText(stmt, 5), etag: self.columnText(stmt, 6),
-                fingerprint: fingerprint, contentType: self.columnText(stmt, 8),
-                width: self.columnOptInt(stmt, 9), height: self.columnOptInt(stmt, 10),
-                rank: Int(sqlite3_column_int64(stmt, 11)),
-                scanGenerationBound: sqlite3_column_int64(stmt, 12) != 0,
-                lastScan: sqlite3_column_int64(stmt, 13)
-            ))
+            if let row = self.artworkRow(stmt) { rows.append(row) }
         }
         let byPlacement = Dictionary(grouping: rows, by: \.placement)
         var detailOrder: [ShareArtworkRankedCandidate]?
@@ -1425,27 +1571,7 @@ actor ShareCatalogStore {
             let ordered = placement == .detailBackdrop ? (detailOrder ?? ranked) : ranked
             let references = ordered.compactMap { ranked -> ArtworkReference? in
                 guard let row = (byPlacement[placement] ?? []).first(where: { $0.path == ranked.relPath }),
-                      let identity = artworkIdentity(
-                        stableID: row.stableID, etag: row.etag, modifiedAt: row.modifiedAt
-                      ),
-                      let representation = try? RemoteFileRepresentation(
-                        size: row.size, identity: identity, consistency: .changeDetecting
-                      ),
-                      let reference = try? NetworkArtworkReference(
-                        accountID: context.accountID, credentialRevision: context.credentialRevision,
-                        catalogArtworkID: row.catalogArtworkID, representation: representation,
-                        sourceRevision: opaqueArtworkRevision(
-                            accountID: context.accountID,
-                            path: row.path,
-                            fingerprint: artworkSourceFingerprint(
-                                fingerprint: row.fingerprint,
-                                scanGenerationBound: row.scanGenerationBound,
-                                lastScan: row.lastScan
-                            )
-                        ),
-                        contentType: row.contentType,
-                        dimensions: dimensions(width: row.width, height: row.height)
-                      ) else { return nil }
+                      let reference = networkArtworkReference(row, context: context) else { return nil }
                 return .networkFile(reference)
             }
             guard !references.isEmpty,
@@ -1480,7 +1606,7 @@ actor ShareCatalogStore {
         return try? ArtworkDimensions(width: width, height: height)
     }
 
-    private func opaqueArtworkRevision(accountID: String, path: String, fingerprint: String) -> String {
+    nonisolated func opaqueArtworkRevision(accountID: String, path: String, fingerprint: String) -> String {
         var hash: UInt64 = 0xcbf29ce484222325
         for byte in "\(accountID)|\(path)|\(fingerprint)|artwork-v1".utf8 {
             hash = (hash ^ UInt64(byte)) &* 0x100000001b3

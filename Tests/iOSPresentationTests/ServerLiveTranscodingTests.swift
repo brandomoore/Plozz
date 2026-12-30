@@ -4,6 +4,7 @@ import AVFoundation
 import AVKit
 import CoreModels
 import CoreNetworking
+import CoreUI
 import EnginePlozzigen
 import UIKit
 import XCTest
@@ -492,7 +493,7 @@ final class ServerLiveTranscodingTests: XCTestCase {
             if let zoom = visit.saveZoom { model.controls.videoZoom.settings = zoom }
             let loadedItem = try XCTUnwrap(model.trackRequest?.item)
             let memory = SeriesTrackMemory(store: store, accountFallbackID: accountID,
-                                           rememberAudio: false, rememberSubtitle: true)
+                                           rememberAudio: false, rememberSubtitle: true, zoomPlatform: .current)
             XCTAssertEqual(memory.rememberedVideoZoom(for: loadedItem), visit.saveZoom ?? visit.expected)
             if visit.saveAudio || visit.rememberedAudio {
                 XCTAssertTrue(LanguageMatch.matches(memory.rememberedAudioLanguage(for: loadedItem), language))

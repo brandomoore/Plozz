@@ -130,6 +130,11 @@ struct HomeHeroView: View {
     @Environment(\.seasonRequestContextID) private var seasonRequestContextID
     @Environment(\.plozzArtworkPolicy) var artworkPolicy
 
+    /// Home can mount before the app is in front. Until the scene has been active once, no trailer starts; a later
+    /// interruption (Control Center, the app switcher) leaves a playing one alone.
+    @State private var hasBeenActive = false
+    private var mayStartTrailer: Bool { hasBeenActive || scenePhase == .active }
+
     /// The index of the slide currently fronted.
     /// Internal (not private) so the artwork extension in a sibling file can center
     /// its preload window on the current slide; still owned only by this view.
@@ -148,6 +153,8 @@ struct HomeHeroView: View {
     /// container `onMoveCommand` read the *post-move* button on device and paged
     /// the instant focus merely landed on an edge button — the bug this fixes.)
     @State private var selectedButton: Int = 0
+    @State private var unavailableMovie: DetailInventoryTarget.ID?
+    @Environment(\.detailPlaybackPreparation) private var preparation
     /// Uptime of the last `activateSelected` dispatch, used to de-dupe the two
     /// Select paths (SwiftUI tap + window recognizer) into one activation.
     @State private var lastActivateAt: TimeInterval = 0
@@ -313,7 +320,7 @@ struct HomeHeroView: View {
     private var preparedPlayItem: MediaItem? {
         guard isFrontmost, !pausedForRows, heroVisible, metadataVisible, let current,
               untouchedSlide.allowsPreparation(of: current.id),
-              primaryButton(for: current) == .play else { return nil }
+              heroCTA(for: current) == .play else { return nil }
         return current
     }
 
@@ -392,6 +399,8 @@ struct HomeHeroView: View {
     /// The leading primary button for `item`, or `nil` when the slide offers no
     /// primary action (a not-owned featured title with Seerr disconnected).
     private func primaryButton(for item: MediaItem) -> HeroButton? {
+        if item.kind == .movie, let unavailableMovie,
+           preparation.heroInventoryTarget(for: item)?.id == unavailableMovie { return nil }
         if item.kind == .series, seerConnected, canRequestDiscoveryItem(item), onRequestSeasons != nil,
            !item.hasPlayableLibraryTarget() {
             return .request
@@ -545,7 +554,11 @@ struct HomeHeroView: View {
             scopeID: exposureScopeID,
             onExposure: onItemExposed
         )
-        .heroPlaybackPreparation(for: preparedPlayItem)
+        .heroPlaybackPreparation(for: preparedPlayItem, unavailableMovie: $unavailableMovie)
+        .onChange(of: unavailableMovie) { _, _ in
+            guard let current else { return }
+            selectedButton = min(selectedButton, max(0, buttons(for: current).count - 1))
+        }
         .confirmationDialog(
             seasonPickerItem?.title ?? "Request Seasons",
             isPresented: Binding(
@@ -686,16 +699,18 @@ struct HomeHeroView: View {
         // Keep only the fronted slide's current warm pass alive. Rapid paging
         // cancels the old five-slide window before it can keep downloading and
         // decoding artwork the user has already skipped.
-        .task(id: ArtworkResolutionKey(
+        .task(id: showcaseSuspended ? nil : ArtworkResolutionKey(
             slideToken: slideToken, index: index, policyIdentity: artworkPolicy.heroPolicy.identity
         )) {
+            guard !showcaseSuspended else { return }
             await resolveArtwork(around: index)
         }
         // A cheap 768px preview for every configured hero slide makes even a
         // 20-item fly-through immediate. This task survives page changes; all work
         // stays behind the shared background limiter and full hero art still has
         // foreground priority.
-        .task(id: ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+        .task(id: showcaseSuspended ? nil : ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+            guard !showcaseSuspended else { return }
             await warmHeroPreviews()
         }
         // Every schedule already on disk, published before a single request — a
@@ -717,8 +732,12 @@ struct HomeHeroView: View {
         // network fetch plus decode/analysis. Warm them in likely paging order so
         // each slide arrives with its final identity instead of replacing a settled
         // text title. The shared limiter keeps this behind foreground artwork.
-        .task(id: ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+        .task(id: showcaseSuspended ? nil : ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+            guard !showcaseSuspended else { return }
             await warmHeroLogos()
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { hasBeenActive = true }
         }
         // Fast/local trailers only: resolution and the three-second still-image
         // lead-in overlap. The same single player persists into detail navigation.
@@ -727,7 +746,7 @@ struct HomeHeroView: View {
                 + " enabled=\(backgroundSettings.homeTrailerPlaybackEnabled) front=\(isFrontmost)"
                 + " suspended=\(showcaseSuspended) featured=\(trailerController.isFeaturedReserved)"
                 + " fullscreen=\(trailerController.isFullScreen)")
-            guard !trailerController.isFullScreen else { return }
+            guard !trailerController.isFullScreen, mayStartTrailer else { return }
             guard isFrontmost, !showcaseSuspended, !trailerController.isFeaturedReserved, backgroundSettings.homeTrailerPlaybackEnabled,
                   let item = current else {
                 // When detail is pushed over Home, relinquish control without
@@ -960,7 +979,7 @@ struct HomeHeroView: View {
     }
 
     private var trailerTaskKey: String {
-        "\(current?.id ?? "-")|\(backgroundSettings.homeTrailerPlaybackEnabled)|\(isFrontmost)|\(trailerController.isFeaturedReserved)|\(showcaseSuspended)|\(trailerController.isFullScreen)"
+        "\(current?.id ?? "-")|\(backgroundSettings.homeTrailerPlaybackEnabled)|\(isFrontmost)|\(trailerController.isFeaturedReserved)|\(showcaseSuspended)|\(trailerController.isFullScreen)|\(mayStartTrailer)"
     }
 
     // MARK: - Content column
@@ -1205,7 +1224,9 @@ struct HomeHeroView: View {
                 neighbours: foregroundNeighbours(for: item),
                 logoFallbacks: foregroundLogoFallbacks(for: item),
                 logoReferences: foregroundLogoReferences(for: item),
-                backgroundSample: displayedArtwork?.sample(for: item.id),
+                // The hidden carousel shares this state with Showcase. Observing
+                // it here rebuilds the carousel for every settled row poster.
+                backgroundSample: showcaseSuspended ? nil : displayedArtwork?.sample(for: item.id),
                 metadataVisible: metadataVisible,
                 logoSize: settings.logoSize,
                 textSize: settings.textSize,
@@ -1374,7 +1395,7 @@ struct HomeHeroView: View {
     /// prepare off-transition so a page finds the model + logo already warm. Built
     /// with a neutral selection/focus (the real page re-applies the correct one).
     private func foregroundNeighbours(for item: MediaItem) -> [HeroForegroundModel] {
-        guard items.count > 1 else { return [] }
+        guard !showcaseSuspended, items.count > 1 else { return [] }
         let current = items.firstIndex(where: { $0.id == item.id }) ?? index
         let previous = (current - 1 + items.count) % items.count
         let next = (current + 1) % items.count

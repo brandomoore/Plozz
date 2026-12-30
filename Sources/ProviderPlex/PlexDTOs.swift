@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 
 // MARK: - Plex API DTOs
@@ -421,6 +422,7 @@ struct PlexMedia: Decodable {
     /// count. Used as a fallback so episode rails still earn resolution/audio
     /// badges without a full per-item metadata fetch.
     let videoResolution: String?
+    let aspectRatio: VideoRatio?
     let width: Int?
     let height: Int?
     let audioChannels: Int?
@@ -444,6 +446,7 @@ struct PlexMedia: Decodable {
         videoCodec = c.flexibleString(.videoCodec)
         audioCodec = c.flexibleString(.audioCodec)
         videoResolution = c.flexibleString(.videoResolution)
+        aspectRatio = try c.decodeIfPresent(VideoRatio.self, forKey: .aspectRatio)
         width = c.flexibleInt(.width)
         height = c.flexibleInt(.height)
         audioChannels = c.flexibleInt(.audioChannels)
@@ -455,7 +458,7 @@ struct PlexMedia: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case id, duration, bitrate, container, videoCodec, audioCodec, videoResolution
-        case width, height, audioChannels, videoProfile, audioProfile, videoStreamDisplayTitle, Part
+        case width, height, aspectRatio, audioChannels, videoProfile, audioProfile, videoStreamDisplayTitle, Part
     }
 }
 
@@ -541,6 +544,7 @@ struct PlexStream: Decodable {
     // Video facts
     let width: Int?
     let height: Int?
+    let pixelAspectRatio: VideoRatio?
     let frameRate: Double?
     let bitDepth: Int?
     let scanType: String?
@@ -586,6 +590,7 @@ struct PlexStream: Decodable {
         width = c.flexibleInt(.width)
         height = c.flexibleInt(.height)
         frameRate = c.flexibleDouble(.frameRate)
+        pixelAspectRatio = try c.decodeIfPresent(VideoRatio.self, forKey: .pixelAspectRatio)
         bitDepth = c.flexibleInt(.bitDepth)
         scanType = c.flexibleString(.scanType)
         colorTrc = c.flexibleString(.colorTrc)
@@ -604,7 +609,7 @@ struct PlexStream: Decodable {
         case id, streamType, index, codec, profile, language, languageTag, languageCode
         case displayTitle, extendedDisplayTitle, selected, `default`, forced, key
         case title, hearingImpaired, visualImpaired
-        case width, height, frameRate, bitDepth, scanType, colorTrc
+        case width, height, pixelAspectRatio, frameRate, bitDepth, scanType, colorTrc
         case DOVIPresent, DOVIProfile, DOVILevel, DOVIBLPresent, DOVIBLCompatID
         case channels, samplingRate, audioChannelLayout, bitrate
     }

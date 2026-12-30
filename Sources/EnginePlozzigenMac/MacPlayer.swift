@@ -291,9 +291,16 @@ package final class MacPlayer {
         return false
     }
     package static func videoSize(for version: MediaVersion?, metadata: MediaSourceMetadata? = nil) -> CGSize? {
-        if let stream = metadata?.video ?? version?.sourceMetadata?.video,
-           let width = stream.width, let height = stream.height, width > 0, height > 0 {
-            return CGSize(width: width, height: height)
+        let streams = [metadata?.video, version?.sourceMetadata?.video].compactMap { $0 }
+        for stream in streams {
+            if let ratio = stream.displayAspectRatio, ratio.isFinite, ratio > 0 {
+                return CGSize(width: ratio, height: 1)
+            }
+        }
+        for stream in streams {
+            if let width = stream.width, let height = stream.height, width > 0, height > 0 {
+                return CGSize(width: width, height: height)
+            }
         }
         guard let width = version?.width, let height = version?.height, width > 0, height > 0 else { return nil }
         return CGSize(width: width, height: height)
@@ -305,15 +312,25 @@ package final class MacPlayer {
         return Self.videoSize(for: selected, metadata: video.sourceMetadata)
     }
 
-    package var videoPresentationSizes: AnyPublisher<CGSize, Never> {
+    package var awaitingWindowFit: Bool {
+        get { timeline.awaitingWindowFit }
+        set { timeline.awaitingWindowFit = newValue }
+    }
+
+    package var videoPresentationSizes: AnyPublisher<(display: CGSize, probe: CGSize, ready: Bool), Never> {
         let native = engine.$currentAVPlayerItem.map { item -> AnyPublisher<CGSize, Never> in
             guard let item else { return Just(.zero).eraseToAnyPublisher() }
             return item.publisher(for: \.presentationSize).eraseToAnyPublisher()
         }.switchToLatest()
-        return engine.$softwareDisplaySize.combineLatest(native)
-            .map { software, native in software ?? native }
-            .removeDuplicates()
+        // Read the completed probe on the next main turn: pixel aspect is assigned after height.
+        return engine.$softwareDisplaySize.combineLatest(native, engine.$sourceVideoHeight, engine.$hasFirstFrameReadyForDisplay)
             .receive(on: DispatchQueue.main)
+            .compactMap { [weak engine] software, native, _, ready in
+                guard let engine else { return nil }
+                let probe = CGSize(width: Double(engine.sourceVideoWidth) * engine.sourceVideoPixelAspectRatio,
+                                   height: Double(engine.sourceVideoHeight))
+                return (display: software ?? native, probe: probe, ready: ready)
+            }
             .eraseToAnyPublisher()
     }
     package var musicPaused: Bool { isMusic && state == .paused }
@@ -500,6 +517,7 @@ package final class MacPlayer {
     }
 
     private struct TimelineInteraction {
+        var awaitingWindowFit = false
         var preparingDiscResume = false
         var scrubbing = false
         var expanded = false
@@ -1266,7 +1284,9 @@ package struct MacPlayerView: View {
             Color.black
             AetherPlayerSurface(engine: player.engine)
                 .allowsHitTesting(false)
-            if player.preparingDiscResume { Color.black.allowsHitTesting(false) }
+            if player.preparingDiscResume || (!tiled && player.awaitingWindowFit) {
+                Color.black.allowsHitTesting(false)
+            }
             if !tiled {
                 VideoWindowSurface(player: player)
                 MacVideoChrome(player: player, visible: player.showsVideoControls, close: close, multiview: multiview)
@@ -2078,15 +2098,39 @@ package struct MacPlayerVolume: NSViewRepresentable {
         override var adjustmentStep: Double { 0.05 }
         override var mouseDownCanMoveWindow: Bool { false }
 
-        override func mouseDown(with event: NSEvent) { track(event) }
+        private var grabOffset: CGFloat?
+
+        override func mouseDown(with event: NSEvent) {
+            grabOffset = nil
+            track(event)
+        }
+
         override func mouseDragged(with event: NSEvent) { track(event) }
 
-        private func track(_ event: NSEvent) {
-            // A speaker or padding press must not jump straight to full volume.
-            // Once the pointer reaches the rail, the native cell owns the rest of the drag.
-            guard isEnabled, let cell, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-            cell.trackMouse(with: event, in: bounds, of: self, untilMouseUp: true)
+        override func mouseUp(with event: NSEvent) {
+            guard grabOffset != nil else { return }
+            track(event)
+            grabOffset = nil
             player?.reveal()
+        }
+
+        private func track(_ event: NSEvent) {
+            guard isEnabled, let cell = cell as? NSSliderCell else { return }
+            let point = convert(event.locationInWindow, from: nil)
+            let knob = cell.knobRect(flipped: isFlipped)
+            if grabOffset == nil {
+                // Speaker and padding presses only engage once the drag reaches the rail.
+                guard bounds.contains(point) else { return }
+                grabOffset = event.type == .leftMouseDown && knob.contains(point) ? point.x - knob.midX : 0
+            }
+            // Native cell tracking can snap back to an earlier value outside the window.
+            let rail = cell.barRect(flipped: isFlipped).insetBy(dx: knob.width / 2, dy: 0)
+            guard let grabOffset, rail.width > 0 else { return }
+            let fraction = min(1, max(0, (point.x - grabOffset - rail.minX) / rail.width))
+            let value = userInterfaceLayoutDirection == .rightToLeft ? 1 - fraction : fraction
+            guard doubleValue != value else { return }
+            doubleValue = value
+            sendAction(action, to: target)
         }
 
         @objc func changed() { player?.volume = doubleValue }

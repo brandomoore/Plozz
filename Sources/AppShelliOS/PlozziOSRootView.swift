@@ -671,6 +671,7 @@ public struct PlozziOSRootView: View {
         )
         .environment(\.plozzShowsContentRatings, appModel.settings.contentRatings.showsRatings)
         .environment(\.discPlaybackDefault, appModel.settings.playback.settings.discPlayback)
+        .environment(\.useServerVersionFormatting, appModel.settings.playback.settings.useServerVersionFormatting)
         .environment(
             \.versionPickerAudioLanguage,
             appModel.settings.playback.settings.audioLanguagePreference.explicitLanguageCode
@@ -1661,12 +1662,9 @@ struct PlozziOSTabShell: View {
     }
 
     private func refreshWatchlistNavigation() {
-        if let hasItems = appModel.navigationWatchlistHasItems {
-            appModel.settings.navigation.hasWatchlistItems = hasItems
-            appModel.settings.navigation.hasWatchlistTitles =
-                appModel.resolvedUniversalWatchlistItems(candidates: []).contains {
-                    $0.kind == .movie || $0.kind == .series
-                }
+        if let availability = appModel.navigationWatchlistAvailability {
+            appModel.settings.navigation.hasWatchlistItems = availability.hasItems
+            appModel.settings.navigation.hasWatchlistTitles = availability.hasTitles
         }
     }
 

@@ -15,7 +15,7 @@ final class DetailPrimaryFocusHostedTests: XCTestCase {
         let series = MediaItem(id: "rail-height", title: "Series", kind: .series, allowsTitleBasedMetadataMatching: false)
         for cardHeight: CGFloat in [459, 674] {
             let browser = SeriesEpisodeBrowser(
-                series: series, recedeModel: SeriesHeroRecedeModel(), showsSeasons: false, focusAnchorID: "anchor",
+                series: series, isReceded: .constant(false), showsSeasons: false, focusAnchorID: "anchor",
                 seasonContent: { EmptyView() },
                 episodeContent: {
                     ScrollView(.horizontal) {

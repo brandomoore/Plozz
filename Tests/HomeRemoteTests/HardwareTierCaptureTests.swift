@@ -23,7 +23,7 @@ final class HardwareTierCaptureTests: XCTestCase {
                 XCTAssertTrue(app.staticTexts["Production Home ready"].waitForExistence(timeout: 30))
                 settle()
                 capture(app, name: "home-showcase-\(background)-\(tier)")
-                // Into the rows: the Showcase viewport edge (mask vs. clip) is visible here.
+                // Into the rows: the Showcase viewport edge is visible here.
                 XCUIRemote.shared.press(.down)
                 settle()
                 capture(app, name: "home-showcase-rows-\(background)-\(tier)")
@@ -31,8 +31,7 @@ final class HardwareTierCaptureTests: XCTestCase {
         }
     }
 
-    /// Scrolls the upper Showcase rows across the viewport's top edge (the
-    /// legacy clip vs. the standard mask fade), then walks back up and checks
+    /// Scrolls the upper Showcase rows across the viewport fade, then walks back up and checks
     /// that focus lands on the same first-row card on both tiers.
     func testShowcaseRowsScrollPastTheTopEdgeAndReturnFocusUpOnBothTiers() throws {
         try requireCapture()

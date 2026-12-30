@@ -97,22 +97,31 @@ struct MediaRowRefreshIndicator: View {
     }
 }
 
+extension EnvironmentValues {
+    /// Extend the first movie row's native viewport above the fold without
+    /// changing its layout or exposing artwork on the resting hero.
+    @Entry package var railTopFocusClearance: CGFloat = 0
+}
+
 public struct MediaRowScroll<Content: View>: View {
+    @Environment(\.railTopFocusClearance) private var topFocusClearance
     #if os(iOS)
     @Environment(\.plozzCardStyle) private var cardStyle
     #endif
     private let metrics: PlozzMetrics
     private let leadingInset: CGFloat
     private let trailingInset: CGFloat
+    private let windowed: Bool
     private let content: Content
 
     public init(
-        metrics: PlozzMetrics, leadingInset: CGFloat, trailingInset: CGFloat,
+        metrics: PlozzMetrics, leadingInset: CGFloat, trailingInset: CGFloat, windowed: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.metrics = metrics
         self.leadingInset = leadingInset
         self.trailingInset = trailingInset
+        self.windowed = windowed
         self.content = content()
     }
 
@@ -123,9 +132,7 @@ public struct MediaRowScroll<Content: View>: View {
         let spacing = metrics.cardSpacing
         #endif
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: spacing) {
-                content
-            }
+            stack(spacing: spacing)
             #if os(iOS)
             .scrollTargetLayout()
             #else
@@ -135,13 +142,30 @@ public struct MediaRowScroll<Content: View>: View {
             // Callers cancel this clearance with the shared rail offsets in layout,
             // while focused artwork and shadows retain room to draw.
             .padding(.vertical, metrics.railShadowClearance)
+            #if os(tvOS)
+            .padding(.top, topFocusClearance)
+            #endif
         }
+        #if os(tvOS)
+        .padding(.top, -topFocusClearance)
+        #endif
         #if os(iOS)
         .contentMargins(.leading, leadingInset, for: .scrollContent)
         .contentMargins(.trailing, trailingInset, for: .scrollContent)
         .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
         #endif
         .scrollClipDisabled()
+    }
+
+    @ViewBuilder
+    private func stack(spacing: CGFloat) -> some View {
+        // A bounded rail already owns its visible window. An outer lazy
+        // stack forces realization during UIKit's focus search.
+        if windowed {
+            HStack(spacing: spacing) { content }
+        } else {
+            LazyHStack(spacing: spacing) { content }
+        }
     }
 }
 

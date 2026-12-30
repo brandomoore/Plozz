@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import Observation
 import AppRuntime
+import MetadataKit
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
@@ -433,6 +434,7 @@ public final class AppState {
                 self.profileSettings.playbackModel.settings.syncWatchAcrossServers
             },
             trackerOnlyWatchHistory: { [unowned self] in self.profileSettings.playbackModel.settings.trackerOnlyWatchHistory },
+            trackerHistory: { [unowned self] in self.accountsProviders.trackerWatchHistory },
             activeNamespace: { [unowned self] in self.profilesModel.activeNamespace },
             scopedHistoryOutbox: { [weak self] namespace in
                 guard let self, isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
@@ -1006,6 +1008,9 @@ public final class AppState {
     /// Debounces bursts of local config edits into a single cloud publish.
     @ObservationIgnored
     var cloudPublishTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    var launchCloudTask: Task<Void, Never>?
 
     /// Suppresses automatic offers while the user owns a device-setup flow.
     @ObservationIgnored
@@ -1608,7 +1613,8 @@ public final class AppState {
                 localMediaContext: context.localMediaContext, trackerWatchHistory: context.trackerWatchHistory,
                 durableStore: durableLocalStateStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
-                hybridEngineEnabled: HybridPlayback.enabled
+                hybridEngineEnabled: HybridPlayback.enabled,
+                catalogSchedule: SeriesScheduleResolver.catalogEpisodes
             )
         }
         ManagedProviderRegistry.registerEmby(
@@ -1635,8 +1641,37 @@ public final class AppState {
         return registry
     }
 
-    /// Restores stored accounts and applies this device's startup sign-in policy.
+    @concurrent
+    private static func prepareAccounts(_ store: any AccountPersisting) async {
+        recoverAccounts(store)
+        guard !Task.isCancelled else { return }
+        _ = store.loadAccounts()
+    }
+
+    private nonisolated static func recoverAccounts(_ store: any AccountPersisting) {
+        do {
+            try store.recoverCredentialMutations()
+        } catch {
+            PlozzLog.auth.error("Credential recovery failed; incomplete shares remain hidden")
+        }
+    }
+
+    func bootstrapForLaunch() async {
+        guard case .launching = state, !Task.isCancelled else { return }
+        let namespace = profilesModel.activeNamespace
+        await Self.prepareAccounts(accountsProviders.accountStore)
+        guard case .launching = state, !Task.isCancelled,
+              namespace == profilesModel.activeNamespace else { return }
+        // Consume the generation-checked cache, not a roster captured across the await.
+        finishBootstrap(usePreparedSession: true)
+    }
+
     public func bootstrap() {
+        Self.recoverAccounts(accountsProviders.accountStore)
+        finishBootstrap(usePreparedSession: false)
+    }
+
+    private func finishBootstrap(usePreparedSession: Bool) {
         // Dev-only: start the main-thread responsiveness probe (no-op unless
         // PLZXMEM=1) so we can measure whether background share scans stall the UI.
         if perfHitchProbeTask == nil {
@@ -1645,13 +1680,8 @@ public final class AppState {
         if perfMemorySamplerTask == nil {
             perfMemorySamplerTask = BrowseDiagnostics.startSampler(label: "app")
         }
-        do {
-            try accountsProviders.accountStore.recoverCredentialMutations()
-        } catch {
-            PlozzLog.auth.error("Credential recovery failed; incomplete shares remain hidden")
-        }
         isBootstrapping = true
-        accountsProviders.reloadAccounts()
+        accountsProviders.reloadAccounts(usePreparedSession: usePreparedSession)
         isBootstrapping = false
         deferredBootstrapTasks.forEach { $0.cancel() }
         deferredBootstrapTasks.removeAll()
@@ -1661,8 +1691,9 @@ public final class AppState {
         // initial live rows settle (or the fallback timer fires).
         deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self] in
             guard let self else { return }
-            await self.startupBackgroundWorkGate.waitUntilReleased()
-            guard !Task.isCancelled else { return }
+            do { try await self.startupBackgroundWorkGate.waitForLaunchWindow() }
+            catch is CancellationError { return }
+            catch { PlozzLog.app.error("Server name refresh scheduling failed"); return }
             self.accountsProviders.refreshServerNames()
         })
         accountsProviders.refreshProfilePhotos()
@@ -1692,8 +1723,9 @@ public final class AppState {
         // (or the startup fallback expires) so it does not compete with Home.
         deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, seerService] in
             guard let self else { return }
-            await self.startupBackgroundWorkGate.waitUntilReleased()
-            guard !Task.isCancelled else { return }
+            do { try await self.startupBackgroundWorkGate.waitForLaunchWindow() }
+            catch is CancellationError { return }
+            catch { PlozzLog.app.error("Server status refresh scheduling failed"); return }
             await seerService.refreshStatus()
         })
 
@@ -1753,7 +1785,7 @@ public final class AppState {
             )
         }
         prepareMediaAliasLedger()
-        startCloudSyncIfEnabled()
+        startCloudSyncIfEnabled(deferForHome: HardwarePerformanceTier.resolve().isLegacy && isActiveProfileAuthorized)
     }
 
     /// Whether the environment permits remembering the selected profile for the
@@ -3235,6 +3267,7 @@ public final class AppState {
         // unconditionally below; it is only the index flush that is gated.
         let indexScope = "\(ns ?? "")#\(plexHomeUsers.plexIdentityGeneration)"
         let viewerChanged = indexScopeKey != indexScope
+        let firstScope = indexScopeKey == nil
         if viewerChanged {
             indexScopeKey = indexScope
             // Emptying the index is only half of it. `reset()` is deliberately
@@ -3259,7 +3292,22 @@ public final class AppState {
         // scoped to this viewer. Last, not inline with the reset: an index warmed
         // before the re-scope finished would be built for whoever was watching a
         // moment ago.
-        if viewerChanged { identityIndex.warmIdentityIndex(force: true) }
+        if viewerChanged {
+            if firstScope && HardwarePerformanceTier.resolve().isLegacy {
+                // MainTabView can already be waiting to warm this viewer.
+                // Join that work rather than restarting the index on first input.
+                deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, startupBackgroundWorkGate] in
+                    do { try await startupBackgroundWorkGate.waitForLaunchWindow() }
+                    catch is CancellationError { return }
+                    catch { PlozzLog.app.error("Library index scheduling failed"); return }
+                    guard let self, indexScopeKey == indexScope, trackersAreScopedToActiveProfile,
+                          isActiveProfileAuthorized else { return }
+                    identityIndex.warmIdentityIndex()
+                })
+            } else {
+                identityIndex.warmIdentityIndex(force: true)
+            }
+        }
     }
 
     /// Re-reads everything scoped to the Plex identity after "watching as"

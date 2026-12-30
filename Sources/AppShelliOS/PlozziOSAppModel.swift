@@ -682,6 +682,7 @@ final class PlozziOSAppModel {
                 self.settings.playback.settings.syncWatchAcrossServers
             },
             trackerOnlyWatchHistory: { [unowned self] in self.settings.playback.settings.trackerOnlyWatchHistory },
+            trackerHistory: { [unowned self] in self.accountsProviders.trackerWatchHistory },
             activeNamespace: { [unowned self] in self.profiles.activeNamespace },
             scopedHistoryOutbox: { [weak self] namespace in
                 guard let self, !isOfflineMode, allowsHomeContentAccess, accountsProviders.hasResolvedAccounts,

@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import FeatureSettings
+import SharedRendering
 import SwiftUI
 
 /// Native iPhone/iPad Metadata settings, styled like every other `PlozziOS…`
@@ -62,6 +63,9 @@ struct PlozziOSMetadataSettingsView: View {
                 }
             }
             tmdbSection
+            if FanartKeyEditor.available {
+                SettingsSectionGroup("Fanart.tv") { FanartKeyEditor() }
+            }
             diagnosticsSection
         }
         .settingsPageSurface()

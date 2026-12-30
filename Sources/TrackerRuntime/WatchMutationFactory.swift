@@ -63,7 +63,7 @@ public enum WatchMutationFactory {
             episodes += rows.filter { belongs($0) && ($0.seasonID == nil || $0.seasonID == season) }
         }
         var seen = Set<String>()
-        var hasEligibleEpisodes = false
+        var eligible: [MediaItem] = []
         var rejected = false
         for var episode in episodes where episode.kind == .episode {
             guard !episode.id.isEmpty, episode.locallyValidatedPlayableSource, !episode.opensExternalSource,
@@ -73,7 +73,7 @@ public enum WatchMutationFactory {
             episode.seriesID = seriesID
             episode.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
             if episode.episodeOrdering == nil { episode.episodeOrdering = series.episodeOrdering }
-            hasEligibleEpisodes = true
+            eligible.append(episode)
             guard !history.project(episode).isPlayed,
                   var mutation = playedToggle(item: episode, played: true, primaryAccountID: accountID,
                                               crossServerSync: false, capturedAt: capturedAt),
@@ -84,7 +84,13 @@ public enum WatchMutationFactory {
             if !(await destination.outbox.enqueue(mutation.bindingServerScope(destination.scope))) { rejected = true }
         }
         if !seen.isEmpty { await destination.outbox.drain() }
-        if rejected || !hasEligibleEpisodes { throw AppError.invalidResponse }
+        try validate()
+        if rejected || eligible.isEmpty { throw AppError.invalidResponse }
+        if item.kind == .series {
+            TrackerWatchHistory.SeriesSelection(
+                history: history, source: .init(accountID: accountID, itemID: seriesID), episodes: eligible
+            ).post()
+        }
     }
 
     /// Considered "finished" at or above this watched percentage — finishing marks

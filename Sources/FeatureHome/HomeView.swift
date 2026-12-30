@@ -15,7 +15,13 @@ import MetadataKit
 @Observable
 public final class HomeHeroRuntimeState {
     var items: [MediaItem] = []
-    var completedKey: HeroRecomputeKey?
+    var completedKey: HeroRecomputeKey? {
+        didSet {
+            if completedKey?.lineup != completedLineup { completedLineup = completedKey?.lineup }
+        }
+    }
+    /// A refresh completing is not a change to the already displayed lineup.
+    private(set) var completedLineup: HeroRecomputeKey.Lineup?
     /// Last launch's curated hero, hydrated once from the profile-scoped Home
     /// cache so the carousel paints in the first frame instead of a skeleton —
     /// before Seerr, the random draw, artwork validation and metadata enrichment
@@ -152,24 +158,6 @@ final class HomeHeroRecedeModel {
     var isReceded = false
 }
 
-/// Refresh scheduling state, not render state. Remote repeats must not invalidate Home.
-@MainActor
-final class HomeNavigationActivity {
-    private var lastInteractionAt: ContinuousClock.Instant
-
-    init(now: ContinuousClock.Instant = .now) {
-        lastInteractionAt = now
-    }
-
-    func recordInteraction(at now: ContinuousClock.Instant = .now) {
-        lastInteractionAt = now
-    }
-
-    func isIdle(for interval: Duration, at now: ContinuousClock.Instant = .now) -> Bool {
-        lastInteractionAt.duration(to: now) >= interval
-    }
-}
-
 public enum HomeBrowseDestination: Hashable {
     case row(HomeRowBrowseModel)
     case watchlist
@@ -222,10 +210,26 @@ public struct HomeView: View {
     private var visibility: HomeLibraryVisibilityModel
     private let spoilerSettings: SpoilerSettings
     private let openDetail: (HomeDetailSelection) -> Void
-    private let onSelectItem: (MediaItem) -> Void
-    private let onPlayItem: (MediaItem) -> Void
-    private let onSelectLibrary: (MediaLibrary) -> Void
-    private let onBrowse: (HomeBrowseDestination) -> Void
+    private struct RowActions {
+        let select: (HomeDetailSelection) -> Void
+        let play: (MediaItem) -> Void
+        let library: (MediaLibrary) -> Void
+        let browse: (HomeBrowseDestination) -> Void
+    }
+
+    // The shell can replace its navigation closures without changing any cards.
+    // Retained shelf hosts must still dispatch to the current navigation stack.
+    @MainActor private final class RowRouter {
+        var actions: RowActions
+        init(_ actions: RowActions) { self.actions = actions }
+    }
+
+    private let rowActions: RowActions
+    @State private var rowRouter: RowRouter
+    private func onSelectItem(_ item: MediaItem) { rowRouter.actions.select(HomeDetailSelection(item: item)) }
+    private func onPlayItem(_ item: MediaItem) { rowRouter.actions.play(item) }
+    private func onSelectLibrary(_ library: MediaLibrary) { rowRouter.actions.library(library) }
+    private func onBrowse(_ destination: HomeBrowseDestination) { rowRouter.actions.browse(destination) }
     /// Servers added to the device, and how many this profile has switched on.
     /// Both are needed to tell "no servers yet" from "all of them turned off".
     private let configuredServerCount: Int
@@ -271,7 +275,6 @@ public struct HomeView: View {
     /// Lets Home give the media shares a chance to notice new files while the
     /// viewer sits on it. `nil` disables polling (previews, hosts with no shares).
     private let onPollShares: () -> Void
-    @State private var navigationActivity = HomeNavigationActivity()
     @State private var featuredTrailers = FeaturedTrailerCoordinator()
     private let heroTrailerResolver: HeroTrailerResolving
     private let heroIsFrontmost: Bool
@@ -447,10 +450,9 @@ public struct HomeView: View {
         self.onRequestSeasonsItem = onRequestSeasonsItem
         self.navigationStyle = navigationStyle
         self.openDetail = onSelectItem
-        self.onSelectItem = { onSelectItem(HomeDetailSelection(item: $0)) }
-        self.onPlayItem = onPlayItem
-        self.onSelectLibrary = onSelectLibrary
-        self.onBrowse = onBrowse
+        let actions = RowActions(select: onSelectItem, play: onPlayItem, library: onSelectLibrary, browse: onBrowse)
+        self.rowActions = actions
+        _rowRouter = State(initialValue: RowRouter(actions))
         self.configuredServerCount = configuredServerCount
         self.enabledServerCount = enabledServerCount
         heroRuntime.hydrateLaunchHero(
@@ -460,6 +462,7 @@ public struct HomeView: View {
     }
 
     public var body: some View {
+        let _ = rowRouter.actions = rowActions
         GeometryReader { geometry in
             screen
                 #if os(tvOS)
@@ -470,6 +473,7 @@ public struct HomeView: View {
         }
     }
 
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     #if os(tvOS)
     @Environment(\.plozzCardFocusStyle) private var railFocusStyle
     @Environment(\.plozzCardStyle) private var railCardStyle
@@ -569,14 +573,13 @@ public struct HomeView: View {
                 : curationSettings.map {
                     HomeHeroLaunchPolicy.isAwaitingSources(settings: $0, loadingRows: viewModel.loadingRows)
                 } ?? false
-            let heroRecomputeKey = HeroRecomputeKey(
+            let displayKey = HeroRecomputeKey(
                 content: heroContent,
                 settings: curationSettings,
                 randomLibraries: randomLibraries,
                 externalRefreshRevision: heroRuntime.externalRefreshRevision,
                 identityIndexRevision: heroRuntime.identityIndexRevision,
                 requestContextID: seasonRequestContextID,
-                freshnessRevision: heroRuntime.freshnessRefresh.revision,
                 watchlistMembershipRevision: watchlistIntentRevision,
                 disabledLibraryKeys: visibility.visibility.disabledKeys,
                 discoveryUsesWatchlist: heroDiscoveryProvider != nil,
@@ -584,26 +587,34 @@ public struct HomeView: View {
                 pendingHeroFeeds: viewModel.pendingHeroFeeds,
                 language: locale.identifier
             )
-            let displayEligibility = heroSourceEligibility(
-                content: heroContent,
-                randomLibraries: randomLibraries,
-                candidates: heroRuntime.items + heroRuntime.cachedItems,
-                supportingCandidates: heroRuntime.candidatePool
-            )
-            let displayHeroItems = HomeHeroDisplayResolver.resolve(
-                runtime: heroRuntime,
-                key: heroRecomputeKey,
-                settings: curationSettings,
-                continueWatching: heroContent.continueWatching,
-                watchlist: heroContent.watchlist,
-                recentlyAdded: heroContent.latest,
-                curator: heroCurator,
-                sourceEligibility: displayEligibility
-            )
+            let resolveHero = {
+                HomeHeroDisplayResolver.resolve(
+                    runtime: heroRuntime,
+                    key: displayKey,
+                    settings: curationSettings,
+                    continueWatching: heroContent.continueWatching,
+                    watchlist: heroContent.watchlist,
+                    recentlyAdded: heroContent.latest,
+                    curator: heroCurator,
+                    sourceEligibility: heroSourceEligibility(
+                        content: heroContent, randomLibraries: randomLibraries,
+                        candidates: heroRuntime.items + heroRuntime.cachedItems,
+                        supportingCandidates: heroRuntime.candidatePool
+                    )
+                )
+            }
+            let isComplete = {
+                heroRuntime.completedKey == displayKey.withFreshness(heroRuntime.freshnessRefresh.revision)
+            }
+            // Only Discover uses the slides as shelf data. The featured stage
+            // observes them itself, without invalidating the loaded page.
+            let separateStage = focusHeroSettings?.style == .heroShowcase
+            let displayHeroItems = separateStage ? [] : resolveHero()
+            let emptyAndComplete = !separateStage && displayHeroItems.isEmpty && isComplete()
             let heroSlotState = HomeHeroSlotState.resolve(
                 isConfigured: carouselSettings?.isActive ?? false,
                 hasItems: !displayHeroItems.isEmpty,
-                recomputeComplete: !heroRecomputeKey.awaitingLiveHome && heroRuntime.completedKey == heroRecomputeKey
+                recomputeComplete: !displayKey.awaitingLiveHome && emptyAndComplete
             )
             let heroActive = heroSlotState == .content
             let heroLayoutActive = heroSlotState != .hidden
@@ -633,11 +644,12 @@ public struct HomeView: View {
                     focusHeroHome(
                         rows: presentationRows, content: content, settings: focusHeroSettings,
                         discoverItems: displayHeroItems,
-                        showsFeaturedHero: heroSlotState != .hidden,
+                        featuredItems: resolveHero,
+                        featuredComplete: { !displayKey.awaitingLiveHome && isComplete() },
                         discoverState: HomeHeroSlotState.resolve(
                             isConfigured: focusHeroSettings.style == .followsFocus && focusHeroSettings.showsDiscoverRow,
                             hasItems: !displayHeroItems.isEmpty,
-                            recomputeComplete: heroRuntime.completedKey == heroRecomputeKey
+                            recomputeComplete: emptyAndComplete
                         )
                     )
                 } else {
@@ -875,31 +887,18 @@ public struct HomeView: View {
             .task(id: viewModel.isRefreshing ? [] : layout) {
                 if content.mergeLibraries { viewModel.rememberLayout(layout) }
             }
-            // Recompute the curated hero set whenever Home content or the hero
-            // config changes. Off the main actor via the curator's async sources.
-            .task(id: viewModel.needsLaunchPreparation ? nil : heroRecomputeKey) {
-                guard !Task.isCancelled, !viewModel.needsLaunchPreparation else { return }
-                heroRuntime.hydrateLaunchHero(
-                    from: viewModel, settings: curationSettings,
-                    disabledKeys: visibility.visibility.disabledKeys, language: locale.identifier
-                )
-                await recomputeHero(
-                    content: heroContent,
-                    randomLibraries: randomLibraries,
-                    key: heroRecomputeKey
-                )
-            }
-            // Live-refresh ONLY the status of featured (Seerr) hero items — their
-            // `availability` + `downloadProgress` — folding fresh values onto the
-            // existing items in place. Keeps each item's id and the carousel order,
-            // so a title flipping Request → Downloading % → Play never resets the
-            // hero's current slide, backdrop, paging, dwell, or focus (HomeHeroView
-            // only reacts to a change in the items' *ids* — see its id-keyed
-            // onChange). Starts when requestable slides are published and stays
-            // independent of curation; status-only updates do not restart it.
-            .task(id: heroStatusRefreshKey) {
-                guard heroStatusRefreshKey.isActive else { return }
-                await refreshFeaturedStatusLoop()
+            .background {
+                HomeHeroRefresh(
+                    clock: heroRuntime.freshnessRefresh, key: displayKey, preparing: viewModel.needsLaunchPreparation,
+                    statusKey: { heroStatusRefreshKey }, refreshStatus: { await refreshFeaturedStatusLoop() }
+                ) { key in
+                    guard !Task.isCancelled, !viewModel.needsLaunchPreparation else { return }
+                    heroRuntime.hydrateLaunchHero(
+                        from: viewModel, settings: curationSettings,
+                        disabledKeys: visibility.visibility.disabledKeys, language: locale.identifier
+                    )
+                    await recomputeHero(content: heroContent, randomLibraries: randomLibraries, key: key)
+                }
             }
         }
         .environment(\.plozzCardCaptionView, .home)
@@ -956,10 +955,24 @@ public struct HomeView: View {
             refreshHeroSourceEligibility()
             watchlistIntentRevision &+= 1
         }
+        #if os(tvOS)
+        .background {
+            // The featured handoff commits with an empty focus heading. Count
+            // the press itself too, before the next main-actor refresh can run.
+            if heroIsFrontmost {
+                TVFocusActivityObserver(onActivity: {
+                    viewModel.noteHomeNavigationInteraction()
+                    if legacyTV {
+                        viewModel.upcoming.deferHomeUpdates(until: .now + HomeNavigationActivity.settleInterval)
+                    }
+                }, ignoresProgrammaticFocusChanges: true)
+            }
+        }
+        #else
         .onMoveCommand { _ in
-            navigationActivity.recordInteraction()
             viewModel.noteHomeNavigationInteraction()
         }
+        #endif
         .artworkGradientBackground(
             scope: ObjectIdentifier(viewModel), isVisible: heroIsFrontmost,
             tintSaturation: carouselSettings?.isActive == true
@@ -972,7 +985,7 @@ public struct HomeView: View {
                 isTrailerPlaying: heroTrailerController.isPlaying,
                 isFrontmost: heroIsFrontmost,
                 onPollShares: onPollShares,
-                navigationActivity: navigationActivity
+                navigationActivity: viewModel.navigationActivity
             )
         )
         .refreshHomeAtContentBoundaries(viewModel, visibility: visibility.visibility, isVisible: heroIsFrontmost && scenePhase == .active)
@@ -1180,6 +1193,24 @@ public struct HomeView: View {
     ) async {
         let started = Date()
         let sourceScope = heroRuntime.scopeRevision
+        let refreshingLineup = (heroRuntime.completedLineup?.canRetain(for: key) == true && !heroRuntime.items.isEmpty)
+            || (seedMatchesConfiguration && !heroRuntime.cachedItems.isEmpty)
+
+        // An input can arrive while a provider is working. Wait on the refresh
+        // side of each handoff, never on the native focus or viewport path.
+        func canContinue(includeInitialDelay: Bool = false) async -> Bool {
+            if refreshingLineup {
+                do { try await viewModel.waitForHomeNavigationToSettle(includeInitialDelay: includeInitialDelay) }
+                catch is CancellationError { return false }
+                catch { assertionFailure("Unexpected Home navigation error: \(error)"); return false }
+            }
+            return !Task.isCancelled && sourceScope == heroRuntime.scopeRevision
+        }
+
+        // Successive live feeds supersede each other at launch. Only coalesce
+        // replacement of an existing seed, never the first usable slide.
+        let coalesceLaunch = legacyTV && settings.style == .heroShowcase && heroRuntime.completedKey == nil
+        guard await canContinue(includeInitialDelay: coalesceLaunch) else { return }
 
         // External-refresh-only fast path. When the candidate structure is unchanged
         // and only watch history may have moved (a watch mutation / warmed identity
@@ -1197,9 +1228,9 @@ public struct HomeView: View {
             let refreshed = await HomePerfDiagnostics.measureCurate {
                 await heroWatchStateRefresher(heroRuntime.items)
             }
-            guard !Task.isCancelled else { return }
+            guard await canContinue() else { return }
             let durable = await viewModel.pendingHeroWatchMutations()
-            guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
+            guard await canContinue() else { return }
             heroRuntime.durableWatchMutations = durable
             heroRuntime.hasHydratedDurableMutations = true
             let sourceEligibility = heroSourceEligibility(
@@ -1229,7 +1260,7 @@ public struct HomeView: View {
         )
         if key.openingSource == nil { heroRuntime.freshnessRefresh.beganCuration() }
         let durableWatchMutations = await viewModel.pendingHeroWatchMutations()
-        guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
+        guard await canContinue() else { return }
         heroRuntime.durableWatchMutations = durableWatchMutations
         heroRuntime.hasHydratedDurableMutations = true
         // The seed's own slides stand in for Seerr while it is unreachable. Only
@@ -1303,7 +1334,7 @@ public struct HomeView: View {
                 artworkValidator: heroArtworkValidator
             )
         }
-        guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else {
+        guard await canContinue() else {
             let elapsedMS = Int(Date().timeIntervalSince(started) * 1_000)
             PlozzLog.boot("HomeHero.curate CANCEL ms=\(elapsedMS)")
             return
@@ -1349,7 +1380,7 @@ public struct HomeView: View {
         }) {
             await heroCurator.enrichingLineup(result, enrich: enrichMetadata)
         }
-        guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
+        guard await canContinue() else { return }
         let stableItems = heroCurator.reconcile(
             heroCurator.deduplicating(enriched), settings: settings,
             watchMutations: durableWatchMutations + heroRuntime.watchMutations,
@@ -1393,7 +1424,7 @@ public struct HomeView: View {
         let current: [MediaItem]
         if settings.style == .followsFocus, !onScreen.isEmpty {
             let refreshed = await heroWatchStateRefresher(onScreen)
-            guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
+            guard await canContinue() else { return }
             current = HeroLiveMerge.merge(
                 showing: onScreen, fresh: refreshed, limit: settings.maxItems,
                 preservesLineup: true, sourceEligibility: sourceEligibility
@@ -1633,7 +1664,7 @@ public struct HomeView: View {
         #endif
     }
 
-    enum FocusHomeRowSource {
+    enum FocusHomeRowSource: Equatable {
         case home(HomeRow, HomePresentationRow?)
         case section(HomeLibrarySectionGroup.Row, HomePresentationRow)
         case releases(HomePresentationRow, [UpcomingRelease])
@@ -1649,6 +1680,17 @@ public struct HomeView: View {
             }
         }
     }
+
+    #if os(tvOS)
+    struct ShowcaseShelfInput: Equatable {
+        let owner: ObjectIdentifier
+        let source: FocusHomeRowSource
+        let artwork: ArtworkPresentationPolicy
+        let actionHandler: ObjectIdentifier?
+        var spoilers: SpoilerSettings = .default
+        var discoveryIsActive = false
+    }
+    #endif
 
     /// Home's rows in the order the classic layout shows them, merged or per
     /// library, each paired with what the hero needs to know about it.
@@ -1674,7 +1716,8 @@ public struct HomeView: View {
                             for: $0, showsSeriesArtwork: row.kind == .continueWatching && seriesArtwork,
                             presentationPolicy: artworkPolicy.forArea(row.kind == .continueWatching ? .continueWatching : .homeRows)
                         ) }
-                        : nil
+                        : nil,
+                    libraries: row.libraries
                 ),
                 .home(row, presentation)
             )
@@ -1801,7 +1844,8 @@ public struct HomeView: View {
         content: HomeViewModel.Content,
         settings: HeroSettings,
         discoverItems: [MediaItem],
-        showsFeaturedHero: Bool,
+        featuredItems: @escaping () -> [MediaItem],
+        featuredComplete: @escaping () -> Bool,
         discoverState: HomeHeroSlotState
     ) -> some View {
         #if os(tvOS)
@@ -1810,28 +1854,33 @@ public struct HomeView: View {
             discoverItems: discoverItems,
             discoverState: discoverState
         )
-        let sources = Dictionary(
-            entries.map { ($0.row.id, $0.source) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        FocusHeroHomeView(
-            rows: entries.map(\.row),
+        let shelves = entries.map { row, source in
+            var shelf = row
+            shelf.homeInput = ShowcaseShelfInput(
+                owner: ObjectIdentifier(visibility), source: source, artwork: artworkPolicy,
+                actionHandler: mediaItemActionHandler.map(ObjectIdentifier.init),
+                spoilers: spoilerSettings, discoveryIsActive: row.id == "home-discover" && heroIsFrontmost
+            )
+            return shelf
+        }
+        let home = FocusHeroHomeView(
+            rows: shelves,
             settings: settings,
             spoilerSettings: spoilerSettings,
             navigationStyle: navigationStyle,
             isFrontmost: heroIsFrontmost,
             enrich: heroMetadataEnricher,
+            navigationActivity: viewModel.navigationActivity,
             featuredHero: settings.style == .heroShowcase && settings.hasFeaturedHero
-                && showsFeaturedHero
                 ? { suspended, onActionFocused in
                     AnyView(showcaseFeaturedHero(
-                        items: discoverItems, settings: settings, suspended: suspended,
+                        items: featuredItems(), settings: settings, suspended: suspended,
                         content: content, canEnterRows: entries.contains { $0.row.hasUsableContent },
                         onActionFocused: onActionFocused
                     ))
                 } : nil
         ) { row, reporter in
-            if let source = sources[row.id] {
+            if let source = row.homeInput?.source {
                 focusHomeRowView(
                     source, reporter: reporter,
                     reservesLoadingFocus: row.id == entries.first?.row.id
@@ -1839,7 +1888,8 @@ public struct HomeView: View {
                 .mediaItemActionContext(.init(isWatchHistoryRow: source.isWatchHistoryRow))
             }
         }
-        .id(ObjectIdentifier(viewModel))
+        HomeShowcaseSlot(home: home, hideFeatured: { featuredItems().isEmpty && featuredComplete() })
+            .id(ObjectIdentifier(viewModel))
         #endif
     }
 
@@ -1871,7 +1921,10 @@ public struct HomeView: View {
                 seerConnected: heroSeerConnected, canRequestDiscoveryItem: heroRequestIdentity,
                 onRequest: onRequestItem, requestAvailability: onRequestAvailability,
                 onRequestSeasons: onRequestSeasonsItem,
-                onFocusGained: onActionFocused,
+                onFocusGained: {
+                    if legacyTV { viewModel.noteHomeNavigationInteraction() }
+                    onActionFocused()
+                },
                 onPinnedItemsChanged: { heroRuntime.pinnedItemIDs = $0 },
                 onTrailerReturnItemChanged: { heroRuntime.trailerReturnItemID = $0 },
                 onItemExposed: { viewModel.recordHeroExposure($0) },
@@ -2186,13 +2239,19 @@ struct HeroRecomputeKey: Equatable {
     let externalRefreshRevision: Int
     let identityIndexRevision: Int
     let requestContextID: String
-    let freshnessRevision: Int
+    private(set) var freshnessRevision: Int
     let watchlistMembershipRevision: Int
     let disabledLibraryKeys: Set<String>
     let discoverySeeds: [HeroDiscoveryRequest.SeedIdentity]
     let awaitingLiveHome: Bool
     let availableOpener: HeroSourceKind?
     private(set) var openingSource: HeroSourceKind?
+
+    func withFreshness(_ revision: Int) -> Self {
+        var key = self
+        key.freshnessRevision = sources.isEmpty ? 0 : revision
+        return key
+    }
 
     func openingKey(for source: HeroSourceKind) -> Self {
         var key = self
@@ -2294,19 +2353,40 @@ struct HeroRecomputeKey: Equatable {
         configuration == other.configuration && disabledLibraryKeys == other.disabledLibraryKeys
     }
 
-    /// A provisional slide depends on its feed and any higher-priority empty feeds.
-    func canRetainLineup(for other: HeroRecomputeKey) -> Bool {
-        guard matchesConfiguration(other) else { return false }
-        guard let openingSource else { return true }
-        guard openingSource == other.availableOpener else { return false }
-        // A higher-priority feed gaining content already changes availableOpener.
-        switch openingSource {
-        case .continueWatching: return continueWatching == other.continueWatching
-        case .recentlyAdded: return recentlyAdded == other.recentlyAdded
-        case .watchlist:
-            return watchlist == other.watchlist && watchlistMembershipRevision == other.watchlistMembershipRevision
-        case .featured, .randomFromLibrary, .collection: return false
+    struct Lineup: Equatable {
+        let configuration: HeroConfigurationKey
+        let disabledLibraryKeys: Set<String>
+        let opener: HeroSourceKind?
+        let candidates: [HeroCandidateSignature]
+        let watchlistMembershipRevision: Int
+
+        func canRetain(for key: HeroRecomputeKey) -> Bool {
+            // A higher-priority feed may have become available since the opening slide.
+            if let opener, opener != key.availableOpener { return false }
+            return self == key.lineup(for: opener)
         }
+    }
+
+    var lineup: Lineup { lineup(for: openingSource) }
+
+    // Only a provisional slide depends on its live feed. An unrelated refresh
+    // must not invalidate the displayed lineup or the shelves around it.
+    private func lineup(for opener: HeroSourceKind?) -> Lineup {
+        let candidates: [HeroCandidateSignature] = switch opener {
+        case .continueWatching: continueWatching
+        case .recentlyAdded: recentlyAdded
+        case .watchlist: watchlist
+        case .featured, .randomFromLibrary, .collection, nil: []
+        }
+        return Lineup(
+            configuration: configuration, disabledLibraryKeys: disabledLibraryKeys,
+            opener: opener, candidates: candidates,
+            watchlistMembershipRevision: opener == .watchlist ? watchlistMembershipRevision : 0
+        )
+    }
+
+    func canRetainLineup(for other: HeroRecomputeKey) -> Bool {
+        lineup.canRetain(for: other)
     }
 }
 
@@ -2383,7 +2463,7 @@ enum HomeHeroDisplayResolver {
         sourceEligibility: HeroSourceEligibility = .unrestricted
     ) -> [MediaItem] {
         let watchMutations = runtime.durableWatchMutations + runtime.watchMutations
-        let canReuseLoadedItems = runtime.completedKey?.canRetainLineup(for: key) == true
+        let canReuseLoadedItems = runtime.completedLineup?.canRetain(for: key) == true
             && !runtime.items.isEmpty
         if canReuseLoadedItems {
             let reconciled = curator.reconcile(
@@ -2408,6 +2488,43 @@ enum HomeHeroDisplayResolver {
             preservesLineup: settings.style == .followsFocus,
             sourceEligibility: sourceEligibility
         )
+    }
+}
+
+#if os(tvOS)
+/// Only adding or removing the stage changes row geometry. Pass through the
+/// same row builders when a refresh changes the slides inside that stage.
+private struct HomeShowcaseSlot<RowContent: View>: View {
+    let home: FocusHeroHomeView<RowContent>
+    let hideFeatured: () -> Bool
+
+    var body: some View {
+        var layout = home
+        if layout.featuredHero != nil && hideFeatured() { layout.featuredHero = nil }
+        return layout
+    }
+}
+#endif
+
+/// Keep both clock and request-status observation outside the loaded page.
+private struct HomeHeroRefresh: View {
+    let clock: HeroFreshnessRefreshDriver
+    let key: HeroRecomputeKey
+    let preparing: Bool
+    let statusKey: () -> HeroStatusRefreshKey
+    let refreshStatus: () async -> Void
+    let refresh: (HeroRecomputeKey) async -> Void
+
+    var body: some View {
+        let input = preparing ? nil : key.withFreshness(clock.revision)
+        let status = statusKey()
+        Color.clear.frame(width: 0, height: 0)
+            .task(id: input) {
+                if let input { await refresh(input) }
+            }
+            .task(id: status) {
+                if status.isActive { await refreshStatus() }
+            }
     }
 }
 
@@ -2736,7 +2853,7 @@ struct LibraryCardView: View {
     }
 
     var body: some View {
-        card.onChange(of: isFocused) { _, focused in
+        card.onPlozzCardFocusChange($isFocused) { focused in
             onFocusChange?(focused)
         }
     }

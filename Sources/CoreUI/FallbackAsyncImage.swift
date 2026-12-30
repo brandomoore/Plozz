@@ -522,7 +522,12 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
     let previewVariant: ArtworkImageVariant?
     let asyncFallbackURL: (@Sendable () async -> URL?)?
     let prefersOnlineArtwork: Bool
-    let providerPolicyIdentity: String
+    #if os(tvOS)
+    @Environment(\.plozzStagedPosterShelf) private var stagedShelf
+    #endif
+    private let displayIdentity: ArtworkDisplayIdentity
+    private let taskKey: String
+    private let previewKey: String?
     /// Reports which candidate actually won, so a caller can react to WHICH art it
     /// got and not merely that it got some. `nil` when the async fallback supplied
     /// it, which is outside the ordered list.
@@ -533,7 +538,6 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
     /// policy receives a fresh display identity before its first frame.
     let pinIdentity: String?
     let sharedResolutionIdentity: String?
-    let lookupIdentity: String?
     let reportedHeroID: String?
     let showsPlaceholderWhileLoading: Bool
     let content: ResolvedArtworkContent<Content>
@@ -606,21 +610,20 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
         self.previewVariant = previewVariant
         self.asyncFallbackURL = asyncFallbackURL
         self.prefersOnlineArtwork = prefersOnlineArtwork
-        self.providerPolicyIdentity = providerPolicyIdentity
         self.onResolveReference = onResolveReference
         self.pinIdentity = pinIdentity
         self.sharedResolutionIdentity = sharedResolutionIdentity
-        self.lookupIdentity = lookupIdentity
         self.reportedHeroID = reportedHeroID
         self.showsPlaceholderWhileLoading = showsPlaceholderWhileLoading
         self.content = content
         self.placeholder = placeholder
         _selectedPrimaryPriority = State(initialValue: prefersPrimaryReference)
-        _selectedDisplayIdentity = State(initialValue: ArtworkDisplayIdentity(
+        displayIdentity = ArtworkDisplayIdentity(
             subject: pinIdentity, policy: providerPolicyIdentity, references: references,
             variant: variant, maxAspectRatio: maxAspectRatio,
             prefersPrimaryReference: prefersPrimaryReference, prefersLandscape: prefersLandscape
-        ))
+        )
+        _selectedDisplayIdentity = State(initialValue: displayIdentity)
         // Seed synchronously from the decoded-image cache so an already-warmed card
         // renders its art on the very first frame — no async hop, no gray flash.
         //
@@ -631,28 +634,22 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
         // for these exact references, so a rebuild repaints precisely what was
         // already on screen: no blank, and no swap either, because it is the same
         // image rather than a lesser candidate.
-        let memoKey = ArtworkResolveKey.make(
-            references: references,
-            variant: variant,
-            maxAspectRatio: maxAspectRatio,
-            pinIdentity: pinIdentity,
-            providerPolicyIdentity: providerPolicyIdentity,
-            prefersPrimaryReference: prefersPrimaryReference,
-            prefersLandscape: prefersLandscape,
-            lookupIdentity: lookupIdentity
-        )
-        let prepared = ArtworkSeedMemo.prepared(for: memoKey, variant: variant)
-        let preparedPreview = previewVariant.flatMap { preview in
-            ArtworkSeedMemo.prepared(
-                for: ArtworkResolveKey.make(
-                    references: references, variant: preview, maxAspectRatio: maxAspectRatio,
-                    pinIdentity: pinIdentity, providerPolicyIdentity: providerPolicyIdentity,
-                    prefersPrimaryReference: prefersPrimaryReference,
-                    prefersLandscape: prefersLandscape,
-                    lookupIdentity: lookupIdentity
-                ),
-                variant: preview
+        func key(for variant: ArtworkImageVariant) -> String {
+            ArtworkResolveKey.make(
+                references: references, variant: variant, maxAspectRatio: maxAspectRatio,
+                pinIdentity: pinIdentity, providerPolicyIdentity: providerPolicyIdentity,
+                prefersPrimaryReference: prefersPrimaryReference, prefersLandscape: prefersLandscape,
+                lookupIdentity: lookupIdentity
             )
+        }
+        taskKey = key(for: variant)
+        previewKey = previewVariant.map(key(for:))
+        let prepared = ArtworkSeedMemo.prepared(for: taskKey, variant: variant)
+        let preparedPreview: FirstPaintArtwork?
+        if prepared == nil, let previewKey, let previewVariant {
+            preparedPreview = ArtworkSeedMemo.prepared(for: previewKey, variant: previewVariant)
+        } else {
+            preparedPreview = nil
         }
         let seeded = prefersOnlineArtwork && asyncFallbackURL != nil && !prefersPrimaryReference
             ? nil
@@ -662,7 +659,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
                 variant: variant,
                 prefersLandscape: prefersLandscape,
                 stopAtPrimary: true
-            ) ?? ArtworkSeedMemo.value(for: memoKey).map { (image: $0, index: references.startIndex) }
+            ) ?? ArtworkSeedMemo.value(for: taskKey).map { (image: $0, index: references.startIndex) }
         let previewReferences: [ArtworkReference]
         if let first = references.first, case .remote = first {
             previewReferences = [first]
@@ -685,7 +682,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
         _isPreviewQuality = State(initialValue: prepared == nil && seeded == nil
             && (preparedPreview != nil || seededPreview != nil))
         _loadedKey = State(initialValue: prepared != nil || seeded?.index == references.startIndex
-            || preparedPreview != nil || seededPreview != nil ? memoKey : nil)
+            || preparedPreview != nil || seededPreview != nil ? taskKey : nil)
         _pinnedIdentity = State(initialValue: prepared != nil || seeded != nil
             || preparedPreview != nil || seededPreview != nil ? pinIdentity : nil)
         _displayedReference = State(
@@ -697,28 +694,20 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
         )
     }
 
-    private var taskKey: String {
-        ArtworkResolveKey.make(
-            references: references,
-            variant: variant,
-            maxAspectRatio: maxAspectRatio,
-            pinIdentity: pinIdentity,
-            providerPolicyIdentity: providerPolicyIdentity,
-            prefersPrimaryReference: prefersPrimaryReference,
-            prefersLandscape: prefersLandscape,
-            lookupIdentity: lookupIdentity
-        )
-    }
-
-    private var displayIdentity: ArtworkDisplayIdentity {
-        ArtworkDisplayIdentity(
-            subject: pinIdentity, policy: providerPolicyIdentity, references: references,
-            variant: variant, maxAspectRatio: maxAspectRatio,
-            prefersPrimaryReference: prefersPrimaryReference, prefersLandscape: prefersLandscape
-        )
-    }
-
+    @ViewBuilder
     var body: some View {
+        if case .bitmap(let render) = content, reportedHeroID == nil {
+            // A native poster owns its display. It never publishes to an
+            // ancestor's hero or SwiftUI artwork bridge.
+            let current = selectedDisplayIdentity == displayIdentity
+            render(current ? image : nil, current && (image != nil || artworkUnavailable) ? loadedKey : nil)
+                .task(id: taskKey) { await resolve() }
+        } else {
+            reportingArtwork
+        }
+    }
+
+    private var reportingArtwork: some View {
         Group {
             switch content {
             case .bitmap(let render):
@@ -809,6 +798,11 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
             selectedDisplayIdentity = displayIdentity
         }
         let key = taskKey
+        #if os(tvOS)
+        if image == nil, let stagedShelf {
+            do { try await stagedShelf.waitUntilNearby() } catch { return }
+        }
+        #endif
         let hasSamePriority = selectedPrimaryPriority == prefersPrimaryReference
         selectedPrimaryPriority = prefersPrimaryReference
         // Same inputs we already resolved for — keep the current result rather
@@ -1069,18 +1063,11 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
         loadedKey = key
     }
 
-
-
     private func rememberPreview(_ image: UIImage, reference: ArtworkReference) {
-        guard let previewVariant else { return }
+        guard let previewKey else { return }
         // A carousel can replace this view before its full-size await finishes.
         // Retain the painted preview under its own quality key for that first frame.
-        let key = ArtworkResolveKey.make(
-            references: references, variant: previewVariant, maxAspectRatio: maxAspectRatio,
-            pinIdentity: pinIdentity, providerPolicyIdentity: providerPolicyIdentity,
-            prefersPrimaryReference: prefersPrimaryReference, prefersLandscape: prefersLandscape
-        )
-        ArtworkSeedMemo.store(image, reference: reference, for: key)
+        ArtworkSeedMemo.store(image, reference: reference, for: previewKey)
     }
 
     /// Stable key for a given set of inputs, used both as the `.task` id and to
@@ -1138,7 +1125,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
 /// Retry budget for ``FallbackAsyncImage``'s network passes. A file-level enum
 /// because `FallbackAsyncImage` is generic, and generic types can't hold static
 /// stored properties.
-private enum ArtworkResolveRetry {
+enum ArtworkResolveRetry {
     /// One immediate pass plus two retries. Bounded on purpose: the retries only
     /// cost anything for artwork that is actually missing, and the task is
     /// cancelled the moment the cell leaves the screen.

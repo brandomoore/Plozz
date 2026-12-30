@@ -19,6 +19,16 @@ public final class LiveTVSourceSyncBridge {
     @ObservationIgnored private var latestSequence: UInt64 = 0
     @ObservationIgnored private let transferPreparation = LiveTVSourceTransferPreparation()
 
+    private struct Authority: Equatable {
+        let root: String?
+        let participation: String
+    }
+
+    private var authority: Authority {
+        Authority(root: profiles.rootNamespaceOwnerID,
+                  participation: SyncSetupFeatureFlag(defaults: defaults).participationEpoch)
+    }
+
     public init(
         profiles: ProfilesModel, defaults: UserDefaults = .standard,
         store: @escaping @MainActor (String) -> any LiveTVSourcesStoring,
@@ -31,39 +41,44 @@ public final class LiveTVSourceSyncBridge {
     }
 
     public func capture(_ snapshot: SyncChannelSnapshot) async throws -> [SyncRecordID: Data] {
-        let root = profiles.rootNamespaceOwnerID
+        let admitted = authority
         await begin()
         defer { end() }
         try admit(snapshot)
+        let sources = try await transferPreparation.sourceRecords(in: snapshot)
         var result = snapshot.records
         let removed = try removedProfiles()
-        for name in result.keys {
-            guard let key = LiveTVPortableRecordKey.parse(name), removed.contains(key.profileID) else { continue }
-            if key.kind == .source { result[name] = try LiveTVSourceSyncManifest(source: nil).canonicalData() }
-            else if key.kind == .snapshot { result[name] = nil }
+        if !removed.isEmpty {
+            for name in result.keys {
+                guard let key = LiveTVPortableRecordKey.parse(name), removed.contains(key.profileID) else { continue }
+                if key.kind == .source { result[name] = try LiveTVSourceSyncManifest(source: nil).canonicalData() }
+                else if key.kind == .snapshot { result[name] = nil }
+            }
         }
-        for profile in profiles.profiles where !removed.contains(profile.id) {
+        let profileIDs = profiles.profiles.map(\.id)
+        for id in profileIDs where !removed.contains(id) {
             do {
-                let pending = try await applyProfile(profile.id, snapshot: snapshot, root: root)
-                try check(profile.id, snapshot: snapshot, root: root)
-                let original = try configuration(profile.id, epoch: snapshot.authority)
+                let (pending, original) = try await applyProfile(
+                    id, records: sources[id] ?? [], snapshot: snapshot, admitted: admitted
+                )
+                try check(id, snapshot: snapshot, admitted: admitted)
                 var updated = original
-                var checkpoint = original.syncCheckpoint ?? .init(profileID: profile.id, accountEpoch: snapshot.authority)
+                var checkpoint = original.syncCheckpoint ?? .init(profileID: id, accountEpoch: snapshot.authority)
                 let present = Set(original.playlists.map(\.id))
                 for source in original.playlists {
-                    let name = key(profile.id, .source, source.id)
+                    let name = key(id, .source, source.id)
                     let fingerprint = try LiveTVSourceSyncManifest.sourceDigest(source)
                     if checkpoint.observed[source.id] == fingerprint,
                        checkpoint.pendingCaptures[source.id] == nil, result[name] != nil { continue }
                     var file: LiveTVSourceSyncManifest.File?
-                    if let id = source.importedPlaylistID {
-                        let transfer = try await cache(profile.id).exportImportedPlaylist(id: id)
-                        try check(profile.id, snapshot: snapshot, root: root)
-                        guard try load(profile.id) == original else { throw CancellationError() }
+                    if let fileID = source.importedPlaylistID {
+                        let transfer = try await cache(id).exportImportedPlaylist(id: fileID)
+                        try check(id, snapshot: snapshot, admitted: admitted)
+                        guard try load(id) == original else { throw CancellationError() }
                         file = .init(transfer)
-                        removeChunks(sourceID: source.id, profileID: profile.id, records: &result)
+                        removeChunks(sourceID: source.id, profileID: id, records: &result)
                         for (index, chunk) in transfer.chunks.enumerated() {
-                            result[key(profile.id, .snapshot, source.id + ".\(index)")] = chunk
+                            result[key(id, .snapshot, source.id + ".\(index)")] = chunk
                         }
                     }
                     let manifest = LiveTVSourceSyncManifest(source: source, file: file)
@@ -73,50 +88,59 @@ public final class LiveTVSourceSyncBridge {
                     checkpoint.pendingCaptures[source.id] = Data(SHA256.hash(data: bytes))
                     checkpoint.importedFiles[source.id] = try manifest.fileFingerprint()
                 }
-                for id in checkpoint.observed.keys where !present.contains(id) {
-                    let name = key(profile.id, .source, id)
+                for sourceID in checkpoint.observed.keys where !present.contains(sourceID) {
+                    let name = key(id, .source, sourceID)
                     let bytes = try LiveTVSourceSyncManifest(source: nil).canonicalData()
-                    if result[name] != bytes || checkpoint.pendingCaptures[id] != nil {
-                        checkpoint.pendingCaptures[id] = Data(SHA256.hash(data: bytes))
+                    if result[name] != bytes || checkpoint.pendingCaptures[sourceID] != nil {
+                        checkpoint.pendingCaptures[sourceID] = Data(SHA256.hash(data: bytes))
                     }
                     result[name] = bytes
-                    removeChunks(sourceID: id, profileID: profile.id, records: &result)
-                    checkpoint.observed[id] = Data()
-                    checkpoint.importedFiles[id] = nil
+                    removeChunks(sourceID: sourceID, profileID: id, records: &result)
+                    checkpoint.observed[sourceID] = Data()
+                    checkpoint.importedFiles[sourceID] = nil
                 }
                 guard result.values.reduce(0, { $0 + $1.count }) <= 256 * 1_024 * 1_024 else {
                     throw LiveTVPortableStateError.tooLarge
                 }
                 updated.syncCheckpoint = checkpoint
-                try check(profile.id, snapshot: snapshot, root: root)
-                guard try load(profile.id) == original else { throw CancellationError() }
-                if updated != original { try save(updated, profileID: profile.id) }
-                statuses[profile.id] = pending > 0 ? .pendingFiles(pending) : .ready
+                if updated == original {
+                    guard try await store(id).readForSync() == original else { throw CancellationError() }
+                }
+                try check(id, snapshot: snapshot, admitted: admitted)
+                if updated != original { try save(updated, replacing: original, profileID: id) }
+                statuses[id] = pending > 0 ? .pendingFiles(pending) : .ready
             } catch {
                 if error is CancellationError { throw error }
-                statuses[profile.id] = .unavailable
+                try check(id, snapshot: snapshot, admitted: admitted)
+                statuses[id] = .unavailable
                 PlozzLog.sync.error("Live TV source capture unavailable (code \((error as NSError).code))")
                 throw error
             }
         }
-        guard snapshot.authority == epoch, SyncSetupFeatureFlag(defaults: defaults).allowsAutomaticSync,
-              profiles.rootNamespaceOwnerID == root else { throw CancellationError() }
+        guard !Task.isCancelled, snapshot.authority == epoch, SyncSetupFeatureFlag(defaults: defaults).allowsAutomaticSync,
+              authority == admitted, profiles.profiles.map(\.id) == profileIDs,
+              try removedProfiles() == removed else { throw CancellationError() }
         return result
     }
 
     public func apply(_ snapshot: SyncChannelSnapshot) async {
-        let root = profiles.rootNamespaceOwnerID
+        let admitted = authority
         await begin()
         defer { end() }
         do {
             try admit(snapshot)
+            let sources = try await transferPreparation.sourceRecords(in: snapshot)
             let removed = try removedProfiles()
             for profile in profiles.profiles where !removed.contains(profile.id) {
                 do {
-                    let pending = try await applyProfile(profile.id, snapshot: snapshot, root: root)
+                    let (pending, _) = try await applyProfile(
+                        profile.id, records: sources[profile.id] ?? [], snapshot: snapshot, admitted: admitted
+                    )
+                    try check(profile.id, snapshot: snapshot, admitted: admitted)
                     statuses[profile.id] = pending > 0 ? .pendingFiles(pending) : .ready
                 } catch {
                     if error is CancellationError { throw error }
+                    try check(profile.id, snapshot: snapshot, admitted: admitted)
                     statuses[profile.id] = .unavailable
                     PlozzLog.sync.error("Live TV source apply unavailable (code \((error as NSError).code))")
                 }
@@ -126,16 +150,19 @@ public final class LiveTVSourceSyncBridge {
         }
     }
 
-    private func applyProfile(_ profileID: String, snapshot: SyncChannelSnapshot, root: String?) async throws -> Int {
-        try check(profileID, snapshot: snapshot, root: root)
-        let original = try configuration(profileID, epoch: snapshot.authority)
+    private typealias SourceRecord = (name: String, key: LiveTVPortableRecordKey)
+
+    private func applyProfile(
+        _ profileID: String, records: [SourceRecord], snapshot: SyncChannelSnapshot, admitted: Authority
+    ) async throws -> (pending: Int, configuration: LiveTVSourcesConfiguration) {
+        try check(profileID, snapshot: snapshot, admitted: admitted)
+        let loaded = try await store(profileID).readForSync()
+        try check(profileID, snapshot: snapshot, admitted: admitted)
+        let original = try configuration(loaded, profileID: profileID, epoch: snapshot.authority)
         var updated = original
         var checkpoint = original.syncCheckpoint ?? .init(profileID: profileID, accountEpoch: snapshot.authority)
         var pending = 0
-        let names = Set(snapshot.records.keys).union(snapshot.deleted).sorted()
-        for name in names {
-            guard let record = LiveTVPortableRecordKey.parse(name),
-                  record.profileID == profileID, record.kind == .source else { continue }
+        for (name, record) in records {
             let manifest: LiveTVSourceSyncManifest
             if let bytes = snapshot.records[name] {
                 guard bytes.count <= 512 * 1_024 else { throw LiveTVPortableStateError.tooLarge }
@@ -157,7 +184,7 @@ public final class LiveTVSourceSyncBridge {
                 let fingerprint = try manifest.fileFingerprint()
                 let storage = try cache(profileID)
                 let exists = try await storage.hasImportedPlaylist(id: id)
-                try check(profileID, snapshot: snapshot, root: root)
+                try check(profileID, snapshot: snapshot, admitted: admitted)
                 guard try load(profileID) == original else { throw CancellationError() }
                 if !exists || checkpoint.importedFiles[source.id] != fingerprint {
                     var chunks: [Data] = []
@@ -167,13 +194,13 @@ public final class LiveTVSourceSyncBridge {
                     }
                     guard chunks.count == file.chunks else { pending += 1; continue }
                     let transfer = try await transferPreparation.prepare(chunks: chunks, baseURL: file.baseURL)
-                    try check(profileID, snapshot: snapshot, root: root)
+                    try check(profileID, snapshot: snapshot, admitted: admitted)
                     guard try load(profileID) == original else { throw CancellationError() }
                     guard transfer.byteCount == file.bytes, transfer.digest == file.digest else {
                         throw LiveTVPortableStateError.invalidRecord
                     }
                     try await storage.restoreSyncedImportedPlaylist(transfer, id: id)
-                    try check(profileID, snapshot: snapshot, root: root)
+                    try check(profileID, snapshot: snapshot, admitted: admitted)
                     guard try load(profileID) == original else { throw CancellationError() }
                 }
                 checkpoint.importedFiles[source.id] = fingerprint
@@ -194,13 +221,12 @@ public final class LiveTVSourceSyncBridge {
         }
         updated.syncCheckpoint = checkpoint
         try updated.validate()
-        try check(profileID, snapshot: snapshot, root: root)
-        guard try load(profileID) == original else { throw CancellationError() }
+        try check(profileID, snapshot: snapshot, admitted: admitted)
         if updated != original {
-            try save(updated, profileID: profileID)
+            try save(updated, replacing: original, profileID: profileID)
             NotificationCenter.default.post(name: .plozzLiveTVPortableStateDidApply, object: profileID)
         }
-        return pending
+        return (pending, updated)
     }
 
     public func removeProfile(_ id: String) throws {
@@ -214,7 +240,7 @@ public final class LiveTVSourceSyncBridge {
         latestSequence = 0
         statuses = [:]
         for profile in profiles.profiles {
-            do { _ = try configuration(profile.id, epoch: epoch) }
+            do { _ = try configuration(load(profile.id), profileID: profile.id, epoch: epoch) }
             catch {
                 statuses[profile.id] = .unavailable
                 PlozzLog.sync.error("Live TV sources remain quarantined after account change")
@@ -222,23 +248,28 @@ public final class LiveTVSourceSyncBridge {
         }
     }
 
-    private func configuration(_ id: String, epoch: String) throws -> LiveTVSourcesConfiguration {
-        var result = try load(id)
+    private func configuration(
+        _ loaded: LiveTVSourcesConfiguration, profileID id: String, epoch: String
+    ) throws -> LiveTVSourcesConfiguration {
+        var result = loaded
         if let previous = result.syncCheckpoint,
            previous.accountEpoch != epoch || previous.profileID != id {
             result.playlists.removeAll { previous.receivedSourceIDs.contains($0.id) }
             result.syncCheckpoint = .init(profileID: id, accountEpoch: epoch)
-            try save(result, profileID: id)
+            try save(result, replacing: loaded, profileID: id)
         }
         return result
     }
 
     private func load(_ id: String) throws -> LiveTVSourcesConfiguration {
-        let sourceStore = store(id)
-        return try (sourceStore as? any LiveTVPortableSourcesStoring)?.loadSyncConfiguration() ?? sourceStore.load()
+        try store(id).configurationForSync()
     }
 
-    private func save(_ value: LiveTVSourcesConfiguration, profileID: String) throws {
+    private func save(
+        _ value: LiveTVSourcesConfiguration, replacing original: LiveTVSourcesConfiguration, profileID: String
+    ) throws {
+        // Do not suspend between validating a local edit and committing through the approval policy.
+        guard try load(profileID) == original else { throw CancellationError() }
         let sourceStore = store(profileID)
         if let policy = sourceStore as? any LiveTVPortableSourcesStoring {
             try policy.applySyncedConfiguration(value)
@@ -270,14 +301,24 @@ public final class LiveTVSourceSyncBridge {
     }
 
     private actor LiveTVSourceTransferPreparation {
+        func sourceRecords(in snapshot: SyncChannelSnapshot) throws -> [String: [SourceRecord]] {
+            var records: [String: [SourceRecord]] = [:]
+            for name in Set(snapshot.records.keys).union(snapshot.deleted).sorted() {
+                try Task.checkCancellation()
+                guard let key = LiveTVPortableRecordKey.parse(name), key.kind == .source else { continue }
+                records[key.profileID, default: []].append((name, key))
+            }
+            return records
+        }
+
         func prepare(chunks: [Data], baseURL: URL?) throws -> LiveTVImportedPlaylistTransfer {
             try Task.checkCancellation()
             return try LiveTVImportedPlaylistTransfer(chunks: chunks, baseURL: baseURL)
         }
     }
 
-    private func check(_ id: String, snapshot: SyncChannelSnapshot, root: String?) throws {
-        guard !Task.isCancelled, snapshot.authority == epoch, profiles.rootNamespaceOwnerID == root,
+    private func check(_ id: String, snapshot: SyncChannelSnapshot, admitted: Authority) throws {
+        guard !Task.isCancelled, snapshot.authority == epoch, authority == admitted,
               SyncSetupFeatureFlag(defaults: defaults).allowsAutomaticSync,
               profiles.profiles.contains(where: { $0.id == id }), !(try removedProfiles()).contains(id) else {
             throw CancellationError()

@@ -6,10 +6,13 @@ support Apple silicon and Intel with their own sandbox and Sparkle updates.
 Generate the standard project with
 `tools/generate-project.sh`, select **PlozzMac** and run on **My Mac**. It has
 its own sandbox. Sign in locally, pair another device, or opt into iCloud Sync.
-For a standalone **Plozz Mac Preview**, use `tools/build-mac-preview.sh`.
-It builds the app and widget with the separate `com.thatcube.Plozz.Mac`
-identity and checks their embedded dependencies. The script does not install
-or launch the app. Keep Debug builds in Xcode: their Swift package runpaths
+For a standalone **Plozz Mac Preview**, use `tools/deploy-mac-preview.sh`
+(or `tools/build-mac-preview.sh` to compile without installing). They build the
+app and widget with the separate `com.thatcube.Plozz.Mac` identity and check
+their embedded dependencies; `tools/deploy-mac-preview.sh` then stops any
+running `Plozz Mac Preview` / widget process, atomically replaces
+`~/Applications/Plozz Mac Preview.app`, and relaunches the new binary. Keep
+Debug builds in Xcode: their Swift package runpaths
 can load a later build's playback engine instead of the bundled copy.
 Normal Release builds use `com.thatcube.Plozz` for the existing App Store Connect record.
 Use the [Mac-only TestFlight path](../../docs/release-versioning.md#native-mac-testflight)
@@ -95,19 +98,29 @@ Plex Home member uses their own portrait, not the server owner's. Profile
 photos carry through to the PIN prompt; a missing picture never blocks selection.
 In the profile chooser, the selected picture and name move above the PIN field.
 Back or Escape returns them to their place in the grid. Reduce Motion skips
-the animation. Switching profiles from a menu still uses a separate sheet.
+the animation. A locked profile opens directly to PIN entry at launch.
+The top-right X dismisses that prompt to the profile grid without unlocking.
+After choosing a profile from the grid, use the top-left Back button instead.
+Switching profiles from a menu still uses a separate sheet.
+On first run, choose a source, use **Set up from another device** to import
+a setup, or choose **Not Now**. Open local media with **File > Open File…** (⌘O).
+An existing profile without a local library shows **Sign In** beside each
+pending server for that profile, or **Add Source** if none are pending.
+**More** holds profile management, setup invitations and local file access.
 Plex Home shows the server name when choosing a user. The unlock prompt
 keeps the portrait and name above the PIN slots.
 PIN prompts focus the first field automatically. When changing a PIN, type
 the current PIN first, then press Tab for the new PIN. Profile, parental
-and Plex Home PINs use four masked slots in one secure field. The insertion
+and Plex Home PINs use four masked slots in one secure field. Unlock prompts
+check the PIN automatically on the fourth digit. The insertion
 point blinks inside the active slot. Silo doesn't
 report a PIN length, so its field expands as you type and
-switches to standard secure entry beyond eight characters.
+switches to standard secure entry beyond eight characters. Choose **Unlock**
+to submit a Silo PIN.
 Nested sign-in screens use the top-left Back button. From a PIN prompt it
 returns to the server profile picker; from the picker it returns to server
-selection. Close cancels a standalone unlock. Escape follows the same path. Return
-submits the PIN. Creating or changing a PIN keeps an explicit Cancel button.
+selection. Close cancels a standalone unlock. Escape follows the same path.
+Creating or changing a PIN keeps explicit Save and Cancel buttons.
 
 On Continue Watching cards, **Details** opens the episode's series, just like
 **Go to Show**. **Play** and **Start Over** still target the episode.
@@ -175,8 +188,9 @@ Scroll past the cast to read the full synopsis, review scores, title and
 crew details and selected file information. Header limits don't hide full
 scores, but **Hide ratings until watched** does.
 For movies and series with Common Sense guidance, select **Common Sense**
-under **Ratings**. The sheet shows the recommended age and summary, then loads
+alongside the other scores in **Ratings**. The sheet shows the recommended age and summary, then loads
 available topics, review scores and discussion prompts for the viewing account.
+The wider topic column keeps common labels on one line and aligns longer labels to the leading edge.
 Detailed guidance may require Plex Pass. The age recommendation is independent
 of the quality score and the movie or series classification.
 Select a tag to browse matching movies and shows across enabled libraries.
@@ -202,22 +216,41 @@ The header keeps actions together and moves them below
 the title when space is tight. Use `macRailHeading()` for
 sections within a page. Full-bleed heroes keep their artwork edge to edge.
 Hero facts and badges use the available width independently of the synopsis.
+When a Home or Details synopsis is cut short, **More** opens the full text
+without moving the hero controls.
 Wide detail heroes place cast and director credits beside the actions, with
 studio and source information for anime. Narrow windows keep the actions and
-let badges wrap rather than shrinking them.
+let badges wrap rather than shrinking them. Home and detail actions use the
+same six-point gap between visible controls, including the More menu.
+When multiple versions are available, the native **Play** or **Resume**
+button extends to the right for a version picker without changing the label
+or glass style. The arrow stays available in narrow windows. The main button plays as
+usual. **More actions** contains personal ratings, **Check Versions** when
+needed, and secondary actions that no longer fit. For titles on multiple
+servers, choose **More actions > Server** beside Play to switch copies
+without changing the app-wide server. Each account appears once.
 
 Press Escape to go back in the current stack. An open prompt or editor
 handles Escape first. Opening a page and going back blend the whole page,
-including the hero and its reflection. Glide moves in opposite directions
-on entry and return. Click the Home artwork or the Details button to open
+including the hero and its reflection, without zooming or sliding. Server
+updates replace hero facts and actions without animating their layout. Home
+and Details, Continue Watching, Upcoming and title-logo cards use one logo
+resolver with iPhone, iPad and Apple TV. Each area follows the viewer's artwork preference and tries the other
+source if the preferred logo is missing, unreadable or blank. The shared
+renderer removes background plates and fits the visible ink. Continue Watching
+samples the center of the card and adjusts dimming separately from the hero;
+compact captions use a gentler shadow over the gradient. On Home and in
+the player, spoiler protection keeps series logos visible on Continue Watching
+cards while masking episode titles and protecting unwatched stills.
+Cast & Crew fades in when the server replies. Seasons,
+episodes and related titles use the same fade as each row arrives.
+Click the Home artwork or the Details button to open
 the title. The artwork and its reflection scroll with the text and controls.
 When the pages share a hero, they line up for the dissolve, then move together
 to the top of Details or back to your place on Home. If the positions already
 match, only the page content changes. This includes seasons and episodes
 showing their series artwork. If Details selects another backdrop, it fades
 in with its reflection.
-In **Plozz Mac Preview**, choose **Settings > App
-Navigation > Page Motion** to compare Dissolve, Lift and Glide per profile.
 Sidebar and Settings selections crossfade the content pane. Each sidebar
 destination keeps its own navigation history. You can leave an album or a
 See All grid and return to it without pressing Back first. Reduce Motion
@@ -448,7 +481,8 @@ restore playback only if it was playing.
 
 Home and Details can autoplay a server trailer behind the visible hero, muted by default.
 Reduce Motion suppresses automatic video. Details can play theme music instead.
-The speaker button affects the current preview, not the saved defaults. Starting
+The speaker button at the right of the toolbar affects the current preview,
+not the saved defaults. Starting
 regular playback, switching viewers or leaving the page stops ambient playback.
 
 **Help & Diagnostics** and **About** stay at the bottom of the Settings
@@ -588,6 +622,8 @@ back any hidden row or the hero.
 
 Click a row to rename it or preview Posters, Landscape (with optional logo)
 or Featured using loaded items. Save applies the draft to this profile.
+Featured cards share the mobile and TV hero artwork selection. They overlay
+the title on a backdrop or online portrait rather than a titled landscape thumbnail.
 Clear the name and choose Default to restore the original presentation.
 Libraries uses landscape-width tiles by default, with the same 5:3 artwork
 shape as iPad.
@@ -663,7 +699,13 @@ Home resolves the preferred backdrop or its fallback before sliding and keeps
 the same image when the slide lands.
 Close, minimize and fullscreen stay in the top-left corner and show their
 colors on hover. Use **Toggle Sidebar** beside them or Control-Command-S
-to hide or pin the sidebar.
+to hide or pin the sidebar. The native split view moves the page and sidebar
+together. A second press during the slide reverses it once it finishes, even
+when the available page width differs from the estimate. Home rows fit their
+cards to the destination width once per toggle.
+On title pages, the hero follows the divider while episode and cast cards
+keep their size until the divider lands, then fit the new width once.
+Dragging the divider or resizing the window still uses the live width.
 When hidden, move the pointer to the left edge of the window to reveal
 the sidebar over the current page at its last pinned width. The rounded
 panel sits 3 points from the window edges. Move away to
@@ -671,7 +713,8 @@ dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
 The native Search field stays centered as the sidebar opens and closes.
 Back follows the pinned sidebar and sits beside Toggle Sidebar when collapsed.
-The floating sidebar hides Back until the panel has slid away.
+Back stays in place until the floating sidebar slides over it and returns
+when the panel has slid away.
 While browsing details, only the open page scrolls. Back restores the
 underlying page at its previous scroll position.
 The window buttons show their colors on hover. Use Filter to the right
@@ -737,7 +780,7 @@ announces the same status. Rendering a row doesn't make per-title permission
 requests; Seerr checks permissions again before submission.
 
 With Seerr connected, open an individual result to check
-status or request a title. In the top-right toolbar, **Season Requests**
+status or request a title. Beside Play, **Season Requests**
 opens a list of missing, requested and available seasons. Open a library
 season to check for missing episodes. **Downloads** opens a separate list
 of seasons you can save on this Mac. Choose **Download All** for the show,
@@ -773,12 +816,16 @@ buttons.
 A series opens on the season from Continue Watching
 when available. Click an episode to play or resume it. Use its ellipsis menu
 for **Start Over**, episode and season details, and download actions.
+Episode captions sit below the widescreen still. Returning from playback
+keeps the selected season and row position while watch progress refreshes.
 Right-click a season tab to download that season without switching tabs.
 For eligible movies and episodes, right-click a card to start, pause,
 resume or remove the selected download.
-In **Movie & show details > Season picker**, **Tabs**
+**Movie & show details > Season picker** is saved per profile on this Mac
+without changing other devices. **Tabs**
 scroll across the page by default. **Menu** lists all seasons, and **Adaptive**
-switches to the menu when the tabs don't fit.
+switches to the menu when the tabs don't fit. With only one choice, **Menu**
+shows a plain season heading. Right-click it for season actions.
 Season tabs match the hero Play button's height and font. The season
 menu shares the media row heading style and spacing. Detail
 content starts at the rail inset.
@@ -821,13 +868,15 @@ use material, with an opaque alternative for Reduce Transparency. Transport,
 subtitles, audio and playback options share a centered bar up to 624 points wide.
 The 120-point volume slider stays at the top, collapsing to a speaker button when space is tight.
 Dragging anywhere in the volume control, including the speaker and padding,
-adjusts the volume without moving the window.
+adjusts the volume without moving the window. Once a drag reaches the slider,
+moving past either end holds the volume at that limit until the pointer returns.
 The entire sound capsule, including Picture in Picture, is excluded from title-bar dragging.
 Drag the video or its black bars to move the window. Click to play or pause,
 or double-click to toggle full screen. Controls and open drawers keep their own gestures.
-Windowed playback fits the selected file as soon as you press Play when its
-dimensions are known, or opens at the size reported during preparation.
-Later corrections and the return to browsing animate unless Reduce Motion is on.
+Windowed playback uses the selected video's display aspect ratio when you press
+Play, falling back to its pixel dimensions. If neither is known, the window
+waits for the stream's geometry. The first display size is applied immediately;
+later changes and the return to browsing animate unless Reduce Motion is on.
 Turn off **View > Lock Window to Video Aspect Ratio** to resize freely.
 The choice is saved per profile. Closing playback restores the browsing window.
 The top-left **×** closes playback, not the window. Windowed video keeps the

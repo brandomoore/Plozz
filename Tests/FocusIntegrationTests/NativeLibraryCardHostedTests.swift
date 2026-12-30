@@ -679,7 +679,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         }
         var centered: Data?
         var centeredCountSize: CGSize?
-        var lighting: [String: [UInt8]] = [:]
+        var lighting: [String: (left: Int, right: Int)] = [:]
         for (name, offset) in [
             ("center", UIOffset.zero),
             ("left", UIOffset(horizontal: -0.5, vertical: 0)),
@@ -707,15 +707,16 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             let bitmap = try XCTUnwrap(rendered.cgImage)
             let pixels = try rgba(bitmap)
             let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: poster.artworkView, in: window))
-            var samples: [UInt8] = []
-            for y: CGFloat in [0.2, 0.5, 0.8] {
-                for x: CGFloat in [0.3, 0.5, 0.7] {
-                    let row = Int(frame.minY + frame.height * y)
+            if checksSheen {
+                // Sample the upper lobes, not the flat center of wide images.
+                // Stay inside the highlight rim and above the red landmarks.
+                func brightness(at x: CGFloat) -> Int {
+                    let row = Int(frame.minY + frame.height * 0.2)
                     let column = Int(frame.minX + frame.width * x)
-                    samples.append(pixels[(row * bitmap.width + column) * 4])
+                    return Int(pixels[(row * bitmap.width + column) * 4])
                 }
+                lighting[name] = (brightness(at: 0.2), brightness(at: 0.8))
             }
-            lighting[name] = samples
             if count != nil {
                 // Black on black hides a shadow cut off by a stationary focus mask.
                 for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
@@ -787,8 +788,10 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         if checksSheen {
             let left = try XCTUnwrap(lighting["left"])
             let right = try XCTUnwrap(lighting["right"])
-            XCTAssertGreaterThan(Int(left[0]) - Int(left[2]), 4, "The sheen must brighten the touched left side.")
-            XCTAssertGreaterThan(Int(right[2]) - Int(right[0]), 4, "The sheen must move to the touched right side.")
+            XCTAssertGreaterThan(left.left - left.right, 4, "The sheen must brighten the touched left side.")
+            XCTAssertGreaterThan(right.right - right.left, 4, "The sheen must move to the touched right side.")
+            XCTAssertGreaterThan(left.left - right.left, 4, "The left highlight must recede when tilting right.")
+            XCTAssertGreaterThan(right.right - left.right, 4, "The right highlight must recede when tilting left.")
         }
     }
 
@@ -1205,6 +1208,14 @@ final class NativeLibraryCardHostedTests: XCTestCase {
     }
 
     func testPortraitFocusAndDefocusRetainNativeIntermediateFrames() async throws {
+        try await checkPortraitMotion(shelf: nil)
+    }
+
+    func testShowcaseKeepsNativeLiftThroughRapidReversals() async throws {
+        try await checkPortraitMotion(shelf: ShowcasePosterFocus())
+    }
+
+    private func checkPortraitMotion(shelf: ShowcasePosterFocus?) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -1219,7 +1230,8 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 image: image, aspect: 2 / 3,
                 item: MediaItem(id: "motion", title: "Motion", kind: .series,
                                unwatchedEpisodeCount: hasCount ? 88 : nil, isPlayed: !hasCount)
-            ).environment(\.plozzWatchStatusIndicator, .unwatched))
+            ).environment(\.plozzWatchStatusIndicator, .unwatched)
+                .environment(\.showcasePosterFocus, shelf))
             controller.addChild(host)
             controller.view.addSubview(host.view)
             host.didMove(toParent: controller)
@@ -1237,6 +1249,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             }
             window.layoutIfNeeded()
             let poster = try XCTUnwrap(descendant(NativePosterButton.self, in: host.view))
+            XCTAssertTrue(poster.artworkView.shelfFocus === shelf)
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             system.requestFocusUpdate(to: controller)
             system.updateFocusIfNeeded()
@@ -1356,6 +1369,8 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(600))
             XCTAssertTrue(system.focusedItem === other)
+            XCTAssertFalse(poster.artworkView.adjustsImageWhenAncestorFocused,
+                           "A delayed lift must not rearm a poster after focus leaves.")
             XCTAssertTrue(try rgba(XCTUnwrap(poster.image?.cgImage)) == restingPixels)
             if hasCount {
                 try assertCountPadding(poster.artworkView, in: window, label: "rapid-reversal-rest")
@@ -1585,11 +1600,23 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         attachment.name = "home-poster-live-attached-status"
         attachment.lifetime = .keepAlways
         add(attachment)
+
+        model.isShowcase = true
+        for progress in [nil, 0.4, nil] as [Double?] {
+            model.item.playedPercentage = progress
+            let deadline = ContinuousClock.now + .seconds(3)
+            while (poster.hostedOverlay != nil) != (progress != nil), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(poster.hostedOverlay != nil, progress != nil)
+            XCTAssertTrue(system.focusedItem === poster, "Progress chrome must not replace the focused card.")
+        }
     }
 
     @Observable final class AttachedStatusModel {
         var item: MediaItem
         var showsCount = true
+        var isShowcase = false
         var indicator = WatchStatusIndicator.unwatched
         init(item: MediaItem) { self.item = item }
     }
@@ -1602,6 +1629,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 .environment(\.plozzCardFocusStyle, .system)
                 .environment(\.plozzWatchStatusIndicator, model.indicator)
                 .environment(\.plozzShowsUnwatchedEpisodeCount, model.showsCount)
+                .environment(\.plozzCardCaptionIsShowcase, model.isShowcase)
         }
     }
 

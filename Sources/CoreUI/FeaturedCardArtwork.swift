@@ -193,13 +193,14 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     private var artwork: FallbackAsyncImage<FeaturedCardPicture, MediaArtworkPlaceholder> {
         let isRelease = release != nil
-        let square = isPictureOnly ? artworkPolicy.references(for: item, placement: .squareHero) : []
+        let square = isPictureOnly && !spoilerSettings.shouldHideThumbnail(for: item)
+            ? artworkPolicy.references(for: item, placement: .squareHero) : []
         // Posters carry the title, so a picture-only tile never falls back to one.
-        let wide = item.artworkReferences(for: .homeHero)
-            + ((isRelease || isLayoutSample) && !isPictureOnly ? item.artworkReferences(for: .poster) : [])
+        let wide = item.featuredArtworkReferences(
+            spoilers: spoilerSettings, includePoster: (isRelease || isLayoutSample) && !isPictureOnly
+        )
         return FallbackAsyncImage(
-            references: spoilerSettings.shouldHideThumbnail(for: item)
-                ? item.protectedSeriesArtworkReferences() : square + wide,
+            references: square + wide,
             variant: isLayoutSample ? .posterPreview : .posterCard,
             previewVariant: isLayoutSample ? nil : .posterPreview,
             artworkPolicy: artworkPolicy.forPlacement(square.isEmpty ? .homeHero : .squareHero),
@@ -243,6 +244,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
                         placeholder
                     }
                 },
+                reportsOwnFocus: true,
                 rasterizesOverlay: false,
                 clipsOverlayToArtwork: false,
                 focus: control.focus, action: control.action

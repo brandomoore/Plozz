@@ -93,7 +93,7 @@ extension AppState {
     }
 
     func allowsHomeAccess(to key: String) -> Bool {
-        isActiveProfileAuthorized && currentHomeModelKey == key
+        isActiveProfileAuthorized && currentHomeScopeKey == key
     }
 
     var activeMDBListService: MDBListService? {
@@ -103,20 +103,31 @@ extension AppState {
         )
     }
 
-    // Keep media-link and Top Shelf authorization independent of list connections.
-    var currentHomeModelKey: String {
+    private var isPreparingHomeCatalog: Bool {
+        isActiveProfileAuthorized && !profilesModel.activeProfile.isKids
+            && mdbListService.supportsDeviceAuthorization && !trackersAreScopedToActiveProfile
+    }
+
+    // Tracker setup may finish after the first shelves have already taken focus.
+    // Only the catalog reader belongs to this narrower lifetime.
+    var homeCatalogKey: String {
         let scope = currentHomeScopeKey
+        if isPreparingHomeCatalog { return "\(scope)#mdblist:preparing" }
         return activeMDBListService?.homeModelKey(scope: scope) ?? scope
+    }
+
+    func updateHomeCatalog(_ model: HomeViewModel) {
+        model.updateMDBListHome(makeMDBListHome(), isPreparing: isPreparingHomeCatalog)
     }
 
     func makeMDBListHome() -> MDBListHomeContext? {
         guard let service = activeMDBListService else { return nil }
-        let modelKey = currentHomeModelKey
+        let catalogKey = homeCatalogKey
         return MDBListHomeRuntime.make(
             reader: service.homeReader, identitySources: identityIndex.identitySourcesProvider,
-            isCurrent: { [weak self] in self?.currentHomeModelKey == modelKey },
+            isCurrent: { [weak self] in self?.homeCatalogKey == catalogKey },
             allowsDiscovery: { [weak self] in
-                guard let self, currentHomeModelKey == modelKey else { return false }
+                guard let self, homeCatalogKey == catalogKey else { return false }
                 return profilesModel.activeProfile.allowsMDBListDiscovery(on: accountsProviders.homeAccounts.map(\.account))
             }
         )
@@ -129,19 +140,19 @@ private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
     let models: LazyViewState<HomeViewModel>
 
     var recommendationScope: HomeRecommendationScope? {
-        models.existingValue(forKey: appState.currentHomeModelKey)?.recommendationScope
+        models.existingValue(forKey: appState.currentHomeScopeKey)?.recommendationScope
     }
 
     var mdbListHome: MDBListHomeContext? {
-        models.existingValue(forKey: appState.currentHomeModelKey)?.mdbListHome ?? appState.makeMDBListHome()
+        models.existingValue(forKey: appState.currentHomeScopeKey)?.mdbListHome ?? appState.makeMDBListHome()
     }
 
     func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? {
-        models.existingValue(forKey: appState.currentHomeModelKey)?.layoutSample(for: id, visibility: visibility)
+        models.existingValue(forKey: appState.currentHomeScopeKey)?.layoutSample(for: id, visibility: visibility)
     }
 
     func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem] {
-        guard let model = models.existingValue(forKey: appState.currentHomeModelKey) else { throw AppError.notFound }
+        guard let model = models.existingValue(forKey: appState.currentHomeScopeKey) else { throw AppError.notFound }
         return try model.contentSnapshot(for: kind, visibility: visibility)
     }
 }
@@ -905,7 +916,7 @@ public struct RootView: View {
                         audioController: appState.audioController,
                         homeLayoutStore: HomeLayoutStore(namespace: appState.profilesModel.activeNamespace),
                         homeContentStore: HomeContentStore(namespace: appState.profilesModel.activeNamespace),
-                        watchlistHasItems: { appState.navigationWatchlistHasItems },
+                        watchlistAvailability: { appState.navigationWatchlistAvailability },
                         mediaItemActionHandler: appState.mediaItemActionHandler,
                         enqueueWatchMutation: { appState.enqueueWatchMutation($0) },
                         completeLibraryChannelPlayback: makeLibraryChannelCompletionHandler(
@@ -939,8 +950,7 @@ public struct RootView: View {
                             // handed them the same model, still holding rows
                             // fetched as the previous user.
                             scopeKey: appState.currentHomeScopeKey,
-                            modelKey: appState.currentHomeModelKey,
-                            makeMDBListHome: { [weak appState] in appState?.makeMDBListHome() },
+                            updateHomeCatalog: { [weak appState] in appState?.updateHomeCatalog($0) },
                             allowsHomeAccess: { [weak appState] key in
                                 appState?.allowsHomeAccess(to: key) == true
                             },
@@ -1110,6 +1120,7 @@ public struct RootView: View {
             settings: appState.profileSettings.libraryPresentationModel,
             namespace: appState.profilesModel.activeNamespace
         ))
+        .environment(\.useServerVersionFormatting, appState.profileSettings.playbackModel.settings.useServerVersionFormatting)
         .environment(
             \.versionPickerAudioLanguage,
             appState.profileSettings.playbackModel.settings.audioLanguagePreference.explicitLanguageCode
@@ -1259,7 +1270,8 @@ public struct RootView: View {
                 }
                 guard !Task.isCancelled else { return }
                 guard namespace == appState.profilesModel.activeNamespace else { continue }
-                if case .launching = appState.state { appState.bootstrap() }
+                await appState.bootstrapForLaunch()
+                guard !Task.isCancelled else { return }
             }
             appState.topShelfPublication.start()
             ScreenshotSeed.applyIfRequested(to: appState)
@@ -1276,12 +1288,17 @@ public struct RootView: View {
                 homeViewModelBox.discard { $0.invalidate() }
             }
         }
-        .onChange(of: appState.isActiveProfileAuthorized ? appState.currentHomeModelKey : nil, initial: true) { previous, current in
+        .onChange(of: appState.isActiveProfileAuthorized ? appState.currentHomeScopeKey : nil, initial: true) { previous, current in
             if let previous, previous != current, homeViewModelBox.existingValue(forKey: previous) != nil {
                 homeViewModelBox.discard { $0.invalidate() }
             }
             if current != nil, !showsMarkerPreview, !settingsCoverPresented {
                 HomeTabRuntime.preloadHomeIfAuthorized(appState: appState, homeViewModelBox: homeViewModelBox)
+            }
+        }
+        .onChange(of: appState.homeCatalogKey) { _, _ in
+            if let model = homeViewModelBox.existingValue(forKey: appState.currentHomeScopeKey) {
+                appState.updateHomeCatalog(model)
             }
         }
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in

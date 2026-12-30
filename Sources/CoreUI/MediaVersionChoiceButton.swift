@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import CoreModels
+import SharedRendering
 import SwiftUI
 
 private struct VersionPickerAudioLanguageKey: EnvironmentKey {
@@ -7,6 +8,8 @@ private struct VersionPickerAudioLanguageKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
+    @Entry var useServerVersionFormatting = false
+
     var versionPickerAudioLanguage: String? {
         get { self[VersionPickerAudioLanguageKey.self] }
         set { self[VersionPickerAudioLanguageKey.self] = newValue }
@@ -22,6 +25,8 @@ public struct MediaVersionChoiceButton: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
     @Environment(\.versionPickerAudioLanguage) private var preferredAudioLanguage
+    @Environment(\.useServerVersionFormatting) private var useServerFormatting
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         presentation: MediaVersion.PickerPresentation,
@@ -51,34 +56,15 @@ public struct MediaVersionChoiceButton: View {
     }
 
     private var label: some View {
-        let languages = presentation.prioritizedAudioLanguages(
-            preferredLanguage: preferredAudioLanguage ?? LanguageMatch.deviceLanguageCode,
-            locale: locale
-        )
-        return HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                if let summary = presentation.summaryWithoutBadges {
-                    Text(verbatim: summary)
-                        .font(.subheadline.weight(.medium))
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if presentation.badges.isEmpty {
-                    Text("Original")
-                }
-                if let releaseName = presentation.releaseName {
-                    Text(verbatim: MediaSourceDisplayName.wrappingFileName(releaseName))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                if useServerFormatting, let description = presentation.serverDescription {
+                    Text(verbatim: description)
+                        .font(.callout)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(Text(verbatim: releaseName))
-                }
-                if !presentation.badges.isEmpty {
-                    versionBadges(languages: languages)
-                        #if os(tvOS)
-                        .environment(\.mediaBadgeScale, 1.7)
-                        #else
-                        .environment(\.mediaBadgeScale, 0.85)
-                        #endif
+                } else {
+                    standardLabel
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,6 +75,58 @@ public struct MediaVersionChoiceButton: View {
             }
         }
         .multilineTextAlignment(.leading)
+    }
+
+    @ViewBuilder
+    private var standardLabel: some View {
+        if let summary = presentation.summaryWithoutBadges {
+            Text(verbatim: summary)
+                .font(.subheadline.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
+        } else if presentation.badges.isEmpty {
+            Text("Original")
+        }
+        if let releaseName = presentation.releaseName {
+            releaseLabel(releaseName)
+                .accessibilityLabel(Text(verbatim: releaseName))
+        }
+        if !presentation.badges.isEmpty {
+            versionBadges(languages: presentation.prioritizedAudioLanguages(
+                preferredLanguage: preferredAudioLanguage ?? LanguageMatch.deviceLanguageCode, locale: locale
+            ))
+            #if os(tvOS)
+            .environment(\.mediaBadgeScale, 1.7)
+            #else
+            .environment(\.mediaBadgeScale, 0.85)
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private func releaseLabel(_ name: String) -> some View {
+        #if os(tvOS)
+        if reduceMotion {
+            Text(verbatim: MediaSourceDisplayName.wrappingFileName(name))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            PlozzMarqueeText(
+                text: Text(verbatim: name.components(separatedBy: .newlines).joined(separator: " ")),
+                font: .caption2, color: (isFocused ? ThemePalette.light : palette).secondaryText, inset: 0, fadeWidth: 16,
+                isFocused: isFocused, playerTiming: true
+            )
+        }
+        #else
+        ScrollView(.horizontal) {
+            Text(verbatim: name).lineLimit(1).fixedSize()
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollIndicators(.hidden)
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        #endif
     }
 
     @ViewBuilder
@@ -137,6 +175,7 @@ public struct MediaVersionChoiceButton: View {
     private var formatBadges: some View {
         ForEach(presentation.formatBadges) { badge in
             versionBadge(badge)
+                .environment(\.versionBadgeColors, true)
         }
     }
 

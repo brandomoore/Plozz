@@ -525,6 +525,8 @@ transitions reuse it. Reduce Motion leaves the smile and does not advance the
 rotation. Each selected expression begins at 0.25 seconds and reports intro completion
 from the animation timeline at 0.7 seconds. The optional completion is one-shot,
 does not advance in inactive scenes, and fires immediately with Reduce Motion.
+It also fires three seconds after the logo appears whatever the scene's phase, so an app that is
+never marked active (opened behind the tvOS profile picker) still gets past its logo.
 The shell may retain the launch presentation for that intro without delaying
 startup work. Longer loading keeps the existing eight-second expression loop.
 
@@ -637,9 +639,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   ownership. `MediaVersionPicker` supplies the sheet used by mobile playback
   and hero context-menu actions; context menus link to it rather than rendering
   a second text-only version list.
-  The full filename is visible directly above the badges, wrapping without a line
-  cap. Preserve its separators, technical suffix, release group and extension;
-  no abbreviated title or extra File menu is needed.
+  Plozz Standard keeps the filename on one line above the badges. On TV, long
+  filenames scroll on focus with player timing, or wrap with Reduce Motion.
+  On touch screens, swipe horizontally to read the remainder. Only version
+  cards tint dynamic range and audio formats; hero badges stay neutral.
   On iOS/iPadOS, version sheets use an inline centered navigation title and a
   leading native X close action, with no bottom Cancel button. The pre-play X
   cancels the pending playback choice; tvOS retains its existing dialog controls.
@@ -653,10 +656,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   than the oversized native TV title.
   Edition/size, source quality, bitrate and runtime share one naturally wrapping
   summary instead of separate size-only or runtime-only rows on either platform.
-  Release filenames preserve their original script and wrap to their full height,
-  including at accessibility text sizes; they have no two-line truncation cap.
-  Display-only break opportunities after dots/underscores prevent an orphaned
-  `Spider-` prefix. Stored filenames and accessibility labels remain unchanged.
+  Server Formatting replaces all three rows with the server's original display
+  text when available, preserving line breaks. Selection and focus are unchanged.
   Language chips prioritize the profile's explicit audio language, or the device
   language when no explicit preference is set. Only reported matches move first;
   otherwise the source order stays unchanged. The additional-language count stays
@@ -760,6 +761,12 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   Detail pages on iOS/iPadOS and tvOS keep that text invisible during the initial
   logo lookup and decoding, rather than flashing it before the logo arrives.
   Titles with no logo sources show text immediately; cached logos also paint immediately.
+
+  `SharedRendering.LogoResolver` selects the first usable prepared logo on
+  Mac, iPhone, iPad and Apple TV. Both lookup APIs use the same localized
+  series subject for episodes. Native adapters own authorized image access
+  and bitmap caches; a denied request stops rather than trying another source.
+  The tvOS Showcase highlight-preserving lift stays specific to that surface.
 
   `ArtworkPresentationPolicy` and `MediaArtworkSource` own source ordering;
   `MediaArtworkSource.heroFallback` supplies the same placement-aware online
@@ -1280,7 +1287,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
 - **Container covers** — collection, playlist, and folder cards accept landscape
   and square primary covers on mobile and tvOS. Collection covers fill the shared
   card footprint proportionally, cropping excess artwork rather than leaving gaps.
-  Playlist and folder covers still fit the complete image. Media posters retain their portrait aspect guard;
+  Playlist and folder covers still fit the complete image. On mobile, tvOS and
+  Mac, folder cards round the fitted image itself without a duplicate background.
+  Media posters retain their portrait aspect guard;
   accepting curated container logos must not admit landscape episode stills as
   movie/series posters. Library-tile collages likewise accept wide container covers
   while retaining their aspect guard for ordinary media posters.
@@ -1559,6 +1568,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   palette-selected light/dark variant shared by the inline age and guidance panel.
   SharedRendering owns the mark, reader state, pages and review content for
   TV, mobile and Mac; each platform keeps its native navigation and reading controls.
+  The Ratings tile presents the viewer authorization captured on Select as the
+  sheet item, so the first render checks the same viewer that opened it.
   The inline mark retains its original 32 points on TV and 24 Dynamic Type-scaled
   points on mobile. TV uses a 1-point optical overlap of the transparent insets,
   keeping the visible mark close to its age; mobile retains its
@@ -1603,7 +1614,11 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   sections. About and Ratings sit beside each other when both have readable space;
   otherwise they stack. Side-by-side About and Ratings share top and bottom
   edges for multi-tile groups; stacked sections keep their natural height. Numeric scores use
-  individual equal-width tiles in one grid. Each icon-and-score pair is centered
+  individual equal-width tiles in one grid. Rate uses the same icon sizing and
+  value style as provider scores. Only a saved score has the Your rating caption.
+  A lone Rate tile stays in the standard grid at compact width so incoming
+  provider scores cannot replace its open editor.
+  Each icon-and-score pair is centered
   as a unit, with its source centered underneath
   and a consistent gap measured from the mark's visible edge. Rows start at the
   leading grid line. On TV, multiple ratings use up to two reading columns;
@@ -1624,8 +1639,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   The number of scores determines the preferred tile count per row. Without family
   guidance, four TV scores stay in one row when they fit. Larger score sets and
   four-score mobile grids retain their balanced-row preference.
-  About keeps its stable line cap when its surface grows to match
-  the adjacent ratings group. Missing summary content reserves no column.
+  On TV, About uses up to six lines for its natural synopsis height. When
+  Ratings makes the card taller, the synopsis uses the remaining space below
+  the title. MORE appears only when the full text still overflows.
+  Missing summary content reserves no column.
   About occupies one reading column instead of absorbing leftover space.
   Supporting sections are unboxed, with headings above vertically stacked facts.
   Release & Availability leads the lower sections, followed by Details, Crew
@@ -1672,7 +1689,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   protected score reveals the shared score group, never the surrounding facts.
   Missing sections leave no reserved grid cells. Cast rails lazily show the complete
   supplied cast on both platforms, without a separate More button or dialog,
-  and keep person navigation bound to the owning source. The shared
+  and keep person navigation bound to the owning source. On tvOS the cast
+  entry gate observes the full rail content, not the viewport: an offscreen
+  neighbor can receive focus before scrolling into view. The shared
   `MediaPersonCredit` presentation moves the first director to the front of the
   rail, retaining a single card for a director who also acts. All other credits
   keep their order: seven billed actors, featured crew, then remaining actors and crew.

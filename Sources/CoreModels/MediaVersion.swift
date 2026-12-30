@@ -276,13 +276,11 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             return headline.label
         }
         if let profile = audioProfile, profile.lowercased().contains("atmos") { return "Atmos" }
-        switch audioChannels {
-        case .some(let c) where c >= 8: return "7.1"
-        case .some(let c) where c >= 6: return "5.1"
-        case .some(let c) where c >= 2: return "Stereo"
-        default:
-            return audioCodec.map { $0.uppercased() }
+        if let channels = audioChannels, (6...8).contains(channels) {
+            return PlaybackDiagnostics.channelDescription(layout: nil, channels: channels)
         }
+        if let channels = audioChannels, (2...5).contains(channels) { return "Stereo" }
+        return audioCodec.map { $0.uppercased() }
     }
 
     /// A human-readable file size, e.g. `12.4 GB`, or `nil` when unknown.
@@ -378,6 +376,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
         public let title: String? // l10n:content — provider edition/name and technical facts
         public let supplementalFacts: [String]
         public let releaseName: String? // l10n:content — provider release name or file basename
+        public let serverDescription: String?
         public let formatBadges: [MediaBadge]
         public let audioLanguages: [String]
         public let supplementalFactsWithoutBadges: [String]
@@ -411,6 +410,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
         }
 
         public init(_ version: MediaVersion, locale: Locale = .current) {
+            serverDescription = version.isExternalSource ? nil : MediaSourceDisplayName.serverDescription(from: version.name)
             if version.isExternalSource {
                 title = version.displayLabel
                 supplementalFacts = []
@@ -490,10 +490,12 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
     public var audioFormatLabel: String? { // l10n:content — audio codec/profile and channel-layout facts
         let audio = sourceMetadata?.audio
         let codec = audio?.codec ?? audioCodec
-        let format = PlaybackDiagnostics.friendlyAudioName(codec: codec, profile: audio?.profile ?? audioProfile)
+        let profile = audio?.profile ?? audioProfile
+        let format = PlaybackDiagnostics.friendlyAudioName(codec: codec, profile: profile)
         let channels = audioChannelLabel
         if format == "Dolby Atmos" || format == "DTS:X" {
-            let base = PlaybackDiagnostics.friendlyCodecName(codec)
+            let name = PlaybackDiagnostics.friendlyCodecName(codec)
+            let base = PlaybackDiagnostics.dtsCarrier(name: name, profile: profile) ?? name
             return [base == format ? nil : base, format, channels].compactMap { $0 }.joined(separator: " + ")
         }
         let parts = [format, channels].compactMap { $0 }
@@ -502,8 +504,8 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
 
     private var audioChannelLabel: String? {
         let audio = sourceMetadata?.audio
-        let layout = audio?.channelLayout?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return layout?.isEmpty == false ? layout : TrackLabeling.audioFormatHint(
+        let layout = PlaybackDiagnostics.channelDescription(layout: audio?.channelLayout, channels: nil)
+        return layout ?? TrackLabeling.audioFormatHint(
             codec: nil, channels: audio?.channels ?? audioChannels, isAtmos: false
         )
     }

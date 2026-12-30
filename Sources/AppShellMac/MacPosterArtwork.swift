@@ -11,10 +11,19 @@ struct MacPosterArtwork: View {
     var title: Text?
     var cornerRadius = CardGeometry.radius
     var glyphSize: CGFloat = 32
+    var missingFromLibrary = false
 
     var body: some View {
         MacArtwork(candidates: candidates, maxPixels: maxPixels, blurred: blurred, fadeIn: true) { image, _, unavailable in
-            if let image {
+            if missingFromLibrary {
+                if let image {
+                    ArtworkFillImage(Image(decorative: image, scale: 1)).missingLibraryArtwork()
+                } else {
+                    MediaArtworkPlaceholder(symbol: .media, cornerRadius: cornerRadius).opacity(0.92)
+                }
+            } else if let image, symbol == .folder {
+                FolderCoverImage(Image(decorative: image, scale: 1), cornerRadius: cornerRadius)
+            } else if let image {
                 ArtworkFillImage(Image(decorative: image, scale: 1))
             } else if unavailable {
                 MediaArtworkPlaceholder(glyphSize: glyphSize, symbol: symbol, cornerRadius: cornerRadius, title: title)
@@ -82,8 +91,18 @@ struct MacPosterSkeleton: View {
             case .artwork(let aspect):
                 artwork(aspect)
             case .episode:
-                artwork(MacEpisodeLayout.aspect(showsLabels: captions.showsLabels(in: .episodes)))
-                    .macCardPresentation(cards?.style ?? .default)
+                VStack(alignment: .leading, spacing: 8) {
+                    artwork(16 / 9)
+                    if captions.showsLabels(in: .episodes) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            line(.caption2, fraction: 0.28)
+                            line(.headline, fraction: 0.7)
+                            line(.subheadline, fraction: 0.9)
+                            line(.subheadline, fraction: 0.6)
+                        }
+                    }
+                }
+                .macCardPresentation(cards?.style ?? .default)
             case .music(let artist):
                 VStack(alignment: .leading, spacing: MusicLayout.rowInset) {
                     if artist { artwork(1).clipShape(Circle()) }

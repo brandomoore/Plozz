@@ -265,13 +265,8 @@ public extension MediaSourceMetadata {
         var format: MediaBadge?
         if codec == "Dolby TrueHD" {
             format = MediaBadge("Dolby TrueHD", style: .dolby)
-        } else if codec == "DTS-HD" || codec == "DTS-HD MA" {
-            format = MediaBadge("DTS-HD", style: .dts)
-        } else if codec == "DTS" {
-            let tokens = profile.split(whereSeparator: { !$0.isLetter })
-            let highDefinition = tokens.contains("hd") || tokens.contains("ma")
-                || tokens.contains("hra") || profile.contains("master audio")
-            format = MediaBadge(highDefinition ? "DTS-HD" : "DTS", style: .dts)
+        } else if let carrier = PlaybackDiagnostics.dtsCarrier(name: codec, profile: profile) {
+            format = MediaBadge(carrier, style: .dts)
         } else if codec == "Dolby Digital+" {
             format = MediaBadge("Dolby Digital+", style: .dolby)
         } else if codec == "Dolby Digital" {
@@ -323,15 +318,12 @@ public extension MediaSourceMetadata {
     /// A surround-channel label (`7.1`, `5.1`) from a layout string or channel
     /// count. Returns `nil` for stereo/mono (not a highlight) or unknown.
     private static func surroundLabel(channelLayout: String?, channels: Int?) -> String? {
-        if let layout = channelLayout?.lowercased() {
-            if layout.contains("7.1") { return "7.1" }
-            if layout.contains("5.1") { return "5.1" }
+        if let layout = PlaybackDiagnostics.channelDescription(layout: channelLayout, channels: nil) {
+            if ["5.1", "6.1", "7.1"].contains(layout) { return layout }
+            if layout == "Stereo" || layout == "Mono" || layout.contains(".") { return nil }
         }
-        switch channels {
-        case .some(let c) where c >= 8: return "7.1"
-        case .some(let c) where c >= 6: return "5.1"
-        default: return nil
-        }
+        guard let channels, (6...8).contains(channels) else { return nil }
+        return PlaybackDiagnostics.channelDescription(layout: nil, channels: channels)
     }
 }
 
@@ -685,7 +677,7 @@ public extension MediaSourceMetadata {
         case "Dolby Atmos": return 7
         case "DTS:X": return 6
         case "Dolby TrueHD": return 5
-        case "DTS-HD": return 4
+        case "DTS-HD", "DTS-HD MA": return 4
         case "Dolby Digital+": return 3
         case "Dolby Digital": return 2
         case "DTS": return 1
@@ -695,7 +687,8 @@ public extension MediaSourceMetadata {
 
     private static func channelRank(_ label: String) -> Int {  // l10n:content — technical spec label, never translated
         switch label {
-        case "7.1": return 2
+        case "7.1": return 3
+        case "6.1": return 2
         case "5.1": return 1
         default: return 0
         }

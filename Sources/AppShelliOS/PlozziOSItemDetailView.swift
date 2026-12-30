@@ -2242,18 +2242,18 @@ struct PlozziOSInlineSeriesBrowser: View {
     /// non-playable entries — the same treatment tvOS gives them, so a show mid-run
     /// shows what is still to come rather than ending at the last file on disk.
     private func upcomingPlaceholders(after owned: [MediaItem]) -> [MediaItem] {
-        guard let schedule = viewModel.state.value?.upcomingSchedule,
-              !schedule.upcomingEpisodes.isEmpty else { return [] }
+        guard let series = viewModel.state.value?.item else { return [] }
+        let schedule = viewModel.upcomingEpisodes(for: [selectedSeasonID ?? series.id])
+        guard !schedule.isEmpty else { return [] }
         let seasonNumber = selectedSeasonID
             .flatMap { id in seasons.first { $0.id == id } }?
             .seasonNumber
-        guard let series = viewModel.state.value?.item else { return [] }
         return SeriesUpcoming.placeholders(
             for: seasonNumber,
             seriesID: series.id,
             seriesTitle: series.title,
             ownedEpisodes: owned,
-            schedule: schedule.upcomingEpisodes,
+            schedule: schedule,
             seriesArtwork: series
         )
     }
@@ -3105,7 +3105,7 @@ private struct PlozziOSSeasonDownloadPicker: View {
         let scheduled = SeriesUpcoming.placeholders(
             for: season.number, seriesID: series.id, seriesTitle: series.title,
             ownedEpisodes: libraryEpisodes,
-            schedule: viewModel.state.value?.upcomingSchedule?.upcomingEpisodes ?? [], seriesArtwork: series
+            schedule: viewModel.upcomingEpisodes(for: season.librarySeasons.map(\.id)), seriesArtwork: series
         )
         var seen = Set<String>()
         return (unavailable + scheduled).filter { seen.insert($0.stablePresentationID).inserted }

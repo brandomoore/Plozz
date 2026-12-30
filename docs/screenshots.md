@@ -31,6 +31,18 @@ The demonstration library is not bundled with Plozz.
 It applies to UI bug fixes as well as new features. PR contributors are
 welcome to include a sanitized screenshot or clip, but it is optional.
 
+- **Real media for local maintainer demos:** when private machine guidance
+  configures local/LAN media servers, **always use real movies, TV series,
+  episodes, albums, and real server posters, backdrops, clearlogos, and stills**
+  for visual review screenshots, comparison sheets, prototypes, and clips
+  (staging downloaded images or temporary fixture data under untracked `.build/`
+  so copyrighted assets are never committed to git). Do **not** generate
+  procedural/gradient placeholder artwork, invent fake titles, or use
+  open-source demo shorts (`Big Buck Bunny`, `Sintel`, `Tears of Steel`,
+  `Wing It!`, `Charge`) for maintainer demos. External PR contributors without
+  local test servers may use deterministic local fixtures, and public committed
+  README / App Store listing assets still follow `## Preparing captures` and
+  `## Publication checks` below.
 - **Ready for feedback:** capture the changed state. Inspect the originals
   for clipping, focus, text and controls. Attach the actual image or labeled
   sheet inline, not just a path. For navigation, animation or interaction
@@ -112,8 +124,11 @@ for a one-off. Missing routes requested by `--only` are errors.
 
 For a standalone component, even one with no focus or accessibility target,
 add one case in [FeatureShot.swift](../Tests/SimulatorProbeSupport/FeatureShot.swift):
-`case "view.my-feature": ready(MyFeature(...))`. Supply synthetic inputs and
-the real environment. Use `#if os(...)` for platform-specific views. For
+`case "view.my-feature": ready(MyFeature(...))`. Supply the real environment and,
+when local test servers are configured in private machine guidance, seed real
+titles and real server posters/backdrops/logos from untracked `.build/` files
+rather than procedural placeholder art or invented titles (clean up temporary
+fixture edits before committing). Use `#if os(...)` for platform-specific views. For
 Mac, include the component and its dependencies in `PlozzMacOffscreenTests`
 in `project.yml`, then regenerate with `--regen`. Then run
 `tools/feature-shots.py my-feature --view --only iphone` or omit `--only` for
@@ -135,8 +150,9 @@ stopping playback. For Search, compare `search-results` and
 tools/feature-shots.py Album --route tv view.music-rail 'focus Northern Lights' select 'focus Play' select 'focus Pause' menu 'focus Play'
 ```
 
-Never use real libraries, credentials, desktop recordings, audible playback,
-blind delays or a lookalike view. If a transition can't be verified,
+Do not use audible playback, blind delays, or a lookalike view (and keep
+downloaded real-library artwork and credentials in untracked `.build/` storage,
+never in git commits or public GitHub posts). If a transition can't be verified,
 capture the target view directly and report the unverified transition.
 
 ### Short interaction clips
@@ -164,7 +180,7 @@ Each successful run prints the location of a private
 dimensions, hashes and timings). The runner rejects blank or unstable
 final frames and source changes during capture.
 
-## Provenance
+## Provenance (committed README and App Store assets only)
 
 - [Image records](assets/screenshots/provenance.json) identify the app revision,
   original PNG hashes and published JPEG hashes.

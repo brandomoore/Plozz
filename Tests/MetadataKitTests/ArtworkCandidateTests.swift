@@ -10,6 +10,25 @@ import XCTest
 /// fetches every backdrop a title has in one response, ranks textless ones first,
 /// and all but the best were discarded a layer above.
 final class ArtworkCandidateTests: XCTestCase {
+    func testDirectAndPlacementLogoLookupsUseTheSameLocalizedSeriesCache() async {
+        let cache = MetadataDiskCache(directory: nil)
+        let router = ArtworkRouter(config: .init(tmdb: .disabled), cache: cache,
+            enrichmentBaseline: .init(order: [.tmdb], priority: .init(rules: [])),
+            settingsStore: CatalogArtworkSettings(.init(orderMode: .custom, enabledOrder: ["tmdb"])))
+        let episode = MediaItem(id: "episode", title: "Pilot", kind: .episode, parentTitle: "Coast",
+                                seriesID: "series", providerIDs: ["Tmdb": "1", "SeriesTmdb": "42"])
+        let series = MediaItem(id: "series", title: "Coast", kind: .series, providerIDs: ["Tmdb": "42"])
+        for language in ["en", "fr"] {
+            await cache.store(url(language), for: ArtworkRouter.providerCacheKey(
+                query: MetadataQuery(series).forArtworkLanguage(language), kind: .logo, source: .tmdb
+            ))
+        }
+        let direct = await router.artworkURL(.logo, for: episode, language: "fr-CA")
+        let placement = await router.artworkURL(for: episode, placements: [.logo], language: "fr")
+        XCTAssertEqual(direct, url("fr"))
+        XCTAssertEqual(placement, direct)
+    }
+
     func testPosterPlacementDoesNotReuseOtherLanguagesOrLegacyEnglishAnswer() async {
         let settings = CatalogArtworkSettings(.init(orderMode: .custom, enabledOrder: ["tmdb"]))
         let cache = MetadataDiskCache(directory: nil)

@@ -448,7 +448,7 @@ struct ShareCatalogBrowseProjection {
         ShareCatalogID.relPath(forFileID: item.id)
     }
 
-    private static func folderPath(_ item: MediaItem) -> String? {
+    static func folderPath(_ item: MediaItem) -> String? {
         guard item.kind == .folder, item.id.hasPrefix("d:") else { return nil }
         let path = String(item.id.dropFirst(2))
         return path.isEmpty ? nil : path

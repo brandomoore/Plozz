@@ -97,7 +97,7 @@ public enum PlozzAttributions {
                 "Playback is powered by AetherEngine by Vincent Herbst, under "
                 + "LGPL-3.0 with an Apple Store exception. "
                 + "Upstream: https://github.com/superuser404notfound/AetherEngine. "
-                + "Source: https://github.com/brandomoore/AetherEngine/tree/126859134c76cab3576ce8b29a596a19727be92f",
+                + "Source: https://github.com/brandomoore/AetherEngine/tree/983b6e528cdb14fb47fa0b23c43832860c891aee",
             licenses: [.init("LGPL-3.0", family: .lgpl)]
         ),
         PlozzAttribution(
@@ -232,6 +232,11 @@ public enum PlozzAttributions {
                 "This product uses the TMDB API but is not endorsed or certified by "
                 + "TMDB. Artwork, metadata, and Discovery data are provided "
                 + "by TMDB (https://www.themoviedb.org).",
+            licenses: [.init("API", family: .api)]
+        ),
+        PlozzAttribution(
+            title: "Fanart.tv",
+            detail: "Artwork provided by https://fanart.tv.",
             licenses: [.init("API", family: .api)]
         ),
         PlozzAttribution(

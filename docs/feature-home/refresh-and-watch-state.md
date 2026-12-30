@@ -191,9 +191,30 @@ With tracker-only history, **Mark as Watched** sends movies and episodes to
 the enabled trackers without changing server history. Season, series and
 **Mark Watched Up to Here** actions resolve library episodes first and skip
 episodes already watched in tracker history. They never send a container
-as a scrobble. Server resets and history removal stay unavailable in this mode.
+as a scrobble. Server resets and watched-history deletion stay unavailable.
+In Continue Watching and Next Up, **Remove from Continue Watching** clears
+the matching Trakt pause only after checking that its playback ID, title,
+timestamp and progress still match. It never removes watched episodes.
+Plozz hides the movie or series on this device for the current profile and
+tracker connections until newer playback, including suggestions without a
+Trakt pause. A failed Trakt removal leaves the card available to retry.
+Home removes the dismissed title in place while refreshing the same viewer's
+history. A connection or history-mode change still withdraws the old rows.
+On tvOS, removing the card anchoring a long row keeps its neighbours rendered
+at the current scroll position.
+On launch, Continue Watching keeps its placeholder through the first tracker
+read and library match. An empty result before the tracker responds is provisional.
+Search and Discover update loaded cards as tracker history changes. After a
+series selection, the card shows completion only when tracker history confirms
+every eligible episode in that library selection, not just a matching count.
 Live and restored episode rails apply tracker history after adding the parent
 show IDs, so reopening a season uses the same match as an in-place refresh.
+Continue Watching can resume a Trakt pause when the library supplies only
+matching show IDs and a single compatible season and episode number. This
+display match does not authorize imports, exports or server writes.
+For Remux virtual views, Plozz verifies indexed movie and series IDs against
+the viewer's current library listing. The virtual view is not a physical
+ancestor, and an account-wide ID lookup alone cannot prove membership.
 Repeating an already delivered manual Trakt watch requests a refresh without
 recording another play that day.
 

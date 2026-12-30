@@ -45,10 +45,12 @@ private struct DetailInventoryPreparation: ViewModifier {
     let delay: Duration
     let current: @MainActor () -> DetailInventoryTarget?
     let prepareFile: PreparePlaybackFile
+    let unavailableMovie: Binding<DetailInventoryTarget.ID?>?
 
     func body(content: Content) -> some View {
         let target = phase == .active ? current()?.id : nil
         content.task(id: target, priority: .utility) {
+            if let unavailableMovie, unavailableMovie.wrappedValue != target { unavailableMovie.wrappedValue = nil }
             guard let target else { return }
             do {
                 try await Task.sleep(for: delay)
@@ -59,6 +61,9 @@ private struct DetailInventoryPreparation: ViewModifier {
                 try await Task.sleep(for: PlaybackFilePreparationTiming.delay)
                 guard let live = current(), live.id == target, !OfflineMode.shared.isEnabled else { return }
                 await prepareFile(live.item, inventory)
+            } catch StreamingQualityError.noStreams where target.kind == .movie && unavailableMovie != nil {
+                guard !Task.isCancelled, current()?.id == target else { return }
+                unavailableMovie?.wrappedValue = target
             } catch is CancellationError {
                 return
             } catch {
@@ -88,8 +93,10 @@ package extension View {
     func detailInventoryPreparation(
         after delay: Duration = .milliseconds(250),
         prepareFile: @escaping PreparePlaybackFile,
+        unavailableMovie: Binding<DetailInventoryTarget.ID?>? = nil,
         _ current: @escaping @MainActor () -> DetailInventoryTarget?
     ) -> some View {
-        modifier(DetailInventoryPreparation(delay: delay, current: current, prepareFile: prepareFile))
+        modifier(DetailInventoryPreparation(delay: delay, current: current, prepareFile: prepareFile,
+                                            unavailableMovie: unavailableMovie))
     }
 }

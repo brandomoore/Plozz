@@ -4,6 +4,10 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
+On tvOS and iOS, Rewind on resume applies once when reopening a title or
+resuming a viewer pause. Choosing a new position while paused takes precedence.
+Scrub previews and automatic pauses do not arm a rewind.
+
 On Apple TV, if preparation fails because the selected version is unavailable,
 **Choose a version** offers the other files in the current inventory without
 another discovery request. **Retry** still requests the original file. A server
@@ -2063,13 +2067,15 @@ artwork boundary through that same zoom/stretch geometry before moving a region.
 
 The profile's **Default player zoom** is stored separately for iPhone, iPad and Apple TV.
 It applies to movies, episodes, extras, trailers and Live TV; each platform starts
-with Normal. Older saved Auto-crop defaults and title choices reset to Normal once;
+with Normal. Older saved Auto-crop defaults reset to Normal once;
 other modes, Custom percentages and cutout-safe preferences remain intact.
 New explicit Auto-crop choices survive reloads and profile transfer.
 Unsupported engines fall back to Normal without changing
 the saved choice. Unidentified disc-menu timelines retain Normal framing.
 An explicit zoom-mode choice, including Normal or a Custom percentage, is remembered
-per profile and movie/series using the existing title preference store. Auto-crop's
+per profile, device type and movie/series. Synced choices apply only on the same
+device type. Older title choices without a device type give way to the platform
+default until the viewer makes a new choice. Auto-crop's
 screen-edge/cutout-safe pinch level instead updates the profile's shared framing
 preference for the current device type. It carries across movies, shows and live
 channels, including titles with an older saved Auto-crop level. It does not change

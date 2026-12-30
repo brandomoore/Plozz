@@ -460,7 +460,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         startSubtitleClock()
 #if os(tvOS)
         remoteTouchInput.start { [weak self] in
-            guard let self, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+            guard let self, viewIfLoaded?.window?.windowScene?.isInFront == true,
                   let focused = UIFocusSystem(for: view)?.focusedItem else { return }
             let ownsFocus = view.contains(focused)
             HandoffDiagnostics.emit("remote PLAY_PAUSE origin=controller focused=\(ownsFocus) paused=\(model.intendsPause)")
@@ -721,6 +721,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         func overlayHost(_ content: AnyView) -> UIHostingController<AnyView> {
             #if os(tvOS)
             UIHostingController(rootView: AnyView(content
+                .correctsUnannouncedForeground()
                 .environment(\.plozzHardwareTier, hardwareTier)
                 .environment(\.plozzReduceTransparency, reduceTransparency)
                 .environment(\.plozzReducePanelGlass, hardwareTier.isLegacy || reduceTransparency)))

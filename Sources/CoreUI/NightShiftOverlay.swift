@@ -233,7 +233,7 @@ private struct NightShiftOverlayInstaller: UIViewRepresentable {
 
         private static func mainWindow() -> UIWindow? {
             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive })
+            guard let scene = scenes.first(where: \.isInFront)
                 ?? scenes.first else { return nil }
             return scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
         }

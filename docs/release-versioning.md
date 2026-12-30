@@ -155,10 +155,16 @@ test iCloud account, opt in on a fresh installation and confirm the expected
 profiles, memberships and supported sign-ins arrive without resetting cloud
 data. A successful signing check alone does not establish a live transfer.
 
-For a separately approved direct release:
+The Mac beta lane includes both Direct downloads by default with no separate
+approval. After the Apple upload and tag push, it builds both architectures
+serially, then creates the GitHub prerelease with download links, both DMGs
+and their checksums. It checks GitHub's asset digests against the local files.
+These downloads are public immediately, independently of Apple beta review.
+Publishing Sparkle feeds remains a separate step.
 
-1. Use a clean, committed release candidate. Add the approved Mac-only
-   direct notes in `App/Resources/Direct/ReleaseNotes.json` with the same
+1. Use a clean, committed release candidate. The Mac catalog notes are
+   reused by default. Only add an override to
+   `App/Resources/Direct/ReleaseNotes.json` if Direct needs different notes, with the same
    release ID, version, marketing version and build as the main catalog.
    Increment `CFBundleVersion` even if the date hasn't changed. Submit the
    Apple Mac build first. Fetch its `release/<build>` tag and build both
@@ -169,25 +175,26 @@ For a separately approved direct release:
 2. On the authorized signing Mac, use the verified Sparkle tools from a
    local build (`.build/mac-direct/sparkle-*/bin`). On first setup only,
    run `generate_keys --account com.thatcube.Plozz.Direct`, back up the
-   signing key securely and pin its **public** value in the release
-   environment as `PLOZZ_SPARKLE_PUBLIC_KEY`. The build only reads the
+   signing key securely. The builder pins the fingerprint of the shipped
+   public key and only reads the
    existing Keychain identity. Never regenerate it for an update.
-3. Set `PLOZZ_RELEASE_ID`, `PLOZZ_BUILD_NUMBER` and `PLOZZ_NOTARY_PROFILE`
+3. For GitHub-only recovery, inspect the existing tag, release and local
+   outputs first. Never repeat an Apple upload. For missing builds, set
+   `PLOZZ_RELEASE_ID`, `PLOZZ_BUILD_NUMBER` and `PLOZZ_NOTARY_PROFILE`
    (or the existing team API key environment). With Developer ID Application
    signing available, run `tools/build-mac-direct.sh arm64 --distribution`
    and `tools/build-mac-direct.sh x86_64 --distribution` serially.
    Each verifies the sandbox and architecture, notarizes and staples the
    image, then signs the final image and feed. Keep the two output paths.
-4. Verify launch and updating from the previous direct release on both
-   architectures. Attach `Plozz-AppleSilicon.dmg`, `Plozz-Intel.dmg` and
-   their `.sha256` files to the matching GitHub release with the corresponding
-   source. Check the public downloads against those hashes **before** copying
+4. For recovery, attach only missing `Plozz-AppleSilicon.dmg`, `Plozz-Intel.dmg`
+   and `.sha256` files to the matching GitHub release. Never overwrite
+   existing downloads. Verify launch and updating from the previous direct
+   release on both architectures. Check the public downloads against those hashes **before** copying
    `arm64.xml` and `x86_64.xml` unchanged into `docs/mac-updates/` on `main`.
    Update the README links to the verified release assets. Never use
    `/releases/latest`: other platforms may ship independently.
 5. Verify each public feed against its signed original and check for updates
-   from an installed copy in Applications. The build does not publish feeds
-   or release assets. Keep the last working feed if a release fails.
+   from an installed copy in Applications. Keep the last working feed if a release fails.
 
 ### Native Mac TestFlight
 
@@ -200,7 +207,7 @@ The public external group must already exist. No App Store submission is involve
 Use a separate catalog entry with `["macOS"]` on every item. The Mac beta and
 paired beta reject each other's entries. Review the Mac rendering for the exact
 candidate before archiving. The pinned engine uses `Float16` on Mac, so this
-path targets Apple silicon only. It does not distribute an Intel build.
+Apple upload targets Apple silicon only. GitHub downloads are built separately.
 
 ```sh
 python3 tools/release-notes.py render --release-id "$PLOZZ_RELEASE_ID" --platform macOS
@@ -287,7 +294,9 @@ widget build. Do not copy the host's iCloud or Push entitlements to the widget.
 
 After delivery, tags pad the first build component and preserve hotfix suffixes:
 `release/051`, `release/051.1`, or `release/051.1.1`. Existing tags are never
-overwritten; changelogs compare with the preceding numeric release tag.
+overwritten. Link to the preceding numeric tag comparison instead of copying
+raw commit subjects into public notes. Use neutral descriptions of sources
+and playback rather than internal provider or integration names.
 GitHub release titles
 use the public date and build. Inspect `.build/testflight-uploads/` and both platforms'
 actual App Store Connect availability before reporting success. After partial

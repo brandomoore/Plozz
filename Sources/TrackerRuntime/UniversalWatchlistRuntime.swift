@@ -326,15 +326,25 @@ public protocol UniversalWatchlistHost: AnyObject {
 public extension UniversalWatchlistHost {
     var droppedShowDestinations: [any DroppedShowDestination] { [] }
 
-    /// Read on watchlist publication, not on each navigation render. The union's
-    /// cached membership includes native lists and honors explicit removals.
-    var navigationWatchlistHasItems: Bool? {
-        guard runtimeFeatureFlags.isEnabled(.universalWatchlist) else {
-            // The legacy read path has no authoritative empty-list signal here.
-            return true
+    /// Navigation needs membership and title kinds, not a fully resolved card list.
+    var navigationWatchlistAvailability: (hasItems: Bool, hasTitles: Bool)? {
+        let enabled = runtimeFeatureFlags.isEnabled(.universalWatchlist)
+        guard !enabled || isUniversalWatchlistPresentationReady else { return nil }
+        let union = universalWatchlistUnion
+        // The legacy read path has no authoritative empty-list signal here.
+        let hasItems = !enabled || !union.activeAliasIDs.isEmpty
+        if !enabled, union.orderedEntries.isEmpty { return (true, false) }
+        do {
+            let hasTitles = try universalWatchlist.hasUpcomingTitles(
+                profileID: profiles.activeProfileID, union: union,
+                aliasSnapshot: mediaAliasLedger.activeSnapshot,
+                localPresentationScope: universalWatchlistPresentationScope
+            )
+            return (hasItems, hasTitles)
+        } catch {
+            PlozzLog.app.error("Unable to read Watchlist navigation availability")
+            return nil
         }
-        guard isUniversalWatchlistPresentationReady else { return nil }
-        return !universalWatchlistMembershipIDs.isEmpty
     }
 
     var isUniversalWatchlistPresentationReady: Bool {

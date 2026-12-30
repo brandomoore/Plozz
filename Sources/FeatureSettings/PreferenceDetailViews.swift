@@ -686,6 +686,15 @@ struct PlaybackDetailView: View {
                 return nil
                 #endif
             },
+            SettingsSplitRow(id: "version-display", title: "Version display") {
+                SettingsMenuRow(
+                    title: "Version display",
+                    value: playback.settings.useServerVersionFormatting ? Text("Server Formatting") : Text("Plozz Standard")
+                ) {
+                    VersionDisplayPicker(useServerFormatting: $playback.settings.useServerVersionFormatting)
+                }
+                .settingsSearchAnchor("version-display")
+            }.labeledControl(),
             SettingsSplitRow(
                 id: "remember-series-version", title: "Remember series version choices"
             ) {

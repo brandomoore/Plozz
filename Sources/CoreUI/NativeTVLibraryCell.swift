@@ -156,7 +156,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
             CardArtworkPolicy.standard.prefersPrimaryReference(for: $0, style: style, policy: inheritedPolicy)
         } ?? false
         let fallback = item.flatMap {
-            CardArtworkPolicy.standard.artworkFallback(for: $0, style: style, policy: inheritedPolicy)
+            CardArtworkPolicy.standard.limitedArtworkFallback(for: $0, style: style, policy: inheritedPolicy)
         }
         let policyIdentity = policy.identity + (prefersPrimaryReference ? "|primary-key-art" : "")
             + (hidesThumbnail ? "|spoiler-hidden" : "")
@@ -191,14 +191,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                     let result = await ArtworkFirstPaintResolver.resolve(
                         references: references, prefersPrimaryReference: prefersPrimaryReference,
                         variant: variant, maxAspectRatio: maxAspect,
-                        asyncOnlineURL: fallback.map { resolve in
-                            {
-                                await ArtworkSession.artworkResolveLimiter.run {
-                                    guard !Task.isCancelled else { return nil }
-                                    return await resolve()
-                                }
-                            }
-                        },
+                        asyncOnlineURL: fallback,
                         prefersOnlineArtwork: policy.prefersOnlineArtwork
                     )
                     guard !Task.isCancelled, let self, self.imageRevision == revision else { return }
@@ -569,12 +562,6 @@ struct NativeLibraryArtworkOverlay: View {
                 )
             }
             indicators
-        }
-        .overlay(alignment: .topTrailing) {
-            if isFolder && hasArtwork {
-                FolderNavigationBadge(size: metrics.folderNavigationBadgeSize)
-                    .padding(8)
-            }
         }
     }
 }

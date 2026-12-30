@@ -752,7 +752,7 @@ final class ProviderCredentialSyncTests: XCTestCase {
     }
 }
 
-private final class BlockingPublicationStore: SecureStore, @unchecked Sendable {
+final class BlockingPublicationStore: SecureStore, @unchecked Sendable {
     private let store = InMemorySecureStore()
     private let lock = NSLock()
     private let gate = DispatchSemaphore(value: 0)

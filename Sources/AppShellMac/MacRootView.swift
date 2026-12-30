@@ -469,7 +469,8 @@ final class MacLibrary {
                                           profileNamespace: namespace, serverUserID: account.userID)
             provider = JellyfinProvider(session: session, accountID: account.id,
                                         credentialRevision: account.credentialRevision, localMediaContext: local,
-                                        trackerWatchHistory: history, durableStore: localState, http: http, hybridEngineEnabled: true)
+                                        trackerWatchHistory: history, durableStore: localState, http: http, hybridEngineEnabled: true,
+                                        catalogSchedule: SeriesScheduleResolver.catalogEpisodes)
         case .plex:
             provider = PlexProvider(session: session, accountID: account.id,
                                     credentialRevision: account.credentialRevision, trackerWatchHistory: history,
@@ -1131,7 +1132,7 @@ public final class MacSession {
             guard selectableProfiles.contains(where: { $0.id == profileID }) else { return }
             if roster.count > 1, try profiles.readActiveAccountIDs(forProfile: profileID) == nil,
                try requiresExplicitMembership(roster) { return }
-            try activate(profileID, restoring: true)
+            try activate(profileID, restoring: true, fromChooser: true)
         } catch {
             store = nil
             // Restoration validates local membership before any provider request.
@@ -1940,8 +1941,10 @@ public final class MacSession {
             if selected?.isExternalSource != true,
                selected?.sourceAccountID == nil || selected?.sourceAccountID == owner.account.id {
                 let singleFile = opened.versions.count <= 1 && (selected == nil || selected?.id == opened.versions.first?.id)
-                loadingVideoSize = MacPlayer.videoSize(for: selected)
-                    ?? (singleFile ? MacPlayer.videoSize(for: nil, metadata: opened.mediaInfo) : nil)
+                let matching = opened.versions.first { $0.id == selected?.id && $0.sourceAccountID == selected?.sourceAccountID }
+                let fallback = matching?.sourceMetadata ?? (singleFile ? opened.mediaInfo : nil)
+                loadingVideoSize = MacPlayer.videoSize(for: selected, metadata: selected?.sourceMetadata ?? fallback)
+                    ?? MacPlayer.videoSize(for: matching, metadata: singleFile ? opened.mediaInfo : nil)
             }
         }
         prepare(title: item.title, accountID: item.sourceAccountID, selectedItem: item,
@@ -2575,6 +2578,7 @@ public final class MacSession {
             player.setSystemMedia(track: player.isMusic ? playingTrack : nil)
         }
         if !player.isMusic, livePlayback?.coordinator.isEnabled != true, !player.failed {
+            player.awaitingWindowFit = windowObserver != nil && (viewer?.locksVideoWindow ?? true)
             windowObserver?.follow(player, locked: viewer?.locksVideoWindow ?? true, loading: nil)
         }
         self.player = player
@@ -3056,7 +3060,7 @@ private struct MacPlaybackWindow: NSViewRepresentable {
         func follow(_ player: MacPlayer?, locked: Bool, loading: CGSize?) {
             let id = player.map(ObjectIdentifier.init)
             guard id != videoID || self.locked != locked || loadingSize != loading else { return }
-            let opening = videoID == nil && loadingSize == nil
+            let opening = videoID == nil
             let initial = player?.initialVideoSize ?? loading ?? loadingSize
             loadingSize = loading
             if videoID != nil && self.locked { cancelResize() }
@@ -3065,7 +3069,10 @@ private struct MacPlaybackWindow: NSViewRepresentable {
             ratio = nil
             sizes = nil
             guard (player != nil || loading != nil), locked else {
-                Task { @MainActor [weak self] in self?.updateAspect() }
+                Task { @MainActor [weak self, weak player] in
+                    player?.awaitingWindowFit = false
+                    self?.updateAspect()
+                }
                 return
             }
             if let initial {
@@ -3073,12 +3080,22 @@ private struct MacPlaybackWindow: NSViewRepresentable {
                 updateAspect(immediate: opening)
             }
             guard let player else { return }
-            sizes = player.videoPresentationSizes.sink { [weak self] size in
-                guard let self, videoID == id, size.width > 0, size.height > 0 else { return }
+            var receivedDisplay = false
+            sizes = player.videoPresentationSizes.sink { [weak self, weak player] geometry in
+                guard let self, videoID == id else { return }
+                let hasDisplay = geometry.display.width > 0 && geometry.display.height > 0
+                defer {
+                    if hasDisplay || geometry.ready { player?.awaitingWindowFit = false }
+                    if hasDisplay { receivedDisplay = true }
+                }
+                // A probe can fill a missing size, but must not override known display geometry.
+                guard hasDisplay || ratio == nil else { return }
+                let size = hasDisplay ? geometry.display : geometry.probe
+                guard size.width > 0, size.height > 0 else { return }
                 let aspect = size.width / size.height
                 guard aspect.isFinite, aspect > 0, aspect != ratio else { return }
                 ratio = aspect
-                updateAspect()
+                updateAspect(immediate: !receivedDisplay)
             }
         }
 
@@ -3254,22 +3271,12 @@ struct MacVersionChoice: View {
                     }
                     ForEach(Array(prompt.versions.enumerated()), id: \.element.id) { index, version in
                         let facts = protected ? nil : MediaVersion.PickerPresentation(version, locale: locale)
-                        let details = facts?.supplementalFacts ?? [version.resolutionLabel, version.hdrLabel, version.bitrateLabel].compactMap { $0 }
                         Button {
                             session.versionChoice.chooseVersion(version.id, promptID: prompt.id)
                         } label: {
                             HStack {
-                                VStack(alignment: .leading) {
-                                    if let title = facts?.title {
-                                        Text(verbatim: title).font(.headline)
-                                    } else {
-                                        Text("Version \(index + 1)").font(.headline)
-                                    }
-                                    if !details.isEmpty {
-                                        Text(verbatim: details.joined(separator: " · "))
-                                            .foregroundStyle(.secondary).font(.subheadline)
-                                    }
-                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                versionLabel(facts, version: version, index: index)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 if prompt.selectedVersionID == version.id {
                                     Image(systemName: "checkmark").accessibilityHidden(true)
                                 }
@@ -3283,6 +3290,33 @@ struct MacVersionChoice: View {
                 if prompt.needsIntroduction { AutomaticVersionInfoButton() }
             }
             .tint(palette.primaryText)
+        }
+    }
+
+    @ViewBuilder
+    private func versionLabel(_ facts: MediaVersion.PickerPresentation?, version: MediaVersion, index: Int) -> some View {
+        if session.viewer?.playback.settings.useServerVersionFormatting == true, let text = facts?.serverDescription {
+            Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading) {
+                if let summary = facts?.summaryWithoutBadges {
+                    Text(verbatim: summary).font(.headline)
+                } else {
+                    Text("Version \(index + 1)").font(.headline)
+                }
+                if let facts {
+                    if let name = facts.releaseName {
+                        Text(verbatim: name).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).help(name)
+                    }
+                    MacHeroBadges(ratings: [], familyGuidanceAge: nil, formats: facts.badges)
+                        .environment(\.versionBadgeColors, true)
+                } else {
+                    let details = [version.resolutionLabel, version.hdrLabel, version.bitrateLabel].compactMap { $0 }
+                    if !details.isEmpty {
+                        Text(verbatim: details.joined(separator: " · ")).foregroundStyle(.secondary).font(.subheadline)
+                    }
+                }
+            }
         }
     }
 }
@@ -3308,16 +3342,19 @@ struct MacPINField: View {
     @Binding var pin: String
     let variableLength: Bool
     let initialFocus: Bool
+    let onComplete: (() -> Void)?
     @FocusState private var focused: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.labelsVisibility) private var labelsVisibility
     @Environment(\.themePalette) private var palette
 
-    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false, initialFocus: Bool = true) {
+    init(_ label: LocalizedStringResource, pin: Binding<String>, variableLength: Bool = false,
+         initialFocus: Bool = true, onComplete: (() -> Void)? = nil) {
         self.label = label
         _pin = pin
         self.variableLength = variableLength
         self.initialFocus = initialFocus
+        self.onComplete = onComplete
     }
 
     var body: some View {
@@ -3342,6 +3379,8 @@ struct MacPINField: View {
                     guard !variableLength else { return }
                     if value.count > ProfileLock.pinLength || !value.allSatisfy({ $0.isASCII && $0.isNumber }) {
                         pin = previous
+                    } else if isEnabled, ProfileLock.isValidPIN(value) {
+                        onComplete?()
                     }
                 }
                 .padding(.horizontal, 10)
@@ -3390,7 +3429,7 @@ struct MacPINField: View {
 
 struct MacProfilePIN: View {
     let request: MacSession.UnlockRequest?
-    var chooserIdentity: MacProfileChoiceLabel?
+    var chooser: MacChooserPrompt?
     var editing = false
     var removing = false
     var parental = false
@@ -3403,8 +3442,10 @@ struct MacProfilePIN: View {
     @State private var submitting = false
 
     var body: some View {
-        if chooserIdentity != nil {
-            form
+        if let chooser, let request {
+            chooser.page(form, submitting: submitting) {
+                if session.unlockRequest?.id == request.id { session.cancelProfileUnlock() }
+            }
         } else {
             form.macSheetSurface()
         }
@@ -3412,8 +3453,8 @@ struct MacProfilePIN: View {
 
     private var form: some View {
         VStack(spacing: 16) {
-            if let chooserIdentity {
-                chooserIdentity.accessibilityAddTraits(.isHeader)
+            if let chooser {
+                chooser.identity.accessibilityAddTraits(.isHeader)
                 if request?.parental == true { Text(KidsProfileCopy.parentalPIN).foregroundStyle(.secondary) }
             } else if let request {
                 MacProfileAvatar(profile: request.profile, size: 88, photo: session.portraits[request.profile])
@@ -3428,33 +3469,32 @@ struct MacProfilePIN: View {
             else if editing { Text(ProfileLockCopy.editPIN).font(.title2) }
             else { Text(ProfileLockCopy.createTitle).font(.title2) }
             if editing { MacPINField("Current PIN", pin: $currentPIN) }
-            if !removing {
+            if request != nil {
+                MacPINField("4-digit PIN", pin: $pin) {
+                    failed = false
+                    submitting = true
+                }
+                .disabled(submitting)
+            } else if !removing {
                 MacPINField(editing ? "New 4-digit PIN" : "4-digit PIN", pin: $pin, initialFocus: !editing)
-                    .onSubmit {
-                        if request != nil, !submitting, ProfileLock.isValidPIN(pin) { submitting = true }
-                    }
-                if request == nil { MacPINField("Confirm PIN", pin: $confirmation, initialFocus: false) }
+                MacPINField("Confirm PIN", pin: $confirmation, initialFocus: false)
             }
             if failed { Text(request == nil ? "Couldn’t update the PIN." : "Couldn’t unlock this profile.") }
-            HStack {
-                if request == nil {
+            if request == nil {
+                HStack {
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(submitting)
+                    Button(removing ? "Remove" : "Save", role: removing ? .destructive : nil) { submitting = true }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(submitting || (editing && !ProfileLock.isValidPIN(currentPIN)) ||
+                                  (!removing && (!ProfileLock.isValidPIN(pin) || pin != confirmation)))
                 }
-                Button(removing ? "Remove" : request == nil ? "Save" : "Unlock", role: removing ? .destructive : nil) { submitting = true }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(submitting || (editing && !ProfileLock.isValidPIN(currentPIN)) ||
-                              (!removing && (!ProfileLock.isValidPIN(pin) || (request == nil && pin != confirmation))))
+                .macPageControl()
             }
-            .macPageControl()
         }
         .textFieldStyle(.roundedBorder).controlSize(.regular)
         .padding(24).frame(width: 360)
         .overlay(alignment: .topLeading) {
-            if let request, chooserIdentity != nil {
-                MacSheetNavigationButton(back: true) {
-                    if session.unlockRequest?.id == request.id { session.cancelProfileUnlock() }
-                }.padding(16).disabled(submitting)
-            } else if request != nil {
+            if chooser == nil, request != nil {
                 MacSheetNavigationButton(back: false) { dismiss() }.padding(16).disabled(submitting)
             }
         }
@@ -4181,6 +4221,8 @@ private struct MacPlaybackSection: View {
                library.supportsVersionSelection || library.additional.contains(where: \.supportsVersionSelection) {
                 MacSettingsSection(title: section.title, systemImage: "film.stack") {
                     PlaybackVersionPreferencePicker(model: playback).macSetting("version-selection")
+                    VersionDisplayPicker(useServerFormatting: $playback.settings.useServerVersionFormatting)
+                        .macSetting("version-display")
                     Toggle("Remember series version choices", isOn: $playback.settings.rememberVersionPerSeries)
                         .macSetting("remember-series-version")
                 }

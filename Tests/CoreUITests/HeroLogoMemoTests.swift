@@ -1,4 +1,5 @@
 import CoreModels
+import SharedRendering
 import SwiftUI
 import XCTest
 @testable import CoreUI
@@ -8,6 +9,41 @@ import UIKit
 
 @MainActor
 final class HeroLogoMemoTests: XCTestCase {
+    func testLogoResolutionSkipsDuplicateReferencesAndStopsOnDeniedAccess() async throws {
+        let first = try XCTUnwrap(URL(string: "https://example.test/shared.png"))
+        let second = try XCTUnwrap(URL(string: "https://example.test/alternate.png"))
+        let attempts = AsyncStream.makeStream(of: ArtworkReference.self)
+        let result: LogoResolver.Selection<String>? = await LogoResolver.resolve(
+            library: [.remote(first), .remote(second)], prefersOnline: true, online: { first }
+        ) { reference in
+            attempts.continuation.yield(reference)
+            return reference == .remote(second) ? .ready("alternate") : .unavailable
+        }
+        attempts.continuation.finish()
+        var visited: [ArtworkReference] = []
+        for await reference in attempts.stream { visited.append(reference) }
+        XCTAssertEqual(visited, [.remote(first), .remote(second)])
+        XCTAssertEqual(result?.logo, "alternate")
+
+        let denied: LogoResolver.Selection<String>? = await LogoResolver.resolve(
+            library: [.remote(first), .remote(second)], prefersOnline: false,
+            online: { XCTFail("Access denial must not start a metadata lookup"); return nil }
+        ) { reference in
+            XCTAssertEqual(reference, .remote(first))
+            return .stop
+        }
+        XCTAssertNil(denied)
+    }
+
+    func testWorkingLibraryLogoDoesNotStartOnlineLookup() async throws {
+        let local = ArtworkReference.remote(try XCTUnwrap(URL(string: "https://example.test/library.png")))
+        let selection: LogoResolver.Selection<String>? = await LogoResolver.resolve(
+            library: [local], prefersOnline: false,
+            online: { XCTFail("A usable library logo wins without fetching metadata"); return nil }
+        ) { _ in .ready("library") }
+        XCTAssertEqual(selection?.reference, local)
+    }
+
     func testAppLocaleReachesLogoResolutionAndSeparatesMemoEntries() async {
         let item = MediaItem(id: "series", title: "Series", kind: .series)
         let fallback = HeroLogoFallback(for: item, localizedResolve: { language in

@@ -376,8 +376,16 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   mobile source/version actions use that episode even while
   the hero shows the series' artwork and description, matching tvOS. Choosing a
   version therefore remembers the episode/series preference, not a container file.
-  A confirmed no-stream result from explicit detail discovery replaces Play with
-  `No streams found` on both platforms. It rechecks the selected source without
+  Apple TV checks a Jellyfin movie's `.strm` pointer on the active detail page
+  before offering Play. A catalog entry with full access is not a stream. The
+  shared Play placeholder holds focus but ignores presses during lookup.
+  A network failure offers retry.
+  When Jellyfin confirms there is no video, Apple TV hides the movie's Play
+  and version controls, leaving trailers, Watchlist and other servers available.
+  Regional release information, when known, appears in a nonfocusable capsule
+  in place of Play. Release dates never block a playable copy.
+  Other detail flows retain the `No streams found` retry action after explicit
+  version discovery. It rechecks the selected source without
   starting playback; successful recovery restores Play. This page-local result is
   scoped to the active server and episode, not inferred from timeouts, missing
   metadata or generic source errors. Retry failures remain visible and secondary
@@ -395,6 +403,10 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   carousel reached by itself doesn't, so an idle Home never costs a lookup per
   slide (`HeroUntouchedSlide`). A series or season prepares only once its episode
   is already known; preparation never walks seasons to find one.
+  If the selected movie returns only an unavailable placeholder, Home drops
+  Play and keeps the detail action. A missing revision on a movie pointer
+  still permits this idle check, but not file reuse. A skipped check or network
+  failure does not establish unavailability.
 
 - **Start of the file for Jellyfin** — One second after that list arrives, the app
   fetches the opening of the file Play would choose, up to 8 MB. Play then opens it
@@ -468,6 +480,27 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   previous movie's trailer. A confirmed cancelled cinematic Back restores the page that
   remains on the real navigation stack, removes its cover/input guard, and keeps
   its controls focusable. Older transition completions cannot finish a newer pop.
+  On Apple TV, the resting movie hero fills the screen without a row heading
+  or artwork peeking in. Initial focus on Play or Resume must not move the
+  page. Down during a movie push starts the reveal as soon as the destination
+  mounts. If Extras is pending, focus its loading card, then hand off to the
+  first available row after the column lands. Up cancels the request. A
+  pending row must not send focus to Cast or About. Further vertical moves
+  during the reveal use the focused card's
+  final position, not its position partway through the hero animation.
+  Down reveals the same centered logo (or
+  title) as a series. Extras, Cast & Crew or Related leads according to what
+  is present. Short rows keep their natural height. Moving deeper scrolls
+  normally; returning to the first row restores the logo above it.
+  Left and Right keep the page at the row's landing position, even when
+  neighboring titles, names or roles wrap to different numbers of lines.
+  Up retraces the opening path in 0.6 seconds, slowing early for a gentle landing.
+  Format badges and the source menu that arrive during the transition move
+  with the hero, even when Up interrupts Down.
+  The row stays opaque and travels below
+  the screen without a moving mask or a crossfade over the hero.
+  Extras prefer the clip's own images, then try the current library title's
+  landscape art, backdrop and poster without changing the playback item.
   Returning to a retained page restores its cached artwork palette without a
   second crossfade after the cinematic cover lifts. Ordinary artwork changes
   still crossfade, and hidden pages still release their displayed-artwork owner.
@@ -548,6 +581,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   on the trailing side rather than indenting the artwork.
   The shared hero/browser motion uses a finite 0.9-second curve with an earlier
   slowdown and gentle landing, including logo and backdrop parallax.
+  The hero, season bar, episode column and lower rows bind to the same page
+  state. Reversing direction mid-animation must not leave the column at its
+  588pt resting drop while the compact logo is visible.
   A spring's logical completion leaves
   several points of upward travel after the apparent landing, even when the
   outer page never scrolls.

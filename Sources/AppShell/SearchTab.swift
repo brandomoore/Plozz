@@ -140,7 +140,7 @@ struct SearchTab: View {
         UpcomingFeedLoader.scopeKey(
             profileID: profileID, accounts: upcomingAccounts(), requestIdentity: seer.requestIdentity,
             connectionRevision: seer.connectionRevision, language: locale.identifier,
-            regionCode: Locale.current.region?.identifier
+            regionCode: Locale.current.region?.identifier, observesHistoryInPlace: true
         )
     }
 

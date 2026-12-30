@@ -158,12 +158,10 @@ public enum TrackLabeling {
                 || (name == "Dolby Digital+" && words.contains("joc"))
             if atmos { return (name.map { "\($0) Atmos" } ?? "Dolby Atmos", true) }
         }
-        if let name, ["DTS", "DTS-HD", "DTS-HD MA"].contains(name) {
+        if let carrier = PlaybackDiagnostics.dtsCarrier(name: name, profile: profile) {
             let dtsx = isDTSX || ["dts:x", "dts-x", "dts x", "dtsx"].contains { profile.contains($0) }
-            let master = name == "DTS-HD MA" || words.contains("ma") || profile.contains("master audio")
             let highResolution = words.contains("hra") || profile.contains("high resolution")
-            let base = master ? "DTS-HD MA" : highResolution ? "DTS-HD HRA"
-                : words.contains("hd") ? "DTS-HD" : name
+            let base = carrier == "DTS-HD" && highResolution ? "DTS-HD HRA" : carrier
             if dtsx {
                 let spatial = words.contains("imax") ? "DTS:X IMAX" : "DTS:X"
                 return (base == "DTS" ? spatial : "\(base) + \(spatial)", true)
@@ -180,9 +178,6 @@ public enum TrackLabeling {
         case "ac3", "ac-3": return "Dolby Digital"
         case "eac3", "e-ac-3", "ec3", "ec-3": return "Dolby Digital+"
         case "truehd", "mlp": return "Dolby TrueHD"
-        case "dts", "dca": return "DTS"
-        case "dts-hd", "dtshd": return "DTS-HD"
-        case "dca-ma", "dts-hd ma": return "DTS-HD MA"
         case "aac", "aac_latm": return "AAC"
         case "flac": return "FLAC"
         case "alac": return "ALAC"
@@ -192,6 +187,9 @@ public enum TrackLabeling {
         case "wmav2", "wmapro", "wmav1": return "WMA"
         default:
             if token.hasPrefix("pcm") { return "PCM" }
+            if token.hasPrefix("dts") || token.hasPrefix("dca") {
+                return PlaybackDiagnostics.friendlyCodecName(token)
+            }
             return token.uppercased()
         }
     }

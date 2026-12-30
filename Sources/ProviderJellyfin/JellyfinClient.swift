@@ -14,6 +14,7 @@ public struct JellyfinClient: Sendable {
         let isRemux = Mutex(false)
     }
     private let catalogDialect = CatalogDialect()
+    var isRemuxCatalog: Bool { catalogDialect.isRemux.withLock { $0 } }
     private let savedBaseURL: URL
     public var baseURL: URL { addressResolver?.current ?? savedBaseURL }
     let addressResolver: ServerAddressResolver?
@@ -992,14 +993,14 @@ public struct JellyfinClient: Sendable {
     }
 
     func episodes(userID: String, seriesID: String, seasonID: String) async throws -> [BaseItemDto] {
+        // Remux also supplies dated, non-playable catalog previews on the unfiltered route.
+        let availability = isRemuxCatalog ? [] : [URLQueryItem(name: "IsMissing", value: "false")]
         let endpoint = Endpoint(
             path: "/Shows/\(seriesID)/Episodes",
             queryItems: [
                 URLQueryItem(name: "UserId", value: userID),
-                URLQueryItem(name: "SeasonId", value: seasonID),
-                URLQueryItem(name: "IsMissing", value: "false"),
-                URLQueryItem(name: "Fields", value: childFields)
-            ],
+                URLQueryItem(name: "SeasonId", value: seasonID)
+            ] + availability + [URLQueryItem(name: "Fields", value: childFields)],
             headers: authHeaders
         )
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items

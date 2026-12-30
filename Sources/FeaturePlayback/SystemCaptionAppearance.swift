@@ -231,10 +231,14 @@ final class SystemCaptionStyle {
     ) {
         self.notifications = notifications
         appearance = readAppearance()
-        for name in [
+        var names = [
             Notification.Name(kMACaptionAppearanceSettingsChangedNotification as String),
             UIApplication.didBecomeActiveNotification
-        ] {
+        ]
+        #if os(tvOS)
+        names.append(SceneForeground.cameToFrontUnannounced)
+        #endif
+        for name in names {
             observers.append(notifications.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.appearance = readAppearance() }
             })

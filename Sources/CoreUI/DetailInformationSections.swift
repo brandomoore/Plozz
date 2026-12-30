@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import CoreModels
+import SharedRendering
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -67,6 +68,7 @@ public struct DetailInformationSections: View {
     @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.detailInformationRatings) private var detailInformationRatings
+    @Environment(\.personalRatingMenu) private var personalRating
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
 
     public init(
@@ -252,7 +254,9 @@ public struct DetailInformationSections: View {
     }
 
     private var isSingleRating: Bool {
-        sortedRatings.count == 1 && familyGuidanceSummary == nil
+        // The editor must stay in the same view hierarchy when provider
+        // scores arrive independently of the viewer's rating.
+        personalRating == nil && sortedRatings.count == 1 && familyGuidanceSummary == nil
     }
 
     private var standardSectionBody: some View {
@@ -305,8 +309,10 @@ public struct DetailInformationSections: View {
         .id(group.id)
     }
 
+    private var scoreCount: Int { sortedRatings.count + (personalRating == nil ? 0 : 1) }
+
     private var ratingColumns: Int {
-        let count = sortedRatings.count
+        let count = scoreCount
         #if os(tvOS)
         if count == 4, familyGuidanceSummary == nil { return 4 }
         #endif
@@ -342,6 +348,10 @@ public struct DetailInformationSections: View {
                     RatingTile(rating: rating)
                         .accessibilityIdentifier("detail-rating-\(RatingProviderID(rating).key)")
                 }
+                if let personalRating {
+                    PersonalRatingTile(menu: personalRating)
+                        .id("personal-rating-\(item.stablePresentationID)")
+                }
                 if let summary = familyGuidanceSummary {
                     FamilyGuidanceTile(item: item, summary: summary)
                         .id(item.stablePresentationID)
@@ -355,16 +365,17 @@ public struct DetailInformationSections: View {
     }
 
     private var expandsRatingsToAvailableWidth: Bool {
+        if personalRating != nil && sortedRatings.isEmpty && familyGuidanceSummary == nil { return false }
         #if os(tvOS)
-        true
+        return true
         #else
-        horizontalSizeClass == .regular || sortedRatings.count > 1 || familyGuidanceSummary != nil
+        return horizontalSizeClass == .regular || scoreCount > 1 || familyGuidanceSummary != nil
         #endif
     }
 
     private var maximumRatingsColumnSpan: Int {
         #if os(tvOS)
-        sortedRatings.count + (familyGuidanceSummary == nil ? 0 : 1) > 1 ? 2 : 1
+        scoreCount + (familyGuidanceSummary == nil ? 0 : 1) > 1 ? 2 : 1
         #else
         1
         #endif
@@ -500,7 +511,19 @@ public struct DetailInformationSections: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let overview = nonempty(item.overview) {
-                    aboutOverview(overview)
+                    #if os(tvOS)
+                    // Size the summary intrinsically from six lines. Once Ratings
+                    // stretches the card, use all the space below the wrapped title.
+                    overviewText(overview)
+                        .font(bodyFont)
+                        .lineLimit(6)
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .overlay(alignment: .topLeading) { aboutOverview(overview, lineLimit: nil) }
+                    #else
+                    aboutOverview(overview, lineLimit: horizontalSizeClass == .regular ? 6 : 7)
+                    #endif
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -510,22 +533,17 @@ public struct DetailInformationSections: View {
         }
     }
 
-    /// The synopsis, capped to `aboutLineLimit` lines — the line count (not a fixed
-    /// point height) drives the card height, so it scales correctly with Dynamic
-    /// Type. When the text overflows the cap, the tail of the last visible line
-    /// gradient-fades into the background and **MORE** sits inline on that line
-    /// (never on a line below it). Truncation is measured (line-limited height vs
-    /// full text height), so it's exact at any width or type size.
-    @ViewBuilder
-    private func aboutOverview(_ overview: String) -> some View {
+    private func aboutOverview(_ overview: String, lineLimit: Int?) -> some View {
         DetailInlineMoreLabel(
             isTruncated: isOverviewTruncated, fadeWidth: moreFadeWidth, textFont: bodyFont
         ) {
             overviewText(overview)
                 .font(bodyFont)
                 .plozzForeground(.primary)
-                .lineLimit(aboutLineLimit)
-                // Measure the visible (line-limited) height…
+                .lineLimit(lineLimit)
+                #if os(tvOS)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                #endif
                 .background {
                     GeometryReader { limited in
                         Color.clear.preference(
@@ -534,7 +552,7 @@ public struct DetailInformationSections: View {
                         )
                     }
                 }
-                // …and the height the full text wants, unconstrained.
+                // Compare against the full text at exactly the same width.
                 .background(alignment: .top) {
                     overviewText(overview)
                         .font(bodyFont)
@@ -728,7 +746,7 @@ public struct DetailInformationSections: View {
         item.familyGuidanceSummary
     }
 
-    var hasRatings: Bool { !sortedRatings.isEmpty || familyGuidanceSummary != nil }
+    var hasRatings: Bool { scoreCount > 0 || familyGuidanceSummary != nil }
 
     /// "Details" — the editorial facts about the *title* itself.
     private var detailFacts: [InformationFact] {
@@ -925,14 +943,6 @@ public struct DetailInformationSections: View {
         12
         #else
         10
-        #endif
-    }
-
-    private var aboutLineLimit: Int {
-        #if os(tvOS)
-        return 6
-        #else
-        return horizontalSizeClass == .regular ? 6 : 7
         #endif
     }
 

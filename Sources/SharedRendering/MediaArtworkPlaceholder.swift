@@ -18,8 +18,13 @@ public struct MediaArtworkPlaceholder: View {
     public enum Symbol: String, Sendable {
         case playback = "play.rectangle"
         case media = "rectangle.dashed"
+        case folder = "folder.fill"
 
         public init(for item: MediaItem) {
+            if item.kind == .folder {
+                self = .folder
+                return
+            }
             self = item.scheduledAirDate != nil || TitleClassifier.isNotOwnedForBadge(item)
                 ? .media : .playback
         }
@@ -87,6 +92,13 @@ public struct MediaArtworkPlaceholder: View {
             )
         }
         .accessibilityHidden(true)
+    }
+}
+
+public extension View {
+    func missingLibraryArtwork() -> some View {
+        MediaArtworkPlaceholder(symbol: .media).opacity(0.92)
+            .background { saturation(0).opacity(0.25) }
     }
 }
 

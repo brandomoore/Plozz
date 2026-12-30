@@ -45,7 +45,9 @@ struct TrailerFullscreenRequest: Identifiable {
 }
 
 struct TrailerPlaybackCue: View {
-    let isEligible: Bool
+    let heroFocused: Bool
+    @Binding var isReceded: Bool
+    private var isEligible: Bool { heroFocused && !isReceded }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = false
 
@@ -130,7 +132,9 @@ private struct TrailerFullscreenModifier: ViewModifier {
             .background {
                 // Nested Home hosts can swallow SwiftUI move commands. Observe
                 // only the native focus region without consuming navigation.
-                TVFocusActivityObserver(onActivity: {}, onUp: { _ = openTrailer(showingControls: true) })
+                if enabled {
+                    TVFocusActivityObserver(onActivity: {}, onUp: { _ = openTrailer(showingControls: true) })
+                }
             }
             .background {
                 TrailerFullscreenPresentation(controller: controller, request: $request, title: title)

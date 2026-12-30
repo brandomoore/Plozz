@@ -27,6 +27,7 @@ struct MacRelatedTitles: View {
     var store: RelatedTitlesStore = .shared
     @Environment(MacSession.self) private var session
     @State private var loader: RelatedTitlesLoader?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Only send public catalog IDs. Do not use title or filename lookup on this surface.
     static func providers(for item: MediaItem, config: MetadataProviderConfig) -> [any RelatedTitlesProviding] {
@@ -62,6 +63,7 @@ struct MacRelatedTitles: View {
                                 loadingCard: .init(captionView: .related)) { _ in EmptyView() }
                 }
             }
+            .animation(reduceMotion || matches.isEmpty ? nil : MacDetail.revealAnimation, value: matches.isEmpty)
             .task(id: scope) { [session, root, owner] in
                 if loader?.hasResolved == true { return }
                 let sources = Self.providers(for: item, config: .resolved())

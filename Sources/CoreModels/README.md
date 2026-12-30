@@ -363,7 +363,10 @@ for accessibility. Missing or unrecognized range metadata is not evidence of
 SDR. A profile number alone never establishes a compatible Dolby Vision base
 layer. Resolution uses effective dimensions, including cropped 4K and 8K.
 Audio keeps the selected track's carrier codec, spatial format, and channel
-layout together. Stereo codecs remain in detailed format information rather
+layout together. Only explicit Master Audio metadata earns `DTS-HD MA`; other
+DTS-HD tracks keep `DTS-HD`. Explicit layouts take precedence over the usual
+six-, seven- and eight-channel fallbacks (`5.1`, `6.1`, `7.1`).
+Stereo codecs remain in detailed format information rather
 than adding headline badges. Video codecs remain separate version/diagnostic
 facts; these badges describe source metadata, not the active output format.
 
@@ -573,7 +576,10 @@ joining another file's channel count to the winning codec. Companion text omits 
 facts, retaining edition/source quality, size, bit depth and bitrate/runtime.
 The smaller badges sit below the release filename and wrap for narrow widths
 and Dynamic Type. The dialog uses native rounded rectangle buttons rather than
-capsules. Every version picker shares `CoreUI.MediaVersionChoiceButton`.
+capsules. TV and mobile version cards share `CoreUI.MediaVersionChoiceButton`.
+`PickerPresentation.serverDescription` keeps usable provider text separate from
+the filename. The profile's `useServerVersionFormatting` preference only affects
+display; a missing or unsafe description leaves the standard card intact.
 Audio-language chips list reported languages, not an assertion that no other
 languages exist. Providers can supplement stream language codes with explicitly
 named source-description languages via `MediaSourceDisplayName.declaredAudioLanguages`.
@@ -649,7 +655,9 @@ the first-use mode choice.
 
 `SeriesTrackPreferenceStore` retains its existing profile-scoped storage key for
 compatibility, including profile transfer. It stores series audio/subtitles,
-movie audio, and explicit movie/series `VideoZoomPreference` choices. Zoom is a
+movie audio, and explicit movie/series `VideoZoomPreference` choices. Only zoom
+keys include the device type. Legacy unscoped zoom is ignored because its origin
+is unknown; audio and subtitle keys remain shared. Zoom is a
 typed mode plus a clamped Custom percentage, never a detected picture rectangle.
 Missing zoom fields in older records leave track memory intact; automatic defaults
 and temporary capability fallbacks are not saved. Invalid stored data is logged

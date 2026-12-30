@@ -96,7 +96,7 @@ private struct MacSetupPage<Content: View>: View {
     }
 }
 
-private struct MacSetupScroll<Content: View>: View {
+struct MacSetupScroll<Content: View>: View {
     let size: CGSize
     @ViewBuilder let content: () -> Content
 
@@ -119,9 +119,9 @@ private struct MacWelcomeHeader: View {
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        VStack {
+        VStack(spacing: compact ? 10 : 14) {
             MacLogo(brand: brand)
-                .frame(width: compact ? 156 : 212, height: compact ? 72 : 100)
+                .frame(width: compact ? 112 : 148, height: compact ? 53 : 70)
                 .accessibilityAddTraits(.isHeader)
             Text("Free forever and open source.").font(.body).foregroundStyle(palette.secondaryText)
         }
@@ -137,6 +137,7 @@ private struct MacSetupProfiles: View {
     @Namespace private var identity
     @FocusState private var focusedProfile: Profile.ID?
     @State private var flight: UUID?
+    @State private var selectedFromGrid = false
 
     var body: some View {
         let profiles = session.selectableProfiles
@@ -159,6 +160,7 @@ private struct MacSetupProfiles: View {
                         ForEach(profiles) { profile in
                             Button {
                                 session.select(profile: profile.id, fromChooser: true)
+                                selectedFromGrid = session.switchingProfile
                                 if session.switchingProfile, !reduceMotion { flight = UUID() }
                             } label: {
                                 MacProfileChoiceLabel(profile: profile, size: layout.avatarSize, namespace: identity,
@@ -189,11 +191,12 @@ private struct MacSetupProfiles: View {
                 // Keep the same line breaks when the prompt takes over the moving label.
                 let label = MacProfileChoiceLabel(profile: selected, size: layout.avatarSize, namespace: identity,
                                                   drawsIdentity: inPrompt, nameWidth: tileWidth)
-                MacSetupScroll(size: size) {
+                let prompt = MacChooserPrompt(identity: label, size: size, fromGrid: selectedFromGrid)
+                Group {
                     if let request = session.unlockRequest {
-                        MacProfilePIN(request: request, chooserIdentity: label).id(request.id)
+                        MacProfilePIN(request: request, chooser: prompt).id(request.id)
                     } else if let request = session.plexHome.pending {
-                        MacPlexUnlock(session: session, request: request, chooserIdentity: label).id(request.id)
+                        MacPlexUnlock(session: session, request: request, chooser: prompt).id(request.id)
                     }
                 }
                 .transition(reduceMotion ? .identity : .asymmetric(
@@ -211,9 +214,29 @@ private struct MacSetupProfiles: View {
             }
         }
         .onChange(of: selected?.id) { previous, current in
-            if current == nil { flight = nil }
+            if current == nil {
+                flight = nil
+                selectedFromGrid = false
+            }
             focusedProfile = current == nil ? previous : nil
         }
+    }
+}
+
+struct MacChooserPrompt {
+    let identity: MacProfileChoiceLabel
+    let size: CGSize
+    let fromGrid: Bool
+
+    func page<Content: View>(_ content: Content, back: Bool = false, submitting: Bool = false,
+                             cancel: @escaping () -> Void) -> some View {
+        let returnsToPicker = fromGrid || back
+        return MacSetupScroll(size: size) { content }
+            .overlay(alignment: returnsToPicker ? .topLeading : .topTrailing) {
+                MacSheetNavigationButton(back: returnsToPicker, action: cancel)
+                    .disabled(submitting)
+                    .padding(16)
+            }
     }
 }
 
@@ -236,6 +259,7 @@ struct MacProfileChoiceLabel: View {
     var drawsIdentity = true
     var nameWidth: CGFloat?
     @Environment(MacSession.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.themePalette) private var palette
 
@@ -250,7 +274,7 @@ struct MacProfileChoiceLabel: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: nameWidth)
         }
-        .matchedGeometryEffect(id: profile.id, in: namespace, properties: .position, isSource: isSource)
+        .matchedGeometryEffect(id: profile.id, in: namespace, properties: reduceMotion ? [] : .position, isSource: isSource)
         .opacity(drawsIdentity ? 1 : 0)
     }
 }
@@ -303,35 +327,54 @@ struct MacWelcome: View {
                 Button("Retry", action: session.restore)
                     .macPageControl()
             } else {
-                MacWelcomeHeader(compact: compact)
-                if session.selectableProfiles.count > 1 { MacProfilePicker().frame(maxWidth: 300) }
-                if session.canManageProfiles, let profile = session.activeProfile, profile.lock != nil {
-                    Menu(profile.name, systemImage: "lock.open") {
-                        Button("Lock Profile", action: session.lockCurrentProfile)
-                        Button { editingPIN = true } label: { Text(ProfileLockCopy.editPIN) }
-                        Button { removingPIN = true } label: { Text(ProfileLockCopy.delete) }
-                    }
+                if session.selectableProfiles.count > 1 {
+                    MacProfilePicker().labelsHidden().frame(maxWidth: 240)
+                } else if let profile = session.activeProfile {
+                    Text(verbatim: profile.name).font(.headline)
                 }
                 if session.canManageProfiles {
-                    HStack {
+                    let pending = session.cloud.pending
+                    if pending.isEmpty {
+                        Text("No libraries available.").font(.title2.bold())
+                        addSource.macProviderPrimary()
+                    } else {
+                        Text("Saved Servers").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                        ForEach(pending) { server in
+                            HStack(spacing: 12) {
+                                MacProviderMark(kind: server.provider).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: server.serverName).font(.headline)
+                                    Text(verbatim: server.serverName == server.provider.displayName
+                                         ? server.userName : "\(server.provider.displayName) · \(server.userName)")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 12)
+                                Button("Sign In") { session.signIn(to: server) }
+                                    .macProviderPrimary(defaultAction: pending.count == 1)
+                                    .disabled(!session.canManageSync || session.busy || session.cloud.status.isRecovering)
+                            }
+                            .frame(maxWidth: 400)
+                        }
+                    }
+                    Menu("More") {
+                        if !pending.isEmpty { addSource }
+                        if session.canManageSync, session.cloud.setup != nil {
+                            Button("Open Setup Invitation…", systemImage: "qrcode.viewfinder") {
+                                session.setupInvitations.present(.open, in: session, fromSettings: false)
+                            }
+                            .disabled(!session.canPresentDeviceSetup)
+                        }
+                        Button("Open File", systemImage: "folder") { session.importing = true }
+                        Divider()
                         Button("Add Profile") { addingProfile = true }
                         Button("Manage Profiles") { managingProfiles = true }
-                    }
-                    .macPageControl()
-                    MacPendingServers(session: session)
-                    MacProviderChoices { provider in
-                        session.initialProvider = provider
-                        session.choosingServer = true
-                    }
-                    if session.canManageSync, session.cloud.setup != nil {
-                        Button("Open Setup Invitation…", systemImage: "qrcode.viewfinder") {
-                            session.setupInvitations.present(.open, in: session, fromSettings: false)
+                        if session.activeProfile?.lock != nil {
+                            Button("Lock Profile", action: session.lockCurrentProfile)
+                            Button { editingPIN = true } label: { Text(ProfileLockCopy.editPIN) }
+                            Button { removingPIN = true } label: { Text(ProfileLockCopy.delete) }
                         }
-                        .disabled(!session.canPresentDeviceSetup)
-                        .macPageControl()
                     }
-                    Button("Open File", systemImage: "folder") { session.importing = true }
-                        .macPageControl()
+                    .fixedSize()
                 } else {
                     Text("No libraries available.")
                 }
@@ -343,6 +386,10 @@ struct MacWelcome: View {
         .sheet(isPresented: $removingPIN) { MacProfilePIN(request: nil, editing: true, removing: true) }
         .sheet(isPresented: $addingProfile) { MacNewProfile(session: session) }
         .sheet(isPresented: $managingProfiles) { MacProfileManagement(session: session) { _, _ in } }
+    }
+
+    private var addSource: some View {
+        Button("Add Source") { session.choosingServer = true }
     }
 }
 
@@ -416,8 +463,47 @@ private struct MacSourceGroup: View {
     }
 }
 
+private struct MacSetupSourceList: View {
+    let compact: Bool
+    let select: (ProviderKind) -> Void
+    @Environment(\.themePalette) private var palette
+    @Environment(\.macReduceTransparency) private var reduceTransparency
+    @State private var hovered: ProviderKind?
+
+    var body: some View {
+        let providers = MacProviderChoices.providers
+        VStack(spacing: 0) {
+            ForEach(providers, id: \.self) { kind in
+                if kind != providers.first {
+                    Divider().padding(.leading, compact ? 58 : 68)
+                }
+                Button { select(kind) } label: {
+                    MacSourceTileLabel(kind: kind, compact: compact, spacing: 12)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, compact ? 3 : 6)
+                        .background(palette.primaryText.opacity(hovered == kind ? 0.07 : 0))
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside { hovered = kind }
+                    else if hovered == kind { hovered = nil }
+                }
+                .accessibilityIdentifier("add-server-provider-\(kind.rawValue)")
+            }
+        }
+        .controlSize(.regular)
+        .frame(maxWidth: 510)
+        .background(reduceTransparency ? palette.cardOpaqueSurface : palette.cardSurface)
+        .clipShape(CardGeometry.card)
+        .overlay { CardGeometry.card.strokeBorder(palette.cardBorder).allowsHitTesting(false) }
+    }
+}
+
 private struct MacSourceTileLabel: View {
     let kind: ProviderKind
+    var compact = false
+    var spacing: CGFloat = 8
     @Environment(\.themePalette) private var palette
 
     private static let shareProtocols = MediaShareTransportCatalog.preferenceOrder
@@ -432,8 +518,8 @@ private struct MacSourceTileLabel: View {
         case .subsonic: "Subsonic"
         default: nil
         }
-        HStack(spacing: 8) {
-            MacProviderMark(kind: kind).accessibilityHidden(true)
+        HStack(spacing: spacing) {
+            MacProviderMark(kind: kind, size: compact ? 30 : 40).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 switch kind {
                 case .mediaShare: Text("Add Share")
@@ -453,7 +539,7 @@ private struct MacSourceTileLabel: View {
             Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
                 .foregroundStyle(palette.secondaryText).accessibilityHidden(true)
         }
-        .frame(minHeight: 48)
+        .frame(minHeight: compact ? 34 : 48)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -461,6 +547,7 @@ private struct MacSourceTileLabel: View {
 
 struct MacProviderMark: View {
     let kind: ProviderKind
+    var size: CGFloat = 40
 
     var body: some View {
         let (name, tint): (String, Color) = switch kind {
@@ -472,13 +559,13 @@ struct MacProviderMark: View {
         case .iptv: ("antenna.radiowaves.left.and.right", .pink)
         case .mediaShare: ("externaldrive.connected.to.line.below.fill", .teal)
         }
-        return Circle().fill(tint.opacity(0.18)).frame(width: 40, height: 40)
+        return Circle().fill(tint.opacity(0.18)).frame(width: size, height: size)
             .overlay {
                 if kind == .iptv || kind == .mediaShare {
                     Image(systemName: name).font(.title3)
                 } else {
                     Image(name).renderingMode(kind == .silo ? .original : .template)
-                        .resizable().scaledToFit().padding(kind == .plex ? 7 : 9)
+                        .resizable().scaledToFit().padding(size * (kind == .plex ? 7 : 9) / 40)
                 }
             }.foregroundStyle(tint)
     }
@@ -534,9 +621,6 @@ final class MacViewer {
     var step: ProfileSetupCheckpoint?
     private(set) var appearance: ThemeSettingsModel
     private(set) var navigation: NavigationStyleSettingsModel
-    var pageMotion: MacPageMotion {
-        didSet { defaults.set(pageMotion.rawValue, forKey: MacPageMotion.key(namespace: namespace)) }
-    }
     private let videoWindowLockKey: String
     var locksVideoWindow: Bool {
         didSet { defaults.set(locksVideoWindow, forKey: videoWindowLockKey) }
@@ -582,8 +666,6 @@ final class MacViewer {
         let lockKey = SettingsKey.scoped("com.plozz.mac.locksVideoWindow", namespace: namespace)
         videoWindowLockKey = lockKey
         locksVideoWindow = defaults.object(forKey: lockKey) as? Bool ?? true
-        pageMotion = defaults.string(forKey: MacPageMotion.key(namespace: namespace))
-            .flatMap(MacPageMotion.init(rawValue:)) ?? .glide
         appearance = ThemeSettingsModel(store: ThemeSettingsStore(defaults: defaults, namespace: namespace))
         navigation = NavigationStyleSettingsModel(
             store: NavigationStyleSettingsStore(defaults: defaults, namespace: namespace),
@@ -706,10 +788,11 @@ struct MacFirstRun: View {
                         Label { Text(verbatim: library.sourceName) } icon: { Image(systemName: "checkmark.circle") }
                             .font(.headline)
                     }
-                    MacProviderChoices { provider in
+                    MacSetupSourceList(compact: compact) { provider in
                         session.initialProvider = provider
                         session.choosingServer = true
                     }
+                    .padding(.vertical, compact ? 2 : 10)
                     HStack(spacing: 16) {
                         if profile.id != ProfileStore.defaultProfileID {
                             Button("Back") { move(.details) }.keyboardShortcut("[")
@@ -717,8 +800,14 @@ struct MacFirstRun: View {
                         if session.library != nil {
                             Button("Continue") { move(.libraries) }.macProviderPrimary()
                         } else {
-                            Button("Open File…", systemImage: "folder") { session.importing = true }
-                            Button("Not Now") { move(.theme) }
+                            if session.canManageSync, session.cloud.setup != nil {
+                                Button("Set up from another device", systemImage: "qrcode") {
+                                    session.setupInvitations.present(.receive(nil), in: session, fromSettings: false)
+                                }
+                                .macProviderPrimary(defaultAction: false)
+                                .disabled(!session.canPresentDeviceSetup || session.setupInvitations.hasInvitation)
+                            }
+                            Button("Not Now") { move(.theme) }.buttonStyle(.borderless)
                         }
                     }
                     .macPageControl()

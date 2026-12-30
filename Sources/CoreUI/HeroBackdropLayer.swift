@@ -166,17 +166,29 @@ private struct DetailBackdropFocusWarmup: ViewModifier {
     let item: MediaItem?
     let isFocused: Bool
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
+    @Environment(\.plozzCardCaptionIsShowcase) private var isShowcase
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
+
+    private struct Selection: Equatable {
+        let item: MediaItem
+        let policy: ArtworkPresentationPolicy
+    }
 
     func body(content: Content) -> some View {
-        let source = isFocused ? item.flatMap { item in
+        let selection = isFocused ? item.flatMap { item in
             item.kind == .movie || item.kind == .series
-                ? DetailBackdropArtworkSource(item: item, policy: artworkPolicy) : nil
+                ? Selection(item: item, policy: artworkPolicy) : nil
         } : nil
-        content.task(id: source?.key) {
-            guard let source else { return }
+        content.task(id: selection) {
+            guard let selection else { return }
             do {
-                try await Task.sleep(for: .milliseconds(80))
-                await DetailBackdropFocusPrewarmer.warm(source)
+                let delay = MediaRowView.focusReportMilliseconds(legacyShowcase: isShowcase && legacyTV)
+                try await Task.sleep(for: .milliseconds(delay))
+                // Resolving references and building metadata keys is itself
+                // speculative work; don't do it for cards passed on the way.
+                await DetailBackdropFocusPrewarmer.warm(
+                    DetailBackdropArtworkSource(item: selection.item, policy: selection.policy)
+                )
             } catch is CancellationError {
                 // Moving past a title must not start an artwork lookup.
             } catch {

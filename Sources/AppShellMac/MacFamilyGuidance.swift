@@ -6,6 +6,7 @@ import SwiftUI
 struct MacFamilyGuidanceTile: View {
     let item: MediaItem
     let summary: FamilyGuidanceSummary
+    let scale: CGFloat
     @Environment(\.familyGuidanceProvider) private var provider
     @State private var presentation: Presentation?
 
@@ -18,34 +19,24 @@ struct MacFamilyGuidanceTile: View {
         Button {
             presentation = Presentation(authorizationID: provider?.contextID)
         } label: {
-            HStack(spacing: 12) {
-                FamilyGuidanceMark(size: 32, assets: .main)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: "Common Sense").font(.headline)
-                    if let overview = summary.overview {
-                        Text(verbatim: overview.overviewPlainText).lineLimit(2).foregroundStyle(.secondary)
-                    }
+            MacRatingTile(name: "Common Sense", scale: scale) {
+                HStack(spacing: 6) {
+                    FamilyGuidanceMark(size: RatingSourceMetrics.regularSize * scale, assets: .main)
+                    MacGuidanceAge(summary: summary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
                 }
-                Spacer(minLength: 8)
-                if let quality = summary.qualityRating {
-                    FamilyGuidanceStars(value: quality)
-                }
-                MacGuidanceAge(summary: summary)
-                Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(CardGeometry.card)
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.roundedRectangle(radius: CardGeometry.radius))
+        .buttonStyle(.plain)
         .accessibilityIdentifier("family-guidance-tile")
         .accessibilityHint("Open family guidance")
         .sheet(item: $presentation) { request in
             FamilyGuidanceReader(item: item, summary: summary, authorizationID: request.authorizationID) { summary, state, retry in
                 MacFamilyGuidanceSheet(title: item.title, summary: summary, state: state, retry: retry)
             }
-            .frame(width: 700, height: 440)
+            .frame(width: 780, height: 440)
         }
     }
 }
@@ -57,7 +48,7 @@ private struct MacGuidanceAge: View {
     var body: some View {
         if let age = summary.recommendedAge, age.isFinite, age > 0 {
             Text(verbatim: age.formatted(.number.locale(locale).precision(.fractionLength(0...1))) + "+")
-                .font(.title.bold()).monospacedDigit()
+                .monospacedDigit()
                 .accessibilityLabel("Recommended age: \(age, format: .number.precision(.fractionLength(0...1)))+")
         }
     }
@@ -85,7 +76,7 @@ private struct MacFamilyGuidanceSheet: View {
                 Spacer()
                 if summary.recommendedAge != nil {
                     VStack {
-                        MacGuidanceAge(summary: summary)
+                        MacGuidanceAge(summary: summary).font(.title.bold())
                         Text("Recommended age").font(.caption).foregroundStyle(palette.secondaryText)
                     }
                 }
@@ -97,6 +88,7 @@ private struct MacFamilyGuidanceSheet: View {
                 List(pages, id: \.self, selection: $selection) { entry in
                     Button { selection = entry } label: {
                         FamilyGuidanceMenuLabel(page: entry, guidance: state.guidance)
+                            .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 5)
                             .contentShape(.rect)
@@ -110,7 +102,7 @@ private struct MacFamilyGuidanceSheet: View {
                 // A full review can insert topics before the selected summary row.
                 // Replace the menu as a unit rather than reentering AppKit's selection delegate.
                 .id(pages)
-                .frame(width: 260)
+                .frame(width: 340)
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {

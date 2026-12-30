@@ -32,6 +32,12 @@ struct FeatureShot: View {
             PlayerMotionReview(name: name, mounted: mounted)
         case "view.version-recovery":
             ready(PlaybackFailureFixture(versions: Self.recoveryVersions()))
+        case "view.movie-no-streams":
+            ready(DetailSelectionFixture(noStreams: true))
+        case "view.movie-checking":
+            ready(DetailSelectionFixture(noStreams: true).environment(\.detailPlaybackPreparationAllowed, false))
+        case "view.movie-theaters", "view.movie-upcoming":
+            ready(DetailSelectionFixture(noStreams: true, theatricalOffset: name == "view.movie-theaters" ? -10 : 30))
         case "view.media-list", "view.media-list-rtl", "view.row-list", "view.watchlist-list",
              "view.media-grid", "view.row-grid", "view.watchlist-grid":
             ready(MediaListFixture(name: name)
@@ -51,6 +57,13 @@ struct FeatureShot: View {
             ready(UpcomingCaptureFixture(calendarLayout: name.contains("-month") ? .month : .week))
         #endif
         #if !os(macOS)
+        case "view.version-standard", "view.version-server":
+            ready(MediaVersionPicker(
+                versions: Self.versionChoices, selectedVersionID: "original", onSelect: { _ in }
+            )
+            .environment(\.useServerVersionFormatting, name == "view.version-server")
+            .environment(\.themePalette, .dark)
+            .preferredColorScheme(.dark))
         case "view.emby-seerr":
             ready(EmbySeerrFixture().environment(\.colorScheme, .dark))
         case "view.rating-marks":
@@ -69,8 +82,9 @@ struct FeatureShot: View {
         #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
-        case "view.personal-rating":
-            ready(RatingFixture())
+        case "view.personal-rating", "view.personal-rating-light", "view.personal-rating-empty", "view.personal-rating-late":
+            ready(RatingFixture(light: name.hasSuffix("-light"), rating: name.hasSuffix("-empty") ? nil : 8.5,
+                                scoresReady: !name.hasSuffix("-late")))
         #if os(tvOS)
         case "view.search-results", "view.search-results-seerr":
             AllSearchScopesFixture(onResults: mounted)
@@ -86,6 +100,23 @@ struct FeatureShot: View {
     }
 
     #if !os(macOS)
+    private static let versionChoices = [
+        MediaVersion(
+            id: "original", name: "🔥 4K UHD\n🎬 Northern Lights (2025)\n🎥 BluRay REMUX · DV | HDR10 · HEVC\n🎧 TrueHD · Atmos · 7.1\n📦 72 GB · 68 Mbps\n🏷️ Aurora",
+            fileName: "Northern.Lights.2025.International.Extended.Cut.20th.Anniversary.Restoration.Multi.Audio.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.Atmos.7.1-Aurora.mkv",
+            height: 2160, bitrate: 68_000_000, sizeBytes: 72_000_000_000, duration: 8470,
+            videoCodec: "hevc", videoRange: "DOVIWithHDR10", audioCodec: "truehd", audioChannels: 8, audioProfile: "Atmos"
+        ),
+        MediaVersion(
+            id: "web", name: "📺 WEB-DL · 4K HDR10\n🎧 DD+ 5.1 · English / French\n📦 12 GB",
+            fileName: "Northern.Lights.2025.2160p.WEB-DL.HDR10.mkv",
+            height: 2160, sizeBytes: 12_000_000_000, duration: 7800,
+            videoCodec: "hevc", videoRange: "HDR10", audioCodec: "eac3", audioChannels: 6
+        ),
+        MediaVersion(id: "hd", fileName: "Northern.Lights.2025.1080p.BluRay.mkv", height: 1080,
+                     sizeBytes: 6_000_000_000, duration: 7800, videoCodec: "h264", videoRange: "SDR", audioCodec: "aac", audioChannels: 2)
+    ]
+
     private struct EmbySeerrFixture: View {
         private let profile = Profile(id: "viewer", name: "Alex")
         @State private var service = SeerService(connectionStore: InMemorySeerConnectionStore())
@@ -251,13 +282,16 @@ struct FeatureShot: View {
     #endif
 
     private struct RatingFixture: View {
-        @State private var rating: Double? = 8.5
+        let light: Bool
+        @State var rating: Double?
+        @State var scoresReady: Bool
 
         var body: some View {
             VStack(spacing: 24) {
+                #if os(macOS)
                 PersonalRatingMenu(rating: rating, running: false, failure: nil, setRating: { rating = $0 }, retry: {})
                     .controlSize(.large).tint(.primary)
-                #if !os(macOS)
+                #else
                 RatingsBadgeRow(ratings: [
                     .init(source: .imdb, value: 8.2, scale: .outOfTen),
                     .init(source: .metacritic, value: 81, scale: .outOfHundred),
@@ -266,19 +300,25 @@ struct FeatureShot: View {
                           providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
                 ])
                 DetailInformationSections(item: MediaItem(id: "episode", title: "Pilot", kind: .episode), horizontalInset: 24)
-                    .environment(\.detailInformationRatings, [
+                    .environment(\.personalRatingMenu, PersonalRatingMenu(
+                        rating: rating, running: false, failure: nil, setRating: {
+                            rating = $0
+                            scoresReady = true
+                        }, retry: {}
+                    ))
+                    .environment(\.detailInformationRatings, scoresReady ? [
                         ExternalRating(source: .imdb, value: 8.4, scale: .outOfTen, ratingCount: 421),
                         ExternalRating(source: .provider, value: 82, scale: .outOfHundred,
                                        providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "82/100")),
                         ExternalRating(source: .tmdb, value: 8, scale: .outOfTen, ratingCount: 107)
-                    ])
+                    ] : [])
                 #endif
             }
             #if !os(macOS)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(ThemePalette.dark.backgroundBase.ignoresSafeArea())
-            .environment(\.themePalette, .dark)
-            .environment(\.colorScheme, .dark)
+            .background((light ? ThemePalette.light : .dark).backgroundBase.ignoresSafeArea())
+            .environment(\.themePalette, light ? .light : .dark)
+            .environment(\.colorScheme, light ? .light : .dark)
             #endif
         }
     }
