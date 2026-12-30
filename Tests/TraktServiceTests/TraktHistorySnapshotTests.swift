@@ -85,13 +85,14 @@ final class TraktHistorySnapshotTests: XCTestCase {
     }
 
     @MainActor
-    func testFullHistoryOverlapsRequestsButValidatesInOrderBeforeFetchingMore() async throws {
-        enum Scenario { case success, duplicate, revoked }
-        for scenario in [Scenario.success, .duplicate, .revoked] {
+    func testFullHistoryAndVerificationRangesValidateConcurrentPagesInOrder() async throws {
+        enum Scenario { case success, duplicate, revoked, rangeDuplicate }
+        for scenario in [Scenario.success, .duplicate, .revoked, .rangeDuplicate] {
+            let duplicate = scenario == .duplicate || scenario == .rangeDuplicate
             let pages = (1...6).map { page in
                 let http = RecordingHTTPClient()
                 let rows = (1...250).map { offset in
-                    watch(scenario == .duplicate && page == 3 && offset == 1 ? 250 : (page - 1) * 250 + offset)
+                    watch(duplicate && page == 3 && offset == 1 ? 250 : (page - 1) * 250 + offset)
                 }
                 http.stub(pathSuffix: "/users/me/history", json: "[" + rows.joined(separator: ",") + "]",
                           headers: headers(page: page, count: 1500, limit: 250))
@@ -108,7 +109,8 @@ final class TraktHistorySnapshotTests: XCTestCase {
             ))
             async let read: [TraktHistoryRecord] = client.paginatedGET(
                 path: "/users/me/history", accessToken: "fixture", requiresCompleteEvidence: true,
-                reportCorrectedWatchTotal: true, validateScope: {
+                query: scenario == .rangeDuplicate ? [URLQueryItem(name: "end_at", value: date)] : [],
+                reportCorrectedWatchTotal: scenario != .rangeDuplicate, validateScope: {
                     guard store.load() != nil else { throw TrackerHistoryError.scopeChanged }
                 }
             )
@@ -120,8 +122,13 @@ final class TraktHistorySnapshotTests: XCTestCase {
                 let result = try await read
                 XCTAssertEqual(scenario, .success)
                 XCTAssertEqual(result.map(\.id), Array(1...1500))
+            } catch let correction as TraktCorrectedWatchTotal {
+                XCTAssertEqual(scenario, .duplicate)
+                XCTAssertEqual(correction.ids, Set(1...500))
+                XCTAssertEqual(correction.count, 1500)
+                XCTAssertTrue(pages[5].sentPaths.isEmpty)
             } catch let error as TrackerHistoryError {
-                XCTAssertNotEqual(scenario, .success)
+                XCTAssertTrue(scenario == .revoked || scenario == .rangeDuplicate)
                 XCTAssertEqual(error, scenario == .revoked ? .scopeChanged : .incompleteSnapshot)
                 XCTAssertTrue(pages[5].sentPaths.isEmpty)
             }
@@ -221,11 +228,12 @@ final class TraktHistorySnapshotTests: XCTestCase {
         let path = "/users/me/history"
         let first = (1...250).map { watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z") }
         let full = "[" + first.joined(separator: ",") + "]"
-        for replacement in [nil, 999] {
+        for (staleCount, replacement) in [(250, nil), (250, 999), (251, nil), (251, 999), (257, nil), (257, 999)] {
             let http = RecordingHTTPClient()
             http.stub(pathSuffix: "/sync/last_activities", json: activity())
             http.stub(pathSuffix: path, json: full, headers: headers(count: 251, limit: 250))
-            http.stub(pathSuffix: path, json: "[]", headers: headers(page: 2, count: 250, limit: 250))
+            let stale = staleCount == 251 ? watch(250) : (250..<staleCount).map { watch($0 + 1) }.joined(separator: ",")
+            http.stub(pathSuffix: path, json: "[\(stale)]", headers: headers(page: 2, count: staleCount, limit: 250))
             let verified = replacement.map { full.replacingOccurrences(of: #""id":1,"#, with: "\"id\":\($0),") } ?? full
             http.stub(pathSuffix: path, json: verified, headers: headers(count: 250, limit: 250))
             http.stub(pathSuffix: path, json: "[\(watch(251))]", headers: headers(count: 1, limit: 250))
