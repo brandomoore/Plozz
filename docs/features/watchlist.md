@@ -2,6 +2,9 @@
 
 **Goal:** Save a title for later. The Watchlist row on Home previews the
 same list as the dedicated **Watchlist** page in [navigation](navigation.md).
+Following a [list from MDBList](mdblist.md#add-a-list-to-home) on Home
+doesn't add its titles to Watchlist. [Watchlist sync](mdblist.md#connect-and-choose-what-to-share)
+is a separate choice.
 
 **Route:** On Home, find an unsaved movie in the hero. Note the active profile
 and enabled Watchlist destinations. Choose **Add to Watchlist**.

@@ -6,6 +6,7 @@ cast and related recommendations.
 ## Sub-features
 
 - `details-overview` Read the synopsis, ratings and family guidance, watch trailers or explore extras.
+- `details-ratings` Compare scores in **Ratings** beyond the header limit. Connect [MDBList](mdblist.md#compare-scores-and-rate-a-title) for more sources and personal ratings.
 - `details-episodes` Browse seasons and episodes, resume a show or choose a different episode.
 - `details-actions` Play an available copy, choose a version, save to [Watchlist](watchlist.md) or check [Seerr Requests](seerr-requests.md).
 - `details-cast` See who worked on the title and open a cast or crew member's own page.

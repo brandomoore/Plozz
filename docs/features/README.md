@@ -43,7 +43,7 @@ varies by device and build.
 
 | Feature | What people do |
 | --- | --- |
-| [Home](home.md) | Pick something to watch, choose featured titles, arrange rows or build your own from several sources |
+| [Home](home.md) | Arrange rows, mix and filter sources, style each row and choose Classic or Showcase on Apple TV |
 | [Continue Watching](continue-watching.md) | Resume across libraries, find the next episode or dismiss a title |
 | [Search](search.md) | Find something to watch or listen to across servers, or browse Discover before typing |
 | [Libraries](libraries.md) | Browse one library or all together, sort and filter titles, customize recommendations and open collections, playlists or folders |
@@ -52,7 +52,8 @@ varies by device and build.
 | Upcoming | Find scheduled episodes and distinguish previews from playable copies |
 | [Watchlist](watchlist.md) | Save titles for later, browse the Home row or sort and filter the full Watchlist page in navigation |
 | [Watch History](watch-history.md) | Resume, mark watched or unwatched and choose server or tracker history |
-| Trackers & ratings | Choose what to track, rate or import in **Settings → Trackers**. Video: Trakt, Simkl, WeTrakr, MDBList and PublicMetaDB. Anime: AniList and MyAnimeList. Music: Last.fm |
+| [MDBList](mdblist.md) | Follow lists on Home, compare more scores on movie and show pages, rate titles or sync your Watchlist |
+| Trackers & ratings | Choose what to track, rate or import in **Settings → Trackers**. Video: Trakt, Simkl, WeTrakr, [MDBList](mdblist.md) and PublicMetaDB. Anime: AniList and MyAnimeList. Music: Last.fm |
 
 ## Watch and listen
 

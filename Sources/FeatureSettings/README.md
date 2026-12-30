@@ -1447,9 +1447,8 @@ watch history and planning-list behavior are documented in
   including Add row's nested creation destination; iOS navigation does not
   inherit dependencies injected only into the preceding page.
   Save places a new independently configured row before Libraries; the ordinary
-  arranger can move it anywhere among the movable rows. Editing never changes
-  the collection on the server. Preview loading is bounded and retains server order;
-  filtering and combining multiple sources are not yet supported. Removing a
+  arranger can move it anywhere among the movable rows. Editing a row never
+  changes the underlying collections, playlists or lists. Removing a
   section hides it without erasing its configuration or disabling its libraries.
   Holding a normal row opens Reorder and Remove from Home. Reorder keeps the
   selected section as the movement target: TV lifts and focuses it immediately;

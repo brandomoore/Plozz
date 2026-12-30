@@ -72,9 +72,9 @@ Home keeps up to 128 API pages in memory per connection for 12 hours.
 **Trackers → MDBList → Refresh lists** expires both caches and requests a Home
 reload. A network outage can reuse an expired page; denied or missing lists cannot.
 
-With a connected account and an unambiguous item-level TMDb ID, detail pages
-show a star for rating movies, shows and single episodes in half steps from
-1 to 10. The same control retains direct Watchlist actions for movies and shows.
+With a connected account and an unambiguous item-level TMDb ID, viewers can
+[rate movies, shows and single episodes](../../docs/features/mdblist.md#compare-scores-and-rate-a-title)
+in half steps from 1 to 10. The same menu offers direct Watchlist actions for movies and shows.
 Attributed scores and MDBList's blended score fill gaps in the header and
 the Ratings section without replacing server scores. They follow the profile's
 spoiler protection and source order.

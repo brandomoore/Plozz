@@ -394,9 +394,10 @@ Watchlist sync. Enabling Watchlist sync requires confirmation. With tracking
 enabled and server history available, compare history or preview an export
 before confirming changes. Switching profiles retires the open account and its lists.
 
-Use the star on a movie, show or episode detail page to set or remove your
-MDBList rating. This also works for identified Discover titles outside your
-library. The same menu lets you change the MDBList Watchlist for movies and
+Open **More actions** on a movie, show or episode detail page and choose
+**Rate** or your current score to set or remove your MDBList rating. Identified
+Discover titles outside your library can show the star directly.
+The same menu lets you change the MDBList Watchlist for movies and
 shows without enabling sync. Scores follow the profile’s selected sources
 and spoiler settings.
 

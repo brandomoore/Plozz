@@ -82,6 +82,22 @@ func heroControlFrame(_ id: String, in host: NSView, screenY: CGFloat) -> CGRect
     return nil
 }
 
+@MainActor
+func detailMorePoint(in host: NSView) async throws -> CGPoint {
+    let window = try XCTUnwrap(host.window)
+    let deadline = ContinuousClock.now + .seconds(4)
+    let hero = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
+    let y = window.convertPoint(toScreen: .init(x: 0, y: host.bounds.height - hero + 24 + MacPageLayout.headerHeight / 2)).y
+    repeat {
+        if let frame = heroControlFrame("detail-more-actions", in: host, screenY: y) {
+            return window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    } while ContinuousClock.now < deadline
+    XCTFail("Missing More actions in the series hero")
+    throw AppError.invalidResponse
+}
+
 final class MacHeroBadgeTests: XCTestCase {
     @MainActor
     func testHeroMenuAndWatchActionsUseMatchingNativeCircles() async throws {

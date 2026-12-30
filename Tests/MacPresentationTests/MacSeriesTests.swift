@@ -299,20 +299,7 @@ final class MacSeriesTests: XCTestCase {
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
-        func more() async throws -> CGPoint {
-            let deadline = ContinuousClock.now + .seconds(4)
-            let hero = MacHero.detailHeight(width: host.bounds.width, viewport: host.bounds.height)
-            let y = window.convertPoint(toScreen: .init(x: 0, y: host.bounds.height - hero + 24 + MacPageLayout.headerHeight / 2)).y
-            repeat {
-                if let frame = heroControlFrame("detail-more-actions", in: host, screenY: y) {
-                    return window.convertPoint(fromScreen: .init(x: frame.midX, y: frame.midY))
-                }
-                try await Task.sleep(for: .milliseconds(20))
-            } while ContinuousClock.now < deadline
-            XCTFail("Missing More actions in the series hero")
-            throw AppError.invalidResponse
-        }
-        let button = try await more()
+        let button = try await detailMorePoint(in: host)
         try captureControl(renderedShelf(host), name: "Server-actions")
         let labels = [root.sourceLabel, alternate.sourceLabel]
         try await selectMenuItem(alternate.sourceLabel, replacing: root.sourceLabel, in: window,
@@ -328,7 +315,7 @@ final class MacSeriesTests: XCTestCase {
         XCTAssertTrue(requests.contains { $0.target.contains("ParentId=local") })
         XCTAssertFalse(requests.contains { $0.target.contains("/Users/alternate/") && $0.target.contains("foreign") })
         XCTAssertTrue(session.library === root)
-        let alternateButton = try await more()
+        let alternateButton = try await detailMorePoint(in: host)
         try captureControl(renderedShelf(host), name: "Server-alternate")
         try await selectMenuItem(root.sourceLabel, replacing: alternate.sourceLabel, in: window,
                                  at: alternateButton, choices: labels, submenu: "Server")

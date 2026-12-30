@@ -505,14 +505,29 @@ final class MacTrackerTests: XCTestCase {
                              locallyValidatedPlayableSource: false)
         let host = NSHostingView(rootView: MacDetail(library: library, item: show)
             .background { MacPageBackground() }.modifier(MacTitleActions())
+            .environment(\.accessibilityEnabled, true)
             .environment(session).environment(\.locale, Locale(identifier: "en_US")))
         let window = offscreenWindow(size: .init(width: 1080, height: 720))
         window.contentView = host
         window.orderFront(nil)
         defer { window.close() }
-        let point = try await renderedPoint("7.5", in: host)
-        try await choose("Remove rating") { try click(window, at: point) }
-        _ = try await renderedPoint("Rate", in: host)
+        func ratingMenu(_ title: String) async throws -> CGPoint {
+            let deadline = ContinuousClock.now + .seconds(4)
+            repeat {
+                let point = try await detailMorePoint(in: host)
+                var ready = false
+                try await inspectMenu(open: { try click(window, at: point) }) { menu in
+                    ready = menu.item(withTitle: title)?.isEnabled == true
+                }
+                if ready { return point }
+                try await Task.sleep(for: .milliseconds(20))
+            } while ContinuousClock.now < deadline
+            XCTFail("Missing enabled rating menu: \(title)")
+            throw AppError.notFound
+        }
+        let point = try await ratingMenu("7.5")
+        try await choose("Remove rating", in: "7.5") { try click(window, at: point) }
+        _ = try await ratingMenu("Rate")
         XCTAssertEqual(fixture.lists.sentPaths.filter { $0.hasPrefix("/sync/") }, [path, "/sync/ratings/remove"])
     }
 

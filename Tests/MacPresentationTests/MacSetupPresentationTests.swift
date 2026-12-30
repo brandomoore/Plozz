@@ -204,7 +204,18 @@ extension XCTestCase {
 
     func choose(_ item: String, in submenu: String? = nil, inspect: @escaping @MainActor (NSMenu) -> Void = { _ in },
                 open: () throws -> Void) async throws {
-        let chosen = expectation(description: "Selected \(item)")
+        try await inspectMenu(in: submenu, open: open) { target in
+            inspect(target)
+            guard let entry = target.item(withTitle: item), entry.isEnabled else {
+                return XCTFail("Missing \(item) in \(target.items.map(\.title))")
+            }
+            target.performActionForItem(at: target.index(of: entry))
+        }
+    }
+
+    func inspectMenu(in submenu: String? = nil, open: () throws -> Void,
+                     inspect: @escaping @MainActor (NSMenu) -> Void) async throws {
+        let chosen = expectation(description: "Inspected menu")
         let ended = expectation(description: "Closed the menu")
         var dismissed: AnyCancellable?
         let observer = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)
@@ -222,10 +233,6 @@ extension XCTestCase {
                         target = child
                     } else { target = menu }
                     inspect(target)
-                    guard let entry = target.item(withTitle: item), entry.isEnabled else {
-                        return XCTFail("Missing \(item) in \(target.items.map(\.title))")
-                    }
-                    target.performActionForItem(at: target.index(of: entry))
                 }
                 // AppKit can enter its nested tracking loop before the next main-queue turn.
                 RunLoop.main.perform(inModes: [.eventTracking, .default]) {
