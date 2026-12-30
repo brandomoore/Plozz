@@ -1786,6 +1786,14 @@ package final class MovieOpeningPress: UIGestureRecognizer {
     private let itemID: String
     private let accountID: String?
     package private(set) var pendingDown = false
+    package var onStop: (() -> Void)? {
+        didSet {
+            // A cold native push can spend most of the orphan timeout just
+            // mounting its destination. Bound the attached handoff separately.
+            if oldValue == nil, onStop != nil { expireIfUnclaimed() }
+        }
+    }
+    private var expiry: DispatchWorkItem?
 
     init(item: MediaItem) {
         itemID = item.id
@@ -1804,8 +1812,16 @@ package final class MovieOpeningPress: UIGestureRecognizer {
         NotificationCenter.default.addObserver(
             self, selector: #selector(stop), name: UIApplication.willResignActiveNotification, object: nil
         )
-        // A cancelled navigation may never mount a destination to claim us.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.stop() }
+        expireIfUnclaimed()
+    }
+
+    // A cancelled navigation may never mount a destination. A fresh Down
+    // near the end of a slow push needs its own handoff window, though.
+    private func expireIfUnclaimed() {
+        expiry?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.stop() }
+        expiry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
     }
 
     package static func matching(_ item: MediaItem, in window: UIWindow) -> MovieOpeningPress? {
@@ -1816,13 +1832,18 @@ package final class MovieOpeningPress: UIGestureRecognizer {
 
     package override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
         pendingDown = presses.allSatisfy { $0.type == .downArrow }
+        if pendingDown { expireIfUnclaimed() }
         state = .failed
     }
 
     @objc package func stop() {
+        expiry?.cancel()
+        expiry = nil
         NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
         pendingDown = false
         view?.removeGestureRecognizer(self)
+        onStop?()
+        onStop = nil
     }
 }
 

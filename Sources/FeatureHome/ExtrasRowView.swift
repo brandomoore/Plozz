@@ -58,6 +58,7 @@ struct ExtrasRowView: View {
             ExtrasFailureRow(
                 message: error.userMessage,
                 leadingInset: leadingInset,
+                onFocusEntered: onFocusEntered,
                 onRetry: onRetry
             )
         default:
@@ -88,6 +89,7 @@ private struct ExtrasFailureRow: View {
     @FocusState private var retryFocused: Bool
     let message: LocalizedStringResource
     let leadingInset: CGFloat
+    let onFocusEntered: (() -> Void)?
     let onRetry: () -> Void
 
     @Environment(\.plozzMetrics) private var metrics
@@ -102,6 +104,9 @@ private struct ExtrasFailureRow: View {
                 .foregroundStyle(.secondary)
             Button("Try Again", action: onRetry)
                 .focused($retryFocused)
+                .onChange(of: retryFocused) { _, focused in
+                    if focused { onFocusEntered?() }
+                }
                 .onChange(of: firstCardFocusRequest, initial: true) { _, request in
                     if request != nil { retryFocused = true }
                 }

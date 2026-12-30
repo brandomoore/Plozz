@@ -3,6 +3,97 @@ import ObjectiveC.runtime
 
 @MainActor
 final class DetailReturnFocusRemoteTests: XCTestCase {
+    func testMovieDownAcrossOpeningAndRowArrival() throws {
+        for delay in [0.25, 0.55, 0.8, 1.05, 1.25, 1.45, 1.7, 2.0, 2.3] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
+                                   "--manual-movie-entry", "--movie-trailer"]
+            if delay == 2.3 { app.launchArguments.append("--slow-movie-extras") }
+            app.launch()
+            defer { app.terminate() }
+            XCTAssertTrue(app.buttons["Go to Movie"].waitForExistence(timeout: 20))
+            try withImmediateRemoteInput {
+                XCUIRemote.shared.press(.select, forDuration: 0.03)
+                Thread.sleep(forTimeInterval: delay)
+                XCUIRemote.shared.press(.down, forDuration: 0.03)
+            }
+            Thread.sleep(forTimeInterval: 2.6)
+            assertSeriesRowFocused("Official Trailer", in: app)
+            assertSeriesFocusVisible(in: app)
+            XCTAssertTrue((240...300).contains(app.staticTexts["Extras"].frame.minY), "Down after \(delay)s")
+            XCUIRemote.shared.press(.down)
+            assertSeriesRowFocused("Character", in: app)
+            assertSeriesFocusVisible(in: app)
+        }
+    }
+
+    func testMovieReversesWhileExtrasArePending() throws {
+        for presses: [XCUIRemote.Button] in [[.down, .up], [.down, .up, .down], [.down, .down]] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
+                                   "--manual-movie-entry", "--movie-trailer"]
+            app.launch()
+            defer { app.terminate() }
+            XCTAssertTrue(app.buttons["Go to Movie"].waitForExistence(timeout: 20))
+            try withImmediateRemoteInput {
+                XCUIRemote.shared.press(.select, forDuration: 0.03)
+                Thread.sleep(forTimeInterval: 0.85)
+                for button in presses { XCUIRemote.shared.press(button, forDuration: 0.03) }
+            }
+            Thread.sleep(forTimeInterval: 2.4)
+            if presses.last == .up {
+                XCTAssertTrue(app.buttons["detail-hero-play"].hasFocus)
+            } else {
+                assertSeriesRowFocused("Official Trailer", in: app)
+            }
+            assertSeriesFocusVisible(in: app)
+        }
+    }
+
+    func testMovieRapidTraversalAndReversals() throws {
+        try exerciseMovieRows(style: "system")
+    }
+
+    func testMovieRapidTraversalWithCustomFocus() throws {
+        try exerciseMovieRows(style: "highlight")
+        try exerciseMovieRows(style: "outlined")
+    }
+
+    private func exerciseMovieRows(style: String) throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser", "--movie-trailer", "--\(style)"]
+        app.launch()
+        defer { app.terminate() }
+        let play = app.buttons["detail-hero-play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Extras"].waitForExistence(timeout: 10))
+        for (sequence, expected) in [
+            ("DD", "Character"), ("UU", "Play"),
+            ("DDD", "Related Show"), ("UU", "Official Trailer"), ("U", "Play"),
+            ("DDDD", "Night Crossing"), ("UUUU", "Play"),
+            ("DUD", "Official Trailer"), ("DUD", "Character"), ("DUU", "Official Trailer"),
+            ("UDDU", "Official Trailer"), ("U", "Play"),
+            ("DDU", "Official Trailer"), ("U", "Play"),
+            ("DDDU", "Character"), ("UU", "Play"),
+            ("DDDDUU", "Character"), ("UUD", "Official Trailer"), ("U", "Play"),
+            ("DUDUDD", "Character"), ("DUUD", "Character"), ("UU", "Play")
+        ] {
+            try withImmediateRemoteInput {
+                for direction in sequence {
+                    XCUIRemote.shared.press(direction == "D" ? .down : .up, forDuration: 0.03)
+                }
+            }
+            Thread.sleep(forTimeInterval: 1.2)
+            if expected == "Play" {
+                XCTAssertTrue(play.hasFocus, sequence)
+            } else {
+                assertSeriesRowFocused(expected, in: app)
+            }
+            assertSeriesFocusVisible(in: app)
+        }
+    }
+
     func testMovieOpeningWithAndWithoutImmediateDown() throws {
         continueAfterFailure = false
         for (row, options, presses) in [

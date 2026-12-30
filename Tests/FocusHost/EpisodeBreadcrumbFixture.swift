@@ -423,7 +423,9 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
 
     func extras(for itemID: String) async throws -> [MediaExtra] {
         guard movie, trailer, itemID == "show" else { return [] }
-        if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
+        if ProcessInfo.processInfo.arguments.contains("--slow-movie-extras") {
+            try await Task.sleep(for: .seconds(3))
+        } else if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
             try await Task.sleep(for: .milliseconds(850))
         }
         return [MediaExtra(item: MediaItem(id: "clip", title: "Official Trailer", kind: .video), kind: .trailer)]

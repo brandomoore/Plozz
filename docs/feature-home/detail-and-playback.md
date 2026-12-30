@@ -484,6 +484,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   or artwork peeking in. Initial focus on Play or Resume must not move the
   page. A Down press during a native movie push transfers once to the first
   available row when it is ready; reversing direction cancels the request.
+  During that handoff, a pending Extras row must not send focus to Cast or
+  About. Further vertical moves during the reveal use the focused card's
+  final position, not its position partway through the hero animation.
   Down reveals the same centered logo (or
   title) as a series. Extras, Cast & Crew or Related leads according to what
   is present. Short rows keep their natural height. Moving deeper scrolls

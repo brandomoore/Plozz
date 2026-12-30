@@ -24,6 +24,7 @@ struct DetailExtrasView: View {
     var movieReceded: Binding<Bool>?
     var movieHeroReady = false
     @State private var openingFocus: (row: Row, request: UUID)?
+    @State private var hasEnteredMovieCast = false
     var onMovieRowEntered: (() -> Void)?
     var seriesReceded: Binding<Bool>?
     /// A series with a definitively empty season/episode browser has no lower
@@ -121,12 +122,35 @@ struct DetailExtrasView: View {
 
     private enum Row { case extras, cast, related }
 
-    private var openingRowReady: Bool {
-        guard movieHeroReady, firstRow != nil else { return false }
-        switch extrasState {
-        case .idle, .loading: return false
-        case .loaded, .empty, .failed: return true
+    private func suppressesEntry(to row: Row?) -> Bool {
+        guard !suppressesFocus, let movieReceded else { return suppressesFocus }
+        if let openingFocus { return openingFocus.row != row }
+        // While the column is offscreen, tvOS can skip a newly mounted
+        // leading rail. Only that rail may receive the first Down.
+        if !movieReceded.wrappedValue { return firstRow != row }
+        // The lazy Cast viewport can still be materializing its first card
+        // on the second Down. Related must not win that move by geometry.
+        return !hasEnteredMovieCast && (row == .related || row == nil)
+            && firstRow == .extras && !item.detailCredits.isEmpty
+    }
+
+    private func entryHandler(for row: Row) -> (() -> Void)? {
+        guard movieReceded != nil else { return row == .related ? nil : onCastFocusEntered }
+        return {
+            if row == .cast { hasEnteredMovieCast = true }
+            if openingFocus?.row == row { openingFocus = nil }
         }
+    }
+
+    private var waitsForExtras: Bool {
+        switch extrasState {
+        case .idle, .loading: return true
+        case .loaded, .empty, .failed: return false
+        }
+    }
+
+    private var openingRowReady: Bool {
+        movieHeroReady && firstRow != nil && !waitsForExtras
     }
 
     private var firstRow: Row? {
@@ -157,7 +181,7 @@ struct DetailExtrasView: View {
                         parent: item,
                         leadingInset: leadingInset,
                         spoilerSettings: spoilerSettings,
-                        onFocusEntered: onCastFocusEntered,
+                        onFocusEntered: entryHandler(for: .extras),
                         onSelect: onSelectExtra,
                         onRetry: { onRetryExtras?() }
                     )
@@ -166,7 +190,7 @@ struct DetailExtrasView: View {
                     .environment(\.firstCardFocusRequest, openingFocus?.row == .extras ? openingFocus?.request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
-                        suppressesFocus: suppressesFocus
+                        suppressesFocus: suppressesEntry(to: .extras)
                     ))
                     .id("detail-extras-media")
                 }
@@ -176,7 +200,7 @@ struct DetailExtrasView: View {
                         people: item.people,
                         leadingInset: leadingInset,
                         topFocusClearance: movieReceded != nil && firstRow == .cast ? MovieDetailStage.castClearance : 0,
-                        onFocusEntered: onCastFocusEntered
+                        onFocusEntered: entryHandler(for: .cast)
                     )
                         // Detail pages use a fixed composition; profile display
                         // density belongs to browse cards, not this cast rail.
@@ -190,7 +214,7 @@ struct DetailExtrasView: View {
                         .environment(\.firstCardFocusRequest, openingFocus?.row == .cast ? openingFocus?.request : nil)
                         .modifier(SeriesCastRevealModifier(
                             revealed: seriesContentRevealed,
-                            suppressesFocus: suppressesFocus
+                            suppressesFocus: suppressesEntry(to: .cast)
                         ))
                         .id("detail-extras-cast")
                 }
@@ -199,14 +223,15 @@ struct DetailExtrasView: View {
                         entries: relatedEntries,
                         hasResolved: relatedHasResolved,
                         leadingInset: leadingInset,
-                        onSelect: onSelectRelated
+                        onSelect: onSelectRelated,
+                        onFocusEntered: entryHandler(for: .related)
                     )
                     .environment(\.plozzMetrics, .standard)
                     .background { movieEntry(.related) }
                     .environment(\.firstCardFocusRequest, openingFocus?.row == .related ? openingFocus?.request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
-                        suppressesFocus: suppressesFocus
+                        suppressesFocus: suppressesEntry(to: .related)
                     ))
                     .id("detail-extras-related")
                 }
@@ -220,18 +245,24 @@ struct DetailExtrasView: View {
                     onSelectTag: onSelectTag
                 )
                 .modifier(SeriesRecedeEnabled(
-                    isReceded: seriesContentRevealed, browserHoldsFocus: false, isEligible: !suppressesFocus
+                    isReceded: seriesContentRevealed, browserHoldsFocus: false, isEligible: !suppressesEntry(to: nil)
                 ))
                 .id("detail-extras-info")
             }
             .modifier(MovieDetailStage(
                 item: item, receded: movieReceded, onEntry: onMovieRowEntered,
-                rowsReady: openingRowReady,
+                rowsReady: openingRowReady, waitingForExtras: waitsForExtras,
                 requestFirstRow: {
                     if let firstRow { openingFocus = (firstRow, UUID()) }
                 }
             ))
-            .onChange(of: movieReceded?.wrappedValue) { _, _ in openingFocus = nil }
+            .onChange(of: movieReceded?.wrappedValue) { _, receded in
+                if receded != true {
+                    openingFocus = nil
+                    hasEnteredMovieCast = false
+                }
+            }
+            .onChange(of: firstRow) { _, _ in openingFocus = nil }
         }
     }
 }
@@ -246,9 +277,11 @@ private struct MovieDetailStage: ViewModifier {
     let receded: Binding<Bool>?
     let onEntry: (() -> Void)?
     let rowsReady: Bool
+    let waitingForExtras: Bool
     let requestFirstRow: () -> Void
     #if os(tvOS)
     @Environment(\.detailEntranceSession) private var entrance
+    @State private var hasOpeningPressMonitor = false
     #endif
 
     @ViewBuilder
@@ -256,11 +289,16 @@ private struct MovieDetailStage: ViewModifier {
         #if os(tvOS)
         if let receded, let onEntry {
             let opening = entrance?.blocksNavigation == true && entrance?.isClosing != true
+            let waiting = waitingForExtras && !receded.wrappedValue && hasOpeningPressMonitor
             content
-                .disabled(opening)
+                // Do not let a lower control take focus behind the hero while
+                // the opening press is reserved for the unresolved first row.
+                .disabled(opening || waiting)
                 .background {
                     MovieBrowserInput(
-                        item: item, opening: opening, ready: rowsReady,
+                        item: item, opening: opening, ready: rowsReady, waitingForExtras: waitingForExtras,
+                        receded: receded.wrappedValue,
+                        hasOpeningPressMonitor: $hasOpeningPressMonitor,
                         onDown: onEntry, onOpeningDown: requestFirstRow
                     )
                     .padding(.top, Self.headingInset)
@@ -286,6 +324,9 @@ private struct MovieBrowserInput: UIViewRepresentable {
     let item: MediaItem
     let opening: Bool
     let ready: Bool
+    let waitingForExtras: Bool
+    let receded: Bool
+    @Binding var hasOpeningPressMonitor: Bool
     let onDown: () -> Void
     let onOpeningDown: () -> Void
 
@@ -302,11 +343,21 @@ private struct MovieBrowserInput: UIViewRepresentable {
 
     final class Observer: UIView {
         var input: MovieBrowserInput?
+        private var moveGeneration = 0
 
         func consumeOpeningDownIfReady() {
-            guard let window, let input, !input.opening,
+            guard let window, let input,
                   let presses = MovieOpeningPress.matching(input.item, in: window) else { return }
-            guard input.ready else { return }
+            if !input.ready || input.opening {
+                if !input.hasOpeningPressMonitor {
+                    let monitor = input.$hasOpeningPressMonitor
+                    presses.onStop = { DispatchQueue.main.async { monitor.wrappedValue = false } }
+                    DispatchQueue.main.async { [weak presses] in
+                        if presses?.view != nil { monitor.wrappedValue = true }
+                    }
+                }
+                return
+            }
             guard presses.pendingDown else { presses.stop(); return }
             DispatchQueue.main.async { [weak self, weak presses] in
                 guard let self, let presses, presses.pendingDown, window === self.window,
@@ -320,6 +371,7 @@ private struct MovieBrowserInput: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            moveGeneration &+= 1
             NotificationCenter.default.removeObserver(self)
             guard window != nil else { return }
             consumeOpeningDownIfReady()
@@ -329,12 +381,55 @@ private struct MovieBrowserInput: UIViewRepresentable {
         }
 
         @objc private func focusChanged(_ notification: Notification) {
-            // Geometry alone is not a user request to leave the hero.
+            moveGeneration &+= 1
             guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
-                  context.focusHeading.contains(.down),
+                  let input, let window,
                   NativeFocusRegion.contains(context.nextFocusedItem, in: self) else { return }
-            if let window, let input { MovieOpeningPress.matching(input.item, in: window)?.stop() }
-            input?.onDown()
+            if input.receded {
+                correctMovingReveal(context, notification: notification)
+                return
+            }
+            guard context.focusHeading.contains(.down) else { return }
+            let presses = MovieOpeningPress.matching(input.item, in: window)
+            // A loading placeholder can transfer focus to Cast or a scroll
+            // filler before Extras mounts. Keep the original handoff alive.
+            if presses?.pendingDown == true, input.waitingForExtras || input.opening || input.ready {
+                consumeOpeningDownIfReady()
+                return
+            }
+            presses?.stop()
+            input.onDown()
+        }
+
+        private func correctMovingReveal(_ context: UIFocusUpdateContext, notification: Notification) {
+            // Native reveal uses the moving column's current frame. Once the
+            // column lands that would leave the focused card above the screen.
+            guard context.focusHeading.isEmpty || !context.focusHeading.intersection([.up, .down]).isEmpty,
+                  let frame = NativeFocusRegion.frame(of: context.nextFocusedItem, in: self),
+                  let scroll = sequence(first: self as UIView, next: \.superview)
+                    .lazy.compactMap({ $0 as? UIScrollView }).first,
+                  scroll.isScrollEnabled,
+                  let coordinator = notification.userInfo?[UIFocusSystem.animationCoordinatorUserInfoKey]
+                    as? UIFocusAnimationCoordinator else { return }
+            let origin = SeriesEpisodeBrowserLayout.browserColumnTopInset + MovieDetailStage.headingInset
+            guard convert(bounds, to: scroll).minY > origin + 1 else { return }
+            let target = min(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom,
+                             origin + frame.midY - scroll.bounds.height / 2)
+            guard target > 0 else { return }
+            let generation = moveGeneration
+            // Let UIKit finish materializing a virtual focus target first.
+            coordinator.addCoordinatedAnimations { [weak self, weak scroll] in
+                DispatchQueue.main.async {
+                    guard let self, let scroll, generation == self.moveGeneration, scroll.isScrollEnabled,
+                          self.window != nil, self.input?.receded == true else { return }
+                    UIView.animate(
+                        withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.35,
+                        delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]
+                    ) {
+                        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: target), animated: false)
+                    }
+                }
+            }
         }
     }
 }
