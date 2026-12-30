@@ -184,6 +184,8 @@ public final class PlayerViewModel {
         get { controls.controlBar.discVideosOpen }
         set { controls.controlBar.discVideosOpen = newValue }
     }
+    /// The kind of the title being played, for choosing a sound profile. `nil` until known.
+    public var currentItemKind: MediaItemKind? { request?.item.kind ?? initialPlaybackItem?.kind }
     public var hasDiscVideos: Bool {
         if case .networkDisc = request?.playbackSource { return true }
         return false

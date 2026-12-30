@@ -68,6 +68,7 @@ struct PlozzApp: App {
             .plozzBrandScope()
             .correctsUnannouncedForeground()
             .diagnosticRecordingStatus()
+            .sonosVolumeOverlay()
         }
     }
 }

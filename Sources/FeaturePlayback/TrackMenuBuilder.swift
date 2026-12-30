@@ -21,6 +21,22 @@ enum TrackMenuBuilder {
         return (current, false)
     }
 
+    static func audioBadges(for track: MediaTrack) -> [MediaBadge] {
+        var profile = MediaSourceMetadata.audioProfile(track.profile, displayTitles: [track.displayTitle, track.sourceTitle]) ?? ""
+        if track.isAtmos { profile += " Atmos" } // l10n:content - format token
+        if track.isDTSX { profile += " DTS:X" } // l10n:content - format token
+        var badges = MediaSourceMetadata.audioBadges(codec: track.codec, profile: profile, channels: track.channels)
+        // Hero badges omit stereo and mono. The volume overlay needs the actual layout.
+        let layout = track.channels == 2 ? "2.0" : track.channels == 1 ? "1.0" : nil
+        if badges.isEmpty, let codec = PlaybackDiagnostics.friendlyCodecName(track.codec), !codec.isEmpty {
+            badges.append(MediaBadge(codec, style: .audio, detail: layout))
+        } else if let layout {
+            if badges.isEmpty { return [MediaBadge(layout, style: .audio)] }
+            badges[0].detail = layout
+        }
+        return badges
+    }
+
     static func audioOptions(
         tracks: [MediaTrack],
         selectedID: Int?,
@@ -34,10 +50,12 @@ enum TrackMenuBuilder {
                 isAtmos: track.isAtmos, isDTSX: track.isDTSX, isCommentary: track.isCommentary,
                 isVisualImpaired: track.isVisualImpaired, trackID: track.id, locale: locale
             ), locale: locale)
-            return PlayerTrackOption(
+            var option = PlayerTrackOption(
                 id: track.id, title: label.text,
                 isSelected: track.id == selectedID, nativeTitle: label.nativeTitle
             )
+            option.badges = audioBadges(for: track)
+            return option
         }
         return disambiguatedOptions(options, locale: locale)
     }

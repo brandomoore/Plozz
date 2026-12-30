@@ -128,6 +128,9 @@ struct PlayerControls: View {
     let palette: ThemePalette
     let actions: PlayerOptionsActions
     let onExitToSurface: () -> Void
+    /// The Sonos session for this player. Handed in explicitly because the controls live in a
+    /// `UIHostingController`, which does not inherit the player's SwiftUI environment.
+    var sonos: SonosPlaybackHolder? = nil
 
     enum Category: Hashable {
         case subtitles, audio, playback, info, cast, chapters, episodes, playlist, version
@@ -231,6 +234,8 @@ struct PlayerControls: View {
 
     enum FocusSlot: Hashable {
         case button(Category)
+        /// The Sonos Night moon beside Audio.
+        case sonosNight
         case skipPreview, playFeature
         case infoExit
         case infoNext       // Info panel: Next Episode
@@ -323,6 +328,12 @@ struct PlayerControls: View {
                 if flatCompositing { reduced = true }
             }
             #endif
+            .environment(sonos?.session)
+            .overlay {
+                if let session = sonos?.session {
+                    SonosToastHost(session: session, transportVisible: model.controlsVisible)
+                }
+            }
             .onChange(of: player?.hasDiscVideos == true || player?.isDiscMenuPlayback == true, initial: true) {
                 model.controlBar.hasDiscActions = $1
             }
@@ -664,6 +675,9 @@ struct PlayerControls: View {
                 Spacer(minLength: 0)
             }
             ForEach(model.trackControlCategories, id: \.self) { category in
+                if category == .audio, let session = sonos?.session {
+                    sonosNightButton(session)
+                }
                 PlayerControlButton(category.title, systemImage: category.icon, prominent: openPanel == category) {
                     toggle(category)
                 }
@@ -698,6 +712,21 @@ struct PlayerControls: View {
             }
         )
         .onPreferenceChange(TrackControlsTopKey.self) { trackControlsTop = $0 }
+    }
+
+    private func sonosNightButton(_ session: SonosPlaybackSession) -> some View {
+        SonosNightButton(isOn: session.isNightOn, identifier: "player-sonos-night") {
+            Task { await session.toggleNight() }
+        }
+        .focused($focus, equals: .sonosNight)
+        .disabled(entryLocksOut(.sonosNight))
+        .overlay(alignment: .top) {
+            if focus == .sonosNight {
+                SonosNightTip(isOn: session.isNightOn, until: session.nightEnds)
+                    .fixedSize()
+                    .alignmentGuide(.top) { $0[.bottom] + 14 }
+            }
+        }
     }
 
     private var infoMode: Bool {

@@ -156,13 +156,40 @@ struct PlayerMenuRowStack: View {
 }
 
 struct AudioPaneView: View {
+    /// Focus slot of the Sonos Night row. Track rows count up from 0 and the system rows count
+    /// down from -100, so this is clear of both.
+    static let sonosSlot = -300
+
     let rows: [PlayerControls.TrackRow]
     let palette: ThemePalette
     @FocusState.Binding var focus: PlayerControls.FocusSlot?
     let close: () -> Void
+    /// Present while a Sonos speaker is being controlled for this player.
+    @Environment(SonosPlaybackSession.self) private var sonos: SonosPlaybackSession?
+
+    /// Sonos owns the late-night volume while it is active, so Apple's own switch is hidden.
+    private var visibleRows: [PlayerControls.TrackRow] {
+        #if os(tvOS)
+        guard sonos != nil else { return rows }
+        return rows.filter { $0.id != SystemPlaybackAudioSetting.reduceLoudSounds.rawValue }
+        #else
+        return rows
+        #endif
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let sonos {
+                SonosAudioMenuSection(session: sonos, slot: Self.sonosSlot, palette: palette, focus: $focus)
+                    .padding(.horizontal, 14)
+            }
+            tracks
+        }
+    }
 
     @ViewBuilder
-    var body: some View {
+    private var tracks: some View {
+        let rows = visibleRows
         if rows.isEmpty {
             #if os(tvOS)
             VStack(alignment: .leading, spacing: 12) {
