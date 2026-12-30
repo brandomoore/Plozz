@@ -730,6 +730,21 @@ final class FamilyGuidanceRemoteTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["What parents need to know"].waitForExistence(timeout: 5))
     }
 
+    func testSeriesOpensAuthorizedReviewOnFirstSelect() {
+        let app = launch(extra: "--family-guidance-series")
+        defer { app.terminate() }
+        let tile = app.descendants(matching: .any)["family-guidance-tile"].firstMatch
+        XCTAssertTrue(isFocused(tile))
+        XCUIRemote.shared.press(.select)
+        let reader = app.descendants(matching: .any)["family-guidance-reader"].firstMatch
+        XCTAssertTrue(reader.waitForExistence(timeout: 5))
+        XCTAssertTrue(reader.isHittable)
+        XCTAssertTrue((reader.value as? String)?.contains("Review paragraph 1.") == true)
+        XCTAssertTrue(isFocused(app.buttons["family-guidance-overview"].firstMatch))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(tile.wait(for: \.hasFocus, toEqual: true, timeout: 5))
+    }
+
     func testFailedGuidanceOffersRetryWithoutLosingBasicRating() {
         checkGuidanceRetry(extra: "--family-guidance-failure")
     }

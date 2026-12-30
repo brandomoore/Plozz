@@ -73,8 +73,8 @@ struct FeatureShot: View {
         #endif
         case "view.tracker-status":
             ready(TrackerConnectedStatus(username: "Viewer"))
-        case "view.personal-rating":
-            ready(RatingFixture())
+        case "view.personal-rating", "view.personal-rating-light":
+            ready(RatingFixture(light: name.hasSuffix("-light")))
         #if os(tvOS)
         case "view.search-results", "view.search-results-seerr":
             AllSearchScopesFixture(onResults: mounted)
@@ -272,13 +272,15 @@ struct FeatureShot: View {
     #endif
 
     private struct RatingFixture: View {
+        let light: Bool
         @State private var rating: Double? = 8.5
 
         var body: some View {
             VStack(spacing: 24) {
+                #if os(macOS)
                 PersonalRatingMenu(rating: rating, running: false, failure: nil, setRating: { rating = $0 }, retry: {})
                     .controlSize(.large).tint(.primary)
-                #if !os(macOS)
+                #else
                 RatingsBadgeRow(ratings: [
                     .init(source: .imdb, value: 8.2, scale: .outOfTen),
                     .init(source: .metacritic, value: 81, scale: .outOfHundred),
@@ -287,6 +289,9 @@ struct FeatureShot: View {
                           providerDisplay: .init(sourceID: "mdblist", name: "MDBList", value: "85/100"))
                 ])
                 DetailInformationSections(item: MediaItem(id: "episode", title: "Pilot", kind: .episode), horizontalInset: 24)
+                    .environment(\.personalRatingMenu, PersonalRatingMenu(
+                        rating: rating, running: false, failure: nil, setRating: { rating = $0 }, retry: {}
+                    ))
                     .environment(\.detailInformationRatings, [
                         ExternalRating(source: .imdb, value: 8.4, scale: .outOfTen, ratingCount: 421),
                         ExternalRating(source: .provider, value: 82, scale: .outOfHundred,
@@ -297,9 +302,9 @@ struct FeatureShot: View {
             }
             #if !os(macOS)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(ThemePalette.dark.backgroundBase.ignoresSafeArea())
-            .environment(\.themePalette, .dark)
-            .environment(\.colorScheme, .dark)
+            .background((light ? ThemePalette.light : .dark).backgroundBase.ignoresSafeArea())
+            .environment(\.themePalette, light ? .light : .dark)
+            .environment(\.colorScheme, light ? .light : .dark)
             #endif
         }
     }

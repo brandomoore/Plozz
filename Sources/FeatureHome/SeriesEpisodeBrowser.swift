@@ -456,7 +456,10 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
             // Release synchronously, before UIKit schedules the next row's scroll.
             // SwiftUI's previous reveal state can survive several rapid moves.
             apply()
-            guard isInside, !NativeFocusRegion.contains(context.previouslyFocusedItem, in: self),
+            // Replacing the focused loading card can trigger another native
+            // reveal even though both targets are in the same leading row.
+            let replacesLeadingCard = movieRow == .leading && context.focusHeading.isEmpty
+            guard isInside, replacesLeadingCard || !NativeFocusRegion.contains(context.previouslyFocusedItem, in: self),
                   let coordinator = notification.userInfo?[UIFocusSystem.animationCoordinatorUserInfoKey]
                     as? UIFocusAnimationCoordinator,
                   let scroll = enclosingScrollView else { return }

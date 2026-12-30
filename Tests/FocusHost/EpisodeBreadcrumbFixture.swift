@@ -85,7 +85,8 @@ struct EpisodeBreadcrumbFixture: View {
             episodeDescriptionsOnFocus: ProcessInfo.processInfo.arguments.contains("--descriptions-on-focus")
         ))
         .preferredColorScheme(.dark)
-        .detailNavigationZoom(isEnabled: !ProcessInfo.processInfo.arguments.contains("--manual-movie-entry"))
+        .detailNavigationZoom(isEnabled: !ProcessInfo.processInfo.arguments.contains("--manual-movie-entry")
+                              || ProcessInfo.processInfo.arguments.contains("--zoom-movie-entry"))
         .background {
             if ProcessInfo.processInfo.arguments.contains("--trace-menu-appearance") {
                 MenuAppearanceProbe()
@@ -221,7 +222,9 @@ private final class EpisodeBreadcrumbModel {
             hasBrowser: arguments.contains("--series-navigation"),
             delaysChildren: arguments.contains("--delayed-series-entry"),
             isDiscovery: arguments.contains("--request-primary"),
-            castCount: arguments.contains("--cast-empty") ? 0 : (arguments.contains("--cast-single") ? 1 : 12),
+            castCount: arguments.contains("--cast-empty") ? 0
+                : arguments.contains("--cast-single") ? 1
+                : arguments.contains("--long-cast") ? 24 : 12,
             relatedCount: arguments.contains("--related-empty") ? 0 : (arguments.contains("--related-single") ? 1 : 3)
         )
         if provider.movie { EpisodeBreadcrumbProvider.seedMovieBackdrop() }
@@ -445,7 +448,9 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
 
     func extras(for itemID: String) async throws -> [MediaExtra] {
         guard movie, trailer, itemID == "show" else { return [] }
-        if ProcessInfo.processInfo.arguments.contains("--slow-movie-extras") {
+        if ProcessInfo.processInfo.arguments.contains("--late-movie-extras") {
+            try await Task.sleep(for: .seconds(5))
+        } else if ProcessInfo.processInfo.arguments.contains("--slow-movie-extras") {
             try await Task.sleep(for: .seconds(3))
         } else if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
             try await Task.sleep(for: .milliseconds(850))

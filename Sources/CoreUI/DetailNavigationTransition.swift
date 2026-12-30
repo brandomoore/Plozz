@@ -596,7 +596,7 @@ public enum DetailTransitionNavigation {
         for old in window.gestureRecognizers?.compactMap({ $0 as? MovieOpeningPress }) ?? [] {
             old.stop()
         }
-        if item.kind == .movie, !isZoomEnabled(in: window) {
+        if item.kind == .movie {
             MovieOpeningPress(item: item).install(in: window)
         }
         prepare(for: item, in: window, source: nil, artworkSnapshot: artworkSnapshot, preservingVideo: preservingVideo)
@@ -1786,6 +1786,9 @@ package final class MovieOpeningPress: UIGestureRecognizer {
     private let itemID: String
     private let accountID: String?
     package private(set) var pendingDown = false
+    package var onDown: (() -> Void)?
+    package var onUp: (() -> Void)?
+    package weak var loadingTarget: UIView?
     package var onStop: (() -> Void)? {
         didSet {
             // A cold native push can spend most of the orphan timeout just
@@ -1819,7 +1822,13 @@ package final class MovieOpeningPress: UIGestureRecognizer {
     // near the end of a slow push needs its own handoff window, though.
     private func expireIfUnclaimed() {
         expiry?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.stop() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // Once the loading card owns the handoff, its page lifetime,
+            // not the server response time, bounds the request.
+            if let target = self.loadingTarget, target.window === self.view { return }
+            self.stop()
+        }
         expiry = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
     }
@@ -1831,8 +1840,17 @@ package final class MovieOpeningPress: UIGestureRecognizer {
     }
 
     package override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        if loadingTarget != nil, presses.allSatisfy({ $0.type == .leftArrow || $0.type == .rightArrow }) {
+            state = .failed
+            return
+        }
         pendingDown = presses.allSatisfy { $0.type == .downArrow }
-        if pendingDown { expireIfUnclaimed() }
+        if pendingDown {
+            expireIfUnclaimed()
+            onDown?()
+        } else if presses.contains(where: { $0.type == .upArrow }) {
+            onUp?()
+        }
         state = .failed
     }
 
@@ -1841,6 +1859,9 @@ package final class MovieOpeningPress: UIGestureRecognizer {
         expiry = nil
         NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
         pendingDown = false
+        loadingTarget = nil
+        onDown = nil
+        onUp = nil
         view?.removeGestureRecognizer(self)
         onStop?()
         onStop = nil

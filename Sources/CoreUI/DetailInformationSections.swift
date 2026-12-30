@@ -1,6 +1,7 @@
 #if canImport(SwiftUI)
 import SwiftUI
 import CoreModels
+import SharedRendering
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -67,6 +68,7 @@ public struct DetailInformationSections: View {
     @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.detailInformationRatings) private var detailInformationRatings
+    @Environment(\.personalRatingMenu) private var personalRating
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
 
     public init(
@@ -252,7 +254,7 @@ public struct DetailInformationSections: View {
     }
 
     private var isSingleRating: Bool {
-        sortedRatings.count == 1 && familyGuidanceSummary == nil
+        scoreCount == 1 && familyGuidanceSummary == nil
     }
 
     private var standardSectionBody: some View {
@@ -305,8 +307,10 @@ public struct DetailInformationSections: View {
         .id(group.id)
     }
 
+    private var scoreCount: Int { sortedRatings.count + (personalRating == nil ? 0 : 1) }
+
     private var ratingColumns: Int {
-        let count = sortedRatings.count
+        let count = scoreCount
         #if os(tvOS)
         if count == 4, familyGuidanceSummary == nil { return 4 }
         #endif
@@ -342,6 +346,10 @@ public struct DetailInformationSections: View {
                     RatingTile(rating: rating)
                         .accessibilityIdentifier("detail-rating-\(RatingProviderID(rating).key)")
                 }
+                if let personalRating {
+                    PersonalRatingTile(menu: personalRating)
+                        .id("personal-rating-\(item.stablePresentationID)")
+                }
                 if let summary = familyGuidanceSummary {
                     FamilyGuidanceTile(item: item, summary: summary)
                         .id(item.stablePresentationID)
@@ -358,13 +366,13 @@ public struct DetailInformationSections: View {
         #if os(tvOS)
         true
         #else
-        horizontalSizeClass == .regular || sortedRatings.count > 1 || familyGuidanceSummary != nil
+        horizontalSizeClass == .regular || scoreCount > 1 || familyGuidanceSummary != nil
         #endif
     }
 
     private var maximumRatingsColumnSpan: Int {
         #if os(tvOS)
-        sortedRatings.count + (familyGuidanceSummary == nil ? 0 : 1) > 1 ? 2 : 1
+        scoreCount + (familyGuidanceSummary == nil ? 0 : 1) > 1 ? 2 : 1
         #else
         1
         #endif
@@ -728,7 +736,7 @@ public struct DetailInformationSections: View {
         item.familyGuidanceSummary
     }
 
-    var hasRatings: Bool { !sortedRatings.isEmpty || familyGuidanceSummary != nil }
+    var hasRatings: Bool { scoreCount > 0 || familyGuidanceSummary != nil }
 
     /// "Details" — the editorial facts about the *title* itself.
     private var detailFacts: [InformationFact] {

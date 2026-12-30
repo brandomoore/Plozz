@@ -85,6 +85,10 @@ identity across the server cache and direct responses.
 Episode scores require verified TMDb numbering and MDBList's per-episode
 breakdown (Supporters only). A show average never stands in for an episode.
 The personal rating uses the episode's own ID and doesn't require that breakdown.
+On Apple TV and iOS, **Your rating** sits beside the other scores under
+**Ratings**, not in the hero. Adjust in half-star steps with Left and Right
+on TV, then select to save. On iOS, tap or drag across the stars in the
+popover; lifting your finger commits the score. Clear removes it.
 
 Opening a detail page can make two requests: one for all available source
 scores and one for personal rating and Watchlist state. Plozz doesn't scan the

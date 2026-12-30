@@ -26,6 +26,37 @@ final class DetailInformationInteractionTests: XCTestCase {
         super.tearDown()
     }
 
+    func testPersonalRatingDragCommitsHalfStarsOnReleaseAndClears() {
+        for fixture in ["view.personal-rating", "view.personal-rating-light"] {
+            checkRating(in: fixture)
+            app.terminate()
+        }
+    }
+
+    private func checkRating(in fixture: String) {
+        app.launchEnvironment["PLOZZ_FEATURE_SHOT"] = fixture
+        app.launch()
+        let tile = app.buttons["detail-personal-rating"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 15))
+        tile.tap()
+        let stars = app.descendants(matching: .any)["personal-rating-stars"]
+        XCTAssertTrue(stars.waitForExistence(timeout: 5))
+        let start = stars.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let end = stars.coordinate(withNormalizedOffset: CGVector(dx: 0.625, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertEqual(stars.value as? String, "6.5 / 10")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.85)).tap()
+        XCTAssertTrue(tile.waitForExistence(timeout: 5))
+        XCTAssertEqual(tile.value as? String, "6.5 / 10")
+        tile.tap()
+        XCTAssertTrue(stars.waitForExistence(timeout: 5))
+        app.buttons["personal-rating-clear"].tap()
+        XCTAssertEqual(stars.value as? String, "Not rated")
+    }
+
     func testCastRailKeepsAllPeopleAndNavigationWithoutMore() {
         verifyCastRail(rtl: false)
     }

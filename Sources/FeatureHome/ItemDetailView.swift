@@ -88,6 +88,7 @@ public struct ItemDetailView: View {
     /// it auto-scroll the page down on arrival. Mirrors `SeriesDetailView`.
     @FocusState private var playFocused: Bool
     @State private var movieReceded = false
+    @State private var movieTransitionID: UUID?
     @State private var movieHeroReady = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
@@ -868,14 +869,25 @@ public struct ItemDetailView: View {
                         leadingInset: PlozzTheme.Metrics.heroLeadingPadding,
                         movieReceded: stagesMovie ? $movieReceded : nil,
                         movieHeroReady: movieHeroReady && isPageVisible && !hasChildOnTop && scenePhase == .active,
+                        movieTransitionInFlight: movieTransitionID != nil,
+                        onMovieLoadingUp: {
+                            guard !hasChildOnTop else { return }
+                            restoreHero(using: proxy, stagesMovie: stagesMovie)
+                            playFocused = true
+                        },
                         onMovieRowEntered: {
                             guard !hasChildOnTop, !movieReceded else { return }
                             #if os(tvOS)
                             guard !DetailTransitionNavigation.isRestoringSourcePage else { return }
                             #endif
-                            withAnimation(reduceMotion ? nil : SeriesHeroRevealTransition.ambient) {
+                            let reveal = UUID()
+                            movieTransitionID = reveal
+                            withAnimation(reduceMotion ? nil : SeriesHeroRevealTransition.ambient,
+                                          completionCriteria: .logicallyComplete) {
                                 movieReceded = true
                                 proxy.scrollTo(Self.topAnchorID, anchor: .top)
+                            } completion: {
+                                if movieTransitionID == reveal { movieTransitionID = nil }
                             }
                         },
                         relatedEntries: viewModel.relatedTitlesLoader?.entries ?? [],
@@ -939,9 +951,13 @@ public struct ItemDetailView: View {
             guard movieReceded else { return }
         }
         let animation = stagesMovie ? SeriesHeroRevealTransition.movieReturn : Animation.easeInOut(duration: 0.4)
+        let returning = stagesMovie ? UUID() : nil
+        movieTransitionID = returning
         withAnimation(reduceMotion ? nil : animation) {
             movieReceded = false
             proxy.scrollTo(Self.topAnchorID, anchor: .top)
+        } completion: {
+            if movieTransitionID == returning { movieTransitionID = nil }
         }
     }
 

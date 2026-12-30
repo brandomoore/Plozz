@@ -88,7 +88,6 @@ struct DetailHeroView: View, Equatable {
     @Environment(HeroTrailerController.self) private var heroTrailerController
     @Environment(HeroBackgroundSettingsModel.self) private var heroBackground
     @Environment(\.detailHeaderSettings) private var detailHeaderSettings
-    @Environment(\.personalRatingMenu) private var personalRatingMenu
     @Environment(\.supplementalRatings) private var supplementalRatings
     @Environment(\.discPlaybackDefault) private var discPlaybackDefault
     @Environment(\.plozzHeroBaseTextScale) private var appTextScale
@@ -281,7 +280,7 @@ struct DetailHeroView: View, Equatable {
     /// to the hero top" correction (see ``onHeroActionFocused``); the per-button
     /// bool focus states above still own their local colour/behaviour tweaks.
     private enum HeroRowAction: Hashable {
-        case play, trailer, watchlist, watched, rating, refresh, more, request, parent
+        case play, trailer, watchlist, watched, refresh, more, request, parent
     }
 
     /// The action-row control that currently holds focus, or `nil` when focus is
@@ -653,7 +652,7 @@ struct DetailHeroView: View, Equatable {
     private var hasHeroActionButtons: Bool {
         heroWatchlistAction != nil || heroWatchedAction != nil
             || heroParentNavigationAction != nil
-            || showsMoreMenu || personalRatingMenu != nil
+            || showsMoreMenu
     }
 
     /// Whether the discovery request/status pill should render: a discovery title
@@ -973,7 +972,7 @@ struct DetailHeroView: View, Equatable {
             if isDiscoveryItem
                 ? (showsRequestPill
                     || onPlayTrailer != nil
-                    || heroWatchlistAction != nil || personalRatingMenu != nil)
+                    || heroWatchlistAction != nil)
                 : ((playTitle != nil && onPlay != nil) || showsPlayPlaceholder || release != nil || onPlayTrailer != nil || hasHeroActionButtons) {
                 HStack(spacing: 24) {
                     if isDiscoveryItem {
@@ -1026,11 +1025,6 @@ struct DetailHeroView: View, Equatable {
                     if showsMoreMenu {
                         moreMenu()
                     }
-                    }
-                    if let personalRatingMenu {
-                        personalRatingMenu
-                            .modifier(HeroActionButtonStyle(prominent: false))
-                            .focused($heroActionRowFocus, equals: .rating)
                     }
                 }
                 .padding(.top, 8)

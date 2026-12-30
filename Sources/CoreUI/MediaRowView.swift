@@ -1357,6 +1357,11 @@ public struct MediaRowView: View {
 
     private var loadingFocusEntry: some View {
         skeletonPlaceholder(isFocused: loadingCardFocused, showsProgress: true, focus: $loadingCardFocused)
+            #if os(tvOS)
+            .onChange(of: firstCardFocusRequest, initial: true) { _, request in
+                if request != nil { $loadingCardFocused.requestFocus() }
+            }
+            #endif
             .onChange(of: loadingCardFocused) { _, focused in
                 guard focused else { return }
                 tracksLoadingFocus = true

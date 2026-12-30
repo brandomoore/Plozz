@@ -8,6 +8,7 @@ struct ExtrasRowView: View {
     let parent: MediaItem
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
     var spoilerSettings: SpoilerSettings = .default
+    var reservesLoadingFocus = false
     var onFocusEntered: (() -> Void)?
     var onSelect: (MediaExtra) -> Void
     var onRetry: () -> Void
@@ -31,8 +32,8 @@ struct ExtrasRowView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch state {
-        case .loaded(let extras) where !extras.isEmpty:
+        let extras = state.value ?? []
+        if !extras.isEmpty || reservesLoadingFocus {
             MediaRowView(
                 title: Text("Extras"),
                 items: extras.map { Self.cardItem(for: $0, parent: parent) },
@@ -40,7 +41,9 @@ struct ExtrasRowView: View {
                 artworkPolicy: .extra,
                 spoilerSettings: spoilerSettings,
                 leadingInset: leadingInset,
-                onFocusEntered: onFocusEntered,
+                onFocusEntered: extras.isEmpty ? nil : onFocusEntered,
+                loadingPlaceholderCount: extras.isEmpty ? 5 : 0,
+                reservesLoadingFocus: reservesLoadingFocus,
                 playsOnSelect: true,
                 onSelect: { item in
                     guard let extra = extras.first(where: {
@@ -49,20 +52,18 @@ struct ExtrasRowView: View {
                     onSelect(extra)
                 }
             )
-        case .loading where showsLoadingPlaceholders:
+        } else if state.isLoading && showsLoadingPlaceholders {
             MediaRowView(title: Text("Extras"), items: [], style: .landscape, leadingInset: leadingInset,
                          loadingPlaceholderCount: 5, onSelect: { _ in })
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-        case .failed(let error):
+        } else if case .failed(let error) = state {
             ExtrasFailureRow(
                 message: error.userMessage,
                 leadingInset: leadingInset,
                 onFocusEntered: onFocusEntered,
                 onRetry: onRetry
             )
-        default:
-            EmptyView()
         }
     }
 

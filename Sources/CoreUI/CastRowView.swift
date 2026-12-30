@@ -76,6 +76,16 @@ public struct CastRowView: View {
                         }
                     }
                     .scrollTargetLayout()
+                    #if os(tvOS)
+                    // A lazy focus target can be outside the viewport until tvOS
+                    // scrolls it into view. Only leaving the content should gate entry.
+                    .background {
+                        NativeFocusRegionObserver(
+                            onFocusExited: { castHasFocus = false },
+                            onFocusEntered: { castHasFocus = true }
+                        )
+                    }
+                    #endif
                     // Keep the rail clipping (no `scrollClipDisabled`) so the focus
                     // engine holds the first/last card at its inset, and reserve room
                     // *inside* the clip for the focused card's lift + shadow. The
@@ -88,12 +98,6 @@ public struct CastRowView: View {
                 .contentMargins(.trailing, trailingInset, for: .scrollContent)
                 #if os(tvOS)
                 .ignoresSafeArea(.container, edges: .trailing)
-                .background {
-                    NativeFocusRegionObserver(
-                        onFocusExited: { castHasFocus = false },
-                        onFocusEntered: { castHasFocus = true }
-                    )
-                }
                 #endif
                 .fittingSpecialtyMediaRail(leadingInset: leadingInset, spacing: metrics.cardSpacing,
                                            horizontalContentMargins: leadingInset + trailingInset)

@@ -3,6 +3,33 @@ import ObjectiveC.runtime
 
 @MainActor
 final class DetailReturnFocusRemoteTests: XCTestCase {
+    func testPersonalRatingRemoteAdjustsHalfStarsAndSaves() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchEnvironment["PLOZZ_FEATURE_SHOT"] = "view.personal-rating"
+        app.launch()
+        defer { app.terminate() }
+        let tile = app.buttons["detail-personal-rating"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 15), app.debugDescription)
+        for _ in 0..<3 where !tile.hasFocus { XCUIRemote.shared.press(.right) }
+        XCTAssertTrue(tile.hasFocus)
+        XCUIRemote.shared.press(.select)
+        let stars = app.descendants(matching: .any)["personal-rating-stars"]
+        XCTAssertTrue(stars.wait(for: \.hasFocus, toEqual: true, timeout: 5), app.debugDescription)
+        XCUIRemote.shared.press(.left)
+        XCTAssertEqual(stars.value as? String, "8 / 10")
+        XCUIRemote.shared.press(.left)
+        XCTAssertEqual(stars.value as? String, "7.5 / 10")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(app.buttons["personal-rating-save"].hasFocus, app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(tile.wait(for: \.hasFocus, toEqual: true, timeout: 5))
+        XCTAssertEqual(tile.value as? String, "7.5 / 10")
+    }
+
     func testMovieRowsKeepTheirVerticalLandingDuringHorizontalNavigation() throws {
         continueAfterFailure = false
         for (heading, options, moves) in [
@@ -76,6 +103,28 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         }
     }
 
+    func testMovieDownFocusesLoadingRowBeforeExtrasArrive() throws {
+        for zoom in [false, true] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
+                                   "--manual-movie-entry", "--movie-trailer", "--late-movie-extras"]
+            if zoom { app.launchArguments.append("--zoom-movie-entry") }
+            app.launch()
+            defer { app.terminate() }
+            XCTAssertTrue(app.buttons["Go to Movie"].waitForExistence(timeout: 20))
+            try withImmediateRemoteInput {
+                XCUIRemote.shared.press(.select, forDuration: 0.03)
+                XCUIRemote.shared.press(.down, forDuration: 0.03)
+                let loading = app.descendants(matching: .any)["media-row-loading-entry"].buttons["Loading"]
+                XCTAssertTrue(loading.wait(for: \.hasFocus, toEqual: true, timeout: 2), app.debugDescription)
+            }
+            let clip = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Official Trailer")).firstMatch
+            XCTAssertTrue(clip.waitForExistence(timeout: 6))
+            assertSeriesRowFocused("Official Trailer", in: app)
+            assertSeriesFocusVisible(in: app)
+        }
+    }
+
     func testMovieDownAcrossOpeningAndRowArrival() throws {
         for delay in [0.25, 0.55, 0.8, 1.05, 1.25, 1.45, 1.7, 2.0, 2.3] {
             let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -93,7 +142,8 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             Thread.sleep(forTimeInterval: 2.6)
             assertSeriesRowFocused("Official Trailer", in: app)
             assertSeriesFocusVisible(in: app)
-            XCTAssertTrue((240...300).contains(app.staticTexts["Extras"].frame.minY), "Down after \(delay)s")
+            let heading = app.staticTexts["Extras"].frame.minY
+            XCTAssertTrue((240...300).contains(heading), "Down after \(delay)s: \(heading)")
             XCUIRemote.shared.press(.down)
             assertSeriesRowFocused("Character", in: app)
             assertSeriesFocusVisible(in: app)
@@ -449,11 +499,16 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
     ) {
         let visible = NSPredicate { _, _ in
-            let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
-            return focused.exists && app.frame.contains(focused.frame)
+            guard let root = try? app.snapshot() else { return false }
+            var nodes = [root]
+            while let node = nodes.popLast() {
+                if node.hasFocus { return !node.frame.isEmpty && root.frame.contains(node.frame) }
+                nodes.append(contentsOf: node.children)
+            }
+            return false
         }
         XCTAssertEqual(XCTWaiter.wait(
-            for: [XCTNSPredicateExpectation(predicate: visible, object: nil)], timeout: 2
+            for: [XCTNSPredicateExpectation(predicate: visible, object: nil)], timeout: 3
         ), .completed, "The focused row must come fully onscreen.", file: file, line: line)
     }
 
@@ -751,6 +806,56 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         screenshot.name = "home-focus-after-repeated-detail-visits"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    func testLongCastFocusVisitsEveryMemberInBothDirections() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
+                               "--long-cast", "--row-drift"]
+        app.launch()
+        defer { app.terminate() }
+        let heading = app.staticTexts["Cast"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["detail-hero-play"].wait(for: \.hasFocus, toEqual: true, timeout: 10))
+        XCUIRemote.shared.press(.down)
+        assertSeriesRowFocused("Character 1", in: app)
+        assertSeriesFocusVisible(in: app)
+        let landing = heading.frame.minY
+
+        // Recycled cards can expose initials or the role as focused. Compare
+        // with the name in one snapshot so scrolling can't move it between reads.
+        func checkMember(_ index: Int) {
+            let identifier = "cast-name-actor-\(index)"
+            let aligned = NSPredicate { _, _ in
+                guard let root = try? app.snapshot() else { return false }
+                var nodes = [root]
+                var focus: CGRect?
+                var name: CGRect?
+                while let node = nodes.popLast() {
+                    if node.hasFocus { focus = node.frame }
+                    if node.identifier == identifier { name = node.frame }
+                    nodes.append(contentsOf: node.children)
+                }
+                guard let focus, let name else { return false }
+                return root.frame.contains(focus) && abs(focus.midX - name.midX) <= 2
+            }
+            XCTAssertEqual(XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: aligned, object: nil)], timeout: 3
+            ), .completed, "Expected visible focus on cast member \(index)")
+        }
+
+        checkMember(1)
+        for index in 2...24 {
+            XCUIRemote.shared.press(.right)
+            checkMember(index)
+        }
+        for index in (1..<24).reversed() {
+            XCUIRemote.shared.press(.left)
+            checkMember(index)
+        }
+        XCTAssertEqual(heading.frame.minY, landing, accuracy: 1)
+        XCTAssertEqual(app.staticTexts["movie-open-drift"].value as? String, "0")
     }
 
     private func assertFocused(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {

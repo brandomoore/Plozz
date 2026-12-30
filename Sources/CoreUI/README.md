@@ -1566,6 +1566,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   palette-selected light/dark variant shared by the inline age and guidance panel.
   SharedRendering owns the mark, reader state, pages and review content for
   TV, mobile and Mac; each platform keeps its native navigation and reading controls.
+  The Ratings tile presents the viewer authorization captured on Select as the
+  sheet item, so the first render checks the same viewer that opened it.
   The inline mark retains its original 32 points on TV and 24 Dynamic Type-scaled
   points on mobile. TV uses a 1-point optical overlap of the transparent insets,
   keeping the visible mark close to its age; mobile retains its
@@ -1679,7 +1681,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   protected score reveals the shared score group, never the surrounding facts.
   Missing sections leave no reserved grid cells. Cast rails lazily show the complete
   supplied cast on both platforms, without a separate More button or dialog,
-  and keep person navigation bound to the owning source. The shared
+  and keep person navigation bound to the owning source. On tvOS the cast
+  entry gate observes the full rail content, not the viewport: an offscreen
+  neighbor can receive focus before scrolling into view. The shared
   `MediaPersonCredit` presentation moves the first director to the front of the
   rail, retaining a single card for a director who also acts. All other credits
   keep their order: seven billed actors, featured crew, then remaining actors and crew.

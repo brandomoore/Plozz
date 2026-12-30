@@ -16,6 +16,7 @@ struct DetailExtrasView: View {
     let item: MediaItem
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.detailInformationRatings) private var detailInformationRatings
+    @Environment(\.personalRatingMenu) private var personalRating
     var selectedSource: MediaSourceRef? = nil
     var selectedVersion: MediaVersion? = nil
     /// Leading inset so the cast row and chip strips align with the hero text
@@ -23,7 +24,10 @@ struct DetailExtrasView: View {
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
     var movieReceded: Binding<Bool>?
     var movieHeroReady = false
+    var movieTransitionInFlight = false
+    var onMovieLoadingUp: (() -> Void)?
     @State private var openingFocus: (row: Row, request: UUID)?
+    @State private var loadingRequest: UUID?
     @State private var hasEnteredMovieCast = false
     var onMovieRowEntered: (() -> Void)?
     var seriesReceded: Binding<Bool>?
@@ -88,7 +92,9 @@ struct DetailExtrasView: View {
     }
 
     private var hasContent: Bool {
-        showsExtras
+        movieReceded != nil && waitsForExtras
+            || showsExtras
+            || personalRating != nil
             || showsRelated
             || !item.cast.isEmpty
             || item.overview != nil
@@ -110,6 +116,7 @@ struct DetailExtrasView: View {
 
     private var showsExtras: Bool {
         guard onSelectExtra != nil else { return false }
+        if reservesLoadingFocus { return true }
         switch extrasState {
         case .loading, .failed:
             return true
@@ -124,6 +131,7 @@ struct DetailExtrasView: View {
 
     private func suppressesEntry(to row: Row?) -> Bool {
         guard !suppressesFocus, let movieReceded else { return suppressesFocus }
+        if reservesLoadingFocus { return row != .extras }
         if let openingFocus { return openingFocus.row != row }
         // While the column is offscreen, tvOS can skip a newly mounted
         // leading rail. Only that rail may receive the first Down.
@@ -143,18 +151,22 @@ struct DetailExtrasView: View {
     }
 
     private var waitsForExtras: Bool {
+        guard onSelectExtra != nil else { return false }
+        // Removing the focused loading card while its column is moving can
+        // leave UIKit with no focus at all. Swap it at the landing instead.
+        if loadingRequest != nil && movieTransitionInFlight { return true }
         switch extrasState {
         case .idle, .loading: return true
         case .loaded, .empty, .failed: return false
         }
     }
 
-    private var openingRowReady: Bool {
-        movieHeroReady && firstRow != nil && !waitsForExtras
+    private var reservesLoadingFocus: Bool {
+        movieReceded?.wrappedValue == true && waitsForExtras && loadingRequest != nil
     }
 
     private var firstRow: Row? {
-        if showsExtras && !extrasState.isLoading { return .extras }
+        if reservesLoadingFocus || (showsExtras && !extrasState.isLoading) { return .extras }
         if !item.detailCredits.isEmpty { return .cast }
         if showsRelated && !relatedEntries.isEmpty { return .related }
         return nil
@@ -179,10 +191,11 @@ struct DetailExtrasView: View {
             VStack(alignment: .leading, spacing: castBottomSpacing) {
                 if showsExtras, let onSelectExtra {
                     ExtrasRowView(
-                        state: extrasState,
+                        state: reservesLoadingFocus ? .loading : extrasState,
                         parent: item,
                         leadingInset: leadingInset,
                         spoilerSettings: spoilerSettings,
+                        reservesLoadingFocus: reservesLoadingFocus,
                         onFocusEntered: entryHandler(for: .extras),
                         onSelect: onSelectExtra,
                         onRetry: { onRetryExtras?() }
@@ -190,7 +203,8 @@ struct DetailExtrasView: View {
                     .environment(\.plozzMetrics, .standard)
                     .background { movieEntry(.extras) }
                     .environment(\.railTopFocusClearance, focusClearance(for: .extras))
-                    .environment(\.firstCardFocusRequest, openingFocus?.row == .extras ? openingFocus?.request : nil)
+                    .environment(\.firstCardFocusRequest, reservesLoadingFocus ? loadingRequest :
+                                    (openingFocus?.row == .extras ? openingFocus?.request : nil))
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
                         suppressesFocus: suppressesEntry(to: .extras)
@@ -255,13 +269,21 @@ struct DetailExtrasView: View {
             }
             .modifier(MovieDetailStage(
                 item: item, receded: movieReceded, onEntry: onMovieRowEntered,
-                rowsReady: openingRowReady, waitingForExtras: waitsForExtras,
+                rowsReady: movieHeroReady && (firstRow != nil || waitsForExtras), waitingForExtras: waitsForExtras,
+                returning: movieTransitionInFlight && movieReceded?.wrappedValue == false,
+                cancelLoading: {
+                    loadingRequest = nil
+                    openingFocus = nil
+                    onMovieLoadingUp?()
+                },
                 requestFirstRow: {
-                    if let firstRow { openingFocus = (firstRow, UUID()) }
+                    if waitsForExtras { loadingRequest = UUID() }
+                    else if let firstRow { openingFocus = (firstRow, UUID()) }
                 }
             ))
             .onChange(of: movieReceded?.wrappedValue) { _, receded in
                 if receded != true {
+                    loadingRequest = nil
                     openingFocus = nil
                     hasEnteredMovieCast = false
                 }
@@ -282,6 +304,8 @@ private struct MovieDetailStage: ViewModifier {
     let onEntry: (() -> Void)?
     let rowsReady: Bool
     let waitingForExtras: Bool
+    let returning: Bool
+    let cancelLoading: () -> Void
     let requestFirstRow: () -> Void
     #if os(tvOS)
     @Environment(\.detailEntranceSession) private var entrance
@@ -301,9 +325,11 @@ private struct MovieDetailStage: ViewModifier {
                 .background {
                     MovieBrowserInput(
                         item: item, opening: opening, ready: rowsReady, waitingForExtras: waitingForExtras,
-                        receded: receded.wrappedValue,
+                        receded: receded.wrappedValue, returning: returning,
                         hasOpeningPressMonitor: $hasOpeningPressMonitor,
-                        onDown: onEntry, onOpeningDown: requestFirstRow
+                        onDown: onEntry, onOpeningDown: requestFirstRow,
+                        onUp: cancelLoading,
+                        finishEntrance: { entrance?.finishOpeningForPrimaryAction() }
                     )
                     .padding(.top, Self.headingInset)
                 }
@@ -330,9 +356,12 @@ private struct MovieBrowserInput: UIViewRepresentable {
     let ready: Bool
     let waitingForExtras: Bool
     let receded: Bool
+    let returning: Bool
     @Binding var hasOpeningPressMonitor: Bool
     let onDown: () -> Void
     let onOpeningDown: () -> Void
+    let onUp: () -> Void
+    let finishEntrance: () -> Void
 
     func makeUIView(context: Context) -> Observer {
         let view = Observer()
@@ -348,11 +377,20 @@ private struct MovieBrowserInput: UIViewRepresentable {
     final class Observer: UIView {
         var input: MovieBrowserInput?
         private var moveGeneration = 0
+        private weak var loadingPress: MovieOpeningPress?
 
         func consumeOpeningDownIfReady() {
             guard let window, let input,
                   let presses = MovieOpeningPress.matching(input.item, in: window) else { return }
-            if !input.ready || input.opening {
+            if !input.ready || input.opening || input.waitingForExtras || input.returning {
+                presses.onDown = { [weak self] in self?.consumeOpeningDownIfReady() }
+                presses.onUp = { [weak self, weak presses] in
+                    DispatchQueue.main.async {
+                        guard let self, let presses, !presses.pendingDown,
+                              let input = self.input, input.receded, self.window === presses.view else { return }
+                        input.onUp()
+                    }
+                }
                 if !input.hasOpeningPressMonitor {
                     let monitor = input.$hasOpeningPressMonitor
                     presses.onStop = { DispatchQueue.main.async { monitor.wrappedValue = false } }
@@ -360,14 +398,25 @@ private struct MovieBrowserInput: UIViewRepresentable {
                         if presses?.view != nil { monitor.wrappedValue = true }
                     }
                 }
-                return
+                guard presses.pendingDown, input.ready else { return }
+                if input.waitingForExtras && input.receded { return }
             }
             guard presses.pendingDown else { presses.stop(); return }
             DispatchQueue.main.async { [weak self, weak presses] in
                 guard let self, let presses, presses.pendingDown, window === self.window,
-                      let input = self.input, !input.opening, input.ready,
+                      let input = self.input, input.ready,
                       MovieOpeningPress.matching(input.item, in: window) === presses else { return }
-                presses.stop()
+                if input.opening {
+                    input.finishEntrance()
+                    return
+                }
+                if input.waitingForExtras {
+                    guard !input.receded else { return }
+                    presses.loadingTarget = self
+                    self.loadingPress = presses
+                } else {
+                    presses.stop()
+                }
                 input.onDown()
                 input.onOpeningDown()
             }
@@ -377,7 +426,10 @@ private struct MovieBrowserInput: UIViewRepresentable {
             super.didMoveToWindow()
             moveGeneration &+= 1
             NotificationCenter.default.removeObserver(self)
-            guard window != nil else { return }
+            guard window != nil else {
+                if loadingPress?.loadingTarget === self { loadingPress?.stop() }
+                return
+            }
             consumeOpeningDownIfReady()
             NotificationCenter.default.addObserver(
                 self, selector: #selector(focusChanged(_:)), name: UIFocusSystem.didUpdateNotification, object: nil
