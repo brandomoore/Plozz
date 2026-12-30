@@ -15,7 +15,12 @@ individual screens without changing everything else.
 
 ## How to get to it (user POV)
 
-Open **Settings → Appearance** from your [navigation](navigation.md).
+During [profile setup](profiles.md#set-up-a-profile), preview a theme on
+**Theme for this profile**. On iPhone, iPad and Mac you can also toggle
+**Gradient Backgrounds** here. On Apple TV, the next step lets you choose
+a [navigation style](navigation.md).
+
+To change the look later, open **Settings → Appearance**.
 Look under **Theme**, **Cards** or **Artwork**. On Mac these are sections
 in the same pane. In **Cards**, look for **Display Size** and **Customize
 labels** (**Card labels** on Mac).
@@ -27,8 +32,13 @@ the feature, like [Continue Watching](continue-watching.md) playback details,
 
 ## Driving it with Plozz
 
-Preconditions: Pick a populated Home row and a library grid. Note the
-current **Display Size** and keep the window size and orientation fixed.
+Preconditions: Use a new test profile for setup. For card changes, pick
+a populated Home row and a library grid. Note the current **Display Size**
+and keep the window size and orientation fixed.
+
+During setup, pick a visibly different theme. The page itself should
+change, not just the selected swatch. Finish setup and check that Home
+uses the same theme. On Apple TV, also check the navigation style you chose.
 
 Choose a larger size in **Cards**. Return to the same row and grid. The
 cards should be larger, with fewer columns where space requires it. Reopen

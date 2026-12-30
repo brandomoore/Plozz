@@ -16,7 +16,10 @@ choose which tabs appear **inside** your libraries and in what order.
 
 ### App navigation
 
-- **Apple TV:** Open **Settings → Screens & Navigation → App navigation**.
+- **Apple TV:** During [profile setup](profiles.md#set-up-a-profile),
+  **Choose navigation for this profile** follows the theme picker.
+  To change the style later or arrange shortcuts, open
+  **Settings → Screens & Navigation → App navigation**.
   **Pinned Sidebar** (the default) keeps icons on the left while browsing.
   **Sidebar** opens the native sidebar from the top left. **Top Bar**
   scrolls horizontally. Highlight a destination and press Select to open it.

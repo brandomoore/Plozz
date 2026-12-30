@@ -7,6 +7,7 @@ Plozz profile on different devices without sharing every device setting.
 ## Sub-features
 
 - `profiles-create` Add a Plozz profile or a Kids profile.
+- `profiles-setup` Choose libraries and personalize a new profile, or resume unfinished setup.
 - `profiles-plex-home` Import everyone in your Plex Home into the Plozz switcher or connect just one person.
 - `profiles-edit` Change a profile's name, avatar or color without switching to it.
 - `profiles-switch` Switch profiles to use a different Home screen, library selection and preferences.
@@ -16,6 +17,18 @@ Plozz profile on different devices without sharing every device setting.
 - `profiles-preferences` Personalize Home, [navigation](navigation.md), [appearance](appearance.md) and playback. [Sync & Recovery](sync-and-recovery.md) explains what follows you to another device.
 
 ## How to get to it (user POV)
+
+### Set up a profile
+
+On first launch or when adding a profile, you can choose sources and
+libraries, connect [Seerr](seerr-requests.md) if offered and pick a
+[theme](appearance.md). On Apple TV, choose a [navigation style](navigation.md)
+after the theme. When adding a profile, you can also protect it with a PIN.
+
+On Apple TV, iPhone and iPad, **Close** pauses new-profile setup. Choose
+the same profile on that device to resume at the first unfinished step.
+
+### Switch or edit profiles
 
 On Apple TV, iPhone and iPad, the profile switcher (**Who's watching?**)
 lets you choose a profile, edit one or create one with **Add Profile**

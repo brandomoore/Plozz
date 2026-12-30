@@ -7,7 +7,13 @@ fixed screen positions. If a shortcut is missing or renamed, see
 
 Features without links don't have their own page yet.
 
-## Set up sources
+## Set up Plozz
+
+[Set up a profile](profiles.md#set-up-a-profile) to choose your libraries
+and theme. On Apple TV you can also choose a navigation style. Already
+using Plozz? See [Sync & Recovery](sync-and-recovery.md) to set up another device.
+
+### Set up sources
 
 Connect a source during setup or in **Settings → Sources**, then choose
 which libraries each profile can use. [Availability](../../.github/CONTRIBUTING.md#supported-sources)

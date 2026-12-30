@@ -11,7 +11,8 @@ You can browse [Discover in Search](search.md) without connecting Seerr.
 
 ## How to get to it (user POV)
 
-Connect under **Settings → Seerr**. Open a missing title from Search or
+Connect during [profile setup](profiles.md#set-up-a-profile) when offered,
+or later under **Settings → Seerr**. Open a missing title from Search or
 Discover and use the request action on its [details](movie-and-show-details.md).
 For a playable show, open **Season Requests** beside the playback controls.
 
