@@ -41,6 +41,8 @@ project's file inventory.
 
 - With the sidebar collapsed, Back belongs in the page, not the toolbar.
   The floating sidebar slides over it and blocks clicks until it clears.
+- During video, Live TV and cinema previews, keep the browser mounted but
+  offscreen. Disabling it doesn't suppress AppKit tooltips. Music keeps it visible.
 - AppKit can reenter the titlebar accessory's `hitTest` while looking for
   sidebar controls underneath. Pass through on the second visit rather
   than forwarding to the window again.
