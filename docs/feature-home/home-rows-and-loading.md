@@ -629,9 +629,12 @@ In tracker-only mode, `TrackerHistoryFeed` verifies playable matches against
 the viewer's libraries. A failed title batch or show lookup does not discard
 other verified matches. If the bulk episode lookup times out, the feed discards
 partial pages and tries individual shows within the same failure budget.
-Remux reads up to four verified shows at once, paging each show in order.
-Other providers read one show at a time. Only complete episode rosters can
-supply a show. Verified parents fill missing
+Remux reads up to four verified shows at once. For numbered Trakt history,
+it requests the paused or last watched episode and nearby episodes, continuing
+only as needed to find an eligible successor. Refreshes batch-check known IDs
+against the live server; a gap or finale always gets a fresh successor lookup.
+Mixed trackers, alternate numbering and other providers retain complete roster
+resolution. Verified parents fill missing
 series posters, backdrops and logos without replacing episode stills.
 The scan stops issuing reads on a rate limit or a second recoverable failure.
 If the requested shelf has no usable matches after a failure, it reports the

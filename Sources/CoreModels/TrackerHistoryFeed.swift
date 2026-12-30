@@ -11,14 +11,55 @@ extension TrackerSeriesRosterProviding {
     package var trackerRosterConcurrency: Int { 1 }
 }
 
+package protocol TrackerEpisodeWindowProviding: LibraryItemBatchProviding {
+    var supportsTrackerWindows: Bool { get }
+    var trackerWindowHints: TrackerWindowHints { get }
+    /// The requested episode and its immediate neighbors, or empty if the anchor is absent.
+    func trackerWindow(seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode) async throws -> [MediaItem]
+    func trackerWindow(seriesID: String, startingAt episodeID: String, extended: Bool) async throws -> [MediaItem]
+}
+
+/// One authenticated provider's lookup hints. Never cache a missing successor:
+/// a gap or season boundary might have filled since the previous visit.
+package actor TrackerWindowHints {
+    typealias Position = EpisodePresenceIndex.SeasonEpisode
+    private var anchors: [String: (position: Position, id: String, adjacent: String?)] = [:]
+
+    package init() {}
+
+    func remember(series: String, at position: Position, items: [MediaItem]) {
+        guard let first = items.first else { return }
+        let adjacent = items.count >= 2 && items[1].seasonNumber == position.season &&
+            position.episode < Int.max && items[1].episodeNumber == position.episode + 1
+        if anchors.count >= 512, anchors[series] == nil, let key = anchors.keys.first { anchors.removeValue(forKey: key) }
+        anchors[series] = (position, first.id, adjacent ? items[1].id : nil)
+    }
+
+    func boundaryAnchor(series: String, at position: Position) -> String? {
+        guard let anchor = anchors[series], anchor.position == position, anchor.adjacent == nil else { return nil }
+        return anchor.id
+    }
+
+    func matches(_ progress: [String: TrackerWatchHistory.EpisodeProgress]) -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        for (id, target) in progress {
+            guard let anchor = anchors[id] else { continue }
+            if anchor.position == target.pauses.first { result[id] = [anchor.id] }
+            else if target.pauses.isEmpty, anchor.position == target.watched, let adjacent = anchor.adjacent {
+                result[id] = [anchor.id, adjacent]
+            }
+        }
+        return result
+    }
+}
+
 package protocol TrackerLibraryTitlesProviding: MediaProvider {
-    var requiresScopedTrackerListing: Bool { get }
     /// Returns only titles proven to be in this viewer's requested library.
     func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem]
 }
 
 /// Only matching hints survive across Home refreshes. Live library permissions,
-/// episode rosters and playable rows are deliberately verified again each time.
+/// episode matches and playable rows are verified again each time.
 actor TrackerFeedIndexHints {
     typealias Hints = [MediaItemKind: [String: Set<String>]]
     private weak var store: IdentityIndexSnapshotStore?
@@ -289,7 +330,10 @@ public actor TrackerHistoryFeed {
                 if failures.stopped != nil { return }
             }
         }
-        if candidates.count > 24, provider is any MediaLibraryQueryProviding {
+        let windows = provider as? any TrackerEpisodeWindowProviding
+        let progress = windows?.supportsTrackerWindows == true && !hasEpisodeOnly
+            ? parents.compactMapValues { history.episodeProgress(for: $0) } : [:]
+        if candidates.count > 24, provider is any MediaLibraryQueryProviding, progress.isEmpty {
             // In a small library a few pages replace dozens of show requests. Never
             // download a large library's complete episode inventory to save requests.
             do {
@@ -315,14 +359,47 @@ public actor TrackerHistoryFeed {
                 ))
             }
         }
+        var refreshed: [String: [MediaItem]] = [:]
+        if let windows, !progress.isEmpty {
+            let hints = await windows.trackerWindowHints.matches(progress)
+            let ids = hints.keys.sorted()
+            for start in stride(from: 0, to: ids.count, by: 25) {
+                let shows = ids[start..<min(start + 25, ids.count)]
+                try await check()
+                do {
+                    let cards = try await windows.libraryItems(ids: shows.flatMap { hints[$0] ?? [] })
+                    try await check()
+                    let groups = Dictionary(grouping: cards, by: \.seriesID)
+                    for id in shows {
+                        guard let group = groups[id] else { continue }
+                        let ordered = EpisodeSequence.sorted(group)
+                        guard ordered.map(\.id) == hints[id],
+                              ordered.allSatisfy({ $0.kind == .episode && belongs($0, to: library) }) else { continue }
+                        if ordered.count == 2 {
+                            guard let first = ordered[0].episodeNumber, first < Int.max,
+                                  ordered[1].episodeNumber == first + 1,
+                                  ordered[1].seasonNumber == ordered[0].seasonNumber else { continue }
+                        }
+                        refreshed[id] = ordered
+                    }
+                } catch AppError.notFound { continue }
+                catch let error as AppError {
+                    try failures.record(error)
+                    if failures.stopped != nil { return }
+                    break
+                }
+            }
+        }
         let width = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
         var pending = candidates.sorted().makeIterator()
         try await withThrowingTaskGroup(of: MediaItem?.self) { group in
             func enqueue() {
                 guard let id = pending.next() else { return }
                 let parent = parents[id]
+                let pair = refreshed[id]
                 group.addTask {
-                    try await self.rosterEntry(for: id, parent: parent, in: library, history: history)
+                    try await self.rosterEntry(for: id, parent: parent, in: library, history: history,
+                                               progress: progress[id], refreshed: pair)
                 }
             }
             for _ in 0..<min(max(1, width), candidates.count) { enqueue() }
@@ -350,14 +427,80 @@ public actor TrackerHistoryFeed {
     }
 
     private func rosterEntry(
-        for id: String, parent: MediaItem?, in library: MediaLibrary, history: TrackerWatchHistory
+        for id: String, parent: MediaItem?, in library: MediaLibrary, history: TrackerWatchHistory,
+        progress: TrackerWatchHistory.EpisodeProgress? = nil, refreshed: [MediaItem]? = nil
     ) async throws -> MediaItem? {
+        if let windows = provider as? any TrackerEpisodeWindowProviding, let parent, let progress {
+            return try await progressEntry(progress, parent: parent, in: library, history: history,
+                                           using: windows, refreshed: refreshed)
+        }
         // A later page can change the successor. Never rank an incomplete roster.
         var projected: [MediaItem] = []
         try await roster(for: id, in: library) { item in
             projected.append(Self.enriched(item, parent: parent, history: history))
         }
         return Self.seriesEntry(in: projected)
+    }
+
+    private func progressEntry(
+        _ progress: TrackerWatchHistory.EpisodeProgress, parent: MediaItem, in library: MediaLibrary,
+        history: TrackerWatchHistory, using windows: any TrackerEpisodeWindowProviding, refreshed: [MediaItem]?
+    ) async throws -> MediaItem? {
+        func project(_ item: MediaItem) -> MediaItem? {
+            guard item.kind == .episode, item.seriesID == parent.id, belongs(item, to: library) else { return nil }
+            return Self.enriched(item.taggingLibrary(library.id), parent: parent, history: history)
+        }
+        func window(at position: EpisodePresenceIndex.SeasonEpisode, pause: Bool = false) async throws -> [MediaItem] {
+            try await check()
+            if let refreshed, pause || refreshed.count == 2, let first = refreshed.first, first.seasonNumber == position.season,
+               first.episodeNumber == position.episode { return refreshed }
+            if !pause, let id = await windows.trackerWindowHints.boundaryAnchor(series: parent.id, at: position) {
+                do {
+                    let page = try await windows.trackerWindow(seriesID: parent.id, startingAt: id, extended: false)
+                    try await check()
+                    if page.first?.seasonNumber == position.season, page.first?.episodeNumber == position.episode {
+                        return page.count == 1 ? [] : page
+                    }
+                } catch AppError.notFound { /* Resolve the replacement by number. */ }
+                try await check()
+            }
+            let items = try await windows.trackerWindow(seriesID: parent.id, at: position)
+            try await check()
+            await windows.trackerWindowHints.remember(series: parent.id, at: position, items: items)
+            return items
+        }
+        for position in progress.pauses {
+            let items = try await window(at: position, pause: true)
+            if let item = items.first, item.seasonNumber == position.season, item.episodeNumber == position.episode,
+               let resume = project(item), Self.resumes(resume) { return resume }
+        }
+        guard let position = progress.watched else { return nil }
+        var items = try await window(at: position)
+        guard let first = items.first, first.seasonNumber == position.season, first.episodeNumber == position.episode,
+              let watched = project(first), watched.isPlayed else { return nil }
+        var cursor = first
+        items.removeFirst()
+        while true {
+            for item in items {
+                guard item.seriesID == parent.id, item.kind == .episode, !item.id.isEmpty,
+                      let season = item.seasonNumber, let episode = item.episodeNumber,
+                      (season, episode) > (cursor.seasonNumber ?? -1, cursor.episodeNumber ?? -1)
+                else { throw AppError.invalidResponse }
+                cursor = item
+                guard var next = project(item), !next.isPlayed else { continue }
+                next.lastPlayedAt = watched.lastPlayedAt
+                return next
+            }
+            try await check()
+            // A rewatch can put many completed episodes after the latest play.
+            let page = try await windows.trackerWindow(seriesID: parent.id, startingAt: cursor.id,
+                                                       extended: cursor.id != first.id)
+            try await check()
+            guard let anchor = page.first, anchor.id == cursor.id, anchor.seasonNumber == cursor.seasonNumber,
+                  anchor.episodeNumber == cursor.episodeNumber else { throw AppError.invalidResponse }
+            items = Array(page.dropFirst())
+            if items.isEmpty { return nil }
+        }
     }
 
     private static func enriched(_ item: MediaItem, parent: MediaItem?, history: TrackerWatchHistory) -> MediaItem {
@@ -418,7 +561,7 @@ public actor TrackerHistoryFeed {
         var unresolved = hints
         let scoped = provider as? any TrackerLibraryTitlesProviding
         let batch = provider as? any LibraryItemBatchProviding
-        if scoped?.requiresScopedTrackerListing != true, scoped != nil || batch != nil {
+        if scoped != nil || batch != nil {
             let ids = hints.sorted()
             for start in stride(from: 0, to: ids.count, by: 50) {
                 let requested = Set(ids[start..<min(start + 50, ids.count)])

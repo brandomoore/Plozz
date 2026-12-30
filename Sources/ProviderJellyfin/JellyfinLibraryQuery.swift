@@ -1,12 +1,62 @@
 import CoreModels
 import Foundation
 
+extension JellyfinProvider: TrackerEpisodeWindowProviding {
+    package var supportsTrackerWindows: Bool { client.isRemuxCatalog }
+
+    package func trackerWindow(
+        seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode
+    ) async throws -> [MediaItem] {
+        // Episode numbers are usually one-based offsets. Sparse and absolute-numbered
+        // seasons need a binary search, not a walk from the first episode.
+        guard position.season >= 0, position.episode > 0 else { throw AppError.invalidResponse }
+        var lower = 0
+        var upper = Int.max
+        var offset = position.episode - 1
+        while lower < upper {
+            try Task.checkCancellation()
+            let page = try await client.episodeWindow(userID: session.userID, seriesID: seriesID,
+                                                      .season(position.season, offset: offset))
+            guard let total = page.TotalRecordCount, total >= 0,
+                  page.Items.count <= max(0, total - offset),
+                  page.Items.allSatisfy({ $0.ParentIndexNumber == position.season })
+            else { throw AppError.invalidResponse }
+            upper = min(upper, total)
+            if let index = page.Items.firstIndex(where: { $0.IndexNumber == position.episode }) {
+                return page.Items[index...].map(map(item:))
+            }
+            if offset >= total || (page.Items.first?.IndexNumber ?? 0) > position.episode {
+                upper = min(upper, offset)
+            } else {
+                guard let last = page.Items.last?.IndexNumber else { throw AppError.invalidResponse }
+                if last > position.episode { return [] }
+                lower = offset + page.Items.count
+            }
+            if lower >= upper { return [] }
+            offset = lower + (upper - lower) / 2
+        }
+        return []
+    }
+
+    package func trackerWindow(seriesID: String, startingAt episodeID: String, extended: Bool) async throws -> [MediaItem] {
+        let page = try await client.episodeWindow(userID: session.userID, seriesID: seriesID,
+                                                 .startingAt(episodeID, extended: extended))
+        guard let first = page.Items.first else { throw AppError.notFound }
+        guard first.Id == episodeID else { throw AppError.invalidResponse }
+        return page.Items.map(map(item:))
+    }
+}
+
 extension JellyfinProvider: TrackerLibraryTitlesProviding, TrackerSeriesRosterProviding {
-    // Remux's virtual views aren't ancestors of the titles they contain.
-    package var requiresScopedTrackerListing: Bool { client.isRemuxCatalog }
     package var trackerRosterConcurrency: Int { client.isRemuxCatalog ? 4 : 1 }
 
     package func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem] {
+        // Remux intersects Ids with the recursive view. Its virtual views aren't
+        // physical ancestors, so an ancestor lookup cannot prove membership.
+        if client.isRemuxCatalog {
+            let scoped = try await client.libraryItems(userID: session.userID, ids: ids, parentID: libraryID)
+            return scoped.map { map(item: $0).taggingLibrary(libraryID) }
+        }
         let records = try await client.libraryItems(userID: session.userID, ids: ids)
         // Jellyfin's explicit Ids route can bypass ParentId filtering, and a physical
         // folder id can differ from its user-view id. Prove one lineage per parent.

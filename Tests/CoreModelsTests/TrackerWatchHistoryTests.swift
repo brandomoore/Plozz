@@ -173,6 +173,30 @@ final class TrackerWatchHistoryTests: XCTestCase {
         XCTAssertFalse(history.project(episode).isPlayed)
     }
 
+    func testTargetedProgressRequiresCompatibleNumberingAndUnambiguousTraktHistory() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let watch = try TrackerHistoryObservation(
+            recordID: "watch", kind: .episode,
+            identities: [.external(source: "series-tvdb:s1e5", value: "7"),
+                         .external(source: "series-tmdb:s1e5", value: "8")],
+            season: 1, episode: 5, fact: .watched(at: nil)
+        )
+        let trakt = try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer",
+                                               observations: [watch], expectedCount: 1)
+        history.replace(snapshots: [trakt])
+        var show = MediaItem(id: "s", title: "Series", kind: .series, providerIDs: ["Tvdb": "7"])
+        XCTAssertEqual(history.episodeProgress(for: show)?.watched, .init(season: 1, episode: 5))
+        show.providerIDs["Tmdb"] = "9"
+        XCTAssertNil(history.episodeProgress(for: show))
+        show.providerIDs["Tmdb"] = "8"
+        show.episodeOrdering = .dvd
+        XCTAssertNil(history.episodeProgress(for: show))
+        show.episodeOrdering = nil
+        history.replace(snapshots: [trakt, try .init(trackerID: "simkl", connectionID: "other",
+                                                      observations: [watch], expectedCount: 1)])
+        XCTAssertNil(history.episodeProgress(for: show))
+    }
+
     func testCatalogueTotalIsNotProofOfCompletingALibraryRoster() throws {
         let history = TrackerWatchHistory(enabled: true)
         history.replace(snapshots: [try .init(trackerID: "simkl", connectionID: "viewer", observations: [

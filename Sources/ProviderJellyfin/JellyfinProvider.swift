@@ -154,6 +154,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
     let client: JellyfinClient
     let homeDismissals: JellyfinHomeDismissals?
     let libraryRequests = JellyfinDiscoveryRequests<[MediaLibrary]>()
+    package let trackerWindowHints = TrackerWindowHints()
     private let specials = SeriesSpecialsIndex()
     private static let catalogSearchWidth = 4
     private let catalogSearchLimit = ConcurrencyLimiter(limit: Self.catalogSearchWidth)
@@ -402,7 +403,7 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             let resume = try await client.resumeItems(
                 userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: parentID
             )
-            let available = try await availableHistory(resume)
+            let available = availableHistory(resume)
             items += available.filter { dismissals.admits($0) && seen.insert($0.Id).inserted }.compactMap { dto in
                 let item = historyItem(dto)
                 guard ContinueWatchingPolicy.admits(item) else { return nil }
@@ -419,15 +420,14 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         let items = try await client.nextUpItems(
             userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: libraryID
         )
-        let available = try await availableHistory(items)
+        let available = availableHistory(items)
         let visible = available.lazy.filter(dismissals.admits).map(historyItem).filter(ContinueWatchingPolicy.admits)
         return Array(visible.prefix(limit))
     }
 
-    private func availableHistory(_ items: [BaseItemDto], refresh: Bool = false) async throws -> [BaseItemDto] {
-        guard kind == .jellyfin, items.contains(where: { $0.Remux != nil }) else { return items }
-        let upcoming = try await catalogPreviews(items, refresh: refresh)
-        return items.filter { upcoming[$0.Id] == nil && !$0.isUnavailableCatalogEpisode }
+    private func availableHistory(_ items: [BaseItemDto]) -> [BaseItemDto] {
+        guard kind == .jellyfin else { return items }
+        return items.filter { !$0.isUnavailableCatalogEpisode }
     }
 
     /// Continue Watching = in-progress items (`/Items/Resume`) followed by the
@@ -632,7 +632,11 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
 
         var seen = Set<String>()
         let candidates = (resume + nextUp).filter { dismissals.admits($0) && seen.insert($0.Id).inserted }
-        let merged = try await availableHistory(candidates, refresh: seriesID != nil)
+        var merged = availableHistory(candidates)
+        if seriesID != nil {
+            let upcoming = try await catalogPreviews(merged, refresh: true)
+            merged.removeAll { upcoming[$0.Id] != nil }
+        }
         let scope = parentID == nil ? "account" : seriesID == nil ? "library" : "series"
         PlozzLog.networking.info(
             "\(kind.rawValue) history scope=\(scope) resume=\(resume.count) nextUp=\(nextUp.count) successfulFeeds=\(successfulEndpointCount)/2 items=\(merged.count)"

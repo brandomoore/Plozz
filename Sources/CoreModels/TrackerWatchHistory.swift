@@ -95,6 +95,16 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     public var observations: [TrackerHistoryObservation] { lock.withLock { index?.observations ?? [] } }
     var feedEvidence: [TrackerHistoryObservation] { lock.withLock { index?.displayRecords ?? [] } }
 
+    struct EpisodeProgress {
+        typealias Position = EpisodePresenceIndex.SeasonEpisode
+        let pauses: [Position]
+        let watched: Position?
+    }
+
+    func episodeProgress(for series: MediaItem) -> EpisodeProgress? {
+        lock.withLock { index }?.episodeProgress(for: series)
+    }
+
     /// External displays must not restore a previous connection's cards before
     /// this profile's tracker evidence has been refreshed.
     @MainActor public var exportScope: String? {
@@ -237,6 +247,39 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             }
             byIdentity = lookup
             seriesCounts = counts
+        }
+
+        func episodeProgress(for series: MediaItem) -> EpisodeProgress? {
+            let ids = MediaItemIdentity.identities(for: series)
+            let indices = Set(ids.flatMap { byIdentity[$0] ?? [] }).filter { displayRecords[$0].kind != .movie }
+            // Absolute anime progress and mapped seasons need the catalog's numbering.
+            guard !indices.isEmpty, indices.allSatisfy(traktRecords.contains),
+                  series.episodeOrdering == nil || series.episodeOrdering == .aired || series.episodeOrdering == .tmdb,
+                  TrackerHistoryObservation.hasUnambiguousEpisodeIDs(series),
+                  series.providerIDs.providerID(.tmdb).flatMap({ animeRanges[$0] }) == nil else { return nil }
+            typealias Position = EpisodeProgress.Position
+            var pauses: [Position: Date] = [:]
+            var watches: [Position: Date] = [:]
+            for i in indices {
+                let record = observations[i]
+                guard record.kind == .episode, let season = record.season, let episode = record.episode,
+                      !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities) else { continue }
+                let key = Position(season: season, episode: episode)
+                switch record.fact {
+                case .watched(let date):
+                    watches[key] = max(watches[key] ?? .distantPast, date ?? .distantPast)
+                case .pausedPercentage(_, let date), .resumePercentage(_, let date), .resume(_, _, let date):
+                    pauses[key] = max(pauses[key] ?? .distantPast, date ?? .distantPast)
+                default: break
+                }
+            }
+            func earlier(_ lhs: (Position, Date), _ rhs: (Position, Date)) -> Bool {
+                (lhs.1, lhs.0.season, lhs.0.episode) < (rhs.1, rhs.0.season, rhs.0.episode)
+            }
+            let active = pauses.filter { key, date in watches[key].map { $0 < date } ?? true }
+            guard !active.isEmpty || !watches.isEmpty else { return nil }
+            return EpisodeProgress(pauses: active.sorted(by: earlier).reversed().map(\.key),
+                                   watched: watches.max(by: earlier)?.key)
         }
 
         func traktPause(for item: MediaItem) throws -> TrackerHistoryObservation? {

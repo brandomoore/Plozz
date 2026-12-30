@@ -1619,7 +1619,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
         }
     }
 
-    func testCatalogOnlyEpisodesUseScheduleButVerifiedEarlyCopiesRemainPlayable() async throws {
+    func testCatalogEpisodesUseScheduleOnDetailButHomeTrustsServerHistory() async throws {
         let stub = StubHTTPClient()
         let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         let future = Date.now.addingTimeInterval(3600)
@@ -1657,9 +1657,10 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertEqual(rows.upcoming.first?.airDate, future)
         XCTAssertEqual(rows.upcoming.last?.datePrecision, .dateOnly)
         let history = try await provider.continueWatching(limit: 10, includeSeriesRecency: false)
-        XCTAssertEqual(Set(history.map(\.id)), ["ordinary", "early", "released"])
+        XCTAssertEqual(Set(history.map(\.id)), ["ordinary", "early", "boundary", "released"])
         let next = try await provider.homeNextUp(libraryID: "tv", limit: 10)
-        XCTAssertFalse(next.contains { $0.id == "boundary" || $0.id == "future" })
+        XCTAssertFalse(next.contains { $0.id == "future" })
+        XCTAssertTrue(next.contains { $0.id == "boundary" })
         XCTAssertTrue(next.contains { $0.id == "early" })
     }
 

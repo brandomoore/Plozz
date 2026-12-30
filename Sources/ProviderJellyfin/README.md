@@ -254,7 +254,10 @@ route as Jellyfin Web, with the selected season ID and `IsMissing=false`.
 Recognized Remux catalogs omit that filter to receive dated previews. A future
 catalog episode stays out of playback, downloads and Next Up unless Remux
 verifies a source for the viewer. At the release boundary an exact series IMDb
-ID, season and episode match can supply a later date from the airing schedule.
+ID, season and episode match can supply a later date from the airing schedule
+on detail pages. Home trusts the signed-in user's Resume and Next Up feeds
+without fetching schedules; explicit placeholders, access restrictions and
+unverified future dates in the response still apply.
 An empty season stays empty; it is not retried as a generic folder.
 Emby and loose episodes retain their existing container queries.
 Both providers' child lists omit episodes marked `LocationType: Virtual`.
@@ -340,6 +343,11 @@ and stamp returned items with that library; an empty scope makes no requests.
 An empty scoped feed never triggers an unscoped retry. The synthetic Collections
 directory is never treated as a media library. History requests need no separate
 system-info probe, catalog scan, or extra compatibility retry.
+In tracker-only mode, Remux intersects indexed title IDs with the recursive
+library view. For Trakt progress, a season window locates the numbered episode
+and `StartItemId` continues across season boundaries. Ordinary Jellyfin and
+Emby use their existing library membership and roster queries.
+
 Account, server-user, and profile boundaries, independent-endpoint error handling,
 and cancellation remain unchanged. `JellyfinHistoryVisibilityTests` covers these
 explicit scope rules for both providers; the shared Home visibility tests cover
