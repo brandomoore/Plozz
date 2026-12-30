@@ -377,7 +377,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
     final class GuardView: UIView {
         var isActive = false
         var movieRow: MovieRow?
-        private var horizontalHold: NSKeyValueObservation?
+        private var landingHold: NSKeyValueObservation?
         private var restoringLanding = false
         var reduceMotion = false
         private weak var scrollView: UIScrollView?
@@ -387,7 +387,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            horizontalHold = nil
+            landingHold = nil
             NotificationCenter.default.removeObserver(self)
             if window != nil {
                 NotificationCenter.default.addObserver(
@@ -436,13 +436,13 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
                 let horizontal = !context.focusHeading.intersection([.left, .right]).isEmpty
                 // A lazy card can start outside the viewport horizontally.
                 // Its row, not the size of its caption, owns the vertical landing.
-                if horizontal || (horizontalHold != nil && context.focusHeading.isEmpty),
+                if horizontal || (landingHold != nil && context.focusHeading.isEmpty),
                    let frame = NativeFocusRegion.frame(of: context.nextFocusedItem, in: self),
                    (bounds.minY...bounds.maxY).contains(frame.midY) {
                     holdVerticalLanding()
                     return
                 }
-                horizontalHold = nil
+                landingHold = nil
                 if movieRow == .lower { return }
             }
             let isInside = NativeFocusRegion.contains(context.nextFocusedItem, in: self)
@@ -463,6 +463,11 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
                   let coordinator = notification.userInfo?[UIFocusSystem.animationCoordinatorUserInfoKey]
                     as? UIFocusAnimationCoordinator,
                   let scroll = enclosingScrollView else { return }
+            if movieRow == .leading {
+                // The column travels into place independently. A native focus reveal
+                // of its offscreen starting frame would move the page a second time.
+                holdVerticalLanding(at: -scroll.adjustedContentInset.top)
+            }
             let reveal = { [weak self, weak scroll] in
                 guard let self, window != nil, let scroll,
                       NativeFocusRegion.contains(
@@ -496,13 +501,13 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
             }
         }
 
-        private func holdVerticalLanding() {
-            guard horizontalHold == nil, !UIAccessibility.isVoiceOverRunning,
+        private func holdVerticalLanding(at offset: CGFloat? = nil) {
+            guard landingHold == nil, !UIAccessibility.isVoiceOverRunning,
                   !UIAccessibility.isSwitchControlRunning, let page = enclosingScrollView else { return }
-            let landing = page.contentOffset.y
+            let landing = offset ?? page.contentOffset.y
             // tvOS can reveal each focus target vertically even when scrolling
             // is disabled. Constrain only the page, never the nested rail.
-            horizontalHold = page.observe(\.contentOffset) { [weak self] page, _ in
+            landingHold = page.observe(\.contentOffset) { [weak self] page, _ in
                 MainActor.assumeIsolated {
                     guard let self, !self.restoringLanding else { return }
                     let top = -page.adjustedContentInset.top
@@ -523,7 +528,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
         func stop() {
             NotificationCenter.default.removeObserver(self)
-            horizontalHold = nil
+            landingHold = nil
             pageReturnGeneration &+= 1
             pageReturnInFlight = false
             restore()

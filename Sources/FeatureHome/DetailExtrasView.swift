@@ -269,6 +269,7 @@ struct DetailExtrasView: View {
             }
             .modifier(MovieDetailStage(
                 item: item, receded: movieReceded, onEntry: onMovieRowEntered,
+                castLeads: firstRow == .cast,
                 rowsReady: movieHeroReady && (firstRow != nil || waitsForExtras), waitingForExtras: waitsForExtras,
                 returning: movieTransitionInFlight && movieReceded?.wrappedValue == false,
                 cancelLoading: {
@@ -302,6 +303,7 @@ private struct MovieDetailStage: ViewModifier {
     let item: MediaItem
     let receded: Binding<Bool>?
     let onEntry: (() -> Void)?
+    let castLeads: Bool
     let rowsReady: Bool
     let waitingForExtras: Bool
     let returning: Bool
@@ -324,7 +326,7 @@ private struct MovieDetailStage: ViewModifier {
                 .disabled(opening || waiting)
                 .background {
                     MovieBrowserInput(
-                        item: item, opening: opening, ready: rowsReady, waitingForExtras: waitingForExtras,
+                        item: item, castLeads: castLeads, opening: opening, ready: rowsReady, waitingForExtras: waitingForExtras,
                         receded: receded.wrappedValue, returning: returning,
                         hasOpeningPressMonitor: $hasOpeningPressMonitor,
                         onDown: onEntry, onOpeningDown: requestFirstRow,
@@ -352,6 +354,7 @@ private struct MovieDetailStage: ViewModifier {
 #if os(tvOS)
 private struct MovieBrowserInput: UIViewRepresentable {
     let item: MediaItem
+    let castLeads: Bool
     let opening: Bool
     let ready: Bool
     let waitingForExtras: Bool
@@ -469,22 +472,33 @@ private struct MovieBrowserInput: UIViewRepresentable {
                     as? UIFocusAnimationCoordinator else { return }
             let origin = SeriesEpisodeBrowserLayout.browserColumnTopInset + MovieDetailStage.headingInset
             guard convert(bounds, to: scroll).minY > origin + 1 else { return }
+            // A settled Down from Cast leaves the bottom sixth of the screen
+            // below the Related poster. Keep that landing during a rapid reveal.
+            let downFromCast = input?.castLeads == true && context.focusHeading.contains(.down)
+            let destination = downFromCast
+                ? frame.maxY - scroll.bounds.height * 5 / 6
+                : frame.midY - scroll.bounds.height / 2
             let target = min(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom,
-                             origin + frame.midY - scroll.bounds.height / 2)
+                             origin + destination)
             guard target > 0 else { return }
             let generation = moveGeneration
-            // Let UIKit finish materializing a virtual focus target first.
-            coordinator.addCoordinatedAnimations { [weak self, weak scroll] in
-                DispatchQueue.main.async {
-                    guard let self, let scroll, generation == self.moveGeneration, scroll.isScrollEnabled,
-                          self.window != nil, self.input?.receded == true else { return }
-                    UIView.animate(
-                        withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.35,
-                        delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]
-                    ) {
-                        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: target), animated: false)
-                    }
+            let reveal: @MainActor @Sendable () -> Void = { [weak self, weak scroll] in
+                guard let self, let scroll, generation == self.moveGeneration, scroll.isScrollEnabled,
+                      self.window != nil, self.input?.receded == true else { return }
+                if downFromCast { scroll.stopScrollingAndZooming() }
+                UIView.animate(
+                    withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.35,
+                    delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]
+                ) {
+                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: target), animated: false)
                 }
+            }
+            if downFromCast {
+                // Stop the native reveal before it travels toward the moving poster.
+                DispatchQueue.main.async(execute: reveal)
+            } else {
+                // A virtual Cast target below Extras must materialize before scrolling.
+                coordinator.addCoordinatedAnimations { DispatchQueue.main.async(execute: reveal) }
             }
         }
     }

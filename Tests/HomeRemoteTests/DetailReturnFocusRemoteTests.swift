@@ -173,6 +173,55 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         }
     }
 
+    func testMovieCastLandsWithoutOvershootAfterRelated() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser", "--movie-cast-landing"]
+        app.launch()
+        defer { app.terminate() }
+        let play = app.buttons["detail-hero-play"]
+        let heading = app.staticTexts["Cast & Crew"]
+        XCTAssertTrue(play.waitForExistence(timeout: 20))
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Related"].waitForExistence(timeout: 10))
+        let probe = app.staticTexts["movie-open-drift"]
+        func press(_ sequence: String) throws {
+            try withImmediateRemoteInput {
+                for direction in sequence {
+                    XCUIRemote.shared.press(direction == "D" ? .down : .up, forDuration: 0.03)
+                }
+            }
+            assertSeriesFocusVisible(in: app)
+        }
+        func checkLanding(_ sequence: String, row: String, y: CGFloat) throws {
+            try press(sequence)
+            assertSeriesRowFocused(row, in: app)
+            XCTAssertEqual(heading.frame.minY, y, accuracy: 1, sequence)
+            let overshoot = try XCTUnwrap((probe.value as? String).flatMap(Int.init))
+            XCTAssertLessThanOrEqual(overshoot, 1, "\(sequence) scrolled beyond \(row) before correcting")
+        }
+        try press("D")
+        assertSeriesRowFocused("Director", in: app)
+        let castY = heading.frame.minY
+        XCTAssertTrue((240...300).contains(castY))
+        try press("D")
+        assertSeriesRowFocused("Related Show", in: app)
+        let relatedY = heading.frame.minY
+        XCTAssertLessThan(relatedY, castY)
+        try press("U")
+        assertSeriesRowFocused("Director", in: app)
+        XCTAssertEqual(heading.frame.minY, castY, accuracy: 1)
+        try press("U")
+        XCTAssertTrue(play.hasFocus)
+        try checkLanding("D", row: "Director", y: castY)
+        try checkLanding("UDD", row: "Related Show", y: relatedY)
+        try checkLanding("UUD", row: "Director", y: castY)
+        try checkLanding("UD", row: "Director", y: castY)
+        try press("U")
+        XCTAssertTrue(play.hasFocus)
+        try checkLanding("DD", row: "Related Show", y: relatedY)
+    }
+
     func testMovieRapidTraversalAndReversals() throws {
         try exerciseMovieRows(style: "system")
     }
