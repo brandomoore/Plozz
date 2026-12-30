@@ -1157,8 +1157,12 @@ private struct TrackerPreviewHTTP: HTTPClient {
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let body: String
         if endpoint.path.hasSuffix("/Views") {
-            body = #"{"Items":[{"Id":"tv","CollectionType":"tvshows","Remux":{}}]}"#
+            body = #"{"Items":[{"Id":"tv","CollectionType":"tvshows"},{"Id":"other","CollectionType":"tvshows"}]}"#
         } else if endpoint.path.hasSuffix("/Items") {
+            if endpoint.queryItems.contains(where: { $0.name == "ParentId" && $0.value == "other" }) {
+                return (Data(#"{"Items":[],"TotalRecordCount":0}"#.utf8),
+                        HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
             let titles = (1...18).map { id in
                 #"{"Id":"\#(id)","Type":"Series","ProviderIds":{"Tvdb":"\#(id)"}}"#
             }

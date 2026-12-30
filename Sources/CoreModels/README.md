@@ -24,6 +24,11 @@ before applying the row limit, even when several libraries contain it.
 Providers with concurrent episode windows can read up to four title pages,
 indexed title batches or cached episode-ID batches together. Results are
 consumed in request order; a concurrent access denial invalidates the read.
+For a Home preview, each eligible library resolves movie pauses, shows without
+a reliable activity date bound, and two batches of its most recent numbered
+shows first. Only cards strictly newer than every remaining show's activity
+can appear early. The preview is never cached as a complete library; the same
+traversal finishes the remaining shows for the full row and scoped paging.
 
 The playback outbox reports which trackers changed in each drain. A refresh
 still reads all active trackers together, but only a Trakt write waits for

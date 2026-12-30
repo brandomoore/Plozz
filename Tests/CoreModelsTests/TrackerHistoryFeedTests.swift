@@ -57,6 +57,52 @@ final class TrackerHistoryFeedTests: XCTestCase {
         XCTAssertEqual(rows.map(\.id), ["movie", "a-next", "b-next", "c-next"])
     }
 
+    func testColdPreviewUsesNewestOutstandingActivityAcrossLibrariesAndKeepsPagingComplete() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let dates = [100, 90, 80, 70, 65, 110, 85, 75, 65, 50]
+        let watches = try dates.enumerated().map { id, date in
+            try TrackerHistoryObservation(recordID: "watch\(id)", kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e1", value: "\(id + 1)")],
+                season: 1, episode: 1, fact: .watched(at: Date(timeIntervalSince1970: Double(date))))
+        }
+        let pause = try TrackerHistoryObservation(recordID: "pause", kind: .movie,
+            identities: [.external(source: "tmdb", value: "11")],
+            fact: .pausedPercentage(percent: 25, updatedAt: Date(timeIntervalSince1970: 95)))
+        history.replace(snapshots: [
+            try .init(trackerID: "simkl", connectionID: "one", observations: watches, expectedCount: watches.count),
+            try .init(trackerID: "wetrakr", connectionID: "two", observations: [pause], expectedCount: 1)
+        ])
+        var provider = FeedCatalog(history: history)
+        provider.trackerWindowConcurrency = 2
+        let shows = dates.indices.map {
+            MediaItem(id: "series-\($0)", title: "Show", kind: .series, providerIDs: ["Tvdb": "\($0 + 1)"])
+        }
+        provider.inventories = [
+            "shows": Array(shows.prefix(5)), "hidden": Array(shows.suffix(5)),
+            "movies": [.init(id: "movie", title: "Movie", kind: .movie, runtime: 500, providerIDs: ["Tmdb": "11"])]
+        ]
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let requests = provider.requests
+        let previews = FeedRequests()
+        let rows = try await feed.items(.combined) { items in
+            let started = await requests.values
+            XCTAssertFalse(started.contains("roster:series-4"))
+            XCTAssertFalse(started.contains("roster:series-9"))
+            await previews.add(items.map(\.id).joined(separator: ","))
+        }
+        let delivered = await previews.values
+        let leading = ["series-5-next", "series-0-next", "movie", "series-1-next",
+                       "series-6-next", "series-2-next", "series-7-next", "series-3-next"]
+        XCTAssertEqual(delivered, [leading.joined(separator: ",")])
+        XCTAssertEqual(rows.prefix(leading.count).map(\.id), leading)
+        XCTAssertEqual(rows.count, 11)
+        XCTAssertEqual(rows.suffix(3).map(\.id), ["series-4-next", "series-8-next", "series-9-next"])
+        let scoped = try await feed.items(.nextUp, inLibraries: ["shows"])
+        XCTAssertEqual(scoped.map(\.id), (0...4).map { "series-\($0)-next" })
+        let allReads = await requests.values
+        XCTAssertEqual(allReads.filter { $0.hasPrefix("roster:") }.count, 10)
+    }
+
     func testUnavailableLatestWatchFallsBackToPlayableWatchWithoutBacktrackingFromFinale() async throws {
         var provider = try catalog(failures: [:], shows: ["a"])
         provider.trackerWindowConcurrency = 2

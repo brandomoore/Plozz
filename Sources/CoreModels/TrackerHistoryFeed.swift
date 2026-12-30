@@ -41,10 +41,10 @@ package actor TrackerWindowHints {
         return anchor.id
     }
 
-    func matches(_ progress: [String: TrackerWatchHistory.EpisodeProgress]) -> [String: [String]] {
+    func matches(_ ids: ArraySlice<String>, progress: [String: TrackerWatchHistory.EpisodeProgress]) -> [String: [String]] {
         var result: [String: [String]] = [:]
-        for (id, target) in progress {
-            guard let anchor = anchors[id] else { continue }
+        for id in ids {
+            guard let anchor = anchors[id], let target = progress[id] else { continue }
             if anchor.position == target.pauses.first { result[id] = [anchor.id] }
             else if target.pauses.isEmpty, anchor.position == target.watched, let adjacent = anchor.adjacent {
                 result[id] = [anchor.id, adjacent]
@@ -125,6 +125,19 @@ public actor TrackerHistoryFeed {
     private struct LibraryRows {
         let items: [MediaItem]
         let failure: AppError?
+    }
+
+    private struct Rosters {
+        let library: MediaLibrary
+        let parents: [String: MediaItem]
+        let progress: [String: TrackerWatchHistory.EpisodeProgress]
+        let width: Int
+    }
+
+    private struct RemainingShows {
+        let rosters: Rosters
+        let ids: ArraySlice<String>
+        let latestActivity: Date
     }
 
     /// Allow an isolated lookup to fail, but don't walk a whole catalogue of failing endpoints.
@@ -228,7 +241,7 @@ public actor TrackerHistoryFeed {
             }
             preparedIndex = true
         }
-        var result: [MediaItem] = []
+        var collected: [String: LibraryRows] = [:]
         var failures = ReadFailures()
         if let rateLimit, rateLimit.until > Date() { failures.stopped = rateLimit.error }
         if libraries == nil {
@@ -249,14 +262,15 @@ public actor TrackerHistoryFeed {
             && (accountID == nil || library.sourceAccountID == nil || library.sourceAccountID == accountID)
             && !excluded.contains(library.id) && libraryIDs?.contains(library.id) != false
         }
-        // Collect movie pauses first. Only the last contributing library can
-        // establish the front of the row without a later library displacing it.
+        var remaining: [RemainingShows] = []
         if onLeadingItems != nil, let indexedIDs, (provider as? any TrackerEpisodeWindowProviding)?.trackerWindowConcurrency != nil,
            !facts.contains(where: { $0.kind == .episode && $0.seriesIdentities.isEmpty }) {
             eligible.removeAll { library in
                 !indexedIDs.values.contains { $0[library.id] != nil || $0[""] != nil }
             }
-            eligible.sort { $0.kind == .movie && $1.kind != .movie }
+        }
+        func entries() -> [MediaItem] {
+            eligible.flatMap { collected[$0.id]?.items.filter(shelf.includes) ?? [] }
         }
         for library in eligible {
             let matches: LibraryRows
@@ -271,26 +285,54 @@ public actor TrackerHistoryFeed {
             } else {
                 failures.libraryFailure = nil
                 var items: [MediaItem] = []
+                var pending: RemainingShows?
                 do {
-                    try await inventory(library, facts: facts, history: history, into: &items, failures: &failures,
-                                        previous: result, shelf: shelf, limit: limit,
-                                        onLeadingItems: library.id == eligible.last?.id ? onLeadingItems : nil)
+                    pending = try await inventory(library, facts: facts, history: history, into: &items,
+                                                  failures: &failures, preview: onLeadingItems != nil)
                 } catch let error as AppError {
-                    if error.deniesLibraryAccess {
-                        rows.removeAll()
-                        libraries = nil
-                    }
-                    try failures.record(error)
+                    try recordLibraryError(error, failures: &failures)
                 }
                 try await check()
                 if let error = failures.libraryFailure { noteRateLimit(error) }
                 matches = LibraryRows(items: items, failure: failures.libraryFailure)
-                if matches.failure == nil || !items.isEmpty { rows[library.id] = matches }
+                if let pending { remaining.append(pending) }
+                else if matches.failure == nil || !items.isEmpty { rows[library.id] = matches }
             }
             failure = matches.failure ?? failure
-            result += matches.items.filter(shelf.includes)
+            collected[library.id] = matches
         }
         try await check()
+        // Every library has now contributed its movie pauses and unranked shows.
+        // Withhold ties and any card a pending show in *any* library could displace.
+        if let onLeadingItems, failure == nil, let bound = remaining.map(\.latestActivity).max() {
+            let visible = await history.visibleEntries(entries().filter { ($0.lastPlayedAt ?? .distantPast) > bound })
+            try await check()
+            if !visible.isEmpty {
+                await onLeadingItems(Self.ranked(visible, limit: limit))
+                try await check()
+            }
+        }
+        for pending in remaining {
+            if failures.stopped != nil { break }
+            let id = pending.rosters.library.id
+            guard let leading = collected[id] else { throw AppError.invalidResponse }
+            failures.libraryFailure = leading.failure
+            var tail: [MediaItem] = []
+            do {
+                try await resolve(pending.ids, in: pending.rosters, history: history, into: &tail, failures: &failures)
+            } catch let error as AppError {
+                try recordLibraryError(error, failures: &failures)
+            }
+            try await check()
+            if let error = failures.libraryFailure {
+                noteRateLimit(error)
+                failure = error
+            }
+            let matches = LibraryRows(items: leading.items + tail, failure: failures.libraryFailure)
+            collected[id] = matches
+            if matches.failure == nil || !matches.items.isEmpty { rows[id] = matches }
+        }
+        let result = entries()
         if let failure {
             guard !result.isEmpty else { throw failure }
             LibraryDiagnosticJournal.shared.record(.init(
@@ -303,6 +345,14 @@ public actor TrackerHistoryFeed {
         return Self.ranked(visible, limit: limit)
     }
 
+    private func recordLibraryError(_ error: AppError, failures: inout ReadFailures) throws {
+        if error.deniesLibraryAccess {
+            rows.removeAll()
+            libraries = nil
+        }
+        try failures.record(error)
+    }
+
     private func noteRateLimit(_ error: AppError) {
         guard case let .rateLimited(delay) = error else { return }
         let seconds = delay.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 60
@@ -311,17 +361,16 @@ public actor TrackerHistoryFeed {
 
     private func inventory(
         _ library: MediaLibrary, facts: [TrackerHistoryObservation], history: TrackerWatchHistory,
-        into result: inout [MediaItem], failures: inout ReadFailures,
-        previous: [MediaItem], shelf: Shelf, limit: Int, onLeadingItems: (@Sendable ([MediaItem]) async -> Void)?
-    ) async throws {
+        into result: inout [MediaItem], failures: inout ReadFailures, preview: Bool
+    ) async throws -> RemainingShows? {
         if library.kind != .series, facts.contains(where: { $0.kind == .movie }) {
             try await titles(.movie, in: library, failures: &failures) { item in
                 let projected = history.project(item)
                 if Self.resumes(projected) { result.append(projected) }
             }
-            if failures.stopped != nil { return }
+            if failures.stopped != nil { return nil }
         }
-        guard library.kind != .movie, facts.contains(where: { $0.kind != .movie }) else { return }
+        guard library.kind != .movie, facts.contains(where: { $0.kind != .movie }) else { return nil }
         let parentIDs = Set(facts.flatMap { $0.kind == .series ? $0.identities : $0.seriesIdentities })
         let hasEpisodeOnly = facts.contains { $0.kind == .episode && $0.seriesIdentities.isEmpty }
         var parents: [String: MediaItem] = [:]
@@ -331,7 +380,7 @@ public actor TrackerHistoryFeed {
                     parents[series.id] = series
                 }
             }
-            if failures.stopped != nil { return }
+            if failures.stopped != nil { return nil }
         }
         var candidates = Set(parents.keys)
         if hasEpisodeOnly {
@@ -346,7 +395,7 @@ public actor TrackerHistoryFeed {
             } catch AppError.notFound { /* This catalogue does not expose a library-wide episode inventory. */ }
             catch let error as AppError {
                 try failures.record(error)
-                if failures.stopped != nil { return }
+                if failures.stopped != nil { return nil }
             }
         }
         let windows = provider as? any TrackerEpisodeWindowProviding
@@ -363,13 +412,13 @@ public actor TrackerHistoryFeed {
                     episodes[series, default: []].append(Self.enriched(item, parent: parents[series], history: history))
                 }
                 result.append(contentsOf: episodes.values.compactMap(Self.seriesEntry(in:)))
-                return
+                return nil
             } catch InventoryLimit.tooLarge {}
             catch AppError.notFound {}
             catch let error as AppError {
                 // Discard partial bulk pages and try the verified shows individually.
                 try failures.record(error)
-                if failures.stopped != nil { return }
+                if failures.stopped != nil { return nil }
                 // Count the failed optimization against the read budget, but a complete
                 // fallback can still prove that a shelf is empty.
                 failures.libraryFailure = nil
@@ -379,9 +428,36 @@ public actor TrackerHistoryFeed {
                 ))
             }
         }
+        // A mixed traversal can still fetch full 200-item pages.
+        let rosterWidth = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
+        let width = max(1, progress.count == candidates.count ? windowWidth ?? rosterWidth : rosterWidth)
+        let leadingCount = candidates.count - progress.count + width * 2
+        let split = preview && candidates.count > leadingCount
+        let ordered = candidates.sorted { lhs, rhs in
+            if split {
+                let a = progress[lhs]?.latestActivity
+                let b = progress[rhs]?.latestActivity
+                if let a, let b, a != b { return a > b }
+                if (a == nil) != (b == nil) { return a == nil }
+            }
+            return lhs < rhs
+        }
+        let rosters = Rosters(library: library, parents: parents, progress: progress, width: width)
+        let first = split ? leadingCount : ordered.count
+        try await resolve(ordered[..<first], in: rosters, history: history, into: &result, failures: &failures)
+        guard split else { return nil }
+        guard let bound = progress[ordered[first]]?.latestActivity else { throw AppError.invalidResponse }
+        return RemainingShows(rosters: rosters, ids: ordered[first...], latestActivity: bound)
+    }
+
+    private func resolve(
+        _ shows: ArraySlice<String>, in rosters: Rosters, history: TrackerWatchHistory,
+        into result: inout [MediaItem], failures: inout ReadFailures
+    ) async throws {
+        let library = rosters.library
         var refreshed: [String: [MediaItem]] = [:]
-        if let windows, !progress.isEmpty {
-            let hints = await windows.trackerWindowHints.matches(progress)
+        if let windows = provider as? any TrackerEpisodeWindowProviding, !rosters.progress.isEmpty {
+            let hints = await windows.trackerWindowHints.matches(shows, progress: rosters.progress)
             let ids = hints.keys.sorted()
             let batches = stride(from: 0, to: ids.count, by: 25).map { ids[$0..<min($0 + 25, ids.count)] }
             try await readBatches(batches) { shows in
@@ -410,41 +486,23 @@ public actor TrackerHistoryFeed {
             }
             if failures.stopped != nil { return }
         }
-        // A mixed traversal can still fetch full 200-item pages.
-        let rosterWidth = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
-        let width = progress.count == candidates.count ? windowWidth ?? rosterWidth : rosterWidth
-        // Resolve unranked rosters first. They have no upper bound, but once
-        // settled they need not delay a stable prefix of the numbered shows.
-        let leadingCount = candidates.count - progress.count + max(1, width) * 2
-        let previews = onLeadingItems != nil && candidates.count > leadingCount
-        let ordered = candidates.sorted { lhs, rhs in
-            if previews {
-                let a = progress[lhs]?.latestActivity
-                let b = progress[rhs]?.latestActivity
-                if let a, let b, a != b { return a > b }
-                if (a == nil) != (b == nil) { return a == nil }
-            }
-            return lhs < rhs
-        }
-        var pending = ordered.enumerated().makeIterator()
-        var leadingRemaining = leadingCount
-        try await withThrowingTaskGroup(of: (Int, MediaItem?).self) { group in
+        var pending = shows.makeIterator()
+        try await withThrowingTaskGroup(of: MediaItem?.self) { group in
             func enqueue() {
-                guard let (offset, id) = pending.next() else { return }
-                let parent = parents[id]
+                guard let id = pending.next() else { return }
                 let pair = refreshed[id]
+                let parent = rosters.parents[id]
+                let progress = rosters.progress[id]
                 group.addTask {
                     do {
-                        let entry = try await self.rosterEntry(for: id, parent: parent, in: library, history: history,
-                                                               progress: progress[id], refreshed: pair)
-                        return (offset, entry)
+                        return try await self.rosterEntry(for: id, parent: parent, in: library, history: history,
+                                                          progress: progress, refreshed: pair)
                     } catch AppError.notFound {
-                        // A disappeared show still settles its place in the leading window.
-                        return (offset, nil)
+                        return nil
                     }
                 }
             }
-            for _ in 0..<min(max(1, width), candidates.count) { enqueue() }
+            for _ in 0..<min(rosters.width, shows.count) { enqueue() }
             while let outcome = await group.nextResult() {
                 try await check()
                 // A concurrent denial still invalidates the whole shelf after a rate limit.
@@ -453,24 +511,7 @@ public actor TrackerHistoryFeed {
                     continue
                 }
                 do {
-                    let (offset, entry) = try outcome.get()
-                    if let entry { result.append(entry) }
-                    if previews, offset < leadingCount {
-                        leadingRemaining -= 1
-                        if leadingRemaining == 0, let onLeadingItems, let bound = progress[ordered[leadingCount]] {
-                            // A missing latest watch can push a card down the row.
-                            // Withhold ties as well as anything an outstanding read can outrank.
-                            let leading = (previous + result).filter {
-                                shelf.includes($0) && ($0.lastPlayedAt ?? .distantPast) > bound.latestActivity
-                            }
-                            let visible = await history.visibleEntries(leading)
-                            try await check()
-                            if !visible.isEmpty {
-                                await onLeadingItems(Self.ranked(visible, limit: limit))
-                                try await check()
-                            }
-                        }
-                    }
+                    if let entry = try outcome.get() { result.append(entry) }
                 } catch let error as AppError {
                     try failures.record(error)
                     if failures.stopped != nil {
