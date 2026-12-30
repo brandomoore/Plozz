@@ -3350,18 +3350,15 @@ private struct PlozziOSReflectedHeroStage<
                     sidebarGeometry.recordCoveredWidth(locallyCoveredWidth)
                 }
             }
-            .overlay {
-                PlozziOSWindowWidthReader { measuredWidth in
-                    guard measuredWidth > 0,
-                          windowWidth != measuredWidth else {
-                        return
-                    }
-                    windowWidth = measuredWidth
-                }
-                .allowsHitTesting(false)
-            }
         }
         .frame(height: height)
+        .overlay {
+            PlozziOSWindowWidthReader { measuredWidth in
+                guard measuredWidth > 0, windowWidth != measuredWidth else { return }
+                windowWidth = measuredWidth
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
 
@@ -3380,15 +3377,16 @@ struct PlozziOSFullWidthHeroStage<Content: View>: View {
                     height: height
                 )
                 .offset(x: -globalMinX)
-                .overlay {
-                    PlozziOSWindowWidthReader { width in
-                        guard width > 0, windowWidth != width else { return }
-                        windowWidth = width
-                    }
-                    .allowsHitTesting(false)
-                }
         }
         .frame(height: height)
+        // Outside the fixed-width content, so a width-only resize still lays the reader out.
+        .overlay {
+            PlozziOSWindowWidthReader { width in
+                guard width > 0, windowWidth != width else { return }
+                windowWidth = width
+            }
+            .allowsHitTesting(false)
+        }
     }
 }
 

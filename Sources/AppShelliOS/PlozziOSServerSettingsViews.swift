@@ -27,6 +27,8 @@ struct PlozziOSMyLibrariesSettingsView: View {
     var onAddUser: (MediaServer) -> Void = { _ in }
     var parentalAccess: () -> Bool = { false }
     var presentation: ProfileLibrariesScope.Presentation = .settings
+    /// Accounts this profile could use during setup, so one turned off can be turned back on.
+    @State private var offeredAccountIDs: Set<String> = []
 
     var body: some View {
         if presentation == .settings {
@@ -39,6 +41,12 @@ struct PlozziOSMyLibrariesSettingsView: View {
                 .environment(appModel.profiles)
         } else {
             setupContent
+                .onChange(of: appModel.profiles.activeProfileID) {
+                    offeredAccountIDs = appModel.accountsProviders.activeAccountIDs
+                }
+                .onChange(of: appModel.accountsProviders.activeAccountIDs, initial: true) { _, active in
+                    offeredAccountIDs.formUnion(active)
+                }
         }
     }
 
@@ -57,7 +65,7 @@ struct PlozziOSMyLibrariesSettingsView: View {
         return PlozziOSMyLibrariesContent(
             appModel: appModel, onAddServer: onAddServer, onAddUser: onAddUser,
             presentation: presentation, groups: libraryPickerGroups(from: appModel.accounts.filter {
-                appModel.accountsProviders.activeAccountIDs.contains($0.id)
+                offeredAccountIDs.contains($0.id) || appModel.accountsProviders.activeAccountIDs.contains($0.id)
             }),
             librariesByAccountID: Dictionary(grouping: libraries, by: \.accountID)
         )
