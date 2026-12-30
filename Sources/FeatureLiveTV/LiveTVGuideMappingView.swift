@@ -4,7 +4,7 @@ import FeatureLiveTVCore
 import SwiftUI
 
 struct LiveTVGuideMappingView: View {
-    let imports: LiveTVPrototypeImportModel
+    let imports: LiveTVImportModel
     let sourceID: String
     let authorize: () throws -> Void
     @State private var query = ""
@@ -39,7 +39,7 @@ struct LiveTVGuideMappingView: View {
 }
 
 private struct LiveTVChannelGuideMappingView: View {
-    let imports: LiveTVPrototypeImportModel
+    let imports: LiveTVImportModel
     let channelID: String
     let channelName: String
     let sourceID: String
@@ -82,7 +82,7 @@ private struct LiveTVChannelGuideMappingView: View {
 }
 
 private struct LiveTVGuideStationPicker: View {
-    let imports: LiveTVPrototypeImportModel
+    let imports: LiveTVImportModel
     let channelID: String
     let guideSourceID: String
     let authorize: () throws -> Void

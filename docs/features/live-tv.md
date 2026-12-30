@@ -68,6 +68,6 @@ channel name and moving picture, not just the listing.
 ## Gotchas
 
 - Search spans categories, not hidden channels or unauthorized sources.
-- Replay needs a compatible [IPTV archive](../live-tv-prototype.md#iptv-programme-archives).
+- Replay needs a compatible [IPTV archive](../live-tv.md#iptv-programme-archives).
   It can reach back before you tuned in, unlike local rewind.
 - Multiview needs enough simultaneous streams from your provider.

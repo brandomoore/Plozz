@@ -674,7 +674,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         let configuration = LiveTVSourcesConfiguration(servers: [source])
         let model = LiveTVSourceManagementModel(store: SourcesFixtureStore(configuration: configuration), canMutate: { true })
         model.reload()
-        let imports = LiveTVPrototypeImportModel(configuration: configuration)
+        let imports = LiveTVImportModel(configuration: configuration)
         let started = expectation(description: "Manual guide refresh started")
         let provider = SetupGuideProvider(started: { started.fulfill() })
         let preparation = LiveTVGuidePreparationModel { id in
@@ -1292,12 +1292,12 @@ private struct SetupBackgroundFixture: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = PrototypePreviewLayout(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets)
+            let layout = LiveTVPreviewLayout(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets)
             ZStack(alignment: .topLeading) {
                 AppBackground(palette: palette)
                 HomeAmbientMeshBackground(isActive: false)
                 if showsWelcome {
-                    PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
+                    LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
                         LiveTVSetupWelcome(addPlaylist: {}, useServer: {}, createChannel: {})
                     }
                 }

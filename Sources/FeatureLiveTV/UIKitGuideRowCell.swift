@@ -420,7 +420,7 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
         let slotTrailing = slotLeading + slotWidth
         let viewportW = metrics.timelineWidth
         let maxOffset = metrics.maximumTimelineOffset(span: snapshot.span)
-        let margin = min(PrototypeLayout.horizontalFade * 2, viewportW * 0.15)
+        let margin = min(LiveTVLayout.horizontalFade * 2, viewportW * 0.15)
 
         var desiredOffset = currentTimelineOffset
         if delta < 0 {
@@ -589,7 +589,7 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
 
         let rowH = metrics.rowContentHeight
         let stationW = metrics.stationWidth
-        let gap = PrototypeLayout.columnGap
+        let gap = LiveTVLayout.columnGap
         let timelineW = max(1, b.width - stationW - gap)
 
         let stationX = isRTL ? b.width - stationW : 0
@@ -626,7 +626,7 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
     ) {
         let rowH = metrics.rowContentHeight
         let programH = metrics.programHeight
-        let programY = PrototypeLayout.programInset
+        let programY = LiveTVLayout.programInset
         let contentW = max(metrics.timelineWidth, metrics.timelineContentWidth(span: snapshot.span))
         let startSeconds = slot.start.timeIntervalSince(snapshot.start)
         let rawX = metrics.timelineX(for: startSeconds)
@@ -674,14 +674,14 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
             tile.updateTitleViewport(viewport)
         }
         let maxOffset = metrics.maximumTimelineOffset(span: span)
-        let fade = PrototypeScrollFade(
+        let fade = LiveTVScrollFade(
             before: offset,
             after: maxOffset - offset,
-            distance: PrototypeLayout.horizontalFade
+            distance: LiveTVLayout.horizontalFade
         )
         horizontalFade.update(
             bounds: timelineMaskContainer.bounds,
-            fadeSize: PrototypeLayout.horizontalFade,
+            fadeSize: LiveTVLayout.horizontalFade,
             leadingStrength: leadingContinuation != nil && leadingContinuation?.isFocused != true
                 && environment?.contrast != .increased && environment?.reduceTransparency == false
                 ? max(0.82, fade.leading) : fade.leading,

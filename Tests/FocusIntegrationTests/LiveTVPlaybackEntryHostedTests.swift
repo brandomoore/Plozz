@@ -338,7 +338,7 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
             try await wait {
                 let frame = probe.pictureFrame
                 let right = window.bounds.maxX - frame.maxX
-                let bottom = probe.headerFrame.maxY + PrototypeLayout.sectionGap - frame.maxY
+                let bottom = probe.headerFrame.maxY + LiveTVLayout.sectionGap - frame.maxY
                 return frame.height > 0 && abs(frame.width / frame.height - ratio) < 0.001
                     && abs(frame.minY - right) < 1 && abs(bottom - right) < 1
             }
@@ -362,7 +362,7 @@ private final class PlaybackEntryProbe {
     var active = false
     var phase = ScenePhase.inactive
     var authorized = true
-    var input: LiveTVPrototypePlayback?
+    var input: LiveTVPlayback?
     var pictureFrame: CGRect = .zero
     var headerFrame: CGRect = .zero
     var playingID: UUID?
@@ -378,10 +378,10 @@ private final class PlaybackEntryProbe {
 private struct PlaybackEntryFixture: View {
     let probe: PlaybackEntryProbe
     var loader = PlaybackEntryLoader()
-    var player: ((LiveTVPrototypePlayback) -> AnyView)?
+    var player: ((LiveTVPlayback) -> AnyView)?
 
     var body: some View {
-        LiveTVPrototypeView(
+        LiveTVView(
             isActive: probe.active,
             usesNativeFullscreen: player != nil,
             viewSettingsStore: probe.settingsStore,
@@ -401,7 +401,7 @@ private struct PlaybackEntryFixture: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.pictureFrame = $0 }
                 .onDisappear { probe.input = nil }
         }
-        .backgroundPreferenceValue(PrototypeHeroBoundsKey.self) { anchors in
+        .backgroundPreferenceValue(LiveTVHeroBoundsKey.self) { anchors in
             GeometryReader { geometry in
                 if let anchor = anchors["content"] {
                     let origin = geometry.frame(in: .global).origin
@@ -438,7 +438,7 @@ private struct PlaybackEntryLoader: LiveTVSourceLoading {
         """)
     }
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         XCTFail("The fixture has no programme guide")
         throw LiveTVSourceImportError.invalidGuide

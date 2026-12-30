@@ -955,10 +955,10 @@ final class AccountsProvidersModelTests: XCTestCase {
                 entries: [.init(nativeID: "native", channel: catalog.channels[0])], viewerScopeID: scope
             )], browse: .init(categories: ["Previous viewer"], categoryCounts: ["Previous viewer": 1], totalCount: 1))
             let lastSeen = LiveTVAccountSnapshotStore(rows, gate: snapshotGate)
-            let imports = LiveTVPrototypeImportModel(
+            let imports = LiveTVImportModel(
                 configuration: .init(servers: [source]), serverProviderResolver: resolver, lastSeen: lastSeen
             )
-            let model = LiveTVPrototypeModel(channels: [])
+            let model = LiveTVModel(channels: [])
             let reload = Task { await imports.reload(into: model, forceServerRefresh: false) }
             if let snapshotStarted {
                 await fulfillment(of: [snapshotStarted], timeout: 2)

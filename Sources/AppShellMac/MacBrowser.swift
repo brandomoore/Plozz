@@ -712,7 +712,7 @@ struct MacLiveTV: View {
     let catalog: MacLiveCatalog
     let pageSize: Int
     var choose: ((HomeLiveTVRoute) -> Void)?
-    private typealias Filter = LiveTVPrototypeModel.ChannelList
+    private typealias Filter = LiveTVModel.ChannelList
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @State private var selection: HomeLiveTVRoute?
@@ -811,7 +811,7 @@ struct MacLiveTV: View {
                 && result.request.query == query ? result.ids : nil
         }
         let ids = matches ?? []
-        let visible = ids.dropFirst(page * pageSize).prefix(pageSize).compactMap { id -> LiveTVPrototypeChannel? in
+        let visible = ids.dropFirst(page * pageSize).prefix(pageSize).compactMap { id -> LiveTVChannel? in
             guard (filter == .hidden) == hidden.contains(id), let channel = model.channel(id: id),
                   channel.configuredSourceID == sourceID else { return nil }
             return channel
@@ -979,15 +979,15 @@ struct MacLiveTV: View {
 }
 
 private struct MacLiveChannelRow: View {
-    let channel: LiveTVPrototypeChannel
+    let channel: LiveTVChannel
     let route: HomeLiveTVRoute
-    let model: LiveTVPrototypeModel
+    let model: LiveTVModel
     let usesColumns: Bool
     let watch: () -> Void
     @Environment(MacSession.self) private var session
 
     struct Station: View {
-        let channel: LiveTVPrototypeChannel
+        let channel: LiveTVChannel
         var hovered = false
 
         var body: some View {
@@ -1011,7 +1011,7 @@ private struct MacLiveChannelRow: View {
     }
 
     private struct Listings: View {
-        let programs: [LiveTVPrototypeProgram]
+        let programs: [LiveTVProgram]
 
         var body: some View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -1050,8 +1050,8 @@ private struct MacLiveChannelRow: View {
     }
 
     private struct WatchButton: View {
-        let channel: LiveTVPrototypeChannel
-        let programs: [LiveTVPrototypeProgram]
+        let channel: LiveTVChannel
+        let programs: [LiveTVProgram]
         let usesColumns: Bool
         let watch: () -> Void
         @Environment(\.themePalette) private var palette
@@ -1124,7 +1124,7 @@ private struct MacLiveChannelRow: View {
         .contextMenu { actions(title) }
     }
 
-    private var editableChannel: LiveTVPrototypeChannel? {
+    private var editableChannel: LiveTVChannel? {
         // A contextual menu may outlive the lineup it was opened from.
         guard let catalog = session.library?.liveCatalog, catalog.model === model,
               catalog.route(for: route.channelID) == route, !model.effectiveHiddenChannelIDs.contains(route.channelID)

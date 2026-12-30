@@ -5,7 +5,7 @@ import Observation
 import XCTest
 @testable import FeatureLiveTVCore
 
-private extension LiveTVPrototypeImportModel {
+private extension LiveTVImportModel {
     convenience init(sources: [LiveTVGuideSource], loader: any LiveTVSourceLoading) {
         self.init(
             playlistURL: URL(string: "https://iptv-org.github.io/iptv/countries/us.m3u")!,
@@ -15,12 +15,12 @@ private extension LiveTVPrototypeImportModel {
 }
 
 @MainActor
-final class LiveTVPrototypeImportModelTests: XCTestCase {
+final class LiveTVImportModelTests: XCTestCase {
     func testChannelNamePreviewUsesAuthorizedOriginalIPTVNamesAndExcludesOverridesAndHiddenChannels() async throws {
         var authorized = true
         let channels = ["## News H D ##", "|UK| Sport U H D", "** Films F H D **", "## Plex H D ##"]
             .enumerated().map { index, name in
-                LiveTVPrototypeChannel(
+                LiveTVChannel(
                     id: "preview-\(index)", number: index + 1, name: name, category: "Test",
                     symbol: "tv", accent: 0, source: index == 3 ? .plex : .iptv, tagline: ""
                 )
@@ -29,10 +29,10 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
             id: "preview", name: "Preview provider", playlistURL: URL(string: "https://example.test/list.m3u")!
         )
         let loader = ImportLoaderStub(channels: channels)
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: .init(playlists: [source]), loader: loader, catalogIsAuthorized: { authorized }
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         XCTAssertTrue(imports.channelNamePreviewSamples.isEmpty)
         await imports.reload(into: model)
         let originals = Array(channels.prefix(3).map(\.name))
@@ -54,14 +54,14 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testNameCleanupNeverChangesNamesSubmittedForGuideMatching() async {
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "decorated", number: 1, name: "## UK|BBC One H D ##",
             category: "News", symbol: "tv", accent: 0, source: .iptv, tagline: "",
             guideID: "original-guide-id", guideName: "Original guide name"
         )
         let loader = ImportLoaderStub(channels: [channel])
-        let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
-        let model = LiveTVPrototypeModel(channels: [])
+        let imports = LiveTVImportModel(sources: [.us2], loader: loader)
+        let model = LiveTVModel(channels: [])
         model.cleanChannelNames = true
         await imports.reload(into: model)
         let submitted = await loader.submittedChannels
@@ -75,10 +75,10 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
 
     func testSuppliedGuideIDsRemainConfiguredAcrossPlaylistDiscovery() async {
         let sources = testSources()
-        let loader = ImportLoaderStub(channels: [LiveTVPrototypeCatalog.channels[0]])
-        let imports = LiveTVPrototypeImportModel(sources: sources, loader: loader)
+        let loader = ImportLoaderStub(channels: [LiveTVCatalog.channels[0]])
+        let imports = LiveTVImportModel(sources: sources, loader: loader)
         XCTAssertEqual(imports.configuration.playlists.first?.guideSourceIDs, sources.map(\.id))
-        await imports.reload(into: LiveTVPrototypeModel(channels: []))
+        await imports.reload(into: LiveTVModel(channels: []))
         XCTAssertEqual(imports.guideSources.map(\.id), sources.map(\.id))
         XCTAssertEqual(imports.enabledSourceIDs, Set(sources.map(\.id)))
         let loads = await loader.guideLoads
@@ -87,14 +87,14 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
 
     func testGuideImportUsesTheCatalogClockForRetentionAndWindowQueries() async {
         let now = Date(timeIntervalSince1970: 1_767_225_600)
-        let channel = LiveTVPrototypeCatalog.channels[0]
-        let program = LiveTVPrototypeProgram(
+        let channel = LiveTVCatalog.channels[0]
+        let program = LiveTVProgram(
             id: "clock-program", channelID: channel.id, title: "Clock schedule", subtitle: "",
             start: now.addingTimeInterval(-60), end: now.addingTimeInterval(3_600)
         )
         let loader = ImportLoaderStub(channels: [channel], programs: [program])
-        let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let imports = LiveTVImportModel(sources: [.us2], loader: loader)
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         let guideDate = await loader.submittedGuideDate
         XCTAssertEqual(guideDate, now)
@@ -113,22 +113,22 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
                 "two": ["Regional name", "Alternate name"]
             ]
         )
-        let imports = LiveTVPrototypeImportModel(sources: [source], loader: MultiGuideLoader(
-            channels: [LiveTVPrototypeCatalog.channels[0]], guides: [source.url: guide]
+        let imports = LiveTVImportModel(sources: [source], loader: MultiGuideLoader(
+            channels: [LiveTVCatalog.channels[0]], guides: [source.url: guide]
         ))
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let options = try await imports.guideChannelOptions(sourceID: source.id, query: "Alternate")
         XCTAssertEqual(options.map(\.id), ["one", "two"])
         XCTAssertEqual(options.map(\.name), ["Primary name", "Regional name"])
         XCTAssertTrue(imports.mappingOverrides.isEmpty)
-        XCTAssertNil(model.currentProgram(for: LiveTVPrototypeCatalog.channels[0].id))
+        XCTAssertNil(model.currentProgram(for: LiveTVCatalog.channels[0].id))
     }
 
     func testCatalogHooksRunSynchronouslyBeforeRefreshAndPublication() async throws {
-        let channels = Array(LiveTVPrototypeCatalog.channels.prefix(2))
-        let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: ImportLoaderStub(channels: channels))
-        let model = LiveTVPrototypeModel(channels: [])
+        let channels = Array(LiveTVCatalog.channels.prefix(2))
+        let imports = LiveTVImportModel(sources: [.us2], loader: ImportLoaderStub(channels: channels))
+        let model = LiveTVModel(channels: [])
         var events: [String] = []
         imports.beforeSourceRefresh = { ids in
             XCTAssertEqual(ids, ["prototype"])
@@ -152,9 +152,9 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
 
     func testAuthorizationLossCallsRetirementHookAndCannotResurrectGeneratedData() async throws {
         var authorized = true
-        let imports = LiveTVPrototypeImportModel(catalogIsAuthorized: { authorized })
-        let model = LiveTVPrototypeModel(channels: [])
-        let generated = LiveTVPrototypeChannel(
+        let imports = LiveTVImportModel(catalogIsAuthorized: { authorized })
+        let model = LiveTVModel(channels: [])
+        let generated = LiveTVChannel(
             id: "generated", number: 1, name: "Generated", category: "Test", symbol: "tv",
             accent: 0, source: .plozz, tagline: ""
         )
@@ -179,11 +179,11 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
 
     func testGuideCoverageFacetPreservesPublicObservation() async {
         let changed = expectation(description: "Coverage count remains observable")
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             sources: [.us2], loader: ImportLoaderStub(
-                channels: [LiveTVPrototypeCatalog.channels[0]],
+                channels: [LiveTVCatalog.channels[0]],
                 programs: [.init(
-                    id: "program", channelID: LiveTVPrototypeCatalog.channels[0].id, title: "Title",
+                    id: "program", channelID: LiveTVCatalog.channels[0].id, title: "Title",
                     subtitle: "", start: Date(), end: Date().addingTimeInterval(3_600)
                 )]
             )
@@ -193,17 +193,17 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
         } onChange: {
             changed.fulfill()
         }
-        await imports.reload(into: LiveTVPrototypeModel(channels: []))
+        await imports.reload(into: LiveTVModel(channels: []))
         await fulfillment(of: [changed], timeout: 1)
     }
 
     func testChannelsPublishBeforeGuideAndGuideFailureDoesNotRemoveThem() async {
-        let model = LiveTVPrototypeModel(channels: [])
-        let channels = LiveTVPrototypeCatalog.channels
+        let model = LiveTVModel(channels: [])
+        let channels = LiveTVCatalog.channels
         let loader = ImportLoaderStub(channels: channels, guideFails: true) { @MainActor in
             XCTAssertEqual(model.channels, channels)
         }
-        let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
+        let imports = LiveTVImportModel(sources: [.us2], loader: loader)
         await imports.reload(into: model)
         XCTAssertEqual(imports.playlistPhase, .loaded)
         XCTAssertEqual(imports.guidePhase, .failed)
@@ -214,15 +214,15 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testSuccessfulGuideImportUsesActualProgramsAndReportsCoverage() async {
-        let channels = LiveTVPrototypeCatalog.channels
+        let channels = LiveTVCatalog.channels
         let now = Date()
-        let program = LiveTVPrototypeProgram(
+        let program = LiveTVProgram(
             id: "real-program", channelID: channels[0].id, title: "Actual schedule",
             subtitle: "", start: now.addingTimeInterval(-60), end: now.addingTimeInterval(3_600)
         )
         let loader = ImportLoaderStub(channels: channels, programs: [program])
-        let model = LiveTVPrototypeModel(now: now, channels: [])
-        let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
+        let model = LiveTVModel(now: now, channels: [])
+        let imports = LiveTVImportModel(sources: [.us2], loader: loader)
         await imports.reload(into: model)
         XCTAssertEqual(imports.guidePhase, .loaded)
         XCTAssertEqual(imports.matchedChannelCount, 1)
@@ -234,11 +234,11 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testPlaylistFailurePreservesExistingChannelsAndDoesNotAttemptGuide() async {
-        let channels = LiveTVPrototypeCatalog.channels
+        let channels = LiveTVCatalog.channels
         let loader = ImportLoaderStub(channels: channels, playlistFails: true)
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
         model.toggleFavorite(channels[0].id)
-        let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
+        let imports = LiveTVImportModel(sources: [.us2], loader: loader)
         await imports.reload(into: model)
         XCTAssertEqual(imports.playlistPhase, .failed)
         XCTAssertEqual(model.channels, channels)
@@ -249,10 +249,10 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testStressCopiesAreNotSubmittedAsAdditionalGuideMatches() async {
-        let channels = LiveTVPrototypeCatalog.channels
+        let channels = LiveTVCatalog.channels
         let loader = ImportLoaderStub(channels: channels)
-        let model = LiveTVPrototypeModel(isLargeCatalog: true, channels: [])
-        let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
+        let model = LiveTVModel(isLargeCatalog: true, channels: [])
+        let imports = LiveTVImportModel(sources: [.us2], loader: loader)
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 5_000)
         let submittedChannels = await loader.submittedChannelCount
@@ -262,11 +262,11 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     func testLateOrCancelledRefreshCannotOverwriteANewerImport() async {
         for cancelFirst in [false, true] {
             let started = expectation(description: "First playlist is suspended")
-            let old = LiveTVPrototypeCatalog.channels[0]
-            let fresh = LiveTVPrototypeCatalog.channels[1]
+            let old = LiveTVCatalog.channels[0]
+            let fresh = LiveTVCatalog.channels[1]
             let loader = OverlappingImportLoader(old: old, fresh: fresh, started: started)
-            let model = LiveTVPrototypeModel(channels: [])
-            let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
+            let model = LiveTVModel(channels: [])
+            let imports = LiveTVImportModel(sources: [.us2], loader: loader)
             let first = Task { await imports.reload(into: model) }
             await fulfillment(of: [started], timeout: 2)
             if cancelFirst { first.cancel() }
@@ -281,11 +281,11 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testMultipleFeedsPublishIncrementallyAndKeepOneAuthoritativeSchedule() async {
-        let channels = Array(LiveTVPrototypeCatalog.channels.prefix(2))
+        let channels = Array(LiveTVCatalog.channels.prefix(2))
         let now = Date()
         let first = guide(channelID: channels[0].id, title: "Primary", method: .nativeID, now: now)
         let other = guide(channelID: channels[0].id, title: "Other provider", method: .displayName, now: now)
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         let sources = testSources()
         let loader = MultiGuideLoader(
             channels: channels, guides: [sources[0].url: first, sources[1].url: other],
@@ -297,7 +297,7 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
                 }
             }
         }
-        let imports = LiveTVPrototypeImportModel(sources: sources, loader: loader)
+        let imports = LiveTVImportModel(sources: sources, loader: loader)
         await imports.reload(into: model)
         XCTAssertEqual(imports.guidePhase, .loaded)
         XCTAssertEqual(imports.failedSourceCount, 1)
@@ -310,14 +310,14 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testExplicitSourcePriorityWinsAndDisablingRemovesItsContributionImmediately() async throws {
-        let channel = LiveTVPrototypeCatalog.channels[0]
+        let channel = LiveTVCatalog.channels[0]
         let now = Date()
         let sources = Array(testSources().prefix(2))
         let lower = guide(channelID: channel.id, title: "Name match", method: .displayName, now: now)
         let higher = guide(channelID: channel.id, title: "Native match", method: .nativeID, now: now)
         let loader = MultiGuideLoader(channels: [channel], guides: [sources[0].url: lower, sources[1].url: higher])
-        let imports = LiveTVPrototypeImportModel(sources: sources, loader: loader)
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let imports = LiveTVImportModel(sources: sources, loader: loader)
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.currentProgram(for: channel.id)?.title, "Name match")
         await loader.setFailure(sources[1].url)
@@ -335,7 +335,7 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testEqualConfidenceUsesSourceOrderButEmptyScheduleCanFallBack() async {
-        let channel = LiveTVPrototypeCatalog.channels[0]
+        let channel = LiveTVCatalog.channels[0]
         let now = Date()
         let sources = Array(testSources().prefix(2))
         let first = guide(channelID: channel.id, title: "First", method: .providerName, now: now)
@@ -348,8 +348,8 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
             let loader = MultiGuideLoader(
                 channels: [channel], guides: [sources[0].url: firstHasPrograms ? first : empty, sources[1].url: second]
             )
-            let imports = LiveTVPrototypeImportModel(sources: sources, loader: loader)
-            let model = LiveTVPrototypeModel(now: now, channels: [])
+            let imports = LiveTVImportModel(sources: sources, loader: loader)
+            let model = LiveTVModel(now: now, channels: [])
             await imports.reload(into: model)
             XCTAssertEqual(model.currentProgram(for: channel.id)?.title, firstHasPrograms ? "First" : "Second")
             XCTAssertEqual(imports.programCount, 1)
@@ -357,7 +357,7 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testGuideLoadingAndUnmatchedAndEmptyListingStatesAreDistinct() async {
-        let channels = Array(LiveTVPrototypeCatalog.channels.prefix(2))
+        let channels = Array(LiveTVCatalog.channels.prefix(2))
         let source = LiveTVGuideSource.us2
         let empty = LiveTVGuideImport(
             programs: [], matchedChannelCount: 1, guideChannelCount: 1,
@@ -365,8 +365,8 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
             matches: [channels[0].id: LiveTVGuideMatch(guideChannelID: "station", method: .exactID)]
         )
         let loader = MultiGuideLoader(channels: channels, guides: [source.url: empty])
-        let imports = LiveTVPrototypeImportModel(sources: [source], loader: loader)
-        let model = LiveTVPrototypeModel(channels: [])
+        let imports = LiveTVImportModel(sources: [source], loader: loader)
+        let model = LiveTVModel(channels: [])
         XCTAssertEqual(imports.gapState(for: channels[0]), .loading)
         await imports.reload(into: model)
         XCTAssertEqual(imports.gapState(for: channels[0]), .noListings)
@@ -379,7 +379,7 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testSourceSelectionFencesLateGuideResults() async throws {
-        let channel = LiveTVPrototypeCatalog.channels[0]
+        let channel = LiveTVCatalog.channels[0]
         let now = Date()
         let started = expectation(description: "Guide suspended")
         let source = LiveTVGuideSource.us2
@@ -387,8 +387,8 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
             channel: channel, guide: guide(channelID: channel.id, title: "Late", method: .nativeID, now: now),
             started: started
         )
-        let imports = LiveTVPrototypeImportModel(sources: [source], loader: loader)
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let imports = LiveTVImportModel(sources: [source], loader: loader)
+        let model = LiveTVModel(now: now, channels: [])
         let task = Task { await imports.reload(into: model) }
         await fulfillment(of: [started], timeout: 2)
         XCTAssertEqual(imports.gapState(for: channel), .loading)
@@ -403,11 +403,11 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
 
     func testLoaderCancellationIsRequestScopedWithoutCancellingCaller() async throws {
         for boundary in [ImportLoaderStub.Boundary.playlist, .guide] {
-            let channel = LiveTVPrototypeCatalog.channels[0]
+            let channel = LiveTVCatalog.channels[0]
             let loader = ImportLoaderStub(channels: [channel])
             await loader.cancelNext(boundary)
-            let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
-            let model = LiveTVPrototypeModel(channels: [])
+            let imports = LiveTVImportModel(sources: [.us2], loader: loader)
+            let model = LiveTVModel(channels: [])
             PerformanceDiagnostics.shared.start()
             defer { PerformanceDiagnostics.shared.stop() }
 
@@ -436,15 +436,15 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     }
 
     func testCancelledGuideDoesNotPublishOrPretendItFailedToParse() async {
-        let channel = LiveTVPrototypeCatalog.channels[0]
+        let channel = LiveTVCatalog.channels[0]
         let started = expectation(description: "Guide suspended")
         let loader = SuspendedGuideLoader(
             channel: channel,
             guide: guide(channelID: channel.id, title: "Cancelled", method: .nativeID, now: Date()),
             started: started
         )
-        let imports = LiveTVPrototypeImportModel(sources: [.us2], loader: loader)
-        let model = LiveTVPrototypeModel(channels: [])
+        let imports = LiveTVImportModel(sources: [.us2], loader: loader)
+        let model = LiveTVModel(channels: [])
         let task = Task { await imports.reload(into: model) }
         await fulfillment(of: [started], timeout: 2)
         task.cancel()
@@ -472,8 +472,8 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
         let loader = MultiGuideLoader(
             channels: [channel], guides: [LiveTVGuideSource.us2.url: empty], failures: [pluto.url]
         )
-        let imports = LiveTVPrototypeImportModel(sources: [pluto, .us2], loader: loader)
-        let model = LiveTVPrototypeModel(channels: [])
+        let imports = LiveTVImportModel(sources: [pluto, .us2], loader: loader)
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(imports.failedSourceCount, 1)
         XCTAssertEqual(imports.gapState(for: channel), .unmatched)
@@ -489,7 +489,7 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
     private func guide(
         channelID: String, title: String, method: LiveTVGuideMatchMethod, now: Date
     ) -> LiveTVGuideImport {
-        let program = LiveTVPrototypeProgram(
+        let program = LiveTVProgram(
             id: title, channelID: channelID, title: title, subtitle: "",
             start: now.addingTimeInterval(-60), end: now.addingTimeInterval(3_600)
         )
@@ -502,13 +502,13 @@ final class LiveTVPrototypeImportModelTests: XCTestCase {
 }
 
 private actor MultiGuideLoader: LiveTVSourceLoading {
-    let channels: [LiveTVPrototypeChannel]
+    let channels: [LiveTVChannel]
     let guides: [URL: LiveTVGuideImport]
     var failures: Set<URL>
     let beforeGuide: @Sendable (URL) async -> Void
 
     init(
-        channels: [LiveTVPrototypeChannel], guides: [URL: LiveTVGuideImport], failures: Set<URL> = [],
+        channels: [LiveTVChannel], guides: [URL: LiveTVGuideImport], failures: Set<URL> = [],
         beforeGuide: @escaping @Sendable (URL) async -> Void = { _ in }
     ) {
         self.channels = channels
@@ -523,7 +523,7 @@ private actor MultiGuideLoader: LiveTVSourceLoading {
         LiveTVPlaylistImport(channels: channels, entryCount: channels.count, skippedEntryCount: 0)
     }
 
-    func loadGuide(from url: URL, channels: [LiveTVPrototypeChannel], now: Date) async throws -> LiveTVGuideImport {
+    func loadGuide(from url: URL, channels: [LiveTVChannel], now: Date) async throws -> LiveTVGuideImport {
         await beforeGuide(url)
         guard !failures.contains(url), let guide = guides[url] else { throw LiveTVSourceImportError.downloadFailed }
         return guide
@@ -531,12 +531,12 @@ private actor MultiGuideLoader: LiveTVSourceLoading {
 }
 
 private actor SuspendedGuideLoader: LiveTVSourceLoading {
-    let channel: LiveTVPrototypeChannel
+    let channel: LiveTVChannel
     let guide: LiveTVGuideImport
     let started: XCTestExpectation
     var continuation: CheckedContinuation<Void, Never>?
 
-    init(channel: LiveTVPrototypeChannel, guide: LiveTVGuideImport, started: XCTestExpectation) {
+    init(channel: LiveTVChannel, guide: LiveTVGuideImport, started: XCTestExpectation) {
         self.channel = channel
         self.guide = guide
         self.started = started
@@ -546,7 +546,7 @@ private actor SuspendedGuideLoader: LiveTVSourceLoading {
         LiveTVPlaylistImport(channels: [channel], entryCount: 1, skippedEntryCount: 0)
     }
 
-    func loadGuide(from url: URL, channels: [LiveTVPrototypeChannel], now: Date) async throws -> LiveTVGuideImport {
+    func loadGuide(from url: URL, channels: [LiveTVChannel], now: Date) async throws -> LiveTVGuideImport {
         await withCheckedContinuation {
             continuation = $0
             started.fulfill()
@@ -561,13 +561,13 @@ private actor SuspendedGuideLoader: LiveTVSourceLoading {
 }
 
 private actor OverlappingImportLoader: LiveTVSourceLoading {
-    let old: LiveTVPrototypeChannel
-    let fresh: LiveTVPrototypeChannel
+    let old: LiveTVChannel
+    let fresh: LiveTVChannel
     let started: XCTestExpectation
     private var callCount = 0
     private var continuation: CheckedContinuation<Void, Never>?
 
-    init(old: LiveTVPrototypeChannel, fresh: LiveTVPrototypeChannel, started: XCTestExpectation) {
+    init(old: LiveTVChannel, fresh: LiveTVChannel, started: XCTestExpectation) {
         self.old = old
         self.fresh = fresh
         self.started = started
@@ -591,7 +591,7 @@ private actor OverlappingImportLoader: LiveTVSourceLoading {
     }
 
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         LiveTVGuideImport(
             programs: [], matchedChannelCount: 0, guideChannelCount: 0, programCount: 0,
@@ -603,19 +603,19 @@ private actor OverlappingImportLoader: LiveTVSourceLoading {
 private actor ImportLoaderStub: LiveTVSourceLoading {
     enum Failure: Error { case unavailable }
     enum Boundary: Equatable { case playlist, guide }
-    let channels: [LiveTVPrototypeChannel]
-    let programs: [LiveTVPrototypeProgram]
+    let channels: [LiveTVChannel]
+    let programs: [LiveTVProgram]
     let playlistFails: Bool
     let guideFails: Bool
     let beforeGuide: @Sendable () async -> Void
     private var cancellation: Boundary?
     private(set) var guideLoads = 0
     private(set) var submittedChannelCount = 0
-    private(set) var submittedChannels: [LiveTVPrototypeChannel] = []
+    private(set) var submittedChannels: [LiveTVChannel] = []
     private(set) var submittedGuideDate: Date?
 
     init(
-        channels: [LiveTVPrototypeChannel], programs: [LiveTVPrototypeProgram] = [],
+        channels: [LiveTVChannel], programs: [LiveTVProgram] = [],
         playlistFails: Bool = false, guideFails: Bool = false,
         beforeGuide: @escaping @Sendable () async -> Void = {}
     ) {
@@ -641,7 +641,7 @@ private actor ImportLoaderStub: LiveTVSourceLoading {
     }
 
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         guideLoads += 1
         submittedChannelCount = channels.count

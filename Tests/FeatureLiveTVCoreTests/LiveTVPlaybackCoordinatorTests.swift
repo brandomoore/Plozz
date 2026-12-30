@@ -17,7 +17,7 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         XCTAssertTrue(preview)
         let liveID = try XCTUnwrap(fixture.preparation.current?.id)
         let end = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
-        let program = LiveTVPrototypeProgram(id: "earlier", channelID: "one", title: "Earlier broadcast",
+        let program = LiveTVProgram(id: "earlier", channelID: "one", title: "Earlier broadcast",
                                              subtitle: "", start: end.addingTimeInterval(-1800), end: end)
         let replay = await fixture.coordinator.watch("one", expandsPlayer: false, archiveProgram: program).value
         XCTAssertTrue(replay)
@@ -49,7 +49,7 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
         for (channelID, offset) in [("two", -3600), ("one", 3600), ("one", -3 * 86_400)] {
             let start = now.addingTimeInterval(Double(offset))
-            let program = LiveTVPrototypeProgram(id: "programme", channelID: channelID, title: "", subtitle: "",
+            let program = LiveTVProgram(id: "programme", channelID: channelID, title: "", subtitle: "",
                                                  start: start, end: start.addingTimeInterval(1800))
             let accepted = await fixture.coordinator.watch("one", archiveProgram: program).value
             XCTAssertFalse(accepted)
@@ -68,7 +68,7 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
             "archive-one": [.init(lease: lease, entered: entered, gate: gate)]
         ])
         let end = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
-        let program = LiveTVPrototypeProgram(id: "airing", channelID: "one", title: "", subtitle: "",
+        let program = LiveTVProgram(id: "airing", channelID: "one", title: "", subtitle: "",
                                              start: end.addingTimeInterval(-900), end: end.addingTimeInterval(900))
         let request = fixture.coordinator.watch("one", archiveProgram: program)
         await fulfillment(of: [entered], timeout: 2)
@@ -988,8 +988,8 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
             id: "playlist", name: "Fixture", playlistURL: URL(string: "https://fixture.invalid/list.m3u")!
         )
         let configuration = LiveTVSourcesConfiguration(playlists: [playlist])
-        let model = LiveTVPrototypeModel(channels: [])
-        let imports = LiveTVPrototypeImportModel(configuration: configuration, loader: CoordinatorCatalogLoader())
+        let model = LiveTVModel(channels: [])
+        let imports = LiveTVImportModel(configuration: configuration, loader: CoordinatorCatalogLoader())
         await imports.reload(into: model)
         let channel = try XCTUnwrap(model.channels.first)
         model.query = "not in this catalog"
@@ -1124,18 +1124,18 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
 
 @MainActor
 private final class CoordinatorFixture {
-    let model: LiveTVPrototypeModel
+    let model: LiveTVModel
     let preview: LiveTVPreviewController
     let preparation: LiveTVPlaybackPreparation
     let coordinator: LiveTVPlaybackCoordinator
     let scope = CoordinatorFixtureScope()
     let provider: CoordinatorFixtureProvider
 
-    init(kind: LiveTVPrototypeSource = .jellyfin, replies: [String: [CoordinatorFixtureProvider.Reply]] = [:]) {
+    init(kind: LiveTVSource = .jellyfin, replies: [String: [CoordinatorFixtureProvider.Reply]] = [:]) {
         let provider = CoordinatorFixtureProvider(replies)
         self.provider = provider
         let channels = ["iptv", "one", "two"].enumerated().map { index, id in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: id, number: index + 1, name: id, category: "Fixture", symbol: "tv",
                 accent: 0, source: id == "iptv" ? .iptv : kind, tagline: "",
                 streamURL: id == "iptv" ? URL(string: "https://fixture.invalid/public.m3u8") : nil,
@@ -1143,7 +1143,7 @@ private final class CoordinatorFixture {
                 replayAvailability: id != "iptv" && kind == .iptv ? .init(retentionDays: 2) : nil
             )
         }
-        model = LiveTVPrototypeModel(channels: channels)
+        model = LiveTVModel(channels: channels)
         preview = LiveTVPreviewController(model: model)
         let scope = scope
         let profile = scope.profileID
@@ -1308,7 +1308,7 @@ private struct CoordinatorCatalogLoader: LiveTVSourceLoading {
     }
 
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         XCTFail("Fixture has no guide source")
         throw LiveTVSourceImportError.invalidGuide

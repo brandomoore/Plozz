@@ -60,7 +60,7 @@ public actor LiveTVSourceLoader: LiveTVIndexedSourceLoading {
 
     public func loadGuide(
         from url: URL,
-        channels: [LiveTVPrototypeChannel],
+        channels: [LiveTVChannel],
         now: Date
     ) async throws -> LiveTVGuideImport {
         let response = try await download(
@@ -90,7 +90,7 @@ public actor LiveTVSourceLoader: LiveTVIndexedSourceLoading {
     }
 
     public func loadIndexedGuide(
-        from url: URL, sourceID: String, channels: [LiveTVPrototypeChannel], now: Date,
+        from url: URL, sourceID: String, channels: [LiveTVChannel], now: Date,
         cache: LiveTVIndexedCache, lookbackDays: Int, lookaheadDays: Int
     ) async throws -> LiveTVGuideImport {
         let response = try await download(from: url, maximumBytes: Self.guideLimit, tooLargeError: .guideTooLarge)
@@ -276,7 +276,7 @@ public actor LiveTVSourceLoader: LiveTVIndexedSourceLoading {
                     let digest = SHA256.hash(data: Data(finalURL.absoluteString.utf8))
                         .map { String(format: "%02x", $0) }.joined()
                     playlist = LiveTVPlaylistImport(
-                        channels: [LiveTVPrototypeChannel(
+                        channels: [LiveTVChannel(
                             id: "iptv-direct-" + digest, number: 1, name: finalURL.host ?? "Live channel",
                             category: "Other", symbol: "tv", accent: 0, source: .iptv, tagline: "Live stream",
                             streamURL: finalURL

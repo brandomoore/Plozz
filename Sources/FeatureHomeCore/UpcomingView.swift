@@ -91,11 +91,11 @@
         private let interval: DateInterval
         private let trailingToolbar: TrailingToolbar
         #if DEBUG && os(tvOS)
-        private var usesPrototype = true
+        private var usesCalendar = true
 
         func standardAgenda() -> Self {
             var view = self
-            view.usesPrototype = false
+            view.usesCalendar = false
             return view
         }
         #endif
@@ -143,7 +143,7 @@
             .toolbar { ToolbarItem(placement: .topBarLeading) { layoutPicker } }
             .tint(palette.primaryText)
             #elseif DEBUG && os(tvOS)
-            if usesPrototype { tvCalendar } else { timeline }
+            if usesCalendar { tvCalendar } else { timeline }
             #else
             timeline
             #endif
@@ -204,7 +204,7 @@
         #if DEBUG && (os(iOS) || os(tvOS))
         @ViewBuilder private func calendarPage(_ period: UpcomingPeriod) -> some View {
             let slotWidth = metrics.cardSlotWidth(for: .poster, cardStyle: cardStyle)
-            UpcomingCalendarPrototype(
+            UpcomingCalendarContent(
                 period: period, releases: upcomingAgendaReleases(model.visibleReleases),
                 selected: $selectedDay,
                 maximumCardWidth: slotWidth, posterFraction: metrics.posterWidth / slotWidth,

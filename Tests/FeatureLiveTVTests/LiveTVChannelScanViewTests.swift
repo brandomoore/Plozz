@@ -58,7 +58,7 @@ final class LiveTVChannelScanViewTests: XCTestCase {
 
     private func source() throws -> LiveTVChannelScanSource {
         let url = URL(string: "https://fixture.test/live.m3u8")!
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "channel", number: 1, name: "Channel", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: "",
             streamURL: url, playlistSourceID: "source"

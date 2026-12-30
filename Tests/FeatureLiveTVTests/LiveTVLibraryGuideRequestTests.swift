@@ -5,7 +5,7 @@ import Foundation
 import XCTest
 @testable import FeatureLiveTV
 
-final class PrototypeLibraryGuideRequestTests: XCTestCase {
+final class LiveTVLibraryGuideRequestTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testWindowIsBoundedAndExcludesNetworkChannels() throws {
@@ -13,30 +13,30 @@ final class PrototypeLibraryGuideRequestTests: XCTestCase {
         let rows = (0..<5_000).map { index in
             LiveTVGuideRowID(channelID: index < 100 ? "library-\(index)" : "network-\(index)")
         }
-        let catalog = PrototypeLibraryCatalogRevision(
+        let catalog = LiveTVLibraryCatalogRevision(
             channels: channels, generation: UUID(), revisionIDs: [UUID()], isLoaded: true
         )
-        let request = try XCTUnwrap(PrototypeLibraryGuideRequest(
+        let request = try XCTUnwrap(LiveTVLibraryGuideRequest(
             catalog: catalog, rows: rows, anchorIndex: 90,
             from: start, to: start.addingTimeInterval(21_600)
         ))
         XCTAssertEqual(request.channelIDs, Set((87..<100).map { "library-\($0)" }))
         XCTAssertEqual(request.range.duration, 21_600)
-        XCTAssertNil(PrototypeLibraryGuideRequest(
+        XCTAssertNil(LiveTVLibraryGuideRequest(
             catalog: catalog, rows: rows, anchorIndex: 1_000,
             from: start, to: start.addingTimeInterval(21_600)
         ))
     }
 
     func testUnavailableCatalogAndInvalidRangeDoNotPublish() {
-        let catalog = PrototypeLibraryCatalogRevision(
+        let catalog = LiveTVLibraryCatalogRevision(
             channels: [channel("one")], generation: UUID(), revisionIDs: [], isLoaded: false
         )
-        XCTAssertNil(PrototypeLibraryGuideRequest(
+        XCTAssertNil(LiveTVLibraryGuideRequest(
             catalog: catalog, rows: [LiveTVGuideRowID(channelID: "one")], anchorIndex: nil,
             from: start, to: start.addingTimeInterval(3_600)
         ))
-        XCTAssertNil(PrototypeLibraryGuideRequest(
+        XCTAssertNil(LiveTVLibraryGuideRequest(
             catalog: catalog, rows: [], anchorIndex: nil, from: start, to: start
         ))
     }
@@ -44,22 +44,22 @@ final class PrototypeLibraryGuideRequestTests: XCTestCase {
     func testPublishedRevisionAndAuthorizationInvalidateCatalogIdentity() {
         let generation = UUID()
         let revision = UUID()
-        let first = PrototypeLibraryCatalogRevision(
+        let first = LiveTVLibraryCatalogRevision(
             channels: [channel("one")], generation: generation, revisionIDs: [revision], isLoaded: true
         )
-        XCTAssertEqual(first, PrototypeLibraryCatalogRevision(
+        XCTAssertEqual(first, LiveTVLibraryCatalogRevision(
             channels: [channel("one")], generation: generation, revisionIDs: [revision], isLoaded: true
         ))
-        XCTAssertNotEqual(first, PrototypeLibraryCatalogRevision(
+        XCTAssertNotEqual(first, LiveTVLibraryCatalogRevision(
             channels: [channel("one")], generation: UUID(), revisionIDs: [revision], isLoaded: true
         ))
-        XCTAssertNotEqual(first, PrototypeLibraryCatalogRevision(
+        XCTAssertNotEqual(first, LiveTVLibraryCatalogRevision(
             channels: [channel("one")], generation: generation, revisionIDs: [UUID()], isLoaded: true
         ))
     }
 
-    private func channel(_ id: String) -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+    private func channel(_ id: String) -> LiveTVChannel {
+        LiveTVChannel(
             id: id, number: 1, name: id, category: "Plozz", symbol: "tv",
             accent: 0, source: .plozz, tagline: ""
         )

@@ -1,8 +1,8 @@
 #if DEBUG
 import Foundation
 
-public enum LiveTVPrototypeCatalog {
-    public static let channels: [LiveTVPrototypeChannel] = [
+public enum LiveTVCatalog {
+    public static let channels: [LiveTVChannel] = [
         channel(
             id: "DW.de@English", number: 1, name: "DW English", category: "News",
             tagline: "World news and perspectives from Germany.",
@@ -63,12 +63,12 @@ public enum LiveTVPrototypeCatalog {
     private static func channel(
         id: String, number: Int, name: String, category: String,
         tagline: String, stream: String, logo: String, logoNeedsDarkBackground: Bool = false
-    ) -> LiveTVPrototypeChannel {
+    ) -> LiveTVChannel {
         guard let streamURL = URL(string: stream), streamURL.scheme == "https",
               let logoURL = URL(string: logo), logoURL.scheme == "https" else {
             preconditionFailure("Invalid public test channel URL")
         }
-        return LiveTVPrototypeChannel(
+        return LiveTVChannel(
             id: "public-test:\(id)", number: number, name: name, category: category,
             symbol: "tv", accent: (number - 1) % 6, source: .iptv,
             tagline: tagline, logoURL: logoURL, streamURL: streamURL,

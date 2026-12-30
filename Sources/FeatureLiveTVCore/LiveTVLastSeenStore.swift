@@ -8,20 +8,20 @@ public struct LiveTVLastSeenSnapshot: Codable, Equatable, Sendable {
 
     public struct Entry: Codable, Equatable, Sendable {
         public let nativeID: String
-        public let channel: LiveTVPrototypeChannel
+        public let channel: LiveTVChannel
     }
 
     public struct Source: Codable, Equatable, Sendable {
         public let sourceID: String
         public let accountID: String
-        public let kind: LiveTVPrototypeSource
+        public let kind: LiveTVSource
         /// Legacy documents lack a viewer scope and cannot establish whose lineup they
         /// contain.
         public let viewerScopeID: String?
         public let entries: [Entry]
 
         public init(
-            sourceID: String, accountID: String, kind: LiveTVPrototypeSource,
+            sourceID: String, accountID: String, kind: LiveTVSource,
             entries: [Entry], viewerScopeID: String? = nil
         ) {
             self.sourceID = sourceID

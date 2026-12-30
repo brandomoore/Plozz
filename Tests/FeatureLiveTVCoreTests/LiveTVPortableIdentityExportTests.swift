@@ -33,12 +33,12 @@ final class LiveTVPortableIdentityExportTests: XCTestCase {
         XCTAssertEqual(second.imports.guideSources.first?.id, secondGuideID)
         XCTAssertEqual(first.model.currentProgram(for: channelID)?.title, "Automatic programme")
         XCTAssertEqual(second.model.currentProgram(for: channelID)?.title, "Automatic programme")
-        let restored = LiveTVPrototypeImportModel(
+        let restored = LiveTVImportModel(
             configuration: first.configuration,
             loader: PortableGuideFixtureLoader(guideURL: first.imports.guideSources[0].source.url),
             cache: first.cache
         )
-        let restoredModel = LiveTVPrototypeModel(now: first.model.now, channels: [])
+        let restoredModel = LiveTVModel(now: first.model.now, channels: [])
         await restored.restoreCachedCatalog(into: restoredModel, now: first.model.now)
         XCTAssertEqual(restored.guideSources.first?.id, firstGuideID)
         XCTAssertEqual(restoredModel.currentProgram(for: channelID)?.title, "Automatic programme")
@@ -226,8 +226,8 @@ final class LiveTVPortableIdentityExportTests: XCTestCase {
 
     @MainActor
     private func guideDevice(guideHost: String = "example.test") async throws -> (
-        cache: LiveTVIndexedCache, imports: LiveTVPrototypeImportModel,
-        model: LiveTVPrototypeModel, configuration: LiveTVSourcesConfiguration
+        cache: LiveTVIndexedCache, imports: LiveTVImportModel,
+        model: LiveTVModel, configuration: LiveTVSourcesConfiguration
     ) {
         let cache = try fixture()
         let source = LiveTVPlaylistSource(
@@ -236,10 +236,10 @@ final class LiveTVPortableIdentityExportTests: XCTestCase {
         )
         let guideURL = try XCTUnwrap(URL(string: "https://\(guideHost)/guide.xml?token=guide-secret"))
         let configuration = LiveTVSourcesConfiguration(playlists: [source])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: configuration, loader: PortableGuideFixtureLoader(guideURL: guideURL), cache: cache
         )
-        let model = LiveTVPrototypeModel(now: Date(), channels: [])
+        let model = LiveTVModel(now: Date(), channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 1)
         XCTAssertEqual(imports.programCount, 1)
@@ -288,13 +288,13 @@ final class LiveTVPortableIdentityExportTests: XCTestCase {
         }
 
         func loadGuide(
-            from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+            from url: URL, channels: [LiveTVChannel], now: Date
         ) async throws -> LiveTVGuideImport {
             try LiveTVXMLTVParser().parseXML(data: xml(now: now), channels: channels, now: now)
         }
 
         func loadIndexedGuide(
-            from url: URL, sourceID: String, channels: [LiveTVPrototypeChannel], now: Date,
+            from url: URL, sourceID: String, channels: [LiveTVChannel], now: Date,
             cache: LiveTVIndexedCache, lookbackDays: Int, lookaheadDays: Int
         ) async throws -> LiveTVGuideImport {
             try await cache.importGuide(

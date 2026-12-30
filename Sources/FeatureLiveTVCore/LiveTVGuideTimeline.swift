@@ -1,7 +1,7 @@
 import Foundation
 
 public struct LiveTVGuideSlot: Identifiable, Equatable, Sendable {
-    public let program: LiveTVPrototypeProgram?
+    public let program: LiveTVProgram?
     public let start: Date
     public let end: Date
 
@@ -15,7 +15,7 @@ public struct LiveTVGuideSlot: Identifiable, Equatable, Sendable {
 
 public enum LiveTVGuideTimeline {
     public static func slots(
-        programs: [LiveTVPrototypeProgram],
+        programs: [LiveTVProgram],
         from start: Date,
         to end: Date
     ) -> [LiveTVGuideSlot] {

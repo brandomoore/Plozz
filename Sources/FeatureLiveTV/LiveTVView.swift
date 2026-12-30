@@ -6,9 +6,9 @@ import SwiftUI
 #if DEBUG
 #endif
 
-public struct LiveTVPrototypePlayback {
+public struct LiveTVPlayback {
     public let paneID: UUID
-    public let channel: LiveTVPrototypeChannel
+    public let channel: LiveTVChannel
     public let input: LiveChannelInput
     public let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
     public let previousChannel: () -> Void
@@ -48,12 +48,12 @@ public struct LiveTVPrototypePlayback {
     public let guideOverlay: (LiveChannelGuideEmbedding) -> AnyView
 }
 
-private struct PrototypeExternalPlayback: Equatable {
+private struct LiveTVExternalPlayback: Equatable {
     let paneID: UUID
     let preparedID: UUID
 }
 
-private struct PrototypeSearchBookmark {
+private struct LiveTVSearchBookmark {
     let category: String?
     let row: LiveTVGuideRowID?
     let guideOffset: TimeInterval
@@ -61,10 +61,10 @@ private struct PrototypeSearchBookmark {
     let timelineOffset: CGFloat
 }
 
-public struct LiveTVPrototypeView<PlayerContent: View>: View {
-    @State private var model: LiveTVPrototypeModel
+public struct LiveTVView<PlayerContent: View>: View {
+    @State private var model: LiveTVModel
     @State private var preview: LiveTVPreviewController
-    @State private var imports: LiveTVPrototypeImportModel
+    @State private var imports: LiveTVImportModel
     @State private var playback: LiveTVPlaybackCoordinator
     @State private var previewActivity: LiveTVPreviewActivity?
     #if os(tvOS)
@@ -83,7 +83,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     #endif
     @State private var pendingServerRefresh = false
-    @State private var sheet: PrototypeSheet?
+    @State private var sheet: LiveTVSheet?
     @State private var isPortraitCanvas = false
     @State private var needsPreviewChoice = false
     @State private var selectedChannelID: String?
@@ -93,14 +93,14 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var searchRetainsToolbar = false
     #endif
     #if os(tvOS)
-    @State private var searchScope: PrototypeSearchScope = .channels
+    @State private var searchScope: LiveTVSearchScope = .channels
     @State private var guideSlideID: UUID?
     @State private var activeGuideSlide: UUID?
     @State private var completedGuideSlide: UUID?
     @State private var cornerHeaderHeight: CGFloat?
     #endif
     @State private var searchFocusRequest = 0
-    @State private var searchOrigin: PrototypeSearchBookmark?
+    @State private var searchOrigin: LiveTVSearchBookmark?
     @State private var pendingSearchCategory: String?
     @State private var showsCategoryDirectory: Bool
     @State private var startsWithCategories: Bool
@@ -117,19 +117,19 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var toolbarControlsBottom: CGFloat?
     @State private var categoryFocusRequest = 0
     @State private var sidebarRestoresCategoryFocus = false
-    @State private var sidebarLastFocusedControl: PrototypeBrowseSidebar.Control?
+    @State private var sidebarLastFocusedControl: LiveTVBrowseSidebar.Control?
     @State private var guideHasFocus = false
     @State private var toolbarFocusRequest = 0
-    @State private var focusedProgram: LiveTVPrototypeProgram?
+    @State private var focusedProgram: LiveTVProgram?
     @State private var loadedRequest: Int?
     @State private var interruptedRequest: Int?
     @State private var guideOffset: TimeInterval = 0
     @State private var timelineOffset: CGFloat = 0
-    @State private var timeAnchor = LiveTVPrototypeImportModel.guideStart(at: Date())
+    @State private var timeAnchor = LiveTVImportModel.guideStart(at: Date())
     @State private var pendingSheetWatch: SheetWatch?
     private enum SheetWatch {
         case live(String)
-        case archive(LiveTVPrototypeProgram)
+        case archive(LiveTVProgram)
     }
     @State private var pendingServerConnection = false
     @State private var pendingIPTVConnection = false
@@ -137,7 +137,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var pendingIPTVMode: IPTVCredential.Mode = .playlist
     @Environment(\.managedProviderSetupRouter) private var providerSetupRouter
     @Environment(ProfilesModel.self) private var profiles: ProfilesModel?
-    @State private var externalPlayback: PrototypeExternalPlayback?
+    @State private var externalPlayback: LiveTVExternalPlayback?
     @State private var multiviewSelection: LiveTVMultiviewSelection?
     @State private var multiviewEditingInsets: EdgeInsets?
     @State private var multiviewFocusPresented = false
@@ -205,7 +205,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private let onExpandedChange: (Bool) -> Void
     private let onOpenTitle: ((MediaItem) -> Void)?
     private let onShowSettings: (() -> Void)?
-    private let player: (LiveTVPrototypePlayback) -> PlayerContent
+    private let player: (LiveTVPlayback) -> PlayerContent
 
     public init(
         isActive: Bool = true,
@@ -229,7 +229,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         catalogCache: LiveTVIndexedCache? = nil,
         lastSeenStore: (any LiveTVLastSeenStoring)? = nil,
         sourceLoader: (any LiveTVSourceLoading)? = nil,
-        importModel: LiveTVPrototypeImportModel? = nil,
+        importModel: LiveTVImportModel? = nil,
         profileID: String = ProfileStore.defaultProfileID,
         preferencesNamespace: String?,
         libraryService: LibraryChannelService? = nil,
@@ -244,7 +244,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         homeAuthorizationID: String? = nil,
         onOpenTitle: ((MediaItem) -> Void)? = nil,
         onShowSettings: (() -> Void)? = nil,
-        @ViewBuilder player: @escaping (LiveTVPrototypePlayback) -> PlayerContent
+        @ViewBuilder player: @escaping (LiveTVPlayback) -> PlayerContent
     ) {
         self.isActive = isActive
         self.preloadsCatalog = preloadsCatalog
@@ -296,7 +296,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             LiveTVSourceManagementModel(store: $0, canMutate: { false })
         }
         _sources = State(initialValue: sources)
-        let imports = importModel ?? LiveTVPrototypeImportModel(
+        let imports = importModel ?? LiveTVImportModel(
             configuration: .empty, loader: sourceLoader ?? LiveTVSourceLoader(),
             serverProviderResolver: currentResolver, cache: catalogCache, lastSeen: lastSeenStore
         )
@@ -310,7 +310,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #else
         let isLargeCatalog = false
         #endif
-        let model = LiveTVPrototypeModel(
+        let model = LiveTVModel(
             now: Date(), scenario: .noGuide,
             isLargeCatalog: isLargeCatalog,
             channels: [], preferencesStore: preferencesStore
@@ -336,7 +336,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
         _preview = State(initialValue: preview)
         let libraryResolver: @MainActor @Sendable (
-            LiveTVPrototypeChannel
+            LiveTVChannel
         ) throws -> LiveTVLibraryChannelReference? = { [weak libraryService] channel in
             guard let libraryService, channel.source == .plozz, libraryIsAuthorized(),
                   let definition = libraryService.definitions.first(where: {
@@ -359,7 +359,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             libraryChannelResolver: libraryResolver
         )
         let authorizes: @MainActor @Sendable (
-            LiveTVPrototypeChannel, LiveTVServerChannelReference?
+            LiveTVChannel, LiveTVServerChannelReference?
         ) -> Bool = { channel, reference in
             isProfileAuthorized() && (sources?.hasLoaded ?? true)
                 && (channel.source != .plozz || libraryIsAuthorized())
@@ -409,7 +409,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             #else
             let displayFrame: CGRect? = nil
             #endif
-            let layout = PrototypePreviewLayout(
+            let layout = LiveTVPreviewLayout(
                 size: geometry.size, safeAreaInsets: geometry.safeAreaInsets,
                 navigationInset: isMultiviewWorkspace ? 0 : navigationInset,
                 nativeNavigation: usesNativeFullscreen && !isMultiviewWorkspace,
@@ -497,7 +497,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     .frame(width: videoFrame.width, height: videoFrame.height)
                     #endif
                     #if !os(tvOS)
-                    .clipShape(PrototypeVideoClip(
+                    .clipShape(LiveTVVideoClip(
                         reflectionHeight: reflectionHeight,
                         topReflectionHeight: topReflectionHeight,
                         leftReflectionWidth: layoutDirection == .rightToLeft ? trailingReflectionWidth : leadingReflectionWidth,
@@ -507,7 +507,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     #if os(tvOS)
                     .clipShape(.rect(cornerRadius: LiveTVGuidePanel.radius)
                         .inset(by: cornerPreview ? 0 : -max(backgroundFrame.width, backgroundFrame.height)))
-                    .modifier(PrototypeVideoPlacement(frame:
+                    .modifier(LiveTVVideoPlacement(frame:
                         !usesMultiviewLayout && layoutDirection == .rightToLeft
                             ? CGRect(x: geometry.size.width - videoFrame.maxX, y: videoFrame.minY,
                                      width: videoFrame.width, height: videoFrame.height)
@@ -587,11 +587,11 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 #if os(tvOS)
                 .focusSection()
                 #else
-                .environment(\.prototypeScrollTopBoundary, geometry.frame(in: .global).minY + layout.bounds.minY)
+                .environment(\.liveTVScrollTopBoundary, geometry.frame(in: .global).minY + layout.bounds.minY)
                 #endif
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 #if os(iOS)
-                .contentShape(PrototypeGuideHitRegion(
+                .contentShape(LiveTVGuideHitRegion(
                     top: layout.heroHeight > 0 ? max(0, layout.videoFrame.maxY) : 0,
                     sidebarWidth: layout.sidebarWidth > 0 ? max(0, layout.videoFrame.minX) : 0,
                     sidebarOnTrailing: layoutDirection == .rightToLeft))
@@ -673,11 +673,11 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 }
             }
             #elseif os(iOS)
-            .background(PrototypeToolbarBottomReader {
+            .background(LiveTVToolbarBottomReader {
                 if !expanded, $0 > 0 { toolbarControlsBottom = $0 }
             })
             .toolbar {
-                PrototypeTouchBrowseToolbar(
+                LiveTVTouchBrowseToolbar(
                     model: model, configuration: browseConfiguration,
                     isSearching: isSearching || searchRetainsToolbar,
                     showsDirectory: usesCategoryDirectory(layout),
@@ -699,7 +699,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(expanded ? .hidden : .visible, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .modifier(PrototypeToolbarSearch(
+            .modifier(LiveTVToolbarSearch(
                 query: $model.query,
                 isPresented: Binding(
                     get: { isSearching },
@@ -794,9 +794,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         for pane: LiveTVMultiviewPane, prepared: LiveTVPreparedStream, reflectionHeight: CGFloat = 0,
         topReflectionHeight: CGFloat = 0, leadingReflectionWidth: CGFloat = 0,
         trailingReflectionWidth: CGFloat = 0, isPreviewVisible: Bool = false
-    ) -> LiveTVPrototypePlayback {
+    ) -> LiveTVPlayback {
         let presentationID = playback.presentationID
-        return LiveTVPrototypePlayback(
+        return LiveTVPlayback(
             paneID: pane.id,
             channel: prepared.channel, input: prepared.input,
             authenticatedHTTPResolver: playbackResolvers,
@@ -878,7 +878,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         )
     }
 
-    private var tuningLineup: [LiveTVPrototypeChannel] {
+    private var tuningLineup: [LiveTVChannel] {
         let visible = model.visibleChannels
         let visibleIDs = Set(visible.map(\.id))
         let sequence = channelSequenceBuilder?() ?? channelSequence
@@ -888,7 +888,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     private func onNowItems(around channelID: String) -> [LiveChannelOnNowItem] {
         let lineup = tuningLineup
-        let ordered: [LiveTVPrototypeChannel]
+        let ordered: [LiveTVChannel]
         if let index = lineup.firstIndex(where: { $0.id == channelID }) {
             ordered = Array(lineup[index...] + lineup[..<index])
         } else {
@@ -904,7 +904,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private func stopPlayer(paneID: UUID, preparedID: UUID) {
         guard let pane = multiview.panes.first(where: { $0.id == paneID }),
               pane.preparation.current?.id == preparedID else { return }
-        if externalPlayback == PrototypeExternalPlayback(paneID: paneID, preparedID: preparedID) {
+        if externalPlayback == LiveTVExternalPlayback(paneID: paneID, preparedID: preparedID) {
             externalPlayback = nil
         }
         if multiview.isEnabled, multiview.panes.count > 1 {
@@ -969,7 +969,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private var sheetContent: some View {
         playerAndGuideSurface
         .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortraitCanvas = $0 }
-        .modifier(PrototypeSheetPresentation(selection: $sheet, onDismiss: {
+        .modifier(LiveTVSheetPresentation(selection: $sheet, onDismiss: {
             if let item = pendingLibraryNavigation {
                 pendingLibraryNavigation = nil
                 openLibraryItem(item)
@@ -986,7 +986,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             } else if let request = pendingSheetWatch {
                 pendingSheetWatch = nil
                 let id: String
-                let archive: LiveTVPrototypeProgram?
+                let archive: LiveTVProgram?
                 switch request {
                 case .live(let channelID):
                     id = channelID
@@ -1001,7 +1001,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 tune(id, archiveProgram: archive)
             }
         }) { destination in
-            PrototypeSheetContent(
+            LiveTVSheetContent(
                 model: model, imports: imports, destination: destination,
                 reload: requestCatalogRefresh,
                 showGuide: {
@@ -1135,7 +1135,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             guard let channelID = playback.preparation.current?.channel.id else { return }
             await imports.reloadServerGuides(
                 channelIDs: [channelID],
-                from: model.now.addingTimeInterval(-LiveTVPrototypeImportModel.guideLookback),
+                from: model.now.addingTimeInterval(-LiveTVImportModel.guideLookback),
                 to: model.now, into: model
             )
         }
@@ -1259,7 +1259,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         .onChange(of: libraryCatalogRevision, initial: true) { _, revision in
             guard let revision else { return }
             publishLibraryGuide(
-                channelIDs: Set(revision.channels.prefix(PrototypeGuideWindowRequest.rowLimit).map(\.id)),
+                channelIDs: Set(revision.channels.prefix(LiveTVGuideWindowRequest.rowLimit).map(\.id)),
                 range: DateInterval(start: timeAnchor, duration: 6 * 3_600)
             )
         }
@@ -1358,7 +1358,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         .onChange(of: sheet?.id) { previous, _ in
             if sheet != nil { playback.cancelWatch() }
             else {
-                if previous == PrototypeSheet.sources.id, isProfileAuthorized() { model.reloadPreferences() }
+                if previous == LiveTVSheet.sources.id, isProfileAuthorized() { model.reloadPreferences() }
                 managesLibraryChannels = false
                 showsScanSources = false
             }
@@ -1419,7 +1419,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 hasBeenActive = true
                 model.synchronizeClock()
                 if guideOffset == 0, timelineOffset == 0 {
-                    let current = LiveTVPrototypeImportModel.guideStart(at: model.now)
+                    let current = LiveTVImportModel.guideStart(at: model.now)
                     if timeAnchor != current { timeAnchor = current }
                 }
                 model.reloadPreferences()
@@ -1467,12 +1467,12 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     @ViewBuilder
-    private func guideContent(_ layout: PrototypePreviewLayout, canvasWidth: CGFloat) -> some View {
+    private func guideContent(_ layout: LiveTVPreviewLayout, canvasWidth: CGFloat) -> some View {
         let catalogIsEmpty = model.channels.isEmpty && !isInitialCatalogLoading && sources?.hasLoaded != false
         let showsSourceEmptyState = catalogIsEmpty && libraryIssue == nil && libraryGuideIssue == nil
         ZStack(alignment: .topLeading) {
             if let sources, (!sources.hasLoaded && sources.loadIssue != nil) || sourceApplicationFailed {
-                PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
+                LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
                     LiveTVSourceLoadState(
                         issue: sources.loadIssue,
                         applicationFailed: sourceApplicationFailed,
@@ -1482,14 +1482,14 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             } else if catalogIsEmpty, let automaticChannels,
                       automaticChannels.needsEmptyState, canManageLibraryChannels,
                       !enrollment.statuses.contains(where: { $0.failure != nil }) {
-                PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
+                LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
                     LiveTVAutomaticChannelsEmptyView(state: automaticChannels) {
                         managesLibraryChannels = true
                         sheet = .sources
                     }
                 }
             } else if showsSourceEmptyState, blockedPlaylistCount > 0 {
-                PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
+                LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
                     ContentUnavailableView {
                         Label("Source approval needed", systemImage: "lock")
                     } description: {
@@ -1501,7 +1501,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             } else if showsSourceEmptyState, let sources,
                       sources.configuration.playlists.isEmpty && browseConfiguration.servers.isEmpty {
                 HomeAmbientMeshBackground(isActive: isActive && isGuidePresented && sheet == nil && !showsPreviewIntroduction)
-                PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
+                LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
                     LiveTVSetupWelcome(
                         addPlaylist: {
                             if providerSetupRouter != nil { requestIPTVConnection() }
@@ -1523,7 +1523,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             } else if showsSourceEmptyState, let sources,
                       !sources.configuration.playlists.contains(where: \.isEnabled),
                       !browseConfiguration.servers.contains(where: \.isEnabled) {
-                PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
+                LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
                     ContentUnavailableView {
                         Label("Your sources are paused", systemImage: "pause.circle")
                     } description: {
@@ -1539,23 +1539,23 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     @ViewBuilder
-    private func catalogGuideContent(_ layout: PrototypePreviewLayout, canvasWidth: CGFloat) -> some View {
+    private func catalogGuideContent(_ layout: LiveTVPreviewLayout, canvasWidth: CGFloat) -> some View {
         #if os(tvOS)
         if isSearching {
-            PrototypeGuidePlacement(frame: layout.bounds, canvasWidth: canvasWidth) {
-                PrototypeNativeSearch(
+            LiveTVGuidePlacement(frame: layout.bounds, canvasWidth: canvasWidth) {
+                LiveTVNativeSearch(
                     query: $model.query, restoresGuideFocus: preview.isRestoringGuideFocus,
                     isPresented: isActive && isGuidePresented && sheet == nil,
                     close: closeSearch, editing: { controlsActive = true }
                 ) { dismissSearch in
-                    VStack(alignment: .leading, spacing: PrototypeLayout.smallGap) {
+                    VStack(alignment: .leading, spacing: LiveTVLayout.smallGap) {
                         if let multiviewSelection {
                             LiveTVMultiviewGuideSelectionHeader(
                                 selection: multiviewSelection, cancel: finishMultiviewSelection)
                         }
                         searchScopePicker
                         if searchScope == .channels {
-                            PrototypeSearchSummary(channelCount: model.visibleChannels.count, category: model.category)
+                            LiveTVSearchSummary(channelCount: model.visibleChannels.count, category: model.category)
                         }
                         searchResults(closeSearch: dismissSearch)
                     }
@@ -1569,20 +1569,20 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             }
             .transition(.opacity)
         } else {
-            PrototypeGuidePlacement(frame: layout.browseFrame, canvasWidth: canvasWidth) {
+            LiveTVGuidePlacement(frame: layout.browseFrame, canvasWidth: canvasWidth) {
                 browsingContent(layout)
             }
             .transition(.opacity)
         }
         #else
-        PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
+        LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
             browsingContent(layout)
         }
         #endif
     }
 
     @ViewBuilder
-    private func sourceSetupDestination(_ destination: PrototypeSheet) -> some View {
+    private func sourceSetupDestination(_ destination: LiveTVSheet) -> some View {
         let presentation: LiveTVSourcesView.Presentation = switch destination {
         case .addSource: .addSource
         default: .page
@@ -1642,7 +1642,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                                 SettingsSectionGroup {
                                     Text("Channel checks are unavailable. Your channel preferences are unchanged.")
                                     Button("Retry", action: scanBinding.retry)
-                                        .buttonStyle(PrototypeButtonStyle())
+                                        .buttonStyle(LiveTVButtonStyle())
                                 }
                             }
                         } else {
@@ -1679,8 +1679,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
     }
 
-    private var libraryCatalogRevision: PrototypeLibraryCatalogRevision? {
-        libraryService.map { PrototypeLibraryCatalogRevision(service: $0, isAuthorized: libraryIsAuthorized()) }
+    private var libraryCatalogRevision: LiveTVLibraryCatalogRevision? {
+        libraryService.map { LiveTVLibraryCatalogRevision(service: $0, isAuthorized: libraryIsAuthorized()) }
     }
 
     private var canManageLibraryChannels: Bool {
@@ -1916,8 +1916,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
     }
 
-    private func browseToolbar(_ layout: PrototypePreviewLayout) -> some View {
-        PrototypeBrowseToolbar(
+    private func browseToolbar(_ layout: LiveTVPreviewLayout) -> some View {
+        LiveTVBrowseToolbar(
             model: model, active: $controlsActive,
             focusRequest: toolbarFocusRequest,
             compact: layout.contentFrame.width < 650,
@@ -1928,10 +1928,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         )
         .modifier(LiveTVMultiviewGuideExit(
             cancel: multiviewSelection == nil ? nil : finishMultiviewSelection))
-        .prototypeFocusGate(blocksBrowseControls)
+        .liveTVFocusGate(blocksBrowseControls)
     }
 
-    private func usesCategoryDirectory(_ layout: PrototypePreviewLayout) -> Bool {
+    private func usesCategoryDirectory(_ layout: LiveTVPreviewLayout) -> Bool {
         #if os(iOS)
         showsCategoryDirectory && layout.availableSidebarWidth == 0
         #else
@@ -1939,15 +1939,15 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
     }
 
-    private func browsingContent(_ layout: PrototypePreviewLayout) -> some View {
-        PrototypeBrowseLayout(
+    private func browsingContent(_ layout: LiveTVPreviewLayout) -> some View {
+        LiveTVBrowseLayout(
             layout: layout, extendsGuideToEdges: !usesCategoryDirectory(layout) && !isSearching
         ) {
             browsingHeader(layout)
         } sidebar: {
             browsingSidebar
         } guide: {
-            VStack(spacing: PrototypeLayout.toolbarGuideGap) {
+            VStack(spacing: LiveTVLayout.toolbarGuideGap) {
                 #if os(tvOS)
                 if layout.availableSidebarWidth == 0 {
                     browseToolbar(layout)
@@ -1957,7 +1957,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     if isInitialCatalogLoading || model.categoryChannelCount(nil) == 0 {
                         guideBrowser(closeSearch: closeSearch)
                     } else {
-                        PrototypeCategoryDirectory(
+                        LiveTVCategoryDirectory(
                             categories: model.browsingCategories, totalCount: model.categoryChannelCount(nil),
                             returnCategory: categoryDirectoryReturnID, select: { showCategory($0) }
                         )
@@ -1973,7 +1973,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                         leadingExit: layout.availableSidebarWidth > 0 && categorySidebarCollapsed
                             ? revealCategories : nil
                     )
-                    .prototypeFocusGate(usesNativeFullscreen && controlsActive && !categorySidebarCollapsed)
+                    .liveTVFocusGate(usesNativeFullscreen && controlsActive && !categorySidebarCollapsed)
                 }
             }
         }
@@ -1983,9 +1983,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private var browsingSidebar: some View {
         Group {
             if isInitialCatalogLoading {
-                PrototypeLoadingSidebar()
+                LiveTVLoadingSidebar()
             } else {
-                PrototypeBrowseSidebar(
+                LiveTVBrowseSidebar(
                     model: model, configuration: browseConfiguration, serverChoices: serverChoices, active: $controlsActive,
                     lastFocusedControl: $sidebarLastFocusedControl,
                     focusRequest: toolbarFocusRequest, isSearching: isSearching,
@@ -2004,14 +2004,14 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     cancel: multiviewSelection == nil ? nil : finishMultiviewSelection))
             }
         }
-        .prototypeFocusGate(blocksBrowseControls)
+        .liveTVFocusGate(blocksBrowseControls)
         #if os(tvOS)
-        .prototypeFocusGate(!controlsActive && !model.guideChannels.isEmpty)
+        .liveTVFocusGate(!controlsActive && !model.guideChannels.isEmpty)
         #endif
     }
 
     @ViewBuilder
-    private func browsingHeader(_ layout: PrototypePreviewLayout) -> some View {
+    private func browsingHeader(_ layout: LiveTVPreviewLayout) -> some View {
         #if os(iOS)
         if layout.heroHeight > 0 {
             Color.clear
@@ -2021,7 +2021,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
         #else
         ZStack(alignment: .bottomLeading) {
-            PrototypePreviewHero(
+            LiveTVPreviewHero(
                 channel: heroChannel, program: heroProgram, layout: layout,
                 watch: { if let id = heroChannel?.id { tune(id) } },
                 watchTitle: multiviewSelection?.title,
@@ -2059,7 +2059,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     .foregroundStyle(palette.secondaryText)
                 if let reloadLibrary {
                     Button("Retry Plozz channels", action: reloadLibrary)
-                        .buttonStyle(PrototypeButtonStyle())
+                        .buttonStyle(LiveTVButtonStyle())
                 }
             }
             if let pendingScanOfferSourceID, !isSearching {
@@ -2074,7 +2074,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private func guideBrowser(
         closeSearch: @escaping () -> Void, leadingExit: (() -> Void)? = nil
     ) -> some View {
-        PrototypeBrowser(
+        LiveTVBrowser(
             model: model, imports: imports,
             selectedID: $selectedChannelID, selectedRowID: $selectedRowID,
             railActive: $controlsActive, focusedProgram: $focusedProgram, hasFocus: $guideHasFocus,
@@ -2148,7 +2148,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         categoryFocusRequest &+= 1
         let request = categoryFocusRequest
         categorySidebarRevealing = true
-        withAnimation(reduceMotion ? nil : PrototypeLayout.sidebarAnimation, completionCriteria: .removed) {
+        withAnimation(reduceMotion ? nil : LiveTVLayout.sidebarAnimation, completionCriteria: .removed) {
             categorySidebarCollapsed = false
             controlsActive = true
         } completion: {
@@ -2162,8 +2162,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     #if os(tvOS)
     private var searchScopePicker: some View {
         Picker("Search in", selection: $searchScope) {
-            Text("Channels").tag(PrototypeSearchScope.channels)
-            Text("Programs").tag(PrototypeSearchScope.programs)
+            Text("Channels").tag(LiveTVSearchScope.channels)
+            Text("Programs").tag(LiveTVSearchScope.programs)
         }
         .pickerStyle(.segmented)
         .frame(maxWidth: 640, alignment: .leading)
@@ -2181,7 +2181,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         if isInitialCatalogLoading || model.channels.isEmpty {
             guideBrowser(closeSearch: closeSearch)
         } else {
-            PrototypeMobileSearchResults(
+            LiveTVMobileSearchResults(
                 model: model, imports: imports,
                 selectCategory: { category in
                     guard model.matchingCategories.contains(category) else { return }
@@ -2197,9 +2197,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
         #else
         if searchScope == .channels {
-            VStack(alignment: .leading, spacing: PrototypeLayout.smallGap) {
+            VStack(alignment: .leading, spacing: LiveTVLayout.smallGap) {
                 if !model.matchingCategories.isEmpty {
-                    PrototypeCategorySearchResults(categories: model.matchingCategoryResults) { category in
+                    LiveTVCategorySearchResults(categories: model.matchingCategoryResults) { category in
                         guard model.matchingCategories.contains(category) else { return }
                         pendingSearchCategory = category
                         closeSearch()
@@ -2221,7 +2221,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     watch: { tune($0.id) },
                     showDetails: { sheet = .program($0) }
                 )
-                .padding(PrototypeLayout.sectionGap)
+                .padding(LiveTVLayout.sectionGap)
             }
             .accessibilityIdentifier("live-tv-program-search-results")
         }
@@ -2327,7 +2327,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
     }
 
-    private var heroChannel: LiveTVPrototypeChannel? {
+    private var heroChannel: LiveTVChannel? {
         (selectedChannelID ?? model.playingChannelID).flatMap { model.channel(id: $0) }
             ?? model.visibleChannels.first
     }
@@ -2338,7 +2338,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         return enabled.subtracting(imports.configuration.playlists.map(\.id)).count
     }
 
-    private var heroProgram: LiveTVPrototypeProgram? {
+    private var heroProgram: LiveTVProgram? {
         if let focusedProgram, focusedProgram.channelID == heroChannel?.id { return focusedProgram }
         return heroChannel.flatMap { model.currentProgram(for: $0.id) }
     }
@@ -2439,7 +2439,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     private func updateExternalPlayback(_ continuing: Bool, paneID: UUID, preparedID: UUID) {
-        let identity = PrototypeExternalPlayback(paneID: paneID, preparedID: preparedID)
+        let identity = LiveTVExternalPlayback(paneID: paneID, preparedID: preparedID)
         if !continuing {
             if externalPlayback == identity { externalPlayback = nil }
             updatePlaybackAvailability()
@@ -2499,7 +2499,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #if os(tvOS)
         onExpandedChange(true)
         #endif
-        searchOrigin = PrototypeSearchBookmark(
+        searchOrigin = LiveTVSearchBookmark(
             category: model.category, row: selectedRowID,
             guideOffset: guideOffset, timeAnchor: timeAnchor, timelineOffset: timelineOffset
         )
@@ -2509,7 +2509,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
         guideOffset = 0
         timelineOffset = 0
-        timeAnchor = LiveTVPrototypeImportModel.guideStart(at: model.now)
+        timeAnchor = LiveTVImportModel.guideStart(at: model.now)
         #if os(tvOS)
         selectedRowID = model.guideChannels.first?.id
         selectedChannelID = selectedRowID?.channelID
@@ -2632,7 +2632,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
     }
 
-    private func hideChannel(_ channel: LiveTVPrototypeChannel, from row: LiveTVGuideRowID) {
+    private func hideChannel(_ channel: LiveTVChannel, from row: LiveTVGuideRowID) {
         let replacement = LiveTVGuideFocusTarget.rowAfterHiding(row, in: model.guideChannels)
         guard model.hideChannel(channel) else { return }
         selectedRowID = replacement
@@ -2705,7 +2705,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     private func tune(_ id: String, origin: LiveTVGuideRowID? = nil, expandsPlayer: Bool = true,
-                      archiveProgram: LiveTVPrototypeProgram? = nil, fromGuide: Bool = true) {
+                      archiveProgram: LiveTVProgram? = nil, fromGuide: Bool = true) {
         guard activity.acceptsInteraction else {
             let phase = scenePhase == .active ? "active" : scenePhase == .background ? "background" : "inactive"
             HandoffDiagnostics.emit(
@@ -2752,7 +2752,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             let guideSnapshot = isProgramSearch ? [] : model.guideChannels
             let rowCount = isProgramSearch ? unhiddenCatalog.count : guideSnapshot.count
             let builder: @Sendable () -> LiveTVChannelSequence = {
-                let channels: [LiveTVPrototypeChannel]
+                let channels: [LiveTVChannel]
                 if isProgramSearch {
                     channels = unhiddenCatalog.filter { programSearchAllowed.contains($0.id) }
                 } else {
@@ -2833,8 +2833,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 }
 
-struct PrototypeImportStatus: View {
-    let imports: LiveTVPrototypeImportModel
+struct LiveTVImportStatus: View {
+    let imports: LiveTVImportModel
     let listedChannels: Int
 
     var body: some View {

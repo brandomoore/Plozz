@@ -5,7 +5,7 @@ import XCTest
 @testable import FeatureLiveTV
 
 @MainActor
-final class PrototypeGuideWindowRequestTests: XCTestCase {
+final class LiveTVGuideWindowRequestTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testLargeCatalogOnlyRequestsTheCurrentNeighborhood() throws {
@@ -53,12 +53,12 @@ final class PrototypeGuideWindowRequestTests: XCTestCase {
         rows: [LiveTVGuideRowID], anchorIndex: Int? = nil,
         enabledSourceIDs: Set<String> = ["guide"], end: Date? = nil,
         mappings: [String: LiveTVGuideMappingOverride] = [:]
-    ) -> PrototypeGuideWindowRequest? {
-        let imports = LiveTVPrototypeImportModel(
+    ) -> LiveTVGuideWindowRequest? {
+        let imports = LiveTVImportModel(
             playlistURL: URL(string: "https://example.invalid/channels.m3u")!,
             guideURL: URL(string: "https://example.invalid/guide.xml")!
         )
-        return PrototypeGuideWindowRequest(
+        return LiveTVGuideWindowRequest(
             rows: rows, anchorIndex: anchorIndex, from: start, to: end ?? start.addingTimeInterval(21_600),
             sources: imports.guideSources, enabledSourceIDs: enabledSourceIDs, mappings: mappings
         )

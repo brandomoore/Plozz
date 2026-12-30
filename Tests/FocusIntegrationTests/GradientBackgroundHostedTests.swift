@@ -52,7 +52,7 @@ final class GradientBackgroundHostedTests: XCTestCase {
                         preventsAccidentalExit: false,
                         content: { destination, active in
                             guard destination == .liveTV else { return AnyView(Color.clear) }
-                            return AnyView(LiveTVPrototypeView(
+                            return AnyView(LiveTVView(
                                 isActive: active, usesNativeFullscreen: true,
                                 sourceStore: GradientEmptyLiveTVSources(),
                                 profileID: namespace, preferencesNamespace: namespace,

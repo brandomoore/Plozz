@@ -195,7 +195,7 @@ final class IPTVGuideRefreshTests: XCTestCase {
             GuideRefreshTransport.state.reset()
             try await checkGuideFirst(data: data)
             let channels = source.channels.enumerated().map { offset, sample in
-                LiveTVPrototypeChannel(
+                LiveTVChannel(
                     id: "sample-\(offset)", number: offset + 1, name: sample.name,
                     category: "Test", symbol: "tv", accent: 0, source: .iptv, tagline: "",
                     guideID: sample.id
@@ -204,7 +204,7 @@ final class IPTVGuideRefreshTests: XCTestCase {
             let now = Date(timeIntervalSince1970: manifest.capturedAt)
             let parser = LiveTVXMLTVParser()
             let parsed = try parser.parse(gzipData: data, channels: channels, now: now)
-            var indexed: [LiveTVPrototypeProgram] = []
+            var indexed: [LiveTVProgram] = []
             _ = try parser.parseIndexed(data: data, channels: channels, now: now) { indexed.append($0) }
             XCTAssertEqual(parsed.programs.count, indexed.count, source.name)
             XCTAssertTrue(
@@ -243,7 +243,7 @@ final class IPTVGuideRefreshTests: XCTestCase {
                 XCTFail("A metadata-only request must not produce programme rows.")
             }
             let channels = metadata.guideChannels.sorted { $0.key < $1.key }.enumerated().map { offset, entry in
-                LiveTVPrototypeChannel(
+                LiveTVChannel(
                     id: "station-\(offset)", number: offset + 1, name: entry.value.first ?? entry.key,
                     category: "Test", symbol: "tv", accent: 0, source: .iptv, tagline: "", guideID: entry.key
                 )

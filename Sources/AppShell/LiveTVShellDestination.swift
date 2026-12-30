@@ -155,7 +155,7 @@ struct LiveTVShellDestination: View {
     }
 
     private func liveTVContent(cache: LiveTVIndexedCache, library: LiveTVLibraryRuntime) -> some View {
-        LiveTVPrototypeView(
+        LiveTVView(
             isActive: isActive,
             preloadsCatalog: preloadsCatalog,
             usesNativeFullscreen: usesNativeNavigation,

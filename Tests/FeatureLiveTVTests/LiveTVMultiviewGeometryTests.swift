@@ -273,7 +273,7 @@ final class LiveTVMultiviewGeometryTests: XCTestCase {
 
     func testPhysicalBoundsRetainNegativeSafeAreaOriginForVideoAndOverlay() {
         let id = UUID()
-        let layout = PrototypePreviewLayout(
+        let layout = LiveTVPreviewLayout(
             size: CGSize(width: 1760, height: 960),
             safeAreaInsets: EdgeInsets(top: 60, leading: 80, bottom: 60, trailing: 80)
         )

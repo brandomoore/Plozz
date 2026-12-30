@@ -14,7 +14,7 @@ public struct LiveTVChannelScanTarget: Identifiable, Sendable {
     public let hasCredentialedSourceContext: Bool
 
     public init(
-        channel: LiveTVPrototypeChannel, policy: LiveTVScanOriginPolicy, sourceIdentity: String = "",
+        channel: LiveTVChannel, policy: LiveTVScanOriginPolicy, sourceIdentity: String = "",
         hasCredentialedSourceContext: Bool = false
     ) throws {
         guard channel.source == .iptv, let sourceID = channel.playlistSourceID,

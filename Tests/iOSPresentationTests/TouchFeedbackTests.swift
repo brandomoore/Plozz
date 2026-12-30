@@ -124,7 +124,7 @@ final class TouchFeedbackTests: XCTestCase {
         var events: [TouchFeedback.Event] = []
         let feedback = TouchFeedback(output: { events.append($0) }, isActive: { true })
         let store = FavoriteStore()
-        let model = LiveTVPrototypeModel(preferencesStore: store)
+        let model = LiveTVModel(preferencesStore: store)
         model.toggleFavoriteWithFeedback("channel", feedback: feedback)
         XCTAssertTrue(model.favoriteIDs.contains("channel"))
         XCTAssertEqual(events, [.confirmation])

@@ -165,7 +165,7 @@ final class LiveTVPortableSyncBridgeTests: XCTestCase {
 
     private func seedGuideCache(_ fixture: PortableRuntimeFixture) async throws -> (
         cache: LiveTVIndexedCache, source: LiveTVPlaylistSource,
-        channels: [LiveTVPrototypeChannel], guideURL: URL
+        channels: [LiveTVChannel], guideURL: URL
     ) {
         var source = try XCTUnwrap(fixture.sources.load().playlists.first)
         let guideURL = try XCTUnwrap(URL(string: "https://example.test/guide.xml?token=guide-secret"))

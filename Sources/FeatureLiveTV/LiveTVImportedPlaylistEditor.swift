@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 
 struct LiveTVImportedPlaylistEditor: View {
     let sources: LiveTVSourceManagementModel
-    let imports: LiveTVPrototypeImportModel?
+    let imports: LiveTVImportModel?
     let original: LiveTVPlaylistSource?
     let didConfigurePlaylist: () -> Void
     let didImportPlaylist: (String) -> Void
@@ -24,7 +24,7 @@ struct LiveTVImportedPlaylistEditor: View {
     @State private var issue: LocalizedStringResource?
 
     init(
-        sources: LiveTVSourceManagementModel, imports: LiveTVPrototypeImportModel?,
+        sources: LiveTVSourceManagementModel, imports: LiveTVImportModel?,
         original: LiveTVPlaylistSource? = nil, didConfigurePlaylist: @escaping () -> Void,
         didImportPlaylist: @escaping (String) -> Void = { _ in }
     ) {

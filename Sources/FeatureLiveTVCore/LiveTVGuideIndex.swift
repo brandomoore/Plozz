@@ -31,7 +31,7 @@ public struct LiveTVGuideIndexState: Codable, Equatable, Sendable {
 enum LiveTVGuideIndexError: Error { case generationChanged }
 
 public actor LiveTVGuideIndex {
-    public typealias PinnedCatalog = @Sendable () throws -> [LiveTVPrototypeChannel]
+    public typealias PinnedCatalog = @Sendable () throws -> [LiveTVChannel]
     public typealias Download = @Sendable () async throws -> XMLTVDownloadedDocument
     public typealias Revalidate = @Sendable (XMLTVGuideCacheMetadata?) async throws -> XMLTVGuideResponse
     private let cache: LiveTVIndexedCache
@@ -45,7 +45,7 @@ public actor LiveTVGuideIndex {
     private var requiresValidation = false
     private var cachedProjection: (revision: String, value: String)?
     private var flight: Flight?
-    private var transientTasks: [UUID: Task<[LiveTVPrototypeProgram], any Error>] = [:]
+    private var transientTasks: [UUID: Task<[LiveTVProgram], any Error>] = [:]
     private var admissionWaiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
 
     private enum Resolution: Sendable {
@@ -89,27 +89,27 @@ public actor LiveTVGuideIndex {
     #endif
 
     public func programs(
-        from url: URL, catalog: [LiveTVPrototypeChannel], channels: [LiveTVPrototypeChannel],
+        from url: URL, catalog: [LiveTVChannel], channels: [LiveTVChannel],
         range: DateInterval, download: @escaping Download
-    ) async throws -> [LiveTVPrototypeProgram] {
+    ) async throws -> [LiveTVProgram] {
         try await programs(from: url, catalog: catalog, channels: channels, range: range) { _ in
             .document(try await download())
         }
     }
 
     public func programs(
-        from url: URL, catalog: [LiveTVPrototypeChannel], channels: [LiveTVPrototypeChannel],
+        from url: URL, catalog: [LiveTVChannel], channels: [LiveTVChannel],
         range: DateInterval, trustsGuideIDs: Bool = false, revalidate: @escaping Revalidate
-    ) async throws -> [LiveTVPrototypeProgram] {
+    ) async throws -> [LiveTVProgram] {
         try await programs(from: url, channels: channels, range: range, trustsGuideIDs: trustsGuideIDs,
                            catalogRevision: nil, pinnedCatalog: { catalog }, revalidate: revalidate)
     }
 
     public func programs(
-        from url: URL, channels: [LiveTVPrototypeChannel], range: DateInterval,
+        from url: URL, channels: [LiveTVChannel], range: DateInterval,
         trustsGuideIDs: Bool = false, catalogRevision: String?,
         pinnedCatalog: @escaping PinnedCatalog, revalidate: @escaping Revalidate
-    ) async throws -> [LiveTVPrototypeProgram] {
+    ) async throws -> [LiveTVProgram] {
         guard range.duration > 0, range.duration <= 172_800,
               range.start.timeIntervalSince1970.isFinite, range.end.timeIntervalSince1970.isFinite,
               channels.count <= 2_000 else { throw LiveTVCacheError.invalidRange }
@@ -171,27 +171,27 @@ public actor LiveTVGuideIndex {
     /// A supplied revision bypasses full lineup validation and must change whenever any catalog
     /// field used for matching changes.
     public func cachedPrograms(
-        from url: URL, channels: [LiveTVPrototypeChannel], range: DateInterval,
+        from url: URL, channels: [LiveTVChannel], range: DateInterval,
         trustsGuideIDs: Bool = false, catalogRevision: String? = nil,
-        catalog: @Sendable () async throws -> [LiveTVPrototypeChannel]
-    ) async throws -> [LiveTVPrototypeProgram]? {
+        catalog: @Sendable () async throws -> [LiveTVChannel]
+    ) async throws -> [LiveTVProgram]? {
         try await cachedPrograms(from: url, channels: channels, range: range, trustsGuideIDs: trustsGuideIDs,
                                  catalogRevision: catalogRevision, pinnedCatalog: nil, catalog: catalog)
     }
 
     public func cachedPrograms(
-        from url: URL, channels: [LiveTVPrototypeChannel], range: DateInterval,
+        from url: URL, channels: [LiveTVChannel], range: DateInterval,
         trustsGuideIDs: Bool = false, catalogRevision: String?, pinnedCatalog: @escaping PinnedCatalog
-    ) async throws -> [LiveTVPrototypeProgram]? {
+    ) async throws -> [LiveTVProgram]? {
         try await cachedPrograms(from: url, channels: channels, range: range, trustsGuideIDs: trustsGuideIDs,
                                  catalogRevision: catalogRevision, pinnedCatalog: pinnedCatalog, catalog: pinnedCatalog)
     }
 
     private func cachedPrograms(
-        from url: URL, channels: [LiveTVPrototypeChannel], range: DateInterval,
+        from url: URL, channels: [LiveTVChannel], range: DateInterval,
         trustsGuideIDs: Bool, catalogRevision: String?, pinnedCatalog: PinnedCatalog?,
-        catalog: @Sendable () async throws -> [LiveTVPrototypeChannel]
-    ) async throws -> [LiveTVPrototypeProgram]? {
+        catalog: @Sendable () async throws -> [LiveTVChannel]
+    ) async throws -> [LiveTVProgram]? {
         guard range.duration > 0, range.duration <= 172_800,
               range.start.timeIntervalSince1970.isFinite, range.end.timeIntervalSince1970.isFinite,
               channels.count <= 2_000 else { throw LiveTVCacheError.invalidRange }
@@ -202,7 +202,7 @@ public actor LiveTVGuideIndex {
         let sourceID = Self.sourceID(url)
         let now = clock()
         let saved = try await cache.guideIndexState(sourceID: sourceID, sourceURL: url)
-        var result: [LiveTVPrototypeProgram]?
+        var result: [LiveTVProgram]?
         if let state = saved, state.contains(range), state.isReusable(at: now, updateInterval: updateInterval()) {
             try checkRequest(requestEpoch)
             let projection: String
@@ -235,7 +235,7 @@ public actor LiveTVGuideIndex {
 
     private func prepareProjection(
         revision: String?, catalog: PinnedCatalog
-    ) throws -> (String, [LiveTVPrototypeChannel]?) {
+    ) throws -> (String, [LiveTVChannel]?) {
         try checkRequest(epoch)
         if let revision, let cachedProjection, cachedProjection.revision == revision {
             return (cachedProjection.value, nil)
@@ -254,7 +254,7 @@ public actor LiveTVGuideIndex {
     }
 
     public func updateSaved(
-        from url: URL, catalog: @Sendable () async throws -> [LiveTVPrototypeChannel],
+        from url: URL, catalog: @Sendable () async throws -> [LiveTVChannel],
         revalidate: @escaping Revalidate
     ) async throws -> Date? {
         guard let interval = updateInterval(), !closed else { return nil }
@@ -480,7 +480,7 @@ public actor LiveTVGuideIndex {
         LiveTVIdentityDigest.hex(SHA256.hash(data: Data(url.absoluteString.utf8)))
     }
 
-    private static func projection(_ catalog: [LiveTVPrototypeChannel], language: String?) throws -> String {
+    private static func projection(_ catalog: [LiveTVChannel], language: String?) throws -> String {
         #if DEBUG
         IPTVLineupProbe.record?(.projectionBuilds)
         #endif

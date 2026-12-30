@@ -14,7 +14,7 @@ final class LiveTVPlaylistEditorTests: XCTestCase {
     }
 
     func testCheckingPlaylistAllowsNoGuideAndKeepsCredentialsInTheURL() async throws {
-        let loader = PlaylistEditorLoader(channels: [LiveTVPrototypeModel().channels[0]])
+        let loader = PlaylistEditorLoader(channels: [LiveTVModel().channels[0]])
         let model = LiveTVPlaylistEditorModel(loader: loader)
         model.playlistAddress = " https://example.test/channels.m3u?token=test-only "
         await model.check()
@@ -49,7 +49,7 @@ final class LiveTVPlaylistEditorTests: XCTestCase {
     }
 
     func testNameAndOptionalGuideCanChangeWithoutDownloadingPlaylistAgain() async throws {
-        let loader = PlaylistEditorLoader(channels: [LiveTVPrototypeModel().channels[0]])
+        let loader = PlaylistEditorLoader(channels: [LiveTVModel().channels[0]])
         let model = LiveTVPlaylistEditorModel(
             playlistURL: URL(string: "https://example.test/list"), loader: loader
         )
@@ -110,7 +110,7 @@ final class LiveTVPlaylistEditorTests: XCTestCase {
                 URL(string: "https://example.test/first.xml")!,
                 URL(string: "https://example.test/second.xml")!
             ],
-            loader: PlaylistEditorLoader(channels: [LiveTVPrototypeModel().channels[0]])
+            loader: PlaylistEditorLoader(channels: [LiveTVModel().channels[0]])
         )
         await model.check()
         let originalIDs = model.guideAddresses.map(\.id)
@@ -138,7 +138,7 @@ final class LiveTVPlaylistEditorTests: XCTestCase {
         let model = LiveTVPlaylistEditorModel(
             playlistURL: URL(string: "https://example.test/list"),
             setupDiagnostics: diagnostics,
-            loader: PlaylistEditorLoader(channels: [LiveTVPrototypeModel().channels[0]])
+            loader: PlaylistEditorLoader(channels: [LiveTVModel().channels[0]])
         )
         await model.check()
         XCTAssertFalse(model.save { _ in throw Failure.storage })
@@ -155,7 +155,7 @@ final class LiveTVPlaylistEditorTests: XCTestCase {
         let diagnostics = IPTVSetupDiagnostics()
         let buffer = PlaylistSetupBuffer()
         diagnostics.start { buffer.append($0) }
-        let loader = PlaylistEditorLoader(channels: [LiveTVPrototypeModel().channels[0]], pauses: true)
+        let loader = PlaylistEditorLoader(channels: [LiveTVModel().channels[0]], pauses: true)
         let model = LiveTVPlaylistEditorModel(
             playlistURL: URL(string: "https://example.test/list"), setupDiagnostics: diagnostics, loader: loader
         )
@@ -179,7 +179,7 @@ final class LiveTVPlaylistEditorTests: XCTestCase {
     }
 
     func testChangedAddressCannotReuseAnInFlightCheck() async {
-        let loader = PlaylistEditorLoader(channels: [LiveTVPrototypeModel().channels[0]], pauses: true)
+        let loader = PlaylistEditorLoader(channels: [LiveTVModel().channels[0]], pauses: true)
         let model = LiveTVPlaylistEditorModel(
             playlistURL: URL(string: "https://example.test/old"), loader: loader
         )
@@ -194,14 +194,14 @@ final class LiveTVPlaylistEditorTests: XCTestCase {
 }
 
 private actor PlaylistEditorLoader: LiveTVSourceLoading {
-    let channels: [LiveTVPrototypeChannel]
+    let channels: [LiveTVChannel]
     let pauses: Bool
     private var pending: CheckedContinuation<Void, Never>?
     private var requestWaiter: CheckedContinuation<Void, Never>?
     private(set) var playlistRequests = 0
     private(set) var guideRequests = 0
 
-    init(channels: [LiveTVPrototypeChannel], pauses: Bool = false) {
+    init(channels: [LiveTVChannel], pauses: Bool = false) {
         self.channels = channels
         self.pauses = pauses
     }
@@ -214,7 +214,7 @@ private actor PlaylistEditorLoader: LiveTVSourceLoading {
         return LiveTVPlaylistImport(channels: channels, entryCount: channels.count, skippedEntryCount: 0)
     }
 
-    func loadGuide(from url: URL, channels: [LiveTVPrototypeChannel], now: Date) async throws -> LiveTVGuideImport {
+    func loadGuide(from url: URL, channels: [LiveTVChannel], now: Date) async throws -> LiveTVGuideImport {
         guideRequests += 1
         throw LiveTVSourceImportError.invalidGuide
     }

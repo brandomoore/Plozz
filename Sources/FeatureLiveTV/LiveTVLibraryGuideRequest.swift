@@ -2,13 +2,13 @@ import CoreModels
 import FeatureLiveTVCore
 import Foundation
 
-struct PrototypeLibraryCatalogRevision: Equatable {
-    let channels: [LiveTVPrototypeChannel]
+struct LiveTVLibraryCatalogRevision: Equatable {
+    let channels: [LiveTVChannel]
     let generation: UUID
     let revisionIDs: [UUID]
     let isLoaded: Bool
 
-    init(channels: [LiveTVPrototypeChannel], generation: UUID, revisionIDs: [UUID], isLoaded: Bool) {
+    init(channels: [LiveTVChannel], generation: UUID, revisionIDs: [UUID], isLoaded: Bool) {
         self.channels = channels
         self.generation = generation
         self.revisionIDs = revisionIDs
@@ -26,19 +26,19 @@ struct PrototypeLibraryCatalogRevision: Equatable {
     }
 }
 
-struct PrototypeLibraryGuideRequest: Equatable {
-    let catalog: PrototypeLibraryCatalogRevision
+struct LiveTVLibraryGuideRequest: Equatable {
+    let catalog: LiveTVLibraryCatalogRevision
     let channelIDs: Set<String>
     let range: DateInterval
 
     init?(
-        catalog: PrototypeLibraryCatalogRevision, rows: [LiveTVGuideRowID],
+        catalog: LiveTVLibraryCatalogRevision, rows: [LiveTVGuideRowID],
         anchorIndex: Int?, from: Date, to: Date
     ) {
         guard from < to, catalog.isLoaded else { return nil }
         let allowed = Set(catalog.channels.map(\.id))
-        let nearby = PrototypeServerGuideRequest.nearbyChannelIDs(
-            rows: rows, anchorIndex: anchorIndex, limit: PrototypeGuideWindowRequest.rowLimit
+        let nearby = LiveTVServerGuideRequest.nearbyChannelIDs(
+            rows: rows, anchorIndex: anchorIndex, limit: LiveTVGuideWindowRequest.rowLimit
         )
         let channelIDs = Set(nearby).intersection(allowed)
         guard !channelIDs.isEmpty else { return nil }

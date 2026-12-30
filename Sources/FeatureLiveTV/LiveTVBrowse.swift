@@ -3,15 +3,15 @@ import CoreModels
 import FeatureLiveTVCore
 import SwiftUI
 
-typealias PrototypeBrowseFocus = LiveTVGuideFocusTarget
+typealias LiveTVBrowseFocus = LiveTVGuideFocusTarget
 
-struct PrototypeBrowser: View {
-    let model: LiveTVPrototypeModel
-    let imports: LiveTVPrototypeImportModel
+struct LiveTVBrowser: View {
+    let model: LiveTVModel
+    let imports: LiveTVImportModel
     @Binding var selectedID: String?
     @Binding var selectedRowID: LiveTVGuideRowID?
     @Binding var railActive: Bool
-    @Binding var focusedProgram: LiveTVPrototypeProgram?
+    @Binding var focusedProgram: LiveTVProgram?
     @Binding var hasFocus: Bool
     let topRequest: Int
     let nowRequest: Int
@@ -25,8 +25,8 @@ struct PrototypeBrowser: View {
     let watchOrigin: LiveTVGuideRowID?
     let focusRestored: (Int) -> Void
     let tune: (LiveTVGuideRowID) -> Void
-    let details: (LiveTVPrototypeProgram) -> Void
-    var replay: ((LiveTVPrototypeProgram) -> Void)? = nil
+    let details: (LiveTVProgram) -> Void
+    var replay: ((LiveTVProgram) -> Void)? = nil
     let openControls: () -> Void
     let openSources: () -> Void
     let openGuideTime: () -> Void
@@ -35,28 +35,28 @@ struct PrototypeBrowser: View {
     let loadFailed: Bool
     let reload: () -> Void
     var openChannelManagement: (() -> Void)?
-    var hideChannel: ((LiveTVPrototypeChannel, LiveTVGuideRowID) -> Void)?
+    var hideChannel: ((LiveTVChannel, LiveTVGuideRowID) -> Void)?
     var selectionAction: LocalizedStringResource?
     var selectedChannelIDs: Set<String> = []
-    var libraryCatalog: PrototypeLibraryCatalogRevision?
+    var libraryCatalog: LiveTVLibraryCatalogRevision?
     var loadLibraryGuide: ((Set<String>, DateInterval) -> Void)?
     var openLibraryItem: ((LibraryChannelItem) -> Void)?
     var leadingExit: (() -> Void)?
     var isEmbeddedInPlayer = false
     var previewChannel: ((LiveTVGuideRowID) -> Void)?
     @State private var scrollID: LiveTVGuideRowID?
-    @State private var pendingFocus: PrototypeBrowseFocus?
-    @State private var restorationFallback: PrototypeBrowseFocus?
-    @State private var lastFocused: PrototypeBrowseFocus?
-    @State private var confirmedFocus: PrototypeBrowseFocus?
+    @State private var pendingFocus: LiveTVBrowseFocus?
+    @State private var restorationFallback: LiveTVBrowseFocus?
+    @State private var lastFocused: LiveTVBrowseFocus?
+    @State private var confirmedFocus: LiveTVBrowseFocus?
     @State private var mountedRows = Set<LiveTVGuideRowID>()
     @State private var restrictDirectionalEntry = true
     @State private var usesNativeSpatialNavigation = false
     @State private var guideHours = Self.initialGuideHours
     @State private var guideWidth: CGFloat = 0
-    @State private var timeline = PrototypeTimelineScroll()
+    @State private var timeline = LiveTVTimelineScroll()
     @State private var appliedPreparationRevision = 0
-    @State private var serverGuideWork = PrototypeServerGuideWork()
+    @State private var serverGuideWork = LiveTVServerGuideWork()
     @Environment(LiveTVGuidePreparationModel.self) private var guidePreparation: LiveTVGuidePreparationModel?
     @State private var uikitGuide = UIKitGuideControllerHandle()
     @FocusState private var recoveryFocused: Bool
@@ -71,40 +71,40 @@ struct PrototypeBrowser: View {
         let generatedWindowRequest = libraryGuideRequest
         let preparationRevision = guidePreparation?.completionRevision ?? 0
         let desired = serverGuideRequest.map {
-            PrototypeServerGuideWork.Request(window: $0, preparationRevision: preparationRevision)
+            LiveTVServerGuideWork.Request(window: $0, preparationRevision: preparationRevision)
         }
         let scheduled = serverGuideWork.scheduled
         GeometryReader { geometry in
             let focusReturnTarget = returnTarget
             let showsUIKitGrid = !isLoading && !model.visibleChannels.isEmpty
-            VStack(spacing: PrototypeLayout.rulerGap) {
+            VStack(spacing: LiveTVLayout.rulerGap) {
                 if !showsUIKitGrid, (!model.guideChannels.isEmpty || isLoading) {
                     if geometry.size.width > 0 {
-                        PrototypeTimelineReader(timeline: timeline) { offset in
-                            PrototypeTimeRuler(
+                        LiveTVTimelineReader(timeline: timeline) { offset in
+                            LiveTVTimeRuler(
                                 start: guideStart, now: model.now, width: geometry.size.width,
                                 timelineOffset: offset, section: currentSection,
                                 showsNowMarker: !isLoading, isLoading: isLoading, span: guideSpan
                             )
                         }
-                        .prototypeFocusGate(railActive || isRestoringFocus)
+                        .liveTVFocusGate(railActive || isRestoringFocus)
                     } else {
-                        PrototypeGuideSectionLabel(section: currentSection)
+                        LiveTVGuideSectionLabel(section: currentSection)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 if isLoading {
-                    PrototypeGuideSkeletonRows(width: geometry.size.width)
+                    LiveTVGuideSkeletonRows(width: geometry.size.width)
                 } else if model.channels.isEmpty && loadFailed {
                     ContentUnavailableView {
                         Label("Channels unavailable", systemImage: "wifi.exclamationmark")
                     } description: {
                         Text("Check your connection or open TV Sources to review what needs attention.")
                     } actions: {
-                        Button("Retry", action: reload).buttonStyle(PrototypeButtonStyle())
+                        Button("Retry", action: reload).buttonStyle(LiveTVButtonStyle())
                             .focused($recoveryFocused)
                         Button(action: openSources) { Text(SettingsCopy.tvSources) }
-                            .buttonStyle(PrototypeButtonStyle())
+                            .buttonStyle(LiveTVButtonStyle())
                     }
                 } else if model.channels.isEmpty {
                     ContentUnavailableView {
@@ -112,10 +112,10 @@ struct PrototypeBrowser: View {
                     } description: {
                         Text("Your enabled sources haven't provided any channels. Open TV Sources to check their status or add another source.")
                     } actions: {
-                        Button("Refresh channels", action: reload).buttonStyle(PrototypeButtonStyle())
+                        Button("Refresh channels", action: reload).buttonStyle(LiveTVButtonStyle())
                             .focused($recoveryFocused)
                         Button(action: openSources) { Text(SettingsCopy.tvSources) }
-                            .buttonStyle(PrototypeButtonStyle())
+                            .buttonStyle(LiveTVButtonStyle())
                     }
                 } else if allChannelsHidden {
                     ContentUnavailableView {
@@ -125,7 +125,7 @@ struct PrototypeBrowser: View {
                     } actions: {
                         if let openChannelManagement {
                             Button("Manage channels", action: openChannelManagement)
-                                .buttonStyle(PrototypeButtonStyle())
+                                .buttonStyle(LiveTVButtonStyle())
                                 .focused($recoveryFocused)
                         }
                     }
@@ -144,7 +144,7 @@ struct PrototypeBrowser: View {
                         }
                     } actions: {
                         Button("Clear filters") { model.resetFilters() }
-                            .buttonStyle(PrototypeButtonStyle(surface: .guide))
+                            .buttonStyle(LiveTVButtonStyle(surface: .guide))
                             .focusEffectDisabled()
                     }
                 } else {
@@ -154,7 +154,7 @@ struct PrototypeBrowser: View {
                     let backAtCurrentTime: (() -> Void)? = (openToolbar ?? leadingExit).map { action in
                         { if !isRestoringFocus { action() } }
                     }
-                    PrototypeUIKitGuide(
+                    LiveTVUIKitGuide(
                         rows: model.guideRowIDs,
                         start: guideStart,
                         now: model.now,
@@ -239,14 +239,14 @@ struct PrototypeBrowser: View {
             }
             .onChange(of: geometry.size.width, initial: true) { old, new in
                 guideWidth = new
-                timeline.pageWidth = PrototypeLayout.timelineWidth(for: new)
-                timeline.pageSeconds = PrototypeLayout.viewportSeconds(for: new)
+                timeline.pageWidth = LiveTVLayout.timelineWidth(for: new)
+                timeline.pageSeconds = LiveTVLayout.viewportSeconds(for: new)
                 let seconds = (old > 0 ? timeline.offset : timelineOffset)
-                    / PrototypeLayout.timelineX(1, for: old > 0 ? old : new)
-                let adjustedOffset = max(0, PrototypeLayout.timelineX(seconds.isFinite ? seconds : 0, for: new))
-                guideHours = max(guideHours, PrototypeLayout.hoursCoveringTimelineOffset(adjustedOffset, for: new))
+                    / LiveTVLayout.timelineX(1, for: old > 0 ? old : new)
+                let adjustedOffset = max(0, LiveTVLayout.timelineX(seconds.isFinite ? seconds : 0, for: new))
+                guideHours = max(guideHours, LiveTVLayout.hoursCoveringTimelineOffset(adjustedOffset, for: new))
                 setTimelineOffset(min(
-                    PrototypeLayout.maximumTimelineOffset(for: new, span: guideSpan),
+                    LiveTVLayout.maximumTimelineOffset(for: new, span: guideSpan),
                     adjustedOffset
                 ))
             }
@@ -262,31 +262,31 @@ struct PrototypeBrowser: View {
             timeline.stop()
         }
         .onChange(of: guideStart) { _, _ in
-            guideHours = PrototypeLayout.hoursCoveringTimelineOffset(timelineOffset, for: guideWidth)
+            guideHours = LiveTVLayout.hoursCoveringTimelineOffset(timelineOffset, for: guideWidth)
         }
         .onChange(of: timelineOffset, initial: true) { _, value in
             if abs(timeline.offset - value) >= 1 {
-                guideHours = max(guideHours, PrototypeLayout.hoursCoveringTimelineOffset(value, for: guideWidth))
+                guideHours = max(guideHours, LiveTVLayout.hoursCoveringTimelineOffset(value, for: guideWidth))
                 timeline.offset = value
                 uikitGuide.setTimelineOffset(value)
             }
         }
         #if os(tvOS)
-        .padding([.horizontal, .top], isEmbeddedInPlayer ? PrototypeLayout.guideInset : PrototypeLayout.sectionGap)
-        .padding(.bottom, isEmbeddedInPlayer ? PrototypeLayout.guideInset : 0)
+        .padding([.horizontal, .top], isEmbeddedInPlayer ? LiveTVLayout.guideInset : LiveTVLayout.sectionGap)
+        .padding(.bottom, isEmbeddedInPlayer ? LiveTVLayout.guideInset : 0)
         .background {
             if isEmbeddedInPlayer {
-                PrototypeGuideSurface()
+                LiveTVGuideSurface()
             }
         }
         #else
-        .padding(.leading, PrototypeLayout.guideInset)
-        .padding(.top, isEmbeddedInPlayer ? 0 : PrototypeLayout.guideInset)
-        .padding(.trailing, PrototypeLayout.guideTrailingInset)
+        .padding(.leading, LiveTVLayout.guideInset)
+        .padding(.top, isEmbeddedInPlayer ? 0 : LiveTVLayout.guideInset)
+        .padding(.trailing, LiveTVLayout.guideTrailingInset)
         .background {
-            if !isEmbeddedInPlayer { PrototypeGuideSurface() }
+            if !isEmbeddedInPlayer { LiveTVGuideSurface() }
         }
-        .clipShape(PrototypeLayout.guideShape)
+        .clipShape(LiveTVLayout.guideShape)
         #endif
         #if os(tvOS)
         .focusSection()
@@ -313,7 +313,7 @@ struct PrototypeBrowser: View {
                         .first { $0.id == programID }
                     focusedProgram = program
                     if let program, guideWidth > 0 {
-                        let endOffset = PrototypeLayout.timelineX(
+                        let endOffset = LiveTVLayout.timelineX(
                             program.end.timeIntervalSince(guideStart), for: guideWidth
                         )
                         Self.extendGuideIfNeeded(at: endOffset, width: guideWidth, hours: $guideHours)
@@ -460,14 +460,14 @@ struct PrototypeBrowser: View {
         #endif
     }
 
-    private var serverGuideRequest: PrototypeServerGuideRequest? {
+    private var serverGuideRequest: LiveTVServerGuideRequest? {
         guard isPresented, scenePhase == .active else { return nil }
         let guideSources = Set(imports.serverSources.filter {
             $0.source.isEnabled && $0.availability?.supportsGuide == true
                 && $0.guideFailure != .permissionDenied
         }.map(\.id))
         guard !guideSources.isEmpty else { return nil }
-        return PrototypeServerGuideRequest(
+        return LiveTVServerGuideRequest(
             rows: model.guideRowIDs,
             anchorIndex: guideAnchorIndex,
             references: imports.serverChannelReferences, enabledSourceIDs: guideSources,
@@ -486,9 +486,9 @@ struct PrototypeBrowser: View {
         model.guideRowIndex(near: scrollID ?? confirmedFocus?.rowID ?? selectedRowID)
     }
 
-    private var cachedGuideRequest: PrototypeGuideWindowRequest? {
+    private var cachedGuideRequest: LiveTVGuideWindowRequest? {
         guard isPresented, scenePhase == .active, imports.supportsDurableCatalog else { return nil }
-        return PrototypeGuideWindowRequest(
+        return LiveTVGuideWindowRequest(
             rows: model.guideRowIDs,
             anchorIndex: guideAnchorIndex,
             from: dataRange.start, to: dataRange.end,
@@ -497,9 +497,9 @@ struct PrototypeBrowser: View {
         )
     }
 
-    private var libraryGuideRequest: PrototypeLibraryGuideRequest? {
+    private var libraryGuideRequest: LiveTVLibraryGuideRequest? {
         guard isPresented, scenePhase == .active, let libraryCatalog, !libraryCatalog.channels.isEmpty else { return nil }
-        return PrototypeLibraryGuideRequest(
+        return LiveTVLibraryGuideRequest(
             catalog: libraryCatalog, rows: model.guideRowIDs,
             anchorIndex: guideAnchorIndex,
             from: dataRange.start, to: dataRange.end
@@ -525,12 +525,12 @@ struct PrototypeBrowser: View {
             ?? model.guideChannels.first?.section ?? .channels
     }
 
-    private var returnTarget: PrototypeBrowseFocus? {
+    private var returnTarget: LiveTVBrowseFocus? {
         if isRestoringFocus { return restorationFallback ?? restorationTarget }
         return browseReturnTarget
     }
 
-    private var browseReturnTarget: PrototypeBrowseFocus? {
+    private var browseReturnTarget: LiveTVBrowseFocus? {
         if let lastFocused, lastFocused.rowID == selectedRowID,
            lastFocused.isAvailable(in: model, from: guideStart, hours: guideHours) {
             return lastFocused
@@ -547,18 +547,18 @@ struct PrototypeBrowser: View {
         return !lastFocused.isAvailable(in: model, from: guideStart, hours: guideHours)
     }
 
-    private var restorationTarget: PrototypeBrowseFocus? {
+    private var restorationTarget: LiveTVBrowseFocus? {
         restoresPlaybackFocus ? playbackReturnTarget : browseReturnTarget
     }
 
-    private var playbackReturnTarget: PrototypeBrowseFocus? {
+    private var playbackReturnTarget: LiveTVBrowseFocus? {
         .returningToPlayback(
             in: model, selectedChannelID: selectedID, originRow: watchOrigin,
             hours: Self.initialGuideHours
         )
     }
 
-    private func requestGuideFocus(_ target: PrototypeBrowseFocus) {
+    private func requestGuideFocus(_ target: LiveTVBrowseFocus) {
         uikitGuide.requestFocus(target)
         #if os(tvOS)
         if !guideContainerFocused {
@@ -573,7 +573,7 @@ struct PrototypeBrowser: View {
         pendingFocus = nil
     }
 
-    private var touchSelection: PrototypeBrowseFocus? {
+    private var touchSelection: LiveTVBrowseFocus? {
         #if os(iOS)
         confirmedFocus
         #else
@@ -581,7 +581,7 @@ struct PrototypeBrowser: View {
         #endif
     }
 
-    private func confirmFocus(_ target: PrototypeBrowseFocus, _ isFocused: Bool) {
+    private func confirmFocus(_ target: LiveTVBrowseFocus, _ isFocused: Bool) {
         if isFocused { confirmedFocus = target }
         else if confirmedFocus == target { confirmedFocus = nil }
     }
@@ -618,7 +618,7 @@ struct PrototypeBrowser: View {
             focusRestored(request)
             return
         }
-        let fallback = PrototypeBrowseFocus.channel(latestTarget.channelID, section: latestTarget.rowID.section)
+        let fallback = LiveTVBrowseFocus.channel(latestTarget.channelID, section: latestTarget.rowID.section)
         restorationFallback = fallback
         scrollTo(latestTarget.rowID, .center)
         await Task.yield()
@@ -642,25 +642,25 @@ struct PrototypeBrowser: View {
         }
     }
 
-    private func waitForFocus(_ target: PrototypeBrowseFocus) async {
+    private func waitForFocus(_ target: LiveTVBrowseFocus) async {
         for _ in 0..<8 {
             guard !Task.isCancelled, confirmedFocus != target else { return }
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
 
-    private static let initialGuideHours = Int(PrototypeLayout.timelineSpanSeconds / 3_600)
-    private static let guideStepSeconds = PrototypeLayout.timelineSpanSeconds
+    private static let initialGuideHours = Int(LiveTVLayout.timelineSpanSeconds / 3_600)
+    private static let guideStepSeconds = LiveTVLayout.timelineSpanSeconds
 
     private var guideSpan: TimeInterval { TimeInterval(guideHours) * 3_600 }
 
     private static func extendGuideIfNeeded(at offset: CGFloat, width: CGFloat, hours: Binding<Int>) {
         let span = TimeInterval(hours.wrappedValue) * 3_600
-        guard width > 0, span < PrototypeLayout.maximumTimelineSpanSeconds else { return }
-        let remaining = PrototypeLayout.maximumTimelineOffset(for: width, span: span) - offset
-        guard remaining <= PrototypeLayout.timelineWidth(for: width) else { return }
+        guard width > 0, span < LiveTVLayout.maximumTimelineSpanSeconds else { return }
+        let remaining = LiveTVLayout.maximumTimelineOffset(for: width, span: span) - offset
+        guard remaining <= LiveTVLayout.timelineWidth(for: width) else { return }
         hours.wrappedValue = min(
-            Int(PrototypeLayout.maximumTimelineSpanSeconds / 3_600),
+            Int(LiveTVLayout.maximumTimelineSpanSeconds / 3_600),
             hours.wrappedValue + Int(Self.guideStepSeconds / 3_600))
     }
 
@@ -672,7 +672,7 @@ struct PrototypeBrowser: View {
 
     private func resetTimelineToNow() {
         usesNativeSpatialNavigation = false
-        timeAnchor = LiveTVPrototypeImportModel.guideStart(at: model.now)
+        timeAnchor = LiveTVImportModel.guideStart(at: model.now)
         guideOffset = 0
         guideHours = Self.initialGuideHours
         setTimelineOffset(0)
@@ -681,7 +681,7 @@ struct PrototypeBrowser: View {
     private func goToNow() {
         resetTimelineToNow()
         if let row = selectedRowID, model.guideEntry(for: row) != nil {
-            let target = PrototypeBrowseFocus.defaultContent(in: model, row: row, from: guideStart, hours: guideHours)
+            let target = LiveTVBrowseFocus.defaultContent(in: model, row: row, from: guideStart, hours: guideHours)
             lastFocused = target
             pendingFocus = target
             requestGuideFocus(target)
@@ -696,34 +696,34 @@ struct PrototypeBrowser: View {
         scrollTo(first.id, .top)
         if movesFocus {
             railActive = false
-            let target = PrototypeBrowseFocus.defaultContent(in: model, row: first.id, from: guideStart, hours: guideHours)
+            let target = LiveTVBrowseFocus.defaultContent(in: model, row: first.id, from: guideStart, hours: guideHours)
             pendingFocus = target
             requestGuideFocus(target)
         }
     }
 }
 
-struct PrototypeGuideSectionLabel: View {
+struct LiveTVGuideSectionLabel: View {
     let section: LiveTVGuideSection
     @Environment(\.themePalette) private var palette
-    @ScaledMetric(relativeTo: .caption) private var fontSize = PrototypeLayout.sectionFontSize
+    @ScaledMetric(relativeTo: .caption) private var fontSize = LiveTVLayout.sectionFontSize
 
     var body: some View {
         Text(section.title)
             .font(.system(size: fontSize, weight: .medium))
             .foregroundStyle(palette.secondaryText)
             .lineLimit(1).minimumScaleFactor(0.8)
-            .padding(.horizontal, PrototypeLayout.rowInset)
+            .padding(.horizontal, LiveTVLayout.rowInset)
             #if os(tvOS)
-            .frame(height: PrototypeLayout.guideSectionLabelHeight(fontSize: fontSize), alignment: .leading)
+            .frame(height: LiveTVLayout.guideSectionLabelHeight(fontSize: fontSize), alignment: .leading)
             #else
-            .frame(minHeight: PrototypeLayout.sectionLabelHeight, alignment: .leading)
+            .frame(minHeight: LiveTVLayout.sectionLabelHeight, alignment: .leading)
             #endif
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-struct PrototypeTimeRuler: View {
+struct LiveTVTimeRuler: View {
     let start: Date
     let now: Date
     let width: CGFloat
@@ -731,25 +731,25 @@ struct PrototypeTimeRuler: View {
     let section: LiveTVGuideSection
     let showsNowMarker: Bool
     var isLoading = false
-    var span: TimeInterval = PrototypeLayout.timelineSpanSeconds
+    var span: TimeInterval = LiveTVLayout.timelineSpanSeconds
     @Environment(\.themePalette) private var palette
     @Environment(\.calendar) private var calendar
-    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = PrototypeLayout.rulerHeight
+    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = LiveTVLayout.rulerHeight
 
     var body: some View {
-        HStack(alignment: .center, spacing: PrototypeLayout.columnGap) {
+        HStack(alignment: .center, spacing: LiveTVLayout.columnGap) {
             Group {
                 if isLoading {
-                    PrototypeSkeletonText(font: .caption, fraction: 0.6)
-                        .padding(.horizontal, PrototypeLayout.rowInset)
+                    LiveTVSkeletonText(font: .caption, fraction: 0.6)
+                        .padding(.horizontal, LiveTVLayout.rowInset)
                         .frame(height: height)
                 } else {
-                    PrototypeGuideSectionLabel(section: section)
+                    LiveTVGuideSectionLabel(section: section)
                 }
             }
-            .frame(width: PrototypeLayout.stationWidth(for: width), alignment: .leading)
+            .frame(width: LiveTVLayout.stationWidth(for: width), alignment: .leading)
             GeometryReader { geometry in
-                let tickWidth = geometry.size.width * 1_800 / PrototypeLayout.viewportSeconds(for: width)
+                let tickWidth = geometry.size.width * 1_800 / LiveTVLayout.viewportSeconds(for: width)
                 let ticks = visibleTicks(tickWidth: tickWidth)
                 HStack(spacing: 0) {
                     Color.clear.frame(width: CGFloat(ticks.lowerBound) * tickWidth)
@@ -761,7 +761,7 @@ struct PrototypeTimeRuler: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             #if os(iOS)
-                            .padding(.leading, PrototypeLayout.rowInset)
+                            .padding(.leading, LiveTVLayout.rowInset)
                             #endif
                             .frame(width: tickWidth, alignment: .leading)
                     }
@@ -771,30 +771,30 @@ struct PrototypeTimeRuler: View {
             }
             .frame(height: height)
             .horizontalEdgeFadeMask(
-                fadeWidth: PrototypeLayout.horizontalFade,
+                fadeWidth: LiveTVLayout.horizontalFade,
                 leadingStrength: horizontalFade.leading,
                 trailingStrength: horizontalFade.trailing
             )
             .overlay(alignment: .leading) {
                 if let visibleDay, !isLoading {
                     Text(visibleDay, format: .dateTime.weekday(
-                        PrototypeLayout.isCompact(width) ? .abbreviated : .wide))
+                        LiveTVLayout.isCompact(width) ? .abbreviated : .wide))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(palette.primaryText)
                         .lineLimit(1)
-                        .padding(.horizontal, PrototypeLayout.rowInset)
+                        .padding(.horizontal, LiveTVLayout.rowInset)
                         .frame(maxHeight: .infinity)
                         .background(Capsule().fill(palette.cardOpaqueSurface))
                 }
             }
             .overlay(alignment: .bottom) {
                 if showsNowMarker {
-                    PrototypeNowMarker(
+                    LiveTVNowMarker(
                         start: start, now: now, timelineOffset: timelineOffset,
-                        viewportSeconds: PrototypeLayout.viewportSeconds(for: width),
-                        timelineWidth: PrototypeLayout.timelineWidth(for: width)
+                        viewportSeconds: LiveTVLayout.viewportSeconds(for: width),
+                        timelineWidth: LiveTVLayout.timelineWidth(for: width)
                     )
-                        .offset(y: PrototypeNowMarker.rulerOffset)
+                        .offset(y: LiveTVNowMarker.rulerOffset)
                 }
             }
         }
@@ -805,34 +805,34 @@ struct PrototypeTimeRuler: View {
     private func visibleTicks(tickWidth: CGFloat) -> Range<Int> {
         let count = Int(span / 1_800)
         guard tickWidth > 0, count > 0 else { return 0..<0 }
-        let perScreen = Int(ceil(PrototypeLayout.viewportSeconds(for: width) / 1_800))
+        let perScreen = Int(ceil(LiveTVLayout.viewportSeconds(for: width) / 1_800))
         let first = Int(max(0, timelineOffset) / tickWidth)
         let lower = min(count, max(0, first - perScreen))
         return lower..<min(count, first + perScreen * 2 + 1)
     }
 
     private var visibleDay: Date? {
-        let seconds = timelineOffset / PrototypeLayout.timelineX(1, for: width)
+        let seconds = timelineOffset / LiveTVLayout.timelineX(1, for: width)
         let leading = start.addingTimeInterval(seconds.isFinite ? TimeInterval(seconds) : 0)
         return calendar.isDate(leading, inSameDayAs: now) ? nil : leading
     }
 
-    private var horizontalFade: PrototypeScrollFade {
-        return PrototypeScrollFade(
+    private var horizontalFade: LiveTVScrollFade {
+        return LiveTVScrollFade(
             before: timelineOffset,
-            after: PrototypeLayout.maximumTimelineOffset(for: width, span: span) - timelineOffset,
-            distance: PrototypeLayout.horizontalFade
+            after: LiveTVLayout.maximumTimelineOffset(for: width, span: span) - timelineOffset,
+            distance: LiveTVLayout.horizontalFade
         )
     }
 }
 
-struct PrototypeNowMarker: View {
+struct LiveTVNowMarker: View {
     #if os(iOS)
     static let size = CGSize(width: 12, height: 7)
     static let rulerOffset: CGFloat = 0
     #else
     static let size = CGSize(width: 20, height: 12)
-    static let rulerOffset = PrototypeLayout.gap
+    static let rulerOffset = LiveTVLayout.gap
     #endif
     let start: Date
     let now: Date
@@ -860,23 +860,23 @@ struct PrototypeNowMarker: View {
     }
 }
 
-struct PrototypeElapsedProgramFill: View {
+struct LiveTVElapsedProgramFill: View {
     let elapsedWidth: CGFloat
     @Environment(\.isFocused) private var focused
     @Environment(\.plozzCardFocusStyle) private var focusStyle
 
     var body: some View {
         #if os(tvOS)
-        PrototypeProgramProgressShading(
+        LiveTVProgramProgressShading(
             elapsedWidth: elapsedWidth, dimsRemaining: focused && focusStyle.usesSystemEffect
         )
         #else
-        PrototypeProgramProgressShading(elapsedWidth: elapsedWidth, dimsRemaining: false)
+        LiveTVProgramProgressShading(elapsedWidth: elapsedWidth, dimsRemaining: false)
         #endif
     }
 }
 
-struct PrototypeProgramProgressShading: View {
+struct LiveTVProgramProgressShading: View {
     let elapsedWidth: CGFloat
     let dimsRemaining: Bool
     @Environment(\.themePalette) private var palette
@@ -896,34 +896,34 @@ struct PrototypeProgramProgressShading: View {
                            alignment: dimsRemaining ? .trailing : .leading)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: PrototypeLayout.programRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: LiveTVLayout.programRadius, style: .continuous))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
 
-struct PrototypeGuideRow: View {
-    let channel: LiveTVPrototypeChannel
+struct LiveTVGuideRow: View {
+    let channel: LiveTVChannel
     var section: LiveTVGuideSection = .channels
-    let programs: [LiveTVPrototypeProgram]
+    let programs: [LiveTVProgram]
     let start: Date
     let now: Date
     let width: CGFloat
-    var span: TimeInterval = PrototypeLayout.timelineSpanSeconds
-    let timeline: PrototypeTimelineScroll
-    let focus: FocusState<PrototypeBrowseFocus?>.Binding
+    var span: TimeInterval = LiveTVLayout.timelineSpanSeconds
+    let timeline: LiveTVTimelineScroll
+    let focus: FocusState<LiveTVBrowseFocus?>.Binding
     let railActive: Bool
-    let returnTarget: PrototypeBrowseFocus?
+    let returnTarget: LiveTVBrowseFocus?
     let favorite: Bool
     let playing: Bool
     let toggleFavorite: () -> Void
     let tune: () -> Void
-    let details: (LiveTVPrototypeProgram) -> Void
-    var replay: ((LiveTVPrototypeProgram) -> Void)? = nil
+    let details: (LiveTVProgram) -> Void
+    var replay: ((LiveTVProgram) -> Void)? = nil
     let controls: () -> Void
     let top: () -> Void
     let goToNow: () -> Void
-    var focusChanged: (PrototypeBrowseFocus, Bool) -> Void = { _, _ in }
+    var focusChanged: (LiveTVBrowseFocus, Bool) -> Void = { _, _ in }
     var sources: () -> Void = {}
     var guideTime: () -> Void = {}
     var hide: (() -> Void)?
@@ -933,22 +933,22 @@ struct PrototypeGuideRow: View {
     var openLibraryItem: ((LibraryChannelItem) -> Void)?
     var focusPolicy: LiveTVGuideRowFocusPolicy?
     var horizontalNavigation: () -> Void = {}
-    var selectedTarget: PrototypeBrowseFocus?
+    var selectedTarget: LiveTVBrowseFocus?
     var selectForPreview: (() -> Void)?
-    @ScaledMetric(relativeTo: .subheadline) private var scaledRowHeight: CGFloat = PrototypeLayout.rowHeight
+    @ScaledMetric(relativeTo: .subheadline) private var scaledRowHeight: CGFloat = LiveTVLayout.rowHeight
 
     private var rowHeight: CGFloat {
-        PrototypeLayout.rowHeight(for: width, scaledHeight: scaledRowHeight)
+        LiveTVLayout.rowHeight(for: width, scaledHeight: scaledRowHeight)
     }
 
-    private var viewportSeconds: TimeInterval { PrototypeLayout.viewportSeconds(for: width) }
+    private var viewportSeconds: TimeInterval { LiveTVLayout.viewportSeconds(for: width) }
 
     private var currentLibraryItem: LibraryChannelItem? {
         guard channel.source == .plozz else { return nil }
         return programs.first { $0.start <= now && now < $0.end }?.libraryItem
     }
 
-    private func isFocusDisabled(_ target: PrototypeBrowseFocus) -> Bool {
+    private func isFocusDisabled(_ target: LiveTVBrowseFocus) -> Bool {
         #if os(iOS)
         return false
         #else
@@ -958,21 +958,21 @@ struct PrototypeGuideRow: View {
     }
 
     var body: some View {
-        HStack(spacing: PrototypeLayout.columnGap) {
-            PrototypeGuideStation(
+        HStack(spacing: LiveTVLayout.columnGap) {
+            LiveTVGuideStation(
                 channel: channel, section: section,
                 favorite: favorite, playing: playing, tune: tune, toggleFavorite: toggleFavorite,
                 controls: controls, top: top, height: rowHeight,
-                width: PrototypeLayout.stationWidth(for: width),
+                width: LiveTVLayout.stationWidth(for: width),
                 focusChanged: { focusChanged(channelFocus, $0) },
                 sources: sources, guideTime: programs.isEmpty ? nil : guideTime, hide: hide,
                 selectionAction: selectionAction, selectionMarked: selectionMarked,
                 libraryItem: currentLibraryItem, openLibraryItem: openLibraryItem,
                 selectForPreview: selectForPreview
             )
-                .frame(width: PrototypeLayout.stationWidth(for: width))
+                .frame(width: LiveTVLayout.stationWidth(for: width))
                 .focused(focus, equals: channelFocus)
-                .prototypeFocusGate(isFocusDisabled(channelFocus))
+                .liveTVFocusGate(isFocusDisabled(channelFocus))
             if programs.isEmpty {
                 channelContent(
                     width: timelineWidth,
@@ -981,11 +981,11 @@ struct PrototypeGuideRow: View {
                 )
                     .frame(maxWidth: .infinity)
             } else {
-                PrototypeSynchronizedTimeline(
+                LiveTVSynchronizedTimeline(
                     timeline: timeline,
                     isFocusedRow: focus.wrappedValue?.rowID == channelFocus.rowID,
                     viewportWidth: timelineWidth,
-                    maximumOffset: PrototypeLayout.maximumTimelineOffset(for: width, span: span),
+                    maximumOffset: LiveTVLayout.maximumTimelineOffset(for: width, span: span),
                     horizontalNavigation: horizontalNavigation
                 ) {
                     HStack(spacing: 0) {
@@ -993,39 +993,39 @@ struct PrototypeGuideRow: View {
                             if let slot = item.slot {
                                 if let program = slot.program {
                                     Button { activate(program) } label: {
-                                        PrototypeProgramLabel(
+                                        LiveTVProgramLabel(
                                             program: program, now: now,
-                                            availableWidth: max(0, cellWidth(slot) - PrototypeLayout.rowInset * 2)
+                                            availableWidth: max(0, cellWidth(slot) - LiveTVLayout.rowInset * 2)
                                         )
-                                        .padding(.horizontal, min(PrototypeLayout.rowInset, slotWidth(slot) / 4))
+                                        .padding(.horizontal, min(LiveTVLayout.rowInset, slotWidth(slot) / 4))
                                         .frame(
                                             width: cellWidth(slot),
-                                            height: PrototypeLayout.programHeight(in: rowHeight),
+                                            height: LiveTVLayout.programHeight(in: rowHeight),
                                             alignment: .leading
                                         )
                                         .clipped()
                                         .background {
-                                            PrototypeElapsedProgramFill(
+                                            LiveTVElapsedProgramFill(
                                                 elapsedWidth: timelineWidth * now.timeIntervalSince(slot.start) / viewportSeconds
                                             )
                                         }
                                     }
-                                    .buttonStyle(PrototypeGuideButtonStyle(
+                                    .buttonStyle(LiveTVGuideButtonStyle(
                                         selected: selectedTarget == programFocus(program.id),
                                         surface: .program,
                                         focusChanged: { focusChanged(programFocus(program.id), $0) }
                                     ))
                                     #if os(tvOS)
                                     .frame(width: cellWidth(slot), height: rowHeight)
-                                    .clipShape(RoundedRectangle(cornerRadius: PrototypeLayout.programRadius, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: LiveTVLayout.programRadius, style: .continuous))
                                     #endif
-                                    .padding(.vertical, PrototypeLayout.programInset)
-                                    .padding(.trailing, min(PrototypeLayout.cellGap, slotWidth(slot) / 4))
+                                    .padding(.vertical, LiveTVLayout.programInset)
+                                    .padding(.trailing, min(LiveTVLayout.cellGap, slotWidth(slot) / 4))
                                     .frame(width: slotWidth(slot), height: rowHeight)
                                     .clipped()
                                     .focused(focus, equals: programFocus(program.id))
                                     .zIndex(focus.wrappedValue == programFocus(program.id) ? 1 : 0)
-                                    .prototypeFocusGate(isFocusDisabled(programFocus(program.id)))
+                                    .liveTVFocusGate(isFocusDisabled(programFocus(program.id)))
                                     .contextMenu {
                                         if let replay, channel.canReplay(program, at: now) {
                                             if program.end <= now {
@@ -1035,7 +1035,7 @@ struct PrototypeGuideRow: View {
                                             }
                                         }
                                         Button("Program details", systemImage: "info.circle") { details(program) }
-                                        PrototypeChannelActions(
+                                        LiveTVChannelActions(
                                             favorite: favorite, play: tune, toggleFavorite: toggleFavorite, hide: hide,
                                             primaryTitle: selectionAction ?? "Play channel", isSelection: selectionAction != nil,
                                             libraryItem: channel.source == .plozz ? program.libraryItem : nil,
@@ -1059,7 +1059,7 @@ struct PrototypeGuideRow: View {
                                         elapsedWidth: timelineWidth * now.timeIntervalSince(slot.start) / viewportSeconds
                                     )
                                         .frame(width: cellWidth(slot))
-                                        .padding(.trailing, min(PrototypeLayout.cellGap, slotWidth(slot) / 4))
+                                        .padding(.trailing, min(LiveTVLayout.cellGap, slotWidth(slot) / 4))
                                         .frame(width: slotWidth(slot), height: rowHeight)
                                         .clipped()
                                 }
@@ -1068,7 +1068,7 @@ struct PrototypeGuideRow: View {
                             }
                         }
                     }
-                    .frame(width: PrototypeLayout.timelineContentWidth(for: width, span: span), height: rowHeight)
+                    .frame(width: LiveTVLayout.timelineContentWidth(for: width, span: span), height: rowHeight)
                 }
                 .frame(width: timelineWidth, height: rowHeight)
             }
@@ -1076,7 +1076,7 @@ struct PrototypeGuideRow: View {
         .frame(height: rowHeight)
     }
 
-    private var channelFocus: PrototypeBrowseFocus {
+    private var channelFocus: LiveTVBrowseFocus {
         .channel(channel.id, section: section)
     }
 
@@ -1118,14 +1118,14 @@ struct PrototypeGuideRow: View {
         return items
     }
 
-    private func programFocus(_ id: String) -> PrototypeBrowseFocus {
+    private func programFocus(_ id: String) -> LiveTVBrowseFocus {
         .program(channelID: channel.id, programID: id, section: section)
     }
 
     private func channelContent(
         slotID: String? = nil, width: CGFloat, elapsedWidth: CGFloat = 0, followsTimeline: Bool = false
     ) -> some View {
-        let target = PrototypeBrowseFocus.channelContent(channel.id, slotID: slotID, section: section)
+        let target = LiveTVBrowseFocus.channelContent(channel.id, slotID: slotID, section: section)
         return Button {
             #if os(iOS)
             focusChanged(target, true)
@@ -1136,34 +1136,34 @@ struct PrototypeGuideRow: View {
             #endif
         } label: {
             Color.clear.frame(height: rowHeight).overlay(alignment: .leading) {
-                PrototypeGuideGap(channelName: channel.name, height: rowHeight)
+                LiveTVGuideGap(channelName: channel.name, height: rowHeight)
                     #if os(iOS)
                     .frame(width: width)
                     #endif
                     .background {
                         if followsTimeline {
-                            PrototypeTimelineReader(timeline: timeline) {
-                                PrototypeElapsedProgramFill(elapsedWidth: elapsedWidth - $0)
+                            LiveTVTimelineReader(timeline: timeline) {
+                                LiveTVElapsedProgramFill(elapsedWidth: elapsedWidth - $0)
                             }
                         } else {
-                            PrototypeElapsedProgramFill(elapsedWidth: elapsedWidth)
+                            LiveTVElapsedProgramFill(elapsedWidth: elapsedWidth)
                         }
                     }
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(PrototypeGuideButtonStyle(
+        .buttonStyle(LiveTVGuideButtonStyle(
             selected: selectedTarget == target,
             surface: .guide, focusChanged: { focusChanged(target, $0) }
         ))
         #if os(tvOS)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: rowHeight)
-        .clipShape(RoundedRectangle(cornerRadius: PrototypeLayout.rowRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: LiveTVLayout.rowRadius, style: .continuous))
         #endif
         .focused(focus, equals: target)
         .zIndex(focus.wrappedValue == target ? 1 : 0)
-        .prototypeFocusGate(isFocusDisabled(target))
+        .liveTVFocusGate(isFocusDisabled(target))
         .accessibilityLabel(Text(channel.name))
         .accessibilityValue(guideGapState.flatMap {
             $0 == .loading || $0 == .unrequested || $0 == .failed ? nil : Text($0.title)
@@ -1172,7 +1172,7 @@ struct PrototypeGuideRow: View {
         .accessibilityAddTraits(selectionMarked ? .isSelected : [])
         .accessibilityIdentifier("live-tv-channel-content-\(section.rawValue)-\(channel.number)-\(slotID ?? "whole")")
         .contextMenu {
-            PrototypeChannelActions(
+            LiveTVChannelActions(
                 favorite: favorite, play: tune, toggleFavorite: toggleFavorite, hide: hide,
                 primaryTitle: selectionAction ?? "Play channel", isSelection: selectionAction != nil,
                 libraryItem: currentLibraryItem, openLibraryItem: openLibraryItem)
@@ -1194,14 +1194,14 @@ struct PrototypeGuideRow: View {
     }
 
     private func cellWidth(_ slot: LiveTVGuideSlot) -> CGFloat {
-        slotWidth(slot) - min(PrototypeLayout.cellGap, slotWidth(slot) / 4)
+        slotWidth(slot) - min(LiveTVLayout.cellGap, slotWidth(slot) / 4)
     }
 
     private var timelineWidth: CGFloat {
-        PrototypeLayout.timelineWidth(for: width)
+        LiveTVLayout.timelineWidth(for: width)
     }
 
-    private func activate(_ program: LiveTVPrototypeProgram) {
+    private func activate(_ program: LiveTVProgram) {
         if program.end <= now, let replay, channel.canReplay(program, at: now) {
             replay(program)
             return
@@ -1216,14 +1216,14 @@ struct PrototypeGuideRow: View {
         open(program)
     }
 
-    private func open(_ program: LiveTVPrototypeProgram) {
+    private func open(_ program: LiveTVProgram) {
         if selectionAction != nil || (program.start <= now && now < program.end) { tune() }
         else { details(program) }
     }
 }
 
-struct PrototypeGuideStation: View {
-    let channel: LiveTVPrototypeChannel
+struct LiveTVGuideStation: View {
+    let channel: LiveTVChannel
     let section: LiveTVGuideSection
     let favorite: Bool
     let playing: Bool
@@ -1249,7 +1249,7 @@ struct PrototypeGuideStation: View {
             if selectionAction != nil {
                 Button(action: tune) { stationLabel }
                     .contextMenu {
-                        PrototypeChannelActions(
+                        LiveTVChannelActions(
                             favorite: favorite, play: tune, toggleFavorite: toggleFavorite, hide: hide,
                             primaryTitle: selectionAction ?? "Play channel", isSelection: true)
                     }
@@ -1269,11 +1269,11 @@ struct PrototypeGuideStation: View {
                 }
             }
         }
-        .modifier(PrototypeGuideStationStyle(focusChanged: focusChanged))
+        .modifier(LiveTVGuideStationStyle(focusChanged: focusChanged))
         #if os(tvOS)
         .menuStyle(.button)
-        .frame(width: width ?? PrototypeLayout.stationColumnWidth, height: height ?? PrototypeLayout.rowHeight)
-        .clipShape(RoundedRectangle(cornerRadius: PrototypeLayout.rowRadius, style: .continuous))
+        .frame(width: width ?? LiveTVLayout.stationColumnWidth, height: height ?? LiveTVLayout.rowHeight)
+        .clipShape(RoundedRectangle(cornerRadius: LiveTVLayout.rowRadius, style: .continuous))
         #endif
         .accessibilityLabel(Text(channel.name))
         .accessibilityValue(Text("Channel \(channel.number)"))
@@ -1284,7 +1284,7 @@ struct PrototypeGuideStation: View {
 
     private var channelActions: some View {
         Group {
-            PrototypeChannelActions(
+            LiveTVChannelActions(
                 favorite: favorite, play: tune, toggleFavorite: toggleFavorite, hide: hide,
                 libraryItem: libraryItem, openLibraryItem: openLibraryItem
             )
@@ -1308,7 +1308,7 @@ struct PrototypeGuideStation: View {
     private var stationLabel: some View {
         #if os(tvOS)
         if focusStyle.usesSystemEffect {
-            PrototypeNativeGuideLabel(content: stationMark, surface: .station, focusChanged: focusChanged)
+            LiveTVNativeGuideLabel(content: stationMark, surface: .station, focusChanged: focusChanged)
         } else {
             stationMark
         }
@@ -1318,14 +1318,14 @@ struct PrototypeGuideStation: View {
     }
 
     private var stationMark: some View {
-        PrototypeStationMark(
+        LiveTVStationMark(
             channel: channel,
             plateSize: CGSize(
-                width: width ?? PrototypeLayout.stationColumnWidth, height: height ?? PrototypeLayout.rowHeight
+                width: width ?? LiveTVLayout.stationColumnWidth, height: height ?? LiveTVLayout.rowHeight
             ),
-            cornerRadius: PrototypeLayout.rowRadius,
-            contentInset: PrototypeLayout.guideStationArtworkInset,
-            horizontalContentInset: PrototypeLayout.guideStationHorizontalArtworkInset,
+            cornerRadius: LiveTVLayout.rowRadius,
+            contentInset: LiveTVLayout.guideStationArtworkInset,
+            horizontalContentInset: LiveTVLayout.guideStationHorizontalArtworkInset,
             usesControlBackground: usesNativeStationBackground
         )
         .clipped()
@@ -1350,7 +1350,7 @@ struct PrototypeGuideStation: View {
     }
 }
 
-private struct PrototypeChannelActions: View {
+private struct LiveTVChannelActions: View {
     let favorite: Bool
     let play: () -> Void
     let toggleFavorite: () -> Void
@@ -1381,15 +1381,15 @@ private struct PrototypeChannelActions: View {
     }
 }
 
-struct PrototypeProgramLabel: View {
-    let program: LiveTVPrototypeProgram
+struct LiveTVProgramLabel: View {
+    let program: LiveTVProgram
     let now: Date
     var availableWidth: CGFloat? = nil
     @ScaledMetric(relativeTo: .subheadline) private var minimumTitleWidth: CGFloat = 44
-    @ScaledMetric(relativeTo: .subheadline) private var fontSize = PrototypeLayout.guideFontSize
+    @ScaledMetric(relativeTo: .subheadline) private var fontSize = LiveTVLayout.guideFontSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PrototypeLayout.smallGap) {
+        VStack(alignment: .leading, spacing: LiveTVLayout.smallGap) {
             if let availableWidth, availableWidth < minimumTitleWidth {
                 Image(systemName: "ellipsis").font(.caption)
             } else {
@@ -1414,11 +1414,11 @@ struct PrototypeProgramLabel: View {
     }
 }
 
-struct PrototypeGuideGap: View {
+struct LiveTVGuideGap: View {
     let channelName: String
     let height: CGFloat
     @Environment(\.themePalette) private var palette
-    @ScaledMetric(relativeTo: .subheadline) private var fontSize = PrototypeLayout.guideFontSize
+    @ScaledMetric(relativeTo: .subheadline) private var fontSize = LiveTVLayout.guideFontSize
     var body: some View {
         Text(channelName)
             .font(.system(size: fontSize))
@@ -1428,7 +1428,7 @@ struct PrototypeGuideGap: View {
             .foregroundStyle(palette.primaryText.opacity(0.8))
             #endif
             .lineLimit(2)
-            .padding(.horizontal, PrototypeLayout.rowInset)
+            .padding(.horizontal, LiveTVLayout.rowInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: height)
             .accessibilityHint("No program listing for this time.")
@@ -1437,7 +1437,7 @@ struct PrototypeGuideGap: View {
 
 @MainActor
 @Observable
-final class PrototypeTimelineScroll {
+final class LiveTVTimelineScroll {
     var offset: CGFloat { didSet { updatePage() } }
     private(set) var page = 0
     private(set) var atLeadingEdge = true
@@ -1459,7 +1459,7 @@ final class PrototypeTimelineScroll {
         let next = pageWidth > 0 ? Int(max(0, offset) / pageWidth) : 0
         if next != page { page = next }
         let seconds = pageWidth > 0 ? Double(max(0, offset) / pageWidth) * pageSeconds : 0
-        let nextBlock = Int(seconds / PrototypeLayout.timelineSpanSeconds)
+        let nextBlock = Int(seconds / LiveTVLayout.timelineSpanSeconds)
         if nextBlock != block { block = nextBlock }
     }
 
@@ -1482,15 +1482,15 @@ final class PrototypeTimelineScroll {
     }
 }
 
-struct PrototypeTimelineReader<Content: View>: View {
-    let timeline: PrototypeTimelineScroll
+struct LiveTVTimelineReader<Content: View>: View {
+    let timeline: LiveTVTimelineScroll
     @ViewBuilder let content: (CGFloat) -> Content
 
     var body: some View { content(timeline.offset) }
 }
 
-private struct PrototypeSynchronizedTimeline<Content: View>: View {
-    let timeline: PrototypeTimelineScroll
+private struct LiveTVSynchronizedTimeline<Content: View>: View {
+    let timeline: LiveTVTimelineScroll
     let isFocusedRow: Bool
     let viewportWidth: CGFloat
     let maximumOffset: CGFloat
@@ -1510,7 +1510,7 @@ private struct PrototypeSynchronizedTimeline<Content: View>: View {
             content()
         }
         .scrollIndicators(.hidden)
-        .modifier(PrototypeTimelineEdgeFade(timeline: timeline, maximumOffset: maximumOffset))
+        .modifier(LiveTVTimelineEdgeFade(timeline: timeline, maximumOffset: maximumOffset))
         .scrollPosition($position)
         .onScrollPhaseChange { _, phase in
             isDragging = phase == .tracking || phase == .interacting || phase == .decelerating
@@ -1528,7 +1528,7 @@ private struct PrototypeSynchronizedTimeline<Content: View>: View {
             if isDragging { horizontalNavigation() }
             timeline.scrolled(to: value)
         }
-        .modifier(PrototypeTimelineFollower(
+        .modifier(LiveTVTimelineFollower(
             timeline: timeline, viewportWidth: viewportWidth, maximumOffset: maximumOffset,
             synchronize: synchronize
         ))
@@ -1542,8 +1542,8 @@ private struct PrototypeSynchronizedTimeline<Content: View>: View {
     }
 }
 
-private struct PrototypeTimelineFollower: ViewModifier {
-    let timeline: PrototypeTimelineScroll
+private struct LiveTVTimelineFollower: ViewModifier {
+    let timeline: LiveTVTimelineScroll
     let viewportWidth: CGFloat
     let maximumOffset: CGFloat
     let synchronize: (CGFloat) -> Void
@@ -1557,17 +1557,17 @@ private struct PrototypeTimelineFollower: ViewModifier {
     }
 }
 
-private struct PrototypeTimelineEdgeFade: ViewModifier {
-    let timeline: PrototypeTimelineScroll
+private struct LiveTVTimelineEdgeFade: ViewModifier {
+    let timeline: LiveTVTimelineScroll
     let maximumOffset: CGFloat
 
     func body(content: Content) -> some View {
-        let fade = PrototypeScrollFade(
+        let fade = LiveTVScrollFade(
             before: timeline.offset, after: maximumOffset - timeline.offset,
-            distance: PrototypeLayout.horizontalFade
+            distance: LiveTVLayout.horizontalFade
         )
         content.horizontalEdgeFadeMask(
-            fadeWidth: PrototypeLayout.horizontalFade,
+            fadeWidth: LiveTVLayout.horizontalFade,
             leadingStrength: fade.leading,
             trailingStrength: fade.trailing
         )

@@ -192,7 +192,7 @@ private final class LastSeenErasureFixture {
     }
 
     func seed() async throws {
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "fixture-channel", number: 1, name: "Fixture channel", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: "",
             configuredSourceID: "fixture-source", groups: ["News"]

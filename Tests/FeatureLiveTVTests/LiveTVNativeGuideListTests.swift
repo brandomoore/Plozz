@@ -7,16 +7,16 @@ import XCTest
 @testable import FeatureLiveTV
 
 @MainActor
-final class PrototypeNativeGuideListTests: XCTestCase {
-    private typealias Guide = PrototypeNativeGuideList<Int, Text>
+final class LiveTVNativeGuideListTests: XCTestCase {
+    private typealias Guide = LiveTVNativeGuideList<Int, Text>
 
     func testLayoutIncludesSectionHeadersAndOnlyReturnsIntersectingRows() throws {
-        let layout = PrototypeGuideCollectionLayout()
+        let layout = LiveTVGuideCollectionLayout()
         let collection = UICollectionView(
             frame: CGRect(x: 0, y: 0, width: 1_400, height: 720), collectionViewLayout: layout)
         layout.update(rowCount: 100_000, rowHeight: 144, sectionHeight: 68, sectionStarts: [2, 5])
         let expectedHeights: [CGFloat] = [144, 144, 212, 144, 144, 212, 144]
-        var y = PrototypeLayout.smallGap
+        var y = LiveTVLayout.smallGap
         for (index, height) in expectedHeights.enumerated() {
             let attributes = try XCTUnwrap(layout.layoutAttributesForItem(at: IndexPath(item: index, section: 0)))
             XCTAssertEqual(attributes.frame, CGRect(x: 0, y: y, width: 1_400, height: height))
@@ -28,20 +28,20 @@ final class PrototypeNativeGuideListTests: XCTestCase {
         let visible = try XCTUnwrap(layout.layoutAttributesForElements(in: CGRect(
             x: 0, y: target.frame.minY, width: 1_400, height: 720)))
         XCTAssertEqual(visible.map(\.indexPath.item), Array(99_900..<99_905))
-        XCTAssertEqual(layout.collectionViewContentSize.height, PrototypeLayout.smallGap + 100_000 * 144 + 2 * 68)
+        XCTAssertEqual(layout.collectionViewContentSize.height, LiveTVLayout.smallGap + 100_000 * 144 + 2 * 68)
         XCTAssertEqual(layout.collectionViewContentSize.width, collection.bounds.width)
         XCTAssertNil(layout.layoutAttributesForItem(at: IndexPath(item: 100_000, section: 0)))
         XCTAssertTrue(try XCTUnwrap(layout.layoutAttributesForElements(in: CGRect(x: 0, y: -100, width: 100, height: 10))).isEmpty)
     }
 
     func testLayoutAdaptsToScaledHeightsWidthAndCatalogRemoval() throws {
-        let layout = PrototypeGuideCollectionLayout()
+        let layout = LiveTVGuideCollectionLayout()
         let collection = UICollectionView(
             frame: CGRect(x: 0, y: 0, width: 1_400, height: 720), collectionViewLayout: layout)
         layout.update(rowCount: 30, rowHeight: 288, sectionHeight: 100, sectionStarts: [2, 5])
         let section = try XCTUnwrap(layout.layoutAttributesForItem(at: IndexPath(item: 5, section: 0)))
         XCTAssertEqual(section.frame.height, 388)
-        XCTAssertEqual(section.frame.minY, PrototypeLayout.smallGap + 5 * 288 + 100)
+        XCTAssertEqual(section.frame.minY, LiveTVLayout.smallGap + 5 * 288 + 100)
         XCTAssertTrue(layout.shouldInvalidateLayout(forBoundsChange: CGRect(x: 0, y: 0, width: 600, height: 720)))
         XCTAssertFalse(layout.shouldInvalidateLayout(forBoundsChange: collection.bounds.offsetBy(dx: 0, dy: 288)))
         collection.bounds.size.width = 600
@@ -49,12 +49,12 @@ final class PrototypeNativeGuideListTests: XCTestCase {
         layout.update(rowCount: 0, rowHeight: 288, sectionHeight: 100, sectionStarts: [])
         XCTAssertNil(layout.layoutAttributesForItem(at: section.indexPath))
         XCTAssertTrue(try XCTUnwrap(layout.layoutAttributesForElements(in: collection.bounds)).isEmpty)
-        XCTAssertEqual(layout.collectionViewContentSize.height, PrototypeLayout.smallGap)
+        XCTAssertEqual(layout.collectionViewContentSize.height, LiveTVLayout.smallGap)
     }
 
     func testColdRestorationIntoHundredThousandRowsRemainsBounded() {
         let rows = (0..<100_000).map { LiveTVGuideRowID(channelID: "channel-\($0)") }
-        let scroll = PrototypeGuideScrollController()
+        let scroll = LiveTVGuideScrollController()
         var renders = 0
         let list = Guide(
             rows: rows, scrollController: scroll, scrolled: { _, _ in }, revision: { _ in 0 }
@@ -89,7 +89,7 @@ final class PrototypeNativeGuideListTests: XCTestCase {
 
     func testThousandsOfChannelsOnlyCreateVisibleRowHostsAndReuseUnchangedContent() {
         let rows = (0..<5_000).map { LiveTVGuideRowID(channelID: "channel-\($0)") }
-        let scroll = PrototypeGuideScrollController()
+        let scroll = LiveTVGuideScrollController()
         var renders = 0
         let list = Guide(
             rows: rows, scrollController: scroll, scrolled: { _, _ in }, revision: { _ in 0 }

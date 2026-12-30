@@ -65,7 +65,7 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
     func testRowsThatCouldCarryAStreamAddressAreNeverSaved() async {
         let store = LiveTVLastSeenStore(profileID: "one", directory: directory, secureStore: LastSeenSecrets())
         await store.save(snapshot())
-        let stream = LiveTVPrototypeChannel(
+        let stream = LiveTVChannel(
             id: "c", number: 1, name: "Channel", category: "Live TV", symbol: "tv", accent: 0, source: .iptv,
             tagline: "", streamURL: URL(string: "https://example.test/stream?token=secret")
         )
@@ -305,7 +305,7 @@ final class LiveTVLastSeenStoreTests: XCTestCase {
     }
 
     private func snapshot() -> LiveTVLastSeenSnapshot {
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "c", number: 1, name: "Channel", category: "News", symbol: "tv", accent: 0, source: .iptv,
             tagline: "", configuredSourceID: "s", groups: ["News"]
         )

@@ -74,10 +74,10 @@ final class IPTVPublicPlaylistTests: XCTestCase {
                 apply: { configuration = $0 }
             )
             XCTAssertEqual(added.count, 1, source.name)
-            let imports = LiveTVPrototypeImportModel(
+            let imports = LiveTVImportModel(
                 configuration: configuration, serverProviderResolver: { $0 == source.name ? context : nil }
             )
-            let model = LiveTVPrototypeModel(channels: [])
+            let model = LiveTVModel(channels: [])
             await imports.reload(into: model)
             XCTAssertEqual(imports.catalogPhase, .loaded, source.name)
             XCTAssertNil(imports.serverSources.first?.failure, source.name)

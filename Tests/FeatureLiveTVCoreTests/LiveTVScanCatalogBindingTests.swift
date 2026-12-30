@@ -8,7 +8,7 @@ import XCTest
 final class LiveTVScanCatalogBindingTests: XCTestCase {
     func testLargeCatalogPreparationDoesNotBlockMainActor() async throws {
         let channels = (0..<10_000).map { scanChannel(id: "channel-\($0)") }
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         let binding = makeBinding(model: model, coordinator: coordinator)
         binding.updateCatalog(configuration(), channels: channels)
@@ -30,7 +30,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testReleasingBindingDeactivatesItsCoordinatorSynchronouslyOnMain() async {
-        let model = LiveTVPrototypeModel(channels: [scanChannel()])
+        let model = LiveTVModel(channels: [scanChannel()])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         var binding: LiveTVScanCatalogBinding? = makeBinding(model: model, coordinator: coordinator)
         weak var releasedBinding = binding
@@ -46,13 +46,13 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testReleasingReplacedBindingPreservesTheNewOwner() async {
-        let oldModel = LiveTVPrototypeModel(channels: [scanChannel()])
+        let oldModel = LiveTVModel(channels: [scanChannel()])
         let oldCoordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         var old: LiveTVScanCatalogBinding? = makeBinding(model: oldModel, coordinator: oldCoordinator)
         old?.updateCatalog(configuration(), channels: [scanChannel()])
         old?.setActive(true)
         await old?.waitUntilPrepared()
-        let newModel = LiveTVPrototypeModel(channels: [scanChannel()])
+        let newModel = LiveTVModel(channels: [scanChannel()])
         let newCoordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         let new = makeBinding(model: newModel, coordinator: newCoordinator)
         new.updateCatalog(configuration(), channels: [scanChannel()])
@@ -70,7 +70,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     func testNewPresentationRevokesOldScanAndRejectsItsLateHealthWrite() async throws {
         let store = ScanMemoryHealthStore()
         let probe = ScanSuspendedProbe()
-        let oldModel = LiveTVPrototypeModel(channels: [scanChannel()])
+        let oldModel = LiveTVModel(channels: [scanChannel()])
         let oldCoordinator = LiveTVChannelScanCoordinator(store: store, probe: probe)
         let oldBinding = makeBinding(model: oldModel, coordinator: oldCoordinator)
         oldBinding.updateCatalog(configuration(), channels: [scanChannel()])
@@ -79,7 +79,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
         XCTAssertTrue(oldCoordinator.start(sourceID: "source"))
         await probe.waitForStart()
 
-        let newModel = LiveTVPrototypeModel(channels: [scanChannel()])
+        let newModel = LiveTVModel(channels: [scanChannel()])
         let newCoordinator = LiveTVChannelScanCoordinator(store: store)
         let newBinding = makeBinding(model: newModel, coordinator: newCoordinator)
         newBinding.updateCatalog(configuration(), channels: [scanChannel()])
@@ -106,11 +106,11 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testDifferentProfilesDoNotRevokeOneAnothersScan() async {
-        let firstModel = LiveTVPrototypeModel(channels: [scanChannel()])
+        let firstModel = LiveTVModel(channels: [scanChannel()])
         let first = makeBinding(
             model: firstModel, coordinator: LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         )
-        let secondModel = LiveTVPrototypeModel(channels: [scanChannel()])
+        let secondModel = LiveTVModel(channels: [scanChannel()])
         let second = makeBinding(
             model: secondModel, coordinator: LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore()),
             profileID: "another-profile"
@@ -126,7 +126,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testCatalogBindsOnlyWhileActiveAndRefreshInvalidatesImmediately() async throws {
-        let model = LiveTVPrototypeModel(channels: [scanChannel()])
+        let model = LiveTVModel(channels: [scanChannel()])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         let binding = makeBinding(model: model, coordinator: coordinator)
         binding.updateCatalog(configuration(), channels: [scanChannel()])
@@ -145,7 +145,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
 
     func testScanRestorationAndDeactivationDoNotChangeManualHides() async throws {
         let channels = [scanChannel(id: "missing"), scanChannel(id: "manual")]
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
         model.hideChannel(channels[1])
         let transport = ScanFixtureTransport(responses: [
             "/master.m3u8": [.init(statusCode: 404)]
@@ -172,7 +172,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testWrongProfileCannotBindOrStartRequests() {
-        let model = LiveTVPrototypeModel(channels: [scanChannel()])
+        let model = LiveTVModel(channels: [scanChannel()])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         let binding = LiveTVScanCatalogBinding(
             profileID: "profile", model: model, coordinator: coordinator,
@@ -188,7 +188,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testUnreadableHealthLeavesBrowsingAvailable() async {
-        let model = LiveTVPrototypeModel(channels: [scanChannel()])
+        let model = LiveTVModel(channels: [scanChannel()])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanUnreadableHealthStore())
         let binding = makeBinding(model: model, coordinator: coordinator)
         binding.updateCatalog(configuration(), channels: [scanChannel()])
@@ -200,7 +200,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testCatalogEditImmediatelyRevokesScanAndPublishesOnlyLatestInputs() async throws {
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let coordinator = LiveTVChannelScanCoordinator(
             store: ScanMemoryHealthStore(),
             probe: LiveTVChannelProbe(
@@ -226,7 +226,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testPreparationRechecksAuthorityAfterAwaitAndNeverStartsNetworkRequests() async {
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         var allowed = true
         let binding = LiveTVScanCatalogBinding(
@@ -249,7 +249,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testInvalidationDuringPreparationCannotRestoreStaleSource() async {
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         let binding = makeBinding(model: model, coordinator: coordinator)
         binding.updateCatalog(configuration(), channels: [scanChannel()])
@@ -265,7 +265,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testSameChannelIDWithChangedCredentialsOrURLDoesNotReusePreparedPolicy() async {
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         let binding = makeBinding(model: model, coordinator: coordinator)
         binding.updateCatalog(configuration(), channels: [scanChannel()])
@@ -284,7 +284,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testReleasingPendingBindingCannotPublishOrRetainIt() async {
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         var binding: LiveTVScanCatalogBinding? = makeBinding(model: model, coordinator: coordinator)
         weak var released = binding
@@ -298,12 +298,12 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     func testNewOwnerRevokesPendingPreparationBeforeItCanBind() async {
-        let oldModel = LiveTVPrototypeModel(channels: [])
+        let oldModel = LiveTVModel(channels: [])
         let oldCoordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         let old = makeBinding(model: oldModel, coordinator: oldCoordinator)
         old.updateCatalog(configuration(), channels: [scanChannel()])
         old.setActive(true)
-        let newModel = LiveTVPrototypeModel(channels: [])
+        let newModel = LiveTVModel(channels: [])
         let newCoordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
         let new = makeBinding(model: newModel, coordinator: newCoordinator)
         new.updateCatalog(configuration(), channels: [scanChannel()])
@@ -316,7 +316,7 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
     }
 
     private func makeBinding(
-        model: LiveTVPrototypeModel, coordinator: LiveTVChannelScanCoordinator,
+        model: LiveTVModel, coordinator: LiveTVChannelScanCoordinator,
         profileID: String = "profile"
     ) -> LiveTVScanCatalogBinding {
         LiveTVScanCatalogBinding(

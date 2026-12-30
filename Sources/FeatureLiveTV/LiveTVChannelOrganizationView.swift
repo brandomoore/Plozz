@@ -4,8 +4,8 @@ import FeatureLiveTVCore
 import SwiftUI
 
 struct LiveTVChannelOrganizationView: View {
-    let model: LiveTVPrototypeModel
-    let imports: LiveTVPrototypeImportModel
+    let model: LiveTVModel
+    let imports: LiveTVImportModel
     var canMutate: () -> Bool = { true }
 
     var body: some View {
@@ -51,8 +51,8 @@ struct LiveTVChannelOrganizationView: View {
 }
 
 private struct LiveTVCategoryManagementView: View {
-    let model: LiveTVPrototypeModel
-    let imports: LiveTVPrototypeImportModel
+    let model: LiveTVModel
+    let imports: LiveTVImportModel
     let canMutate: () -> Bool
     @Environment(ProfilesModel.self) private var profiles: ProfilesModel?
     @State private var query = ""
@@ -91,7 +91,7 @@ private struct LiveTVCategoryManagementView: View {
 }
 
 private struct LiveTVCategoryManagementRow: View {
-    let model: LiveTVPrototypeModel
+    let model: LiveTVModel
     let summary: LiveTVCategorySummary
     let sourceName: String?
     let canMutate: () -> Bool
@@ -153,7 +153,7 @@ private struct LiveTVCategoryVisibilityControl: View {
         }
         #else
         NavigationLink {
-            PrototypeSelectionList(
+            LiveTVSelectionList(
                 title: "Visibility", selection: $selection,
                 options: LiveTVCategoryRule.Visibility.allCases
             ) { Text($0.title) }
@@ -180,7 +180,7 @@ private extension LiveTVCategoryRule.Visibility {
 }
 
 private struct LiveTVRegionManagementView: View {
-    let model: LiveTVPrototypeModel
+    let model: LiveTVModel
     let canMutate: () -> Bool
 
     var body: some View {
@@ -228,7 +228,7 @@ private struct LiveTVRegionManagementView: View {
 }
 
 private struct LiveTVRegionChoices: View {
-    let model: LiveTVPrototypeModel
+    let model: LiveTVModel
     let country: Bool
     let canMutate: () -> Bool
     @Environment(\.locale) private var locale
@@ -280,7 +280,7 @@ private struct LiveTVRegionChoices: View {
 }
 
 struct LiveTVHiddenChannelManagementView: View {
-    let model: LiveTVPrototypeModel
+    let model: LiveTVModel
     var canMutate: () -> Bool = { true }
     @State private var query = ""
     @FocusState private var focusedControl: LiveTVHiddenChannelControl?
@@ -425,7 +425,7 @@ private extension LiveTVChannelHiddenReason {
 }
 
 struct LiveTVOrganizationFailure: View {
-    let model: LiveTVPrototypeModel
+    let model: LiveTVModel
 
     var body: some View {
         if model.preferencesIssue != nil {

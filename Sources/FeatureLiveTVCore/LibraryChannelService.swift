@@ -645,7 +645,7 @@ public final class LibraryChannelService {
         return slot
     }
 
-    public var channels: [LiveTVPrototypeChannel] {
+    public var channels: [LiveTVChannel] {
         visibleDefinitions.filter(\.isEnabled).enumerated().compactMap { index, definition in
             guard let recipe = definition.revisions.last?.recipe,
                   recipe.libraries.allSatisfy({
@@ -653,7 +653,7 @@ public final class LibraryChannelService {
                           && (discoveredLibraries?.contains($0) ?? true)
                   }),
                   isActive() else { return nil }
-            return LiveTVPrototypeChannel(
+            return LiveTVChannel(
                 id: definition.catalogID, number: index + 1, name: recipe.name,
                 category: "Plozz", symbol: recipe.symbol, accent: index % 6, source: .plozz,
                 tagline: "", configuredSourceID: definition.sourceID.uuidString,
@@ -662,9 +662,9 @@ public final class LibraryChannelService {
         }
     }
 
-    public func programmes(channelIDs: Set<String>, from start: Date, to end: Date) throws -> [LiveTVPrototypeProgram] {
+    public func programmes(channelIDs: Set<String>, from start: Date, to end: Date) throws -> [LiveTVProgram] {
         try check(generation)
-        var result: [LiveTVPrototypeProgram] = []
+        var result: [LiveTVProgram] = []
         var updated = definitions
         for index in updated.indices where channelIDs.contains(updated[index].catalogID) {
             let definition = updated[index]
@@ -686,8 +686,8 @@ public final class LibraryChannelService {
         return result
     }
 
-    nonisolated private static func program(_ slot: LibraryChannelSlot, channelID: String) -> LiveTVPrototypeProgram {
-        LiveTVPrototypeProgram(
+    nonisolated private static func program(_ slot: LibraryChannelSlot, channelID: String) -> LiveTVProgram {
+        LiveTVProgram(
             id: slot.id, channelID: channelID, title: slot.item.seriesTitle ?? slot.item.title,
             subtitle: slot.item.seriesTitle == nil ? "" : slot.item.title, start: slot.start, end: slot.end,
             libraryItem: slot.item
@@ -707,7 +707,7 @@ public final class LibraryChannelService {
 
     private func searchPrograms(
         ids: Set<String>, range: DateInterval, matcher: LiveTVProgramSearchMatcher, limit: Int
-    ) async throws -> [LiveTVPrototypeProgram] {
+    ) async throws -> [LiveTVProgram] {
         let stamp = generation
         try check(stamp)
         let selected = definitions.compactMap { definition -> LibraryChannelSchedule? in

@@ -10,9 +10,9 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
         server: Bool = true,
         url: String? = nil,
         headers: [String: String] = [:],
-        sourceKind: LiveTVPrototypeSource? = nil
-    ) -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+        sourceKind: LiveTVSource? = nil
+    ) -> LiveTVChannel {
+        LiveTVChannel(
             id: "ui-\(id)", number: 1, name: "Fixture channel", category: "Fixture",
             symbol: "tv", accent: 0, source: sourceKind ?? (server ? .jellyfin : .iptv), tagline: "",
             streamURL: url.flatMap(URL.init(string:)), httpHeaders: headers,
@@ -188,7 +188,7 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
 
     private func prepare(
         _ owner: LiveTVPlaybackPreparation,
-        channel: LiveTVPrototypeChannel,
+        channel: LiveTVChannel,
         reference: LiveTVServerChannelReference? = nil,
         scope: PreparationFixtureScope,
         accept: @MainActor () -> Bool = { true }
@@ -435,7 +435,7 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
     func testLibraryPreparationUsesTypedIdentityWithoutInventingAStreamURL() async throws {
         let lookup = LibraryPreparationFixtureLookup()
         let id = try XCTUnwrap(lookup.channelID)
-        let source = LiveTVPrototypeChannel(
+        let source = LiveTVChannel(
             id: "library:\(id)", number: 1, name: "Comedy", category: "Plozz",
             symbol: "tv", accent: 0, source: .plozz, tagline: "",
             configuredSourceID: UUID().uuidString
@@ -460,7 +460,7 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
     func testLibraryCredentialChangeRevokesPreparedIdentityBeforeRetuning() async throws {
         let lookup = LibraryPreparationFixtureLookup()
         let id = try XCTUnwrap(lookup.channelID)
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "library:\(id)", number: 1, name: "Comedy", category: "Plozz",
             symbol: "tv", accent: 0, source: .plozz, tagline: "",
             configuredSourceID: UUID().uuidString
@@ -485,7 +485,7 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
     func testLibraryCredentialChangeDuringAcceptanceKeepsPreviousChannel() async throws {
         let lookup = LibraryPreparationFixtureLookup()
         let id = try XCTUnwrap(lookup.channelID)
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "library:\(id)", number: 1, name: "Comedy", category: "Plozz",
             symbol: "tv", accent: 0, source: .plozz, tagline: "",
             configuredSourceID: UUID().uuidString
@@ -506,7 +506,7 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
         let lookup = LibraryPreparationFixtureLookup()
         lookup.authorizationID = ""
         let id = try XCTUnwrap(lookup.channelID)
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "library:\(id)", number: 1, name: "Comedy", category: "Plozz",
             symbol: "tv", accent: 0, source: .plozz, tagline: "",
             configuredSourceID: UUID().uuidString
@@ -525,7 +525,7 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
             throw LibraryChannelError.snapshotUnavailable
         })
         let previous = await seedIPTV(owner, scope: PreparationFixtureScope())
-        let source = LiveTVPrototypeChannel(
+        let source = LiveTVChannel(
             id: "library:\(UUID())", number: 1, name: "Comedy", category: "Plozz",
             symbol: "tv", accent: 0, source: .plozz, tagline: "",
             configuredSourceID: UUID().uuidString
@@ -1614,7 +1614,7 @@ private final class PreparationFixtureScope {
     var accountEnabled = true
     var enabledSources: Set<String> = ["playlist", "server-source"]
     var provider: (any ServerLiveTVProviding)?
-    var kind: LiveTVPrototypeSource = .jellyfin
+    var kind: LiveTVSource = .jellyfin
     var authorizationID: String { "\(profileID)|\(homeUserID)" }
 
     init(provider: (any ServerLiveTVProviding)? = nil) {
@@ -1629,7 +1629,7 @@ private final class PreparationFixtureScope {
         )
     }
 
-    func authorizes(_ channel: LiveTVPrototypeChannel, initiatingProfile: String) -> Bool {
+    func authorizes(_ channel: LiveTVChannel, initiatingProfile: String) -> Bool {
         profileID == initiatingProfile && enabledSources.contains(channel.configuredSourceID ?? "")
     }
 }

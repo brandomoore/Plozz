@@ -96,7 +96,7 @@ final class LiveTVGuideSectionTests: XCTestCase {
         model.source = .plex
         XCTAssertEqual(model.guideChannels.map(\.channel.id), ["4", "6"])
         try model.replacePrograms([
-            LiveTVPrototypeProgram(
+            LiveTVProgram(
                 id: "listing", channelID: "6", title: "Actual programme", subtitle: "",
                 start: model.now, end: model.now.addingTimeInterval(1_800)
             )
@@ -144,7 +144,7 @@ final class LiveTVGuideSectionTests: XCTestCase {
 
     #if DEBUG
     func testLargeCatalogKeepsMainRowsStableWhenShortcutsAreAdded() {
-        let model = LiveTVPrototypeModel(scenario: .noGuide, isLargeCatalog: true)
+        let model = LiveTVModel(scenario: .noGuide, isLargeCatalog: true)
         let id = model.channels[4_999].id
         model.tune(id)
         model.recordWatched(id)
@@ -170,9 +170,9 @@ final class LiveTVGuideSectionTests: XCTestCase {
         XCTAssertEqual(sequence.neighbor(of: "3", offset: -1, visibleChannels: model.visibleChannels), "0")
     }
 
-    private func makeModel() -> LiveTVPrototypeModel {
-        LiveTVPrototypeModel(scenario: .noGuide, channels: (0 ..< 8).map { index in
-            LiveTVPrototypeChannel(
+    private func makeModel() -> LiveTVModel {
+        LiveTVModel(scenario: .noGuide, channels: (0 ..< 8).map { index in
+            LiveTVChannel(
                 id: "\(index)", number: index, name: "Channel \(index)",
                 category: index.isMultiple(of: 2) ? "News" : "Movies",
                 symbol: "tv", accent: 0, source: index < 4 ? .iptv : .plex, tagline: ""

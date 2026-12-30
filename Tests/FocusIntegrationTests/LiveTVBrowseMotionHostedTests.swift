@@ -15,10 +15,10 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        typealias Guide = PrototypeNativeGuideList<Int, Button<Text>>
+        typealias Guide = LiveTVNativeGuideList<Int, Button<Text>>
         let controller = Guide.Controller()
         controller.parentView = Guide(
-            rows: [.init(channelID: "channel")], scrollController: PrototypeGuideScrollController(),
+            rows: [.init(channelID: "channel")], scrollController: LiveTVGuideScrollController(),
             scrolled: { _, _ in }, revision: { _ in 0 }, leadingExit: {}
         ) { _ in Button("Channel") {} }
         controller.swiftUIEnvironment = EnvironmentValues()
@@ -82,7 +82,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let scroll = try XCTUnwrap(categoryScrollView(in: window))
         let initialFrame = try XCTUnwrap(NavigationRowFocusRequester.frame(of: initial, relativeTo: scroll))
         XCTAssertTrue(scroll.bounds.contains(CGPoint(x: initialFrame.midX, y: initialFrame.midY)))
-        XCTAssertLessThan(initialFrame.minY - scroll.bounds.minY, PrototypeLayout.controlHeight)
+        XCTAssertLessThan(initialFrame.minY - scroll.bounds.minY, LiveTVLayout.controlHeight)
         XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height * 3)
         XCTAssertGreaterThan(visibleCategoryFocusItems(in: window, scroll: scroll).count, 2,
                              "The initial category entry must complete before the scrolling reproduction.")
@@ -132,7 +132,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let initial = try XCTUnwrap(system.focusedItem)
         let initialFrame = try XCTUnwrap(NavigationRowFocusRequester.frame(of: initial, relativeTo: scroll))
         XCTAssertTrue(scroll.bounds.contains(CGPoint(x: initialFrame.midX, y: initialFrame.midY)))
-        XCTAssertLessThan(initialFrame.minY - scroll.bounds.minY, PrototypeLayout.controlHeight)
+        XCTAssertLessThan(initialFrame.minY - scroll.bounds.minY, LiveTVLayout.controlHeight)
         XCTAssertGreaterThan(visibleCategoryFocusItems(in: window, scroll: scroll).count, 2,
                              "The initial category entry must complete before moving focus away.")
         let otherPane = try XCTUnwrap(categoryFocusItems(in: window).first {
@@ -394,7 +394,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             state.isRevealing = true
             state.request += 1
             withAnimation(
-                disablesAnimations ? nil : PrototypeLayout.sidebarAnimation, completionCriteria: .removed
+                disablesAnimations ? nil : LiveTVLayout.sidebarAnimation, completionCriteria: .removed
             ) {
                 state.collapsed = false
             } completion: {
@@ -455,9 +455,9 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         var direction = LayoutDirection.leftToRight
         var disablesAnimations = false
         var nativeFocusRequest: (@MainActor (UIView) -> Bool)?
-        var lastFocusedControl: PrototypeBrowseSidebar.Control?
-        let model = LiveTVPrototypeModel(channels: (0..<80).map {
-            LiveTVPrototypeChannel(
+        var lastFocusedControl: LiveTVBrowseSidebar.Control?
+        let model = LiveTVModel(channels: (0..<80).map {
+            LiveTVChannel(
                 id: "category-\($0)", number: $0, name: "Channel \($0)",
                 category: String(format: "Category %02d", $0), symbol: "tv", accent: 0,
                 source: .iptv, tagline: ""
@@ -471,10 +471,10 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         var body: some View {
             Group {
                 if state.usesBrowseLayout {
-                    let layout = PrototypePreviewLayout(
+                    let layout = LiveTVPreviewLayout(
                         size: CGSize(width: 1800, height: 960), hidesSidebar: state.collapsed
                     )
-                    PrototypeBrowseLayout(layout: layout) {
+                    LiveTVBrowseLayout(layout: layout) {
                         Color.clear.frame(height: layout.heroHeight)
                     } sidebar: {
                         sidebar
@@ -501,7 +501,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         }
 
         private var sidebar: some View {
-            PrototypeBrowseSidebar(
+            LiveTVBrowseSidebar(
                 model: state.model, configuration: .empty, active: $state.active,
                 lastFocusedControl: $state.lastFocusedControl, focusRequest: 0,
                 categoryFocusRequest: state.request, restoresCategoryFocus: true,
@@ -623,7 +623,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             if collapsed {
                 model.collapsed = true
             } else {
-                withAnimation(disablesAnimations ? nil : PrototypeLayout.sidebarAnimation) {
+                withAnimation(disablesAnimations ? nil : LiveTVLayout.sidebarAnimation) {
                     model.collapsed = false
                 }
             }
@@ -690,7 +690,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         context.draw(cgImage, in: window.bounds)
         return try (0..<3).map { row in
             let frame = try XCTUnwrap(collection.layoutAttributesForItem(at: IndexPath(item: row, section: 0))).frame
-            let middle = Int(collection.convert(frame, to: window).midY - PrototypeLayout.rowGap / 2)
+            let middle = Int(collection.convert(frame, to: window).midY - LiveTVLayout.rowGap / 2)
             let edge = (0..<width).last { x in
                 ((middle - 15)..<(middle + 15)).filter { y in
                     let offset = (y * width + x) * 4
@@ -992,7 +992,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
     @Observable final class Model {
         var collapsed = true
         var sidebarActive = false
-        let sidebar = LiveTVPrototypeModel(now: Date(), scenario: .noGuide, channels: [])
+        let sidebar = LiveTVModel(now: Date(), scenario: .noGuide, channels: [])
         @ObservationIgnored weak var guide: UIView?
     }
 
@@ -1002,14 +1002,14 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let edgeProbe: Bool
 
         var body: some View {
-            let layout = PrototypePreviewLayout(
+            let layout = LiveTVPreviewLayout(
                 size: CGSize(width: edgeProbe ? 1792 : 1920, height: 1080), hidesSidebar: model.collapsed
             )
-            PrototypeBrowseLayout(layout: layout) {
+            LiveTVBrowseLayout(layout: layout) {
                 Color.blue.frame(height: layout.heroHeight)
             } sidebar: {
                 if realSidebar {
-                    PrototypeBrowseSidebar(
+                    LiveTVBrowseSidebar(
                         model: model.sidebar, configuration: .empty,
                         active: Binding(get: { model.sidebarActive }, set: { model.sidebarActive = $0 }),
                         lastFocusedControl: .constant(nil),
@@ -1044,20 +1044,20 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
 
     @MainActor @Observable final class MixedGuideModel {
         var collapsed = true
-        let guide: LiveTVPrototypeModel
-        let imports = LiveTVPrototypeImportModel(configuration: .init())
+        let guide: LiveTVModel
+        let imports = LiveTVImportModel(configuration: .init())
 
         init() throws {
             let now = Date(timeIntervalSince1970: 1_800_000_000)
-            let channels = [LiveTVPrototypeSource.plozz, .iptv, .jellyfin].enumerated().map { index, source in
-                LiveTVPrototypeChannel(
+            let channels = [LiveTVSource.plozz, .iptv, .jellyfin].enumerated().map { index, source in
+                LiveTVChannel(
                     id: "mixed-\(index)", number: index, name: "MMMMMMMM", category: "Test",
                     symbol: "tv", accent: index, source: source, tagline: ""
                 )
             }
-            guide = LiveTVPrototypeModel(now: now, channels: channels)
+            guide = LiveTVModel(now: now, channels: channels)
             try guide.replacePrograms([0, 2].map { index in
-                LiveTVPrototypeProgram(
+                LiveTVProgram(
                     id: "programme-\(index)", channelID: channels[index].id, title: "MMMMMMMM", subtitle: "",
                     start: now, end: now.addingTimeInterval(21_600)
                 )
@@ -1070,21 +1070,21 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         @State private var selectedID: String?
         @State private var selectedRowID: LiveTVGuideRowID?
         @State private var railActive = false
-        @State private var focusedProgram: LiveTVPrototypeProgram?
+        @State private var focusedProgram: LiveTVProgram?
         @State private var hasFocus = false
         @State private var guideOffset: TimeInterval = 0
         @State private var timelineOffset: CGFloat = 0
 
         var body: some View {
-            let layout = PrototypePreviewLayout(
+            let layout = LiveTVPreviewLayout(
                 size: CGSize(width: 1920, height: 1080), hidesSidebar: model.collapsed
             )
-            PrototypeBrowseLayout(layout: layout) {
+            LiveTVBrowseLayout(layout: layout) {
                 Color.blue.frame(height: layout.heroHeight)
             } sidebar: {
                 Color.red
             } guide: {
-                PrototypeBrowser(
+                LiveTVBrowser(
                     model: model.guide, imports: model.imports, selectedID: $selectedID,
                     selectedRowID: $selectedRowID, railActive: $railActive, focusedProgram: $focusedProgram,
                     hasFocus: $hasFocus, topRequest: 0, nowRequest: 0, guideOffset: $guideOffset,

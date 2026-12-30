@@ -8,7 +8,7 @@ final class LiveTVLargePlaylistHostedTests: XCTestCase {
         throw XCTSkip("A one-second publication threshold is not stable on shared CI runners; the performance lab owns this measurement.")
         let channels = await Task.detached {
             (0..<100_000).map { index in
-                LiveTVPrototypeChannel(
+                LiveTVChannel(
                     id: "large-\(index)", number: index + 1,
                     name: "Channel \(100_000 - index)", category: "Group \(index % 80)",
                     symbol: "tv", accent: 0, source: .iptv, tagline: "",
@@ -17,8 +17,8 @@ final class LiveTVLargePlaylistHostedTests: XCTestCase {
             }
         }.value
         for count in [10_000, 100_000] {
-            for sort in [LiveTVPrototypeSort.channelNumber, .name] {
-                let model = LiveTVPrototypeModel(channels: [])
+            for sort in [LiveTVSort.channelNumber, .name] {
+                let model = LiveTVModel(channels: [])
                 model.sort = sort
                 let input = Array(channels.prefix(count))
                 let start = ContinuousClock.now

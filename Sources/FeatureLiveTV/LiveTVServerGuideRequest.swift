@@ -1,7 +1,7 @@
 import FeatureLiveTVCore
 import Foundation
 
-struct PrototypeServerGuideRequest: Equatable {
+struct LiveTVServerGuideRequest: Equatable {
     struct Channel: Equatable {
         let id: String
         let reference: LiveTVServerChannelReference
@@ -59,9 +59,9 @@ struct PrototypeServerGuideRequest: Equatable {
     }
 }
 
-struct PrototypeServerGuideWork {
+struct LiveTVServerGuideWork {
     struct Request: Equatable {
-        let window: PrototypeServerGuideRequest
+        let window: LiveTVServerGuideRequest
         let preparationRevision: Int
     }
 

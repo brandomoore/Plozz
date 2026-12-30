@@ -82,12 +82,12 @@ final class LiveTVGuideFirstVisibleTests: XCTestCase {
     }
 
     private func visible(
-        source: Int, model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel,
+        source: Int, model: LiveTVModel, imports: LiveTVImportModel,
         fixture: GuideVisibleFixture, window: UIWindow, phase: String
     ) async throws -> [String: Int] {
         let title = GuideVisibleFixture.title(source: source, channel: 1, slot: 0)
         let deadline = ContinuousClock.now.advanced(by: .seconds(45))
-        var found: (UILabel, UIKitGuideTileButton, LiveTVPrototypeProgram, CGRect)?
+        var found: (UILabel, UIKitGuideTileButton, LiveTVProgram, CGRect)?
         var channelID: String?
         while ContinuousClock.now < deadline {
             if channelID == nil {
@@ -381,16 +381,16 @@ private struct GuideVisibleFixture {
         }
     }
 
-    func makeModels() -> (LiveTVPrototypeModel, LiveTVPrototypeImportModel) {
+    func makeModels() -> (LiveTVModel, LiveTVImportModel) {
         let sources = (0..<2).map { LiveTVServerSource(id: "source-\($0)", name: "Source \($0)", accountID: "account-\($0)") }
         let providers = providers
-        let imports = LiveTVPrototypeImportModel(configuration: .init(servers: sources),
+        let imports = LiveTVImportModel(configuration: .init(servers: sources),
             serverProviderResolver: { accountID in
                 guard let index = sources.firstIndex(where: { $0.accountID == accountID }) else { return nil }
                 return LiveTVAuthorizedServerProvider(accountID: accountID, authorizationID: "guide-fixture",
                                                        kind: .iptv, provider: providers[index])
             }, guideClock: { now })
-        let model = LiveTVPrototypeModel(now: now, scenario: .noGuide, channels: [])
+        let model = LiveTVModel(now: now, scenario: .noGuide, channels: [])
         model.configuredSourceID = "source-0"
         return (model, imports)
     }

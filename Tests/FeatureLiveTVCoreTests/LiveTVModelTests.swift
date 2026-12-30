@@ -4,16 +4,16 @@ import XCTest
 @testable import FeatureLiveTVCore
 
 @MainActor
-final class LiveTVPrototypeModelTests: XCTestCase {
+final class LiveTVModelTests: XCTestCase {
     func testALineupPreparedInTheBackgroundPublishesWhatAMainActorBuildWould() async throws {
         let lineup = (1...300).map { index in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "c\(index)", number: 301 - index, name: "  US|  Channel \(index)  H D", category: "G\(index % 7)",
                 symbol: "tv", accent: 0, source: .iptv, tagline: "", configuredSourceID: "s",
                 language: index.isMultiple(of: 2) ? "en" : "fr", country: "US", groups: ["G\(index % 7)", "All"]
             )
         }
-        func assertSame(_ lhs: LiveTVPrototypeModel, _ rhs: LiveTVPrototypeModel, line: UInt = #line) {
+        func assertSame(_ lhs: LiveTVModel, _ rhs: LiveTVModel, line: UInt = #line) {
             XCTAssertEqual(lhs.channels, rhs.channels, line: line)
             XCTAssertEqual(lhs.visibleChannels, rhs.visibleChannels, line: line)
             XCTAssertEqual(lhs.guideChannels, rhs.guideChannels, line: line)
@@ -28,8 +28,8 @@ final class LiveTVPrototypeModelTests: XCTestCase {
             XCTAssertEqual(lhs.favoriteIDs, rhs.favoriteIDs, line: line)
         }
 
-        func cleaning() -> LiveTVPrototypeModel {
-            let model = LiveTVPrototypeModel(channels: [])
+        func cleaning() -> LiveTVModel {
+            let model = LiveTVModel(channels: [])
             model.cleanChannelNames = true
             return model
         }
@@ -67,7 +67,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     func testReturningToLiveTVWithNothingChangedKeepsTheDerivedLists() throws {
         let lineup = (1...20).map { searchChannel("c\($0)", $0, "Channel \($0)", category: "G\($0 % 3)") }
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         try model.replaceCatalog(channels: lineup, programs: [])
         let revision = model.catalogRevision
         let rows = model.guideChannels
@@ -83,11 +83,11 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testCategoryCountsIgnoreCurrentCategoryAndQueryButHonorEligibility() {
-        let grouped = LiveTVPrototypeChannel(
+        let grouped = LiveTVChannel(
             id: "shared", number: 1, name: "Arena", category: "Sports", symbol: "tv", accent: 0,
             source: .iptv, tagline: "", groups: ["Sports", "News", "Spórts"]
         )
-        let model = LiveTVPrototypeModel(channels: [
+        let model = LiveTVModel(channels: [
             grouped, searchChannel("world", 2, "World", category: "Sports"),
             searchChannel("news", 3, "Daily News", category: "News", source: .jellyfin)
         ], preferencesStore: HiddenChannelsFixtureStore())
@@ -114,7 +114,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testCategoryFirstFocusDoesNotRequestGuideFocusOrPreviewPlayback() {
-        let model = LiveTVPrototypeModel(channels: [searchChannel("arena", 1, "Arena", category: "Sports")])
+        let model = LiveTVModel(channels: [searchChannel("arena", 1, "Arena", category: "Sports")])
         let preview = LiveTVPreviewController(model: model, followsFocus: true)
         XCTAssertFalse(preview.requestInitialCategoryFocus(isActive: false, hasOverlay: false))
         XCTAssertFalse(preview.requestInitialCategoryFocus(isActive: true, hasOverlay: true))
@@ -128,7 +128,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testCategorySearchReturnsDistinctCategoryMatchesAlongsideChannelMatches() {
-        let model = LiveTVPrototypeModel(channels: [
+        let model = LiveTVModel(channels: [
             searchChannel("arena", 1, "Arena", category: "Spórts"),
             searchChannel("stadium", 2, "Stadium", category: "Spórts"),
             searchChannel("world", 3, "World", category: "International Sports"),
@@ -148,7 +148,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testCategorySearchRespectsSourceLanguageCountryFavoritesAndHiddenChannels() {
-        let model = LiveTVPrototypeModel(channels: [
+        let model = LiveTVModel(channels: [
             searchChannel("local", 1, "Arena", category: "Sports", sourceID: "first", language: "en", country: "US"),
             searchChannel("world", 2, "World", category: "World Sports", sourceID: "second", language: "fr", country: "FR"),
             searchChannel("server", 3, "Stadium", category: "Live Sports", source: .jellyfin, sourceID: "server")
@@ -180,11 +180,11 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     func testCategorySearchHonorsSelectedCategoryAndGuideCoverage() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let grouped = LiveTVPrototypeChannel(
+        let grouped = LiveTVChannel(
             id: "shared", number: 1, name: "Arena", category: "Sports", symbol: "tv", accent: 0,
             source: .iptv, tagline: "", groups: ["Sports", "News", "Sports"]
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [
+        let model = LiveTVModel(now: now, channels: [
             grouped, searchChannel("world", 2, "World", category: "World Sports")
         ], preferencesStore: HiddenChannelsFixtureStore())
         model.query = "sports"
@@ -208,9 +208,9 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     private func searchChannel(
         _ id: String, _ number: Int, _ name: String, category: String,
-        source: LiveTVPrototypeSource = .iptv, sourceID: String = "sample",
+        source: LiveTVSource = .iptv, sourceID: String = "sample",
         language: String? = nil, country: String? = nil
-    ) -> LiveTVPrototypeChannel {
+    ) -> LiveTVChannel {
         .init(id: id, number: number, name: name, category: category, symbol: "tv", accent: 0,
               source: source, tagline: "", configuredSourceID: sourceID, language: language, country: country)
     }
@@ -218,14 +218,14 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testCategorySelectionInLargeCatalogDoesNotRescanEveryChannel() async throws {
         let channels = await Task.detached {
             (0..<100_000).map { index in
-                LiveTVPrototypeChannel(
+                LiveTVChannel(
                     id: "large-\(index)", number: index, name: "Channel \(index)",
                     category: "Group \(index % 100)", symbol: "tv", accent: 0,
                     source: .iptv, tagline: ""
                 )
             }
         }.value
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
         let start = ContinuousClock.now
         for category in 0..<20 {
             model.category = "Group \(category)"
@@ -242,7 +242,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testHundredThousandImportedChannelsRemainBrowsableInBothSortOrders() async throws {
         let channels = await Task.detached {
             (0..<100_000).map { index in
-                LiveTVPrototypeChannel(
+                LiveTVChannel(
                     id: "large-\(index)", number: index + 1,
                     name: "Channel \(100_000 - index)", category: "Group \(index % 80)",
                     symbol: "tv", accent: 0, source: .iptv, tagline: "",
@@ -251,8 +251,8 @@ final class LiveTVPrototypeModelTests: XCTestCase {
             }
         }.value
         for count in [10_000, 100_000] {
-            for sort in [LiveTVPrototypeSort.channelNumber, .name] {
-                let model = LiveTVPrototypeModel(channels: [])
+            for sort in [LiveTVSort.channelNumber, .name] {
+                let model = LiveTVModel(channels: [])
                 model.sort = sort
                 let input = Array(channels.prefix(count))
                 try model.replaceCatalog(channels: input, programs: [])
@@ -273,25 +273,25 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     func testPreparedBrowseKeysPreserveRelevanceTieBreaksAndMetadataFacets() throws {
         let channels = [
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "b", number: 7, name: "cafe", category: "Sports", symbol: "tv", accent: 0,
                 source: .iptv, tagline: "", language: " English / German ", country: " CA / DE "
             ),
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "a", number: 7, name: " Café ", category: "International", symbol: "tv", accent: 0,
                 source: .iptv, tagline: "", language: "English;Français", country: "US, CA",
                 groups: ["News", "Europe"]
             ),
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "c", number: 1, name: "cafe 7", category: "News", symbol: "tv", accent: 0,
                 source: .iptv, tagline: ""
             ),
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "d", number: 99, name: "7 network", category: "Sports", symbol: "tv", accent: 0,
                 source: .iptv, tagline: "", language: " English / German ", country: " CA / DE "
             )
         ]
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         try model.replaceCatalog(channels: channels, programs: [])
         XCTAssertEqual(model.visibleChannels.map(\.id), ["c", "a", "b", "d"])
         XCTAssertEqual(model.categories, ["Europe", "News", "Sports"])
@@ -317,11 +317,11 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     func testCategoryIndexPreservesNormalizedGroupsAndTracksCatalogMutations() throws {
         let store = HiddenChannelsFixtureStore()
-        let grouped = LiveTVPrototypeChannel(
+        let grouped = LiveTVChannel(
             id: "grouped", number: 3, name: "Grouped", category: "Unused", symbol: "tv", accent: 0,
             source: .iptv, tagline: "", groups: ["News", " NEWS ", "Néws", "Sports"]
         )
-        let model = LiveTVPrototypeModel(channels: hiddenChannelFixtures + [grouped], preferencesStore: store)
+        let model = LiveTVModel(channels: hiddenChannelFixtures + [grouped], preferencesStore: store)
         model.category = " news "
         XCTAssertEqual(model.visibleChannels.map(\.id), ["news", "grouped"], "Aliases must not duplicate a channel")
         model.setScanHiddenChannelIDs(["news"])
@@ -346,19 +346,19 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testConfiguredCatalogUsesOnlySuppliedChannelsAndListings() throws {
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "configured-channel", number: 1, name: "Configured channel", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: ""
         )
-        let model = LiveTVPrototypeModel(channels: [channel])
+        let model = LiveTVModel(channels: [channel])
         XCTAssertEqual(model.channels, [channel])
         XCTAssertTrue(model.favoriteIDs.isEmpty)
         XCTAssertTrue(model.recentChannelIDs.isEmpty)
-        for scenario in LiveTVPrototypeScenario.allCases {
+        for scenario in LiveTVScenario.allCases {
             model.scenario = scenario
             XCTAssertTrue(model.programs(for: channel.id, from: model.now).isEmpty)
         }
-        let program = LiveTVPrototypeProgram(
+        let program = LiveTVProgram(
             id: "configured-program", channelID: channel.id, title: "Provided listing", subtitle: "",
             start: model.now, end: model.now.addingTimeInterval(1_800)
         )
@@ -378,7 +378,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     #if !DEBUG
     func testReleaseDefaultCatalogNeverSeedsSyntheticChannelsOrFavorites() {
-        let model = LiveTVPrototypeModel(isLargeCatalog: true)
+        let model = LiveTVModel(isLargeCatalog: true)
         XCTAssertTrue(model.channels.isEmpty)
         XCTAssertTrue(model.favoriteIDs.isEmpty)
         XCTAssertTrue(model.recentChannelIDs.isEmpty)
@@ -386,11 +386,11 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testReleaseCatalogNeverCreatesStressCopies() {
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "configured-channel", number: 1, name: "Configured channel", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: ""
         )
-        let model = LiveTVPrototypeModel(isLargeCatalog: true, channels: [channel])
+        let model = LiveTVModel(isLargeCatalog: true, channels: [channel])
         XCTAssertEqual(model.channels, [channel])
         model.isLargeCatalog = false
         model.isLargeCatalog = true
@@ -400,7 +400,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     #if DEBUG
     func testNoGuideCatalogRemainsSearchableAndFavoritable() throws {
-        let model = LiveTVPrototypeModel(scenario: .noGuide)
+        let model = LiveTVModel(scenario: .noGuide)
 
         XCTAssertEqual(model.channels.count, 30)
         XCTAssertEqual(model.channel(id: model.channels[0].id), model.channels[0])
@@ -422,7 +422,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testGuideCoverageMatchesScenariosAndIncludesEveryPlozzChannel() {
-        let model = LiveTVPrototypeModel(scenario: .noGuide)
+        let model = LiveTVModel(scenario: .noGuide)
         let coveredCount = {
             model.channels.filter {
                 model.currentProgram(for: $0.id) != nil
@@ -450,7 +450,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testProgramsUseStableAbsoluteSlotsAndBoundedRequests() throws {
-        let model = LiveTVPrototypeModel(scenario: .fullGuide)
+        let model = LiveTVModel(scenario: .fullGuide)
         let channel = try XCTUnwrap(model.channels.first)
         let requestedStart = Date(timeIntervalSince1970: 1_788_719_777)
         let first = model.programs(for: channel.id, from: requestedStart, hours: 3)
@@ -470,7 +470,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         model.advanceClock(by: 7_200)
         let second = model.programs(for: channel.id, from: requestedStart, hours: 3)
         XCTAssertEqual(second, first)
-        let freshModel = LiveTVPrototypeModel(scenario: .fullGuide)
+        let freshModel = LiveTVModel(scenario: .fullGuide)
         XCTAssertEqual(
             freshModel.programs(for: channel.id, from: requestedStart, hours: 3),
             first
@@ -487,7 +487,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testFiltersCombineResetAndPreserveSort() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         model.sort = .name
         model.query = "CINÉMA"
         model.category = "Movies"
@@ -515,12 +515,12 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testAccountListsShareGuideRankingAndOrderWithoutChangingCombinedFilters() async throws {
-        func station(_ id: String, _ number: Int, _ name: String, source: String = "home") -> LiveTVPrototypeChannel {
+        func station(_ id: String, _ number: Int, _ name: String, source: String = "home") -> LiveTVChannel {
             .init(id: id, number: number, name: name, category: "Music", symbol: "tv", accent: 0,
                   source: .iptv, tagline: "", configuredSourceID: source)
         }
         let hidden = station("hidden", 22, "Café North")
-        let model = LiveTVPrototypeModel(channels: [
+        let model = LiveTVModel(channels: [
             station("other", 2, "Café", source: "away"), station("a", 2, "Café South"),
             station("b", 20, "Concerts"), hidden
         ])
@@ -545,7 +545,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testSearchIsDiacriticInsensitiveAndRanksExactNumberFirst() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
 
         model.query = "cafe"
         XCTAssertEqual(model.visibleChannels.map(\.name), ["Café Society"])
@@ -557,7 +557,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testLogoMetadataSurvivesCatalogExpansionAndHasSafePublicURLs() throws {
-        let model = LiveTVPrototypeModel(channels: LiveTVPrototypeCatalog.channels)
+        let model = LiveTVModel(channels: LiveTVCatalog.channels)
         let original = model.channels
         XCTAssertEqual(original.compactMap(\.logoURL).count, original.count)
         XCTAssertTrue(original.compactMap(\.logoURL).allSatisfy {
@@ -572,7 +572,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testRealChannelsNeverAcquireSyntheticGuidePrograms() {
-        let model = LiveTVPrototypeModel(channels: LiveTVPrototypeCatalog.channels)
+        let model = LiveTVModel(channels: LiveTVCatalog.channels)
         XCTAssertTrue(model.usesPublicStreams)
         XCTAssertEqual(Set(model.channels.map(\.id)).count, model.channels.count)
         XCTAssertEqual(model.channels.map(\.number), Array(1...model.channels.count))
@@ -580,7 +580,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
             $0.source == .iptv && $0.streamURL?.scheme == "https"
                 && $0.streamURL?.user == nil && $0.streamURL?.password == nil
         })
-        for scenario in LiveTVPrototypeScenario.allCases {
+        for scenario in LiveTVScenario.allCases {
             model.scenario = scenario
             XCTAssertTrue(model.channels.allSatisfy {
                 model.programs(for: $0.id, from: model.now).isEmpty
@@ -591,10 +591,10 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testImportedListingsDriveGuideWithoutFillingRealGaps() throws {
-        let model = LiveTVPrototypeModel(channels: LiveTVPrototypeCatalog.channels)
+        let model = LiveTVModel(channels: LiveTVCatalog.channels)
         let channel = model.channels[0]
         let start = model.now.addingTimeInterval(600)
-        let program = LiveTVPrototypeProgram(
+        let program = LiveTVProgram(
             id: "real-program", channelID: channel.id, title: "Actual listing",
             subtitle: "", start: start, end: start.addingTimeInterval(1_800)
         )
@@ -610,8 +610,8 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testCatalogAndGuideRefreshPreserveIndependentFiltersAndFavorites() throws {
-        let model = LiveTVPrototypeModel(channels: [])
-        try model.replaceChannels(LiveTVPrototypeCatalog.channels)
+        let model = LiveTVModel(channels: [])
+        try model.replaceChannels(LiveTVCatalog.channels)
         XCTAssertTrue(model.favoriteIDs.isEmpty)
         let channel = model.channels[0]
         model.query = channel.name
@@ -622,12 +622,12 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         model.guideOnly = true
         XCTAssertTrue(model.visibleChannels.isEmpty)
 
-        let program = LiveTVPrototypeProgram(
+        let program = LiveTVProgram(
             id: "listing", channelID: channel.id, title: "Actual listing", subtitle: "",
             start: model.now, end: model.now.addingTimeInterval(3_600)
         )
         try model.replacePrograms([program])
-        try model.replaceChannels(Array(LiveTVPrototypeCatalog.channels.reversed()))
+        try model.replaceChannels(Array(LiveTVCatalog.channels.reversed()))
         XCTAssertEqual(model.visibleChannels, [channel])
         XCTAssertEqual(model.currentProgram(for: channel.id), program)
         XCTAssertEqual(model.query, channel.name)
@@ -642,18 +642,18 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testBadImportedDataDoesNotReplaceLastGoodData() throws {
-        let model = LiveTVPrototypeModel(channels: LiveTVPrototypeCatalog.channels)
+        let model = LiveTVModel(channels: LiveTVCatalog.channels)
         let original = model.channels
         XCTAssertThrowsError(try model.replaceChannels([original[0], original[0]]))
         XCTAssertEqual(model.channels, original)
-        let program = LiveTVPrototypeProgram(
+        let program = LiveTVProgram(
             id: "listing", channelID: original[0].id, title: "Listing", subtitle: "",
             start: model.now, end: model.now.addingTimeInterval(1_800)
         )
         try model.replacePrograms([program])
         XCTAssertThrowsError(try model.replacePrograms([program, program]))
         XCTAssertEqual(model.currentProgram(for: original[0].id), program)
-        let invalid = LiveTVPrototypeProgram(
+        let invalid = LiveTVProgram(
             id: "invalid", channelID: original[0].id, title: "Invalid", subtitle: "",
             start: model.now, end: model.now
         )
@@ -664,37 +664,20 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testImportedGuideMetadataAndHeadersSurviveStressCopies() {
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "source-stream", number: 1, name: "Station", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: "",
             guideID: "provider.id", guideName: "Station HD",
             httpHeaders: ["User-Agent": "Test"]
         )
-        let model = LiveTVPrototypeModel(isLargeCatalog: true, channels: [channel])
+        let model = LiveTVModel(isLargeCatalog: true, channels: [channel])
         XCTAssertEqual(model.channels[1].guideID, channel.guideID)
         XCTAssertEqual(model.channels[1].guideName, channel.guideName)
         XCTAssertEqual(model.channels[1].httpHeaders, channel.httpHeaders)
     }
 
-    func testPrototypeLaunchPersistenceIsExplicitAndReversible() throws {
-        let suite = "LiveTVPrototypeLaunchTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        XCTAssertFalse(LiveTVPrototypeLaunch.isEnabled(arguments: [], defaults: defaults))
-        XCTAssertTrue(LiveTVPrototypeLaunch.isEnabled(arguments: ["--live-tv-prototype"], defaults: defaults))
-        XCTAssertFalse(LiveTVPrototypeLaunch.isEnabled(arguments: [], defaults: defaults))
-        XCTAssertTrue(LiveTVPrototypeLaunch.isEnabled(arguments: ["--live-tv-prototype-remember"], defaults: defaults))
-        XCTAssertTrue(LiveTVPrototypeLaunch.isEnabled(arguments: [], defaults: defaults))
-        XCTAssertFalse(LiveTVPrototypeLaunch.isEnabled(
-            arguments: ["--live-tv-prototype-off", "--live-tv-prototype-remember", "--live-tv-prototype"],
-            defaults: defaults
-        ))
-        XCTAssertFalse(LiveTVPrototypeLaunch.isEnabled(arguments: [], defaults: defaults))
-    }
-
     func testLargeCatalogKeepsBaseIDsAndOffCatalogFavorites() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let baseIDs = model.channels.map(\.id)
         let baseFavoriteIDs = model.favoriteIDs
 
@@ -716,7 +699,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testShrinkingCatalogReleasesUnavailableDemoChannel() throws {
-        let model = LiveTVPrototypeModel(isLargeCatalog: true)
+        let model = LiveTVModel(isLargeCatalog: true)
         let largeOnlyID = try XCTUnwrap(model.channels.last?.id)
         model.tune(largeOnlyID)
         model.togglePause()
@@ -731,7 +714,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testTunePausePreviousBusyAndStopBehavior() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let first = try XCTUnwrap(model.channels.first?.id)
         let second = try XCTUnwrap(model.channels.dropFirst().first?.id)
 
@@ -787,7 +770,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testHidingChannelFiltersEverySectionWithoutErasingStateOrPlayback() throws {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         let hidden = channels[0]
 
         model.toggleFavorite(hidden.id)
@@ -818,7 +801,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testFavoriteAndRecentWritesPreserveHiddenMetadata() {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
 
         XCTAssertTrue(model.hideChannel(channels[0]))
         model.toggleFavorite(channels[1].id)
@@ -836,7 +819,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
         let hidden = channels[0]
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
 
         XCTAssertTrue(model.hideChannel(hidden))
         try model.replaceChannels(Array(channels.dropFirst()))
@@ -857,7 +840,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
         let hidden = channels[0]
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         let originalRows = model.guideChannels
         let originalCategories = model.categories
 
@@ -881,7 +864,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
         let hidden = channels[0]
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         model.category = hidden.category
 
         XCTAssertTrue(model.hideChannel(hidden))
@@ -897,7 +880,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testHiddenPreferenceSaveFailureRetriesWithoutLosingMutation() {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         store.failSave = true
 
         XCTAssertFalse(model.hideChannel(channels[0]))
@@ -920,7 +903,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
                 LiveTVHiddenChannel(id: hiddenChannelFixtures[0].id, name: "Saved Name"),
             ]
         )
-        let model = LiveTVPrototypeModel(
+        let model = LiveTVModel(
             channels: hiddenChannelFixtures,
             preferencesStore: store
         )
@@ -937,7 +920,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testRetryingAFavoriteDoesNotUndoSettingsRestoration() {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         XCTAssertTrue(model.hideChannel(channels[0]))
         store.failSave = true
         model.toggleFavorite(channels[1].id)
@@ -956,7 +939,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testRetryingHidePreservesNewFavoritesAndRecentsSavedElsewhere() {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         store.failSave = true
         XCTAssertFalse(model.hideChannel(channels[0]))
         store.value = LiveTVPreferences(favoriteIDs: [channels[1].id], recentChannelIDs: [channels[1].id])
@@ -975,7 +958,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testMultiviewFavoritesSurviveOrdinaryChannelPreferenceChanges() {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         let favorite = LiveTVMultiviewFavorite(
             id: "saved", name: "My channels", channelIDs: channels.map(\.id), layout: .mainAndStack)
         XCTAssertTrue(model.saveMultiviewFavorite(favorite))
@@ -993,7 +976,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testGuideIdentityIndexTracksFiltersFavoritesRecentsAndHiddenChannels() throws {
-        let model = LiveTVPrototypeModel(channels: hiddenChannelFixtures)
+        let model = LiveTVModel(channels: hiddenChannelFixtures)
         func assertIndex() {
             XCTAssertEqual(model.guideRowIDs, model.guideChannels.map(\.id))
             for (index, entry) in model.guideChannels.enumerated() {
@@ -1032,7 +1015,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testRemovedGuideSectionIndexUsesTheFirstRemainingOccurrence() {
-        let model = LiveTVPrototypeModel(channels: hiddenChannelFixtures)
+        let model = LiveTVModel(channels: hiddenChannelFixtures)
         let id = hiddenChannelFixtures[0].id
         model.toggleFavorite(id)
         model.tune(id)
@@ -1052,8 +1035,8 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     func testCatalogIndicesPreservePayloadsAndRejectInvalidReplacementsAtomically() throws {
         let original = hiddenChannelFixtures
-        let model = LiveTVPrototypeModel(channels: original)
-        let replacement = LiveTVPrototypeChannel(
+        let model = LiveTVModel(channels: original)
+        let replacement = LiveTVChannel(
             id: original[1].id, number: 3, name: "Replacement channel", category: "Movies",
             symbol: "film", accent: 2, source: .plex, tagline: "Replacement",
             logoURL: URL(string: "https://example.test/logo.png"),
@@ -1064,7 +1047,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         )
         let channels = [replacement, original[0]]
         try model.replaceCatalog(channels: channels, programs: [])
-        for sort in [LiveTVPrototypeSort.channelNumber, .name] {
+        for sort in [LiveTVSort.channelNumber, .name] {
             model.sort = sort
             XCTAssertEqual(model.visibleChannels, [original[0], replacement])
             for channel in channels {
@@ -1095,7 +1078,7 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testFailedMultiviewSaveRetriesWithoutErasingConcurrentFavorites() {
         let store = HiddenChannelsFixtureStore()
         let channels = hiddenChannelFixtures
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         let requested = LiveTVMultiviewFavorite(
             id: "requested", name: "My channels", channelIDs: channels.map(\.id), layout: .sideBySide)
         let concurrent = LiveTVMultiviewFavorite(
@@ -1112,21 +1095,21 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     }
 
     func testLineupRevisionsAndIncludesLibraryChannelsTrackInitialAndUpdatedStates() throws {
-        let iptv = LiveTVPrototypeChannel(
+        let iptv = LiveTVChannel(
             id: "iptv-1", number: 1, name: "IPTV One", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: ""
         )
-        let library = LiveTVPrototypeChannel(
+        let library = LiveTVChannel(
             id: "plozz-1", number: 2, name: "Library One", category: "Movies",
             symbol: "film", accent: 1, source: .plozz, tagline: ""
         )
 
-        let libraryFirst = LiveTVPrototypeModel(channels: [library])
+        let libraryFirst = LiveTVModel(channels: [library])
         XCTAssertTrue(libraryFirst.includesLibraryChannels)
         XCTAssertGreaterThan(libraryFirst.channelsRevision, 0)
         XCTAssertGreaterThan(libraryFirst.guideChannelsRevision, 0)
 
-        let model = LiveTVPrototypeModel(channels: [iptv])
+        let model = LiveTVModel(channels: [iptv])
         XCTAssertFalse(model.includesLibraryChannels)
         let initialChannelsRevision = model.channelsRevision
         let initialGuideRevision = model.guideChannelsRevision
@@ -1154,13 +1137,13 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     func testRefreshRecentGuideRowsPrefixReplacementAndFallbacks() throws {
         let channels = (1...5).map { index in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "ch-\(index)", number: index, name: "Channel \(index)",
                 category: index == 5 ? "Movies" : "News",
                 symbol: "tv", accent: index % 6, source: .iptv, tagline: ""
             )
         }
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
         XCTAssertTrue(model.showsRecentChannels)
 
         func watch(_ id: String) -> Bool {
@@ -1229,14 +1212,14 @@ final class LiveTVPrototypeModelTests: XCTestCase {
     func testHomeFavoriteChannelIDsFastPaths() {
         let limit = HomeLiveTVSnapshot.maximumCandidateCount
         let channels = (1...(limit + 6)).map { index in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "ch-\(index)", number: index, name: "Channel \(index)",
                 category: index > limit ? "Sports" : "News",
                 symbol: "tv", accent: index % 6, source: .iptv, tagline: "",
                 configuredSourceID: "source"
             )
         }
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
 
         model.toggleFavorite("ch-1")
         model.toggleFavorite("ch-2")
@@ -1263,13 +1246,13 @@ final class LiveTVPrototypeModelTests: XCTestCase {
         XCTAssertFalse(capped.contains("ch-\(limit + 3)"))
     }
 
-    private var hiddenChannelFixtures: [LiveTVPrototypeChannel] {
+    private var hiddenChannelFixtures: [LiveTVChannel] {
         [
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "news", number: 1, name: "News Channel", category: "News",
                 symbol: "newspaper", accent: 0, source: .iptv, tagline: ""
             ),
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "sports", number: 2, name: "Sports Channel", category: "Sports",
                 symbol: "sportscourt", accent: 1, source: .iptv, tagline: ""
             ),
@@ -1278,23 +1261,23 @@ final class LiveTVPrototypeModelTests: XCTestCase {
 
     func testNextProgramFindsFollowingProgramAfterCurrentOrGap() throws {
         let base = Date(timeIntervalSince1970: 1_700_002_800)
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "ch1", number: 1, name: "News One", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: ""
         )
-        let current = LiveTVPrototypeProgram(
+        let current = LiveTVProgram(
             id: "p1", channelID: "ch1", title: "Current Show", subtitle: "",
             start: base, end: base.addingTimeInterval(1800)
         )
-        let next = LiveTVPrototypeProgram(
+        let next = LiveTVProgram(
             id: "p2", channelID: "ch1", title: "Next Show", subtitle: "",
             start: base.addingTimeInterval(1800), end: base.addingTimeInterval(3600)
         )
-        let later = LiveTVPrototypeProgram(
+        let later = LiveTVProgram(
             id: "p3", channelID: "ch1", title: "Later Show", subtitle: "",
             start: base.addingTimeInterval(3600), end: base.addingTimeInterval(5400)
         )
-        let model = LiveTVPrototypeModel(now: base.addingTimeInterval(600), scenario: .noGuide, channels: [])
+        let model = LiveTVModel(now: base.addingTimeInterval(600), scenario: .noGuide, channels: [])
         try model.replaceCatalog(channels: [channel], programs: [later, next, current])
 
         XCTAssertEqual(model.currentProgram(for: "ch1")?.id, "p1")

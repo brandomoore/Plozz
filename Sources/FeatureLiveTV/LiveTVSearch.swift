@@ -3,7 +3,7 @@ import FeatureLiveTVCore
 import SwiftUI
 
 #if os(tvOS)
-enum PrototypeSearchScope {
+enum LiveTVSearchScope {
     case channels, programs
 }
 #endif
@@ -11,7 +11,7 @@ enum PrototypeSearchScope {
 #if os(iOS)
 import UIKit
 
-struct PrototypeToolbarSearch: ViewModifier {
+struct LiveTVToolbarSearch: ViewModifier {
     @Binding var query: String
     @Binding var isPresented: Bool
     let focusRequest: Int
@@ -21,14 +21,14 @@ struct PrototypeToolbarSearch: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(PrototypeToolbarSearchPresentation(
+            .background(LiveTVToolbarSearchPresentation(
                 query: $query, isPresented: $isPresented, focusRequest: focusRequest,
                 submit: submit, focusChanged: focusChanged, dismissed: dismissed
             ))
     }
 }
 
-private struct PrototypeToolbarSearchPresentation: UIViewControllerRepresentable {
+private struct LiveTVToolbarSearchPresentation: UIViewControllerRepresentable {
     @Binding var query: String
     @Binding var isPresented: Bool
     let focusRequest: Int
@@ -59,7 +59,7 @@ private struct PrototypeToolbarSearchPresentation: UIViewControllerRepresentable
     }
 
     final class Controller: UIViewController, UISearchResultsUpdating, UISearchControllerDelegate, UISearchBarDelegate {
-        var configuration: PrototypeToolbarSearchPresentation
+        var configuration: LiveTVToolbarSearchPresentation
         let search = UISearchController(searchResultsController: nil)
         private weak var owner: UIViewController?
         private var previousSearch: UISearchController?
@@ -87,7 +87,7 @@ private struct PrototypeToolbarSearchPresentation: UIViewControllerRepresentable
             return button
         }()
 
-        init(configuration: PrototypeToolbarSearchPresentation) {
+        init(configuration: LiveTVToolbarSearchPresentation) {
             self.configuration = configuration
             super.init(nibName: nil, bundle: nil)
             search.delegate = self
@@ -302,19 +302,19 @@ private struct PrototypeToolbarSearchPresentation: UIViewControllerRepresentable
     }
 }
 
-struct PrototypeMobileSearchResults: View {
-    let model: LiveTVPrototypeModel
-    let imports: LiveTVPrototypeImportModel
+struct LiveTVMobileSearchResults: View {
+    let model: LiveTVModel
+    let imports: LiveTVImportModel
     let selectCategory: (String) -> Void
-    let watch: (LiveTVPrototypeChannel) -> Void
-    let details: (LiveTVPrototypeProgram) -> Void
+    let watch: (LiveTVChannel) -> Void
+    let details: (LiveTVProgram) -> Void
     @State private var position = ScrollPosition(edge: .top)
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: PrototypeLayout.smallGap) {
+            LazyVStack(alignment: .leading, spacing: LiveTVLayout.smallGap) {
                 if !model.query.isEmpty, !model.matchingCategories.isEmpty {
-                    PrototypeCategorySearchResults(
+                    LiveTVCategorySearchResults(
                         categories: model.matchingCategoryResults, select: selectCategory
                     )
                 }
@@ -324,8 +324,8 @@ struct PrototypeMobileSearchResults: View {
                     }
                     ForEach(model.visibleChannels) { channel in
                         Button { watch(channel) } label: {
-                            HStack(spacing: PrototypeLayout.gap) {
-                                PrototypeStationMark(channel: channel, size: 28)
+                            HStack(spacing: LiveTVLayout.gap) {
+                                LiveTVStationMark(channel: channel, size: 28)
                                     .accessibilityHidden(true)
                                 Text(channel.name).font(.headline)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -348,11 +348,11 @@ struct PrototypeMobileSearchResults: View {
                     )
                 }
             }
-            .padding(.vertical, PrototypeLayout.smallGap)
+            .padding(.vertical, LiveTVLayout.smallGap)
         }
         .scrollPosition($position)
         .scrollDismissesKeyboard(.interactively)
-        .modifier(PrototypeScrollUnderlap())
+        .modifier(LiveTVScrollUnderlap())
         .accessibilityIdentifier("live-tv-search-results")
         .onChange(of: model.query) { _, _ in position.scrollTo(edge: .top) }
         .onChange(of: model.category) { _, _ in position.scrollTo(edge: .top) }
@@ -360,7 +360,7 @@ struct PrototypeMobileSearchResults: View {
 }
 #endif
 
-struct PrototypeCategorySearchResults: View {
+struct LiveTVCategorySearchResults: View {
     let categories: [LiveTVBrowseCategory]
     let select: (String) -> Void
     @Environment(\.themePalette) private var palette
@@ -371,54 +371,54 @@ struct PrototypeCategorySearchResults: View {
     #endif
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PrototypeLayout.smallGap) {
+        VStack(alignment: .leading, spacing: LiveTVLayout.smallGap) {
             Text("Categories")
                 .font(.subheadline)
                 .foregroundStyle(palette.secondaryText)
             ScrollView(.horizontal) {
-                LazyHStack(spacing: PrototypeLayout.gap) {
+                LazyHStack(spacing: LiveTVLayout.gap) {
                     ForEach(categories) { category in
-                        PrototypeCategoryTile(name: category.name, count: category.channelCount) {
+                        LiveTVCategoryTile(name: category.name, count: category.channelCount) {
                             select(category.name)
                         }
-                        .frame(width: PrototypeCategoryTile.searchWidth)
+                        .frame(width: LiveTVCategoryTile.searchWidth)
                         .accessibilityIdentifier("live-tv-search-category-\(category.name)")
                     }
                 }
-                .padding(PrototypeLayout.gap)
+                .padding(LiveTVLayout.gap)
             }
             .scrollIndicators(.hidden)
-            .frame(height: tileHeight + PrototypeLayout.gap * 4)
-            .padding(.horizontal, -PrototypeLayout.gap)
+            .frame(height: tileHeight + LiveTVLayout.gap * 4)
+            .padding(.horizontal, -LiveTVLayout.gap)
         }
         .accessibilityIdentifier("live-tv-search-categories")
     }
 }
 
-private struct PrototypeSearchResultsKey: EnvironmentKey {
+private struct LiveTVSearchResultsKey: EnvironmentKey {
     static let defaultValue = false
 }
 
 extension EnvironmentValues {
-    var prototypeSearchResults: Bool {
-        get { self[PrototypeSearchResultsKey.self] }
-        set { self[PrototypeSearchResultsKey.self] = newValue }
+    var liveTVSearchResults: Bool {
+        get { self[LiveTVSearchResultsKey.self] }
+        set { self[LiveTVSearchResultsKey.self] = newValue }
     }
 }
 
-struct PrototypeSearchResults<Content: View>: View {
+struct LiveTVSearchResults<Content: View>: View {
     let content: Content
-    var body: some View { content.environment(\.prototypeSearchResults, true) }
+    var body: some View { content.environment(\.liveTVSearchResults, true) }
 }
 
-struct PrototypeSearchFocusBoundary<Content: View>: View {
-    @Environment(\.prototypeSearchResults) private var isSearchResult
+struct LiveTVSearchFocusBoundary<Content: View>: View {
+    @Environment(\.liveTVSearchResults) private var isSearchResult
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         #if os(tvOS)
         if isSearchResult {
-            PrototypeSearchRowHost(content: content())
+            LiveTVSearchRowHost(content: content())
         } else {
             content()
         }
@@ -431,7 +431,7 @@ struct PrototypeSearchFocusBoundary<Content: View>: View {
 #if os(tvOS)
 import UIKit
 
-struct PrototypeSearchRowHost<Content: View>: UIViewControllerRepresentable {
+struct LiveTVSearchRowHost<Content: View>: UIViewControllerRepresentable {
     let content: Content
 
     struct HostedContent: View {

@@ -18,7 +18,7 @@ public struct LiveTVChannelScanUnprobeable: Identifiable, Sendable {
     public let reason: LiveTVChannelHealthReason
 
     fileprivate init(
-        channel: LiveTVPrototypeChannel, sourceIdentity: String,
+        channel: LiveTVChannel, sourceIdentity: String,
         reason: LiveTVChannelHealthReason, allowsHTTP: Bool, allowsLocalNetwork: Bool
     ) {
         id = channel.id
@@ -82,7 +82,7 @@ public struct LiveTVChannelScanSource: Sendable {
 
     public init(
         source: LiveTVPlaylistSource,
-        channels: [LiveTVPrototypeChannel],
+        channels: [LiveTVChannel],
         additionalAllowedOrigins: Set<NetworkOrigin> = [],
         allowsHTTP: Bool = false,
         allowsLocalNetwork: Bool = false,

@@ -328,7 +328,7 @@ public final class AccountsProvidersModel {
         return digest
     }
 
-    private static func liveTVKind(_ kind: ProviderKind) -> LiveTVPrototypeSource? {
+    private static func liveTVKind(_ kind: ProviderKind) -> LiveTVSource? {
         switch kind {
         case .plex: .plex
         case .jellyfin: .jellyfin

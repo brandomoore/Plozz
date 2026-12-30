@@ -143,7 +143,7 @@ final class LiveTVXMLTVParserTests: XCTestCase {
             XCTAssertNil(result.matches["unconfirmed"])
         }
         for input in [data, try gzip(data)] {
-            var programs: [LiveTVPrototypeProgram] = []
+            var programs: [LiveTVProgram] = []
             let result = try parser.parseIndexed(data: input, channels: channels, now: now) {
                 programs.append($0)
             }
@@ -614,7 +614,7 @@ final class LiveTVXMLTVParserTests: XCTestCase {
         ]
         let plain = try LiveTVXMLTVParser().parseXML(data: data, channels: channels, now: now)
         let compressed = try LiveTVXMLTVParser().parse(gzipData: gzip(data), channels: channels, now: now)
-        var indexedPrograms: [LiveTVPrototypeProgram] = []
+        var indexedPrograms: [LiveTVProgram] = []
         let indexed = try LiveTVXMLTVParser().parseIndexed(data: data, channels: channels, now: now) {
             indexedPrograms.append($0)
         }
@@ -964,7 +964,7 @@ final class LiveTVXMLTVParserTests: XCTestCase {
     }
     private func programsAcrossParserPaths(
         _ xml: String, preferredLanguage: String?
-    ) throws -> [[LiveTVPrototypeProgram]] {
+    ) throws -> [[LiveTVProgram]] {
         let parser = LiveTVXMLTVParser(preferredLanguage: preferredLanguage)
         let channels = [makeChannel(id: "app", name: "Guide", guideID: "g")]
         let data = Data(xml.utf8)
@@ -974,7 +974,7 @@ final class LiveTVXMLTVParserTests: XCTestCase {
             try parser.parse(gzipData: compressed, channels: channels, now: now).programs
         ]
         for input in [data, compressed] {
-            var programs: [LiveTVPrototypeProgram] = []
+            var programs: [LiveTVProgram] = []
             let result = try parser.parseIndexed(data: input, channels: channels, now: now) {
                 programs.append($0)
             }
@@ -992,8 +992,8 @@ final class LiveTVXMLTVParserTests: XCTestCase {
         name: String,
         guideID: String?,
         streamURL: URL? = URL(string: "https://example.com/live.m3u8")
-    ) -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+    ) -> LiveTVChannel {
+        LiveTVChannel(
             id: id,
             number: 1,
             name: name,

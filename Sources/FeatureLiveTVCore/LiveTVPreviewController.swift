@@ -22,7 +22,7 @@ public final class LiveTVPreviewController {
     public private(set) var watchOrigin: LiveTVGuideRowID?
     public private(set) var restoresPlaybackFocus = true
     public private(set) var hasRequestedInitialGuideFocus = false
-    private let model: LiveTVPrototypeModel
+    private let model: LiveTVModel
     private var focusedChannelID: String?
     private var browsingActive = true
     private var hasExplicitPlayback = false
@@ -33,7 +33,7 @@ public final class LiveTVPreviewController {
     }
 
     public init(
-        model: LiveTVPrototypeModel,
+        model: LiveTVModel,
         followsFocus: Bool = true,
         keepWatchingWhileBrowsing: Bool = false
     ) {

@@ -36,13 +36,13 @@ struct SearchFixtureApp: App {
 }
 
 struct SearchFixture: View {
-    @State private var model: LiveTVPrototypeModel
-    @State private var imports = LiveTVPrototypeImportModel()
+    @State private var model: LiveTVModel
+    @State private var imports = LiveTVImportModel()
     @State private var selectedID: String?
     @State private var selectedRow: LiveTVGuideRowID?
     @State private var railActive = true
     @State private var hasFocus = false
-    @State private var focusedProgram: LiveTVPrototypeProgram?
+    @State private var focusedProgram: LiveTVProgram?
     @State private var guideOffset: TimeInterval = 0
     @State private var timeAnchor = Date(timeIntervalSince1970: 1_800_000_000)
     @State private var timelineOffset: CGFloat = 0
@@ -53,15 +53,15 @@ struct SearchFixture: View {
         let arguments = ProcessInfo.processInfo.arguments
         direction = arguments.contains("--rtl") ? .rightToLeft : .leftToRight
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let model = LiveTVPrototypeModel(now: now, scenario: .noGuide, channels: (0..<30).map {
-            LiveTVPrototypeChannel(
+        let model = LiveTVModel(now: now, scenario: .noGuide, channels: (0..<30).map {
+            LiveTVChannel(
                 id: "\($0)", number: $0, name: "Channel \($0)", category: "News",
                 symbol: "tv", accent: 0, source: .iptv, tagline: ""
             )
         })
         if arguments.contains("--programmes") {
             try! model.replacePrograms((0..<30).map {
-                LiveTVPrototypeProgram(
+                LiveTVProgram(
                     id: "current-\($0)", channelID: "\($0)", title: "Current programme \($0)",
                     subtitle: "", start: now.addingTimeInterval(-300), end: now.addingTimeInterval(3_600)
                 )
@@ -80,7 +80,7 @@ struct SearchFixture: View {
         } else if ProcessInfo.processInfo.arguments.contains("--without-search") {
             results(close: {})
         } else {
-            PrototypeNativeSearch(
+            LiveTVNativeSearch(
                 query: $model.query, restoresGuideFocus: false, isPresented: true,
                 close: { closeCount += 1 }, editing: { railActive = true }
             ) { close in
@@ -94,7 +94,7 @@ struct SearchFixture: View {
         VStack(spacing: 8) {
             Text(verbatim: "Selection \(selectedID ?? "nil") focus \(hasFocus)")
                 .accessibilityIdentifier("selection-probe")
-            PrototypeBrowser(
+            LiveTVBrowser(
                 model: model, imports: imports,
                 selectedID: $selectedID, selectedRowID: $selectedRow,
                 railActive: $railActive, focusedProgram: $focusedProgram,

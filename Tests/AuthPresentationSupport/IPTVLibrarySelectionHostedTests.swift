@@ -47,11 +47,11 @@ final class IPTVLibrarySelectionHostedTests: XCTestCase {
             guard admission.isAuthorized, id == "iptv" else { return nil }
             return .init(accountID: id, authorizationID: "fixture", kind: .iptv, provider: provider)
         }
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: .empty, loader: HostedIPTVSourceLoader(), serverProviderResolver: resolver
         )
         let controller = UIHostingController(rootView:
-            LiveTVPrototypeView(
+            LiveTVView(
                 preferencesStore: LiveTVPreferencesStore(defaults: defaults, namespace: suite),
                 sourceStore: store,
                 serverProviderResolver: resolver,
@@ -586,7 +586,7 @@ private struct HostedIPTVSourceLoader: LiveTVSourceLoading {
         XCTFail("Sources restoration must not download a playlist.")
         throw LiveTVSourceImportError.invalidResponse
     }
-    func loadGuide(from url: URL, channels: [LiveTVPrototypeChannel], now: Date) async throws -> LiveTVGuideImport {
+    func loadGuide(from url: URL, channels: [LiveTVChannel], now: Date) async throws -> LiveTVGuideImport {
         XCTFail("Sources restoration must not download a guide.")
         throw LiveTVSourceImportError.invalidResponse
     }

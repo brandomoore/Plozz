@@ -14,7 +14,7 @@ enum LiveTVMultiviewSelection: Equatable {
     }
 
     @MainActor
-    func apply(_ channel: LiveTVPrototypeChannel, to coordinator: LiveTVMultiviewCoordinator) {
+    func apply(_ channel: LiveTVChannel, to coordinator: LiveTVMultiviewCoordinator) {
         switch self {
         case .add: coordinator.add(channel)
         case .replace(let id): coordinator.replace(id, with: channel)
@@ -33,7 +33,7 @@ struct LiveTVMultiviewGuideSelectionHeader: View {
                 .accessibilityIdentifier("live-multiview-guide-selection")
             Spacer()
             Button("Cancel", systemImage: "xmark", action: cancel)
-                .buttonStyle(PrototypeButtonStyle(surface: .control))
+                .buttonStyle(LiveTVButtonStyle(surface: .control))
                 .accessibilityIdentifier("live-multiview-cancel-selection")
         }
         #if os(tvOS)
@@ -61,7 +61,7 @@ struct LiveTVMultiviewGuideExit: ViewModifier {
 }
 
 struct LiveTVMultiviewFavoritesView: View {
-    let model: LiveTVPrototypeModel
+    let model: LiveTVModel
     let open: (LiveTVMultiviewFavorite) -> Void
     var isPortrait = false
     @Environment(\.dismiss) private var dismiss

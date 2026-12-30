@@ -54,7 +54,7 @@ final class IPTVPerformanceProbeTests: XCTestCase {
         XCTAssertGreaterThan(payload.count, 16 * 1_024 * 1_024)
         let batches = (0..<2).map { batch in
             (batch * size..<(batch + 1) * size).map { channel in
-                LiveTVPrototypeChannel(
+                LiveTVChannel(
                     id: "channel-\(channel)", number: channel, name: "Channel \(channel)",
                     category: "Live TV", symbol: "tv", accent: 0, source: .iptv, tagline: "",
                     guideID: "c\(channel)"
@@ -62,7 +62,7 @@ final class IPTVPerformanceProbeTests: XCTestCase {
             }
         }
         let catalog = (0..<channelCount).map { channel in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "channel-\(channel)", number: channel, name: "Channel \(channel)",
                 category: "Live TV", symbol: "tv", accent: 0, source: .iptv, tagline: "",
                 guideID: "c\(channel)"
@@ -100,7 +100,7 @@ final class IPTVPerformanceProbeTests: XCTestCase {
                 var batchNanoseconds: [Int] = []
                 for channels in batches {
                     let start = DispatchTime.now().uptimeNanoseconds
-                    let programs: [LiveTVPrototypeProgram]
+                    let programs: [LiveTVProgram]
                     let range = DateInterval(start: now, duration: 8 * 3_600)
                     if size == 12 {
                         programs = try await index.programs(
@@ -492,10 +492,10 @@ final class IPTVPerformanceProbeTests: XCTestCase {
             let channels = try await provider.liveTVChannels()
             var configuration = LiveTVSourcesConfiguration()
             configuration.servers = [.init(id: "probe", name: "Probe", accountID: "probe")]
-            let imports = LiveTVPrototypeImportModel(configuration: configuration, serverProviderResolver: { _ in
+            let imports = LiveTVImportModel(configuration: configuration, serverProviderResolver: { _ in
                 .init(accountID: "probe", authorizationID: "probe", kind: .iptv, provider: provider)
             })
-            let model = LiveTVPrototypeModel(channels: [])
+            let model = LiveTVModel(channels: [])
             await imports.reload(into: model, forceServerRefresh: false)
             XCTAssertEqual(model.channels.count, channels.count)
             XCTAssertNil(imports.serverSources.first?.failure)

@@ -37,7 +37,7 @@ public enum LiveTVGuideFocusTarget: Hashable, Sendable {
 
     @MainActor
     public static func defaultContent(
-        in model: LiveTVPrototypeModel, row: LiveTVGuideRowID, from start: Date, hours: Int = 6
+        in model: LiveTVModel, row: LiveTVGuideRowID, from start: Date, hours: Int = 6
     ) -> Self {
         let programs = model.programs(for: row.channelID, from: start, hours: hours)
         guard !programs.isEmpty else { return .channelContent(row.channelID, section: row.section) }
@@ -52,7 +52,7 @@ public enum LiveTVGuideFocusTarget: Hashable, Sendable {
     }
 
     @MainActor
-    public func isAvailable(in model: LiveTVPrototypeModel, from start: Date, hours: Int = 6) -> Bool {
+    public func isAvailable(in model: LiveTVModel, from start: Date, hours: Int = 6) -> Bool {
         guard model.guideEntry(for: rowID) != nil else { return false }
         if case .channel = self { return true }
         let programs = model.programs(for: channelID, from: start, hours: hours)
@@ -81,7 +81,7 @@ public enum LiveTVGuideFocusTarget: Hashable, Sendable {
 
     @MainActor
     public static func returningToPlayback(
-        in model: LiveTVPrototypeModel, selectedChannelID: String?,
+        in model: LiveTVModel, selectedChannelID: String?,
         originRow: LiveTVGuideRowID? = nil, from start: Date? = nil, hours: Int = 6
     ) -> Self? {
         let candidates = [model.playingChannelID, selectedChannelID, model.guideChannels.first?.channel.id]

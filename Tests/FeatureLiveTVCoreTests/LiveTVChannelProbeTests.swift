@@ -223,7 +223,7 @@ final class LiveTVChannelProbeTests: XCTestCase {
     }
 
     func testOnlyConfiguredIPTVIsEligibleAndCancellationPropagates() async throws {
-        for source in [LiveTVPrototypeSource.jellyfin, .plex, .emby, .plozz] {
+        for source in [LiveTVSource.jellyfin, .plex, .emby, .plozz] {
             let channel = scanChannel(source: source)
             XCTAssertThrowsError(try LiveTVChannelScanTarget(
                 channel: channel, policy: LiveTVScanOriginPolicy(streamURL: channel.streamURL!)
@@ -260,10 +260,10 @@ private actor SlowScanFixtureTransport: LiveTVScanHTTPTransport {
 
 func scanChannel(
     id: String = "channel", sourceID: String = "source",
-    source: LiveTVPrototypeSource = .iptv,
+    source: LiveTVSource = .iptv,
     url: String = "https://fixture.test/master.m3u8", headers: [String: String] = [:]
-) -> LiveTVPrototypeChannel {
-    LiveTVPrototypeChannel(
+) -> LiveTVChannel {
+    LiveTVChannel(
         id: id, number: 1, name: id, category: "Test", symbol: "tv", accent: 0, source: source,
         tagline: "", streamURL: URL(string: url)!, httpHeaders: headers, playlistSourceID: sourceID
     )

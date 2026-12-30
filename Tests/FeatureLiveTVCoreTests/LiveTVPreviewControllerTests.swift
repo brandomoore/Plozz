@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class LiveTVPreviewControllerTests: XCTestCase {
     func testInitialGuideFocusTargetsFirstVisibleChannelExactlyOnce() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         XCTAssertEqual(
             preview.requestInitialGuideFocus(isActive: true, hasOverlay: false),
@@ -21,10 +21,10 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testInitialFocusWaitsForChannelsAndAnActiveUnobscuredGuide() {
-        let empty = LiveTVPreviewController(model: LiveTVPrototypeModel(channels: []))
+        let empty = LiveTVPreviewController(model: LiveTVModel(channels: []))
         XCTAssertNil(empty.requestInitialGuideFocus(isActive: true, hasOverlay: false))
         XCTAssertFalse(empty.hasRequestedInitialGuideFocus)
-        let preview = LiveTVPreviewController(model: LiveTVPrototypeModel())
+        let preview = LiveTVPreviewController(model: LiveTVModel())
         XCTAssertNil(preview.requestInitialGuideFocus(isActive: false, hasOverlay: false))
         XCTAssertNil(preview.requestInitialGuideFocus(isActive: true, hasOverlay: true))
         XCTAssertFalse(preview.hasRequestedInitialGuideFocus)
@@ -32,7 +32,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testNewDestinationVisitCanSwitchFromCategoriesToPreviouslySelectedGuideRow() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let selected = try XCTUnwrap(model.guideChannels.dropFirst().first?.id)
         XCTAssertTrue(preview.requestInitialCategoryFocus(isActive: true, hasOverlay: false))
@@ -44,7 +44,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testInitialFocusNeverReplacesAnExplicitGuideOrPlaybackReturn() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[1].id)
         preview.returnToGuide()
@@ -58,7 +58,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testBrowsingFocusKeepsNavigationVisibleAndSearchOwnsItsSuppression() {
-        let preview = LiveTVPreviewController(model: LiveTVPrototypeModel())
+        let preview = LiveTVPreviewController(model: LiveTVModel())
         XCTAssertFalse(preview.suppressesNavigation(isActive: true))
         XCTAssertTrue(preview.suppressesNavigation(isActive: true, isSearching: true))
 
@@ -75,7 +75,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testPlaybackReturnKeepsNavigationSuppressedUntilGuideFocusCompletes() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[0].id)
         preview.returnToGuide()
@@ -85,7 +85,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testSearchKeepsNavigationSuppressedAfterAnInSearchFocusHandoff() {
-        let preview = LiveTVPreviewController(model: LiveTVPrototypeModel())
+        let preview = LiveTVPreviewController(model: LiveTVModel())
         preview.requestBrowsingFocus()
         preview.completeGuideFocusRestore(preview.focusRestoreRequest)
         XCTAssertTrue(preview.suppressesNavigation(isActive: true, isSearching: true))
@@ -93,7 +93,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testInactiveLiveTVCannotSuppressAnotherDestinationsNavigation() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[0].id)
         XCTAssertTrue(preview.suppressesNavigation(isActive: true))
@@ -105,7 +105,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testPreviewWaitsForCommitAndOnlyLatestChannelWins() throws {
-        let model = LiveTVPrototypeModel(scenario: .noGuide)
+        let model = LiveTVModel(scenario: .noGuide)
         let preview = LiveTVPreviewController(model: model)
         let first = model.channels[0].id
         let second = model.channels[1].id
@@ -123,7 +123,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testReturningToSameChannelDoesNotAcceptItsOldRequest() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.focus(model.channels[0].id)
         let stale = try XCTUnwrap(preview.pendingRequest)
@@ -135,7 +135,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testHorizontalProgramFocusDoesNotRestartDebounceOrTune() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let id = model.channels[0].id
         preview.focus(id)
@@ -149,7 +149,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testWatchAndReturnRestoreTheWatchedChannelThenResumeFocusPreviewsByDefault() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let id = model.channels[0].id
         preview.focus(id)
@@ -177,7 +177,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testSelectingAnotherChannelCancelsPendingPreview() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.focus(model.channels[0].id)
         let stale = try XCTUnwrap(preview.pendingRequest)
@@ -188,7 +188,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testControlsSheetsAndInactiveSceneInvalidatePendingPreview() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.focus(model.channels[0].id)
         let stale = try XCTUnwrap(preview.pendingRequest)
@@ -203,7 +203,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testFilteringOutPendingChannelPreventsTune() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.focus(model.channels[0].id)
         let request = try XCTUnwrap(preview.pendingRequest)
@@ -214,7 +214,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testNoGuideStillPreviewsAndStoppingInvalidatesRequests() throws {
-        let model = LiveTVPrototypeModel(scenario: .noGuide)
+        let model = LiveTVModel(scenario: .noGuide)
         let preview = LiveTVPreviewController(model: model)
         let channel = model.channels[0]
         XCTAssertNil(model.currentProgram(for: channel.id))
@@ -231,7 +231,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testTouchBrowsingCanKeepAutoplayOffUntilExplicitSelection() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model, followsFocus: false)
         preview.focus(model.channels[0].id)
         XCTAssertNil(preview.pendingRequest)
@@ -242,7 +242,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testLeavingTheDestinationStopsFullScreenWithoutChangingPreviewPreference() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[0].id)
         preview.stop()
@@ -255,7 +255,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testReturningToDestinationCanPreviewTheRememberedChannelWithoutAcceptingOldWork() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let channelID = model.channels[0].id
         preview.focus(channelID)
@@ -273,7 +273,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testFailedSelectionKeepsCurrentPreviewWithoutExpanding() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.focus(model.channels[0].id)
         preview.commitPreview(try XCTUnwrap(preview.pendingRequest))
@@ -285,7 +285,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testReturningGuideGatesControlsUntilItsOwnFocusRequestCompletes() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let channelID = model.channels[0].id
         preview.watch(channelID)
@@ -304,7 +304,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testStoppingAndTouchReturnCannotLeaveFocusRestorationLatched() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let channelID = model.channels[0].id
         preview.watch(channelID)
@@ -318,7 +318,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testWatchingKeepsTheEntrySectionThroughRecentPromotionAndTransport() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let id = model.channels[0].id
         let origin = LiveTVGuideRowID(channelID: id, section: .favorites)
@@ -336,7 +336,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testSidebarEntryHasABoundedRequestWithoutExpandingOrRetuning() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.focus(model.channels[0].id)
         XCTAssertNotNil(preview.pendingRequest)
@@ -361,7 +361,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testRepeatedFullscreenVisitsNeverTurnOffAutoPreview() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         for index in 0..<3 {
             let watched = model.channels[index].id
@@ -378,7 +378,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testKeepWatchingOnlySuppressesPreviewsAfterAnExplicitSelection() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model, keepWatchingWhileBrowsing: true)
         let watched = model.channels[0].id
         XCTAssertFalse(preview.isHoldingWatchedChannel)
@@ -400,7 +400,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testTurningOffKeepWatchingResumesSettlingAndTurningItOnCancelsPendingWork() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model, keepWatchingWhileBrowsing: true)
         let watched = model.channels[0].id
         let focused = model.channels[1].id
@@ -423,7 +423,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testEnablingKeepWatchingDoesNotRetuneAnEarlierWatchedChannel() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[0].id)
         preview.returnToGuide()
@@ -438,7 +438,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testPreferencesChangedDuringFullscreenApplyAfterReturnWithoutRetuningEarly() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model, followsFocus: false)
         let watched = model.channels[0].id
         let next = model.channels[1].id
@@ -458,7 +458,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
 
     func testAutoPreviewOffStillRequiresSelectionAfterWatchingRegardlessOfHoldPreference() throws {
         for keepWatching in [false, true] {
-            let model = LiveTVPrototypeModel()
+            let model = LiveTVModel()
             let preview = LiveTVPreviewController(
                 model: model, followsFocus: false, keepWatchingWhileBrowsing: keepWatching
             )
@@ -481,7 +481,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testDisablingAutoPreviewCancelsPostWatchRequestAndReenablingUsesFreshRequest() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[0].id)
         preview.returnToGuide()
@@ -501,7 +501,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testRestoreGatesTransientFocusAndSettingsUntilFinalFocusIsDelivered() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let watched = model.channels[0].id
         let other = model.channels[1].id
@@ -522,7 +522,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testRestorationToAnotherVisibleChannelStartsANewSettlingRequestOnlyAfterHandoff() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let watched = model.channels[0].id
         let fallback = model.channels[1].id
@@ -542,7 +542,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testSupersededAndDuplicateRestoreCallbacksCannotChangeFocusOrRestartSettling() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[0].id)
         preview.returnToGuide()
@@ -563,7 +563,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testInitialAndSidebarHandoffsRearmPreviewEvenWhenChannelFocusDoesNotChange() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let first = try XCTUnwrap(preview.requestInitialGuideFocus(isActive: true, hasOverlay: false))
         preview.focus(first.channelID)
@@ -579,7 +579,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testReturnWithoutFocusRestorationIgnoresHiddenFullscreenFocusThenAllowsNewFocus() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let watched = model.channels[0].id
         let other = model.channels[1].id
@@ -594,7 +594,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testInactiveRestorationCannotPreviewUntilBrowsingResumesAndOldWorkStaysCancelled() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[0].id)
         preview.returnToGuide()
@@ -613,7 +613,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testReturningToBackgroundCannotPreviewBeforeTheWatchedOccurrenceIsRestored() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let watched = model.channels[0].id
         let next = model.channels[1].id
@@ -633,7 +633,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
 
     func testStopAndPlaybackEndCancelRestorationAndResetOnlyTheSessionHold() throws {
         for endsNaturally in [false, true] {
-            let model = LiveTVPrototypeModel()
+            let model = LiveTVModel()
             let preview = LiveTVPreviewController(model: model, keepWatchingWhileBrowsing: true)
             preview.watch(model.channels[0].id)
             preview.returnToGuide()
@@ -658,7 +658,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testRestorationWithNoRemainingFocusDoesNotPreviewRememberedSelection() {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         preview.watch(model.channels[0].id)
         preview.returnToGuide()
@@ -671,7 +671,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testFailedWatchDoesNotActivateHoldWatchedPolicy() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model, keepWatchingWhileBrowsing: true)
         model.simulateTunerBusy = true
         preview.watch(model.channels[0].id)
@@ -683,7 +683,7 @@ final class LiveTVPreviewControllerTests: XCTestCase {
     }
 
     func testPreviewAndUnconfirmedWatchNeverWriteRecentsAndPostWatchPreviewKeepsConfirmedRecents() throws {
-        let model = LiveTVPrototypeModel()
+        let model = LiveTVModel()
         let preview = LiveTVPreviewController(model: model)
         let watched = model.channels[0].id
         preview.focus(watched)
@@ -826,7 +826,7 @@ final class LiveTVGuideFocusTargetTests: XCTestCase {
         XCTAssertEqual(original, .channelContent("other"))
         XCTAssertTrue(original.isAvailable(in: model, from: now))
         try model.replacePrograms([
-            LiveTVPrototypeProgram(
+            LiveTVProgram(
                 id: "arrived", channelID: "other", title: "New listing", subtitle: "",
                 start: now, end: now.addingTimeInterval(1_800)
             )
@@ -841,7 +841,7 @@ final class LiveTVGuideFocusTargetTests: XCTestCase {
     func testPartialGuideFocusesTheCurrentGapWithoutInventingAProgramme() throws {
         let model = try makeModel()
         try model.replacePrograms([
-            LiveTVPrototypeProgram(
+            LiveTVProgram(
                 id: "future", channelID: "playing", title: "Later", subtitle: "",
                 start: now.addingTimeInterval(900), end: now.addingTimeInterval(1_800)
             )
@@ -866,7 +866,7 @@ final class LiveTVGuideFocusTargetTests: XCTestCase {
     func testCompactContentFocusUsesOnlyItsVisibleGuideHorizon() throws {
         let model = try makeModel()
         try model.replacePrograms([
-            LiveTVPrototypeProgram(
+            LiveTVProgram(
                 id: "late", channelID: "playing", title: "Later", subtitle: "",
                 start: now.addingTimeInterval(10_800), end: now.addingTimeInterval(12_600)
             )
@@ -902,20 +902,20 @@ final class LiveTVGuideFocusTargetTests: XCTestCase {
         XCTAssertNil(LiveTVGuideFocusTarget.rowAfterHiding(main, in: model.guideChannels))
     }
 
-    private func makeModel() throws -> LiveTVPrototypeModel {
+    private func makeModel() throws -> LiveTVModel {
         let channels = ["playing", "other"].enumerated().map { number, id in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: id, number: number, name: id, category: "News",
                 symbol: "tv", accent: 0, source: .iptv, tagline: ""
             )
         }
-        let model = LiveTVPrototypeModel(now: now, channels: channels)
+        let model = LiveTVModel(now: now, channels: channels)
         try model.replacePrograms([
-            LiveTVPrototypeProgram(
+            LiveTVProgram(
                 id: "current", channelID: "playing", title: "Current show", subtitle: "",
                 start: now.addingTimeInterval(-1_800), end: now.addingTimeInterval(1_800)
             ),
-            LiveTVPrototypeProgram(
+            LiveTVProgram(
                 id: "next", channelID: "playing", title: "Next show", subtitle: "",
                 start: now.addingTimeInterval(1_800), end: now.addingTimeInterval(3_600)
             )

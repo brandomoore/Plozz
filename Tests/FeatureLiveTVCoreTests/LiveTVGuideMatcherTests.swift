@@ -179,7 +179,7 @@ final class LiveTVGuideMatcherTests: XCTestCase {
 
     func testSameNamedChannelWithoutGuideIDBlocksPlaylistNameMatch() {
         let guided = channel(id: "guided", name: "ACC Network", guideID: "ACCNetwork.us@SD")
-        let unguided = LiveTVPrototypeChannel(
+        let unguided = LiveTVChannel(
             id: "unguided", number: 2, name: "ACC Network", category: "Test", symbol: "tv",
             accent: 0, source: .iptv, tagline: "", guideID: nil
         )
@@ -208,8 +208,8 @@ final class LiveTVGuideMatcherTests: XCTestCase {
         name: String,
         guideID: String,
         streamURL: String? = nil
-    ) -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+    ) -> LiveTVChannel {
+        LiveTVChannel(
             id: id,
             number: 1,
             name: name,

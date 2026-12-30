@@ -5,8 +5,8 @@ import XCTest
 
 @MainActor
 final class LiveTVMultiviewCoordinatorTests: XCTestCase {
-    private func channel(_ number: Int) -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+    private func channel(_ number: Int) -> LiveTVChannel {
+        LiveTVChannel(
             id: "multiview-\(number)", number: number, name: "Channel \(number)",
             category: "Sports", symbol: "tv", accent: 0, source: .iptv,
             tagline: "", streamURL: URL(string: "https://example.invalid/\(number).m3u8")!
@@ -15,7 +15,7 @@ final class LiveTVMultiviewCoordinatorTests: XCTestCase {
 
     private func makeCoordinator(
         authorizes: @escaping @MainActor @Sendable (
-            LiveTVPrototypeChannel, LiveTVServerChannelReference?
+            LiveTVChannel, LiveTVServerChannelReference?
         ) -> Bool = { _, _ in true },
         watched: @escaping @MainActor (String) -> Void = { _ in }
     ) async -> LiveTVMultiviewCoordinator {

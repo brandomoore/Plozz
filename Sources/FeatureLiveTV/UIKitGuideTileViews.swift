@@ -31,7 +31,7 @@ final class UIKitGuideStationButton: UIButton {
     private var resolvedArtwork: ChannelLogoResolvedArtwork?
     private var logoTask: Task<Void, Never>?
     private var plateSize: CGSize = .zero
-    private var cornerRadius: CGFloat = PrototypeLayout.rowRadius
+    private var cornerRadius: CGFloat = LiveTVLayout.rowRadius
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -398,8 +398,8 @@ final class UIKitGuideStationButton: UIButton {
                 x: hPad, y: b.height - vPad - sigH, width: contentW, height: sigH
             )
         } else {
-            let artworkInset = PrototypeLayout.guideStationArtworkInset
-            let horizontalInset = PrototypeLayout.guideStationHorizontalArtworkInset
+            let artworkInset = LiveTVLayout.guideStationArtworkInset
+            let horizontalInset = LiveTVLayout.guideStationHorizontalArtworkInset
             let inset: CGFloat
             if horizontalInset != nil, let art = resolvedArtwork, art.hasSourcePlate,
                art.image.size.width <= art.image.size.height * 1.1 {
@@ -487,7 +487,7 @@ final class UIKitGuideStationButton: UIButton {
 @MainActor
 final class UIKitGuideTileButton: UIButton {
     enum Kind: Equatable {
-        case program(LiveTVPrototypeProgram)
+        case program(LiveTVProgram)
         case gap(slotID: String?, followsTimeline: Bool)
     }
 
@@ -499,7 +499,7 @@ final class UIKitGuideTileButton: UIButton {
 
     private var baseElapsedWidth: CGFloat = 0
     private var timelineOffsetDelta: CGFloat = 0
-    private var cornerRadius: CGFloat = PrototypeLayout.programRadius
+    private var cornerRadius: CGFloat = LiveTVLayout.programRadius
     private var isTouchSelected = false
     private var isFocusGated = false
     private var continuesBeforeStart = false
@@ -869,7 +869,7 @@ final class UIKitGuideTileButton: UIButton {
         if case .program = kind { isProgram = true } else { isProgram = false }
         let range = (isProgram ? visibleTitleRange : nil) ?? 0..<bounds.width
         let width = range.upperBound - range.lowerBound
-        let inset = isProgram ? min(PrototypeLayout.rowInset, width / 4) : PrototypeLayout.rowInset
+        let inset = isProgram ? min(LiveTVLayout.rowInset, width / 4) : LiveTVLayout.rowInset
         let available = max(0, width - 2 * inset)
         titleLabelView.isHidden = isProgram && available < minimumTitleWidth
         if !titleLabelView.isHidden {
@@ -919,7 +919,7 @@ final class UIKitGuideTileButton: UIButton {
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let snapshot, let actions else { return nil }
-        let program: LiveTVPrototypeProgram?
+        let program: LiveTVProgram?
         if case .program(let value) = kind { program = value } else { program = nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
             UIKitGuideMenuBuilder.menu(

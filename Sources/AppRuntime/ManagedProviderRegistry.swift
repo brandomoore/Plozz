@@ -95,7 +95,7 @@ public enum ManagedProviderRegistry {
 
     static let iptvGuideLoader: IPTVProvider.IPTVGuideLoader = { data, url, channels, from, to in
         let source = channels.enumerated().map { index, channel in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: channel.id, number: index + 1, name: channel.name, category: "Live TV",
                 symbol: "tv", accent: 0, source: .iptv, tagline: "",
                 guideID: channel.guideID, guideName: channel.guideName, country: channel.country

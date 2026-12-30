@@ -12,8 +12,8 @@ final class MacLiveCatalog: AuthenticatedHTTPResourceResolving {
     private let preferences: LiveTVPreferencesStore
     private let viewStore: LiveTVViewSettingsStore
     private(set) var viewSettings: LiveTVViewSettings
-    let model: LiveTVPrototypeModel
-    private let imports: LiveTVPrototypeImportModel
+    let model: LiveTVModel
+    private let imports: LiveTVImportModel
     private let resolver: LiveTVServerProviderResolver
     private var configuredIdentities: [String: String] = [:]
     private var homeRequest = UUID()
@@ -26,14 +26,14 @@ final class MacLiveCatalog: AuthenticatedHTTPResourceResolving {
         viewStore = LiveTVViewSettingsStore(defaults: root.viewer.defaults, namespace: root.viewer.namespace)
         viewSettings = viewStore.load()
         authorization = .serversOnly(profileID: root.profileID, activation: UUID())
-        model = LiveTVPrototypeModel(now: .now, channels: [], preferencesStore: preferences)
+        model = LiveTVModel(now: .now, channels: [], preferencesStore: preferences)
         resolver = { [weak root] id in
             guard let owner = root?.source(id), owner.liveTV?.supportsPlayback == true,
                   let provider = try? owner.liveTVProvider(),
-                  let kind = LiveTVPrototypeSource(rawValue: owner.provider.kind.rawValue) else { return nil }
+                  let kind = LiveTVSource(rawValue: owner.provider.kind.rawValue) else { return nil }
             return .init(accountID: id, authorizationID: owner.liveAuthorizationID, kind: kind, provider: provider)
         }
-        imports = LiveTVPrototypeImportModel(serverProviderResolver: resolver,
+        imports = LiveTVImportModel(serverProviderResolver: resolver,
             catalogIsAuthorized: { [weak root] in root?.active == true })
         applyViewSettings()
     }
@@ -224,7 +224,7 @@ final class MacLiveCatalog: AuthenticatedHTTPResourceResolving {
 
     private func displayProvider(_ id: String) -> LiveTVAuthorizedServerProvider? {
         guard let owner = root?.source(id), !owner.liveTVHidden, owner.liveTV?.supportsPlayback == true,
-              let kind = LiveTVPrototypeSource(rawValue: owner.provider.kind.rawValue),
+              let kind = LiveTVSource(rawValue: owner.provider.kind.rawValue),
               let provider = owner.provider as? any ServerLiveTVProviding else { return nil }
         return .init(accountID: id, authorizationID: owner.liveAuthorizationID, kind: kind, provider: provider)
     }
@@ -257,7 +257,7 @@ final class MacLiveCatalog: AuthenticatedHTTPResourceResolving {
         imports.serverChannelReferences[id]
     }
 
-    func authorizes(_ channel: LiveTVPrototypeChannel, reference: LiveTVServerChannelReference?) -> Bool {
+    func authorizes(_ channel: LiveTVChannel, reference: LiveTVServerChannelReference?) -> Bool {
         guard let reference, self.reference(for: channel.id) == reference,
               let route = route(for: channel.id) else { return false }
         return (try? resolve(route)) != nil

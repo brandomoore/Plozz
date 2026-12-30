@@ -49,8 +49,8 @@ final class LiveTVGuideIndexTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 100)
     private var range: DateInterval { DateInterval(start: now, duration: 400) }
 
-    private func channel(_ id: String, guideID: String = "news", name: String = "News") -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+    private func channel(_ id: String, guideID: String = "news", name: String = "News") -> LiveTVChannel {
+        LiveTVChannel(
             id: id, number: 0, name: name, category: "Live TV", symbol: "tv",
             accent: 0, source: .iptv, tagline: "", guideID: guideID
         )
@@ -623,7 +623,7 @@ final class LiveTVGuideIndexTests: XCTestCase {
         let initial = response(document())
         let replacement = response(Data(String(decoding: document(title: "Replacement"), as: UTF8.self)
             .replacingOccurrences(of: "\"news\"", with: "\"NEWS\"").utf8))
-        func cached() async throws -> [LiveTVPrototypeProgram]? {
+        func cached() async throws -> [LiveTVProgram]? {
             try await reader.cachedPrograms(from: url, channels: channels, range: range, trustsGuideIDs: true) { channels }
         }
         let seeded = try await reader.programs(from: url, catalog: channels, channels: channels, range: range,
@@ -773,13 +773,13 @@ final class LiveTVGuideIndexTests: XCTestCase {
         let readerCache = fixture.reopen()
         let reader = LiveTVGuideIndex(cache: readerCache, clock: { now })
 
-        func read(_ index: LiveTVGuideIndex) async throws -> [LiveTVPrototypeProgram] {
+        func read(_ index: LiveTVGuideIndex) async throws -> [LiveTVProgram] {
             try await index.programs(from: url, catalog: channels, channels: channels, range: range) {
                 await download.get()
             }
         }
 
-        let expected = [LiveTVPrototypeProgram(
+        let expected = [LiveTVProgram(
             id: "xmltv-dc07b9f3cdab579e6749807a6683fee11590e011a92a769960fbad0c4396956d",
             channelID: "a", title: "Bulletin", subtitle: "Headlines", start: range.start, end: range.end,
             details: .init(description: "Synopsis")
@@ -1169,8 +1169,8 @@ final class LiveTVGuideIndexTests: XCTestCase {
         let fixture = try CacheFixture()
         defer { fixture.removeOwnedFiles() }
         let index = LiveTVGuideIndex(cache: fixture.cache)
-        func event(_ id: String, _ name: String) -> LiveTVPrototypeChannel {
-            LiveTVPrototypeChannel(
+        func event(_ id: String, _ name: String) -> LiveTVChannel {
+            LiveTVChannel(
                 id: id, number: 0, name: name, category: "Live TV", symbol: "tv",
                 accent: 0, source: .iptv, tagline: "", guideID: nil
             )
@@ -1264,7 +1264,7 @@ final class LiveTVGuideIndexTests: XCTestCase {
         let index = LiveTVGuideIndex(cache: fixture.cache, clock: { clock.withLock { $0 } })
         let lineup = [channel("a")]
         let reads = Mutex(0)
-        let catalog: @Sendable () async throws -> [LiveTVPrototypeChannel] = {
+        let catalog: @Sendable () async throws -> [LiveTVChannel] = {
             reads.withLock { $0 += 1 }; return lineup
         }
         let unsaved = try await index.cachedPrograms(from: url, channels: [], range: range, catalog: catalog)
@@ -1419,7 +1419,7 @@ final class LiveTVGuideIndexTests: XCTestCase {
             maps.withLock { $0 += 1 }
             return channels
         }
-        let read: @Sendable () async throws -> [LiveTVPrototypeProgram] = {
+        let read: @Sendable () async throws -> [LiveTVProgram] = {
             try await index.programs(from: url, channels: channels, range: range, catalogRevision: "pinned",
                                      pinnedCatalog: catalog, revalidate: { _ in .document(try await download.get()) })
         }

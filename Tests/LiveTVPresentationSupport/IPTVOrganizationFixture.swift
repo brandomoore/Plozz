@@ -5,13 +5,13 @@ import SwiftUI
 @testable import FeatureLiveTV
 
 struct IPTVOrganizationFixture: View {
-    @State private var model: LiveTVPrototypeModel
-    @State private var imports: LiveTVPrototypeImportModel
+    @State private var model: LiveTVModel
+    @State private var imports: LiveTVImportModel
     private let arguments = ProcessInfo.processInfo.arguments
 
     init() {
         let longName = ProcessInfo.processInfo.arguments.contains("--organization-long-name")
-        let channels: [LiveTVPrototypeChannel] = [
+        let channels: [LiveTVChannel] = [
             Self.channel("news", "National News", category: "US News", country: "US", language: "en"),
             Self.channel("cinema", "Cinema World", category: "International", country: "FR", language: "fr"),
             Self.channel("community", longName
@@ -19,10 +19,10 @@ struct IPTVOrganizationFixture: View {
                 : "Community Channel", category: "Uncategorized"),
             Self.channel("events", "Weekend Events", category: "Uncategorized")
         ]
-        _model = State(initialValue: LiveTVPrototypeModel(
+        _model = State(initialValue: LiveTVModel(
             channels: channels, preferencesStore: OrganizationFixtureStore()
         ))
-        _imports = State(initialValue: LiveTVPrototypeImportModel(
+        _imports = State(initialValue: LiveTVImportModel(
             configuration: .init(playlists: [
                 .init(id: "sample", name: "Sample playlist", playlistURL: URL(string: "https://example.test/list.m3u")!)
             ]), loader: LiveTVSourceLoader()
@@ -52,7 +52,7 @@ struct IPTVOrganizationFixture: View {
 
     private static func channel(
         _ id: String, _ name: String, category: String, country: String? = nil, language: String? = nil
-    ) -> LiveTVPrototypeChannel {
+    ) -> LiveTVChannel {
         .init(
             id: id, number: 1, name: name, category: category, symbol: "tv", accent: 0,
             source: .iptv, tagline: "", configuredSourceID: "sample", language: language, country: country

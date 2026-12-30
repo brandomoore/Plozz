@@ -17,8 +17,8 @@ import XCTest
 @MainActor
 final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
     func testInPlayerGuideAlignsItsHeaderWithoutPaintingOverThePlayerSurface() async throws {
-        let model = LiveTVPrototypeModel(now: Date(), channels: Array(LiveTVPrototypeModel().channels.prefix(4)))
-        let imports = LiveTVPrototypeImportModel()
+        let model = LiveTVModel(now: Date(), channels: Array(LiveTVModel().channels.prefix(4)))
+        let imports = LiveTVImportModel()
         try await withWindow { window, host in
             host.safeAreaRegions = []
             for (width, height, typeSize) in [
@@ -63,13 +63,13 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                         XCTAssertLessThan(header.minX, width * 0.15, "The guide must start at the card's leading edge.")
                         if embedded {
                             XCTAssertEqual(
-                                try XCTUnwrap(standaloneHeaderY[reducedTransparency]) - headerTop, PrototypeLayout.guideInset,
+                                try XCTUnwrap(standaloneHeaderY[reducedTransparency]) - headerTop, LiveTVLayout.guideInset,
                                 accuracy: 1 / image.scale, "Only the redundant standalone top inset should be removed."
                             )
                             XCTAssertLessThan(
                                 headerTop - LiveGuideLayoutFixture.inset,
                                 UIFontMetrics(forTextStyle: .caption1).scaledValue(
-                                    for: PrototypeLayout.rulerHeight,
+                                    for: LiveTVLayout.rulerHeight,
                                     compatibleWith: UITraitCollection(
                                         preferredContentSizeCategory: typeSize == .xxxLarge ? .extraExtraExtraLarge : .large
                                     )
@@ -1701,7 +1701,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
 
     func testMultiviewActionsStayInsideSafeAreasOnPhonesTabletsAndLargeText() async throws {
         let primary = LiveTVPlaybackPreparation()
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "touch-1", number: 1, name: "Channel 1", category: "Sports",
             symbol: "tv", accent: 0, source: .iptv, tagline: "",
             streamURL: URL(string: "https://example.invalid/touch-1.m3u8")!
@@ -1765,7 +1765,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     }
                 }
             }
-            await coordinator.add(LiveTVPrototypeChannel(
+            await coordinator.add(LiveTVChannel(
                 id: "touch-2", number: 2, name: "Channel 2", category: "Sports",
                 symbol: "tv", accent: 1, source: .iptv, tagline: "",
                 streamURL: URL(string: "https://example.invalid/touch-2.m3u8")!
@@ -1785,7 +1785,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
             coordinator.beginEditingLayout()
             window.frame.size = CGSize(width: 320, height: 568)
             for number in 3...4 {
-                await coordinator.add(LiveTVPrototypeChannel(
+                await coordinator.add(LiveTVChannel(
                     id: "touch-\(number)", number: number, name: "Channel \(number)", category: "Sports",
                     symbol: "tv", accent: number, source: .iptv, tagline: "",
                     streamURL: URL(string: "https://example.invalid/touch-\(number).m3u8")!
@@ -1983,8 +1983,8 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
 
 private struct LiveGuideLayoutFixture: View {
     static let inset: CGFloat = 16
-    let model: LiveTVPrototypeModel
-    let imports: LiveTVPrototypeImportModel
+    let model: LiveTVModel
+    let imports: LiveTVImportModel
     let embedded: Bool
 
     var body: some View {
@@ -1996,7 +1996,7 @@ private struct LiveGuideLayoutFixture: View {
                     embedding: .init(back: {}, didTune: {}, focusesPlayingChannel: false), tune: { _ in }
                 )
             } else {
-                PrototypeBrowser(
+                LiveTVBrowser(
                     model: model, imports: imports,
                     selectedID: .constant(nil), selectedRowID: .constant(nil),
                     railActive: .constant(false), focusedProgram: .constant(nil), hasFocus: .constant(false),
@@ -2021,7 +2021,7 @@ private struct MultiviewTouchFixture: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let bounds = PrototypePreviewLayout(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets).bounds
+            let bounds = LiveTVPreviewLayout(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets).bounds
             LiveTVMultiviewOverlay(
                 coordinator: coordinator, safeAreaInsets: geometry.safeAreaInsets,
                 editingInsets: editingInsets,

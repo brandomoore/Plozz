@@ -32,7 +32,7 @@ final class UIKitGuideTimeRulerView: UIView {
 
     private var start = Date()
     private var now = Date()
-    private var span: TimeInterval = PrototypeLayout.timelineSpanSeconds
+    private var span: TimeInterval = LiveTVLayout.timelineSpanSeconds
     private var timelineOffset: CGFloat = 0
     private var section: LiveTVGuideSection = .channels
     private var showsNowMarker = true
@@ -223,16 +223,16 @@ final class UIKitGuideTimeRulerView: UIView {
         let height = bounds.height - top
         let isRTL = environment.isRTL
         let stationW = metrics.stationWidth
-        let gap = PrototypeLayout.columnGap
+        let gap = LiveTVLayout.columnGap
         let timelineW = max(1, bounds.width - stationW - gap)
 
         let stationX = isRTL ? bounds.width - stationW : 0
         let timelineX = isRTL ? 0 : stationW + gap
 
         sectionLabel.frame = CGRect(
-            x: stationX + PrototypeLayout.smallGap,
+            x: stationX + LiveTVLayout.smallGap,
             y: top,
-            width: max(0, stationW - PrototypeLayout.smallGap * 2),
+            width: max(0, stationW - LiveTVLayout.smallGap * 2),
             height: height
         )
 
@@ -281,7 +281,7 @@ final class UIKitGuideTimeRulerView: UIView {
         visibleRange = neededRange
 
         #if os(iOS)
-        let leadingInset = PrototypeLayout.rowInset
+        let leadingInset = LiveTVLayout.rowInset
         #else
         let leadingInset: CGFloat = 0
         #endif
@@ -312,14 +312,14 @@ final class UIKitGuideTimeRulerView: UIView {
         }
 
         let maxOffset = metrics.maximumTimelineOffset(span: span)
-        let fade = PrototypeScrollFade(
+        let fade = LiveTVScrollFade(
             before: timelineOffset,
             after: maxOffset - timelineOffset,
-            distance: PrototypeLayout.horizontalFade
+            distance: LiveTVLayout.horizontalFade
         )
         horizontalFade.update(
             bounds: timelineMaskContainer.bounds,
-            fadeSize: PrototypeLayout.horizontalFade,
+            fadeSize: LiveTVLayout.horizontalFade,
             leadingStrength: fade.leading,
             trailingStrength: fade.trailing,
             horizontal: true,
@@ -342,13 +342,13 @@ final class UIKitGuideTimeRulerView: UIView {
                 dayPillLabel.text = text
             }
             dayPillLabel.sizeToFit()
-            let pillWidth = dayPillLabel.bounds.width + PrototypeLayout.rowInset * 2
+            let pillWidth = dayPillLabel.bounds.width + LiveTVLayout.rowInset * 2
             let pillHeight = timelineFrame.height
             let pillX = isRTL ? timelineFrame.maxX - pillWidth : timelineFrame.minX
             dayPillContainer.frame = CGRect(x: pillX, y: timelineFrame.minY, width: pillWidth, height: pillHeight)
             dayPillContainer.layer.cornerRadius = pillHeight / 2
             dayPillLabel.frame = CGRect(
-                x: PrototypeLayout.rowInset,
+                x: LiveTVLayout.rowInset,
                 y: 0,
                 width: dayPillLabel.bounds.width,
                 height: pillHeight
@@ -364,11 +364,11 @@ final class UIKitGuideTimeRulerView: UIView {
         }
         let rawX = metrics.timelineWidth * now.timeIntervalSince(start) / metrics.viewportSeconds - timelineOffset
         if rawX >= 0, rawX <= timelineFrame.width {
-            let markerSize = PrototypeNowMarker.size
+            let markerSize = LiveTVNowMarker.size
             let centerX = isRTL ? timelineFrame.maxX - rawX : timelineFrame.minX + rawX
             nowMarkerView.frame = CGRect(
                 x: centerX - markerSize.width / 2,
-                y: timelineFrame.maxY - markerSize.height + PrototypeNowMarker.rulerOffset,
+                y: timelineFrame.maxY - markerSize.height + LiveTVNowMarker.rulerOffset,
                 width: markerSize.width,
                 height: markerSize.height
             )

@@ -173,7 +173,7 @@ public final class LiveTVGuidePreparationModel {
             guard isCurrent(context, request: request) else { return }
             try Task.checkCancellation()
             let channels = context.provider.usesPerChannelLiveTVGuide
-                ? Array(catalog.prefix(LiveTVPrototypeImportModel.serverGuideWarmupChannelLimit)) : catalog
+                ? Array(catalog.prefix(LiveTVImportModel.serverGuideWarmupChannelLimit)) : catalog
             statuses[id]?.channelCount = channels.count
             let from = clock()
             let to = from.addingTimeInterval(6 * 3_600)

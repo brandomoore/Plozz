@@ -14,7 +14,7 @@ final class UIKitGuideViewController: UIViewController,
     private let timeRulerView = UIKitGuideTimeRulerView()
     private let collectionContainer = UIView()
     private let verticalFade = UIKitEdgeFadeMask()
-    private let guideLayout = PrototypeGuideCollectionLayout()
+    private let guideLayout = LiveTVGuideCollectionLayout()
     private(set) lazy var collectionView: UICollectionView = {
         let view = UICollectionView(frame: .zero, collectionViewLayout: guideLayout)
         view.backgroundColor = .clear
@@ -44,7 +44,7 @@ final class UIKitGuideViewController: UIViewController,
     private var actions: UIKitGuideActions?
     private var start = Date()
     private var now = Date()
-    private var span: TimeInterval = PrototypeLayout.timelineSpanSeconds
+    private var span: TimeInterval = LiveTVLayout.timelineSpanSeconds
     private var showsNowMarker = true
     private var isLoadingRuler = false
     private var lastReportedTopRow: LiveTVGuideRowID?
@@ -132,7 +132,7 @@ final class UIKitGuideViewController: UIViewController,
         #if os(tvOS)
         if timeRulerView.showsGroupHeading { rulerH += currentMetrics.sectionHeaderHeight }
         #endif
-        let rulerGap = PrototypeLayout.rulerGap
+        let rulerGap = LiveTVLayout.rulerGap
         timeRulerView.frame = CGRect(x: 0, y: 0, width: b.width, height: rulerH)
         let collectionY = rulerH + rulerGap
         collectionContainer.frame = CGRect(
@@ -141,9 +141,9 @@ final class UIKitGuideViewController: UIViewController,
         collectionView.frame = collectionContainer.bounds
 
         #if os(tvOS)
-        let topInset = PrototypeLayout.smallGap
+        let topInset = LiveTVLayout.smallGap
         #else
-        let topInset = PrototypeLayout.sectionLabelGap
+        let topInset = LiveTVLayout.sectionLabelGap
         #endif
         guideLayout.update(
             rowCount: rowIDs.count,
@@ -251,9 +251,9 @@ final class UIKitGuideViewController: UIViewController,
         let currentMetrics = metrics
         if let currentMetrics {
             #if os(tvOS)
-            let topInset = PrototypeLayout.smallGap
+            let topInset = LiveTVLayout.smallGap
             #else
-            let topInset = PrototypeLayout.sectionLabelGap
+            let topInset = LiveTVLayout.sectionLabelGap
             #endif
             guideLayout.update(
                 rowCount: rowIDs.count,
@@ -692,7 +692,7 @@ final class UIKitGuideViewController: UIViewController,
         let pageW = metrics.timelineWidth
         timelinePage = pageW > 0 ? Int(max(0, timelineOffset) / pageW) : 0
         let seconds = pageW > 0 ? Double(max(0, timelineOffset) / pageW) * metrics.viewportSeconds : 0
-        timelineBlock = Int(seconds / PrototypeLayout.timelineSpanSeconds)
+        timelineBlock = Int(seconds / LiveTVLayout.timelineSpanSeconds)
     }
 
     private var currentTopSection: LiveTVGuideSection {
@@ -709,10 +709,10 @@ final class UIKitGuideViewController: UIViewController,
         let before = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
         let after = collectionView.contentSize.height
             - (collectionView.contentOffset.y + collectionView.bounds.height)
-        let fade = PrototypeScrollFade(before: before, after: after, distance: PrototypeLayout.verticalFade)
+        let fade = LiveTVScrollFade(before: before, after: after, distance: LiveTVLayout.verticalFade)
         verticalFade.update(
             bounds: bounds,
-            fadeSize: PrototypeLayout.verticalFade,
+            fadeSize: LiveTVLayout.verticalFade,
             leadingStrength: fade.leading,
             trailingStrength: fade.trailing,
             horizontal: false
@@ -751,7 +751,7 @@ extension UIKitGuideViewController: HorizontalNavigationInputOwning, UIGestureRe
 }
 #endif
 
-struct PrototypeUIKitGuide: UIViewControllerRepresentable {
+struct LiveTVUIKitGuide: UIViewControllerRepresentable {
     let rows: [LiveTVGuideRowID]
     let start: Date
     let now: Date
@@ -765,10 +765,10 @@ struct PrototypeUIKitGuide: UIViewControllerRepresentable {
     let actions: UIKitGuideActions
     let snapshot: (LiveTVGuideRowID) -> UIKitGuideRowSnapshot?
 
-    @ScaledMetric(relativeTo: .subheadline) private var scaledRowHeight: CGFloat = PrototypeLayout.rowHeight
-    @ScaledMetric(relativeTo: .subheadline) private var scaledGuideFontSize: CGFloat = PrototypeLayout.guideFontSize
-    @ScaledMetric(relativeTo: .caption) private var scaledSectionFontSize: CGFloat = PrototypeLayout.sectionFontSize
-    @ScaledMetric(relativeTo: .caption) private var scaledRulerHeight: CGFloat = PrototypeLayout.rulerHeight
+    @ScaledMetric(relativeTo: .subheadline) private var scaledRowHeight: CGFloat = LiveTVLayout.rowHeight
+    @ScaledMetric(relativeTo: .subheadline) private var scaledGuideFontSize: CGFloat = LiveTVLayout.guideFontSize
+    @ScaledMetric(relativeTo: .caption) private var scaledSectionFontSize: CGFloat = LiveTVLayout.sectionFontSize
+    @ScaledMetric(relativeTo: .caption) private var scaledRulerHeight: CGFloat = LiveTVLayout.rulerHeight
 
     func makeUIViewController(context: Context) -> UIKitGuideViewController {
         let controller = UIKitGuideViewController()

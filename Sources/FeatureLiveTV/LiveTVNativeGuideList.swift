@@ -6,16 +6,16 @@ import SwiftUI
 import UIKit
 
 @MainActor
-final class PrototypeGuideCollectionLayout: UICollectionViewLayout {
+final class LiveTVGuideCollectionLayout: UICollectionViewLayout {
     private var rowCount = 0
-    private var rowHeight: CGFloat = PrototypeLayout.rowHeight + PrototypeLayout.rowGap
+    private var rowHeight: CGFloat = LiveTVLayout.rowHeight + LiveTVLayout.rowGap
     private var sectionHeight: CGFloat = 0
     private var sectionStarts: [Int] = []
-    private var topInset: CGFloat = PrototypeLayout.smallGap
+    private var topInset: CGFloat = LiveTVLayout.smallGap
 
     func update(
         rowCount: Int, rowHeight: CGFloat, sectionHeight: CGFloat, sectionStarts: [Int],
-        topInset: CGFloat = PrototypeLayout.smallGap
+        topInset: CGFloat = LiveTVLayout.smallGap
     ) {
         guard self.rowCount != rowCount || self.rowHeight != rowHeight
                 || self.sectionHeight != sectionHeight || self.sectionStarts != sectionStarts
@@ -91,7 +91,7 @@ final class PrototypeGuideCollectionLayout: UICollectionViewLayout {
 
 #if os(tvOS)
 @MainActor
-final class PrototypeGuideScrollController {
+final class LiveTVGuideScrollController {
     fileprivate weak var collection: UICollectionView?
     fileprivate var indices: [LiveTVGuideRowID: Int] = [:]
 
@@ -104,12 +104,12 @@ final class PrototypeGuideScrollController {
     }
 }
 
-struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewControllerRepresentable {
+struct LiveTVNativeGuideList<Revision: Equatable, Content: View>: UIViewControllerRepresentable {
     let rows: [LiveTVGuideRowID]
-    var rowHeight: CGFloat = PrototypeLayout.rowHeight + PrototypeLayout.rowGap
-    var sectionHeight: CGFloat = PrototypeLayout.guideSectionLabelHeight(fontSize: PrototypeLayout.sectionFontSize)
-        + PrototypeLayout.smallGap + PrototypeLayout.sectionLabelGap
-    let scrollController: PrototypeGuideScrollController
+    var rowHeight: CGFloat = LiveTVLayout.rowHeight + LiveTVLayout.rowGap
+    var sectionHeight: CGFloat = LiveTVLayout.guideSectionLabelHeight(fontSize: LiveTVLayout.sectionFontSize)
+        + LiveTVLayout.smallGap + LiveTVLayout.sectionLabelGap
+    let scrollController: LiveTVGuideScrollController
     let scrolled: (LiveTVGuideRowID?, CGFloat) -> Void
     let revision: (LiveTVGuideRowID) -> Revision
     var horizontalNavigation: () -> Void = {}
@@ -204,17 +204,17 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
     }
 
     final class Controller: UICollectionViewController, HorizontalNavigationInputOwning {
-        var parentView: PrototypeNativeGuideList?
+        var parentView: LiveTVNativeGuideList?
         var swiftUIEnvironment: EnvironmentValues?
         var ownsHorizontalNavigationInput: Bool { parentView?.leadingExit != nil }
         private var rowIDs: [LiveTVGuideRowID] = []
         private var sectionStarts: [Int] = []
         private var scrollReportScheduled = false
         private var isRequestingLeadingExit = false
-        private let guideLayout: PrototypeGuideCollectionLayout
+        private let guideLayout: LiveTVGuideCollectionLayout
 
         init() {
-            let layout = PrototypeGuideCollectionLayout()
+            let layout = LiveTVGuideCollectionLayout()
             guideLayout = layout
             super.init(collectionViewLayout: layout)
         }
@@ -250,10 +250,10 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
             else { return false }
             let distance = swiftUIEnvironment?.layoutDirection == .rightToLeft
                 ? collectionView.bounds.maxX - frame.midX : frame.midX - collectionView.bounds.minX
-            return distance >= 0 && distance < PrototypeLayout.stationWidth(for: collectionView.bounds.width)
+            return distance >= 0 && distance < LiveTVLayout.stationWidth(for: collectionView.bounds.width)
         }
 
-        func update(_ parent: PrototypeNativeGuideList, environment: EnvironmentValues) {
+        func update(_ parent: LiveTVNativeGuideList, environment: EnvironmentValues) {
             parentView = parent
             if parent.leadingExit == nil { isRequestingLeadingExit = false }
             swiftUIEnvironment = environment

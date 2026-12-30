@@ -1,7 +1,7 @@
 import FeatureLiveTVCore
 import Foundation
 
-struct PrototypeGuideWindowRequest: Equatable {
+struct LiveTVGuideWindowRequest: Equatable {
     private struct SourceRevision: Equatable {
         let id: String
         let phase: LiveTVImportPhase
@@ -20,7 +20,7 @@ struct PrototypeGuideWindowRequest: Equatable {
         from: Date, to: Date, sources: [LiveTVGuideSourceStatus],
         enabledSourceIDs: Set<String>, mappings: [String: LiveTVGuideMappingOverride]
     ) {
-        let channels = PrototypeServerGuideRequest.nearbyChannelIDs(
+        let channels = LiveTVServerGuideRequest.nearbyChannelIDs(
             rows: rows, anchorIndex: anchorIndex, limit: Self.rowLimit
         )
         let enabled = sources.filter { enabledSourceIDs.contains($0.id) }

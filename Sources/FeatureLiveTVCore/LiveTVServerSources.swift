@@ -8,11 +8,11 @@ public struct LiveTVAuthorizedServerProvider: Sendable {
     public let accountID: String
     public let authorizationID: String
     public let viewerScopeID: String?
-    public let kind: LiveTVPrototypeSource
+    public let kind: LiveTVSource
     public let provider: any ServerLiveTVProviding
 
     public init(
-        accountID: String, authorizationID: String, kind: LiveTVPrototypeSource,
+        accountID: String, authorizationID: String, kind: LiveTVSource,
         provider: any ServerLiveTVProviding, viewerScopeID: String? = nil
     ) {
         self.accountID = accountID
@@ -142,11 +142,11 @@ public struct LiveTVServerGuideWindowStatus: Identifiable, Equatable, Sendable {
 struct LiveTVServerCatalog: Sendable {
     let authorizationID: String
     let viewerScopeID: String?
-    let kind: LiveTVPrototypeSource
-    let channels: [LiveTVPrototypeChannel]
+    let kind: LiveTVSource
+    let channels: [LiveTVChannel]
     let references: [String: LiveTVServerChannelReference]
     private let nativeChannelIDs: Set<String>
-    var programs: [LiveTVPrototypeProgram]
+    var programs: [LiveTVProgram]
     var inlineGuideFailure: LiveTVServerImportError?
     var pendingGuideChannelIDs: Set<String> = []
     let isProvisional: Bool
@@ -212,7 +212,7 @@ struct LiveTVServerCatalog: Sendable {
             )
             let label = channel.number?.trimmingCharacters(in: .whitespacesAndNewlines)
             let number = label.flatMap(Int.init) ?? index + 1
-            return LiveTVPrototypeChannel(
+            return LiveTVChannel(
                 id: id,
                 number: number,
                 name: channel.name, category: channel.groups.first ?? (channel.isRadio ? "Radio" : "Live TV"),
@@ -237,7 +237,7 @@ struct LiveTVServerCatalog: Sendable {
 
     func mapPrograms(
         _ programs: [ServerLiveTVProgramme], source: LiveTVServerSource
-    ) throws -> [LiveTVPrototypeProgram] {
+    ) throws -> [LiveTVProgram] {
         if programs.isEmpty { return [] }
         let knownIDs = nativeChannelIDs
         guard programs.count <= LiveTVXMLTVParser.maximumRetainedPrograms,
@@ -250,7 +250,7 @@ struct LiveTVServerCatalog: Sendable {
                 <= LiveTVXMLTVParser.maximumRetainedTextBytes
         else { throw LiveTVServerImportError.invalidGuide }
         let mapped = programs.map {
-            LiveTVPrototypeProgram(
+            LiveTVProgram(
                 id: "server-program-\(Self.digest(source.id + "\u{1F}" + source.accountID + "\u{1F}" + $0.channelID + "\u{1F}" + $0.id))",
                 channelID: Self.channelID(source: source, nativeID: $0.channelID),
                 title: $0.title, subtitle: $0.subtitle ?? "",

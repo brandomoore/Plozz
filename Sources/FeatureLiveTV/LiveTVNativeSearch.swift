@@ -20,7 +20,7 @@ public struct LiveTVNavigationContainer<Content: View>: View {
     }
 }
 
-struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
+struct LiveTVNativeSearch<Results: View>: UIViewControllerRepresentable {
     @Binding var query: String
     let restoresGuideFocus: Bool
     let isPresented: Bool
@@ -37,9 +37,9 @@ struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIViewController(context: Context) -> UINavigationController {
-        let host = UIHostingController(rootView: PrototypeSearchResults(content: results(context.coordinator.closeAction)))
+        let host = UIHostingController(rootView: LiveTVSearchResults(content: results(context.coordinator.closeAction)))
         host.view.backgroundColor = .clear
-        let search = PrototypeSearchController(searchResultsController: host)
+        let search = LiveTVSearchController(searchResultsController: host)
         search.close = context.coordinator.closeAction
         search.reduceMotion = reduceMotion
         search.modalPresentationStyle = .custom
@@ -74,7 +74,7 @@ struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UINavigationController, context: Context) {
         context.coordinator.parent = self
-        context.coordinator.host?.rootView = PrototypeSearchResults(content: results(context.coordinator.closeAction))
+        context.coordinator.host?.rootView = LiveTVSearchResults(content: results(context.coordinator.closeAction))
         guard let search = context.coordinator.search else {
             assertionFailure("Missing Live TV Search controller")
             return
@@ -109,9 +109,9 @@ struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UISearchResultsUpdating, UISearchBarDelegate, UINavigationControllerDelegate {
-        var parent: PrototypeNativeSearch
-        var host: UIHostingController<PrototypeSearchResults<Results>>?
-        weak var search: PrototypeSearchController?
+        var parent: LiveTVNativeSearch
+        var host: UIHostingController<LiveTVSearchResults<Results>>?
+        weak var search: LiveTVSearchController?
         var container: UISearchContainerViewController?
         weak var navigation: UINavigationController?
         weak var base: UIViewController?
@@ -120,7 +120,7 @@ struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
         private var closeNotified = false
         var isDismantled = false
 
-        init(_ parent: PrototypeNativeSearch) { self.parent = parent }
+        init(_ parent: LiveTVNativeSearch) { self.parent = parent }
 
         var closeAction: () -> Void {
             { [weak self] in self?.requestClose() }
@@ -180,7 +180,7 @@ struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
     }
 }
 
-final class PrototypeSearchController: UISearchController {
+final class LiveTVSearchController: UISearchController {
     var restoresGuideFocus = false
     var reduceMotion = false
     var close: (() -> Void)?

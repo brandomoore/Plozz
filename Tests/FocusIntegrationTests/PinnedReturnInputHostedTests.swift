@@ -113,8 +113,8 @@ final class PinnedReturnInputHostedTests: XCTestCase {
     }
 
     func testPinnedNavigationCannotSkipLiveTVToolbarControls() async throws {
-        let toolbar = PrototypeBrowseToolbar(
-            model: LiveTVPrototypeModel(channels: []), active: .constant(true),
+        let toolbar = LiveTVBrowseToolbar(
+            model: LiveTVModel(channels: []), active: .constant(true),
             focusRequest: 0, compact: false, search: {}, filters: {}, multiviews: {}
         )
         try await checkControlBoundary(.liveTV, page: toolbar, count: 3)

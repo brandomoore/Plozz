@@ -55,7 +55,7 @@ final class LiveTVProgramSearchViewTests: XCTestCase {
 
     func testEnabledGuideChangesInvalidateNativeResultsWithoutRemovingTheirChannel() throws {
         let (model, _, program) = try fixture()
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             playlistURL: try XCTUnwrap(URL(string: "https://example.test/list.m3u")),
             guideURL: try XCTUnwrap(URL(string: "https://example.test/guide.xml")),
             loader: ProgramSearchViewLoader()
@@ -108,28 +108,28 @@ final class LiveTVProgramSearchViewTests: XCTestCase {
         ).isEmpty)
     }
 
-    private func fixture() throws -> (LiveTVPrototypeModel, LiveTVPrototypeImportModel, LiveTVPrototypeProgram) {
-        let channel = LiveTVPrototypeChannel(
+    private func fixture() throws -> (LiveTVModel, LiveTVImportModel, LiveTVProgram) {
+        let channel = LiveTVChannel(
             id: "library", number: 1, name: "Library", category: "Test", symbol: "tv",
             accent: 0, source: .plozz, tagline: "Test"
         )
-        let program = LiveTVPrototypeProgram(
+        let program = LiveTVProgram(
             id: "programme", channelID: channel.id, title: "Evening Report", subtitle: "",
             start: now, end: now.addingTimeInterval(3_600)
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [channel])
+        let model = LiveTVModel(now: now, channels: [channel])
         try model.replacePrograms([program])
-        return (model, LiveTVPrototypeImportModel(loader: ProgramSearchViewLoader()), program)
+        return (model, LiveTVImportModel(loader: ProgramSearchViewLoader()), program)
     }
 
-    private func view(_ model: LiveTVPrototypeModel, _ imports: LiveTVPrototypeImportModel) -> LiveTVProgramSearchView {
+    private func view(_ model: LiveTVModel, _ imports: LiveTVImportModel) -> LiveTVProgramSearchView {
         LiveTVProgramSearchView(imports: imports, model: model, query: "Report", watch: { _ in }, showDetails: { _ in })
     }
 }
 
 private struct ProgramSearchViewLoader: LiveTVSourceLoading {
     func loadPlaylist(from url: URL) async throws -> LiveTVPlaylistImport { throw LiveTVSourceImportError.downloadFailed }
-    func loadGuide(from url: URL, channels: [LiveTVPrototypeChannel], now: Date) async throws -> LiveTVGuideImport {
+    func loadGuide(from url: URL, channels: [LiveTVChannel], now: Date) async throws -> LiveTVGuideImport {
         throw LiveTVSourceImportError.downloadFailed
     }
 }

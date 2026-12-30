@@ -277,7 +277,7 @@ final class LiveTVServerGuideImportTests: XCTestCase {
     }
 
     func testReloadResultAccumulationPreservesFailureAndCancellationPrecedence() {
-        typealias Result = LiveTVPrototypeImportModel.ReloadResult
+        typealias Result = LiveTVImportModel.ReloadResult
         XCTAssertEqual(Result.failed.merging(.completed), .failed)
         XCTAssertEqual(Result.completed.merging(.failed), .failed)
         XCTAssertEqual(Result.cancelled.merging(.failed), .cancelled)
@@ -526,11 +526,11 @@ final class LiveTVServerGuideImportTests: XCTestCase {
                 accountID: second.accountID, authorizationID: "other-profile", kind: .emby, provider: secondProvider
             )
         ]
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(servers: [first, second]),
             serverProviderResolver: { contexts[$0] }
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         let one = try XCTUnwrap(imports.serverChannelReferences.first {
             $0.value.sourceID == first.id && $0.value.channelID == "one"
@@ -566,10 +566,10 @@ final class LiveTVServerGuideImportTests: XCTestCase {
                 accountID: second.accountID, authorizationID: "other-profile", kind: .iptv, provider: secondProvider
             )
         ]
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: .init(servers: [first, second]), serverProviderResolver: { contexts[$0] }
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         let load = Task { await imports.reload(into: model) }
         await fulfillment(of: [started], timeout: 2)
         do {
@@ -742,11 +742,11 @@ final class LiveTVServerGuideImportTests: XCTestCase {
         let authorization = WindowAuthorization()
         let source = serverSource
         authorization.context = context(provider, authorizationID: "old-profile")
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(servers: [source]),
             serverProviderResolver: { _ in authorization.context }
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         let id = try globalID("one", in: imports)
         let started = expectation(description: "Window suspended")
@@ -903,7 +903,7 @@ final class LiveTVServerGuideImportTests: XCTestCase {
     }
 
     private func context(
-        _ provider: WindowGuideProvider, kind: LiveTVPrototypeSource = .jellyfin,
+        _ provider: WindowGuideProvider, kind: LiveTVSource = .jellyfin,
         authorizationID: String = "active-profile"
     ) -> LiveTVAuthorizedServerProvider {
         LiveTVAuthorizedServerProvider(
@@ -912,20 +912,20 @@ final class LiveTVServerGuideImportTests: XCTestCase {
     }
 
     private func makeImport(
-        _ provider: WindowGuideProvider, kind: LiveTVPrototypeSource = .jellyfin,
+        _ provider: WindowGuideProvider, kind: LiveTVSource = .jellyfin,
         guideClock: @escaping @MainActor () -> Date = Date.init
-    ) -> (LiveTVPrototypeImportModel, LiveTVPrototypeModel) {
+    ) -> (LiveTVImportModel, LiveTVModel) {
         let authorized = context(provider, kind: kind)
         return (
-            LiveTVPrototypeImportModel(
+            LiveTVImportModel(
                 configuration: LiveTVSourcesConfiguration(servers: [serverSource]),
                 serverProviderResolver: { _ in authorized }, guideClock: guideClock
             ),
-            LiveTVPrototypeModel(now: now, channels: [])
+            LiveTVModel(now: now, channels: [])
         )
     }
 
-    private func globalID(_ nativeID: String, in imports: LiveTVPrototypeImportModel) throws -> String {
+    private func globalID(_ nativeID: String, in imports: LiveTVImportModel) throws -> String {
         try XCTUnwrap(imports.serverChannelReferences.first { $0.value.channelID == nativeID }?.key)
     }
 }

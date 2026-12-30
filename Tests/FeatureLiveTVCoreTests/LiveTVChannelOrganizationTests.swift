@@ -13,7 +13,7 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
             channel("unknown"),
             channel("server", source: .plex)
         ]
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
         XCTAssertTrue(model.setRegionalFilter(.init(isEnabled: true, countries: ["United States"], languages: ["eng"])))
         XCTAssertEqual(model.visibleChannels.map(\.id), ["english", "server", "us"])
         XCTAssertEqual(model.unhiddenCatalogChannels.map(\.id), ["us", "english", "server"])
@@ -30,7 +30,7 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
 
     func testCategoryRulesSurviveEmptyCatalogAndApplyOnlyToTheSelectedSource() throws {
         let store = OrganizationStore()
-        let model = LiveTVPrototypeModel(channels: [channel("one"), channel("two", sourceID: "other")], preferencesStore: store)
+        let model = LiveTVModel(channels: [channel("one"), channel("two", sourceID: "other")], preferencesStore: store)
         XCTAssertTrue(model.setCategoryRule(.init(sourceID: "source", name: "News", visibility: .hidden, isFavorite: true)))
         XCTAssertEqual(store.saves, 1)
         XCTAssertEqual(model.visibleChannels.map(\.id), ["two"])
@@ -38,7 +38,7 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
         XCTAssertTrue(store.value.favoriteIDs.isEmpty, "Category favorites are rules, not expanded catalog IDs")
         try model.replaceChannels([])
         XCTAssertEqual(model.categorySummaries.count, 1)
-        let restored = LiveTVPrototypeModel(
+        let restored = LiveTVModel(
             channels: [channel("new"), channel("two", sourceID: "other")], preferencesStore: store
         )
         XCTAssertEqual(restored.visibleChannels.map(\.id), ["two"])
@@ -50,7 +50,7 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
 
     func testRemovingCategoryFavoritePreservesIndividualFavoritesAndIndividualExclusions() throws {
         let store = OrganizationStore()
-        let model = LiveTVPrototypeModel(channels: [channel("one"), channel("two")], preferencesStore: store)
+        let model = LiveTVModel(channels: [channel("one"), channel("two")], preferencesStore: store)
         model.toggleFavorite("one")
         XCTAssertTrue(model.setCategoryRule(.init(sourceID: "source", name: "News", isFavorite: true)))
         XCTAssertEqual(model.favoriteIDs, ["one", "two"])
@@ -69,7 +69,7 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
 
     func testCategoryOverridesAndOverlapsDoNotOverrideManualOrScanHiding() {
         let one = channel("one", groups: ["News", "Sports"])
-        let model = LiveTVPrototypeModel(channels: [one])
+        let model = LiveTVModel(channels: [one])
         XCTAssertTrue(model.setRegionalFilter(.init(isEnabled: true, countries: ["US"])))
         XCTAssertTrue(model.visibleChannels.isEmpty)
         XCTAssertTrue(model.setCategoryRule(.init(sourceID: "source", name: "News", visibility: .shown)))
@@ -88,7 +88,7 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
 
     func testFailedRuleSaveDoesNotFilterAndRetryPreservesOtherSavedRules() {
         let store = OrganizationStore()
-        let model = LiveTVPrototypeModel(channels: [channel("one")], preferencesStore: store)
+        let model = LiveTVModel(channels: [channel("one")], preferencesStore: store)
         store.failSave = true
         let rule = LiveTVCategoryRule(sourceID: "source", name: "News", visibility: .hidden)
         XCTAssertFalse(model.setCategoryRule(rule))
@@ -105,7 +105,7 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
 
     func testMetadataEditsAndIdentityMigrationReevaluateAndPreserveExceptions() throws {
         let store = OrganizationStore()
-        let model = LiveTVPrototypeModel(channels: [channel("old")], preferencesStore: store)
+        let model = LiveTVModel(channels: [channel("old")], preferencesStore: store)
         XCTAssertTrue(model.setRegionalFilter(.init(isEnabled: true, languages: ["en"])))
         XCTAssertTrue(model.visibleChannels.isEmpty)
         XCTAssertTrue(model.setMetadataOverride(.init(language: "English"), channelID: "old"))
@@ -121,7 +121,7 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
     func testLargeCategoryFavoritesUseOneRuleAndIncludeEveryChannel() throws {
         let store = OrganizationStore()
         let channels = (0..<10_000).map { channel(String($0)) }
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         XCTAssertTrue(model.setCategoryRule(.init(sourceID: "source", name: "News", isFavorite: true)))
         XCTAssertEqual(model.favoriteIDs.count, 10_000)
         XCTAssertEqual(model.guideChannels.filter { $0.section == .favorites }.count, 10_000)
@@ -132,9 +132,9 @@ final class LiveTVChannelOrganizationTests: XCTestCase {
     }
 
     private func channel(
-        _ id: String, sourceID: String = "source", source: LiveTVPrototypeSource = .iptv,
+        _ id: String, sourceID: String = "source", source: LiveTVSource = .iptv,
         country: String? = nil, language: String? = nil, groups: [String]? = nil
-    ) -> LiveTVPrototypeChannel {
+    ) -> LiveTVChannel {
         .init(
             id: id, number: 1, name: id, category: "News", symbol: "tv", accent: 0,
             source: source, tagline: "", configuredSourceID: sourceID,

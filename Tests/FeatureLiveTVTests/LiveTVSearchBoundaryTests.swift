@@ -6,7 +6,7 @@ import XCTest
 
 @MainActor
 final class LiveTVSearchBoundaryTests: XCTestCase {
-    private typealias RowController = UIHostingController<PrototypeSearchRowHost<AnyView>.HostedContent>
+    private typealias RowController = UIHostingController<LiveTVSearchRowHost<AnyView>.HostedContent>
 
     func testSearchRowsHaveTheirOwnRowSizedNativeFocusBoundary() async throws {
         let root = UIHostingController(rootView: rows(isSearch: true))
@@ -50,13 +50,13 @@ final class LiveTVSearchBoundaryTests: XCTestCase {
         AnyView(
             VStack(spacing: 16) {
                 ForEach(0..<2) { index in
-                    PrototypeSearchFocusBoundary {
+                    LiveTVSearchFocusBoundary {
                         AnyView(Button("\(label) \(index)", action: {}).frame(maxWidth: .infinity).frame(height: 128))
                     }
                 }
             }
             .frame(width: 1_200, height: 750, alignment: .top)
-            .environment(\.prototypeSearchResults, isSearch)
+            .environment(\.liveTVSearchResults, isSearch)
             .environment(\.layoutDirection, .rightToLeft)
             .environment(\.locale, Locale(identifier: "ar"))
             .disabled(true)

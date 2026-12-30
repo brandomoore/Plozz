@@ -2,13 +2,13 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-extension LiveTVPrototypeImportModel {
-    public func restoreCachedServerCatalogs(into model: LiveTVPrototypeModel) async {
+extension LiveTVImportModel {
+    public func restoreCachedServerCatalogs(into model: LiveTVModel) async {
         _ = await restoreCachedServerCatalogs(into: model, replacing: nil)
     }
 
     package func restoreCachedServerCatalogs(
-        into model: LiveTVPrototypeModel,
+        into model: LiveTVModel,
         replacing replacement: (source: LiveTVServerSource, authorizationID: String, snapshot: ServerLiveTVCatalogSnapshot)?
     ) async -> Bool {
         let request = serverRevision
@@ -95,7 +95,7 @@ extension LiveTVPrototypeImportModel {
     }
 
     public func setServerEnabled(
-        _ sourceID: String, enabled: Bool, into model: LiveTVPrototypeModel
+        _ sourceID: String, enabled: Bool, into model: LiveTVModel
     ) throws {
         guard let index = configuration.servers.firstIndex(where: { $0.id == sourceID }) else {
             throw LiveTVSourcesValidationError.invalidSourceID
@@ -106,7 +106,7 @@ extension LiveTVPrototypeImportModel {
     }
 
     public func setServerProviderResolver(
-        _ resolver: @escaping LiveTVServerProviderResolver, into model: LiveTVPrototypeModel
+        _ resolver: @escaping LiveTVServerProviderResolver, into model: LiveTVModel
     ) throws {
         serverRevision &+= 1
         cancelServerGuideRequests()
@@ -133,12 +133,12 @@ extension LiveTVPrototypeImportModel {
     }
 
     @discardableResult
-    public func reloadServers(into model: LiveTVPrototypeModel, forceRefresh: Bool = true) async -> ReloadResult {
+    public func reloadServers(into model: LiveTVModel, forceRefresh: Bool = true) async -> ReloadResult {
         await reloadServersResult(into: model, forceRefresh: forceRefresh)
     }
 
     func reloadServersResult(
-        into model: LiveTVPrototypeModel, forceRefresh: Bool, sourceID: String? = nil, warmGuides: Bool = true
+        into model: LiveTVModel, forceRefresh: Bool, sourceID: String? = nil, warmGuides: Bool = true
     ) async -> ReloadResult {
         if let sourceID { serverSourceRevisions[sourceID, default: 0] &+= 1 }
         else { serverRevision &+= 1 }
@@ -404,7 +404,7 @@ extension LiveTVPrototypeImportModel {
 
     func acceptServerResult(
         _ source: LiveTVServerSource, context: LiveTVAuthorizedServerProvider,
-        request: Int, sourceRevision: Int, into model: LiveTVPrototypeModel
+        request: Int, sourceRevision: Int, into model: LiveTVModel
     ) -> Bool {
         guard currentServerRequest(source, request: request, sourceRevision: sourceRevision) else { return false }
         guard let current = authorizedContext(for: source),
@@ -415,7 +415,7 @@ extension LiveTVPrototypeImportModel {
         return true
     }
 
-    func discardUnauthorizedSource(_ id: String, into model: LiveTVPrototypeModel) {
+    func discardUnauthorizedSource(_ id: String, into model: LiveTVModel) {
         cachedServerCatalogs[id] = nil
         removeServerGuideWindows(id)
         updateServerStatus(id) {

@@ -15,10 +15,10 @@ struct PlozzChannelIdentityFixture: View {
         }
     }
     @State private var model = makeModel()
-    @State private var imports = LiveTVPrototypeImportModel()
+    @State private var imports = LiveTVImportModel()
     @State private var selectedID: String? = "identity-0"
     @State private var selectedRow: LiveTVGuideRowID? = .init(channelID: "identity-0")
-    @State private var focusedProgram: LiveTVPrototypeProgram?
+    @State private var focusedProgram: LiveTVProgram?
     @State private var hasFocus = false
     @State private var railActive = false
     @State private var restoring = true
@@ -28,20 +28,20 @@ struct PlozzChannelIdentityFixture: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = PrototypePreviewLayout(
+            let layout = LiveTVPreviewLayout(
                 size: geometry.size, safeAreaInsets: geometry.safeAreaInsets
             )
             ZStack(alignment: .topLeading) {
                 AppBackground(palette: palette).ignoresSafeArea()
-                PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
-                    PrototypeBrowseLayout(layout: layout) {
-                        PrototypePreviewHero(
+                LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
+                    LiveTVBrowseLayout(layout: layout) {
+                        LiveTVPreviewHero(
                             channel: model.channel(id: selectedID ?? "identity-0"),
                             program: focusedProgram ?? model.currentProgram(for: "identity-0"),
                             layout: layout, watch: {}
                         )
                     } sidebar: {
-                        PrototypeBrowseSidebar(
+                        LiveTVBrowseSidebar(
                             model: model, configuration: imports.configuration, active: $railActive,
                             lastFocusedControl: .constant(nil), focusRequest: 0,
                             search: {}, enterGuide: {}, selectSource: { _ in }, addSource: {},
@@ -60,7 +60,7 @@ struct PlozzChannelIdentityFixture: View {
     }
 
     private var browser: some View {
-        PrototypeBrowser(
+        LiveTVBrowser(
             model: model, imports: imports,
             selectedID: $selectedID, selectedRowID: $selectedRow,
             railActive: $railActive, focusedProgram: $focusedProgram, hasFocus: $hasFocus,
@@ -74,7 +74,7 @@ struct PlozzChannelIdentityFixture: View {
         )
     }
 
-    private static func makeModel() -> LiveTVPrototypeModel {
+    private static func makeModel() -> LiveTVModel {
         let names = ["Movies", "TV Shows", "Animation", "Documentary & Nature", "Studio Ghibli", "North News"]
         let moods: [LibraryChannelArtworkMood?] = [.cinematic, .neutral, .playful, .calm, .cinematic, nil]
         let titles = [
@@ -86,17 +86,17 @@ struct PlozzChannelIdentityFixture: View {
             ["The World Tonight", "Tomorrow's Headlines"]
         ]
         let channels = names.enumerated().map { index, name in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "identity-\(index)", number: index + 1, name: name,
                 category: index == 5 ? "News" : "Plozz channels",
                 symbol: "tv", accent: index, source: index == 5 ? .iptv : .plozz,
                 tagline: "A selection from your library.", plozzChannelMood: moods[index]
             )
         }
-        let model = LiveTVPrototypeModel(now: now, channels: channels)
+        let model = LiveTVModel(now: now, channels: channels)
         let programs = channels.enumerated().flatMap { index, channel in
             [
-                LiveTVPrototypeProgram(
+                LiveTVProgram(
                     id: "identity-current-\(index)", channelID: channel.id,
                     title: titles[index][0], subtitle: index == 1 ? "S1 E3" : "",
                     start: now.addingTimeInterval(-900), end: now.addingTimeInterval(4_500),
@@ -104,7 +104,7 @@ struct PlozzChannelIdentityFixture: View {
                         "A journey of unexpected discoveries, familiar faces, and new beginnings."
                     )
                 ),
-                LiveTVPrototypeProgram(
+                LiveTVProgram(
                     id: "identity-next-\(index)", channelID: channel.id,
                     title: titles[index][1], subtitle: "",
                     start: now.addingTimeInterval(4_500), end: now.addingTimeInterval(10_800)

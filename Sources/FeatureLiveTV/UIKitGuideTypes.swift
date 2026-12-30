@@ -80,9 +80,9 @@ struct UIKitGuideMetrics: Equatable {
 
     var totalRowHeight: CGFloat { rowContentHeight + rowGap }
     var totalSectionHeight: CGFloat { sectionHeaderTopPadding + sectionHeaderHeight + sectionHeaderBottomGap }
-    var programHeight: CGFloat { PrototypeLayout.programHeight(in: rowContentHeight) }
-    var rowRadius: CGFloat { PrototypeLayout.rowRadius }
-    var programRadius: CGFloat { PrototypeLayout.programRadius }
+    var programHeight: CGFloat { LiveTVLayout.programHeight(in: rowContentHeight) }
+    var rowRadius: CGFloat { LiveTVLayout.rowRadius }
+    var programRadius: CGFloat { LiveTVLayout.programRadius }
 
     init(width: CGFloat, environment: UIKitGuideEnvironment) {
         let safeWidth = max(0, width)
@@ -91,24 +91,24 @@ struct UIKitGuideMetrics: Equatable {
         scaledGuideFontSize = environment.scaledGuideFontSize
         scaledSectionFontSize = environment.scaledSectionFontSize
         scaledRulerHeight = environment.scaledRulerHeight
-        isCompact = PrototypeLayout.isCompact(safeWidth)
-        usesCompactRows = PrototypeLayout.usesCompactRows(safeWidth)
-        stationWidth = PrototypeLayout.stationWidth(for: safeWidth)
-        timelineWidth = PrototypeLayout.timelineWidth(for: safeWidth)
-        rowContentHeight = PrototypeLayout.rowHeight(for: safeWidth, scaledHeight: environment.scaledRowHeight)
-        rowGap = PrototypeLayout.rowGap
-        viewportSeconds = PrototypeLayout.viewportSeconds(for: safeWidth)
+        isCompact = LiveTVLayout.isCompact(safeWidth)
+        usesCompactRows = LiveTVLayout.usesCompactRows(safeWidth)
+        stationWidth = LiveTVLayout.stationWidth(for: safeWidth)
+        timelineWidth = LiveTVLayout.timelineWidth(for: safeWidth)
+        rowContentHeight = LiveTVLayout.rowHeight(for: safeWidth, scaledHeight: environment.scaledRowHeight)
+        rowGap = LiveTVLayout.rowGap
+        viewportSeconds = LiveTVLayout.viewportSeconds(for: safeWidth)
         #if os(tvOS)
-        sectionHeaderHeight = PrototypeLayout.guideSectionLabelHeight(fontSize: environment.scaledSectionFontSize)
-        sectionHeaderTopPadding = PrototypeLayout.smallGap
-        sectionHeaderBottomGap = PrototypeLayout.sectionLabelGap
+        sectionHeaderHeight = LiveTVLayout.guideSectionLabelHeight(fontSize: environment.scaledSectionFontSize)
+        sectionHeaderTopPadding = LiveTVLayout.smallGap
+        sectionHeaderBottomGap = LiveTVLayout.sectionLabelGap
         #else
         sectionHeaderHeight = max(
-            PrototypeLayout.sectionLabelHeight,
+            LiveTVLayout.sectionLabelHeight,
             ceil(UIFont.systemFont(ofSize: environment.scaledSectionFontSize, weight: .medium).lineHeight)
         )
         sectionHeaderTopPadding = 0
-        sectionHeaderBottomGap = PrototypeLayout.sectionLabelGap
+        sectionHeaderBottomGap = LiveTVLayout.sectionLabelGap
         #endif
     }
 
@@ -131,7 +131,7 @@ struct UIKitGuideMetrics: Equatable {
 
     func cellWidth(_ slot: LiveTVGuideSlot) -> CGFloat {
         let full = slotWidth(slot)
-        return max(0, full - min(PrototypeLayout.cellGap, full / 4))
+        return max(0, full - min(LiveTVLayout.cellGap, full / 4))
     }
 }
 
@@ -146,16 +146,16 @@ final class UIKitGuideSectionLabel: UILabel {
     }
 
     func place(in bounds: CGRect) {
-        frame = bounds.insetBy(dx: PrototypeLayout.rowInset, dy: 0)
+        frame = bounds.insetBy(dx: LiveTVLayout.rowInset, dy: 0)
     }
 }
 
 struct UIKitGuideRowSnapshot: Equatable {
     let rowID: LiveTVGuideRowID
-    let channel: LiveTVPrototypeChannel
+    let channel: LiveTVChannel
     let section: LiveTVGuideSection
     let showsSectionHeader: Bool
-    let programs: [LiveTVPrototypeProgram]
+    let programs: [LiveTVProgram]
     let favorite: Bool
     let playing: Bool
     let gapState: LiveTVGuideGapState
@@ -189,14 +189,14 @@ struct UIKitGuideRowSnapshot: Equatable {
 @MainActor
 struct UIKitGuideActions {
     let tune: (LiveTVGuideRowID) -> Void
-    let details: (LiveTVPrototypeProgram) -> Void
-    let replay: ((LiveTVPrototypeProgram) -> Void)?
+    let details: (LiveTVProgram) -> Void
+    let replay: ((LiveTVProgram) -> Void)?
     let toggleFavorite: (String) -> Void
     let openControls: () -> Void
     let openSources: () -> Void
     let openGuideTime: () -> Void
     let openLibraryItem: ((LibraryChannelItem) -> Void)?
-    let hideChannel: ((LiveTVPrototypeChannel, LiveTVGuideRowID) -> Void)?
+    let hideChannel: ((LiveTVChannel, LiveTVGuideRowID) -> Void)?
     let goToTop: () -> Void
     let goToNow: () -> Void
     let selectForPreview: ((LiveTVGuideRowID) -> Void)?
@@ -247,7 +247,7 @@ enum UIKitGuideLocalization {
 enum UIKitGuideMenuBuilder {
     static func menu(
         for snapshot: UIKitGuideRowSnapshot,
-        program: LiveTVPrototypeProgram?,
+        program: LiveTVProgram?,
         actions: UIKitGuideActions,
         locale: Locale
     ) -> UIMenu {

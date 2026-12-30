@@ -4,7 +4,7 @@ import FeatureLiveTVCore
 import SwiftUI
 
 struct LiveTVSourceProviderIcon: View {
-    let source: LiveTVPrototypeSource?
+    let source: LiveTVSource?
     #if os(tvOS)
     var size: CGFloat = 40
     #else

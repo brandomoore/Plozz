@@ -11,7 +11,7 @@ import UIKit
 private enum MultiviewFixtureCatalog {
     static let delaysPreparation = ProcessInfo.processInfo.arguments.contains("--pending-multiview-fixture")
     static let channels = (1...4).map {
-        LiveTVPrototypeChannel(
+        LiveTVChannel(
             id: "sports-\($0)", number: $0, name: "Sports \($0)",
             category: ProcessInfo.processInfo.arguments.contains("--multiview-categories") && $0 > 2 ? "News" : "Sports",
             symbol: "tv", accent: $0, source: delaysPreparation && $0 == 2 ? .jellyfin : .iptv, tagline: "",
@@ -96,8 +96,8 @@ private final class MultiviewFixtureState {
     var engines: [MultiviewFixtureEngine] = []
 
     let channels = MultiviewFixtureCatalog.channels
-    let guide = LiveTVPrototypeModel(now: Date(), channels: MultiviewFixtureCatalog.channels)
-    let guideImports = LiveTVPrototypeImportModel(configuration: .init())
+    let guide = LiveTVModel(now: Date(), channels: MultiviewFixtureCatalog.channels)
+    let guideImports = LiveTVImportModel(configuration: .init())
 
     func makeEngine() -> MultiviewFixtureEngine {
         let engine = MultiviewFixtureEngine(number: engines.count + 1)
@@ -160,7 +160,7 @@ struct MultiviewFixture: View {
     var body: some View {
         GeometryReader { geometry in
             let coordinator = state.coordinator
-            let bounds = PrototypePreviewLayout(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets).bounds
+            let bounds = LiveTVPreviewLayout(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets).bounds
             ZStack(alignment: .topLeading) {
                 Color.black.ignoresSafeArea()
                 ForEach(coordinator.panes) { pane in
@@ -219,7 +219,7 @@ struct MultiviewFixture: View {
                                 ))
                             }
                         )
-                        .modifier(PrototypeVideoPlacement(frame: containerFrame, focus: focus))
+                        .modifier(LiveTVVideoPlacement(frame: containerFrame, focus: focus))
                         .animation(nil, value: focusPresented)
                         .animation(coordinator.isEditingLayout ? nil : (reduceMotion ? nil : MultiviewMotion.animation),
                                    value: coordinator.isEditingLayout)
@@ -304,16 +304,16 @@ struct MultiviewFixture: View {
 }
 
 private struct MultiviewGuideFixture: View {
-    let model: LiveTVPrototypeModel
-    let imports: LiveTVPrototypeImportModel
+    let model: LiveTVModel
+    let imports: LiveTVImportModel
     let selection: LiveTVMultiviewSelection
     let selectedIDs: Set<String>
     let cancel: () -> Void
-    let select: (LiveTVPrototypeChannel) -> Void
+    let select: (LiveTVChannel) -> Void
     @State private var selectedID: String?
     @State private var rowID: LiveTVGuideRowID?
     @State private var controlsActive = false
-    @State private var focusedProgram: LiveTVPrototypeProgram?
+    @State private var focusedProgram: LiveTVProgram?
     @State private var guideHasFocus = false
     @State private var guideOffset: TimeInterval = 0
     @State private var timeAnchor = Date()
@@ -323,7 +323,7 @@ private struct MultiviewGuideFixture: View {
     var body: some View {
         VStack(spacing: 24) {
             LiveTVMultiviewGuideSelectionHeader(selection: selection, cancel: cancel)
-            PrototypeBrowser(
+            LiveTVBrowser(
                 model: model, imports: imports, selectedID: $selectedID, selectedRowID: $rowID,
                 railActive: $controlsActive, focusedProgram: $focusedProgram, hasFocus: $guideHasFocus,
                 topRequest: 0, nowRequest: 0, guideOffset: $guideOffset,
@@ -359,7 +359,7 @@ struct LiveTVRootFixture: View {
     @State private var state = MultiviewFixtureState()
     @State private var profiles = ProfilesModel(store: SourceSmokeProfiles())
     @State private var sources: SourceSmokeStore
-    @State private var imports: LiveTVPrototypeImportModel
+    @State private var imports: LiveTVImportModel
     @State private var hidesNavigation = false
     @State private var nativeSelection = NavigationRailDestination.liveTV
     @State private var nativeHandoff = NavigationDestinationFocusHandoff()
@@ -376,7 +376,7 @@ struct LiveTVRootFixture: View {
             )
         ])
         _sources = State(initialValue: SourceSmokeStore(configuration: configuration))
-        _imports = State(initialValue: LiveTVPrototypeImportModel(
+        _imports = State(initialValue: LiveTVImportModel(
             configuration: configuration, loader: LiveTVRootFixtureLoader()
         ))
     }
@@ -409,7 +409,7 @@ struct LiveTVRootFixture: View {
     }
 
     private var liveTVContent: some View {
-        LiveTVPrototypeView(
+        LiveTVView(
             isActive: isActive,
             usesNativeFullscreen: usesNativeFullscreen,
             preferencesStore: LiveTVRootFixtureStorage.preferences,
@@ -634,7 +634,7 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
             if guide?.window !== window {
                 func find(_ view: UIView) -> UICollectionView? {
                     if let collection = view as? UICollectionView,
-                       collection.collectionViewLayout is PrototypeGuideCollectionLayout { return collection }
+                       collection.collectionViewLayout is LiveTVGuideCollectionLayout { return collection }
                     return view.subviews.lazy.compactMap(find).first
                 }
                 guide = find(window)
@@ -761,14 +761,14 @@ private struct LiveTVRootFixtureLoader: LiveTVSourceLoading {
     }
 
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         let longProgram = ProcessInfo.processInfo.arguments.contains("--long-airing-program")
         let start = now.addingTimeInterval(longProgram ? -3_600 : -300)
         let end = now.addingTimeInterval(3_600)
         return LiveTVGuideImport(
             programs: channels.map {
-                LiveTVPrototypeProgram(
+                LiveTVProgram(
                     id: "final-\($0.id)", channelID: $0.id, title: "Championship final",
                     subtitle: "Live coverage", start: start, end: end
                 )

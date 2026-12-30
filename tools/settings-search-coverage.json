@@ -164,7 +164,7 @@
     "Sources/FeatureLiveTV/LiveTVGuideMappingView.swift",
     "Sources/FeatureLiveTV/LiveTVImportedPlaylistEditor.swift",
     "Sources/FeatureLiveTV/LiveTVPlaylistEditor.swift",
-    "Sources/FeatureLiveTV/LiveTVPrototypeControls.swift",
+    "Sources/FeatureLiveTV/LiveTVControls.swift",
     "Sources/FeatureLiveTV/LiveTVSettingsPage.swift",
     "Sources/FeatureLiveTV/LiveTVSourceAccessGate.swift",
     "Sources/FeatureLiveTV/LiveTVSourceApprovalControl.swift",

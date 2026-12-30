@@ -3,7 +3,7 @@ import CoreUI
 import FeatureLiveTVCore
 import SwiftUI
 
-extension LiveTVPrototypeModel {
+extension LiveTVModel {
     func toggleFavoriteWithFeedback(_ id: String, feedback: TouchFeedback = .shared) {
         let wasFavorite = favoriteIDs.contains(id)
         toggleFavorite(id)

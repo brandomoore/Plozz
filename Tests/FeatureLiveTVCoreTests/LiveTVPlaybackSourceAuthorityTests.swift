@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class LiveTVPlaybackSourceAuthorityTests: XCTestCase {
     func testNativeSourceDisableRemovalAndAccountReplacementOverrideRetainedCatalog() throws {
-        for kind: LiveTVPrototypeSource in [.plex, .jellyfin, .emby, .iptv] {
+        for kind: LiveTVSource in [.plex, .jellyfin, .emby, .iptv] {
             let fixture = try fixture()
             let configuration = LiveTVSourcesConfiguration(servers: [
                 LiveTVServerSource(id: "server-source", name: "Server", accountID: "account")
@@ -45,8 +45,8 @@ final class LiveTVPlaybackSourceAuthorityTests: XCTestCase {
         XCTAssertFalse(fixture.authority.allows(channel, configuration: configuration))
     }
 
-    private func nativeChannel(kind: LiveTVPrototypeSource) -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+    private func nativeChannel(kind: LiveTVSource) -> LiveTVChannel {
+        LiveTVChannel(
             id: "native-channel", number: 1, name: "Native channel", category: "Fixture",
             symbol: "tv", accent: 0, source: kind, tagline: "", configuredSourceID: "server-source"
         )
@@ -161,7 +161,7 @@ final class LiveTVPlaybackSourceAuthorityTests: XCTestCase {
             authority: LiveTVPlaybackSourceAuthority(
                 profileID: profile.id, approvals: approvals, sourceStore: sources, context: { holder.value }
             ),
-            channel: LiveTVPrototypeChannel(
+            channel: LiveTVChannel(
                 id: "channel", number: 1, name: "Fixture channel", category: "Fixture",
                 symbol: "tv", accent: 0, source: .iptv, tagline: "",
                 streamURL: URL(string: "https://example.invalid/channel.m3u8")!, configuredSourceID: "source"
@@ -178,7 +178,7 @@ private struct AuthorityFixture {
     let sources: AuthoritySourceStore
     let approvals: LiveTVSourceApprovalStore
     let authority: LiveTVPlaybackSourceAuthority
-    let channel: LiveTVPrototypeChannel
+    let channel: LiveTVChannel
 }
 
 @MainActor

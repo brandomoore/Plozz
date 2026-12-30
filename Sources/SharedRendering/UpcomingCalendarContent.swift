@@ -139,7 +139,7 @@ package struct UpcomingPeriodHeader: View {
     }
 }
 
-package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View>: View {
+package struct UpcomingCalendarContent<Artwork: View, Card: View, Status: View>: View {
     let period: UpcomingPeriod
     let releases: [UpcomingRelease]
     @Binding var selected: Date

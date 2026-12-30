@@ -10,21 +10,21 @@ public final class LiveTVScanCatalogBinding {
     public private(set) var issue: LiveTVChannelScanError?
     @ObservationIgnored private let profileID: String
     @ObservationIgnored private let ownershipID = UUID()
-    @ObservationIgnored private weak var model: LiveTVPrototypeModel?
+    @ObservationIgnored private weak var model: LiveTVModel?
     @ObservationIgnored private let authorization:
         @MainActor (LiveTVSourcesConfiguration) throws -> LiveTVSourceAuthorization
     @ObservationIgnored private var configuration = LiveTVSourcesConfiguration.empty
-    @ObservationIgnored private var channels: [LiveTVPrototypeChannel] = []
+    @ObservationIgnored private var channels: [LiveTVChannel] = []
     @ObservationIgnored private var isActive = false
     @ObservationIgnored private var ownsScan = false
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var preparationID = UUID()
     @ObservationIgnored private var preparedInput: (
-        authority: LiveTVSourceAuthorization, playlists: [LiveTVPlaylistSource], channels: [LiveTVPrototypeChannel]
+        authority: LiveTVSourceAuthorization, playlists: [LiveTVPlaylistSource], channels: [LiveTVChannel]
     )?
 
     public init(
-        profileID: String, model: LiveTVPrototypeModel,
+        profileID: String, model: LiveTVModel,
         coordinator: LiveTVChannelScanCoordinator,
         authorization: @escaping @MainActor (LiveTVSourcesConfiguration) throws -> LiveTVSourceAuthorization
     ) {
@@ -65,7 +65,7 @@ public final class LiveTVScanCatalogBinding {
         }
     }
 
-    public func updateCatalog(_ configuration: LiveTVSourcesConfiguration, channels: [LiveTVPrototypeChannel]) {
+    public func updateCatalog(_ configuration: LiveTVSourcesConfiguration, channels: [LiveTVChannel]) {
         self.configuration = configuration
         self.channels = channels
         if isActive && ownsScan { bind() }

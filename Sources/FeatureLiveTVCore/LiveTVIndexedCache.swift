@@ -623,15 +623,15 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
     }
 
     private struct SavedPlaylistChannel: Codable {
-        let channel: LiveTVPrototypeChannel
+        let channel: LiveTVChannel
         let replay: M3UReplayTemplate?
         private enum Keys: String, CodingKey { case replay }
-        init(channel: LiveTVPrototypeChannel, replay: M3UReplayTemplate?) {
+        init(channel: LiveTVChannel, replay: M3UReplayTemplate?) {
             self.channel = channel
             self.replay = replay
         }
         init(from decoder: any Decoder) throws {
-            channel = try LiveTVPrototypeChannel(from: decoder)
+            channel = try LiveTVChannel(from: decoder)
             replay = try decoder.container(keyedBy: Keys.self).decodeIfPresent(M3UReplayTemplate.self, forKey: .replay)
         }
         func encode(to encoder: any Encoder) throws {
@@ -681,7 +681,7 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
     }
 
     public func importGuide(
-        data: Data, sourceID: String, channels: [LiveTVPrototypeChannel],
+        data: Data, sourceID: String, channels: [LiveTVChannel],
         provider: LiveTVGuideProvider?, now: Date,
         lookbackDays: Int = 1, lookaheadDays: Int = 7, sourceURL: URL? = nil,
         preferredLanguage: String? = LanguageMatch.deviceLanguageCode,
@@ -838,10 +838,10 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
 
     func indexedAccountPrograms(
         sourceID: String, sourceURL: URL, generation: UUID,
-        channels: [LiveTVPrototypeChannel], range: DateInterval, trustsGuideIDs: Bool = false,
+        channels: [LiveTVChannel], range: DateInterval, trustsGuideIDs: Bool = false,
         expectedState: LiveTVGuideIndexState? = nil,
         isEligible: (@Sendable (LiveTVGuideIndexState) -> Bool)? = nil
-    ) throws -> [LiveTVPrototypeProgram] {
+    ) throws -> [LiveTVProgram] {
         guard channels.count <= 2_000, range.duration > 0, range.duration <= 172_800 else {
             throw LiveTVCacheError.invalidRange
         }
@@ -849,7 +849,7 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         let binding = try sourceBinding(kind: "guide", sourceID: sourceID, url: sourceURL)
         try db.checkFileIdentity()
         let key = try guideMemoKey(sourceID: sourceID, binding: binding, database: db)
-        func read(_ memo: inout GuideMemo?) throws -> [LiveTVPrototypeProgram] {
+        func read(_ memo: inout GuideMemo?) throws -> [LiveTVProgram] {
             guard let document = memo?.document, let state = document.reusableState,
                   state.generation == generation, state.contains(range), let guide = document.guide,
                   expectedState == nil || expectedState == state || expectedState == document.index,
@@ -864,7 +864,7 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
                 channels: channels, guideChannels: guide.guideChannels, trustsGuideIDs: trustsGuideIDs,
                 spellings: trustsGuideIDs ? memo?.spellings : nil
             )
-            var result: [LiveTVPrototypeProgram] = []
+            var result: [LiveTVProgram] = []
             var textBytes = 0
             let reads = LiveTVGuideMatcher.stationReads(matches: matches, trustsGuideIDs: trustsGuideIDs)
             var served = Set<String>()
@@ -881,7 +881,7 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
                          .real(range.start.timeIntervalSince1970), .integer(offset)]
                     )
                     for row in rows {
-                        let program = try open(row.blob(0), as: LiveTVPrototypeProgram.self, binding: binding)
+                        let program = try open(row.blob(0), as: LiveTVProgram.self, binding: binding)
                         found = true
                         for channel in readers {
                             textBytes += program.title.utf8.count + program.subtitle.utf8.count
@@ -890,7 +890,7 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
                                   textBytes <= LiveTVXMLTVParser.maximumRetainedTextBytes else {
                                 throw LiveTVSourceImportError.guideTooLarge
                             }
-                            result.append(LiveTVPrototypeProgram(
+                            result.append(LiveTVProgram(
                                 id: LiveTVXMLTVParser.stableProgramID(
                                     channelID: channel.id, guideChannelID: guideID, title: program.title,
                                     subtitle: program.subtitle, start: program.start, end: program.end
@@ -933,7 +933,7 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
     public func programs(
         sourceID: String, channelIDs: [String], range: DateInterval,
         limit: Int = LiveTVIndexedCache.maximumWindowPrograms, sourceURL: URL? = nil
-    ) throws -> [LiveTVPrototypeProgram] {
+    ) throws -> [LiveTVProgram] {
         guard !channelIDs.isEmpty else { return [] }
         guard channelIDs.count <= Self.maximumWindowChannels,
               range.duration > 0, range.duration <= 8 * 86_400,
@@ -949,14 +949,14 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         return try db.rows(
             "SELECT payload FROM programs WHERE source=? AND channel IN (\(placeholders)) AND start<? AND end>? ORDER BY start,id LIMIT ?",
             bindings
-        ).map { try open($0.blob(0), as: LiveTVPrototypeProgram.self, binding: binding) }
+        ).map { try open($0.blob(0), as: LiveTVProgram.self, binding: binding) }
     }
 
     public func searchPrograms(
         query: String, sourceIDs: Set<String>, range: DateInterval, limit: Int = 100,
         selectedSourceByChannel: [String: String]? = nil, allowedChannelIDs: Set<String>? = nil,
         sourceURLs: [String: URL]? = nil
-    ) throws -> [LiveTVPrototypeProgram] {
+    ) throws -> [LiveTVProgram] {
         guard !sourceIDs.isEmpty, limit > 0, allowedChannelIDs?.isEmpty != true else { return [] }
         let tokens = LiveTVProgramSearchMatcher(query).tokens
         guard !tokens.isEmpty else { return [] }
@@ -1002,7 +1002,7 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
                 .integer(min(max(1, limit), 500))
             ])
         return try rows.map {
-            try open($0.blob(0), as: LiveTVPrototypeProgram.self, binding: sourceBindings[$0.text(1)])
+            try open($0.blob(0), as: LiveTVProgram.self, binding: sourceBindings[$0.text(1)])
         }
     }
 

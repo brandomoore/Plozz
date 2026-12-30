@@ -758,8 +758,8 @@ struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, Streaming
 private struct SourceRetryFixture: View {
     @State private var retries = 0
     @State private var sources: LiveTVSourceManagementModel
-    @State private var imports: LiveTVPrototypeImportModel
-    @State private var catalog = LiveTVPrototypeModel(channels: [])
+    @State private var imports: LiveTVImportModel
+    @State private var catalog = LiveTVModel(channels: [])
     @State private var profiles: ProfilesModel
     @State private var loader: Loader
 
@@ -769,7 +769,7 @@ private struct SourceRetryFixture: View {
         let loader = Loader()
         _loader = State(initialValue: loader)
         _sources = State(initialValue: LiveTVSourceManagementModel(store: store, canMutate: { allowsChanges }))
-        _imports = State(initialValue: LiveTVPrototypeImportModel(
+        _imports = State(initialValue: LiveTVImportModel(
             configuration: store.load(), loader: loader
         ))
         let domain = "SourcesRetryInteractionFixture"
@@ -834,7 +834,7 @@ private struct SourceRetryFixture: View {
             throw LiveTVSourceImportError.downloadFailed
         }
         func loadGuide(
-            from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+            from url: URL, channels: [LiveTVChannel], now: Date
         ) async throws -> LiveTVGuideImport {
             throw LiveTVSourceImportError.downloadFailed
         }

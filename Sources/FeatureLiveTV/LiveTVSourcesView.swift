@@ -26,7 +26,7 @@ public struct LiveTVSourcesView: View {
     @State private var catalogReloadRevision = 0
     @State private var retryingSourceIDs: Set<String> = []
     private let presentation: Presentation
-    private let imports: LiveTVPrototypeImportModel?
+    private let imports: LiveTVImportModel?
     private let refresh: (@MainActor () -> Void)?
     private var refreshSource: (@MainActor (String) async throws -> Void)?
     private let serverChoices: [LiveTVServerChoice]
@@ -50,7 +50,7 @@ public struct LiveTVSourcesView: View {
 
     public init(
         store: any LiveTVSourcesStoring,
-        imports: LiveTVPrototypeImportModel? = nil,
+        imports: LiveTVImportModel? = nil,
         refresh: (@MainActor () -> Void)? = nil,
         presentation: Presentation = .page,
         serverChoices: [LiveTVServerChoice] = [],
@@ -121,7 +121,7 @@ public struct LiveTVSourcesView: View {
 
     init(
         model: LiveTVSourceManagementModel,
-        imports: LiveTVPrototypeImportModel,
+        imports: LiveTVImportModel,
         refresh: @escaping @MainActor () -> Void,
         refreshSource: (@MainActor (String) async throws -> Void)? = nil,
         presentation: Presentation = .page,
@@ -355,7 +355,7 @@ private struct LiveTVSourcesContent: View {
     let catalog: LiveTVSourcesCatalog?
     let playlistRecovery: LiveTVPlaylistAccountRecovery?
     private var isAddingSource: Bool { presentation == .addSource }
-    let imports: LiveTVPrototypeImportModel?
+    let imports: LiveTVImportModel?
     let refresh: (@MainActor () -> Void)?
     let retrySource: (@MainActor (String) async throws -> Void)?
     let retryingSourceIDs: Set<String>
@@ -582,7 +582,7 @@ private struct LiveTVSourcesContent: View {
         #endif
         let source: LiveTVConfiguredSourceItem
         let model: LiveTVSourceManagementModel
-        let imports: LiveTVPrototypeImportModel?
+        let imports: LiveTVImportModel?
         let refresh: (@MainActor () -> Void)?
         let retrySource: (@MainActor (String) async throws -> Void)?
         let retryingSourceIDs: Set<String>
@@ -808,7 +808,7 @@ private struct LiveTVSourceFilterList: View {
 }
 
 private struct LiveTVGuideOverview: View {
-    let imports: LiveTVPrototypeImportModel
+    let imports: LiveTVImportModel
 
     var body: some View {
         SettingsSectionGroup("Guide coverage") {
@@ -823,7 +823,7 @@ private struct LiveTVGuideOverview: View {
 
 private struct LiveTVPlaylistSourceDetails: View {
     let model: LiveTVSourceManagementModel
-    let imports: LiveTVPrototypeImportModel?
+    let imports: LiveTVImportModel?
     let sourceID: String
     let didConfigurePlaylist: () -> Void
     let refresh: (@MainActor () -> Void)?
@@ -930,8 +930,8 @@ private struct LiveTVPlaylistSourceDetails: View {
                                 }
                                 ForEach(imports.guideSources.filter { $0.playlistSourceID == sourceID }) { status in
                                     SettingsSectionGroup(verbatim: status.source.name) {
-                                        PrototypeSourceAddress(url: status.source.url).font(.caption)
-                                        PrototypeGuideSourceStatus(
+                                        LiveTVSourceAddress(url: status.source.url).font(.caption)
+                                        LiveTVGuideSourceStatusView(
                                             status: status, enabled: imports.enabledSourceIDs.contains(status.id)
                                         )
                                     }
@@ -969,7 +969,7 @@ private struct LiveTVPlaylistSourceDetails: View {
 
 private struct LiveTVPlaylistGuideSettings: View {
     let model: LiveTVSourceManagementModel
-    let imports: LiveTVPrototypeImportModel?
+    let imports: LiveTVImportModel?
     let sourceID: String
 
     var body: some View {
@@ -1104,7 +1104,7 @@ private struct LiveTVPlaylistImportStatus: View {
 struct LiveTVProfileAccountControls: View {
     let model: LiveTVSourceManagementModel
     let source: LiveTVServerSource
-    let imports: LiveTVPrototypeImportModel?
+    let imports: LiveTVImportModel?
     let catalog: LiveTVSourcesCatalog?
     let retry: (@MainActor (String) async throws -> Void)?
     let canManage: @MainActor () -> Bool
@@ -1216,7 +1216,7 @@ private struct LiveTVSourceMutationMessage: View {
 }
 
 private struct LiveTVSourceErrors: View {
-    let imports: LiveTVPrototypeImportModel
+    let imports: LiveTVImportModel
     let sourceID: String
     let retry: (@MainActor (String) async throws -> Void)?
     var grouped = false

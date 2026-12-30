@@ -18,8 +18,8 @@ final class CarPlayLiveTVTests: XCTestCase {
         name: String = "BBC One",
         category: String = "News",
         logoURL: URL? = URL(string: "https://example.com/logo.png")
-    ) -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+    ) -> LiveTVChannel {
+        LiveTVChannel(
             id: "ch-1",
             number: 101,
             name: name,
@@ -41,9 +41,9 @@ final class CarPlayLiveTVTests: XCTestCase {
         base: Date,
         artworkURL: URL? = nil,
         episode: String? = nil
-    ) -> LiveTVPrototypeProgram {
+    ) -> LiveTVProgram {
         let start = base.addingTimeInterval(startOffset)
-        return LiveTVPrototypeProgram(
+        return LiveTVProgram(
             id: id,
             channelID: "ch-1",
             title: title,
@@ -257,7 +257,7 @@ final class CarPlayLiveTVTests: XCTestCase {
         let current = makeProgram(id: "p1", title: "Current", startOffset: 0, duration: 1800, base: hour)
         let next = makeProgram(id: "p2", title: "Next", startOffset: 1800, duration: 1800, base: hour)
         let later = makeProgram(id: "p3", title: "Later", startOffset: 3600, duration: 1800, base: hour)
-        let model = LiveTVPrototypeModel(now: hour.addingTimeInterval(600), scenario: .noGuide, channels: [])
+        let model = LiveTVModel(now: hour.addingTimeInterval(600), scenario: .noGuide, channels: [])
         try model.replaceCatalog(channels: [channel], programs: [later, next, current])
 
         XCTAssertEqual(model.currentProgram(for: "ch-1")?.id, "p1")
@@ -306,10 +306,10 @@ final class CarPlayLiveTVTests: XCTestCase {
     }
 
     func testCategoriesIncludeFavoritesAllChannelsAndOrderedCategories() {
-        let news = LiveTVPrototypeChannel(
+        let news = LiveTVChannel(
             id: "c1", number: 1, name: "ABC", category: "News", symbol: "tv", accent: 0, source: .iptv, tagline: ""
         )
-        let sport = LiveTVPrototypeChannel(
+        let sport = LiveTVChannel(
             id: "c2", number: 2, name: "ESPN", category: "Sports", symbol: "tv", accent: 1, source: .iptv, tagline: ""
         )
         let categories = CarPlayLiveCategory.build(

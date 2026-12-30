@@ -28,15 +28,15 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             let decoded = await ArtworkImageCache.shared.image(for: url, variant: .heroPreview)
             XCTAssertNotNil(decoded)
         }
-        let channel = LiveTVPrototypeChannel(id: "city", number: 1, name: "City News", category: "Local",
+        let channel = LiveTVChannel(id: "city", number: 1, name: "City News", category: "Local",
                                              symbol: "tv", accent: 0, source: .iptv, tagline: "", logoURL: logo)
-        let layout = PrototypePreviewLayout(size: CGSize(width: 1920, height: 1080))
+        let layout = LiveTVPreviewLayout(size: CGSize(width: 1920, height: 1080))
         let now = Date()
         var firstTextBounds: [CGRect]?
         for (url, showArtwork) in [(art as URL?, true), (nil, true), (logo, true), (art, false)] {
-            let program = LiveTVPrototypeProgram(id: "news", channelID: channel.id, title: "Evening News", subtitle: "",
+            let program = LiveTVProgram(id: "news", channelID: channel.id, title: "Evening News", subtitle: "",
                 start: now, end: now.addingTimeInterval(1800), details: .init(artworkURL: url))
-            let hero = PrototypePreviewHero(channel: channel, program: program, layout: layout, watch: {},
+            let hero = LiveTVPreviewHero(channel: channel, program: program, layout: layout, watch: {},
                                             showsProgrammeArtwork: showArtwork)
                 .environment(\.themePalette, .dark).background(.black)
             let image = try XCTUnwrap(ImageRenderer(content: hero).cgImage)
@@ -60,17 +60,17 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
     }
 
     func testGuideHeroEndsAtItsLastVisibleLineWithOrWithoutListings() throws {
-        let channel = LiveTVPrototypeChannel(id: "city", number: 1, name: "City News", category: "Local",
+        let channel = LiveTVChannel(id: "city", number: 1, name: "City News", category: "Local",
                                              symbol: "tv", accent: 0, source: .iptv, tagline: "")
         let now = Date()
-        let layout = PrototypePreviewLayout(size: CGSize(width: 1920, height: 1080))
-        func program(_ summary: String?) -> LiveTVPrototypeProgram {
+        let layout = LiveTVPreviewLayout(size: CGSize(width: 1920, height: 1080))
+        func program(_ summary: String?) -> LiveTVProgram {
             .init(id: "news", channelID: channel.id, title: "Evening News", subtitle: "",
                   start: now, end: now.addingTimeInterval(1800), details: .init(description: summary))
         }
         let longSummary = "The evening edition visits local neighborhoods for a closer look at the stories making news across the city today."
         for listing in [nil, program(nil), program("News from across the city."), program(longSummary)] {
-            let hero = PrototypePreviewHero(channel: channel, program: listing, layout: layout, watch: {})
+            let hero = LiveTVPreviewHero(channel: channel, program: listing, layout: layout, watch: {})
                 .environment(\.themePalette, .dark)
                 .environment(\.colorScheme, .dark)
                 .background(.black)
@@ -208,7 +208,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         let geometry = LiveTVLoadingGeometry()
         let home = HomeLiveTVModel(profileID: profileID)
         func page(active: Bool) -> some View {
-            let guide = LiveTVPrototypeView(
+            let guide = LiveTVView(
                 isActive: active, preloadsCatalog: preload,
                 viewSettingsStore: viewSettings,
                 sourceStore: sources,
@@ -221,7 +221,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             ) { _ in Color.black }
             return LiveTVPinnedLoadingFixture(pinned: pinned, geometry: geometry, content: guide)
                 .environment(\.plozzHardwareTier, preload ? .legacy : .standard)
-                .environment(\.observesPrototypeLayout, true)
+                .environment(\.observesLiveTVLayout, true)
                 .environment(\.themePalette, .dark)
                 .environment(\.colorScheme, .dark)
         }
@@ -429,10 +429,10 @@ private final class LiveTVLoadingGeometry {
     func recordPresentation(in window: UIWindow) {
         func visit(_ view: UIView) {
             if let list = view as? UICollectionView,
-               list.collectionViewLayout is PrototypeGuideCollectionLayout {
+               list.collectionViewLayout is LiveTVGuideCollectionLayout {
                 guide = list
             }
-            if let marker = view as? PrototypeHeroLayoutView {
+            if let marker = view as? LiveTVHeroLayoutView {
                 let layer = marker.layer.presentation() ?? marker.layer
                 let frame = layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer)
                 if frame.width > 100, frame.height > 20, presentedFrames[marker.phase]?.last != frame {
@@ -464,7 +464,7 @@ private struct LiveTVPinnedLoadingFixture<Content: View>: View {
                 loadingContent
             }
         }
-        .overlayPreferenceValue(PrototypeHeroBoundsKey.self) { anchors in
+        .overlayPreferenceValue(LiveTVHeroBoundsKey.self) { anchors in
             GeometryReader { proxy in
                 let origin = proxy.frame(in: .global).origin
                 let frames = anchors.mapValues { proxy[$0].offsetBy(dx: origin.x, dy: origin.y) }
@@ -481,7 +481,7 @@ private struct LiveTVPinnedLoadingFixture<Content: View>: View {
             Color.clear
             RetainedLiveTVDestination(isActive: active) {
                 loadingContent.background {
-                    Color.clear.modifier(PrototypeHeroLayoutObservation(phase: "page"))
+                    Color.clear.modifier(LiveTVHeroLayoutObservation(phase: "page"))
                 }
             }
                 .opacity(active ? 1 : 0)

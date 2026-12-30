@@ -1343,19 +1343,3 @@ schemes:
         PlozziOS: all
     run:
       config: Debug
-  Plozz Live TV Prototype:
-    build:
-      targets:
-        Plozz: all
-    run:
-      config: Debug
-      commandLineArguments:
-        --live-tv-prototype: true
-  PlozziOS Live TV Prototype:
-    build:
-      targets:
-        PlozziOS: all
-    run:
-      config: Debug
-      commandLineArguments:
-        --live-tv-prototype: true

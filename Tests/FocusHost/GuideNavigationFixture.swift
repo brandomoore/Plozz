@@ -7,10 +7,10 @@ import SwiftUI
 struct GuideNavigationFixture: View {
     private static let now = Date(timeIntervalSince1970: 1_800_000_000)
     @State private var model = makeModel()
-    @State private var imports = LiveTVPrototypeImportModel()
+    @State private var imports = LiveTVImportModel()
     @State private var selectedID: String? = "channel-0"
     @State private var selectedRow: LiveTVGuideRowID? = .init(channelID: "channel-0")
-    @State private var focusedProgram: LiveTVPrototypeProgram?
+    @State private var focusedProgram: LiveTVProgram?
     @State private var hasFocus = false
     @State private var railActive = false
     @State private var restoring = true
@@ -30,7 +30,7 @@ struct GuideNavigationFixture: View {
                     .accessibilityIdentifier("guide-focus-probe")
             }
             .focusSection()
-            PrototypeBrowser(
+            LiveTVBrowser(
                 model: model, imports: imports,
                 selectedID: $selectedID, selectedRowID: $selectedRow,
                 railActive: $railActive, focusedProgram: $focusedProgram, hasFocus: $hasFocus,
@@ -48,26 +48,26 @@ struct GuideNavigationFixture: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private static func makeModel() -> LiveTVPrototypeModel {
+    private static func makeModel() -> LiveTVModel {
         let channels = (0..<8).map { index in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "channel-\(index)", number: index, name: "Channel \(index)", category: "Plozz",
                 symbol: "tv", accent: index % 6, source: .plozz, tagline: ""
             )
         }
-        let model = LiveTVPrototypeModel(now: now, channels: channels)
-        var programs: [LiveTVPrototypeProgram] = []
+        let model = LiveTVModel(now: now, channels: channels)
+        var programs: [LiveTVProgram] = []
         for row in 0..<7 {
             let currentEnd: TimeInterval = row == 0 || row == 4 ? 7_200 : 600
             let boundaries: [TimeInterval] = [currentEnd, currentEnd + 1_800, currentEnd + 3_600, 21_600]
             programs.append(
-                LiveTVPrototypeProgram(
+                LiveTVProgram(
                     id: "current-\(row)", channelID: channels[row].id, title: "Current \(row)", subtitle: "",
                     start: now.addingTimeInterval(row == 0 ? -10_800 : -300), end: now.addingTimeInterval(currentEnd)
                 )
             )
             for index in 0..<3 {
-                programs.append(LiveTVPrototypeProgram(
+                programs.append(LiveTVProgram(
                     id: "future-\(row)-\(index)", channelID: channels[row].id,
                     title: "Future \(row).\(index + 1)", subtitle: "",
                     start: now.addingTimeInterval(boundaries[index]),
@@ -75,7 +75,7 @@ struct GuideNavigationFixture: View {
                 ))
             }
             for hour in 0..<42 {
-                programs.append(LiveTVPrototypeProgram(
+                programs.append(LiveTVProgram(
                     id: "later-\(row)-\(hour)", channelID: channels[row].id,
                     title: "Later \(row).\(hour + 1)", subtitle: "",
                     start: now.addingTimeInterval(21_600 + Double(hour) * 3_600),

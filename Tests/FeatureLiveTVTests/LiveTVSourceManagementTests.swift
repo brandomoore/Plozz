@@ -119,7 +119,7 @@ final class LiveTVSourceManagementTests: XCTestCase {
             (LiveTVSourcesConfiguration(playlists: [playlist, disabledPlaylist], servers: [disabledServer]), "playlist"),
             (LiveTVSourcesConfiguration(playlists: [disabledPlaylist], servers: [server, disabledServer]), "server")
         ] {
-            let menu = PrototypeBrowseSourceMenu(
+            let menu = LiveTVBrowseSourceMenu(
                 configuration: configuration, selectedSourceID: nil, includesLibraryChannels: false,
                 selectSource: { _ in XCTFail("Presenting a sole source must not change the saved filter.") },
                 addSource: {}
@@ -137,7 +137,7 @@ final class LiveTVSourceManagementTests: XCTestCase {
             (LiveTVSourcesConfiguration(playlists: [playlist], servers: [server]), false),
             (LiveTVSourcesConfiguration(playlists: [playlist]), true)
         ] {
-            let menu = PrototypeBrowseSourceMenu(
+            let menu = LiveTVBrowseSourceMenu(
                 configuration: configuration, selectedSourceID: nil,
                 includesLibraryChannels: includesLibraryChannels, selectSource: { _ in }, addSource: {}
             )

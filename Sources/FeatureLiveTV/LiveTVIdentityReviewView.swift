@@ -3,7 +3,7 @@ import FeatureLiveTVCore
 import SwiftUI
 
 struct LiveTVIdentityReviewView: View {
-    let imports: LiveTVPrototypeImportModel
+    let imports: LiveTVImportModel
     let sourceID: String
     let authorize: () throws -> Void
     @State private var pending: Selection?

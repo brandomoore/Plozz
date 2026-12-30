@@ -547,7 +547,7 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
                 VideoSurfaceContainer(engine: model.engine)
                     .videoCardFocusSurface()
                     .background { ViewportProbe(view: model.viewport) }
-                    .modifier(PrototypeVideoPlacement(frame: model.frame, focus: VideoCardFocus(
+                    .modifier(LiveTVVideoPlacement(frame: model.frame, focus: VideoCardFocus(
                         identifier: "synchronized-video", title: "Video", audible: true,
                         presentsEffect: false, cornerRadius: 20, horizontalInset: model.inset,
                         request: 0, prefersFocus: true, focused: { _ in },
@@ -630,7 +630,7 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
                                        width: width, height: width * 9 / 16)
                     GroupMotionSurface(engine: model.engines[index], presentsEffect: !changesStyle || model.editing)
                         .background { ViewportProbe(view: model.viewports[index]) }
-                        .modifier(PrototypeVideoPlacement(frame: frame, focus: VideoCardFocus(
+                        .modifier(LiveTVVideoPlacement(frame: frame, focus: VideoCardFocus(
                             identifier: "group-motion-\(index)", title: "Video \(index)",
                             audible: index == 0, presentsEffect: !changesStyle || model.editing,
                             cornerRadius: 20, horizontalInset: model.editing ? 28 : 0,
@@ -1280,7 +1280,7 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
                 VideoSurfaceContainer(engine: model.engine)
                     .background { ViewportProbe(view: model.chrome) }
                     .videoCardFocusSurface()
-                    .modifier(PrototypeVideoPlacement(
+                    .modifier(LiveTVVideoPlacement(
                         frame: model.editing ? CGRect(x: 12, y: 214, width: 948, height: 533.25)
                             : model.initialFrame,
                         focus: VideoCardFocus(
@@ -1434,7 +1434,7 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
 
     func testRoundedClipCutsPictureCornersButKeepsItsCenter() {
         XCTAssertEqual(LiveTVMultiviewGeometry.videoCornerRadius, 20)
-        let clip = PrototypeVideoClip(
+        let clip = LiveTVVideoClip(
             reflectionHeight: 0, cornerRadius: LiveTVMultiviewGeometry.videoCornerRadius)
         let picture = LiveTVMultiviewGeometry.contentFrame(
             in: CGRect(x: 0, y: 0, width: 960, height: 1080), aspectRatio: 16 / 9)
@@ -1444,7 +1444,7 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
         XCTAssertFalse(path.contains(CGPoint(x: 1, y: 1)))
         XCTAssertTrue(path.contains(CGPoint(x: bounds.midX, y: 1)))
         XCTAssertTrue(path.contains(CGPoint(x: bounds.midX, y: bounds.midY)))
-        XCTAssertTrue(PrototypeVideoClip(reflectionHeight: 0, cornerRadius: 0)
+        XCTAssertTrue(LiveTVVideoClip(reflectionHeight: 0, cornerRadius: 0)
             .path(in: bounds).contains(CGPoint(x: 1, y: 1)))
     }
 
@@ -1516,9 +1516,9 @@ final class LiveTVMultiviewMotionHostedTests: XCTestCase {
                 Color.black
                 if model.visible {
                     VideoSurfaceContainer(engine: model.engine)
-                        .clipShape(PrototypeVideoClip(
+                        .clipShape(LiveTVVideoClip(
                             reflectionHeight: 0, cornerRadius: LiveTVMultiviewGeometry.videoCornerRadius))
-                        .modifier(PrototypeVideoPlacement(frame: model.frame))
+                        .modifier(LiveTVVideoPlacement(frame: model.frame))
                         .transition(reduceMotion ? .identity : .scale(scale: 0.94).combined(with: .opacity))
                         .animation(reduceMotion ? nil : MultiviewMotion.animation, value: model.frame)
                 }

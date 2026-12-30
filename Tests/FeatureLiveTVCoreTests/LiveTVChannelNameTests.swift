@@ -10,8 +10,8 @@ final class LiveTVChannelNameTests: XCTestCase {
             channel("one", sourceID: "first"),
             channel("two", sourceID: "second")
         ]
-        let model = LiveTVPrototypeModel(channels: channels)
-        let program = LiveTVPrototypeProgram(
+        let model = LiveTVModel(channels: channels)
+        let program = LiveTVProgram(
             id: "program", channelID: "one", title: "News", subtitle: "",
             start: model.now.addingTimeInterval(-60), end: model.now.addingTimeInterval(600)
         )
@@ -42,10 +42,10 @@ final class LiveTVChannelNameTests: XCTestCase {
     }
 
     func testCustomNamesAndNonIPTVSourcesAreNotRewritten() throws {
-        let channels = [channel("iptv")] + [LiveTVPrototypeSource.plex, .jellyfin, .emby, .plozz].map {
+        let channels = [channel("iptv")] + [LiveTVSource.plex, .jellyfin, .emby, .plozz].map {
             channel($0.rawValue, source: $0)
         }
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
         model.cleanChannelNames = true
         XCTAssertEqual(model.channels.dropFirst().map(\.name), channels.dropFirst().map(\.name))
         let custom = "## My H D ##"
@@ -66,7 +66,7 @@ final class LiveTVChannelNameTests: XCTestCase {
 
     func testRecoveryLabelsDoNotPersistCleanedNamesWhenASourceDisappears() throws {
         let original = channel("one")
-        let model = LiveTVPrototypeModel(channels: [original])
+        let model = LiveTVModel(channels: [original])
         model.cleanChannelNames = true
         model.toggleFavorite(original.id)
         XCTAssertTrue(model.hideChannel(try XCTUnwrap(model.channel(id: original.id))))
@@ -77,7 +77,7 @@ final class LiveTVChannelNameTests: XCTestCase {
     }
 
     func testDisplayedNamesDriveSearchAndSortingWithoutHidingSameNamedChannels() {
-        let model = LiveTVPrototypeModel(channels: [
+        let model = LiveTVModel(channels: [
             channel("z", name: "## Zed H D ##"),
             channel("a", name: "** Alpha H D **"),
             channel("other-a", name: "Alpha HD", sourceID: "other")
@@ -91,8 +91,8 @@ final class LiveTVChannelNameTests: XCTestCase {
 
     private func channel(
         _ id: String, name: String = "## UK|BBC One H D ##",
-        sourceID: String = "source", source: LiveTVPrototypeSource = .iptv
-    ) -> LiveTVPrototypeChannel {
+        sourceID: String = "source", source: LiveTVSource = .iptv
+    ) -> LiveTVChannel {
         .init(
             id: id, number: 7, name: name, category: "News", symbol: "tv", accent: 0,
             source: source, tagline: "", streamURL: URL(string: "https://example.test/\(id).m3u8"),

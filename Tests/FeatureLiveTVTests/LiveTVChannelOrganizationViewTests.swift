@@ -10,12 +10,12 @@ import XCTest
 final class LiveTVChannelOrganizationViewTests: XCTestCase {
     func testManagementAndHiddenPagesDoNotMutateChoicesOnAppearance() {
         let store = OrganizationViewStore()
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "unknown", number: 1, name: "Untagged channel", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: "", configuredSourceID: "source"
         )
-        let model = LiveTVPrototypeModel(channels: [channel], preferencesStore: store)
-        let imports = LiveTVPrototypeImportModel(configuration: .empty, loader: LiveTVSourceLoader())
+        let model = LiveTVModel(channels: [channel], preferencesStore: store)
+        let imports = LiveTVImportModel(configuration: .empty, loader: LiveTVSourceLoader())
         let saved = store.value
         for width in [390.0, 1_024.0, 1_920.0] {
             let management = UIHostingController(rootView: NavigationStack {

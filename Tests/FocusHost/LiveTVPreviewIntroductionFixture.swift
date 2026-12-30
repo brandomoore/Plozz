@@ -151,7 +151,7 @@ struct LiveTVPreviewIntroductionFixture: View {
     }
 
     private var liveTV: some View {
-        LiveTVPrototypeView(
+        LiveTVView(
             isActive: !usesNativeNavigation || nativeSelection == .liveTV,
             usesNativeFullscreen: usesNativeNavigation,
             preferencesStore: preferences,
@@ -183,7 +183,7 @@ struct LiveTVPreviewIntroductionFixture: View {
                 .onAppear { previewStarted = true }
                 .onChange(of: playback.reportingID, initial: true) { _, id in playbackID = id }
         }
-        .overlayPreferenceValue(PrototypeHeroBoundsKey.self) { anchors in
+        .overlayPreferenceValue(LiveTVHeroBoundsKey.self) { anchors in
             GeometryReader { geometry in
                 if let header = anchors["content"] {
                     let origin = geometry.frame(in: .global).minY
@@ -309,7 +309,7 @@ private struct PreviewIntroductionLoader: LiveTVSourceLoading {
         """)
     }
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         throw LiveTVSourceImportError.invalidGuide
     }

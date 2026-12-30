@@ -5,13 +5,13 @@ import Observation
 public protocol LiveTVSourceLoading: Sendable {
     func loadPlaylist(from url: URL) async throws -> LiveTVPlaylistImport
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport
 }
 
 public protocol LiveTVIndexedSourceLoading: LiveTVSourceLoading {
     func loadIndexedGuide(
-        from url: URL, sourceID: String, channels: [LiveTVPrototypeChannel], now: Date,
+        from url: URL, sourceID: String, channels: [LiveTVChannel], now: Date,
         cache: LiveTVIndexedCache, lookbackDays: Int, lookaheadDays: Int
     ) async throws -> LiveTVGuideImport
 }
@@ -75,11 +75,11 @@ private final class LiveTVImportGuideCoverage {
 }
 
 public typealias LiveTVGeneratedProgramLoader =
-    @MainActor (Set<String>, DateInterval, LiveTVProgramSearchMatcher, Int) async throws -> [LiveTVPrototypeProgram]
+    @MainActor (Set<String>, DateInterval, LiveTVProgramSearchMatcher, Int) async throws -> [LiveTVProgram]
 
 @MainActor
 @Observable
-public final class LiveTVPrototypeImportModel {
+public final class LiveTVImportModel {
     public private(set) var configuration: LiveTVSourcesConfiguration
     public private(set) var playlistSources: [LiveTVPlaylistSourceStatus]
     public internal(set) var serverSources: [LiveTVServerSourceStatus] = []
@@ -193,7 +193,7 @@ public final class LiveTVPrototypeImportModel {
     public func applyPortableGuideState(
         mappings: [String: LiveTVPortableGuideMapping?],
         identityHints: [String: LiveTVPortableChannelIdentityHint?],
-        into model: LiveTVPrototypeModel
+        into model: LiveTVModel
     ) async throws -> Set<String> {
         guard ensureCatalogAuthorization(into: model) else { throw CancellationError() }
         guard let cache else { throw LiveTVSourceImportError.cacheFailed }
@@ -216,28 +216,28 @@ public final class LiveTVPrototypeImportModel {
     @ObservationIgnored private let cache: LiveTVIndexedCache?
     @ObservationIgnored private let catalogIsAuthorized: @MainActor () -> Bool
     @ObservationIgnored public var beforeCatalogPublication:
-        (@MainActor (LiveTVSourcesConfiguration, [LiveTVPrototypeChannel]) -> Void)?
+        (@MainActor (LiveTVSourcesConfiguration, [LiveTVChannel]) -> Void)?
     @ObservationIgnored public var beforeSourceRefresh: (@MainActor (Set<String>) -> Void)?
     @ObservationIgnored public var generatedProgramLoader: LiveTVGeneratedProgramLoader?
-    @ObservationIgnored private var cachedGuideWindows: [String: [LiveTVPrototypeProgram]] = [:]
+    @ObservationIgnored private var cachedGuideWindows: [String: [LiveTVProgram]] = [:]
     @ObservationIgnored private var windowRevision = 0
     @ObservationIgnored private var requestedGuideWindow: (channelIDs: [String], range: DateInterval)?
-    @ObservationIgnored private weak var publishedModel: LiveTVPrototypeModel?
+    @ObservationIgnored private weak var publishedModel: LiveTVModel?
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var cachedGuides: [String: LiveTVGuideImport] = [:]
     @ObservationIgnored private var cachedPlaylists: [String: LiveTVPlaylistImport] = [:]
     @ObservationIgnored private var disabledGuideIDs: Set<String> = []
     @ObservationIgnored private var legacySourceID: String?
-    @ObservationIgnored private var sourceChannels: [LiveTVPrototypeChannel] = []
+    @ObservationIgnored private var sourceChannels: [LiveTVChannel] = []
     @ObservationIgnored private var sourceChannelIDs: Set<String> = []
     @ObservationIgnored private var publishedChannelInputs: [PublishedChannelInput] = []
     @ObservationIgnored private var lastSeenStore: (any LiveTVLastSeenStoring)?
     @ObservationIgnored private var lastSeenSaveTask: Task<Void, Never>?
     @ObservationIgnored private var preparedPublication: (
-        inputs: [PublishedChannelInput], channels: [LiveTVPrototypeChannel], channelIDs: Set<String>
+        inputs: [PublishedChannelInput], channels: [LiveTVChannel], channelIDs: Set<String>
     )?
-    @ObservationIgnored private var generatedChannels: [LiveTVPrototypeChannel] = []
-    @ObservationIgnored private var generatedPrograms: [LiveTVPrototypeProgram] = []
+    @ObservationIgnored private var generatedChannels: [LiveTVChannel] = []
+    @ObservationIgnored private var generatedPrograms: [LiveTVProgram] = []
     @ObservationIgnored private var reloadGeneration = 0
     @ObservationIgnored var serverRevision = 0
     @ObservationIgnored var serverSourceRevisions: [String: Int] = [:]
@@ -336,7 +336,7 @@ public final class LiveTVPrototypeImportModel {
     #endif
 
     public func applyConfiguration(
-        _ configuration: LiveTVSourcesConfiguration, into model: LiveTVPrototypeModel
+        _ configuration: LiveTVSourcesConfiguration, into model: LiveTVModel
     ) throws {
         try configuration.validate()
         guard ensureCatalogAuthorization(into: model) else { throw CancellationError() }
@@ -431,7 +431,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     public func setPlaylistEnabled(
-        _ sourceID: String, enabled: Bool, into model: LiveTVPrototypeModel
+        _ sourceID: String, enabled: Bool, into model: LiveTVModel
     ) throws {
         guard let index = configuration.playlists.firstIndex(where: { $0.id == sourceID }) else {
             throw LiveTVSourcesValidationError.invalidSourceID
@@ -441,7 +441,7 @@ public final class LiveTVPrototypeImportModel {
         try applyConfiguration(updated, into: model)
     }
 
-    public func setSourceEnabled(_ sourceID: String, enabled: Bool, into model: LiveTVPrototypeModel) throws {
+    public func setSourceEnabled(_ sourceID: String, enabled: Bool, into model: LiveTVModel) throws {
         guard let source = guideSources.first(where: { $0.id == sourceID }),
               !enabled || configuration.playlists.contains(where: { $0.id == source.playlistSourceID && $0.isEnabled })
         else {
@@ -469,7 +469,7 @@ public final class LiveTVPrototypeImportModel {
         try publishGuides(into: model)
     }
 
-    public func gapState(for channel: LiveTVPrototypeChannel) -> LiveTVGuideGapState {
+    public func gapState(for channel: LiveTVChannel) -> LiveTVGuideGapState {
         if let reference = serverChannelReferences[channel.id],
            let status = serverSources.first(where: { $0.id == reference.sourceID }) {
             if status.phase == .loading { return .loading }
@@ -504,11 +504,11 @@ public final class LiveTVPrototypeImportModel {
     }
 
     @discardableResult
-    public func reload(into model: LiveTVPrototypeModel, forceServerRefresh: Bool = true, warmServerGuides: Bool = true) async -> ReloadResult {
+    public func reload(into model: LiveTVModel, forceServerRefresh: Bool = true, warmServerGuides: Bool = true) async -> ReloadResult {
         await reload(into: model, forceServerRefresh: forceServerRefresh, sourceID: nil, warmServerGuides: warmServerGuides)
     }
 
-    public func reloadSource(_ sourceID: String, into model: LiveTVPrototypeModel) async throws {
+    public func reloadSource(_ sourceID: String, into model: LiveTVModel) async throws {
         guard ensureCatalogAuthorization(into: model), !Task.isCancelled else { throw CancellationError() }
         guard configuration.playlists.contains(where: { $0.id == sourceID && $0.isEnabled })
             || configuration.servers.contains(where: { $0.id == sourceID && $0.isEnabled }) else {
@@ -521,7 +521,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     private func reload(
-        into model: LiveTVPrototypeModel, forceServerRefresh: Bool, sourceID: String?, warmServerGuides: Bool = true
+        into model: LiveTVModel, forceServerRefresh: Bool, sourceID: String?, warmServerGuides: Bool = true
     ) async -> ReloadResult {
         publishedModel = model
         guard ensureCatalogAuthorization(into: model) else { return .cancelled }
@@ -556,7 +556,7 @@ public final class LiveTVPrototypeImportModel {
         return result
     }
 
-    private func reloadPlaylists(into model: LiveTVPrototypeModel, sourceID: String?) async -> ReloadResult {
+    private func reloadPlaylists(into model: LiveTVModel, sourceID: String?) async -> ReloadResult {
         revision &+= 1
         let request = revision
         do {
@@ -773,7 +773,7 @@ public final class LiveTVPrototypeImportModel {
         else { guidePhase = .idle }
     }
 
-    func publishPlaylists(into model: LiveTVPrototypeModel) throws {
+    func publishPlaylists(into model: LiveTVModel) throws {
         publishedModel = model
         let playlists = playlistSources.filter(\.source.isEnabled).compactMap { status in
             cachedPlaylists[status.id].map { (status.id, $0) }
@@ -787,7 +787,7 @@ public final class LiveTVPrototypeImportModel {
             try publishGuides(into: model)
             return
         }
-        let channels: [LiveTVPrototypeChannel]
+        let channels: [LiveTVChannel]
         let channelIDs: Set<String>
         if let prepared, prepared.inputs == inputs {
             (channels, channelIDs) = (prepared.channels, prepared.channelIDs)
@@ -795,7 +795,7 @@ public final class LiveTVPrototypeImportModel {
             channels = playlists.flatMap { $0.1.channels } + servers.flatMap(\.channels) + generatedChannels
             channelIDs = Set(channels.map(\.id))
         }
-        guard channelIDs.count == channels.count else { throw LiveTVPrototypeDataError.duplicateChannelID }
+        guard channelIDs.count == channels.count else { throw LiveTVDataError.duplicateChannelID }
         let previousInputs = publishedChannelInputs
         let previousChannelIDs = sourceChannelIDs
         publishedChannelInputs = inputs
@@ -836,7 +836,7 @@ public final class LiveTVPrototypeImportModel {
         serverSources.contains { $0.source.isEnabled && cachedServerCatalogs[$0.id]?.isProvisional == true }
     }
 
-    private func restoreLastSeen(into model: LiveTVPrototypeModel) async {
+    private func restoreLastSeen(into model: LiveTVModel) async {
         guard let lastSeenStore, model.channels.isEmpty, cachedServerCatalogs.isEmpty,
               cachedPlaylists.isEmpty else { return }
         let started = Date()
@@ -868,7 +868,7 @@ public final class LiveTVPrototypeImportModel {
             "LIVE_TV event=lastSeenRows channels=\(model.channels.count) elapsed=\(HandoffDiagnostics.ms(started))")
     }
 
-    private func discardLastSeenRows(into model: LiveTVPrototypeModel) {
+    private func discardLastSeenRows(into model: LiveTVModel) {
         guard showsLastSeenRows else { return }
         for (id, catalog) in cachedServerCatalogs where catalog.isProvisional {
             cachedServerCatalogs[id] = nil
@@ -877,7 +877,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     @discardableResult
-    public func saveLastSeen(from model: LiveTVPrototypeModel) -> Task<Void, Never>? {
+    public func saveLastSeen(from model: LiveTVModel) -> Task<Void, Never>? {
         lastSeenSaveTask?.cancel()
         guard let lastSeenStore, catalogIsAuthorized(), !showsLastSeenRows else { return nil }
         let write = lastSeenStore.prepareSave()
@@ -947,7 +947,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     func preparePublication(
-        replacing sourceID: String, with catalog: LiveTVServerCatalog, into model: LiveTVPrototypeModel
+        replacing sourceID: String, with catalog: LiveTVServerCatalog, into model: LiveTVModel
     ) async {
         let inputs = publicationInputs(replacing: (sourceID, catalog))
         guard inputs != publishedChannelInputs else { return }
@@ -960,12 +960,12 @@ public final class LiveTVPrototypeImportModel {
         preparedPublication = (inputs, joined.0, joined.1)
     }
 
-    private func publishGuides(into model: LiveTVPrototypeModel) throws {
+    private func publishGuides(into model: LiveTVModel) throws {
         guard ensureCatalogAuthorization(into: model) else { throw CancellationError() }
         let channelIDs = sourceChannelIDs
         var chosen: [String: (
             sourceID: String, method: LiveTVGuideMatchMethod,
-            programs: [LiveTVPrototypeProgram], hasUpcomingListings: Bool
+            programs: [LiveTVProgram], hasUpcomingListings: Bool
         )] = [:]
         var channelCount = 0
         let localGuideIDsByPlaylist = Dictionary(grouping: guideSources, by: \.playlistSourceID)
@@ -1001,7 +1001,7 @@ public final class LiveTVPrototypeImportModel {
         guard Set(programs.map(\.id)).count == programs.count, programs.allSatisfy({
             channelIDs.contains($0.channelID) && $0.start.timeIntervalSince1970.isFinite
                 && $0.end.timeIntervalSince1970.isFinite && $0.start < $0.end
-        }) else { throw LiveTVPrototypeDataError.invalidProgram }
+        }) else { throw LiveTVDataError.invalidProgram }
         beforeCatalogPublication?(configuration, sourceChannels)
         guard ensureCatalogAuthorization(into: model) else { throw CancellationError() }
         try model.replaceCatalog(channels: sourceChannels, programs: programs)
@@ -1023,7 +1023,7 @@ public final class LiveTVPrototypeImportModel {
         catalogRevision &+= 1
     }
 
-    public func restoreCachedCatalog(into model: LiveTVPrototypeModel, now: Date = Date()) async {
+    public func restoreCachedCatalog(into model: LiveTVModel, now: Date = Date()) async {
         publishedModel = model
         guard ensureCatalogAuthorization(into: model), let cache else { return }
         do {
@@ -1120,13 +1120,13 @@ public final class LiveTVPrototypeImportModel {
     public static let guideLookback: TimeInterval = 4 * 3_600
 
     public func loadGuideWindow(
-        channelIDs: [String], range: DateInterval, into model: LiveTVPrototypeModel
+        channelIDs: [String], range: DateInterval, into model: LiveTVModel
     ) async {
         _ = await loadGuideWindowResult(channelIDs: channelIDs, range: range, into: model)
     }
 
     private func loadGuideWindowResult(
-        channelIDs: [String], range: DateInterval, into model: LiveTVPrototypeModel
+        channelIDs: [String], range: DateInterval, into model: LiveTVModel
     ) async -> ReloadResult {
         guard ensureCatalogAuthorization(into: model), let cache, !channelIDs.isEmpty else { return .completed }
         windowRevision &+= 1
@@ -1138,7 +1138,7 @@ public final class LiveTVPrototypeImportModel {
         // limit before the requested window.
         let ranges = [range, lookback]
         do {
-            var windows: [String: [LiveTVPrototypeProgram]] = [:]
+            var windows: [String: [LiveTVProgram]] = [:]
             for status in guideSources where enabledSourceIDs.contains(status.id) {
                 guard cachedGuides[status.id] != nil, cachedPlaylists[status.playlistSourceID] != nil else { continue }
                 let owned = channelIDs.filter { playlistSourceIDByChannel[$0] == status.playlistSourceID }
@@ -1150,7 +1150,7 @@ public final class LiveTVPrototypeImportModel {
                         }
                     }
                 } else {
-                    var programs: [LiveTVPrototypeProgram] = []
+                    var programs: [LiveTVProgram] = []
                     var seen: Set<String> = []
                     for window in ranges {
                         let loaded = try await cache.programs(
@@ -1175,8 +1175,8 @@ public final class LiveTVPrototypeImportModel {
 
     public func searchPrograms(
         query: String, range: DateInterval, limit: Int = 100,
-        allowedChannelIDs: Set<String>? = nil, catalog: LiveTVPrototypeModel? = nil
-    ) async throws -> [LiveTVPrototypeProgram] {
+        allowedChannelIDs: Set<String>? = nil, catalog: LiveTVModel? = nil
+    ) async throws -> [LiveTVProgram] {
         guard catalogIsAuthorized() else { throw CancellationError() }
         let matcher = LiveTVProgramSearchMatcher(query)
         guard limit > 0, !matcher.tokens.isEmpty else { return [] }
@@ -1208,7 +1208,7 @@ public final class LiveTVPrototypeImportModel {
                 results.insert(program)
             }
         }
-        func matches(_ program: LiveTVPrototypeProgram) -> Bool {
+        func matches(_ program: LiveTVProgram) -> Bool {
             allowed.contains(program.channelID) && program.start < range.end && program.end > range.start
                 && matcher.matches(program.title)
         }
@@ -1238,7 +1238,7 @@ public final class LiveTVPrototypeImportModel {
                       requestedGeneratedIDs.contains($0.channelID)
                           && $0.start.timeIntervalSince1970.isFinite && $0.end.timeIntervalSince1970.isFinite
                           && $0.start < $0.end
-                  }) else { throw LiveTVPrototypeDataError.invalidProgram }
+                  }) else { throw LiveTVDataError.invalidProgram }
             for program in programs where matches(program) { results.insert(program) }
         } else if generatedProgramLoader == nil {
             for program in generatedPrograms where matches(program) { results.insert(program) }
@@ -1249,7 +1249,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     public func playlistReplayInput(
-        channel: LiveTVPrototypeChannel, program: LiveTVPrototypeProgram, at now: Date
+        channel: LiveTVChannel, program: LiveTVProgram, at now: Date
     ) throws -> LiveChannelInput {
         guard catalogIsAuthorized(), let current = publishedModel?.channel(id: channel.id),
               let interval = current.replayInterval(for: program, at: now),
@@ -1266,7 +1266,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     public func isProgramSearchResultAvailable(
-        _ program: LiveTVPrototypeProgram, catalog: LiveTVPrototypeModel
+        _ program: LiveTVProgram, catalog: LiveTVModel
     ) -> Bool {
         guard catalogIsAuthorized(), !catalog.effectiveHiddenChannelIDs.contains(program.channelID),
               let channel = catalog.channel(id: program.channelID) else { return false }
@@ -1281,7 +1281,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     public func setGeneratedCatalog(
-        channels: [LiveTVPrototypeChannel], programs: [LiveTVPrototypeProgram], into model: LiveTVPrototypeModel
+        channels: [LiveTVChannel], programs: [LiveTVProgram], into model: LiveTVModel
     ) throws {
         guard ensureCatalogAuthorization(into: model) else { throw CancellationError() }
         let ids = Set(channels.map(\.id))
@@ -1292,7 +1292,7 @@ public final class LiveTVPrototypeImportModel {
                   ids.contains($0.channelID) && $0.start.timeIntervalSince1970.isFinite
                       && $0.end.timeIntervalSince1970.isFinite && $0.start < $0.end
               }) else {
-            throw LiveTVPrototypeDataError.invalidProgram
+            throw LiveTVDataError.invalidProgram
         }
         if channels != generatedChannels {
             beforeSourceRefresh?(Set((generatedChannels + channels).compactMap(\.configuredSourceID)))
@@ -1324,7 +1324,7 @@ public final class LiveTVPrototypeImportModel {
         try await cache.removeImportedPlaylist(id: id)
     }
 
-    public func mappingChannels(playlistSourceID: String, query: String = "") -> [LiveTVPrototypeChannel] {
+    public func mappingChannels(playlistSourceID: String, query: String = "") -> [LiveTVChannel] {
         _ = catalogRevision
         guard catalogIsAuthorized() else { return [] }
         return Array(sourceChannels.lazy.filter {
@@ -1447,7 +1447,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     @discardableResult
-    func ensureCatalogAuthorization(into model: LiveTVPrototypeModel) -> Bool {
+    func ensureCatalogAuthorization(into model: LiveTVModel) -> Bool {
         guard !catalogIsAuthorized() else { return true }
         lastSeenSaveTask?.cancel()
         revision &+= 1
@@ -1573,5 +1573,5 @@ public final class LiveTVPrototypeImportModel {
 private struct PublishedChannelInput: Equatable, Sendable {
     let sourceID: String
     let authorizationID: String?
-    let channels: [LiveTVPrototypeChannel]
+    let channels: [LiveTVChannel]
 }

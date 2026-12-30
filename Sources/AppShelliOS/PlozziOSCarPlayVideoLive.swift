@@ -63,16 +63,16 @@ extension PlozziOSCarPlayVideoBrowser {
 
     private func liveTVChannels(
         title: String, // l10n:content - resolved CarPlay category title.
-        channels: [LiveTVPrototypeChannel],
+        channels: [LiveTVChannel],
         catalog: CarPlayLiveCatalog
     ) -> CPListTemplate {
-        var displayed: [(CPListItem, LiveTVPrototypeChannel)] = []
+        var displayed: [(CPListItem, LiveTVChannel)] = []
         let logoSize = CarPlayLiveArtwork.listLogoSize()
         let logoScale = scene?.carDisplayScale ?? 2
         let nowLabel = LocalizedStringResource("Now").carPlayText(in: self.app)
         let nextLabel = LocalizedStringResource("Next").carPlayText(in: self.app)
 
-        func applyPresentation(to row: CPListItem, channel: LiveTVPrototypeChannel, in source: CarPlayLiveCatalog, now: Date) {
+        func applyPresentation(to row: CPListItem, channel: LiveTVChannel, in source: CarPlayLiveCatalog, now: Date) {
             let presentation = CarPlayLiveRowPresentation(
                 channel: channel,
                 current: source.model.currentProgram(for: channel.id),
@@ -196,8 +196,8 @@ extension PlozziOSCarPlayVideoBrowser {
 @MainActor
 final class CarPlayLiveCatalog {
     let browser: PlozziOSCarPlayVideoBrowser
-    let model: LiveTVPrototypeModel
-    let imports: LiveTVPrototypeImportModel
+    let model: LiveTVModel
+    let imports: LiveTVImportModel
     let library: LiveTVLibraryRuntime
     let network: LiveTVMobileNetworkController
     let profile: String
@@ -210,10 +210,10 @@ final class CarPlayLiveCatalog {
     private let visibility: LiveTVPreferences
     private var libraryStamp: UUID?
     private var libraryScope: String?
-    private var libraryChannels: [LiveTVPrototypeChannel] = []
+    private var libraryChannels: [LiveTVChannel] = []
     private var notifications: [AnyCancellable] = []
     private(set) var valid = true
-    private(set) var channels: [LiveTVPrototypeChannel] = []
+    private(set) var channels: [LiveTVChannel] = []
     var onInvalidate: (() -> Void)?
     var onPlayerInvalidated: (() -> Void)?
 
@@ -231,12 +231,12 @@ final class CarPlayLiveCatalog {
         configuration = grant.filtering(raw)
         preferences = LiveTVPreferencesStore(namespace: namespace)
         visibility = try preferences.load()
-        model = LiveTVPrototypeModel(now: Date(), scenario: .noGuide, channels: [], preferencesStore: preferences)
+        model = LiveTVModel(now: Date(), scenario: .noGuide, channels: [], preferencesStore: preferences)
         library = LiveTVLibraryStorage.runtime(profileID: profile, profiles: app.profiles)
         network = LiveTVMobileNetworkController(store: LiveTVViewSettingsStore(namespace: namespace))
         resolver = app.accountsProviders.liveTVProviderResolver()
         let cache = try LiveTVCatalogStorage.cache(profileID: profile)
-        imports = LiveTVPrototypeImportModel(
+        imports = LiveTVImportModel(
             configuration: configuration, loader: LiveTVCatalogStorage.loader(profileID: profile, namespace: namespace),
             serverProviderResolver: resolver, cache: cache, catalogIsAuthorized: { [weak browser, store, approvals, grant, configuration] in
                 guard let browser, browser.current, browser.app.isLiveTVProfileAuthorized,
@@ -339,7 +339,7 @@ final class CarPlayLiveCatalog {
         try await loadPrograms(for: visible)
     }
 
-    func loadPrograms(for targetChannels: [LiveTVPrototypeChannel]) async throws {
+    func loadPrograms(for targetChannels: [LiveTVChannel]) async throws {
         let visible = targetChannels.filter(allows)
         guard !visible.isEmpty else { return }
         let ids = visible.map(\.id)
@@ -364,12 +364,12 @@ final class CarPlayLiveCatalog {
         guard validateScope() else { throw AppError.accessRestricted }
     }
 
-    func guideOnly(_ channel: LiveTVPrototypeChannel) -> Bool {
+    func guideOnly(_ channel: LiveTVChannel) -> Bool {
         guard let reference = imports.serverChannelReferences[channel.id] else { return false }
         return imports.serverSources.first { $0.id == reference.sourceID }?.availability?.status == .unsupportedPlaybackMode
     }
 
-    func allows(_ channel: LiveTVPrototypeChannel) -> Bool {
+    func allows(_ channel: LiveTVChannel) -> Bool {
         guard valid, browser.current else { return false }
         if channel.source == .plozz, library.authorizationID == nil { return false }
         let reference = imports.serverChannelReferences[channel.id]
@@ -378,7 +378,7 @@ final class CarPlayLiveCatalog {
                                                           imports: imports, configuration: configuration, libraryService: library.service)
     }
 
-    func libraryReference(_ channel: LiveTVPrototypeChannel) throws -> LiveTVLibraryChannelReference? {
+    func libraryReference(_ channel: LiveTVChannel) throws -> LiveTVLibraryChannelReference? {
         guard channel.source == .plozz, library.authorizationID != nil else { return nil }
         let candidate = try library.service.playbackCandidate(catalogID: channel.id)
         guard let schedule = candidate.eligibleSchedule(), library.service.isAuthorized(try schedule.slot(at: Date()).item),
@@ -396,7 +396,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
     }
 
     private let catalog: CarPlayLiveCatalog
-    private let channel: LiveTVPrototypeChannel
+    private let channel: LiveTVChannel
     private let lease: LiveTVPlaybackPreparation
     private let hold: LiveTVPlaybackIdentityHold
     private let nowPlaying = NowPlayingSession()
@@ -414,7 +414,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
     private var finished: ((Bool) -> Void)?
     private(set) var failureMessage = LiveChannelPlaybackFailure.initializationFailed.message
 
-    init(catalog: CarPlayLiveCatalog, channel: LiveTVPrototypeChannel) {
+    init(catalog: CarPlayLiveCatalog, channel: LiveTVChannel) {
         self.catalog = catalog
         self.channel = channel
         hold = LiveTVPlaybackIdentityHold(profileID: catalog.profile)
@@ -569,7 +569,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
         }
     }
 
-    private func currentProgram(at now: Date, behindLiveSeconds: TimeInterval) -> LiveTVPrototypeProgram? {
+    private func currentProgram(at now: Date, behindLiveSeconds: TimeInterval) -> LiveTVProgram? {
         catalog.model.synchronizeClock(to: now)
         let offset = behindLiveSeconds.isFinite ? max(0, behindLiveSeconds) : 0
         if offset > 1 {
@@ -581,7 +581,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
         return catalog.model.currentProgram(for: channel.id)
     }
 
-    private func ensureArtwork(for program: LiveTVPrototypeProgram?) {
+    private func ensureArtwork(for program: LiveTVProgram?) {
         let key = ArtworkKey(guideURL: program?.details?.artworkURL, logoURL: channel.logoURL)
         guard key != artworkKey else { return }
         artworkKey = key

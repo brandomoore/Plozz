@@ -56,7 +56,7 @@ struct SourceOnboardingFixture: View {
                         automatic: usesAutomaticChannels ? automatic : nil)
                 }
             } else {
-                LiveTVPrototypeView(
+                LiveTVView(
                     sourceStore: sources, profileID: profiles.activeProfileID,
                     preferencesNamespace: profiles.activeNamespace,
                     libraryService: usesAutomaticChannels ? automatic.service : nil,
@@ -199,8 +199,8 @@ private struct SourceSmokeSourcesPane: View {
 
 @MainActor
 private final class SourceSmokeCatalog {
-    let imports: LiveTVPrototypeImportModel
-    let model = LiveTVPrototypeModel(channels: [])
+    let imports: LiveTVImportModel
+    let model = LiveTVModel(channels: [])
     let scans = LiveTVChannelScanCoordinator(store: SourceSmokeHealthStore())
 
     init(configuration: LiveTVSourcesConfiguration) {
@@ -209,7 +209,7 @@ private final class SourceSmokeCatalog {
             namespace: "source-smoke", authorizationScope: "fixture", secureStore: InMemorySecureStore())
         let loader: any LiveTVSourceLoading = ProcessInfo.processInfo.arguments.contains("--channel-name-samples")
             ? SourceSmokeNameLoader() : LiveTVSourceLoader()
-        imports = LiveTVPrototypeImportModel(configuration: configuration, loader: loader, cache: cache)
+        imports = LiveTVImportModel(configuration: configuration, loader: loader, cache: cache)
         try! scans.bind(profileID: "source-smoke", sources: configuration.playlists.map {
             try LiveTVChannelScanSource(id: $0.id, generation: "fixture", targets: [])
         })
@@ -222,7 +222,7 @@ private struct SourceSmokeNameLoader: LiveTVSourceLoading {
     func loadPlaylist(from url: URL) async throws -> LiveTVPlaylistImport {
         let names = ["## UK|NOW TV SPORT U H D 3840P ##", "** BBC One H D **", "|FR| Canal+ F H D"]
         let channels = names.enumerated().map { index, name in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "name-\(index)", number: index + 1, name: name, category: "Test",
                 symbol: "tv", accent: 0, source: .iptv, tagline: ""
             )
@@ -231,7 +231,7 @@ private struct SourceSmokeNameLoader: LiveTVSourceLoading {
     }
 
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         throw Failure.unexpectedGuideRequest
     }

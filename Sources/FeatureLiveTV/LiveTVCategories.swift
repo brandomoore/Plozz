@@ -2,7 +2,7 @@ import CoreUI
 import FeatureLiveTVCore
 import SwiftUI
 
-struct PrototypeCategoryDirectory: View {
+struct LiveTVCategoryDirectory: View {
     let categories: [LiveTVBrowseCategory]
     let totalCount: Int
     let returnCategory: String?
@@ -12,19 +12,19 @@ struct PrototypeCategoryDirectory: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: PrototypeLayout.gap) {
+                VStack(alignment: .leading, spacing: LiveTVLayout.gap) {
                     Text("Categories").font(.headline).foregroundStyle(.secondary)
                     LazyVGrid(
                         columns: [GridItem(
                             .adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 160),
-                            spacing: PrototypeLayout.gap
+                            spacing: LiveTVLayout.gap
                         )],
-                        spacing: PrototypeLayout.gap
+                        spacing: LiveTVLayout.gap
                     ) {
-                        PrototypeCategoryTile(name: nil, count: totalCount) { select(nil) }
+                        LiveTVCategoryTile(name: nil, count: totalCount) { select(nil) }
                             .accessibilityIdentifier("live-tv-category-all")
                         ForEach(categories) { category in
-                            PrototypeCategoryTile(name: category.name, count: category.channelCount) {
+                            LiveTVCategoryTile(name: category.name, count: category.channelCount) {
                                 select(category.name)
                             }
                             .id(category.name)
@@ -32,10 +32,10 @@ struct PrototypeCategoryDirectory: View {
                         }
                     }
                 }
-                .padding(.vertical, PrototypeLayout.smallGap)
+                .padding(.vertical, LiveTVLayout.smallGap)
             }
             #if os(iOS)
-            .modifier(PrototypeScrollUnderlap())
+            .modifier(LiveTVScrollUnderlap())
             #endif
             .accessibilityIdentifier("live-tv-category-grid")
             .onAppear {
@@ -45,7 +45,7 @@ struct PrototypeCategoryDirectory: View {
     }
 }
 
-struct PrototypeCategoryTile: View {
+struct LiveTVCategoryTile: View {
     let name: String?
     let count: Int
     let action: () -> Void

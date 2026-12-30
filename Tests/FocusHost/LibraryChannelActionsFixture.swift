@@ -72,7 +72,7 @@ struct LibraryChannelActionsFixture: View {
     }
 
     private var guide: some View {
-        PrototypeGuideRow(
+        LiveTVGuideRow(
             channel: .init(
                 id: "library:fixture", number: 1, name: "Fixture Channel", category: "Plozz",
                 symbol: "tv", accent: 0, source: .plozz, tagline: ""
@@ -83,7 +83,7 @@ struct LibraryChannelActionsFixture: View {
                 libraryItem: Self.item
             )],
             start: now.addingTimeInterval(-60), now: now, width: 1_600,
-            timeline: PrototypeTimelineScroll(), focus: $guideFocus, railActive: false, returnTarget: nil,
+            timeline: LiveTVTimelineScroll(), focus: $guideFocus, railActive: false, returnTarget: nil,
             favorite: false, playing: false, toggleFavorite: {}, tune: {}, details: { _ in },
             controls: {}, top: {}, goToNow: {},
             openLibraryItem: { opened = $0.navigationSubject }

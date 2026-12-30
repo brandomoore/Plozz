@@ -111,17 +111,17 @@ final class LibraryChannelServiceTests: XCTestCase {
         let day26 = now.addingTimeInterval(26 * 86_400)
         let edit = try await service.preview(recipe: recipe, editingChannelID: created.id, at: day26)
         _ = try await service.publish(edit, editingChannelID: created.id, at: day26)
-        let native = LiveTVPrototypeChannel(
+        let native = LiveTVChannel(
             id: "native", number: 2, name: "Native", category: "Test", symbol: "tv", accent: 0, source: .plex, tagline: ""
         )
-        let model = LiveTVPrototypeModel(now: now, channels: service.channels + [native])
-        let nativeProgram = LiveTVPrototypeProgram(
+        let model = LiveTVModel(now: now, channels: service.channels + [native])
+        let nativeProgram = LiveTVProgram(
             id: "native-slot", channelID: native.id, title: "Late News", subtitle: "",
             start: now, end: now.addingTimeInterval(60)
         )
         try model.replacePrograms([nativeProgram])
         let loader = ProgramSearchNoNetworkLoader()
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             loader: loader, generatedProgramLoader: LibraryChannelService.programSearchLoader(service: service) { true }
         )
         let revision = store.changeRevision
@@ -162,14 +162,14 @@ final class LibraryChannelServiceTests: XCTestCase {
         XCTAssertEqual(scheduled.navigationSubject.id, "show")
         XCTAssertEqual(scheduled.navigationSubject.sourceAccountID, "account")
         XCTAssertEqual(try JSONDecoder().decode(
-            LiveTVPrototypeProgram.self, from: JSONEncoder().encode(programme)
+            LiveTVProgram.self, from: JSONEncoder().encode(programme)
         ), programme)
         var legacy = try XCTUnwrap(JSONSerialization.jsonObject(
             with: JSONEncoder().encode(programme)
         ) as? [String: Any])
         legacy.removeValue(forKey: "libraryItem")
         let decoded = try JSONDecoder().decode(
-            LiveTVPrototypeProgram.self, from: JSONSerialization.data(withJSONObject: legacy)
+            LiveTVProgram.self, from: JSONSerialization.data(withJSONObject: legacy)
         )
         XCTAssertNil(decoded.libraryItem)
     }

@@ -401,7 +401,7 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         var heights: [CGFloat] = []
         for size in [DynamicTypeSize.large, .accessibility5] {
             let host = UIHostingController(rootView:
-                PrototypeCategoryTile(name: "Sports", count: 25, action: {})
+                LiveTVCategoryTile(name: "Sports", count: 25, action: {})
                     .dynamicTypeSize(size)
             )
             host.safeAreaRegions = []
@@ -493,7 +493,7 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
                 top: 24, leading: leading ? 96 : 0,
                 bottom: 20, trailing: leading ? 0 : 96
             )
-            let layout = PrototypePreviewLayout(
+            let layout = LiveTVPreviewLayout(
                 size: CGSize(width: 640, height: 800), safeAreaInsets: insets,
                 showsVideoPreview: true, toolbarControlsBottom: 24
             )
@@ -513,15 +513,15 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
         for size in [CGSize(width: 393, height: 700), CGSize(width: 852, height: 320),
                      CGSize(width: 834, height: 1000), CGSize(width: 1194, height: 700)] {
             let insets = EdgeInsets(top: 100, leading: 0, bottom: 34, trailing: 0)
-            let collapsed = PrototypePreviewLayout(size: size, safeAreaInsets: insets)
-            let playing = PrototypePreviewLayout(size: size, safeAreaInsets: insets, showsVideoPreview: true)
+            let collapsed = LiveTVPreviewLayout(size: size, safeAreaInsets: insets)
+            let playing = LiveTVPreviewLayout(size: size, safeAreaInsets: insets, showsVideoPreview: true)
             XCTAssertEqual(collapsed.heroHeight, 0)
             XCTAssertEqual(playing.videoFrame.minY, playing.contentFrame.minY + 8)
             XCTAssertEqual(playing.videoFrame.maxX, playing.bounds.maxX)
             if playing.sidebarWidth > 0 {
                 XCTAssertEqual(playing.videoFrame.minX,
                                playing.contentFrame.minX + playing.sidebarWidth
-                                   + PrototypeLayout.sectionGap - playing.guideLeadingExtension)
+                                   + LiveTVLayout.sectionGap - playing.guideLeadingExtension)
             } else {
                 XCTAssertEqual(playing.videoFrame.width, playing.bounds.width)
             }
@@ -530,10 +530,10 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
             XCTAssertGreaterThan(playing.heroHeight, 80)
             XCTAssertEqual(playing.guideWidth, collapsed.guideWidth)
             XCTAssertEqual(playing.contentFrame, collapsed.contentFrame)
-            let searching = PrototypePreviewLayout(
+            let searching = LiveTVPreviewLayout(
                 size: size, safeAreaInsets: insets, isSearching: true, showsVideoPreview: true)
             XCTAssertEqual(searching.heroHeight, 0)
-            let measured = PrototypePreviewLayout(
+            let measured = LiveTVPreviewLayout(
                 size: size, safeAreaInsets: insets, showsVideoPreview: true, toolbarControlsBottom: -14)
             XCTAssertEqual(measured.videoFrame.minY, -6, "Keep an 8 pt gap below the actual toolbar controls.")
             XCTAssertEqual(searching.videoReflectionHeight, 0)
@@ -998,7 +998,7 @@ final class LiveTVPreviewPresentationTests: XCTestCase {
     func testSidebarRemainsInteractiveBesidePreviewInBothLayoutDirections() {
         let bounds = CGRect(x: 0, y: 0, width: 1_024, height: 768)
         for trailing in [false, true] {
-            let path = PrototypeGuideHitRegion(top: 300, sidebarWidth: 240, sidebarOnTrailing: trailing)
+            let path = LiveTVGuideHitRegion(top: 300, sidebarWidth: 240, sidebarOnTrailing: trailing)
                 .path(in: bounds)
             XCTAssertTrue(path.contains(CGPoint(x: trailing ? 900 : 100, y: 100)))
             XCTAssertFalse(path.contains(CGPoint(x: 500, y: 100)), "Preview taps must reach player controls.")
@@ -1089,7 +1089,7 @@ private struct SearchFieldFixture: View {
     var body: some View {
         NavigationStack {
             if state.isMounted {
-                Color.clear.modifier(PrototypeToolbarSearch(
+                Color.clear.modifier(LiveTVToolbarSearch(
                     query: $state.query, isPresented: $state.isPresented,
                     focusRequest: 0, submit: {}, focusChanged: { _ in },
                     dismissed: { state.dismissals += 1 }
@@ -1113,12 +1113,12 @@ private final class PreviewState {
 
 struct PreviewGuideFixture: View {
     private let state: PreviewState
-    @State private var model = LiveTVPrototypeModel()
-    @State private var imports = LiveTVPrototypeImportModel(configuration: .empty)
+    @State private var model = LiveTVModel()
+    @State private var imports = LiveTVImportModel(configuration: .empty)
     @State private var selectedID: String?
     @State private var selectedRowID: LiveTVGuideRowID?
     @State private var active = false
-    @State private var focusedProgram: LiveTVPrototypeProgram?
+    @State private var focusedProgram: LiveTVProgram?
     @State private var hasFocus = false
     @State private var offset: TimeInterval = 0
     @State private var time = Date()
@@ -1128,7 +1128,7 @@ struct PreviewGuideFixture: View {
         self.state = state
     }
 
-    init(model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel, now: Date) {
+    init(model: LiveTVModel, imports: LiveTVImportModel, now: Date) {
         state = PreviewState()
         _model = State(initialValue: model)
         _imports = State(initialValue: imports)
@@ -1137,9 +1137,9 @@ struct PreviewGuideFixture: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = PrototypePreviewLayout(size: geometry.size, showsVideoPreview: state.showsPreview)
-            PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
-                PrototypeBrowseLayout(layout: layout) {
+            let layout = LiveTVPreviewLayout(size: geometry.size, showsVideoPreview: state.showsPreview)
+            LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
+                LiveTVBrowseLayout(layout: layout) {
                     Color.clear.frame(height: layout.heroHeight).allowsHitTesting(false)
                 } sidebar: {
                     ScrollView {
@@ -1150,7 +1150,7 @@ struct PreviewGuideFixture: View {
                         }
                     }
                 } guide: {
-                    PrototypeBrowser(
+                    LiveTVBrowser(
                         model: model, imports: imports, selectedID: $selectedID, selectedRowID: $selectedRowID,
                         railActive: $active, focusedProgram: $focusedProgram, hasFocus: $hasFocus,
                         topRequest: 0, nowRequest: 0, guideOffset: $offset, timeAnchor: $time,

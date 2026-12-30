@@ -33,7 +33,7 @@ public final class LiveTVPlaybackSourceAuthority {
     }
 
     public func allows(
-        _ channel: LiveTVPrototypeChannel, configuration: LiveTVSourcesConfiguration
+        _ channel: LiveTVChannel, configuration: LiveTVSourcesConfiguration
     ) -> Bool {
         guard channel.source != .plozz else { return true }
         do {

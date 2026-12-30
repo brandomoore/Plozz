@@ -47,7 +47,7 @@ struct LiveTVChannelIdentityRecord: Codable, Sendable {
 struct LiveTVChannelIdentity {
     let key: SymmetricKey
 
-    static func portableNativeID(for channel: LiveTVPrototypeChannel) -> String? {
+    static func portableNativeID(for channel: LiveTVChannel) -> String? {
         let identity = LiveTVStreamIdentity(url: channel.streamURL)
         if let native = identity.nativeID, let provider = identity.provider {
             return "provider:" + provider.rawValue + ":" + native
@@ -135,7 +135,7 @@ struct LiveTVChannelIdentity {
             }
         }
         var used = Set<String>()
-        var channels: [LiveTVPrototypeChannel] = []
+        var channels: [LiveTVChannel] = []
         var migrated: [String: String] = [:]
         var reviews: [LiveTVIdentityReview] = []
         let scopedLegacy = LiveTVConfiguredSources.scope(playlist, to: sourceID)
@@ -238,7 +238,7 @@ enum LiveTVIdentityDigest {
     }
 }
 
-extension LiveTVPrototypeChannel {
+extension LiveTVChannel {
     func replacingIdentity(id: String, sourceID: String?) -> Self {
         Self(
             id: id, number: number, name: name, category: category, symbol: symbol, accent: accent,

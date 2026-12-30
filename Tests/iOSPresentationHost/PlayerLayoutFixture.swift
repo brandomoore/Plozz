@@ -344,10 +344,10 @@ struct PlayerLayoutFixture: View {
         @State private var channel = 0
         @State private var scrubStarts = 0
         @State private var phaseIndex = 0
-        @State private var guide = LiveTVPrototypeModel(
-            now: Date(), channels: Array(LiveTVPrototypeModel().channels.prefix(4))
+        @State private var guide = LiveTVModel(
+            now: Date(), channels: Array(LiveTVModel().channels.prefix(4))
         )
-        @State private var guideImports = LiveTVPrototypeImportModel(configuration: .init())
+        @State private var guideImports = LiveTVImportModel(configuration: .init())
         @FocusState private var focus: LiveChannelControl?
         private let input: LiveChannelInput
         private let now = Date()

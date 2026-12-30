@@ -9,11 +9,11 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let playlist = source()
         let loader = ConfiguredImportLoader(playlists: [playlist.playlistURL: m3u])
         var authorized = true
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: .init(playlists: [playlist]), loader: loader,
             catalogIsAuthorized: { authorized }
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 1)
         authorized = false
@@ -40,8 +40,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             playlists: [first.playlistURL: m3u, second.playlistURL: m3u],
             guides: [firstGuide: xml(title: "First", now: now), secondGuide: xml(title: "Second", now: now)]
         )
-        let imports = LiveTVPrototypeImportModel(configuration: .init(playlists: [first, second]), loader: loader)
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let imports = LiveTVImportModel(configuration: .init(playlists: [first, second]), loader: loader)
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         let channels = model.channels
         await loader.failPlaylist(first.playlistURL)
@@ -71,11 +71,11 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let playlist = source(isEnabled: false)
         let loader = ConfiguredImportLoader()
         var authorized = true
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: .init(playlists: [playlist]), loader: loader,
             catalogIsAuthorized: { authorized }
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         for id in ["removed", playlist.id] {
             do {
                 try await imports.reloadSource(id, into: model)
@@ -105,8 +105,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             playlists: [playlist.playlistURL: declaringGuides(guides)],
             guides: Dictionary(uniqueKeysWithValues: selected.map { ($0, xml(title: "Schedule", now: now)) })
         )
-        let imports = LiveTVPrototypeImportModel(configuration: .init(playlists: [playlist]), loader: loader)
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let imports = LiveTVImportModel(configuration: .init(playlists: [playlist]), loader: loader)
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 1)
         XCTAssertEqual(imports.playlistPhase, .loaded)
@@ -123,8 +123,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let declared = (0..<101).map { URL(string: "https://example.test/guide/\($0).xml")! }
         let playlist = source(guides: preferred)
         let loader = ConfiguredImportLoader(playlists: [playlist.playlistURL: declaringGuides(declared)])
-        let imports = LiveTVPrototypeImportModel(configuration: .init(playlists: [playlist]), loader: loader)
-        let model = LiveTVPrototypeModel(channels: [])
+        let imports = LiveTVImportModel(configuration: .init(playlists: [playlist]), loader: loader)
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 1)
         XCTAssertEqual(imports.guideSources.map(\.source.url), preferred + [declared[0]])
@@ -138,8 +138,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         playlist.discoversPlaylistGuides = false
         let guides = (0..<101).map { URL(string: "https://example.test/guide/\($0).xml")! }
         let loader = ConfiguredImportLoader(playlists: [playlist.playlistURL: declaringGuides(guides)])
-        let imports = LiveTVPrototypeImportModel(configuration: .init(playlists: [playlist]), loader: loader)
-        let model = LiveTVPrototypeModel(channels: [])
+        let imports = LiveTVImportModel(configuration: .init(playlists: [playlist]), loader: loader)
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 1)
         XCTAssertEqual(imports.guideSources.map(\.source.url), Array(guides.prefix(32)))
@@ -160,10 +160,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             playlists: [playlist.playlistURL: declaringGuides(guides)],
             guides: Dictionary(uniqueKeysWithValues: guides.map { ($0, xml(title: "Schedule", now: now)) })
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: .init(playlists: [playlist]), loader: loader
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 1)
         XCTAssertEqual(imports.guideSources.map(\.source.url), guides)
@@ -176,8 +176,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
 
     func testDefaultImporterNeverSelectsOrLoadsPublicFeeds() async {
         let loader = ConfiguredImportLoader()
-        let imports = LiveTVPrototypeImportModel(loader: loader)
-        await imports.reload(into: LiveTVPrototypeModel(channels: []))
+        let imports = LiveTVImportModel(loader: loader)
+        await imports.reload(into: LiveTVModel(channels: []))
         XCTAssertEqual(imports.configuration, .empty)
         XCTAssertNil(imports.playlistURL)
         XCTAssertTrue(imports.guideSources.isEmpty)
@@ -190,8 +190,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
     func testExplicitPlaylistDoesNotImplicitlyAddPublicGuides() async {
         let playlist = source()
         let loader = ConfiguredImportLoader(playlists: [playlist.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(playlistURL: playlist.playlistURL, loader: loader)
-        await imports.reload(into: LiveTVPrototypeModel(channels: []))
+        let imports = LiveTVImportModel(playlistURL: playlist.playlistURL, loader: loader)
+        await imports.reload(into: LiveTVModel(channels: []))
         XCTAssertTrue(imports.guideSources.isEmpty)
         let calls = await loader.calls
         XCTAssertEqual(calls.playlists, [playlist.playlistURL])
@@ -200,8 +200,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
     #endif
 
     func testApplyingAnAlreadyEmptyConfigurationClearsAnExistingCatalogImmediately() throws {
-        let model = LiveTVPrototypeModel(channels: try LiveTVPlaylistParser().parse(m3u).channels)
-        let imports = LiveTVPrototypeImportModel(configuration: .empty, loader: ConfiguredImportLoader())
+        let model = LiveTVModel(channels: try LiveTVPlaylistParser().parse(m3u).channels)
+        let imports = LiveTVImportModel(configuration: .empty, loader: ConfiguredImportLoader())
         try imports.applyConfiguration(.empty, into: model)
         XCTAssertTrue(model.channels.isEmpty)
         XCTAssertNil(imports.playlistURL)
@@ -213,9 +213,9 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             LiveTVSourcesConfiguration(playlists: [source(isEnabled: false)])
         ] {
             let loader = ConfiguredImportLoader()
-            let model = LiveTVPrototypeModel(channels: try LiveTVPlaylistParser().parse(m3u).channels)
+            let model = LiveTVModel(channels: try LiveTVPlaylistParser().parse(m3u).channels)
             model.tune(model.channels[0].id)
-            let imports = LiveTVPrototypeImportModel(configuration: configuration, loader: loader)
+            let imports = LiveTVImportModel(configuration: configuration, loader: loader)
             await imports.reload(into: model)
             XCTAssertTrue(model.channels.isEmpty)
             XCTAssertNil(model.playingChannelID)
@@ -232,10 +232,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
     func testPlaylistWithoutGuideIsValidAndOnlyUsesItsConfiguredAddress() async throws {
         let playlist = source()
         let loader = ConfiguredImportLoader(playlists: [playlist.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [playlist]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let channel = try XCTUnwrap(model.channels.first)
         XCTAssertEqual(imports.playlistPhase, .loaded)
@@ -260,10 +260,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             playlists: [first.playlistURL: m3u, second.playlistURL: m3u],
             guides: [guideURL: xml(title: "Same schedule", now: now)]
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 2)
         XCTAssertEqual(Set(model.channels.map(\.id)).count, 2)
@@ -289,10 +289,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let first = source(id: "one")
         let second = source(id: "two")
         let loader = ConfiguredImportLoader(playlists: [first.playlistURL: m3u, second.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let ids = Set(model.channels.map(\.id))
         let favorite = try XCTUnwrap(model.channels.first?.id)
@@ -313,10 +313,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let first = source(id: "one")
         let second = source(id: "two")
         let loader = ConfiguredImportLoader(playlists: [first.playlistURL: m3u, second.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let original = model.channels
         await loader.failPlaylist(second.playlistURL)
@@ -334,10 +334,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let first = source(id: "missing")
         let second = source(id: "working")
         let loader = ConfiguredImportLoader(playlists: [second.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(model.channels.count, 1)
         XCTAssertEqual(Set(imports.playlistSourceIDByChannel.values), [second.id])
@@ -352,10 +352,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let loader = ConfiguredImportLoader(
             playlists: [playlist.playlistURL: m3u], guides: [guideURL: xml(title: "Schedule", now: now)]
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [playlist]), loader: loader
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         let originalID = try XCTUnwrap(model.channels.first?.id)
         let guideID = try XCTUnwrap(imports.guideSources.first?.id)
@@ -384,10 +384,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             playlists: [playlist.playlistURL: m3u],
             guides: [firstGuide: xml(title: "First", now: now), secondGuide: xml(title: "Second", now: now)]
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [playlist]), loader: loader
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         let firstID = try XCTUnwrap(imports.guideSources.first?.id)
         try imports.setSourceEnabled(firstID, enabled: false, into: model)
@@ -412,10 +412,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             playlists: [first.playlistURL: m3u, second.playlistURL: m3u, edited.playlistURL: m3u],
             guides: [guideURL: xml(title: "Old schedule", now: now)]
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         await imports.reload(into: model)
         let previousIDs = Set(model.channels.map(\.id))
         try imports.applyConfiguration(LiveTVSourcesConfiguration(playlists: [edited, second]), into: model)
@@ -429,10 +429,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
     func testRemovingAllSourcesImmediatelyClearsPlaybackAndListingsButNotSavedFavorites() async throws {
         let playlist = source()
         let loader = ConfiguredImportLoader(playlists: [playlist.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [playlist]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let channel = try XCTUnwrap(model.channels.first)
         model.toggleFavorite(channel.id)
@@ -456,10 +456,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             playlists: [first.playlistURL: m3u, second.playlistURL: m3u],
             suspendedPlaylist: first.playlistURL, started: started
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let old = Task { await imports.reload(into: model) }
         await fulfillment(of: [started], timeout: 2)
         try imports.applyConfiguration(LiveTVSourcesConfiguration(playlists: [second]), into: model)
@@ -483,10 +483,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
             guides: [oldURL: xml(title: "Stale", now: now), newURL: xml(title: "Current", now: now)],
             suspendedGuide: oldURL, started: started
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [playlist]), loader: loader
         )
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let model = LiveTVModel(now: now, channels: [])
         let old = Task { await imports.reload(into: model) }
         await fulfillment(of: [started], timeout: 2)
         var edited = playlist
@@ -507,10 +507,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let loader = ConfiguredImportLoader(
             playlists: [playlist.playlistURL: m3u], suspendedPlaylist: playlist.playlistURL, started: started
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [playlist]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let task = Task { await imports.reload(into: model) }
         await fulfillment(of: [started], timeout: 2)
         try imports.applyConfiguration(.empty, into: model)
@@ -528,10 +528,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let loader = ConfiguredImportLoader(
             playlists: [playlist.playlistURL: m3u], suspendedPlaylist: playlist.playlistURL, started: started
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [playlist]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         let task = Task { await imports.reload(into: model) }
         await fulfillment(of: [started], timeout: 2)
         task.cancel()
@@ -547,10 +547,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let first = source(id: "without-guide")
         let second = source(id: "with-guide", guides: [URL(string: "https://example.test/missing.xml")!])
         let loader = ConfiguredImportLoader(playlists: [first.playlistURL: m3u, second.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let channel = try XCTUnwrap(model.channels.first {
             imports.playlistSourceIDByChannel[$0.id] == first.id
@@ -571,8 +571,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let playlist = try XCTUnwrap(configuration.playlists.first)
         XCTAssertEqual(playlist.guideURLs, LiveTVGuideSource.recognizedSources.map(\.url))
         let loader = ConfiguredImportLoader(playlists: [playlist.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(configuration: configuration, loader: loader)
-        let model = LiveTVPrototypeModel(channels: [])
+        let imports = LiveTVImportModel(configuration: configuration, loader: loader)
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let parsed = try LiveTVPlaylistParser().parse(m3u)
         XCTAssertEqual(model.channels.map(\.id), parsed.channels.map(\.id))
@@ -584,8 +584,8 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let playlist = source()
         let loader = ConfiguredImportLoader(playlists: [playlist.playlistURL: m3u])
         let invalid = LiveTVSourcesConfiguration(playlists: [playlist, playlist])
-        let imports = LiveTVPrototypeImportModel(configuration: invalid, loader: loader)
-        let model = LiveTVPrototypeModel(channels: [])
+        let imports = LiveTVImportModel(configuration: invalid, loader: loader)
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         XCTAssertEqual(imports.playlistFailure, .invalidPlaylist)
         let calls = await loader.calls
@@ -603,10 +603,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let first = source(id: "one")
         let second = source(id: "two")
         let loader = ConfiguredImportLoader(playlists: [first.playlistURL: m3u, second.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let firstChannel = try XCTUnwrap(model.channels.first { $0.playlistSourceID == first.id })
         let secondChannel = try XCTUnwrap(model.channels.first { $0.playlistSourceID == second.id })
@@ -633,10 +633,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let first = source(id: "one")
         let second = source(id: "two")
         let loader = ConfiguredImportLoader(playlists: [first.playlistURL: m3u, second.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         model.playlistSourceID = first.id
         let visibleIDs = model.visibleChannels.map(\.id)
@@ -656,10 +656,10 @@ final class LiveTVConfiguredImportTests: XCTestCase {
         let first = source(id: "one")
         let second = source(id: "two")
         let loader = ConfiguredImportLoader(playlists: [first.playlistURL: m3u, second.playlistURL: m3u])
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: LiveTVSourcesConfiguration(playlists: [first, second]), loader: loader
         )
-        let model = LiveTVPrototypeModel(isLargeCatalog: true, channels: [])
+        let model = LiveTVModel(isLargeCatalog: true, channels: [])
         await imports.reload(into: model)
         model.playlistSourceID = first.id
         XCTAssertEqual(model.visibleChannels.count, 2_500)
@@ -744,7 +744,7 @@ private actor ConfiguredImportLoader: LiveTVSourceLoading {
         return try LiveTVPlaylistParser(baseURL: url).parse(playlist)
     }
 
-    func loadGuide(from url: URL, channels: [LiveTVPrototypeChannel], now: Date) async throws -> LiveTVGuideImport {
+    func loadGuide(from url: URL, channels: [LiveTVChannel], now: Date) async throws -> LiveTVGuideImport {
         calls.guides.append(url)
         submittedChannels.append(channels.map(\.id))
         if url == suspendedGuide {

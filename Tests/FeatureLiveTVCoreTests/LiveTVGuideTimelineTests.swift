@@ -32,8 +32,8 @@ final class LiveTVGuideTimelineTests: XCTestCase {
 
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func program(_ id: String, _ from: TimeInterval, _ to: TimeInterval) -> LiveTVPrototypeProgram {
-        LiveTVPrototypeProgram(
+    private func program(_ id: String, _ from: TimeInterval, _ to: TimeInterval) -> LiveTVProgram {
+        LiveTVProgram(
             id: id, channelID: "channel", title: id, subtitle: "",
             start: start.addingTimeInterval(from), end: start.addingTimeInterval(to)
         )

@@ -26,8 +26,8 @@ final class LiveTVProgramPlayerInfoTests: XCTestCase {
         XCTAssertEqual(info.summary, "Synopsis.")
     }
 
-    private func program(subtitle: String, episode: String?, artwork: URL? = nil) -> LiveTVPrototypeProgram {
-        LiveTVPrototypeProgram(
+    private func program(subtitle: String, episode: String?, artwork: URL? = nil) -> LiveTVProgram {
+        LiveTVProgram(
             id: "p", channelID: "c", title: "Show", subtitle: subtitle,
             start: start, end: start.addingTimeInterval(3_600),
             details: LiveTVProgramDetails(description: "Synopsis.", episode: episode, artworkURL: artwork)

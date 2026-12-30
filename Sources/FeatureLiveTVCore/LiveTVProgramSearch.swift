@@ -21,12 +21,12 @@ public struct LiveTVProgramSearchMatcher: Sendable {
 
 struct LiveTVProgramSearchResults {
     let limit: Int
-    private var heap: [LiveTVPrototypeProgram] = []
+    private var heap: [LiveTVProgram] = []
     private var ids: Set<String> = []
 
     init(limit: Int) { self.limit = min(max(0, limit), 500) }
 
-    mutating func insert(_ program: LiveTVPrototypeProgram) {
+    mutating func insert(_ program: LiveTVProgram) {
         guard limit > 0, !ids.contains(program.id) else { return }
         if heap.count < limit {
             heap.append(program)
@@ -54,9 +54,9 @@ struct LiveTVProgramSearchResults {
         }
     }
 
-    var sorted: [LiveTVPrototypeProgram] { heap.sorted(by: Self.precedes) }
+    var sorted: [LiveTVProgram] { heap.sorted(by: Self.precedes) }
 
-    private static func precedes(_ lhs: LiveTVPrototypeProgram, _ rhs: LiveTVPrototypeProgram) -> Bool {
+    private static func precedes(_ lhs: LiveTVProgram, _ rhs: LiveTVProgram) -> Bool {
         lhs.start == rhs.start ? lhs.id < rhs.id : lhs.start < rhs.start
     }
 }

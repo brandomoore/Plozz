@@ -57,10 +57,10 @@ struct CarPlayLiveCategory: Equatable {
     let kind: Kind
     let title: String // l10n:content - provider category or already localized CarPlay label.
     let symbolName: String
-    let channels: [LiveTVPrototypeChannel]
+    let channels: [LiveTVChannel]
 
     static func build(
-        from channels: [LiveTVPrototypeChannel],
+        from channels: [LiveTVChannel],
         favoriteIDs: Set<String>,
         orderedCategories: [String],
         favoritesTitle: String,
@@ -80,7 +80,7 @@ struct CarPlayLiveCategory: Equatable {
             name.trimmingCharacters(in: .whitespacesAndNewlines)
                 .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
         }
-        var groups: [String: [LiveTVPrototypeChannel]] = [:]
+        var groups: [String: [LiveTVChannel]] = [:]
         var categoryNames = orderedCategories
         for channel in channels {
             var seen = Set<String>()
@@ -111,9 +111,9 @@ struct CarPlayLiveRowPresentation: Equatable {
     let progress: CGFloat
 
     init(
-        channel: LiveTVPrototypeChannel,
-        current: LiveTVPrototypeProgram?,
-        next: LiveTVPrototypeProgram?,
+        channel: LiveTVChannel,
+        current: LiveTVProgram?,
+        next: LiveTVProgram?,
         now: Date,
         locale: Locale,
         timeZone: TimeZone = .current,
@@ -158,8 +158,8 @@ struct CarPlayLiveRowPresentation: Equatable {
 
 enum CarPlayLiveNowPlayingPresentation {
     static func info(
-        channel: LiveTVPrototypeChannel,
-        program: LiveTVPrototypeProgram?,
+        channel: LiveTVChannel,
+        program: LiveTVProgram?,
         now: Date,
         behindLiveSeconds: TimeInterval,
         isPaused: Bool,
@@ -211,7 +211,7 @@ enum CarPlayLiveNowPlayingPresentation {
         return result
     }
 
-    private static func resolvedSubtitle(for program: LiveTVPrototypeProgram) -> String? {
+    private static func resolvedSubtitle(for program: LiveTVProgram) -> String? {
         let candidates = [program.subtitle, program.details?.episode ?? ""]
         for raw in candidates {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,7 +243,7 @@ enum CarPlayLiveArtwork {
     }
 
     static func cachedListLogo(
-        for channel: LiveTVPrototypeChannel,
+        for channel: LiveTVChannel,
         size: CGSize,
         scale: CGFloat,
         progress: CGFloat? = nil
@@ -256,15 +256,15 @@ enum CarPlayLiveArtwork {
         return adaptiveBadgeImage(channelName: channel.name, size: size, scale: scale, progress: progress)
     }
 
-    static func cachedNowPlayingLogo(for channel: LiveTVPrototypeChannel) -> MPMediaItemArtwork? {
+    static func cachedNowPlayingLogo(for channel: LiveTVChannel) -> MPMediaItemArtwork? {
         guard let logoURL = channel.logoURL,
               let resolved = ChannelLogoUIKitLoader.cached(for: logoURL, prefersLight: false) else { return nil }
         return nowPlayingLogoArtwork(resolved: resolved, channelName: channel.name)
     }
 
     static func loadNowPlayingArtwork(
-        channel: LiveTVPrototypeChannel,
-        program: LiveTVPrototypeProgram?,
+        channel: LiveTVChannel,
+        program: LiveTVProgram?,
         imageLoader: @MainActor (URL) async -> UIImage? = {
             await ArtworkImageCache.shared.image(for: $0, variant: .landscapeCard)
         },

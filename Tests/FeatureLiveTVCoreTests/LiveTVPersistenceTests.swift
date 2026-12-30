@@ -5,10 +5,10 @@ import XCTest
 @testable import FeatureLiveTVCore
 
 @MainActor
-final class LiveTVPrototypePersistenceTests: XCTestCase {
+final class LiveTVPersistenceTests: XCTestCase {
     func testScanHidingIsTransientAndAppliesToEveryCatalogProjection() throws {
         let store = PreferencesFixtureStore()
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         model.toggleFavorite("0")
         XCTAssertTrue(model.hideChannel(channels[1]))
         let saved = store.value
@@ -31,11 +31,11 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
         model.setScanHiddenChannelIDs([])
         XCTAssertEqual(model.unhiddenCatalogChannels.map(\.id), ["0", "2", "3"])
         XCTAssertTrue(model.visibleChannels.isEmpty)
-        XCTAssertTrue(LiveTVPrototypeModel(channels: channels, preferencesStore: store).scanHiddenChannelIDs.isEmpty)
+        XCTAssertTrue(LiveTVModel(channels: channels, preferencesStore: store).scanHiddenChannelIDs.isEmpty)
     }
 
     func testPreferenceAndGuideFacetsPreserveObservationThroughPublicProperties() async throws {
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: PreferencesFixtureStore())
+        let model = LiveTVModel(channels: channels, preferencesStore: PreferencesFixtureStore())
         let favoriteChanged = expectation(description: "Favorite getter observes its facet")
         let guideChanged = expectation(description: "Guide getter observes its facet")
         withObservationTracking {
@@ -57,7 +57,7 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
     }
 
     func testIndexedGuideEntryPreservesObservationWhenCatalogChanges() async throws {
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
         let row = LiveTVGuideRowID(channelID: channels[0].id)
         let entryChanged = expectation(description: "Indexed guide entry observes publication")
         withObservationTracking {
@@ -72,7 +72,7 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
     }
 
     func testEqualSizeLineupReplacementNotifiesRevisionOnlyObservers() async throws {
-        let model = LiveTVPrototypeModel(channels: channels)
+        let model = LiveTVModel(channels: channels)
         let channelsChanged = expectation(description: "channel revision")
         let guideChanged = expectation(description: "guide revision")
         withObservationTracking { _ = model.channelsRevision } onChange: { channelsChanged.fulfill() }
@@ -98,7 +98,7 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
         let supplied = channels.enumerated().map {
             $0.element.replacingIdentity(id: $0.element.id, sourceID: $0.offset == 3 ? "unapproved" : "allowed")
         }
-        let model = LiveTVPrototypeModel(channels: supplied, preferencesStore: PreferencesFixtureStore())
+        let model = LiveTVModel(channels: supplied, preferencesStore: PreferencesFixtureStore())
         XCTAssertTrue(model.hideChannel(supplied[1]))
         model.query = "No matching channel"
         model.favoritesOnly = true
@@ -108,7 +108,7 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
 
     func testUnhiddenCatalogPickerIgnoresBrowseFiltersAndNeverReintroducesRemovedChannels() throws {
         let store = PreferencesFixtureStore()
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         XCTAssertTrue(model.hideChannel(channels[1]))
         model.toggleFavorite("0")
         model.query = "No channel matches this query"
@@ -135,7 +135,7 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
             favoriteChannels: [.init(id: "old", name: "Saved name")],
             channelOverrides: ["old": .init(name: "Custom", category: "News")]
         )
-        let model = LiveTVPrototypeModel(channels: [], preferencesStore: store)
+        let model = LiveTVModel(channels: [], preferencesStore: store)
         XCTAssertTrue(model.migrateChannelIDs(["old": "durable"]))
         XCTAssertEqual(store.value.favoriteIDs, ["durable", "other"])
         XCTAssertEqual(store.value.favoriteOrder, ["other", "durable"])
@@ -147,14 +147,14 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
 
     func testBrowseAndCustomMetadataPersistWithoutPlaybackOrQuery() {
         let store = PreferencesFixtureStore()
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         XCTAssertTrue(model.setMetadataOverride(.init(name: "My news", language: "English", country: "US"), channelID: "0"))
         model.language = "English"
         model.country = "US"
         model.sort = .name
         model.query = "news"
         model.tune("0")
-        let restored = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let restored = LiveTVModel(channels: channels, preferencesStore: store)
         XCTAssertEqual(restored.language, "English")
         XCTAssertEqual(restored.country, "US")
         XCTAssertEqual(restored.sort, .name)
@@ -166,7 +166,7 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
     func testSavedPreferencesSurviveAnInitiallyEmptyOrTemporarilyUnavailableCatalog() throws {
         let store = PreferencesFixtureStore()
         store.value = LiveTVPreferences(favoriteIDs: ["1"], recentChannelIDs: ["2", "1"])
-        let model = LiveTVPrototypeModel(channels: [], preferencesStore: store)
+        let model = LiveTVModel(channels: [], preferencesStore: store)
         XCTAssertEqual(model.favoriteIDs, ["1"])
         XCTAssertEqual(model.recentChannelIDs, ["2", "1"])
         XCTAssertTrue(model.guideChannels.isEmpty)
@@ -181,23 +181,23 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
 
     func testMutationsAreRestoredByANewModel() {
         let store = PreferencesFixtureStore()
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         model.toggleFavorite("1")
         for id in ["0", "1", "2", "3", "1"] {
             model.tune(id)
             XCTAssertTrue(model.recordWatched(id))
         }
-        let reopened = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let reopened = LiveTVModel(channels: channels, preferencesStore: store)
         XCTAssertEqual(reopened.favoriteIDs, ["1"])
         XCTAssertEqual(reopened.recentChannelIDs, ["1", "3", "2"])
         XCTAssertEqual(reopened.guideChannels.filter { $0.channel.id == "1" }.map(\.section), [.recent, .favorites, .channels])
         reopened.toggleFavorite("1")
-        XCTAssertTrue(LiveTVPrototypeModel(channels: channels, preferencesStore: store).favoriteIDs.isEmpty)
+        XCTAssertTrue(LiveTVModel(channels: channels, preferencesStore: store).favoriteIDs.isEmpty)
     }
 
     func testPreviewAndFailedOrStaleConfirmationDoNotPersistHistory() throws {
         let store = PreferencesFixtureStore()
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         let preview = LiveTVPreviewController(model: model)
         preview.focus("0")
         XCTAssertTrue(preview.commitPreview(try XCTUnwrap(preview.pendingRequest)))
@@ -217,7 +217,7 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
         let store = PreferencesFixtureStore()
         store.value = LiveTVPreferences(favoriteIDs: ["1"], recentChannelIDs: ["2"])
         store.failLoad = true
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         XCTAssertEqual(model.preferencesIssue, .loadFailed)
         model.dismissPreferencesIssue()
         model.toggleFavorite("0")
@@ -238,7 +238,7 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
 
     func testFailedSaveIsVisibleAndRetryCommitsTheOriginalMutation() {
         let store = PreferencesFixtureStore()
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: store)
+        let model = LiveTVModel(channels: channels, preferencesStore: store)
         store.failSave = true
         model.toggleFavorite("1")
         XCTAssertEqual(model.preferencesIssue, .saveFailed)
@@ -255,8 +255,8 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
     func testEachModelKeepsItsInjectedProfileStoreWhenAnotherProfileOpens() {
         let firstStore = PreferencesFixtureStore()
         let secondStore = PreferencesFixtureStore()
-        let first = LiveTVPrototypeModel(channels: channels, preferencesStore: firstStore)
-        let second = LiveTVPrototypeModel(channels: channels, preferencesStore: secondStore)
+        let first = LiveTVModel(channels: channels, preferencesStore: firstStore)
+        let second = LiveTVModel(channels: channels, preferencesStore: secondStore)
         first.toggleFavorite("0")
         first.tune("1")
         first.recordWatched("1")
@@ -269,9 +269,9 @@ final class LiveTVPrototypePersistenceTests: XCTestCase {
         XCTAssertEqual(secondStore.value.recentChannelIDs, ["3"])
     }
 
-    private var channels: [LiveTVPrototypeChannel] {
+    private var channels: [LiveTVChannel] {
         (0..<4).map {
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "\($0)", number: $0, name: "Channel \($0)", category: "News",
                 symbol: "tv", accent: 0, source: .iptv, tagline: ""
             )

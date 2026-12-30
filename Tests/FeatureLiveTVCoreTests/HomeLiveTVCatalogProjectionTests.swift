@@ -8,9 +8,9 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
         let source = LiveTVServerSource(id: "antenna", name: "Antenna", accountID: "house")
         let context = LiveTVAuthorizedServerProvider(accountID: source.accountID, authorizationID: "active",
                                                      kind: .iptv, provider: HomeServerProvider())
-        let imports = LiveTVPrototypeImportModel(configuration: .init(servers: [source]),
+        let imports = LiveTVImportModel(configuration: .init(servers: [source]),
                                                  serverProviderResolver: { _ in context })
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         func replace(_ channels: [ServerLiveTVChannel], as identity: String = "active") async -> Bool {
             await imports.restoreCachedServerCatalogs(into: model,
                 replacing: (source, identity, .init(channels: channels, supportsGuide: false)))
@@ -60,7 +60,7 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
         let config = LiveTVSourcesConfiguration(playlists: [source])
         let auth = try fixture.authorization(config)
         let channels = (0..<5_000).map { index in
-            LiveTVPrototypeChannel(
+            LiveTVChannel(
                 id: "channel-\(index)", number: index, name: "Channel \(index)",
                 category: "TV", symbol: "tv", accent: 0, source: .iptv, tagline: "",
                 logoURL: URL(string: "https://example.test/logo?token=artwork-credential"),
@@ -68,10 +68,10 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
                 configuredSourceID: source.id
             )
         }
-        let model = LiveTVPrototypeModel(channels: channels, preferencesStore: HomePreferences(
+        let model = LiveTVModel(channels: channels, preferencesStore: HomePreferences(
             value: .init(favoriteIDs: ["channel-4000"], recentChannelIDs: ["channel-4500"])
         ))
-        let imports = LiveTVPrototypeImportModel(configuration: config, loader: loader)
+        let imports = LiveTVImportModel(configuration: config, loader: loader)
         var resolverCalls = 0
         func snapshot() -> HomeLiveTVSnapshot {
             HomeLiveTVCatalogProjection.snapshot(
@@ -134,10 +134,10 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
         let context = LiveTVAuthorizedServerProvider(
             accountID: source.accountID, authorizationID: "provider-auth", kind: .iptv, provider: provider
         )
-        let imports = LiveTVPrototypeImportModel(
+        let imports = LiveTVImportModel(
             configuration: config, loader: HomeNoLoadSource(), serverProviderResolver: { _ in context }
         )
-        let model = LiveTVPrototypeModel(channels: [])
+        let model = LiveTVModel(channels: [])
         await imports.reload(into: model)
         let before = await provider.calls
         let snapshot = HomeLiveTVCatalogProjection.snapshot(
@@ -218,7 +218,7 @@ private actor HomeNoLoadSource: LiveTVSourceLoading {
         reads += 1
         throw CancellationError()
     }
-    func loadGuide(from url: URL, channels: [LiveTVPrototypeChannel], now: Date) async throws -> LiveTVGuideImport {
+    func loadGuide(from url: URL, channels: [LiveTVChannel], now: Date) async throws -> LiveTVGuideImport {
         reads += 1
         throw CancellationError()
     }

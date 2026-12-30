@@ -15,11 +15,11 @@ public struct LiveTVLibraryChannelReference: Equatable, Sendable {
 /// Keep prepared streams in memory only because resolved URLs and headers can contain credentials.
 public struct LiveTVPreparedStream: Identifiable, Equatable, Sendable {
     public let id: UUID
-    public let channel: LiveTVPrototypeChannel
+    public let channel: LiveTVChannel
     public let input: LiveChannelInput
     public let authorizationID: String?
     public let serverReference: LiveTVServerChannelReference?
-    public var archiveProgram: LiveTVPrototypeProgram? = nil
+    public var archiveProgram: LiveTVProgram? = nil
 
     public var resolvedURL: URL? {
         switch input {
@@ -168,10 +168,10 @@ public final class LiveTVPlaybackPreparation {
     @ObservationIgnored private var serverProviderResolver: LiveTVServerProviderResolver
     @ObservationIgnored private var authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
     @ObservationIgnored private let playlistReplayResolver: (@MainActor @Sendable (
-        LiveTVPrototypeChannel, LiveTVPrototypeProgram, Date
+        LiveTVChannel, LiveTVProgram, Date
     ) throws -> LiveChannelInput)?
     @ObservationIgnored private let libraryChannelResolver: @MainActor @Sendable (
-        LiveTVPrototypeChannel
+        LiveTVChannel
     ) throws -> LiveTVLibraryChannelReference?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var currentBinding: Binding?
@@ -188,10 +188,10 @@ public final class LiveTVPlaybackPreparation {
         serverProviderResolver: @escaping LiveTVServerProviderResolver = { _ in nil },
         authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)? = nil,
         playlistReplayResolver: (@MainActor @Sendable (
-            LiveTVPrototypeChannel, LiveTVPrototypeProgram, Date
+            LiveTVChannel, LiveTVProgram, Date
         ) throws -> LiveChannelInput)? = nil,
         libraryChannelResolver: @escaping @MainActor @Sendable (
-            LiveTVPrototypeChannel
+            LiveTVChannel
         ) throws -> LiveTVLibraryChannelReference? = { _ in nil }
     ) {
         self.serverProviderResolver = serverProviderResolver
@@ -222,9 +222,9 @@ public final class LiveTVPlaybackPreparation {
     /// after each await. Visible guide rows are not proof of authorization.
     @discardableResult
     public func prepare(
-        _ channel: LiveTVPrototypeChannel,
+        _ channel: LiveTVChannel,
         serverReference: LiveTVServerChannelReference? = nil,
-        archiveProgram: LiveTVPrototypeProgram? = nil,
+        archiveProgram: LiveTVProgram? = nil,
         isAuthorized: @escaping @MainActor @Sendable () -> Bool,
         commit: @MainActor () -> Bool = { true },
         accept: @MainActor () -> Bool
@@ -251,9 +251,9 @@ public final class LiveTVPlaybackPreparation {
     }
 
     private func prepareCandidate(
-        _ channel: LiveTVPrototypeChannel,
+        _ channel: LiveTVChannel,
         serverReference: LiveTVServerChannelReference?,
-        archiveProgram: LiveTVPrototypeProgram?,
+        archiveProgram: LiveTVProgram?,
         requestID: UUID,
         isAuthorized: @escaping @MainActor @Sendable () -> Bool,
         commit: @MainActor () -> Bool,
@@ -496,7 +496,7 @@ public final class LiveTVPlaybackPreparation {
     }
 
     private struct Binding: Sendable {
-        let channel: LiveTVPrototypeChannel
+        let channel: LiveTVChannel
         let reference: LiveTVServerChannelReference?
         let context: LiveTVAuthorizedServerProvider?
         let library: LiveTVLibraryChannelReference?
@@ -525,7 +525,7 @@ public final class LiveTVPlaybackPreparation {
     }
 
     private func makeBinding(
-        channel: LiveTVPrototypeChannel,
+        channel: LiveTVChannel,
         reference: LiveTVServerChannelReference?,
         isAuthorized: @escaping @MainActor @Sendable () -> Bool
     ) throws -> Binding {
@@ -686,7 +686,7 @@ public final class LiveTVPlaybackPreparation {
         iptvCleanupIDs.remove(id)
     }
 
-    private static func source(for provider: ProviderKind) -> LiveTVPrototypeSource? {
+    private static func source(for provider: ProviderKind) -> LiveTVSource? {
         switch provider {
         case .jellyfin: .jellyfin
         case .emby: .emby

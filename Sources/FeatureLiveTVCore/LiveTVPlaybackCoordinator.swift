@@ -50,11 +50,11 @@ public final class LiveTVPlaybackCoordinator {
             && suppressedPreviewChannelID == nil
     }
 
-    @ObservationIgnored private let model: LiveTVPrototypeModel
+    @ObservationIgnored private let model: LiveTVModel
     @ObservationIgnored private let preview: LiveTVPreviewController
     @ObservationIgnored private let reference: @MainActor (String) -> LiveTVServerChannelReference?
     @ObservationIgnored private let authorizes: @MainActor @Sendable (
-        LiveTVPrototypeChannel, LiveTVServerChannelReference?
+        LiveTVChannel, LiveTVServerChannelReference?
     ) -> Bool
     @ObservationIgnored private let guideOnly: @MainActor (String) -> Bool
     @ObservationIgnored private var watchID: UUID?
@@ -73,20 +73,20 @@ public final class LiveTVPlaybackCoordinator {
     @ObservationIgnored private var hasPlayerPresentation = false
 
     private struct Target {
-        let channel: LiveTVPrototypeChannel
+        let channel: LiveTVChannel
         let reference: LiveTVServerChannelReference?
         let origin: LiveTVGuideRowID?
         let expandsPlayer: Bool
-        let archiveProgram: LiveTVPrototypeProgram?
+        let archiveProgram: LiveTVProgram?
     }
 
     public init(
-        model: LiveTVPrototypeModel,
+        model: LiveTVModel,
         preview: LiveTVPreviewController,
         preparation: LiveTVPlaybackPreparation,
         reference: @escaping @MainActor (String) -> LiveTVServerChannelReference?,
         isAuthorized: @escaping @MainActor @Sendable (
-            LiveTVPrototypeChannel, LiveTVServerChannelReference?
+            LiveTVChannel, LiveTVServerChannelReference?
         ) -> Bool,
         isGuideOnly: @escaping @MainActor (String) -> Bool = { _ in false }
     ) {
@@ -151,7 +151,7 @@ public final class LiveTVPlaybackCoordinator {
         _ channelID: String,
         origin: LiveTVGuideRowID? = nil,
         expandsPlayer: Bool = true,
-        archiveProgram: LiveTVPrototypeProgram? = nil
+        archiveProgram: LiveTVProgram? = nil
     ) -> Task<Bool, Never> {
         cancelWatch()
         guard isActive, isInteractionActive, let channel = model.channel(id: channelID) else {
@@ -456,7 +456,7 @@ public final class LiveTVPlaybackCoordinator {
     }
 
     private func authorization(
-        for channel: LiveTVPrototypeChannel,
+        for channel: LiveTVChannel,
         reference: LiveTVServerChannelReference?,
         boundary: UUID, requiresReplay: Bool = false
     ) -> @MainActor @Sendable () -> Bool {
@@ -482,10 +482,10 @@ public final class LiveTVPlaybackCoordinator {
 @MainActor
 public enum LiveTVPlaybackCatalogAuthorization {
     public static func allows(
-        _ channel: LiveTVPrototypeChannel,
+        _ channel: LiveTVChannel,
         reference: LiveTVServerChannelReference?,
-        model: LiveTVPrototypeModel,
-        imports: LiveTVPrototypeImportModel,
+        model: LiveTVModel,
+        imports: LiveTVImportModel,
         configuration: LiveTVSourcesConfiguration,
         libraryService: LibraryChannelService? = nil
     ) -> Bool {

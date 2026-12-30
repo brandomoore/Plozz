@@ -2,7 +2,7 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-extension LiveTVPrototypeImportModel {
+extension LiveTVImportModel {
     public static let serverGuideWarmupChannelLimit = 12
     public static let maximumServerGuideRequestDuration: TimeInterval = 48 * 3_600
     public static let maximumServerGuideChannelsPerRequest = 2_000
@@ -13,13 +13,13 @@ extension LiveTVPrototypeImportModel {
     }
 
     public func reloadServerGuides(
-        channelIDs: [String], from: Date, to: Date, into model: LiveTVPrototypeModel, force: Bool = false
+        channelIDs: [String], from: Date, to: Date, into model: LiveTVModel, force: Bool = false
     ) async {
         _ = await reloadServerGuidesResult(channelIDs: channelIDs, from: from, to: to, into: model, force: force)
     }
 
     func reloadServerGuidesResult(
-        channelIDs: [String], from: Date, to: Date, into model: LiveTVPrototypeModel, force: Bool
+        channelIDs: [String], from: Date, to: Date, into model: LiveTVModel, force: Bool
     ) async -> ReloadResult {
         await ServerLiveTVGuideRefreshScope.$current.withValue(ServerLiveTVGuideRefreshScope()) {
             await reloadServerGuideBatches(channelIDs: channelIDs, from: from, to: to, into: model, force: force)
@@ -27,7 +27,7 @@ extension LiveTVPrototypeImportModel {
     }
 
     private func reloadServerGuideBatches(
-        channelIDs: [String], from: Date, to: Date, into model: LiveTVPrototypeModel, force: Bool
+        channelIDs: [String], from: Date, to: Date, into model: LiveTVModel, force: Bool
     ) async -> ReloadResult {
         var seen = Set<String>()
         let requestedIDs = channelIDs.filter { seen.insert($0).inserted && serverChannelReferences[$0] != nil }
@@ -171,7 +171,7 @@ extension LiveTVPrototypeImportModel {
     private func publishGuideRows(
         _ rows: [ServerLiveTVProgramme], mode: GuideRowMode, window: LiveTVServerGuideWindowStatus,
         source: LiveTVServerSource, context: LiveTVAuthorizedServerProvider,
-        request: Int, sourceRevision: Int, into model: LiveTVPrototypeModel
+        request: Int, sourceRevision: Int, into model: LiveTVModel
     ) throws -> Int {
         try Task.checkCancellation()
         guard activeServerGuideRequests.contains(window.id),
@@ -253,7 +253,7 @@ extension LiveTVPrototypeImportModel {
     }
 
     public func gapState(
-        for channel: LiveTVPrototypeChannel, from: Date, to: Date
+        for channel: LiveTVChannel, from: Date, to: Date
     ) -> LiveTVGuideGapState {
         if serverChannelReferences[channel.id] != nil {
             return serverGuideState(channelID: channel.id, from: from, to: to)

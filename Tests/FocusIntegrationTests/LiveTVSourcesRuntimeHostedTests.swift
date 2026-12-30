@@ -521,7 +521,7 @@ final class LiveTVSourcesRuntimeHostedTests: XCTestCase {
         }
 
         func loadGuide(
-            from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+            from url: URL, channels: [LiveTVChannel], now: Date
         ) async throws -> LiveTVGuideImport {
             XCTFail("Presentation recovery must not refetch guides.")
             throw LiveTVSourceImportError.downloadFailed

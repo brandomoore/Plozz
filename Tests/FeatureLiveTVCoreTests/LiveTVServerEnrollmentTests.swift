@@ -25,7 +25,7 @@ final class LiveTVServerEnrollmentTests: XCTestCase {
 
     func testAllAuthorizedBackendsEnrollWithoutURLsOrTuningAndKeepStableIDs() async throws {
         let context = EnrollmentContext()
-        for kind in [LiveTVPrototypeSource.plex, .jellyfin, .emby, .iptv] {
+        for kind in [LiveTVSource.plex, .jellyfin, .emby, .iptv] {
             context.add(kind.rawValue, kind: kind, provider: EnrollmentProvider(
                 result: .init(status: .available, channelCount: 3)
             ))
@@ -236,7 +236,7 @@ private final class EnrollmentContext {
     var failConfigurationRead = false
     var saveCount = 0
 
-    func add(_ id: String, kind: LiveTVPrototypeSource = .jellyfin, provider: EnrollmentProvider) {
+    func add(_ id: String, kind: LiveTVSource = .jellyfin, provider: EnrollmentProvider) {
         choices.append(.init(id: id, name: "Fixture \(id)", userName: "User", kind: kind))
         providers[id] = provider
     }

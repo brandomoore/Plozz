@@ -1419,7 +1419,7 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         let retained = harness.profiles.add(name: "Retained snapshot")
         let evicted = harness.profiles.add(name: "Evicted snapshot")
         harness.profiles.select(retained.id)
-        let channel = LiveTVPrototypeChannel(
+        let channel = LiveTVChannel(
             id: "fixture-channel", number: 1, name: "Fixture channel", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: ""
         )

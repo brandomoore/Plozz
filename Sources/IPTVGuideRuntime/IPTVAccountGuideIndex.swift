@@ -97,7 +97,7 @@ public struct IPTVAccountGuideIndex: IPTVGuideIndexLoading {
         )
     }
 
-    private static func programme(_ program: LiveTVPrototypeProgram) -> ServerLiveTVProgramme {
+    private static func programme(_ program: LiveTVProgram) -> ServerLiveTVProgramme {
         ServerLiveTVProgramme(
             id: program.id, channelID: program.channelID, title: program.title, subtitle: program.subtitle,
             overview: program.details?.description, startDate: program.start, endDate: program.end,
@@ -108,7 +108,7 @@ public struct IPTVAccountGuideIndex: IPTVGuideIndexLoading {
     public func invalidate() async { await index.invalidate() }
     public func cancel() async { await index.cancel() }
 
-    private static func catalogChannels(_ lineup: [IPTVProvider.IPTVGuideChannel]) throws -> [LiveTVPrototypeChannel] {
+    private static func catalogChannels(_ lineup: [IPTVProvider.IPTVGuideChannel]) throws -> [LiveTVChannel] {
         #if DEBUG
         IPTVLineupProbe.record?(.adapterMaps)
         #endif
@@ -118,8 +118,8 @@ public struct IPTVAccountGuideIndex: IPTVGuideIndexLoading {
         }
     }
 
-    private static func channel(_ channel: IPTVProvider.IPTVGuideChannel) -> LiveTVPrototypeChannel {
-        LiveTVPrototypeChannel(
+    private static func channel(_ channel: IPTVProvider.IPTVGuideChannel) -> LiveTVChannel {
+        LiveTVChannel(
             id: channel.id, number: 0, name: channel.name, category: "Live TV", symbol: "tv",
             accent: 0, source: .iptv, tagline: "", guideID: channel.guideID,
             guideName: channel.guideName, country: channel.country

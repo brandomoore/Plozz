@@ -8,7 +8,7 @@ import FoundationXML
 import zlib
 
 public struct LiveTVGuideImport: Codable, Sendable {
-    public let programs: [LiveTVPrototypeProgram]
+    public let programs: [LiveTVProgram]
     public let matchedChannelCount: Int
     public let guideChannelCount: Int
     public let programCount: Int
@@ -19,7 +19,7 @@ public struct LiveTVGuideImport: Codable, Sendable {
     public let guideChannels: [String: [String]]
 
     public init(
-        programs: [LiveTVPrototypeProgram],
+        programs: [LiveTVProgram],
         matchedChannelCount: Int,
         guideChannelCount: Int,
         programCount: Int,
@@ -72,7 +72,7 @@ public struct LiveTVXMLTVParser: Sendable {
 
     public func parse(
         gzipData: Data,
-        channels: [LiveTVPrototypeChannel],
+        channels: [LiveTVChannel],
         now: Date,
         overrides: [String: String] = [:],
         lookbackDays: Int = 1, lookaheadDays: Int = 7
@@ -94,7 +94,7 @@ public struct LiveTVXMLTVParser: Sendable {
 
     public func parseXML(
         data: Data,
-        channels: [LiveTVPrototypeChannel],
+        channels: [LiveTVChannel],
         now: Date,
         overrides: [String: String] = [:],
         lookbackDays: Int = 1, lookaheadDays: Int = 7
@@ -110,15 +110,15 @@ public struct LiveTVXMLTVParser: Sendable {
     }
 
     func accountPrograms(
-        data: Data, channels: [LiveTVPrototypeChannel], range: DateInterval, trustsGuideIDs: Bool
-    ) throws -> [LiveTVPrototypeProgram] {
+        data: Data, channels: [LiveTVChannel], range: DateInterval, trustsGuideIDs: Bool
+    ) throws -> [LiveTVProgram] {
         if !trustsGuideIDs {
             let guide = try data.starts(with: [0x1f, 0x8b])
                 ? parse(gzipData: data, channels: channels, now: range.start)
                 : parseXML(data: data, channels: channels, now: range.start)
             return guide.programs.filter { $0.start < range.end && $0.end > range.start }
         }
-        var stations: [String: [LiveTVPrototypeProgram]] = [:]
+        var stations: [String: [LiveTVProgram]] = [:]
         var seen = Set<String>()
         var count = 0
         var textBytes = 0
@@ -139,7 +139,7 @@ public struct LiveTVXMLTVParser: Sendable {
             channels: channels, guideChannels: guide.guideChannels, trustsGuideIDs: true
         )
         var served = Set<String>()
-        var result: [LiveTVPrototypeProgram] = []
+        var result: [LiveTVProgram] = []
         textBytes = 0
         for (guideID, candidates) in LiveTVGuideMatcher.stationReads(matches: matches, trustsGuideIDs: true) {
             try checkCancellation()
@@ -152,7 +152,7 @@ public struct LiveTVXMLTVParser: Sendable {
                           textBytes <= Self.maximumRetainedTextBytes else {
                         throw LiveTVSourceImportError.guideTooLarge
                     }
-                    result.append(LiveTVPrototypeProgram(
+                    result.append(LiveTVProgram(
                         id: Self.stableProgramID(
                             channelID: channel.id, guideChannelID: guideID, title: program.title,
                             subtitle: program.subtitle, start: program.start, end: program.end
@@ -166,10 +166,10 @@ public struct LiveTVXMLTVParser: Sendable {
     }
 
     public func parseIndexed(
-        data: Data, channels: [LiveTVPrototypeChannel], now: Date,
+        data: Data, channels: [LiveTVChannel], now: Date,
         overrides: [String: String] = [:], lookbackDays: Int = 1, lookaheadDays: Int = 7,
         indexGuideStations: Bool = false,
-        sink: @escaping (LiveTVPrototypeProgram) throws -> Void
+        sink: @escaping (LiveTVProgram) throws -> Void
     ) throws -> LiveTVGuideImport {
         guard (0...7).contains(lookbackDays), (1...28).contains(lookaheadDays) else {
             throw LiveTVSourceImportError.invalidGuide
@@ -195,12 +195,12 @@ public struct LiveTVXMLTVParser: Sendable {
 
     private func parseXML(
         makeStream: () throws -> InputStream,
-        channels: [LiveTVPrototypeChannel],
+        channels: [LiveTVChannel],
         now: Date,
         overrides: [String: String] = [:],
         indexGuideStations: Bool = false,
         lookbackDays: Int = 1, lookaheadDays: Int = 7,
-        sink: ((LiveTVPrototypeProgram) throws -> Void)? = nil
+        sink: ((LiveTVProgram) throws -> Void)? = nil
     ) throws -> LiveTVGuideImport {
         try checkCancellation()
         guard (0...7).contains(lookbackDays), (1...28).contains(lookaheadDays) else {
@@ -223,7 +223,7 @@ public struct LiveTVXMLTVParser: Sendable {
         for id in metadataDelegate.undeclaredGuideIDs { guideChannels[id] = [] }
         let matcher = LiveTVGuideMatcher(provider: provider)
         let matching = indexGuideStations
-            ? (channelsByGuideID: [String: [LiveTVPrototypeChannel]](), assignments: [String: LiveTVGuideMatch]())
+            ? (channelsByGuideID: [String: [LiveTVChannel]](), assignments: [String: LiveTVGuideMatch]())
             : matcher.matching(channels: channels, guideChannels: guideChannels, overrides: overrides)
         var channelsByGuideID = matching.channelsByGuideID
         if indexGuideStations {
@@ -234,7 +234,7 @@ public struct LiveTVXMLTVParser: Sendable {
             for (id, stationNames) in guideChannels where ids.contains(id)
                 || foldedIDs.contains(LiveTVGuideMatcher.foldedGuideID(id))
                 || stationNames.contains(where: { names.contains(matcher.normalizedDisplayName($0)) }) {
-                channelsByGuideID[id] = [LiveTVPrototypeChannel(
+                channelsByGuideID[id] = [LiveTVChannel(
                     id: id, number: 0, name: stationNames.first ?? id, category: "Live TV",
                     symbol: "tv", accent: 0, source: .iptv, tagline: "", guideID: id
                 )]
@@ -315,7 +315,7 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
     }
 
     private let pass: Pass
-    private let channelsByGuideID: [String: [LiveTVPrototypeChannel]]
+    private let channelsByGuideID: [String: [LiveTVChannel]]
     private let lowerBound: Date?
     private let upperBound: Date?
     private let preferredLanguage: String?
@@ -323,9 +323,9 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
     private var mergedChannelNames: [String: Set<String>] = [:]
     private(set) var undeclaredGuideIDs = Set<String>()
     private(set) var retainedTextBytes: Int
-    private var programs: [LiveTVPrototypeProgram] = []
+    private var programs: [LiveTVProgram] = []
     private var retainedProgramCount = 0
-    private let sink: ((LiveTVPrototypeProgram) throws -> Void)?
+    private let sink: ((LiveTVProgram) throws -> Void)?
     private(set) var sinkError: (any Error)?
     private var seenProgramIDs = Set<String>()
     private var currentChannelID: String?
@@ -409,12 +409,12 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
     }
 
     init(
-        channelsByGuideID: [String: [LiveTVPrototypeChannel]],
+        channelsByGuideID: [String: [LiveTVChannel]],
         initialRetainedTextBytes: Int,
         preferredLanguage: String?,
         now: Date, lookbackDays: Int = 1, lookaheadDays: Int = 7,
         totalPrograms: Int? = nil,
-        sink: ((LiveTVPrototypeProgram) throws -> Void)? = nil,
+        sink: ((LiveTVProgram) throws -> Void)? = nil,
         isCancelled: @escaping @Sendable () -> Bool
     ) {
         self.isCancelled = isCancelled
@@ -941,7 +941,7 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
                 parser.abortParsing()
                 return
             }
-            let value = LiveTVPrototypeProgram(
+            let value = LiveTVProgram(
                 id: identifier,
                 channelID: channel.id,
                 title: program.title,

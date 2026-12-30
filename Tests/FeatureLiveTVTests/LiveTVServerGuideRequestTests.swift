@@ -5,7 +5,7 @@ import XCTest
 @testable import FeatureLiveTV
 
 @MainActor
-final class PrototypeServerGuideRequestTests: XCTestCase {
+final class LiveTVServerGuideRequestTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testRepeatedDeepGuideNeighborhoodLookupStaysBounded() {
@@ -13,7 +13,7 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         let rows = model.guideRowIDs
         let start = ContinuousClock.now
         for index in 99_700..<99_900 {
-            let channels = PrototypeServerGuideRequest.nearbyChannelIDs(
+            let channels = LiveTVServerGuideRequest.nearbyChannelIDs(
                 rows: rows, anchorIndex: model.guideRowIndex(near: rows[index]), limit: 48
             )
             XCTAssertEqual(channels.count, 48)
@@ -31,7 +31,7 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         for (anchor, expected) in [(0, 0..<12), (50, 47..<59), (99, 88..<100)] {
             let request = try XCTUnwrap(request(rows: rows, anchorIndex: anchor, references: references))
             XCTAssertEqual(request.channels.map(\.id), expected.map { "channel-\($0)" })
-            XCTAssertLessThanOrEqual(request.channels.count, PrototypeServerGuideRequest.rowLimit)
+            XCTAssertLessThanOrEqual(request.channels.count, LiveTVServerGuideRequest.rowLimit)
         }
     }
 
@@ -80,7 +80,7 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         let refreshed = try XCTUnwrap(request(
             rows: rows, references: references(for: rows, authorizationID: "refreshed")
         ))
-        let later = try XCTUnwrap(PrototypeServerGuideRequest(
+        let later = try XCTUnwrap(LiveTVServerGuideRequest(
             rows: rows, anchorIndex: nil, references: references(for: rows), enabledSourceIDs: ["source"],
             from: start.addingTimeInterval(86_400), to: start.addingTimeInterval(108_000)
         ))
@@ -94,10 +94,10 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         let rows = rows(count: 100)
         let refs = references(for: rows)
         let requests = try [0, 20, 50, 90].map { anchor in
-            PrototypeServerGuideWork.Request(window: try XCTUnwrap(request(
+            LiveTVServerGuideWork.Request(window: try XCTUnwrap(request(
                 rows: rows, anchorIndex: anchor, references: refs)), preparationRevision: 0)
         }
-        var work = PrototypeServerGuideWork()
+        var work = LiveTVServerGuideWork()
         work.update(requests[0])
         work.update(requests[1]) // Movement during debounce does not start an obsolete fetch.
         XCTAssertFalse(work.begin(requests[0]))
@@ -115,8 +115,8 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
     func testReloadedLineupRechecksUnchangedVisibleRowsAfterPendingFetchFinishes() throws {
         let rows = rows(count: 30)
         let refs = references(for: rows)
-        func viewport(_ refreshes: [String: Date]) throws -> PrototypeServerGuideWork.Request {
-            let window = try XCTUnwrap(PrototypeServerGuideRequest(
+        func viewport(_ refreshes: [String: Date]) throws -> LiveTVServerGuideWork.Request {
+            let window = try XCTUnwrap(LiveTVServerGuideRequest(
                 rows: rows, anchorIndex: 20, references: refs, enabledSourceIDs: ["source"],
                 from: start, to: start.addingTimeInterval(21_600), catalogRefreshes: refreshes
             ))
@@ -124,7 +124,7 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         }
         let first = try viewport([:])
         XCTAssertEqual(first, try viewport(["other": start]))
-        var work = PrototypeServerGuideWork()
+        var work = LiveTVServerGuideWork()
         work.update(first)
         XCTAssertTrue(work.begin(first))
         let refreshed = try viewport(["source": start])
@@ -136,12 +136,12 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
 
     func testGuideDepartureAndAuthorizationChangesDoNotKeepObsoleteWorkAlive() throws {
         let rows = rows(count: 12)
-        func scoped(_ authorization: String) throws -> PrototypeServerGuideWork.Request {
+        func scoped(_ authorization: String) throws -> LiveTVServerGuideWork.Request {
             .init(window: try XCTUnwrap(request(rows: rows, references: references(
                 for: rows, authorizationID: authorization))), preparationRevision: 0)
         }
         let first = try scoped("first"), second = try scoped("second")
-        var work = PrototypeServerGuideWork()
+        var work = LiveTVServerGuideWork()
         work.update(first)
         XCTAssertTrue(work.begin(first))
         work.update(second)
@@ -161,7 +161,7 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         )
         let value = try XCTUnwrap(request(rows: rows, references: references))
         XCTAssertEqual(value.channels.map(\.id), ["channel-0"] + (2..<12).map { "channel-\($0)" })
-        XCTAssertNil(PrototypeServerGuideRequest(
+        XCTAssertNil(LiveTVServerGuideRequest(
             rows: rows, anchorIndex: nil, references: references, enabledSourceIDs: [],
             from: start, to: start.addingTimeInterval(21_600)
         ))
@@ -171,15 +171,15 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         let rows = rows(count: 100)
         for index in [-1, 100, Int.max] {
             XCTAssertEqual(
-                PrototypeServerGuideRequest.nearbyChannelIDs(rows: rows, anchorIndex: index, limit: 12),
+                LiveTVServerGuideRequest.nearbyChannelIDs(rows: rows, anchorIndex: index, limit: 12),
                 (0..<12).map { "channel-\($0)" }
             )
         }
     }
 
-    private func model(count: Int) -> LiveTVPrototypeModel {
-        LiveTVPrototypeModel(channels: (0..<count).map { index in
-            LiveTVPrototypeChannel(
+    private func model(count: Int) -> LiveTVModel {
+        LiveTVModel(channels: (0..<count).map { index in
+            LiveTVChannel(
                 id: "channel-\(index)", number: index, name: "Channel \(index)", category: "News",
                 symbol: "tv", accent: 0, source: .iptv, tagline: ""
             )
@@ -204,8 +204,8 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
     private func request(
         rows: [LiveTVGuideRowID], anchorIndex: Int? = nil,
         references: [String: LiveTVServerChannelReference]
-    ) -> PrototypeServerGuideRequest? {
-        PrototypeServerGuideRequest(
+    ) -> LiveTVServerGuideRequest? {
+        LiveTVServerGuideRequest(
             rows: rows, anchorIndex: anchorIndex, references: references, enabledSourceIDs: ["source"],
             from: start, to: start.addingTimeInterval(21_600)
         )

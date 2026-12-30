@@ -8,8 +8,8 @@ final class LiveTVProgramSearchTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_767_225_600)
 
     func testGeneratedSearchLoadsRequestedRangeRatherThanPublishedWindow() async throws {
-        let imports = LiveTVPrototypeImportModel(loader: ProgramSearchNoNetworkLoader())
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let imports = LiveTVImportModel(loader: ProgramSearchNoNetworkLoader())
+        let model = LiveTVModel(now: now, channels: [])
         let channels = [channel("library", source: .plozz), channel("hidden", source: .plozz)]
         try imports.setGeneratedCatalog(
             channels: channels,
@@ -35,8 +35,8 @@ final class LiveTVProgramSearchTests: XCTestCase {
     }
 
     func testGeneratedLoaderFailureIsNotReportedAsAnEmptySuccessfulSearch() async throws {
-        let imports = LiveTVPrototypeImportModel(loader: ProgramSearchNoNetworkLoader())
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let imports = LiveTVImportModel(loader: ProgramSearchNoNetworkLoader())
+        let model = LiveTVModel(now: now, channels: [])
         try imports.setGeneratedCatalog(channels: [channel("library", source: .plozz)], programs: [], into: model)
         imports.generatedProgramLoader = { _, _, _, _ in throw LiveTVCacheError.unavailable }
         do {
@@ -51,11 +51,11 @@ final class LiveTVProgramSearchTests: XCTestCase {
 
     func testExplicitSearchIDsCannotReintroduceManuallyOrScanHiddenChannels() async throws {
         let channels = [channel("manual", source: .plex), channel("scan", source: .plozz), channel("shown", source: .emby)]
-        let model = LiveTVPrototypeModel(now: now, channels: channels)
+        let model = LiveTVModel(now: now, channels: channels)
         try model.replacePrograms(channels.map { program($0.id, channelID: $0.id, title: "Needle") })
         XCTAssertTrue(model.hideChannel(channels[0]))
         model.setScanHiddenChannelIDs(["scan"])
-        let imports = LiveTVPrototypeImportModel(loader: ProgramSearchNoNetworkLoader())
+        let imports = LiveTVImportModel(loader: ProgramSearchNoNetworkLoader())
         let results = try await imports.searchPrograms(
             query: "Needle", range: .init(start: now, duration: 3_600),
             allowedChannelIDs: Set(channels.map(\.id)), catalog: model
@@ -64,12 +64,12 @@ final class LiveTVProgramSearchTests: XCTestCase {
     }
 
     func testPublishedCachedServerAndLibraryProgrammesAreSearchableWithoutIPTVOrNetworking() async throws {
-        let kinds: [LiveTVPrototypeSource] = [.jellyfin, .plex, .emby, .plozz, .iptv]
+        let kinds: [LiveTVSource] = [.jellyfin, .plex, .emby, .plozz, .iptv]
         let channels = kinds.map { channel($0.rawValue, source: $0) }
-        let model = LiveTVPrototypeModel(now: now, channels: channels)
+        let model = LiveTVModel(now: now, channels: channels)
         try model.replacePrograms(channels.map { program($0.id, channelID: $0.id, title: "Morning Report") })
         let loader = ProgramSearchNoNetworkLoader()
-        let imports = LiveTVPrototypeImportModel(loader: loader)
+        let imports = LiveTVImportModel(loader: loader)
         let found = try await imports.searchPrograms(
             query: "mor rep", range: .init(start: now, duration: 3_600),
             allowedChannelIDs: model.programmeSearchChannelIDs, catalog: model
@@ -80,14 +80,14 @@ final class LiveTVProgramSearchTests: XCTestCase {
     }
 
     func testNativeAllowedIDsAreAppliedBeforeTheResultLimit() async throws {
-        let model = LiveTVPrototypeModel(now: now, channels: [
+        let model = LiveTVModel(now: now, channels: [
             channel("denied", source: .plex), channel("allowed", source: .plozz)
         ])
         let early = (0..<600).map {
             program("early-\($0)", channelID: "denied", title: "Needle", offset: Double($0))
         }
         try model.replacePrograms(early + [program("wanted", channelID: "allowed", title: "Needle", offset: 1_000)])
-        let imports = LiveTVPrototypeImportModel(loader: ProgramSearchNoNetworkLoader())
+        let imports = LiveTVImportModel(loader: ProgramSearchNoNetworkLoader())
         let found = try await imports.searchPrograms(
             query: "Needle", range: .init(start: now, duration: 7_200), limit: 1,
             allowedChannelIDs: ["allowed"], catalog: model
@@ -96,8 +96,8 @@ final class LiveTVProgramSearchTests: XCTestCase {
     }
 
     func testGeneratedSchedulePublicationAdvancesSearchRevisionAndReplacesTitles() async throws {
-        let imports = LiveTVPrototypeImportModel(loader: ProgramSearchNoNetworkLoader())
-        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let imports = LiveTVImportModel(loader: ProgramSearchNoNetworkLoader())
+        let model = LiveTVModel(now: now, channels: [])
         let channel = channel("library", source: .plozz)
         let initial = program("slot", channelID: channel.id, title: "Old title")
         try imports.setGeneratedCatalog(channels: [channel], programs: [initial], into: model)
@@ -123,7 +123,7 @@ final class LiveTVProgramSearchTests: XCTestCase {
     }
 
     func testUnchangedProgrammePublicationDoesNotAdvanceModelRevision() throws {
-        let model = LiveTVPrototypeModel(now: now, channels: [channel("native", source: .emby)])
+        let model = LiveTVModel(now: now, channels: [channel("native", source: .emby)])
         let programs = [program("slot", channelID: "native", title: "Title")]
         try model.replacePrograms(programs)
         let revision = model.catalogRevision
@@ -151,13 +151,13 @@ final class LiveTVProgramSearchTests: XCTestCase {
         XCTAssertEqual(LiveTVProgramSearchMatcher(String(repeating: "word ", count: 1_000)).tokens.count, 12)
     }
 
-    private func channel(_ id: String, source: LiveTVPrototypeSource) -> LiveTVPrototypeChannel {
+    private func channel(_ id: String, source: LiveTVSource) -> LiveTVChannel {
         .init(id: id, number: 1, name: id, category: "Test", symbol: "tv", accent: 0, source: source, tagline: "Test")
     }
 
     private func program(
         _ id: String, channelID: String, title: String, offset: TimeInterval = 0
-    ) -> LiveTVPrototypeProgram {
+    ) -> LiveTVProgram {
         .init(
             id: id, channelID: channelID, title: title, subtitle: "",
             start: now.addingTimeInterval(offset), end: now.addingTimeInterval(offset + 3_600)
@@ -171,7 +171,7 @@ actor ProgramSearchNoNetworkLoader: LiveTVSourceLoading {
         requests += 1
         throw LiveTVSourceImportError.downloadFailed
     }
-    func loadGuide(from url: URL, channels: [LiveTVPrototypeChannel], now: Date) async throws -> LiveTVGuideImport {
+    func loadGuide(from url: URL, channels: [LiveTVChannel], now: Date) async throws -> LiveTVGuideImport {
         requests += 1
         throw LiveTVSourceImportError.downloadFailed
     }

@@ -364,7 +364,7 @@ struct MacUpcomingPage: View {
                         }
                         #if DEBUG
                         if !timeline && !groups.isEmpty {
-                            UpcomingCalendarPrototype(
+                            UpcomingCalendarContent(
                                 period: UpcomingPeriod(selected: calendar.startOfDay(for: day), month: model.layout == .month,
                                                        interval: interval, calendar: calendar),
                                 releases: visible,

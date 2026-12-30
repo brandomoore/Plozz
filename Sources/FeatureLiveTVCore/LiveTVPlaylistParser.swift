@@ -4,7 +4,7 @@ import Foundation
 public typealias LiveTVSourceImportError = CoreNetworking.LiveTVSourceImportError
 
 public struct LiveTVPlaylistImport: Codable, Sendable {
-    public let channels: [LiveTVPrototypeChannel]
+    public let channels: [LiveTVChannel]
     public let entryCount: Int
     public let skippedEntryCount: Int
     public let declaredGuideURLs: [URL]
@@ -17,7 +17,7 @@ public struct LiveTVPlaylistImport: Codable, Sendable {
     }
 
     public init(
-        channels: [LiveTVPrototypeChannel], entryCount: Int, skippedEntryCount: Int,
+        channels: [LiveTVChannel], entryCount: Int, skippedEntryCount: Int,
         declaredGuideURLs: [URL] = [], permitsPersistence: Bool = true, originURL: URL? = nil
     ) {
         self.channels = channels
@@ -31,7 +31,7 @@ public struct LiveTVPlaylistImport: Codable, Sendable {
     fileprivate init(_ result: M3UPlaylistImport) {
         self.init(
             channels: result.channels.map {
-                LiveTVPrototypeChannel(
+                LiveTVChannel(
                     id: $0.id, number: $0.number, name: $0.name, category: $0.category,
                     symbol: $0.symbol, accent: $0.accent, source: .iptv, tagline: $0.tagline,
                     logoURL: $0.logoURL, streamURL: $0.streamURL,
@@ -50,7 +50,7 @@ public struct LiveTVPlaylistImport: Codable, Sendable {
         }
     }
 
-    func replacingChannels(_ replacements: [LiveTVPrototypeChannel]) -> Self {
+    func replacingChannels(_ replacements: [LiveTVChannel]) -> Self {
         var result = Self(channels: replacements, entryCount: entryCount, skippedEntryCount: skippedEntryCount,
                           declaredGuideURLs: declaredGuideURLs, permitsPersistence: permitsPersistence, originURL: originURL)
         if !replayTemplates.isEmpty {

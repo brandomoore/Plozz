@@ -852,7 +852,7 @@ private struct LiveTVMultiviewPaneControl: View {
         .overlay {
             if chromeVisible && showsOutline {
                 if nativeFocused {
-                    PrototypeFocusOutline(cornerRadius: LiveTVMultiviewGeometry.videoCornerRadius)
+                    LiveTVFocusOutline(cornerRadius: LiveTVMultiviewGeometry.videoCornerRadius)
                         #if os(tvOS)
                         .frame(width: pictureFrame.width, height: pictureFrame.height)
                         .position(x: pictureFrame.midX, y: pictureFrame.midY)
@@ -931,7 +931,7 @@ private struct LiveTVMultiviewPaneControl: View {
 
 #if os(tvOS)
 struct LiveTVMultiviewFocusCaption: View {
-    let channel: LiveTVPrototypeChannel?
+    let channel: LiveTVChannel?
     let isFocused: Bool
     @State private var expiredChannelID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -948,7 +948,7 @@ struct LiveTVMultiviewFocusCaption: View {
         HStack(spacing: 12) {
             if let channel {
                 if channel.logoURL != nil || channel.source == .plozz {
-                    PrototypeStationMark(channel: channel, size: 32, cornerRadius: 6)
+                    LiveTVStationMark(channel: channel, size: 32, cornerRadius: 6)
                 }
                 Text(verbatim: channel.name)
                     .font(.caption.weight(.semibold))

@@ -10,11 +10,11 @@ public struct LiveTVGuideMatcher: Sendable {
     }
 
     public func match(
-        channels: [LiveTVPrototypeChannel],
+        channels: [LiveTVChannel],
         guideChannels: [String: [String]],
         trustsGuideIDs: Bool = false,
         spellings: [String: [String]]? = nil
-    ) -> [String: [LiveTVPrototypeChannel]] {
+    ) -> [String: [LiveTVChannel]] {
         matching(
             channels: channels, guideChannels: guideChannels, trustsGuideIDs: trustsGuideIDs,
             spellings: spellings
@@ -24,14 +24,14 @@ public struct LiveTVGuideMatcher: Sendable {
     /// Trust guide IDs only when the same provider account publishes both lineup and guide.
     /// Otherwise channels sharing an ID must also agree on the name.
     func matching(
-        channels: [LiveTVPrototypeChannel],
+        channels: [LiveTVChannel],
         guideChannels: [String: [String]],
         overrides: [String: String] = [:],
         trustsGuideIDs: Bool = false,
         spellings preparedSpellings: [String: [String]]? = nil
-    ) -> (channelsByGuideID: [String: [LiveTVPrototypeChannel]], assignments: [String: LiveTVGuideMatch]) {
+    ) -> (channelsByGuideID: [String: [LiveTVChannel]], assignments: [String: LiveTVGuideMatch]) {
         if trustsGuideIDs {
-            var result: [String: [LiveTVPrototypeChannel]] = [:]
+            var result: [String: [LiveTVChannel]] = [:]
             var assignments: [String: LiveTVGuideMatch] = [:]
             // Providers can declare a station under multiple spellings but publish
             // listings under only one.
@@ -72,7 +72,7 @@ public struct LiveTVGuideMatcher: Sendable {
             },
             by: \.0
         )
-        var result: [String: [LiveTVPrototypeChannel]] = [:]
+        var result: [String: [LiveTVChannel]] = [:]
         var assignments: [String: LiveTVGuideMatch] = [:]
         for channel in allChannels {
             if let id = overrides[channel.id], guideChannels[id] != nil {
@@ -140,7 +140,7 @@ public struct LiveTVGuideMatcher: Sendable {
             }
         }
 
-        var candidates: [String: [LiveTVPrototypeChannel]] = [:]
+        var candidates: [String: [LiveTVChannel]] = [:]
         for (normalized, playlistMatches) in playlistNames {
             guard !normalized.isEmpty, shareOneIdentity(playlistMatches),
                   let guideMatches = guideNames[normalized],
@@ -172,11 +172,11 @@ public struct LiveTVGuideMatcher: Sendable {
         return (result.filter { !$0.value.isEmpty }, assignments)
     }
 
-    private func shareOneIdentity(_ channels: [LiveTVPrototypeChannel]) -> Bool {
+    private func shareOneIdentity(_ channels: [LiveTVChannel]) -> Bool {
         guard !channels.isEmpty else { return false }
         guard channels.count != 1 else { return true }
         guard let guideID = channels.first?.guideID, !guideID.isEmpty else { return false }
-        func variantName(_ channel: LiveTVPrototypeChannel) -> String {
+        func variantName(_ channel: LiveTVChannel) -> String {
             normalizedDisplayName(channel.guideName ?? channel.name).replacingOccurrences(
                 of: #"\s+(?:uhd|fhd|hd|sd)$"#, with: "", options: .regularExpression
             )
@@ -189,7 +189,7 @@ public struct LiveTVGuideMatcher: Sendable {
     }
 
     private func hasIndependentIdentityEvidence(
-        channel: LiveTVPrototypeChannel, guideID: String, guideName: String
+        channel: LiveTVChannel, guideID: String, guideName: String
     ) -> Bool {
         if let callSign = affiliateCallSign(in: channel.guideID ?? ""),
            callSign == affiliateCallSign(in: guideID) { return true }
@@ -207,8 +207,8 @@ public struct LiveTVGuideMatcher: Sendable {
     }
 
     static func stationReads(
-        matches: [String: [LiveTVPrototypeChannel]], trustsGuideIDs: Bool
-    ) -> [(guideID: String, channels: [LiveTVPrototypeChannel])] {
+        matches: [String: [LiveTVChannel]], trustsGuideIDs: Bool
+    ) -> [(guideID: String, channels: [LiveTVChannel])] {
         let stations = matches.keys.sorted()
         if trustsGuideIDs {
             return stations.map { id in (id, (matches[id] ?? []).filter { $0.guideID == id }) }

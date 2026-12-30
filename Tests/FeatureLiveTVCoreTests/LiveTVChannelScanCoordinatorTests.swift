@@ -43,7 +43,7 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
         let playlist = LiveTVPlaylistSource(
             id: "source", name: "Mixed", playlistURL: URL(string: "https://fixture.test/channels.m3u")!
         )
-        let missingURL = LiveTVPrototypeChannel(
+        let missingURL = LiveTVChannel(
             id: "no-url", number: 7, name: "No URL", category: "Test", symbol: "tv",
             accent: 0, source: .iptv, tagline: "", playlistSourceID: "source"
         )
@@ -201,7 +201,7 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
         try coordinator.bind(profileID: "profile", sources: [source([original])])
         coordinator.start(sourceID: "source")
         await coordinator.waitUntilFinished()
-        let renamed = LiveTVPrototypeChannel(
+        let renamed = LiveTVChannel(
             id: "channel", number: 1, name: "Renamed channel", category: "Test",
             symbol: "tv", accent: 0, source: .iptv, tagline: "",
             streamURL: original.streamURL, playlistSourceID: "source"
@@ -241,7 +241,7 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
 
     func testRestoreAndSuccessfulRescanNeverClearManualHideFavoritesOrPlayingChannel() async throws {
         let channels = [scanChannel(id: "playing"), scanChannel(id: "hidden")]
-        let browser = LiveTVPrototypeModel(channels: channels)
+        let browser = LiveTVModel(channels: channels)
         browser.toggleFavorite("playing")
         browser.toggleFavorite("hidden")
         _ = browser.hideChannel(channels[1])

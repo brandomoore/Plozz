@@ -1009,7 +1009,7 @@ server addresses, credentials, media IDs/titles or response bodies.
   never to Continue Watching, including Classic and Showcase layouts. Recent
   channel history remains available on the Live TV page. Cache bounds,
   authorization and managed tuning are documented in
-  [Live TV](../live-tv-prototype.md).
+  [Live TV](../live-tv.md).
 
 ## Home loading
 

@@ -15,7 +15,7 @@ public struct LiveTVGuideRowID: Hashable, Sendable {
 }
 
 public struct LiveTVGuideChannel: Identifiable, Equatable, Sendable {
-    public let channel: LiveTVPrototypeChannel
+    public let channel: LiveTVChannel
     public let section: LiveTVGuideSection
     public let startsSection: Bool
     public var id: LiveTVGuideRowID { LiveTVGuideRowID(channelID: channel.id, section: section) }
@@ -24,7 +24,7 @@ public struct LiveTVGuideChannel: Identifiable, Equatable, Sendable {
 public struct LiveTVChannelSequence: Sendable {
     private let ids: [String]
 
-    public init(channels: [LiveTVPrototypeChannel]) {
+    public init(channels: [LiveTVChannel]) {
         var seen = Set<String>()
         ids = channels.map(\.id).filter { seen.insert($0).inserted }
     }
@@ -32,7 +32,7 @@ public struct LiveTVChannelSequence: Sendable {
     public var channelIDs: [String] { ids }
 
     public func neighbor(
-        of channelID: String?, offset: Int, visibleChannels: [LiveTVPrototypeChannel]
+        of channelID: String?, offset: Int, visibleChannels: [LiveTVChannel]
     ) -> String? {
         let visible = Set(visibleChannels.map(\.id))
         let available = ids.filter { visible.contains($0) }

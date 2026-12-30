@@ -31,7 +31,7 @@ struct LiveTVCategorySearchFixture: View {
 
     var body: some View {
         NavigationStack {
-            LiveTVPrototypeView(
+            LiveTVView(
                 isActive: isActive,
                 preferencesStore: CategorySearchPreferences(),
                 viewSettingsStore: CategorySearchSettings(),
@@ -88,12 +88,12 @@ struct LiveTVCategorySearchFixture: View {
 }
 
 private struct CategoryPreviewPlayer: View {
-    let playback: LiveTVPrototypePlayback
+    let playback: LiveTVPlayback
     @State private var engine: CategoryPreviewEngine
     @State private var playbackEngine: LibraryLiveChannelEngine
     @State private var expansions = 0
 
-    init(playback: LiveTVPrototypePlayback) {
+    init(playback: LiveTVPlayback) {
         self.playback = playback
         let engine = CategoryPreviewEngine()
         _engine = State(initialValue: engine)
@@ -323,7 +323,7 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
     }
 
     func loadGuide(
-        from url: URL, channels: [LiveTVPrototypeChannel], now: Date
+        from url: URL, channels: [LiveTVChannel], now: Date
     ) async throws -> LiveTVGuideImport {
         let start = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970 / 1_800) * 1_800)
         let historyStart = start.addingTimeInterval(-7_200)
@@ -335,7 +335,7 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
         let probesProgress = ProcessInfo.processInfo.arguments.contains("--guide-progress-edges")
         let programs = scheduled.flatMap { index, channel in
             var listings = (0..<slots).map { slot in
-                LiveTVPrototypeProgram(
+                LiveTVProgram(
                     id: "\(channel.id)-\(slot)", channelID: channel.id,
                     title: slot.isMultiple(of: 2) ? titles[index % titles.count] : "Weekend Highlights",
                     subtitle: "", start: start.addingTimeInterval(Double(slot) * 1_800),
@@ -343,7 +343,7 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
                 )
             }
             if channel.replayAvailability != nil {
-                listings.insert(LiveTVPrototypeProgram(
+                listings.insert(LiveTVProgram(
                     id: "\(channel.id)-earlier", channelID: channel.id, title: "Morning Warmup",
                     subtitle: "", start: historyStart, end: historyStart.addingTimeInterval(1_800)
                 ), at: 0)
@@ -351,13 +351,13 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
             if probesProgress, index == 2 || index == 4 {
                 let split = start.addingTimeInterval(now.timeIntervalSince(start) / 2)
                 listings.removeFirst()
-                let previous = LiveTVPrototypeProgram(
+                let previous = LiveTVProgram(
                     id: "\(channel.id)-previous", channelID: channel.id, title: "Previous", subtitle: "",
                     start: start, end: split
                 )
                 listings.insert(previous, at: 0)
                 if index == 2 {
-                    listings.insert(LiveTVPrototypeProgram(
+                    listings.insert(LiveTVProgram(
                         id: "\(channel.id)-current", channelID: channel.id, title: "Current", subtitle: "",
                         start: split, end: start.addingTimeInterval(1_800)
                     ), at: 1)

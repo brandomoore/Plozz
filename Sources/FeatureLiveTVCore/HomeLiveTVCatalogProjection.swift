@@ -24,7 +24,7 @@ public enum HomeLiveTVCatalogProjection {
     }
 
     public static func snapshot(
-        model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel,
+        model: LiveTVModel, imports: LiveTVImportModel,
         profileID: String, authorization: LiveTVSourceAuthorization,
         serverAuthorizationID: String?,
         serverDisplayName: (LiveTVServerSource) -> String = { $0.name },
@@ -76,8 +76,8 @@ public enum HomeLiveTVCatalogProjection {
     }
 
     public static func accepts(
-        _ route: HomeLiveTVRoute, model: LiveTVPrototypeModel,
-        imports: LiveTVPrototypeImportModel, profileID: String,
+        _ route: HomeLiveTVRoute, model: LiveTVModel,
+        imports: LiveTVImportModel, profileID: String,
         authorization: LiveTVSourceAuthorization, serverAuthorizationID: String,
         serverProvider: LiveTVServerProviderResolver
     ) -> Bool {
@@ -101,7 +101,7 @@ public enum HomeLiveTVCatalogProjection {
     }
 
     package static func spokenChannels(
-        name: String, source: String?, model: LiveTVPrototypeModel, imports: LiveTVPrototypeImportModel,
+        name: String, source: String?, model: LiveTVModel, imports: LiveTVImportModel,
         profileID: String, authorization: LiveTVSourceAuthorization, serverAuthorizationID: String,
         serverProvider: LiveTVServerProviderResolver
     ) -> [HomeLiveTVChannel] {

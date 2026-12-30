@@ -29,7 +29,7 @@ enum LiveTVConfiguredSources {
     static func scope(_ guide: LiveTVGuideImport, to sourceID: String) -> LiveTVGuideImport {
         LiveTVGuideImport(
             programs: guide.programs.map {
-                LiveTVPrototypeProgram(
+                LiveTVProgram(
                     id: "iptv-program-\(digest(sourceID + "\u{1F}" + $0.id))",
                     channelID: $0.channelID, title: $0.title, subtitle: $0.subtitle,
                     start: $0.start, end: $0.end, details: $0.details

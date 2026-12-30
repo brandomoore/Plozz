@@ -27,7 +27,7 @@ struct PlozziOSLiveTVDestination: View {
     private let preferencesStore: LiveTVPreferencesStore
     private let viewSettingsStore: LiveTVViewSettingsStore
     private let sourceStore: any LiveTVSourcesStoring
-    private let importModel: LiveTVPrototypeImportModel?
+    private let importModel: LiveTVImportModel?
     private let accountsProviders: AccountsProvidersModel?
     private let authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
     private let connectServer: (() -> Void)?
@@ -42,7 +42,7 @@ struct PlozziOSLiveTVDestination: View {
         profileID: String,
         preferencesNamespace: String?,
         playbackOrientation: PlaybackOrientation,
-        importModel: LiveTVPrototypeImportModel? = nil,
+        importModel: LiveTVImportModel? = nil,
         accountsProviders: AccountsProvidersModel? = nil,
         authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)? = nil,
         connectServer: (() -> Void)? = nil,
@@ -85,7 +85,7 @@ struct PlozziOSLiveTVDestination: View {
     }
 
     private func liveTVContent(cache: LiveTVIndexedCache, runtime: LiveTVLibraryRuntime) -> some View {
-        LiveTVPrototypeView(
+        LiveTVView(
             isActive: isActive,
             preloadsCatalog: false,
             catalogStorageAvailable: scenePhase == .active && ApplicationStorageLifecycle.shared.acceptsCatalogLoads,

@@ -31,8 +31,8 @@ public final class LiveTVSourcesCatalog {
         }
     }
 
-    public let imports: LiveTVPrototypeImportModel
-    public let catalog: LiveTVPrototypeModel
+    public let imports: LiveTVImportModel
+    public let catalog: LiveTVModel
     public private(set) var isLoading = false
     public private(set) var issue: Issue?
     public var isCurrent: Bool { admission.isCurrent }
@@ -69,8 +69,8 @@ public final class LiveTVSourcesCatalog {
         self.admission = admission
         self.clock = clock
         self.prepareSources = prepareSources
-        catalog = LiveTVPrototypeModel(now: clock(), channels: [], preferencesStore: preferencesStore)
-        imports = LiveTVPrototypeImportModel(
+        catalog = LiveTVModel(now: clock(), channels: [], preferencesStore: preferencesStore)
+        imports = LiveTVImportModel(
             loader: loader, serverProviderResolver: serverProviderResolver, cache: cache,
             catalogIsAuthorized: { admission.isClearing || admission.isCurrent }
         )
