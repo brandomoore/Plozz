@@ -63,7 +63,7 @@ varies by device and build.
 | Audio & picture | Choose tracks, sync audio, change framing and adjust picture and sound |
 | [Subtitles](subtitles.md) | Choose, find, combine, style and synchronize captions |
 | [Live TV](live-tv.md) | Organize channels, search the guide, watch a channel or use Multiview |
-| [Music](music.md) | Browse your collection, play albums and playlists, edit the queue, follow synced lyrics and rate or favorite songs |
+| [Music](music.md) | Pick something from Music Home or browse by category. Keep listening as you browse or open the full player |
 | Downloads & offline | Save and manage local copies, play offline and reconcile progress on return |
 | Other playback routes | Open local files on Mac, use supported external players, AirPlay or Picture in Picture |
 | System entry points | Use voice, links, widgets, Top Shelf or CarPlay where available |
