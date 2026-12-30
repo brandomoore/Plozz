@@ -17,6 +17,7 @@ struct DetailExtrasView: View {
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.detailInformationRatings) private var detailInformationRatings
     @Environment(\.personalRatingMenu) private var personalRating
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     var selectedSource: MediaSourceRef? = nil
     var selectedVersion: MediaVersion? = nil
     /// Leading inset so the cast row and chip strips align with the hero text
@@ -187,6 +188,10 @@ struct DetailExtrasView: View {
             let credits = item.detailCredits
             let firstRow = leadingRow(hasCast: !credits.isEmpty)
             let clearance = movieReceded != nil ? MovieDetailStage.entryClearance : 0
+            // While the loading card owns the opening press, every lower
+            // target is disabled. Don't rebuild those offscreen rails for each
+            // incoming metadata update on older hardware.
+            let loadingOnly = legacyTV && reservesLoadingFocus
             VStack(alignment: .leading, spacing: castBottomSpacing) {
                 if showsExtras, let onSelectExtra {
                     ExtrasRowView(
@@ -210,7 +215,7 @@ struct DetailExtrasView: View {
                     ))
                     .id("detail-extras-media")
                 }
-                if !credits.isEmpty {
+                if !loadingOnly && !credits.isEmpty {
                     CastRowView(
                         title: credits.contains { !$0.crewRoles.isEmpty } ? "Cast & Crew" : "Cast",
                         credits: credits,
@@ -234,7 +239,7 @@ struct DetailExtrasView: View {
                         ))
                         .id("detail-extras-cast")
                 }
-                if showsRelated, let onSelectRelated {
+                if !loadingOnly, showsRelated, let onSelectRelated {
                     RelatedRowView(
                         entries: relatedEntries,
                         hasResolved: relatedHasResolved,
@@ -252,20 +257,22 @@ struct DetailExtrasView: View {
                     ))
                     .id("detail-extras-related")
                 }
-                DetailInformationSections(
-                    item: item,
-                    horizontalInset: leadingInset,
-                    selectedSource: selectedSource,
-                    selectedVersion: selectedVersion,
-                    externalAvailability: externalAvailability,
-                    spoilerSettings: spoilerSettings,
-                    onSelectTag: onSelectTag
-                )
-                .modifier(SeriesRecedeEnabled(
-                    isReceded: seriesContentRevealed, browserHoldsFocus: false,
-                    isEligible: !suppressesEntry(to: nil, firstRow: firstRow, hasCast: !credits.isEmpty)
-                ))
-                .id("detail-extras-info")
+                if !loadingOnly {
+                    DetailInformationSections(
+                        item: item,
+                        horizontalInset: leadingInset,
+                        selectedSource: selectedSource,
+                        selectedVersion: selectedVersion,
+                        externalAvailability: externalAvailability,
+                        spoilerSettings: spoilerSettings,
+                        onSelectTag: onSelectTag
+                    )
+                    .modifier(SeriesRecedeEnabled(
+                        isReceded: seriesContentRevealed, browserHoldsFocus: false,
+                        isEligible: !suppressesEntry(to: nil, firstRow: firstRow, hasCast: !credits.isEmpty)
+                    ))
+                    .id("detail-extras-info")
+                }
             }
             .modifier(MovieDetailStage(
                 item: item, receded: movieReceded, onEntry: onMovieRowEntered,
@@ -297,8 +304,7 @@ struct DetailExtrasView: View {
 private struct MovieDetailStage: ViewModifier {
     // Match the normal detail spacing below the full-height hero. Keep the
     // leading scroll viewport reachable without exposing the heading or cards.
-    private static let gap: CGFloat = 32
-    static let entryClearance = gap + headingInset
+    static let entryClearance = SeriesEpisodeBrowserLayout.movieGap + headingInset
     static let headingInset: CGFloat = 44
     let item: MediaItem
     let receded: Binding<Bool>?
@@ -311,6 +317,7 @@ private struct MovieDetailStage: ViewModifier {
     let requestFirstRow: () -> Void
     #if os(tvOS)
     @Environment(\.detailEntranceSession) private var entrance
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     @State private var hasOpeningPressMonitor = false
     #endif
 
@@ -339,9 +346,8 @@ private struct MovieDetailStage: ViewModifier {
                     DetailRecededLogo(item: item, isReceded: receded)
                 }
                 .padding(.top, -SeriesEpisodeBrowserLayout.heroOverlap)
-                .modifier(SeriesRecedeOffset(
-                    isReceded: receded, restingOffset: SeriesEpisodeBrowserLayout.heroOverlap + Self.gap
-                ))
+                .offset(y: receded.wrappedValue ? 0 : SeriesEpisodeBrowserLayout.movieTravel)
+                .transaction(value: receded.wrappedValue) { if legacyTV { $0.animation = nil } }
         } else {
             content
         }
@@ -373,6 +379,10 @@ private struct MovieBrowserInput: UIViewRepresentable {
     }
 
     func updateUIView(_ view: Observer, context: Context) {
+        if context.environment.plozzPrefersFlatCompositing,
+           let previous = view.input, previous.receded != receded {
+            view.movePage(receded: receded, reduceMotion: context.environment.accessibilityReduceMotion)
+        }
         view.input = self
         view.consumeOpeningDownIfReady()
     }
@@ -382,9 +392,39 @@ private struct MovieBrowserInput: UIViewRepresentable {
         private var moveGeneration = 0
         private weak var loadingPress: MovieOpeningPress?
 
+        private var page: UIScrollView? {
+            sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? UIScrollView }.first
+        }
+
+        // Commit the destination geometry once so native focus can already use it.
+        // One additive transform carries the page from its last displayed position,
+        // independently of any native scrolling to a lower row during the reveal.
+        func movePage(receded: Bool, reduceMotion: Bool) {
+            guard let scroll = page else { return }
+            let layer = scroll.layer
+            let key = "plozz.movie.travel"
+            guard !reduceMotion else {
+                layer.removeAnimation(forKey: key)
+                return
+            }
+            let timing = receded ? SeriesHeroRevealTransition.arrival : SeriesHeroRevealTransition.departure
+            let previous = layer.animation(forKey: key) == nil ? 0
+                : (layer.presentation()?.bounds.minY ?? layer.bounds.minY) - layer.bounds.minY
+            let animation = CABasicAnimation(keyPath: "bounds.origin.y")
+            animation.fromValue = previous + (receded ? -1 : 1) * SeriesEpisodeBrowserLayout.movieTravel
+            animation.toValue = 0
+            animation.isAdditive = true
+            animation.duration = timing.duration
+            animation.timingFunction = CAMediaTimingFunction(controlPoints: Float(timing.x1), 0, Float(timing.x2), 1)
+            layer.add(animation, forKey: key)
+        }
+
         func consumeOpeningDownIfReady() {
             guard let window, let input,
                   let presses = MovieOpeningPress.matching(input.item, in: window) else { return }
+            // Once the page owns the pending row, the push timeout must not
+            // expose Cast just because the viewer hasn't pressed Down yet.
+            presses.waitingTarget = input.ready && input.waitingForExtras ? self : nil
             if !input.ready || input.opening || input.waitingForExtras || input.returning {
                 presses.onDown = { [weak self] in self?.consumeOpeningDownIfReady() }
                 presses.onUp = { [weak self, weak presses] in
@@ -401,18 +441,19 @@ private struct MovieBrowserInput: UIViewRepresentable {
                         if presses?.view != nil { monitor.wrappedValue = true }
                     }
                 }
-                guard presses.pendingDown, input.ready else { return }
+                guard presses.pendingDown, input.opening || input.ready else { return }
                 if input.waitingForExtras && input.receded { return }
             }
             guard presses.pendingDown else { presses.stop(); return }
             DispatchQueue.main.async { [weak self, weak presses] in
                 guard let self, let presses, presses.pendingDown, window === self.window,
-                      let input = self.input, input.ready,
+                      let input = self.input,
                       MovieOpeningPress.matching(input.item, in: window) === presses else { return }
                 if input.opening {
                     input.finishEntrance()
                     return
                 }
+                guard input.ready else { return }
                 if input.waitingForExtras {
                     guard !input.receded else { return }
                     presses.loadingTarget = self
@@ -465,8 +506,7 @@ private struct MovieBrowserInput: UIViewRepresentable {
             // column lands that would leave the focused card above the screen.
             guard context.focusHeading.isEmpty || !context.focusHeading.intersection([.up, .down]).isEmpty,
                   let frame = NativeFocusRegion.frame(of: context.nextFocusedItem, in: self),
-                  let scroll = sequence(first: self as UIView, next: \.superview)
-                    .lazy.compactMap({ $0 as? UIScrollView }).first,
+                  let scroll = page,
                   scroll.isScrollEnabled,
                   let coordinator = notification.userInfo?[UIFocusSystem.animationCoordinatorUserInfoKey]
                     as? UIFocusAnimationCoordinator else { return }

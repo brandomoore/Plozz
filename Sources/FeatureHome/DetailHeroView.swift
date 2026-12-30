@@ -2226,10 +2226,13 @@ final class HeroPresentationCache {
 
 private struct DetailHeroContentLiftModifier: ViewModifier {
     @Binding var receded: Bool
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
+    let isMovie: Bool
     let restingDrop: CGFloat
     let returnFade: Animation
 
     init(browserReceded: Binding<Bool>?, restingDrop: CGFloat, isMovie: Bool) {
+        self.isMovie = isMovie
         _receded = browserReceded ?? .constant(false)
         self.restingDrop = browserReceded == nil ? 0 : restingDrop
         returnFade = isMovie ? SeriesHeroRevealTransition.movieContentReturn : SeriesHeroRevealTransition.ambient
@@ -2245,15 +2248,15 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
         // page, travelling back up to its parked position — and fading out —
         // once the browser takes over.
         //
-        // No `.animation` here: the recede/restore call sites wrap the state
-        // change in one `withAnimation`, and an explicit modifier would override
-        // that ambient transaction, letting the hero travel at a different speed
-        // from everything else.
+        // On older TVs the page layer carries the movie, including both credit
+        // columns. Snap just the offset; the mask still owns its shorter fade.
+        let pageMoves = legacyTV && isMovie
         content
             // Late badges and the source menu must inherit the foreground's
             // in-flight position, not start at the end of an interrupted lift.
             .geometryGroup()
             .offset(y: heroOffset(receded: receded))
+            .transaction(value: receded) { if pageMoves { $0.animation = nil } }
             // A MASK, not `.opacity`: UIKit will not focus a view whose alpha is
             // zero, and this content has to stay reachable with UP from the
             // season bar the entire time it is invisible. A mask hides the
@@ -2279,6 +2282,7 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
 
     private func heroOffset(receded: Bool) -> CGFloat {
         // This is the resting layout, not optional animation travel.
+        if legacyTV && isMovie && receded { return restingDrop - SeriesEpisodeBrowserLayout.movieTravel }
         return receded
             ? -SeriesEpisodeBrowserLayout.heroContentRecedeLift
             : restingDrop
@@ -2286,6 +2290,7 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
 }
 
 private struct SeriesDetailHeroBackdrop: View {
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     let references: [ArtworkReference]
     let asyncFallbackURL: (@Sendable () async -> URL?)?
     let itemID: String
@@ -2304,6 +2309,8 @@ private struct SeriesDetailHeroBackdrop: View {
     #endif
 
     var body: some View {
+        let pageMoves = legacyTV && isMovie
+        let lift = pageMoves ? SeriesEpisodeBrowserLayout.movieTravel : SeriesEpisodeBrowserLayout.heroBackdropRecedeLift
         HeroBackdropLayer(
             references: references,
             asyncFallbackURL: asyncFallbackURL,
@@ -2344,9 +2351,9 @@ private struct SeriesDetailHeroBackdrop: View {
         #endif
         // Keep parallax on the browser's clock and transform the completed layer
         // so its mask/artwork do not re-render on every animation frame.
-        .offset(y: receded ? -SeriesEpisodeBrowserLayout.heroBackdropRecedeLift : 0)
+        .offset(y: receded ? -lift : 0)
         .animation(
-            reduceMotion ? nil : (isMovie && !receded ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.ambient),
+            reduceMotion || pageMoves ? nil : (isMovie && !receded ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.ambient),
             value: receded
         )
     }

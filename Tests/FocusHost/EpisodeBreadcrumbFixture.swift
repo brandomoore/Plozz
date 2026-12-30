@@ -204,6 +204,9 @@ private struct MovieOpeningProbe: UIViewRepresentable {
             }
             guard let page, let layer = page.layer.presentation() else { return }
             if measuresCast {
+                if (200...650).contains(page.bounds.minY - layer.bounds.minY), accessibilityLabel != "travelled" {
+                    accessibilityLabel = "travelled"
+                }
                 // A rapid reversal can start partway back from Related. Only
                 // motion beyond both endpoints is an overshoot.
                 let offset = layer.bounds.minY + page.adjustedContentInset.top
@@ -470,8 +473,14 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     }
 
     func extras(for itemID: String) async throws -> [MediaExtra] {
+        if ProcessInfo.processInfo.arguments.contains("--pending-empty-extras") {
+            try await Task.sleep(for: .seconds(3))
+            return []
+        }
         guard movie, trailer, itemID == "show" else { return [] }
-        if ProcessInfo.processInfo.arguments.contains("--late-movie-extras") {
+        if ProcessInfo.processInfo.arguments.contains("--delayed-first-down") {
+            try await Task.sleep(for: .seconds(8))
+        } else if ProcessInfo.processInfo.arguments.contains("--late-movie-extras") {
             try await Task.sleep(for: .seconds(5))
         } else if ProcessInfo.processInfo.arguments.contains("--slow-movie-extras") {
             try await Task.sleep(for: .seconds(3))

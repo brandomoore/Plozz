@@ -69,9 +69,19 @@ enum SeriesHeroRevealTransition {
     // Slow earlier for a gentle landing, while still ending at the declared time.
     static let duration: TimeInterval = 0.9
     static let pageScrollDuration: TimeInterval = 0.6
-    static var ambient: Animation { .timingCurve(0.4, 0, 0.2, 1, duration: duration) }
+    static let arrival = Timing(x1: 0.4, x2: 0.2, duration: duration)
+    static var ambient: Animation { arrival.animation }
     // Peak early and leave the last third of the return for settling.
-    static var movieReturn: Animation { .timingCurve(0.35, 0, 0.32, 1, duration: 0.6) }
+    static let departure = Timing(x1: 0.35, x2: 0.32, duration: 0.6)
+    static var movieReturn: Animation { departure.animation }
+
+    struct Timing {
+        let x1: Double
+        let x2: Double
+        let duration: TimeInterval
+
+        var animation: Animation { .timingCurve(x1, 0, x2, 1, duration: duration) }
+    }
 
     /// The one deliberate exception: the receded logo leaves faster than it
     /// arrives, so it is out of the way before the hero lands rather than
@@ -157,6 +167,8 @@ enum SeriesEpisodeBrowserLayout {
     ///    overlay: as a column row it sat squarely on the hero action row.
     static let browserColumnTopInset: CGFloat = 272
     static let heroOverlap: CGFloat = screenHeightReference - browserColumnTopInset
+    static let movieGap: CGFloat = 32
+    static let movieTravel = heroOverlap + movieGap
 
     /// Render-only (drawn as an overlay above the column, see `SeriesEpisodeBrowser`).
     static let recededLogoHeight: CGFloat = 200
@@ -541,10 +553,12 @@ struct DetailRecededLogo: View {
     let item: MediaItem
     @Binding var isReceded: Bool
 
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let revealed = isReceded
+        let pageMoves = legacyTV && item.kind == .movie
         let exit = item.kind == .movie ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.logoExit
         HeroLogoArtwork(
             references: item.artworkReferences(for: .logo),
@@ -564,7 +578,7 @@ struct DetailRecededLogo: View {
         }
         .frame(width: 620, height: SeriesEpisodeBrowserLayout.recededLogoHeight, alignment: .center)
         .opacity(revealed ? 1 : 0)
-        .offset(y: revealed || reduceMotion ? 0 : SeriesEpisodeBrowserLayout.logoParallaxDrop)
+        .offset(y: revealed || reduceMotion || pageMoves ? 0 : SeriesEpisodeBrowserLayout.logoParallaxDrop)
         // Arriving restates the ambient animation exactly, so the logo still
         // lands with the hero's departure. `.animation(nil, …)` can't serve as
         // the "inherit" side — nil means "don't animate", not "use the
@@ -573,6 +587,9 @@ struct DetailRecededLogo: View {
             reduceMotion ? nil : (revealed ? SeriesHeroRevealTransition.ambient : exit),
             value: revealed
         )
+        // Keep the logo fade local. Otherwise it can also interpolate the
+        // column's offset, travelling twice and crossing the cast on older TVs.
+        .geometryGroup()
         .frame(maxWidth: .infinity)
         .offset(y: -SeriesEpisodeBrowserLayout.recededLogoHeight)
         .allowsHitTesting(false)

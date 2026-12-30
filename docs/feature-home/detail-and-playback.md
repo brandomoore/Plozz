@@ -480,14 +480,12 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   previous movie's trailer. A confirmed cancelled cinematic Back restores the page that
   remains on the real navigation stack, removes its cover/input guard, and keeps
   its controls focusable. Older transition completions cannot finish a newer pop.
-  On the first-generation Apple TV 4K, movies use native page scrolling
-  between the hero and the rows below it, without the separate hero lift
-  or centered logo. Series keep their existing transition.
-  On other Apple TVs, the resting movie hero fills the screen without a row heading
+  On Apple TV, the resting movie hero fills the screen without a row heading
   or artwork peeking in. Initial focus on Play or Resume must not move the
   page. Down during a movie push starts the reveal as soon as the destination
   mounts. If Extras is pending, focus its loading card, then hand off to the
-  first available row after the column lands. Up cancels the request. A
+  first available row after the column lands. The loading card's removal
+  must not send the page back to Play and replay the reveal. Up cancels the request. A
   pending row must not send focus to Cast or About. Further vertical moves
   during the reveal use the focused card's
   final position, not its position partway through the hero animation.
@@ -498,6 +496,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   When Cast & Crew leads, returning from Related through the hero and pressing
   Down again keeps the page pinned while the cast slides into place. Two quick
   Down presses land Related at the same height as two separate presses.
+  On Apple TV HD and first-generation Apple TV 4K, Core Animation moves
+  the movie hero, backdrop and rows together. Focus uses the destination
+  layout immediately, even when another press interrupts the animation.
   Left and Right keep the page at the row's landing position, even when
   neighboring titles, names or roles wrap to different numbers of lines.
   Up retraces the opening path in 0.6 seconds, slowing early for a gentle landing.

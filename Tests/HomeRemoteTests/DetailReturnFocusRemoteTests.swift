@@ -104,18 +104,25 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
     }
 
     func testMovieDownFocusesLoadingRowBeforeExtrasArrive() throws {
-        for zoom in [false, true] {
+        for (zoom, delayed) in [(false, true), (false, false), (true, false)] {
             let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
             app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
                                    "--manual-movie-entry", "--movie-trailer", "--late-movie-extras"]
             if zoom { app.launchArguments.append("--zoom-movie-entry") }
+            if delayed { app.launchArguments += ["-PlozzHardwareTier", "legacy", "--delayed-first-down"] }
             app.launch()
             defer { app.terminate() }
             XCTAssertTrue(app.buttons["Go to Movie"].waitForExistence(timeout: 20))
             try withImmediateRemoteInput {
                 XCUIRemote.shared.press(.select, forDuration: 0.03)
+                if delayed {
+                    XCTAssertTrue(app.buttons["detail-hero-play"].wait(for: \.hasFocus, toEqual: true, timeout: 10))
+                    // A mounted page can outlive the three-second orphaned push timeout.
+                    Thread.sleep(forTimeInterval: 3.2)
+                }
                 XCUIRemote.shared.press(.down, forDuration: 0.03)
                 let loading = app.descendants(matching: .any)["media-row-loading-entry"].buttons["Loading"]
+                XCTAssertTrue(loading.waitForExistence(timeout: 3), app.debugDescription)
                 XCTAssertTrue(loading.wait(for: \.hasFocus, toEqual: true, timeout: 2), app.debugDescription)
             }
             let clip = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Official Trailer")).firstMatch
@@ -173,55 +180,41 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         }
     }
 
-    func testFirstGenerationMovieScrollKeepsInformationReachable() throws {
-        continueAfterFailure = false
+    func testImmediateMovieDownDoesNotReplayRevealWhenLoadingGivesWayToCast() throws {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
-                               "--movie-cast-landing", "-PlozzHardwareTier", "legacy"]
+                               "--manual-movie-entry", "--movie-cast-landing", "--pending-empty-extras",
+                               "-PlozzHardwareTier", "legacy"]
         app.launch()
         defer { app.terminate() }
-        let play = app.buttons["detail-hero-play"]
-        let heading = app.staticTexts["Cast & Crew"]
-        let cast = app.scrollViews["detail-cast-rail"]
-        XCTAssertTrue(heading.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Related"].waitForExistence(timeout: 10))
-        XCTAssertTrue(play.wait(for: \.hasFocus, toEqual: true, timeout: 10))
-        let initialPlayY = play.frame.midY
-        let separation = heading.frame.minY - initialPlayY
+        XCTAssertTrue(app.buttons["Go to Movie"].waitForExistence(timeout: 20))
+        try withImmediateRemoteInput {
+            XCUIRemote.shared.press(.select, forDuration: 0.03)
+            XCUIRemote.shared.press(.down, forDuration: 0.03)
+        }
+        let rail = app.scrollViews["detail-cast-rail"]
+        XCTAssertTrue(rail.waitForExistence(timeout: 10))
+        let focused = rail.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        XCTAssertTrue(focused.waitForExistence(timeout: 5))
+        assertSeriesFocusVisible(in: app)
+        let probe = app.staticTexts["movie-open-drift"]
+        XCTAssertEqual(probe.label, "travelled")
+        XCTAssertEqual(probe.value as? String, "0", "A return toward Play would reverse the page before Cast arrives")
+    }
 
-        func enterCast() {
-            XCUIRemote.shared.press(.down)
-            assertSeriesFocusVisible(in: app)
-            XCTAssertTrue(cast.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists)
-            // Native scrolling moves the actions and Cast together, without a separate hero lift.
-            XCTAssertLessThan(play.frame.midY, initialPlayY)
-            XCTAssertEqual(heading.frame.minY - play.frame.midY, separation, accuracy: 1)
-        }
-        enterCast()
-        XCUIRemote.shared.press(.down)
-        assertSeriesRowFocused("Related Show", in: app)
-        try withImmediateRemoteInput {
-            XCUIRemote.shared.press(.up, forDuration: 0.03)
-            XCUIRemote.shared.press(.up, forDuration: 0.03)
-        }
-        assertSeriesFocusVisible(in: app)
-        XCTAssertEqual(play.frame.midY, initialPlayY, accuracy: 1)
-        enterCast()
-        try withImmediateRemoteInput {
-            XCUIRemote.shared.press(.down, forDuration: 0.03)
-            XCUIRemote.shared.press(.down, forDuration: 0.03)
-        }
-        assertSeriesFocusVisible(in: app)
-        let information = app.descendants(matching: .any)
-        XCTAssertTrue(information["detail-about"].hasFocus || information["detail-crew-directors-more"].hasFocus)
-        XCUIRemote.shared.press(.up)
-        assertSeriesRowFocused("Related Show", in: app)
+    func testLegacyMovieCastAnimatesAndLandsWithoutOvershoot() throws {
+        try checkMovieCastLanding(legacy: true)
     }
 
     func testMovieCastLandsWithoutOvershootAfterRelated() throws {
+        try checkMovieCastLanding(legacy: false)
+    }
+
+    private func checkMovieCastLanding(legacy: Bool) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser", "--movie-cast-landing"]
+        if legacy { app.launchArguments += ["-PlozzHardwareTier", "legacy"] }
         app.launch()
         defer { app.terminate() }
         let play = app.buttons["detail-hero-play"]
@@ -229,6 +222,7 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         XCTAssertTrue(play.waitForExistence(timeout: 20))
         XCTAssertTrue(heading.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Related"].waitForExistence(timeout: 10))
+        XCTAssertTrue(play.wait(for: \.hasFocus, toEqual: true, timeout: 10))
         let probe = app.staticTexts["movie-open-drift"]
         func press(_ sequence: String) throws {
             try withImmediateRemoteInput {
@@ -249,6 +243,9 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         assertSeriesRowFocused("Director", in: app)
         let castY = heading.frame.minY
         XCTAssertTrue((240...300).contains(castY))
+        if legacy {
+            XCTAssertEqual(probe.label, "travelled", "The page must pass through intermediate positions on the first Down")
+        }
         try press("D")
         assertSeriesRowFocused("Related Show", in: app)
         let relatedY = heading.frame.minY
@@ -265,6 +262,10 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         try press("U")
         XCTAssertTrue(play.hasFocus)
         try checkLanding("DD", row: "Related Show", y: relatedY)
+        try press("D")
+        assertSeriesRowFocused("Night Crossing", in: app)
+        try press("U")
+        assertSeriesRowFocused("Related Show", in: app)
     }
 
     func testMovieRapidTraversalAndReversals() throws {
