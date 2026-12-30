@@ -43,8 +43,6 @@ public struct SetupSectionCard<Content: View>: View {
     }
 }
 
-/// Both directions share the same bounded, scrolling summary. Shells supply
-/// profile avatars and retain responsibility for applying setup and dismissing it.
 public struct SetupSummaryView<Profiles: View>: View {
     @Environment(\.themePalette) private var palette
     #if os(tvOS)

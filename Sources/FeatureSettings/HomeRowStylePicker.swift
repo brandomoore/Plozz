@@ -3,7 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Row previews omit the featured hero so the two choices stay independent.
 struct HomeRowStylePicker: View {
     @Binding var immersive: Bool
     var logoSize: HeroLogoSize = .default
@@ -13,8 +12,6 @@ struct HomeRowStylePicker: View {
 
     private static let spacing: CGFloat = 16
 
-    /// The previews are drawings of a TV screen, so each one is exactly 16:9 at
-    /// whatever width its card is given.
     private var swatchHeight: CGFloat {
         guard width > 0 else { return 200 }
         let count: CGFloat = 2

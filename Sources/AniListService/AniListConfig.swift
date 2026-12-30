@@ -1,9 +1,5 @@
 import Foundation
 
-/// Configuration for the AniList integration.
-///
-/// AniList auth is handled by the plozz.app relay. The TV app shows
-/// the relay URL and a text field for the short redeem code.
 public struct AniListConfig: Sendable, Equatable {
     public var clientID: String?
     public var clientSecret: String?
@@ -26,7 +22,6 @@ public struct AniListConfig: Sendable, Equatable {
         clientID != nil
     }
 
-    /// The relay auth URL the user visits (QR code target).
     public var authorizationURL: String? {
         guard clientID != nil else { return nil }
         return "\(relayBaseURL)/anilist"

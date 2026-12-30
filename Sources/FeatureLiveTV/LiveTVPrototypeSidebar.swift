@@ -66,8 +66,6 @@ struct PrototypeBrowseSidebar: View {
 
     private var readyCategoryFocusRequest: Int? {
         #if os(tvOS)
-        // Try during the reveal; if UIKit rejected the moving target, try the
-        // settled layout. A confirmed focus request is never replayed.
         if requestNativeFocus != nil, restoresCategoryFocus {
             return isRevealing ? -categoryFocusRequest : categoryFocusRequest
         }
@@ -78,7 +76,6 @@ struct PrototypeBrowseSidebar: View {
     @ViewBuilder private func nativeFocusRequest(for control: Control) -> some View {
         #if os(tvOS)
         NativeControlFocusRequest(request: isRestoringFocus && control == entryTarget ? readyCategoryFocusRequest : nil)
-            // A moving virtual item may not yet be capturable as the rail's return target.
             .navigationEntryFocus(control == entryTarget ? .content : nil)
         #endif
     }
@@ -216,8 +213,6 @@ struct PrototypeBrowseSidebar: View {
             guard !isRestoringFocus || target == entryTarget else { return }
             #if os(tvOS)
             if previous == nil, hasFocusedControl, active, restoresCategoryFocus, target != entryTarget {
-                // Native sidebar navigation can land on Source by geometry.
-                // Redirect only after focus has actually returned to this pane.
                 focused = entryTarget
                 return
             }
@@ -300,7 +295,6 @@ struct PrototypeBrowseSidebar: View {
 }
 
 extension View {
-    /// Navigation can exclude a control without telling its native style that its action is unavailable.
     @ViewBuilder func prototypeFocusGate(_ blocked: Bool) -> some View {
         #if os(tvOS)
         allowsHitTesting(!blocked).accessibilityHidden(blocked)
@@ -324,7 +318,6 @@ private struct PrototypeSidebarNativeControl: ViewModifier {
     }
 
     private var sidebarTint: Color? {
-        // On tvOS 26 a bordered button uses the tint as its entire resting fill.
         if #available(tvOS 26.0, *) { return nil }
         return palette.accent
     }

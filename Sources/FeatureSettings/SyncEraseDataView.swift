@@ -1,7 +1,6 @@
 import CoreUI
 import SwiftUI
 
-/// Review is the first confirmation; only the subsequent native alert can erase.
 public struct SyncEraseDataView: View {
     @Environment(\.dismiss) private var dismiss
     private let profileID: String

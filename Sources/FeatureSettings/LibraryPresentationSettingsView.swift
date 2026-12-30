@@ -259,7 +259,6 @@ private struct LibraryCoverStrip: View {
         let count = MediaRailLayout.wholeCards(available: width, preferredSlot: size.width, spacing: spacing)
         let slot = MediaRailLayout.slotWidth(available: width, count: count, spacing: spacing)
         let height = slot * size.height / size.width
-        // Measure the viewport, never the wider strip containing the partial last card.
         Color.clear
             .frame(height: height)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

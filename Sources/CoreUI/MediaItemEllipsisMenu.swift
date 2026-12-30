@@ -2,17 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// A tappable "…" menu drawn on media artwork, populated from the same
-/// environment action handler that backs the press-and-hold context menu.
-///
-/// Exists because a long-press is discoverable on tvOS (where every card is
-/// focused before it's chosen) but effectively hidden on a touch card — the
-/// episode rows on the detail page already had a visible affordance while
-/// Continue Watching cards only had the hidden gesture. Sharing one definition
-/// keeps both surfaces offering the same actions.
-///
-/// Renders nothing when no handler is installed or the item has no actions, so
-/// it never leaves a dead control on a card.
 public struct MediaItemEllipsisMenu: View {
     private let item: MediaItem
 
@@ -25,10 +14,6 @@ public struct MediaItemEllipsisMenu: View {
         self.item = item
     }
 
-    /// Padding that places the GLYPH `inset` from the artwork edge while keeping
-    /// the full tap target. The target is deliberately larger than the glyph, so
-    /// padding the control by `inset` would push the dots much further in than
-    /// asked; this subtracts the target's own slack instead.
     private var edgePadding: CGFloat {
         max(metrics.artworkMenuInset - (metrics.artworkMenuTargetSize - metrics.artworkMenuGlyphSize) / 2, 0)
     }
@@ -52,10 +37,6 @@ public struct MediaItemEllipsisMenu: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: metrics.artworkMenuGlyphSize, weight: .bold))
                     .foregroundStyle(.white)
-                    // Flat by design: legibility comes from the artwork scrim, not
-                    // from a shadow on the glyph. The tap target is deliberately
-                    // larger than the glyph — sizing the frame TO the glyph (the
-                    // first cut) produced a 21pt control, half Apple's minimum.
                     .frame(
                         width: metrics.artworkMenuTargetSize,
                         height: metrics.artworkMenuTargetSize

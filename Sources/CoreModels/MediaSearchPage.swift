@@ -1,12 +1,10 @@
 public struct MediaSearchPage: Sendable {
     public var items: [MediaItem]
     public var people: [MediaPerson]
-    /// Discovery titles explicitly listed as known-for by an exact person match.
     public var knownForIDs: Set<String>
-    /// Keep discovery credits attached to their person, including when names coincide.
     public var knownForByPerson: [String: [String]]
-    /// Only identity evidence, not extra results. A broad title search can fill its display budget
-    /// before the films that connect a library person to their discovery record.
+    /// A search can hit its display limit before reaching the films that link a library person
+    /// to a discovery record. Those credits still count for identity matching.
     public private(set) var omittedCreditWorkIDs: [String: Set<String>] = [:]
 
     public init(items: [MediaItem] = [], people: [MediaPerson] = [], knownForIDs: Set<String> = [],
@@ -17,7 +15,6 @@ public struct MediaSearchPage: Sendable {
         self.knownForByPerson = knownForByPerson
     }
 
-    /// Collect people from admitted credits before the title budget cuts off weaker title matches.
     public init(candidates: [MediaItem], query: LibrarySearchQuery, limit: Int, personRecords: [MediaPerson] = []) {
         var seen = Set<String>()
         var people = candidates.flatMap(\.people).filter {
@@ -50,7 +47,6 @@ public struct MediaSearchPage: Sendable {
     }
 }
 
-/// Identity evidence carried from an admitted search result to its detail page.
 public struct SearchPersonSources: Codable, Hashable, Sendable {
     public var nativeIDs: [String: [String]]
     public var tmdbID: Int?

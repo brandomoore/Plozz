@@ -3,7 +3,6 @@ import SwiftUI
 #if os(tvOS) && canImport(UIKit)
 import UIKit
 
-/// Local-only, opt-in tracing for physical-device focus failures.
 @MainActor
 private enum ExitProtectionDiagnostic {
     static var isEnabled: Bool {
@@ -65,8 +64,6 @@ private struct TVNavigationExitProtectionModifier: ViewModifier {
     }
 }
 
-/// Prevents a short Back press from leaving the app while focus is in
-/// navigation chrome, leaving Home and held Back presses to the system.
 public struct TVNavigationExitProtection: UIViewRepresentable {
     private let isEnabled: Bool
     private let navigationHasFocus: Bool
@@ -143,8 +140,6 @@ public struct TVNavigationExitProtection: UIViewRepresentable {
                 recognizer.allowedPressTypes = [
                     NSNumber(value: UIPress.PressType.menu.rawValue)
                 ]
-                // Recognition waits for release to distinguish a tap from a hold.
-                // Keep UIKit from acting on the initial Back press in the meantime.
                 recognizer.delaysTouchesBegan = true
                 recognizer.delegate = self
                 recognizer.name = "Plozz navigation exit protection"
@@ -290,8 +285,6 @@ enum TVNavigationExitProtectionFocus {
         return isUnpresentedRootView(focusedView, in: window)
     }
 
-    /// SwiftUI can focus a non-view proxy. Follow its public focus environment
-    /// rather than assuming every UIFocusItem is a UIView.
     static func containingView(of item: any UIFocusEnvironment) -> UIView? {
         var environment: (any UIFocusEnvironment)? = item
         var visited = Set<ObjectIdentifier>()
@@ -328,8 +321,6 @@ enum TVNavigationExitProtectionFocus {
             ancestor = current.superview
         }
 
-        // Search can be presented within a tab without covering its navigation
-        // chrome. Its keyboard and results retain their own Back handling.
         if presented is UISearchController {
             return focusedView.isDescendant(of: view)
         }
@@ -367,8 +358,6 @@ enum TVNavigationExitProtectionFocus {
 #endif
 
 public extension View {
-    /// A tab's content overrides the surrounding navigation focus scope, including
-    /// any detail pages pushed inside it.
     func tvNavigationExitProtectionContent() -> some View {
 #if os(tvOS) && canImport(UIKit)
         focusedValue(\.plozzNavigationHasFocus, false)
@@ -377,9 +366,6 @@ public extension View {
 #endif
     }
 
-    /// Keeps short Back presses in navigation chrome from exiting the app.
-    /// Custom navigation passes its focus state. Native TabView content must use
-    /// `tvNavigationExitProtectionContent()` to distinguish it from the chrome.
     func tvNavigationExitProtection(
         isEnabled: Bool,
         navigationHasFocus: Bool? = nil

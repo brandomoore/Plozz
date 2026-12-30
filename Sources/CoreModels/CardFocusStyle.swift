@@ -1,33 +1,15 @@
 import Foundation
 
-/// How a media card shows that it holds focus (pure data model).
-///
-/// A per-profile display preference that sits alongside `CardStyle`: it doesn't
-/// change what a card looks like at rest, only what happens when focus lands on
-/// it. Persisted **per profile** like `CardStyle` / `UIDensity`; the concrete
-/// rendering lives in `CoreUI` (`plozzCardFocusLift`, `plozzFocusHalo`), so this
-/// stays Foundation-only and the Settings screen can edit it without importing
-/// SwiftUI.
-///
-/// Only the tvOS shell reads it — iOS has no focus engine — but it lives here
-/// with every other card preference so the two shells share one settings model.
 public enum CardFocusStyle: String, CaseIterable, Identifiable, Codable, Sendable {
-    /// The platform owns projection, lighting, motion and accessibility behavior.
     case system
-    /// Plozz's custom growth, specular sweep and arrival lean.
     case highlight
-    /// A focused card lights its glass surface, and an artwork-only card blooms a
-    /// glass halo around its edge.
     case outlined
 
     public var id: String { rawValue }
 
-    /// Whether this style draws a focus outline (a glass frame or halo) at all.
-    /// The single question every card asks, so no view has to switch on the case.
     public var drawsFocusOutline: Bool { self == .outlined }
     public var usesSystemEffect: Bool { self == .system }
 
-    /// Short, user-facing option label for the Settings picker.
     public var displayName: LocalizedStringResource {
         switch self {
         case .system:
@@ -51,7 +33,6 @@ public enum CardFocusStyle: String, CaseIterable, Identifiable, Codable, Sendabl
         }
     }
 
-    /// Tiny line shown beneath the picker, updated live as focus moves.
     public var detail: LocalizedStringResource {
         switch self {
         case .system:
@@ -75,6 +56,5 @@ public enum CardFocusStyle: String, CaseIterable, Identifiable, Codable, Sendabl
         }
     }
 
-    /// Only an absent preference uses this default; saved custom styles stay intact.
     public static let `default`: CardFocusStyle = .system
 }

@@ -1,8 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Decorative startup mark. Its animation lifetime belongs to this leaf, never
-/// to the app's startup work or readiness state.
 public struct PlozzStartupLogo: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -56,8 +54,9 @@ struct PlozzStartupLogoContent: View {
             if reduceMotion { completeIntro() }
         }
         .task {
-            // The timeline only runs in an active scene. An app opened behind the tvOS profile picker may never be told
-            // it is active, and must not stay on its logo for good.
+            // The timeline needs an active scene, but tvOS can omit activation when
+            // launching behind the profile picker. The fallback prevents a permanent
+            // startup screen.
             do { try await Task.sleep(for: PlozzStartupLogoMotion.maximumIntroWait) } catch { return }
             completeIntro()
         }
@@ -73,7 +72,6 @@ struct PlozzStartupLogoContent: View {
 enum PlozzStartupExpression: String, CaseIterable {
     case wink, delight, surprise
 
-    // A view remount or foreground transition must not advance the launch rotation.
     static let currentLaunch = nextLaunch(defaults: .standard)
     private static let defaultsKey = "com.plozz.lastStartupExpression"
 
@@ -142,7 +140,6 @@ struct PlozzStartupLogoArtwork: View {
 
 enum PlozzStartupLogoMotion {
     static let minimumDisplayDuration = 0.7
-    /// Longest the intro can hold the app back, whatever the scene's phase.
     static let maximumIntroWait = Duration.seconds(3)
 
     static func shouldAnimate(reduceMotion: Bool, scenePhase: ScenePhase) -> Bool {
@@ -159,9 +156,6 @@ enum PlozzStartupLogoMotion {
         static let rest = Pose()
     }
 
-    // All tracks last eight seconds. The final full turn is visually identical
-    // to zero, so repeating never rewinds. Keeping the smile opaque underneath
-    // each expression also prevents the shared pixel outline from fading.
     @KeyframesBuilder<Pose>
     static var keyframes: some Keyframes<Pose> {
         KeyframeTrack(\.primaryOpacity) {

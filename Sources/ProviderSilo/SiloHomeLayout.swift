@@ -41,8 +41,8 @@ extension SiloProvider {
         kinds: Set<ServerHomeSection.Kind>, limit: Int, libraryIDs: [String]?
     ) async throws -> [MediaItem] {
         guard limit > 0, libraryIDs?.isEmpty != true else { return [] }
-        // /progress retains dismissed cards so playback can still resume them.
-        // Only Home sections are authoritative for membership.
+        // Silo keeps dismissed items in /progress for resume. Only Home sections determine
+        // which cards to show.
         let response: SiloHomeResponse = try await client.request("/home/sections")
         try Self.validateHomeSections(response.sections)
         var scope = HomeItemScope(allowedLibraryIDs: libraryIDs)
@@ -122,7 +122,6 @@ extension SiloProvider {
                 for section in sections { results[section.id] = .success([]) }
                 return results
             }
-            // Share one fresh response across this refresh, never across logins or watch mutations.
             let response: SiloHomeResponse = try await client.request("/home/sections")
             try Self.validateHomeSections(response.sections)
             let rows = Dictionary(uniqueKeysWithValues: response.sections.map { ($0.id, $0) })
@@ -134,8 +133,6 @@ extension SiloProvider {
                     if let included = rows[section.id] {
                         row = included
                     } else {
-                        // Bulk Home can omit empty seasonal or hide-watched rows
-                        // that still exist in the layout. Ask the row itself.
                         row = try await client.request(
                             "/home/sections/\(try SiloAPI.pathComponent(section.id))/items"
                         )
@@ -257,7 +254,6 @@ extension SiloProvider {
 
 extension SiloItem {
     func historyKind(in section: ServerHomeSection.Kind) -> ServerHomeSection.Kind {
-        // Silo also delivers untouched successors in its combined continue_watching section.
         if section == .continueWatching, progress_updated_at == nil,
            series_id != nil || type == "series" { return .nextUp }
         return section

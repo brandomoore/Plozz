@@ -13,8 +13,6 @@ extension EnvironmentValues {
 typealias PlozziOSMediaLinkInbox = MediaLinkInbox
 typealias PlozziOSMediaLinkRequest = MediaLinkRequest
 
-/// Owns its navigation above the current tab, including Music and native More,
-/// without resetting that tab's existing detail path when the link closes.
 struct PlozziOSMediaLinkDestination: View {
     @Environment(\.dismiss) private var dismiss
     let appModel: PlozziOSAppModel
@@ -110,14 +108,10 @@ struct PlozziOSMediaLinkDestination: View {
     }
 
     private func resolve(selection: MediaItemSourceIdentity?) async {
-        // A full-screen player hides this view. Its task runs again on return,
-        // but only a new request or an explicit choice may resolve another title.
         guard isCurrent(), request.resolvedItem == nil, choices.isEmpty, !failed, requestFailure == nil else { return }
         let accounts = appModel.accountsProviders.resolvedActiveAccounts
         let libraries = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: request.scope.hiddenLibraries)
         do {
-            // Repeat lookup after a choice: the item or its authorization may
-            // have disappeared while the list was on screen.
             let matches = try await appModel.identityIndex.resolveMediaLink(request.link, accounts: accounts, scope: libraries)
             guard !Task.isCancelled, isCurrent() else { return }
             if selection == nil, matches.count > 1 {

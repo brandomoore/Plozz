@@ -11,41 +11,15 @@ public struct DetailOpeningResolution {
     let resumeEpisode: MediaItem?
 }
 
-/// The single place both platform shells (tvOS `AppShell`, iOS `AppShelliOS`)
-/// turn a tapped `MediaItem` into a fully-configured ``ItemDetailViewModel``.
-///
-/// Historically each navigation destination hand-rolled `ItemDetailViewModel(...)`
-/// — ~7 near-identical call sites across two shells. When one platform gained a
-/// reconciliation step (e.g. enriching `initialSources` from the identity index so
-/// a Plex *watchlist* / Discover title resolves to its real library copies) and
-/// the other didn't, the two silently diverged — which is how "open from
-/// watchlist" worked on iOS but not tvOS. Routing every shell through this one
-/// factory makes that class of divergence impossible: the item→viewModel glue
-/// lives in exactly one place.
-///
-/// Each shell builds a `DetailOpenEnvironment` **once** from its own app model
-/// (the closures below resolve providers, the identity index, cross-server
-/// discovery, ratings, Seerr availability, and the snapshot cache), then every
-/// destination calls ``makeViewModel(for:libraryOrigin:)`` /
-/// ``makeSeriesContextViewModel(seriesID:seed:sourceAccountID:originAccountID:)``.
 @MainActor
 public struct DetailOpenEnvironment {
-    /// Resolves an active provider, using the primary only for an untagged item.
-    /// Missing sources must throw rather than substituting another server.
+    /// Only untagged items may use the primary provider. If a named account is unavailable,
+    /// fail rather than substituting another server.
     public let resolveProvider: (_ accountID: String?) throws -> any MediaProvider
-    /// Resolves an account id to its provider, or nil when that account isn't
-    /// active (used to fetch alternate-server copies).
     public let resolveOptionalProvider: @Sendable (_ accountID: String) -> (any MediaProvider)?
-    /// Maps an item to the library `MediaSourceRef`s the identity index knows host
-    /// it (keyed by the item's provider guids), so a Discover/watchlist item with
-    /// empty `sources` still resolves to real library copies.
     public let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
-    /// The current profile's already-loaded Home resume state, read at open time.
     public let continueWatchingSnapshot: @MainActor () -> [MediaItem]
-    /// Discovers *other servers* hosting the same title off the critical path, to
-    /// fill the cross-server picker. `nil` disables cross-server discovery.
     public let crossServerSourceResolver: (@Sendable (MediaItem) async -> CrossServerSourceResolution)?
-    /// External ratings (IMDb/RT/Metacritic) provider for live enrichment.
     public let ratingsProvider: any ExternalRatingsProviding
     public let detailMetadataResolver: @Sendable (MediaItem) async -> MetadataEnrichment
     public let metadataLanguage: String
@@ -53,19 +27,11 @@ public struct DetailOpenEnvironment {
     public let seasonOverviewLoader: SeasonOverviewLoader?
     public let onlineTrailerResolver: OnlineTrailerResolving
     public let trailerSettings: HeroBackgroundSettingsModel?
-    /// Refreshes a discovery (Seerr) title's request/availability. `nil` when Seerr
-    /// isn't wired.
     public let discoveryStatusRefresh: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
-    /// Loads a series season's complete canonical episode metadata roster.
-    /// `nil` leaves roster-backed season coverage unavailable.
     public let loadSeasonEpisodeRoster:
         (@Sendable (MediaItem, Int) async -> SeasonEpisodeRosterResult)?
-    /// Builds the Related row's loader. A closure rather than a value because the
-    /// loader holds per-page state, so each detail page needs its own.
-    /// `nil` leaves the row absent.
     public let makeRelatedTitlesLoader:
         (@MainActor (RelatedTitlesLoader.DisplayMode) -> RelatedTitlesLoader?)?
-    /// Stale-while-revalidate detail snapshot cache (instant repaint on revisit).
     public let snapshotCache: DetailSnapshotCache
 
     public init(
@@ -106,27 +72,11 @@ public struct DetailOpenEnvironment {
         self.snapshotCache = snapshotCache
     }
 
-    /// The `initialSources` to seed a detail view model from a tapped item: the
-    /// item's own sources merged (deduped) with the identity index's resolved
-    /// library copies. Discovery (not-in-library Seerr) items get no enrichment —
-    /// they intentionally have no library source.
-    ///
-    /// Static so shells that build `ItemDetailViewModel` directly (iOS) share the
-    /// exact merge rule rather than hand-rolling it, which would silently drift
-    /// if the dedupe or ordering ever changed.
     public static func initialSources(
         for item: MediaItem,
         isDiscovery: Bool,
         identitySources: (MediaItem) -> [MediaSourceRef]
     ) -> [MediaSourceRef] {
-        // Still gated on `isDiscovery`, deliberately: a page that really is
-        // showing a title nobody owns must not be handed library sources, or the
-        // request page would point at a copy that isn't there.
-        //
-        // The fix for owned titles being treated as discovery lives at the
-        // DECISION instead — see `isDiscovery(_:)`, which resolves the index
-        // before answering, so a title the viewer owns arrives here with
-        // `isDiscovery == false` and does get its sources.
         let indexed = isDiscovery ? [] : identitySources(item)
         var own: [MediaSourceRef] = []
         if !isDiscovery, let opening = openingSource(for: item) ?? contextSource(for: item) {
@@ -161,9 +111,6 @@ public struct DetailOpenEnvironment {
         }
     }
 
-    /// Library grids preserve physical provider items; Home/Search aggregation
-    /// stamps `isMergedTitle`. Only an independently listed, explicitly named
-    /// edition expresses an item choice, never an arbitrary merged representative.
     public static func openingSource(for item: MediaItem) -> MediaItemSourceIdentity? {
         if let opening = item.editionOpeningSource { return opening }
         guard !item.isMergedTitle, item.locallyValidatedPlayableSource,
@@ -174,8 +121,6 @@ public struct DetailOpenEnvironment {
         return MediaItemSourceIdentity(accountID: account, itemID: item.id)
     }
 
-    /// Direct episode pages and explicit season navigation keep provider-local
-    /// child IDs on their owner. Ordinary episode taps reach us as a series seed.
     private static func contextSource(for item: MediaItem) -> MediaItemSourceIdentity? {
         guard item.kind == .episode || item.kind == .season
                 || (item.kind == .series && item.seasonID != nil),
@@ -183,8 +128,6 @@ public struct DetailOpenEnvironment {
         return MediaItemSourceIdentity(accountID: account, itemID: item.id)
     }
 
-    /// The Related-row policy shared by both platform shells. Discovery details keep
-    /// navigable external results; owned details retain the library-only row.
     public static func relatedTitlesDisplayMode(
         isDiscoveryItem: Bool
     ) -> RelatedTitlesLoader.DisplayMode {
@@ -199,8 +142,8 @@ public struct DetailOpenEnvironment {
         )
     }
 
-    /// Membership-only index refs contain no progress. Selecting the same physical
-    /// item must not erase the resume state that arrived on the tapped card.
+    /// Membership-only index references omit progress, so selecting the same physical item must
+    /// preserve the tapped card's resume state.
     public static func initialItem(
         for item: MediaItem,
         selectedSource: MediaSourceRef?
@@ -216,9 +159,6 @@ public struct DetailOpenEnvironment {
         return item.selectingSource(selectedSource)
     }
 
-    /// Resolves the complete source set and chooses the page's server before a
-    /// detail model exists. Shared by tvOS and iOS so neither platform can fall
-    /// back to post-arrival retargeting.
     public static func initialSourceSelection(
         for item: MediaItem,
         isDiscovery: Bool,
@@ -249,32 +189,10 @@ public struct DetailOpenEnvironment {
         return (sources, selected)
     }
 
-    /// Build the detail view model for a tapped movie or series — including a Plex
-    /// **watchlist** / Discover title (empty `sources`, Discover id), which the
-    /// identity-index enrichment above resolves to its real library copies so the
-    /// server picker and episodes work.
-    ///
-    /// - Parameter libraryOrigin: owning account for an untagged native seed,
-    ///   not a preference that changes ordinary detail source selection.
-    /// Whether a title should get the request-focused discovery page rather than
-    /// the ordinary library one.
-    ///
-    /// "Flagged not in the library" and "actually absent" are different questions,
-    /// and only the second should strip a page of its library affordances. An
-    /// external credit carries `availability == .unknown` because the provider
-    /// that supplied it has no idea what the viewer owns — that is a statement
-    /// about the provider, not a finding about the library.
-    ///
-    /// This is the initial, synchronous answer. The model probes for a library
-    /// copy after an index miss; views observe its `isDiscoveryItem` so a late
-    /// match restores the library layout as well as the data.
     public func isDiscovery(_ item: MediaItem) -> Bool {
         Self.isDiscovery(item, identitySources: identitySources)
     }
 
-    /// Delegates to the one shared classifier in `CoreModels` — the detail page, the
-    /// action coordinator, poster corner marks and both shells must give the same
-    /// answer or a card and the page it opens disagree about ownership.
     public static func isDiscovery(
         _ item: MediaItem,
         identitySources: (MediaItem) -> [MediaSourceRef]
@@ -352,16 +270,12 @@ public struct DetailOpenEnvironment {
             openingResolver: openingResolver,
             localizedDetailMetadataResolver: localizedDetailMetadataResolver,
             seasonOverviewLoader: seasonOverviewLoader,
-            // Match upstream: the season rail loads when it is actually shown.
-            // Eagerly fetching the opening season's episodes here starts a third
-            // server round-trip during the push, competing with the page's first
-            // paint (the entering freeze) and duplicating the rail's own load.
             prefetchesOpeningSeason: false
         )
     }
 
-    /// Hydrate before resolving membership: episode-derived parent seeds do not
-    /// carry the series' catalog IDs. Every route then uses the same source policy.
+    /// Episode-derived parent seeds lack the series catalog IDs required to check library
+    /// membership.
     private func resolveOpening(
         for seed: MediaItem, expectedIdentity: MediaItem?
     ) async throws -> DetailOpeningResolution {
@@ -371,8 +285,8 @@ public struct DetailOpenEnvironment {
         do {
             item = try await provider.item(id: seed.id)
         } catch AppError.notFound {
-            // A rescan can replace a movie's ID before the identity index catches up.
-            // Retry only the tapped native record, never a guessed alternate account.
+            // A rescan can change a movie's ID before the index catches up. Retry only
+            // the tapped record on its original account.
             try Task.checkCancellation()
             guard var native = expectedIdentity, native.kind == .movie,
                   native.locallyValidatedPlayableSource, !native.explicitSourceSelection,
@@ -446,18 +360,7 @@ public struct DetailOpenEnvironment {
         )
     }
 
-    /// One line per detail open recording *why* the page chose the layout it did.
-    ///
-    /// A page with no Play button is indistinguishable, from a bug report, between
-    /// "the viewer genuinely doesn't own this", "the identity index hadn't warmed
-    /// yet", "the index has no key this item shares with the library copy" and "the
-    /// item was minted unvalidated and never rebound" (issue #33). Those need
-    /// different fixes, and the reporter can't tell them apart. These are the four
-    /// facts that separate them.
-    ///
-    /// Deliberately no title: the item id and the *names* of the id namespaces are
-    /// enough to triage, and a media title is the one thing that must never reach a
-    /// log this app also mirrors to stdout under a diagnostic env var.
+    /// Diagnostics can be mirrored to stdout, so omit media titles from detail-open logs.
     static func logDetailOpen(
         item: MediaItem,
         isDiscovery: Bool,
@@ -479,9 +382,6 @@ public struct DetailOpenEnvironment {
         )
     }
 
-    /// Build the detail view model for a series opened via an episode/season
-    /// context: the page and its first paint describe the series; the tapped
-    /// child identifies the parent, not a stale override of its current resume target.
     public func makeSeriesContextViewModel(
         seriesID: String,
         seed: MediaItem,

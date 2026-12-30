@@ -3,8 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Isolates high-frequency scan progress observation from the server detail's
-/// confirmation state and focus tree.
 struct ShareLibraryStatusPanel: View {
     let account: Account?
     let onRescanShare: (String) -> Void
@@ -54,14 +52,6 @@ struct ShareLibraryStatusPanel: View {
         }
     }
 
-    /// One label plus, when there is one, a live count. The phase word comes from
-    /// ``ShareScanState/phase`` rather than being re-derived here — this used to
-    /// carry its own copy of the scanning/enriching rule and its own two strings,
-    /// which is exactly how the two surfaces would drift. The phase and the
-    /// detail's own copy words (`CoreUI.scanProgressDetailText`) are each real
-    /// resources, so composing them with `Text` — not interpolating one into the
-    /// other — keeps both independently translatable and the counts pluralizable,
-    /// without the "%@ · %@" no-words-in-the-key trap.
     private static func busyStatusText(_ state: ShareScanState) -> Text {
         guard let phase = state.phase else { return Text(verbatim: "") }
         guard let detail = state.progressDetail else { return Text(phase) }
@@ -74,9 +64,6 @@ struct ShareLibraryStatusPanel: View {
         if elapsed < 60 { return "Last scanned just now" }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
-        // Interpolated, not concatenated: the relative phrase has to be able to
-        // move within the sentence, and `+` produces an expression the extractor
-        // cannot see at all.
         let relative = formatter.localizedString(for: date, relativeTo: Date())
         return "Last scanned \(relative)"
     }

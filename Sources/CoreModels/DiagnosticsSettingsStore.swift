@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// Persists `DiagnosticsSettings` across launches.
 public protocol DiagnosticsSettingsStoring: Sendable {
     func load() -> DiagnosticsSettings
     func save(_ settings: DiagnosticsSettings)
@@ -11,9 +10,6 @@ public final class DiagnosticsSettingsStore: DiagnosticsSettingsStoring, @unchec
     private let defaults: UserDefaults
     private let key: String
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the legacy un-suffixed key; other profiles pass their
-    ///   `Profile.id`.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.key = SettingsKey.scoped("com.plozz.diagnosticsSettings", namespace: namespace)
@@ -34,8 +30,6 @@ public final class DiagnosticsSettingsStore: DiagnosticsSettingsStoring, @unchec
     }
 }
 
-/// Observable wrapper so SwiftUI settings screens can two-way bind and have
-/// changes persisted + broadcast to any active player.
 @MainActor
 @Observable
 public final class DiagnosticsSettingsModel {

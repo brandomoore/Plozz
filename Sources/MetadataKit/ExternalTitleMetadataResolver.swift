@@ -14,8 +14,6 @@ public struct ExternalTitleMetadata: Sendable, Equatable {
     }
 }
 
-/// Provider-independent rich metadata for a synthetic TMDb/Seerr/person-credit
-/// item. It never resolves a playable source and never calls a media server.
 public actor ExternalTitleMetadataResolver {
     public static let shared = ExternalTitleMetadataResolver()
 
@@ -51,8 +49,6 @@ public actor ExternalTitleMetadataResolver {
         tmdb = TMDbMetadataProvider(access: .disabled)
     }
 
-    /// Home needs the same request identity as detail, not a second artwork or
-    /// regional-availability load just to decide its primary action.
     public func tmdbID(for item: MediaItem) async -> String? {
         guard !Task.isCancelled,
               item.kind == .movie || item.kind == .series else { return nil }
@@ -115,9 +111,6 @@ public actor ExternalTitleMetadataResolver {
         )
     }
 
-    /// Availability-only fast path for the Home hero. The fronted slide does not
-    /// need full detail enrichment, and the same region/title answer is shared
-    /// with the detail page for the rest of the process lifetime.
     public func availability(
         for item: MediaItem,
         regionCode: String

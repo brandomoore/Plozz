@@ -4,8 +4,6 @@ import FeatureLiveTVCore
 import Foundation
 import Observation
 
-/// One Settings presentation owns its admission and importer; transports and
-/// durable catalogs are shared with Live TV, never the playback model itself.
 @MainActor
 @Observable
 public final class LiveTVSourcesRuntime {
@@ -95,7 +93,6 @@ public final class LiveTVSourcesRuntime {
     }
 
     deinit {
-        // Keep teardown on the main actor without isolated-deinit back deployment.
         let cleanup: @MainActor @Sendable () -> Void = { [scanBinding, catalog] in
             scanBinding.deactivate()
             catalog.invalidate()
@@ -107,8 +104,6 @@ public final class LiveTVSourcesRuntime {
         }
     }
 
-    /// Stop the old generation before admitting the new profile/account context.
-    /// Reappearing after a child editor does not replace a current importer.
     public func activate() {
         let identity = admission.currentIdentity
         guard !admission.isActive || identity != admission.acceptedIdentity else { return }

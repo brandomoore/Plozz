@@ -54,83 +54,36 @@ final class MetadataEnrichmentConfigCache: @unchecked Sendable {
     }
 }
 
-/// The atomic, app-wide ownership bundle for one media-share runtime
-/// generation. It ties together the single share catalog coordinator used by
-/// both catalog providers and playback leases, the transport composition
-/// (adapters + resolver registry), and the network-file resolver — so no caller
-/// can pair a coordinator from one generation with a resolver/registry from
-/// another (the split-brain E3 targets).
-///
-/// `AppState` owns exactly one of these and forwards every media-share concern
-/// (provider registration, scan reporter wiring, playback lease, credential
-/// retirement, account invalidation, preferred-account priority) to it, rather
-/// than storing the pieces independently. Tests inject one complete fake runtime
-/// instead of assembling registry A + resolver B + coordinator C by hand.
 public protocol MediaShareRuntime: Sendable {
-    /// The network-file resolver used for direct-file playback of share media.
     var networkFileResolver: any MediaTransportNetworkFileResolving { get }
 
-    /// Registers the `.mediaShare` provider factory into the supplied registry,
-    /// wiring each resolved provider to this runtime's coordinator, transport
-    /// composition, and network-file resolver.
     func registerProvider(
         into registry: ProviderRegistry,
         durableLocalStateStore: DurableLocalStateStore?
     )
 
-    /// Wires the scan/enrich progress reporter into the coordinator's scanners
-    /// and enrichers.
     func configure(reporter: ShareScanReporter) async
 
-    /// Invalidates all cached catalog/scan/playback state for one account key
-    /// (used when the account is removed).
     func invalidate(accountKey: String) async
 
-    /// Gives every registered share a chance to notice new files, without
-    /// disturbing anything on screen. Default no-op so conformers that manage no
-    /// shares (tests, previews) need not implement it.
     func pollForChanges() async
 
-    /// Allows foreground-only scan/enrichment work to run. Passing false closes
-    /// local persistence admission before returning, then lets cancellation-
-    /// insensitive transport teardown drain independently. A newer true revision
-    /// returns without awaiting that teardown: the scanner's actor-owned frontier
-    /// snapshot is flushed first, local reads resume promptly, and only replacement
-    /// scan transport waits for exact old ownership to drain.
     func setBackgroundWorkAllowed(_ allowed: Bool, revision: UInt64) async
 
-    /// Retires the transport sessions bound to one account's credential
-    /// revision (used on credential rotation and account removal).
     func retire(accountID: String, credentialRevision: CredentialRevision) async
 
-    /// Updates the active profile's preferred media-share account keys so their
-    /// passive backlog drains before work retained for other profiles.
     func setPreferredAccountKeys(_ accountKeys: Set<String>, revision: UInt64) async
 
-    /// A hard admission gate for automatic scans and metadata, independent of
-    /// cache priority. Explicit one-off requests retain their own intent.
     func setAutomaticWorkScope(_ scope: MediaShareWorkScope, revision: UInt64) async
 
-    /// A point-in-time snapshot of the metadata enrichment subsystem for the Step 6
-    /// Settings "Diagnostics" section (per-source counts, cache bytes, breaker state,
-    /// scan/queue status). Default: an empty snapshot (test fakes need not implement).
     func metadataDiagnosticsSnapshot() async -> MetadataEnrichmentDiagnosticsSnapshot
 
-    /// Applies the user's cache budgets to the metadata + derived-artwork caches,
-    /// evicting immediately (Step 6). Default: no-op.
     func applyCacheBudgets(_ settings: CacheBudgetSettings) async
 
-    /// Clears the resolved-URL metadata cache and the derived-artwork cache
-    /// (Step 6 "Clear cache now"). Default: no-op.
     func clearMetadataCaches() async
 
-    /// Verifies a user's TMDB BYOK token against TMDb over the resilient HTTP path
-    /// (Step 9), recording the outcome into that key's circuit breaker. Default:
-    /// `.unreachable` (test fakes need not implement).
     func validateTMDBUserKey(_ token: String) async -> TMDBKeyValidationResult
 
-    /// Clears the shared cache + breaker state for a superseded TMDB key (Step 9),
-    /// invoked when a user replaces or removes their key. Default: no-op.
     func invalidateTMDBCredential(forToken token: String) async
 }
 
@@ -143,15 +96,11 @@ public extension MediaShareRuntime {
     func validateTMDBUserKey(_ token: String) async -> TMDBKeyValidationResult { .unreachable }
     func invalidateTMDBCredential(forToken token: String) async {}
 
-    /// Default: nothing to poll.
     func pollForChanges() async {}
     func setBackgroundWorkAllowed(_ allowed: Bool, revision: UInt64) async {}
     func setAutomaticWorkScope(_ scope: MediaShareWorkScope, revision: UInt64) async {}
 }
 
-/// The single production `MediaShareRuntime`. Construct it only through
-/// ``make(accountStore:)`` — that is the one default construction path the
-/// Batch 11 gate requires.
 public final class DefaultMediaShareRuntime: MediaShareRuntime {
     private let coordinator: ShareCatalogCoordinator
     private let composition: MediaShareTransportComposition
@@ -159,12 +108,7 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
     private let artworkLoader: MediaShareArtworkLoader
     public let networkFileResolver: any MediaTransportNetworkFileResolving
     private let streamProber: (any NetworkFileStreamProbing)?
-    /// The shared provider runtime (result cache + per-source breakers) the pipeline
-    /// runs on, retained so diagnostics can sample it (Step 6).
     private let providerRuntime: MetadataProviderRuntime
-    /// The same per-build TMDb access resolver the pipeline uses (Step 9), so diagnostics
-    /// can report the breaker for the *active* credential (a user's BYOK key) rather than
-    /// the unused built-in one.
     private let providerConfig: @Sendable () -> MetadataProviderConfig
 
     private init(
@@ -186,10 +130,6 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
         self.streamProber = streamProber
     }
 
-    /// The one default construction path: a fresh coordinator, the media-share
-    /// transport composition, and a network-file resolver whose playback lease
-    /// comes from that same coordinator and whose session key comes from that
-    /// same composition. Nothing outside this method assembles the three pieces.
     public static func make(
         accountStore: any AccountPersisting,
         artworkCacheLifecycle: any ShareLocalArtworkCacheLifecycle =
@@ -201,9 +141,6 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
             any MediaTransportNetworkFileResolving
         ) -> (any NetworkFileStreamProbing)? = { _ in nil }
     ) -> DefaultMediaShareRuntime {
-        // Step 6: build the pipeline with a user-override enrichment config (layered
-        // on the Info.plist baseline) and a shared provider runtime so Settings can
-        // read diagnostics + apply cache budgets. Empty overrides => Step 5 config.
         let providerRuntime = MetadataProviderRuntime.makeDefault()
         let providerSettingsStore = MetadataProviderSettingsStore()
         let enrichmentConfigCache = MetadataEnrichmentConfigCache(
@@ -213,10 +150,6 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
         let enrichmentConfig: @Sendable () -> MetadataEnrichmentConfig = {
             enrichmentConfigCache.value()
         }
-        // Step 9: the household-global TMDB BYOK key. Read per pipeline build (like the
-        // enrichment override) so entering/removing a key applies on the next share
-        // refresh. Absent key => `.withUserToken(nil)` is a no-op, so the built-in
-        // (proxy/maintainer-token/disabled) TMDb path is byte-identical to pre-Step-9.
         let tmdbKeyStore = TMDBUserKeyStore(
             secureStore: KeychainStore(service: "com.plozz.app.household")
         )
@@ -232,8 +165,6 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
             ),
             initialWorkScope: .paused
         )
-        // Apply persisted cache budgets to the live caches at startup (eviction runs
-        // immediately if a budget was lowered since last launch).
         let cacheBudgets = CacheBudgetSettingsStore().load()
         Task {
             await MetadataDiskCache.shared.setMaxBytes(cacheBudgets.metadataCacheBytes)
@@ -322,8 +253,6 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
     }
 
     public func metadataDiagnosticsSnapshot() async -> MetadataEnrichmentDiagnosticsSnapshot {
-        // Point-in-time, cross-actor: capture the timestamp first, then gather each
-        // field from its own actor. The parts may be a few ms apart by design.
         let capturedAt = Date()
         let counts = await coordinator.metadataCountPerSource()
         let work = await coordinator.metadataWorkStatus()

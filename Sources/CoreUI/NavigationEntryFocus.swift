@@ -8,7 +8,6 @@ public enum NavigationEntryFocusPreference: Equatable, Sendable {
 }
 
 public extension View {
-    /// Declares a page's entry target without changing ordinary directional focus.
     @ViewBuilder
     func navigationEntryFocus(_ preference: NavigationEntryFocusPreference?) -> some View {
         #if os(tvOS)
@@ -43,7 +42,6 @@ public final class NavigationEntryFocusRegionView: UIView {
     public static let didChange = Notification.Name("Plozz.NavigationEntryFocusRegionChanged")
     private var presentedBounds: CGRect?
 
-    /// Native cards can supply their exact item without enumerating unrelated focus containers.
     public weak var nativeFocusItem: UIView?
 
     public var preference: NavigationEntryFocusPreference? {

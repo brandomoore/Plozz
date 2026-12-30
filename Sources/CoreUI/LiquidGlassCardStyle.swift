@@ -1,14 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Liquid-glass card surface for browsing tiles, ported from the Strozz "Browse"
-/// styling so Plozz's library grid matches it. Uses native Liquid Glass on
-/// tvOS 26+ and a lightweight translucent fallback on older versions.
-///
-/// On focus the surface picks up a **subtle translucent tint** (matching Strozz's
-/// focus treatment) — unless the system **Reduce Transparency** accessibility
-/// setting is on, in which case it switches to a **solid/opaque** focus fill so
-/// the lift stays legible without relying on translucency.
 public struct PlozzGlassCardModifier: ViewModifier {
     private let cornerRadius: CGFloat
     private let isFocused: Bool
@@ -29,17 +21,8 @@ public struct PlozzGlassCardModifier: ViewModifier {
         self.glassAtRest = glassAtRest
     }
 
-    /// tvOS 27 hangs the **main thread** (not a crash — animations keep running,
-    /// but focus freezes and never recovers) when `.glassEffect` is applied
-    /// *directly to card content that contains an async image + text* and that
-    /// card gains focus: SwiftUI's layout goes into an infinite update loop.
-    ///
-    /// The fix is structural, not a fallback: draw the Liquid Glass as a
-    /// **background underlay** on a `Color.clear` layer with the real content on
-    /// top, instead of wrapping `.glassEffect` around the content. The borderless
-    /// focus halo has always drawn glass this way (`Color.clear.glassEffect`) and
-    /// never hangs on the same OS — proof the underlay structure is safe. So every
-    /// glass card now matches it, on both tvOS 26 and 27.
+    /// On tvOS 27, applying glass directly to an async image and text can loop in layout on
+    /// focus. Keep the glass on a separate background layer.
     @available(iOS 26.0, tvOS 26.0, *)
     @ViewBuilder
     private func glassUnderlay() -> some View {
@@ -50,8 +33,6 @@ public struct PlozzGlassCardModifier: ViewModifier {
                 in: .rect(cornerRadius: cornerRadius)
             )
             .background {
-                // Light mode + focus: opaque backing so the focus drop shadow can't
-                // bleed *through* the glass and read as a muddy haze inside the card.
                 if isFocused && palette.isLight { shape.fill(palette.cardOpaqueSurface) }
             }
     }
@@ -82,8 +63,6 @@ public struct PlozzGlassCardModifier: ViewModifier {
                 }
                 .clipShape(shape)
         } else if #available(iOS 26.0, tvOS 26.0, *) {
-            // Keep live glass on the focused card only. Resting information cards
-            // can opt into the gradient wash instead of the solid raised surface.
             content
                 .background {
                     if isFocused {
@@ -99,9 +78,6 @@ public struct PlozzGlassCardModifier: ViewModifier {
                 }
                 .clipShape(shape)
         } else {
-            // Pre-Liquid-Glass fallback: opaque lift on focus, light translucent
-            // wash at rest. Gradient-backed controls share the same surface on
-            // older systems without changing the ordinary fallback.
             let idleSurface = gradientSurface ? restingSurface : SurfaceStyle(
                 fill: Color.primary.opacity(0.07),
                 border: Color.primary.opacity(0.10)
@@ -121,10 +97,6 @@ public struct PlozzGlassCardModifier: ViewModifier {
     }
 }
 
-/// Hairline frosted-glass rim drawn around a clipped media thumbnail, ported
-/// from Strozz's `mediaEdgeColor` overlay. Gives every card's artwork the same
-/// inner glass edge and covers the sub-pixel bleed a clipped image/video plane
-/// can show past rounded corners.
 public struct PlozzMediaEdgeModifier: ViewModifier {
     private let cornerRadius: CGFloat
     private let cornerStyle: RoundedCornerStyle
@@ -144,7 +116,6 @@ public struct PlozzMediaEdgeModifier: ViewModifier {
             if isEnabled && !nativeSurface {
                 let edge = RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
                 if metrics.alignsHomeRails {
-                    // Loading and playable cards have a rim; discovery artwork may not.
                     edge.strokeBorder(palette.mediaEdgeColor, lineWidth: 1.5)
                 } else {
                     edge.inset(by: -0.5).stroke(palette.mediaEdgeColor, lineWidth: 1.5)
@@ -154,13 +125,6 @@ public struct PlozzMediaEdgeModifier: ViewModifier {
     }
 }
 
-/// Custom fallback style for focusable browsing **cards** (Home's library
-/// shortcuts, Music tiles, genre/category cards). Replaces the platform's
-/// default `.card` style — whose focus state paints a stark **white** plate —
-/// with Plozz's Strozz-ported liquid-glass focus surface: a subtle, theme-tinted
-/// lift that deepens on focus, draws a hairline border, and respects Reduce
-/// Transparency. Drive it through `.plozzCardButton(cornerRadius:)`, which also
-/// chooses the UIKit control for System and this fallback for custom focus.
 public struct PlozzCardButtonStyle: ButtonStyle {
     private let cornerRadius: CGFloat
     private let focusedScale: CGFloat
@@ -199,18 +163,10 @@ public struct PlozzCardButtonStyle: ButtonStyle {
 }
 
 public extension View {
-    /// Wraps the view in the shared Plozz liquid-glass browsing-card surface.
-    /// Pass `glassAtRest: false` for cards shown en masse (dense poster grids) so
-    /// resting cards skip the per-frame backdrop blur a live `.glassEffect` costs —
-    /// the focused card still gets full glass. Defaults to `true` so every existing
-    /// caller keeps its resting glass.
     func plozzGlassCard(cornerRadius: CGFloat, isFocused: Bool, glassAtRest: Bool = true) -> some View {
         modifier(PlozzGlassCardModifier(cornerRadius: cornerRadius, isFocused: isFocused, glassAtRest: glassAtRest))
     }
 
-    /// Makes a read-only card reachable on tvOS and gives it the same Liquid
-    /// Glass lift used by detail metadata. Reduce Transparency automatically
-    /// switches the surface to the opaque fallback in `PlozzGlassCardModifier`.
     func plozzFocusableCard(
         cornerRadius: CGFloat,
         variant: PlozzFocusableCardVariant = .filled
@@ -218,19 +174,10 @@ public extension View {
         modifier(PlozzFocusableCardModifier(cornerRadius: cornerRadius, variant: variant))
     }
 
-    /// Draws Strozz's hairline "inner glass" rim around a clipped media thumbnail:
-    /// a 1.5pt frosted-glass stroke (the theme's `mediaEdgeColor`) inset half a
-    /// point outside the artwork's rounded rect, or inside the shared Home edge.
-    /// Apply it **after** the artwork's `.clipShape`, passing the same corner
-    /// radius, so every card shares the same
-    /// clean edge and the stroke covers any sub-pixel bleed past the corners.
     func plozzMediaEdge(cornerRadius: CGFloat, cornerStyle: RoundedCornerStyle = .continuous, isEnabled: Bool = true) -> some View {
         modifier(PlozzMediaEdgeModifier(cornerRadius: cornerRadius, cornerStyle: cornerStyle, isEnabled: isEnabled))
     }
 
-    /// Styles a `Button` as a Plozz browsing card: the Strozz-ported liquid-glass
-    /// focus surface in place of tvOS's white `.card` focus plate, with the
-    /// system focus effect disabled so no white halo remains.
     func plozzCardButton(
         cornerRadius: CGFloat = PlozzTheme.Metrics.Radius.card,
         focusedScale: CGFloat = PlozzTheme.Metrics.mediumFocusedCardScale
@@ -241,28 +188,13 @@ public extension View {
         )
     }
 
-    /// Flattens a card's layer tree to reduce GPU offscreen render passes.
-    /// System cards keep their live UIKit-hosted content and artwork anchors
-    /// outside this rasterization path.
-    /// When Reduce Transparency is ON (opaque cards, no live glass), uses
-    /// `.drawingGroup()` to rasterize the entire card into one Metal texture —
-    /// collapsing clips, overlays, and borders into a single pass.
-    ///
-    /// When Liquid Glass is active it does **nothing**. Live glass has to sample
-    /// the *real* backdrop, so it can't be isolated into an offscreen group:
-    /// wrapping a focusable glass card in `.compositingGroup()` (or
-    /// `.drawingGroup()`) makes the render server hard-crash the instant the card
-    /// gains its focus glass. This is the state cards rendered in before the
-    /// rasterize was added — when "glass on every card" worked.
+    /// Live glass needs the real backdrop. Isolating it in a drawing or compositing group can
+    /// crash the render server when the card gains focus.
     @ViewBuilder
     func plozzCardRasterize(reduceTransparency: Bool) -> some View {
         modifier(CardRasterization(reduceTransparency: reduceTransparency))
     }
 
-    /// Wraps the view in a non-interactive Liquid Glass *panel* surface (HUDs,
-    /// overlays). Uses native Liquid Glass on tvOS 26+ and a translucent material
-    /// fallback on older versions, with a faint theme-aware scrim behind it for
-    /// legibility over bright video. Respects Reduce Transparency.
     func plozzGlassPanel(cornerRadius: CGFloat, scrimOpacity: Double = 0.1, refractEdgesOnly: Bool = false) -> some View {
         modifier(PlozzGlassPanelModifier(cornerRadius: cornerRadius, scrimOpacity: scrimOpacity, refractEdgesOnly: refractEdgesOnly))
     }
@@ -346,11 +278,6 @@ public struct PlozzFocusableCardModifier: ViewModifier {
 
         if focused && !focusStyle.usesSystemEffect {
             if reduceTransparency {
-                // Reduce Transparency: the glass path falls back to a solid WHITE
-                // lift, which whites-out a text card (light content text becomes
-                // illegible). For these content cards, keep the card's own raised
-                // surface on focus and indicate focus with a bright ring + shadow
-                // instead — so contrast never inverts and text stays readable.
                 shape
                     .fill(palette.raised.fill)
                     .overlay {
@@ -378,9 +305,6 @@ public struct PlozzFocusableCardModifier: ViewModifier {
     }
 }
 
-/// Liquid Glass surface for read-only overlay panels (e.g. the playback
-/// diagnostics HUD). Distinct from `PlozzGlassCardModifier`, which is tuned for
-/// focusable browsing tiles.
 public struct PlozzGlassPanelModifier: ViewModifier {
     private let cornerRadius: CGFloat
     private let scrimOpacity: Double
@@ -398,13 +322,9 @@ public struct PlozzGlassPanelModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        // Theme-aware scrim: black behind dark and Pure Black, white behind light, so the
-        // panel keeps text legible over any frame while still tracking the theme.
         let scrim = (colorScheme == .dark ? Color.black : Color.white).opacity(scrimOpacity)
 
-        // Refract-edges-only: skip the full-panel blur (which samples live video
-        // every frame and stutters playback) and instead pass the video through a
-        // faint scrim with a subtle gradient rim, without sampling the backdrop.
+        // A full-panel blur samples live video every frame and can stall playback.
         if refractEdgesOnly {
             content
                 .background { shape.fill(scrim) }
@@ -420,19 +340,14 @@ public struct PlozzGlassPanelModifier: ViewModifier {
     }
 }
 
-/// A subdued glass-like highlight without live-video backdrop sampling.
 private struct RefractiveRimGlass: ViewModifier {
     let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        // Zero backdrop sampling: native glass over moving video forces a per-frame
-        // capture pass (stutters even masked to a rim), so fake the refracted edge
-        // with a lit gradient stroke, leaving the video crisp.
         content.overlay { shape.strokeBorder(fauxRim, lineWidth: 1) }
     }
 
-    /// Slightly top-lit, with a continuous highlight around the whole panel.
     private var fauxRim: LinearGradient {
         LinearGradient(
             colors: [.white.opacity(0.22), .white.opacity(0.20), .white.opacity(0.18)],
@@ -442,9 +357,6 @@ private struct RefractiveRimGlass: ViewModifier {
     }
 }
 
-/// Picks the best available translucent backing for a panel: native Liquid
-/// Glass on tvOS 26+, `.ultraThinMaterial` below that, and a solid theme fill
-/// when Reduce Transparency is on.
 private struct GlassSurface: ViewModifier {
     let shape: RoundedRectangle
     let reduceTransparency: Bool

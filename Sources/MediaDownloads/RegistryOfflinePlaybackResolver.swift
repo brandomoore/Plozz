@@ -1,9 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Bridges the download registry to the playback layer's ``OfflinePlaybackResolving``
-/// seam: answers "play this from disk?" for a `MediaItem`, returning the pinned
-/// `file://` URL only for a **completed** download whose file still exists.
 public struct RegistryOfflinePlaybackResolver:
     OfflinePlaybackResolving,
     @unchecked Sendable

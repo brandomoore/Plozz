@@ -3,28 +3,14 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Square async artwork for a music node, with a symbol placeholder while
-/// loading or when no image exists. Mirrors CoreUI's fallback-image behaviour but
-/// is square (album/artist art) rather than poster-shaped.
-///
-/// The profile's Music artwork choice orders library art (`url`) and the
-/// optional provider lookup (`asyncFallbackURL`). Recommended keeps library
-/// artwork first; either choice can fall back when its preferred image fails.
-/// Resolved bytes are cached by CoreUI's `ArtworkImageCache`.
 struct MusicArtworkImage: View {
     let url: URL?
     var systemPlaceholder: String = "music.note"
     var cornerRadius: CGFloat = 12
     var variant: ArtworkImageVariant = .original
-    /// Whether to draw the theme-aware hairline rim around the artwork. Off for
-    /// the full-screen player, which wants plain classic rounded corners that
-    /// don't shift with the app theme.
     var showsMediaEdge: Bool = true
     var asyncFallbackURL: (@Sendable () async -> URL?)? = nil
     var pinIdentity: String? = nil
-    /// Optional override for the placeholder icon color — pass
-    /// `PlozzCardCaption.subtitleColor(...)` so it flips with focus + reduced
-    /// transparency. Falls back to `.secondary` when nil.
     var placeholderColor: Color? = nil
     var onResolveReference: ((ArtworkReference?) -> Void)? = nil
     @Environment(\.themePalette) private var palette
@@ -79,8 +65,6 @@ struct MusicArtworkImage: View {
     }
 }
 
-/// Applies the shared media-edge rim only when enabled, so callers (the player)
-/// can opt out of the theme-aware border and keep plain rounded corners.
 private struct OptionalMediaEdge: ViewModifier {
     let cornerRadius: CGFloat
     let enabled: Bool
@@ -116,11 +100,6 @@ enum MusicTileSizing {
     }
 }
 
-/// A focusable square card used across the music grids/rows. Mirrors CoreUI's
-/// `PosterCardView` 1:1: the shared liquid-glass lift (theme-aware across
-/// dark, Pure Black, and light via `plozzGlassCard`), a focused drop shadow + scale, and
-/// title/subtitle that flip to dark ink on the opaque white focus lift (Reduce
-/// Transparency on, or pre-tvOS 26) so text never vanishes into the plate.
 struct MusicCard: View {
     let artworkURL: URL?
     var systemPlaceholder: String = "music.note"
@@ -137,8 +116,6 @@ struct MusicCard: View {
     @Environment(\.plozzCardFocusStyle) private var focusStyle
     @Environment(\.specialtyMediaRailViewport) private var viewport
 
-    /// The artwork edge length, scaled by the active UI density so music tiles
-    /// grow/shrink in step with the movie/show cards.
     private var scaledWidth: CGFloat {
         let margin = MusicTileSizing.margin(isArtist: false, metrics: metrics,
                                             borderless: focusStyle.usesSystemEffect || cardStyle == .borderless)
@@ -163,14 +140,8 @@ struct MusicCard: View {
         self.action = action
     }
 
-    /// Whether the card's surface should read as focused: the glass lift is the
-    /// framed card's focus outline, so with the outline off it stays at rest and
-    /// the caption keeps its resting ink.
     private var surfaceFocused: Bool { isFocused && focusStyle.drawsFocusOutline }
 
-    /// Title/subtitle colour, flipped to dark ink over a focused card's opaque
-    /// "lift" surface. Centralised in `PlozzCardCaption` (CoreUI) so every card
-    /// type flips identically.
     private var titleColor: Color {
         PlozzCardCaption.titleColor(isFocused: surfaceFocused, reduceTransparency: reduceTransparency)
     }
@@ -254,10 +225,6 @@ struct MusicCard: View {
         .plozzCardFocusTransition(isFocused: isFocused)
     }
 
-    /// Borderless ("Posters") music card: the square artwork with no glass
-    /// surface, rounded at the outer radius, with the shared focus outline + lift
-    /// and an on-page caption. Mirrors `PosterCardView`'s borderless card so movie
-    /// and music grids look identical.
     private var borderlessCard: some View {
         VStack(alignment: .leading, spacing: borderlessCaptionSpacing) {
             borderlessArtwork
@@ -275,29 +242,18 @@ struct MusicCard: View {
                 isFocused: isFocused
             )
             .frame(width: scaledWidth)
-            // Push the caption down on focus with a pure transform (see
-            // `borderlessCaptionSpacing`) so the footprint stays fixed and focusing
-            // a tile never shifts the grid/row.
             .offset(y: focusStyle.usesSystemEffect || isFocused ? 0 : -captionPush)
         }
         .padding(.horizontal, metrics.borderlessCardSideMargin)
         .focusableCard(isFocused: $isFocused, cornerRadius: metrics.landscapeCardCornerRadius, action: action)
-        // See PosterCardView.borderlessCard: composite (never rasterize) so the
-        // focus halo + scale bloom that extend beyond the bounds aren't clipped.
         .compositingGroup()
         .plozzCardFocusTransition(isFocused: isFocused)
     }
 
-    /// Artwork↔caption gap for the borderless music card. Always reserved at its
-    /// focused size (base + density-scaled push); the caption rides up when
-    /// unfocused via a transform offset, so the tile's footprint never changes with
-    /// focus and neighbours don't move.
     private var borderlessCaptionSpacing: CGFloat {
         metrics.landscapeCaptionTopSpacing + captionPush
     }
 
-    /// How far this card's caption drops on focus, for the active focus style —
-    /// the highlight style grows the card further, so the caption clears further.
     private var captionPush: CGFloat {
         metrics.focusCaptionPush(for: focusStyle)
     }
@@ -314,8 +270,6 @@ struct MusicCard: View {
         )
     }
 
-    /// Borderless artwork rounds the image itself at the *outer* radius (there's
-    /// no glass border to supply it) so it matches the poster borderless look.
     @ViewBuilder
     private var borderlessArtwork: some View {
         MusicArtworkImage(
@@ -347,9 +301,6 @@ struct AlbumCard: View {
     }
 }
 
-/// A recently-played **song** card for the unified Recently Played rail. Square
-/// artwork with a music-note placeholder; tapping plays the track immediately
-/// (it routes to playback, not to a detail page like albums/artists do).
 struct RecentTrackCard: View {
     let track: MusicTrack
     var width: CGFloat = 260
@@ -450,7 +401,6 @@ struct PlaylistCard: View {
 }
 
 #if os(tvOS) || os(iOS)
-/// A result retains its media kind even when an album and a song have the same name.
 public struct MusicSearchResultView: View {
     let hit: MusicSearchHit
     let action: () -> Void
@@ -465,7 +415,8 @@ public struct MusicSearchResultView: View {
     #endif
 
     public init(hit: MusicSearchHit, accounts: [ResolvedAccount], action: @escaping () -> Void) {
-        // Keep signed URLs out of search state and only use the hit's own account.
+        // Signed artwork URLs must stay out of search state and may be restored only
+        // through the hit's own account.
         let provider = accounts.first { $0.account.id == hit.accountID }?.provider
         func restore(_ url: URL?) -> URL? {
             guard let provider, let url else { return nil }
@@ -497,7 +448,6 @@ public struct MusicSearchResultView: View {
     public var body: some View {
         let info = metadata
         #if os(tvOS)
-        // Search uses flexible poster columns, not the fixed-width Music rail.
         Group {
             let slot = slotWidth ?? metrics.castTileDiameter
             if case .artist(let artist) = hit {

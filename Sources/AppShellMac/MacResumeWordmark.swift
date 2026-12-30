@@ -64,8 +64,6 @@ struct MacResumeWordmark: View {
     }
 }
 
-/// Each decoded bitmap owns one measurement per role, including a failed sample.
-/// A lazy card can read it on first paint without keeping evicted artwork alive.
 @MainActor
 final class MacWordmarkSamples<Value: Sendable> {
     @MainActor @Observable

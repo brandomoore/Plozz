@@ -3,8 +3,6 @@ import AppKit
 import SharedRendering
 import SwiftUI
 
-/// Keep the profile order unchanged until release. Measure slots before moving
-/// the gap so a row sliding under the pointer can't trigger another crossing.
 @MainActor @Observable
 class MacRowReorder<Key: Hashable> {
     @MainActor @Observable
@@ -29,8 +27,6 @@ class MacRowReorder<Key: Hashable> {
             return target > source ? slot.maxY - origin.maxY : slot.minY - origin.minY
         }
 
-        // A live rail moves with its scroll document and the insertion gap.
-        // Subtract both movements instead of mounting a second copy of the rail.
         var inlineOffset: CGFloat { offset + scrolled - distance }
 
         init(order: [Key], source: Int, frame: CGRect, slots: [CGRect]) {
@@ -49,7 +45,6 @@ class MacRowReorder<Key: Hashable> {
         func destination(for delta: CGFloat) -> Int {
             let origin = slots[source]
             var next = target
-            // A small dead band prevents repeated ticks at the same midpoint.
             while next + 1 < order.count {
                 let index = next < source ? next : next + 1
                 let edge = index < source ? origin.minY : origin.maxY
@@ -103,7 +98,6 @@ class MacRowReorder<Key: Hashable> {
         let next = lift.destination(for: travel)
         guard next != lift.target else { return }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
-            // A quick crossing can precede the stack's first observation of this lift.
             withMutation(keyPath: \.lift) { lift.target = next }
         }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -133,7 +127,6 @@ final class MacNavigationReorder: MacRowReorder<String> {
     var sidebarFrames: [MacBrowser.Destination: CGRect] = [:]
 
     func begin(key: String, plan: MacNavigationPlan, grip: NSView, destination: MacBrowser.Destination) {
-        // Include offscreen rows and move a multi-source section as a unit.
         let order = plan.sections.enabled
         guard let index = order.firstIndex(of: key), let rowFrame = sidebarFrames[destination],
               let table = grip.enclosingScrollView?.documentView as? NSTableView,
@@ -153,8 +146,6 @@ final class MacNavigationReorder: MacRowReorder<String> {
     }
 }
 
-/// Take the primary press before NSTableView starts selecting or dragging.
-/// Only the sidebar treats a plain click as a selection.
 struct MacReorderGrip<Key: Hashable>: NSViewRepresentable {
     let reorder: MacRowReorder<Key>
     let key: Key
@@ -343,8 +334,8 @@ struct MacRowHandle<Key: Hashable>: View {
 }
 
 extension MacRowReorder {
-    // The lazy Home stack measures new neighbors as autoscroll reveals them.
-    // Only their heights matter; their current origins already include the gap.
+    // Newly measured row origins already include the insertion gap. Use only their heights when
+    // reconstructing slots during autoscroll.
     fileprivate func lazySlots(_ order: [Key]) -> [CGRect] {
         var y: CGFloat = 0
         return order.map {
@@ -362,8 +353,6 @@ extension MacRowReorder {
     }
 }
 
-/// The same live gap as the sidebar, with a separate grip so switches and
-/// editors keep their native clicks. The move uses SwiftUI's onMove offsets.
 struct MacReorderRows<Key: Hashable, Row: View>: View {
     let order: [Key]
     var inSheet = false
@@ -383,7 +372,6 @@ struct MacReorderRows<Key: Hashable, Row: View>: View {
                     .padding(.vertical, inSheet ? 0 : 7)
                     .opacity(reorder.lift?.key == key ? 0 : 1)
                     .onGeometryChange(for: CGRect.self) {
-                        // Sheets put the space between rows instead of inside them.
                         $0.frame(in: .global).insetBy(dx: 0, dy: inSheet ? -7 : 0)
                     } action: {
                         reorder.frames[key] = $0
@@ -423,7 +411,6 @@ extension MacRowReorder {
                  move: @escaping (IndexSet, Int) -> Void) -> [Key: MacReorderActions] {
         let reorder = self
         guard order.count > 1 else { return [:] }
-        // Only an explicit drag or toggle may cross Disabled. A step must not turn a provider off.
         let rows = order.indices.compactMap { index in label(order[index], locale).map { (index, $0) } }
         var handles: [Key: MacReorderActions] = [:]
         for (position, (index, name)) in rows.enumerated() {
@@ -433,8 +420,6 @@ extension MacRowReorder {
                 return { grip in
                     guard reorder.lift == nil else { return }
                     if reorder.lazy, let grip, let scroll = grip.enclosingScrollView, let document = scroll.documentView {
-                        // Key repeat can beat AppKit layout. Scroll from the grip's latest position
-                        // before the lazy stack can retire it.
                         grip.window?.contentView?.layoutSubtreeIfNeeded()
                         let height = reorder.frames[order[index + delta]]?.height ?? scroll.contentSize.height / 2
                         let target = grip.convert(grip.bounds, to: document).offsetBy(dx: 0, dy: CGFloat(delta) * height)

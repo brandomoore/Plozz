@@ -1,7 +1,6 @@
 import Foundation
 import CoreModels
 
-/// Only server-issued URLs may refresh a persisted, credential-free image.
 final class SiloArtworkStore: @unchecked Sendable {
     private let lock = NSLock()
     private var signed: [URL: URL] = [:]

@@ -3,9 +3,6 @@ import SwiftUI
 import CoreModels
 import SharedRendering
 
-/// A horizontal row of external rating badges (IMDb, Rotten Tomatoes, …) for
-/// the item detail screen, sized to sit inline beside the year/runtime facts.
-/// Renders nothing when there are no ratings.
 public struct RatingsBadgeRow: View {
     private let ratings: [ExternalRating]
     private let familyGuidanceAge: Double?
@@ -45,7 +42,6 @@ public struct RatingsBadgeRow: View {
     }
 }
 
-/// An age recommendation, deliberately separate from a review score or certification.
 public struct FamilyGuidanceAgeBadge: View {
     private let age: Double
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -69,7 +65,6 @@ public struct FamilyGuidanceAgeBadge: View {
 
     private var iconToAgeSpacing: CGFloat {
         #if os(tvOS)
-        // Compensate the artwork's trailing inset without resizing the mark.
         -textScale
         #else
         MetadataBadgeSpacing.iconToValue * badgeScale
@@ -101,9 +96,6 @@ public struct FamilyGuidanceAgeBadge: View {
     }
 }
 
-/// A single source's rating: a compact service mark beside the formatted score.
-/// The score itself is rendered in one neutral, uniform-weight style so the row
-/// reads as a single line of facts; only the icons carry brand colour.
 public struct RatingBadge: View {
     private let rating: ExternalRating
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -114,8 +106,6 @@ public struct RatingBadge: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
-    /// One shared type scale + weight for every score, matching the adjacent
-    /// year/runtime metadata line so the whole bottom row reads consistently.
     private var valueFont: Font {
         #if os(iOS)
         return textScale == 1 ? .subheadline.weight(.medium) : .system(size: 15 * badgeScale, weight: .medium)
@@ -150,15 +140,9 @@ public struct RatingBadge: View {
             Text(rating.displayValue)
                 .font(valueFont)
                 .monospacedDigit()
-                // Full strength, like the tile variant below and like the
-                // certificate and capability chips this sits beside. At
-                // `.secondary` the score read as disabled next to them.
                 .plozzForeground(.primary)
                 .ratingScoreReveal(distance: iconSize * textScale * 0.5)
         }
-        // Preserve each icon + score as one indivisible badge. Without this,
-        // SwiftUI compresses the numeric text first when several ratings share a
-        // row, producing values such as "8…".
         .fixedSize(horizontal: true, vertical: false)
         .layoutValue(
             key: WrappingHStackLayout.AdjacentSpacing.self,
@@ -174,7 +158,6 @@ public struct RatingBadge: View {
     }
 }
 
-/// The shared mark for inline badges and tiles. Tiles already caption the source.
 public struct RatingSourceIcon: View {
     package static let assets = Bundle.module
     private let rating: ExternalRating
@@ -194,7 +177,6 @@ public struct RatingSourceIcon: View {
     }
 }
 
-/// A score and its source, optionally content-sized for a compact detail strip.
 public struct RatingTile: View {
     private let rating: ExternalRating
     private let compact: Bool
@@ -230,10 +212,6 @@ struct RatingValue: View {
         .accessibilityLabel(Text(verbatim: "\(rating.displayName) \(rating.displayValue)"))
     }
 
-    /// The rating's **source** — AniList / IMDb / TMDB / Community / Critics /
-    /// Audience — so you can tell each score apart even when two share a star icon
-    /// (e.g. AniList vs a server's generic Community score). Vote count appended
-    /// when the source reports one.
     private var subtitleText: String {
         if let count = rating.ratingCountText {
             return "\(rating.shortLabel) · \(count)"
@@ -257,7 +235,6 @@ struct RatingTileLabel<Icon: View>: View {
             if showsSubtitle {
                 score
             } else {
-                // Keep single-column tiles the same height when a rating is cleared.
                 Color.clear.frame(height: iconRowHeight)
             }
             subtitle

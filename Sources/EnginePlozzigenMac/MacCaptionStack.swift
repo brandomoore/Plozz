@@ -45,7 +45,6 @@ package struct MacCaptionStack: View {
             let bounds = CGRect(origin: .zero, size: canvas.size)
             let aspect = videoSize.height > 0 ? videoSize.width / videoSize.height : nil
             let video = CaptionGeometry.aspectFitRect(in: bounds, aspectRatio: aspect) ?? bounds
-            // Keep the real picture's vertical anchors; only wrap dialogue beside the inspector.
             let inset = editing ? MacVideoLayout.editorWidth(in: bounds.width) + MacVideoLayout.inset : 0
             let available = bounds.divided(atDistance: inset, from: direction == .rightToLeft ? .minXEdge : .maxXEdge).remainder
             let reference = CaptionGeometry.positionReference(style: style, video: video, active: nil, bounds: available)
@@ -224,7 +223,8 @@ private struct MacCaptionLine: NSViewRepresentable, Equatable {
                 value.addAttribute(.shadow, value: effect, range: all)
             }
             if let color = style.outlineColor, style.outlineWidth > 0 {
-                // AppKit's stroke width is a percentage of the font size. Paint the fill over its inner half.
+                // AppKit measures stroke width as a percentage of font size, and
+                // the fill covers the inner half of the stroke.
                 let outline = NSMutableAttributedString(attributedString: value)
                 outline.addAttributes([.strokeColor: color.nsColor, .strokeWidth: 200 * style.outlineWidth / size], range: all)
                 stroke = outline

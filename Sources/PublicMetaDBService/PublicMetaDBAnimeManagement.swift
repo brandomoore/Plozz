@@ -68,8 +68,6 @@ public extension PublicMetaDBService {
             tmdbID: observed.tmdbID, expectedConnectionID: expectedConnectionID
         )
         guard before == observed else { throw AppError.conflict }
-        // Only the authenticated endpoint knows which group belongs to this key.
-        // A lost acknowledgement cannot be reconciled by guessing from a name.
         let deleted = try await client.deleteAnimeMapping(tmdbID: observed.tmdbID, seasonNumber: seasonNumber)
         try await confirmContributionChange(expectedConnectionID) {
             let after = try await self.animeMappingsForManagement(

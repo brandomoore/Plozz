@@ -1,13 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Smoothly feathers both horizontal edges while leaving vertical overflow alone.
-///
-/// Shared by cast-credit rails and compact selection rails. The 24-stop
-/// smoothstep curve has zero slope at both ends, avoiding the visible crease and
-/// banding of a two-stop linear gradient.
-/// Independent strengths keep a reached content edge readable without changing
-/// the mask's structure or geometry.
 public struct HorizontalEdgeFadeMask: View {
     private let fadeWidth: CGFloat
     private let verticalOverhang: CGFloat
@@ -39,8 +32,6 @@ public struct HorizontalEdgeFadeMask: View {
                 strength: layoutDirection == .rightToLeft ? leadingStrength : trailingStrength
             ).frame(width: fadeWidth)
         }
-        // Stack and gradient mirroring differed between SDKs; resolve the
-        // semantic strengths once, then draw in physical left-to-right space.
         .environment(\.layoutDirection, .leftToRight)
         .padding(.vertical, -verticalOverhang)
     }

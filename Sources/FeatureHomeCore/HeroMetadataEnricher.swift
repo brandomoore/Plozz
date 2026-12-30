@@ -3,12 +3,6 @@ import CoreNetworking
 import Foundation
 import RatingsService
 
-/// Hydrates sparse hero list records before they are published to a carousel.
-///
-/// List endpoints omit fields such as taglines and overviews. Waiting until a
-/// slide becomes selected to fetch those fields makes its visible description
-/// change after arrival, so both platform shells run this bounded enrichment
-/// before merging a fresh curation into the live set.
 public struct HeroMetadataEnricher: Sendable {
     public typealias PinnedSeriesProvider = @MainActor @Sendable () -> [MediaItem]
     private enum Pins: Sendable {
@@ -48,9 +42,6 @@ public struct HeroMetadataEnricher: Sendable {
         self.hideWatched = hideWatched
     }
 
-    /// Scoped adapter for callers whose injected enrichment closure predates the
-    /// pinned-presentation argument. Task-local scope cannot leak between profiles
-    /// or concurrent curations, and the ordinary default remains next-up episodes.
     public static func withPinnedSeries(
         _ presentations: @escaping PinnedSeriesProvider,
         operation: @Sendable () async -> [MediaItem]
@@ -58,8 +49,6 @@ public struct HeroMetadataEnricher: Sendable {
         await $pins.withValue(.carousel(presentations), operation: operation)
     }
 
-    /// Showcase's row identities are fixed for the duration of a batch. Unlike
-    /// a carousel slide, a preserved row series never adopts the resolved episode.
     public static func withShowcasePresentations(
         _ items: [MediaItem], operation: @Sendable () async -> [MediaItem]
     ) async -> [MediaItem] {
@@ -79,8 +68,6 @@ public struct HeroMetadataEnricher: Sendable {
                 guard item.discoverySources.isEmpty || item.locallyValidatedPlayableSource else {
                     return nil
                 }
-                // Keep recovered root watch evidence for the live set and launch
-                // cache; resolving an unwatched episode here would erase it.
                 guard !hideWatched || !item.hasBeenPlayed else { return nil }
                 let target = targetSelector(item)
                 guard let accountID = target.sourceAccountID,
@@ -174,8 +161,6 @@ public struct HeroMetadataEnricher: Sendable {
             return items
         }
 
-        // Focus/auto-advance can change while metadata loads. Preserve the series
-        // being viewed now, not the slide that was pinned when the request began.
         let pinnedSeries: [MediaItem]
         if let preservingPinnedSeries {
             pinnedSeries = await preservingPinnedSeries()
@@ -369,8 +354,8 @@ public struct HeroMetadataEnricher: Sendable {
     ) -> Bool {
         guard item.kind == .series, root.kind == .series,
               item.locallyValidatedPlayableSource else { return false }
-        // Keep the input's verified series proof, never manufacture a series ref
-        // from a resolved episode id. A retargeted root must be one of its copies.
+        // An episode ID cannot establish series ownership. A new series root must match a
+        // verified copy of the input series.
         let rootMatchesVerifiedCopy =
             (item.sourceAccountID != nil && item.sourceAccountID == root.sourceAccountID && item.id == root.id)
             || item.sources.contains {

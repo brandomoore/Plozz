@@ -43,8 +43,8 @@ enum SystemPlaybackAudioSetting: Int, CaseIterable, Sendable {
 enum SystemDialogueLevel: Int, Sendable {
     case off = 0, enhance = 1, enhanceMore = 2, isolate = 3
 
-    // Isolate has an additional Accessibility gate. Preserve its reported state,
-    // but don't offer it without a verified availability signal for that mode.
+    // Isolate has a separate Accessibility requirement. A reported selection does not establish
+    // that the mode is available to choose.
     static let choices: [Self] = [.enhanceMore, .enhance, .off]
 
     var title: LocalizedStringResource {
@@ -89,8 +89,6 @@ extension SystemPlaybackAudioControlling {
     }
 }
 
-/// Undocumented tvOS integration: the system owns availability, processing and
-/// persistence. Never write the preference domain or mirror it in profile state.
 actor SystemPlaybackAudioPreferences: SystemPlaybackAudioControlling {
     private let readState: @Sendable () -> SystemPlaybackAudioState
 
@@ -179,8 +177,6 @@ final class SystemPlaybackAudio {
         SystemPlaybackAudioSetting.allCases.filter { values[$0] != nil }
     }
 
-    /// Reveal, route-change and confirmation readers share one off-main read.
-    /// Keep the last confirmed state visible while the system responds.
     @discardableResult
     func refresh() -> Task<Void, Never> {
         if let refreshTask { return refreshTask }
@@ -232,8 +228,6 @@ final class SystemPlaybackAudio {
             }
             guard !isConfirmed(state) else { return }
             try await send()
-            // Posting is not acknowledgement. Keep the real checkmark until the
-            // system confirms, including when the output changes during the wait.
             for _ in 0..<10 {
                 try await Task.sleep(for: .milliseconds(100))
                 await refresh().value
@@ -259,8 +253,8 @@ final class SystemPlaybackAudio {
     }
 }
 
-/// Refresh only while transport controls are visible. The system does not offer
-/// a public preference-change notification for changes made in Control Center.
+/// Control Center audio changes have no public change notification, so poll while transport
+/// controls are visible.
 private struct SystemPlaybackAudioObservation: ViewModifier {
     let audio: SystemPlaybackAudio
     let isVisible: Bool
@@ -281,7 +275,6 @@ private struct SystemPlaybackAudioObservation: ViewModifier {
                         try await Task.sleep(for: .seconds(1))
                     }
                 } catch is CancellationError {
-                    // SwiftUI cancels the visible-controls lifetime.
                 } catch {
                     PlozzLog.playback.error("System audio setting refresh timer failed.")
                 }

@@ -43,8 +43,6 @@ extension JellyfinProvider {
         libraryID: String, sort: CoreModels.SortDescriptor
     ) async throws -> [MediaItem] {
         let pageSize = 500
-        // A fresh server-side shuffle on every HTTP page cannot be enumerated
-        // without omissions/duplicates. Shuffle the complete list once.
         let enumerationSort: CoreModels.SortDescriptor = sort.field == .random ? .default : sort
         var candidates: [MediaItem] = []
         var seen = Set<String>()
@@ -90,12 +88,9 @@ extension JellyfinProvider {
             return []
         }
         if response.TotalRecordCount.map({ start >= $0 }) == true { throw invalid(.itemsPastEnd) }
-        // A short server page can overlap the next page's prefix.
         let additions = Array(ids.drop(while: { seen.contains($0) }))
         if additions.isEmpty, let total = response.TotalRecordCount,
            start < total, ids.count == total - start {
-            // A sparse final page can contain only the previous page's tail.
-            // The caller must confirm the end with one more request, not stop here.
             return []
         }
         guard !additions.isEmpty else { throw invalid(.nonAdvancing) }
@@ -105,8 +100,6 @@ extension JellyfinProvider {
     }
 }
 
-/// Provider instances bind this cache to one server/user/credential session.
-/// Page zero refreshes; later pages share the same complete, ordered snapshot.
 actor MediaBrowserCollectionLibraryCache {
     typealias Progress = @Sendable (LibraryCollectionProgress) async -> Void
     private struct Flight {
@@ -215,7 +208,6 @@ actor MediaBrowserCollectionLibraryCache {
               let continuation = flight.consumers.removeValue(forKey: consumerID) else { return }
         flight.observers[consumerID] = nil
         if flight.consumers.isEmpty {
-            // Detach before cancelling so a newcomer cannot join doomed work.
             flights[key] = nil
             flight.task.cancel()
         } else {

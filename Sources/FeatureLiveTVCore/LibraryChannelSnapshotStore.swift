@@ -7,12 +7,10 @@ public protocol LibraryChannelSnapshotStoring: Sendable {
     func snapshot(id: UUID, profileID: String) async throws -> LibraryChannelSnapshot?
     func insert(_ snapshot: LibraryChannelSnapshot, profileID: String) async throws
     func retain(ids: Set<UUID>, profileID: String) async throws
-    /// Must change for every committed payload/availability change, including other writers.
     func changeRevision() async throws -> UUID?
 }
 
 public extension LibraryChannelSnapshotStoring {
-    /// Stores without an authoritative revision keep the full validation path.
     func changeRevision() async throws -> UUID? { nil }
 }
 
@@ -29,8 +27,6 @@ public protocol LibraryChannelSnapshotStaging: LibraryChannelSnapshotStoring {
     ) async throws
 }
 
-/// One actor-confined connection, indexed by profile and immutable snapshot ID.
-/// Recipes are elsewhere; cache eviction cannot silently invent a new schedule.
 public actor LibraryChannelSnapshotStore: LibraryChannelSnapshotStaging, ApplicationStorageParticipant {
     private let connection: LibrarySnapshotConnection
     private let cacheID: String
@@ -261,7 +257,6 @@ private final class LibrarySnapshotConnection {
     }
 
     func close() throws {
-        // In-memory fixtures have no file locks and must retain their snapshots.
         guard url != nil, let handle else { return }
         guard sqlite3_get_autocommit(handle) != 0,
               sqlite3_close(handle) == SQLITE_OK else { throw LibraryChannelError.storageFailed }

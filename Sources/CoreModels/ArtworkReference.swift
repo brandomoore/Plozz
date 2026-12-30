@@ -1,6 +1,5 @@
 import Foundation
 
-/// A stable, open identifier for the presentation role of an artwork candidate.
 public struct ArtworkPlacement: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: String
 
@@ -53,11 +52,6 @@ public struct ArtworkDimensions: Codable, Hashable, Sendable {
     }
 }
 
-/// Credential-free identity for one artwork file on a media-share account.
-///
-/// The account's credentials remain in the account store. The credential revision
-/// only prevents a reference created under retired credentials from opening a new
-/// transport session.
 public struct NetworkArtworkReference: Codable, Hashable, Sendable {
     package static let folderCoverPrefix = "folder-"
     package var isFolderCover: Bool { catalogArtworkID.hasPrefix(Self.folderCoverPrefix) }
@@ -188,8 +182,6 @@ public enum ArtworkReference: Codable, Hashable, Sendable {
 }
 
 public extension ArtworkReference {
-    /// Stable identity suitable for UI task/cache keys. Network references deliberately
-    /// exclude their relative path so UI diagnostics and identifiers never expose it.
     var privacySafeIdentity: String {
         switch self {
         case .remote(let url):
@@ -200,8 +192,6 @@ public extension ArtworkReference {
     }
 }
 
-/// Ordered candidates for one placement. The first entry is the deterministic
-/// winner; later entries are local fallbacks tried before legacy remote artwork.
 public struct ArtworkSelection: Codable, Hashable, Sendable {
     public let placement: ArtworkPlacement
     public let references: [ArtworkReference]

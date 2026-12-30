@@ -2,25 +2,14 @@ import CoreNetworking
 import CoreModels
 import Foundation
 
-/// Resolves titles related to a given one. Implemented per provider; the ranked
-/// chain lives in ``RelatedTitlesResolver``.
 public protocol RelatedTitlesProviding: Sendable {
     var id: MetadataSource { get }
-    /// Whether this provider can answer at all (a missing key makes it inert).
     var isEnabled: Bool { get }
     func relatedTitles(for query: MetadataQuery, limit: Int) async -> [RelatedTitle]
 }
 
 // MARK: - AniList (keyless)
 
-/// AniList relations + recommendations.
-///
-/// Leads the anime chain because it is the only source that models an anime's
-/// *relations* — sequels, prequels, side stories — as first-class data. That's the
-/// difference between "here are some shows a bit like this" and "your favourite
-/// show has a sequel", which no recommendation feed will tell you.
-///
-/// Keyless, so it works in every build including third-party ones.
 public struct AniListRelatedProvider: RelatedTitlesProviding {
     public let id: MetadataSource = .anilist
     public var isEnabled: Bool { true }
@@ -74,12 +63,6 @@ public struct AniListRelatedProvider: RelatedTitlesProviding {
         return Array(out.prefix(limit))
     }
 
-    /// Maps AniList's relation vocabulary, keeping only the kinds a viewer would
-    /// call "more of this".
-    ///
-    /// Adaptations and source material are deliberately excluded: the manga a show
-    /// adapts isn't something anyone can watch, so it would be a dead row entry.
-    /// `CHARACTER` and `OTHER` are too loose to justify a slot.
     static func relation(for raw: String?) -> RelatedTitle.Relation? {
         switch raw?.uppercased() {
         case "SEQUEL", "PREQUEL", "PARENT": return .continuation
@@ -99,7 +82,6 @@ public struct AniListRelatedProvider: RelatedTitlesProviding {
         return RelatedTitle(
             title: name,
             year: node.startDate?.year,
-            // AniList models a film as its own entry; everything else is a series.
             kind: node.format?.uppercased() == "MOVIE" ? .movie : .series,
             relation: relation,
             providerIDs: ids,
@@ -145,14 +127,6 @@ public struct AniListRelatedProvider: RelatedTitlesProviding {
 
 // MARK: - Trakt (bundled client id)
 
-/// Trakt's community-curated `related` lists.
-///
-/// Leads the film/TV chain. Its client id is an app-level registration bundled in
-/// every build, and `related` is public data needing no user sign-in, so this works
-/// for everyone rather than only people who connected an account.
-///
-/// It also returns imdb + tmdb + tvdb ids for every entry, which is what lets a
-/// result be matched to a library item by id rather than by name.
 public struct TraktRelatedProvider: RelatedTitlesProviding {
     public let id: MetadataSource = .trakt
     private let clientID: String?
@@ -170,8 +144,6 @@ public struct TraktRelatedProvider: RelatedTitlesProviding {
 
     public func relatedTitles(for query: MetadataQuery, limit: Int) async -> [RelatedTitle] {
         guard isEnabled, limit > 0, let clientID else { return [] }
-        // Trakt accepts a trakt slug/id or an imdb id in the same path position, so
-        // an imdb id resolves exactly with no lookup step.
         guard let identifier = Self.identifier(for: query) else { return [] }
         let kindPath = query.isTV ? "shows" : "movies"
         guard let url = URL(
@@ -200,9 +172,6 @@ public struct TraktRelatedProvider: RelatedTitlesProviding {
         }
     }
 
-    /// The path identifier Trakt will accept: an IMDb id, else a slug built from
-    /// the title. Trakt resolves `tt…` directly, which avoids a search round-trip
-    /// and can't mis-match.
     static func identifier(for query: MetadataQuery) -> String? {
         if let imdb = query.providerIDs.providerID(.imdb)?.nonBlankValue { return imdb }
         let slug = query.title

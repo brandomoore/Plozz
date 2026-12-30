@@ -2,8 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Separates a carousel's response lifetime from native HTTP work. The shared
-/// limiter keeps its permits until HTTP actually returns, even after retirement.
 @MainActor
 final class SeerDiscoveryStatusCoordinator {
     private struct Reply: Sendable {
@@ -75,8 +73,6 @@ final class SeerDiscoveryStatusCoordinator {
         }
         batch.workers = workers
         channel.continuation.onTermination = { [weak self] _ in
-            // AsyncStream invokes this synchronously on caller cancellation;
-            // cancel queued workers before scheduling actor-owned bookkeeping.
             workers.forEach { $0.cancel() }
             Task { @MainActor in self?.finish(id) }
         }
@@ -95,8 +91,6 @@ final class SeerDiscoveryStatusCoordinator {
         return candidates.indices.compactMap { replies[$0] }
     }
 
-    /// Called only while holding a permit, so admission is rechecked after any
-    /// wait behind another batch's cancelled-but-still-running transport.
     private func loadNext(in id: UUID) async -> Bool {
         guard !Task.isCancelled, let batch = liveBatch(id),
               batch.nextIndex < batch.candidates.count else { return false }

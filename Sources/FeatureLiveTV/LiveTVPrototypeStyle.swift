@@ -18,8 +18,6 @@ enum PrototypeLayout {
     #endif
     static let rowInset = PlozzTheme.Spacing.medium
     static let logoRadius = PlozzTheme.Metrics.Radius.content
-    /// Compact TV and phone rows use smaller corners; tablet rows retain
-    /// their concentric logo-plate inset.
     static var rowRadius: CGFloat {
         #if os(iOS)
         UIDevice.current.userInterfaceIdiom == .phone ? 14 : logoRadius + rowInset
@@ -69,8 +67,6 @@ enum PrototypeLayout {
         let bottom: CGFloat = 0
         let trailing: CGFloat = 0
         #else
-        // Square along the bottom: the list fades out toward the tab bar
-        // (see the guide's scroll fade) rather than being cut by a curve.
         let bottom: CGFloat = 0
         let trailing = guideRadius
         #endif
@@ -80,13 +76,8 @@ enum PrototypeLayout {
         )
     }
 
-    /// Below this the guide is a phone's: a narrow channel column, shorter rows
-    /// and one hour of programmes across the screen.
     static let compactWidth: CGFloat = 650
 
-    // The guide's own vertical rhythm on touch is a step tighter than the
-    // TV's: section labels and the time ruler read at arm's length, and every
-    // point they give back is guide.
     #if os(iOS)
     static let sectionLabelHeight: CGFloat = 22
     static let rulerHeight: CGFloat = 28
@@ -105,10 +96,6 @@ enum PrototypeLayout {
 
     static func isCompact(_ width: CGFloat) -> Bool { width < compactWidth }
 
-    /// A phone keeps its short rows and narrow channel column on its side too:
-    /// landscape has no more height than portrait has width, so full-size rows
-    /// left room for barely one. The extra width goes to programme time
-    /// instead (`viewportSeconds` stays width-based).
     static func usesCompactRows(_ width: CGFloat) -> Bool {
         #if os(iOS)
         isCompact(width) || UIDevice.current.userInterfaceIdiom == .phone
@@ -135,19 +122,13 @@ enum PrototypeLayout {
         max(1, width - stationWidth(for: width) - columnGap)
     }
 
-    /// How much programme time the visible timeline spans: two half-hour slots
-    /// on a phone, four elsewhere.
     static func viewportSeconds(for width: CGFloat) -> TimeInterval {
         isCompact(width) ? 3_600 : 7_200
     }
 
-    /// The scrollable guide starts with six hours whatever the viewport, and
-    /// grows by the same step as the viewer nears its end.
     static let timelineSpanSeconds: TimeInterval = 21_600
-    /// A week, matching how far ahead the guide cache keeps listings.
     static let maximumTimelineSpanSeconds: TimeInterval = 7 * 86_400
 
-    /// Horizontal distance for a stretch of programme time.
     static func timelineX(_ seconds: TimeInterval, for width: CGFloat) -> CGFloat {
         timelineWidth(for: width) * seconds / viewportSeconds(for: width)
     }
@@ -268,7 +249,6 @@ struct PrototypeFocusOutline: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        // A dark inner keyline keeps the white focus edge visible on pale logos.
         shape.strokeBorder(.black.opacity(0.9), lineWidth: lineWidth * 2)
             .overlay { shape.strokeBorder(color, lineWidth: lineWidth) }
             .allowsHitTesting(false)
@@ -359,7 +339,6 @@ struct PrototypeNativeGuideLabel<Content: View>: View {
                 $0.animation = nil
                 $0.disablesAnimations = true
             }
-            // Observe the native label, without introducing another focus binding.
             .onChange(of: focused, initial: true) { _, value in focusChanged?(value) }
     }
 }
@@ -424,8 +403,6 @@ private struct PrototypeButtonBody: View {
         }
     }
 
-    /// A tapped guide cell wears the focus outline, since touch has no focus
-    /// of its own to show which programme the info bar is describing.
     private var showsTouchSelection: Bool {
         #if os(iOS)
         selected && (surface == .program || surface == .guide)
@@ -458,12 +435,9 @@ private struct PrototypeButtonBody: View {
                 }
             }
             .opacity(configuration.isPressed ? 0.75 : 1)
-            // Directional entry gates remove candidates without dimming the rail.
             .transaction { $0.animation = nil }
             .onChange(of: focused, initial: true) { _, value in
                 #if os(iOS)
-                // Touch has no focus to lose: a tapped selection stands until
-                // another tap replaces it, even as its row scrolls away and back.
                 if value { focusChanged?(value) }
                 #else
                 focusChanged?(value)
@@ -538,7 +512,6 @@ struct PrototypeGuideSurface: View {
     }
 }
 
-/// One glass underlay, not a glass layer per programme or a focus-dependent style.
 struct PrototypeControlSurface: View {
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @Environment(\.plozzReducePanelGlass) private var reduceGlass

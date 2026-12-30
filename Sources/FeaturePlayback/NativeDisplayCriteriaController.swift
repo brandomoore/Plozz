@@ -16,7 +16,6 @@ extension UIWindow: NativeDisplayCriteriaTarget {
     }
 }
 
-/// The native player owns only its own writes; Aether and other players may use the same window.
 @MainActor
 final class NativeDisplayCriteriaController {
     typealias Loader = @MainActor (AVAsset) async throws -> AVDisplayCriteria
@@ -59,7 +58,6 @@ final class NativeDisplayCriteriaController {
                 guard let self, !Task.isCancelled, self.generation == expectedGeneration else { return }
                 if let appliedTarget = self.appliedTarget, let appliedCriteria = self.appliedCriteria,
                    appliedTarget.playbackDisplayCriteria?.isEqual(appliedCriteria) != true {
-                    // Another player took the window while AVFoundation was loading.
                     self.isConfigured = false
                     self.onOwnershipConflict?()
                     return
@@ -68,7 +66,6 @@ final class NativeDisplayCriteriaController {
                 self.apply()
                 PlozzLog.playback.debug("Native display criteria resolved from the playback asset")
             } catch is CancellationError {
-                // Stop or a replacement load owns the next display request.
             } catch {
                 guard let self, !Task.isCancelled, self.generation == expectedGeneration else { return }
                 PlozzLog.playback.error("Native asset display criteria unavailable; retaining the source-hint fallback")
@@ -110,7 +107,6 @@ final class NativeDisplayCriteriaController {
             onOwnershipConflict?()
             return
         }
-        // Reparenting the same surface must not trigger another HDMI handshake.
         if target.playbackDisplayCriteria?.isEqual(pendingCriteria) != true {
             target.playbackDisplayCriteria = pendingCriteria
             appliedTarget = target

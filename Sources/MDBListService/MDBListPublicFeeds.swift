@@ -20,8 +20,6 @@ struct MDBListHomeReader: MDBListReading {
     }
 }
 
-/// The website sends one array, not cursor pages. Keep a bounded snapshot so
-/// preview, Home and See All can page through it without repeating the download.
 actor MDBListPublicFeeds {
     private struct Snapshot {
         let rows: [MDBListTitle?]

@@ -22,7 +22,6 @@ struct PlayerOverflowSurface: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
-/// Builds a native menu only when opened, not on the player's clock updates.
 public struct PlayerOptionsMenuButton: UIViewRepresentable {
     public enum Kind {
         case playbackOptions, settings, audio, subtitles, video
@@ -110,7 +109,6 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
         button.setImage(UIImage(systemName: kind.symbol,
                                 withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3)), for: .normal)
         button.tintColor = context.environment.playerControlTint
-        // Scope the native media menu's light labels to its owner, never the player or sheets.
         button.overrideUserInterfaceStyle = .dark
         button.showsMenuAsPrimaryAction = true
         button.isContextMenuInteractionEnabled = true
@@ -159,7 +157,6 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
 final class PlayerOptionsMenuControl: UIButton {
     private var usesNativeTile: Bool?
 
-    // UIKit must present the menu from the entire tile, not just the symbol.
     func configureTile(nativeGlass: Bool) {
         guard usesNativeTile != nativeGlass else { return }
         usesNativeTile = nativeGlass
@@ -225,8 +222,8 @@ final class PlayerOptionsMenuControl: UIButton {
         let owner = overflowAnchor ?? self
         guard owner.snapshot != nil, let menu = menuProvider?() else { return }
         owner.snapshot = menu
-        // UIKit asks separately for the root and every open submenu. Replacing
-        // each by its stable ID keeps the active submenu open through adjustments.
+        // UIKit requests replacements separately for the root and each open submenu. Match
+        // by stable ID to keep the active submenu open.
         func replacement(for visible: UIMenu, in candidate: UIMenu) -> UIMenu? {
             if candidate.identifier == visible.identifier { return candidate }
             for case let child as UIMenu in candidate.children {
@@ -250,7 +247,6 @@ final class PlayerOptionsMenuControl: UIButton {
             onPresentationChange?(true)
         }
         let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
-        // This custom configuration must also preserve top-to-bottom order when opening upward.
         configuration.preferredMenuElementOrder = .fixed
         return configuration
     }

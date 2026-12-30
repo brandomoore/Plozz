@@ -4,7 +4,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Opt-in, task-scoped evidence; the provider's thrown errors and fallback behavior stay unchanged.
 public enum HTTPResponseDiagnostics {
     public struct CapturedResult<Value: Sendable>: Sendable {
         public let result: Result<Value, Error>

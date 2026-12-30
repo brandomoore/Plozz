@@ -1,15 +1,11 @@
 import Foundation
 
-/// Only providers whose layout discovery already reads the complete library inventory opt in.
 package protocol HomeLayoutInventoryProviding: MediaProvider {
-    /// Unique to this immutable provider instance, including its server credential.
     var homeInventoryProviderID: UUID { get }
     func serverHomeLayoutWithInventory(for source: ResolvedAccount) async throws
         -> (layout: ServerHomeLayout, inventory: LibraryInventoryStore.Publication?)
 }
 
-/// Handoff from layout preparation to aggregation. Created anew by Home for each load;
-/// the arranger, navigation discovery and ordinary provider reads never receive it.
 @MainActor
 public final class HomeLoadLibraryInventory {
     private struct Entry {

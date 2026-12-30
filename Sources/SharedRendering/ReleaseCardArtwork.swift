@@ -8,7 +8,6 @@ package enum FeaturedArtwork {
     package static let scrimStops: [(location: CGFloat, opacity: Double)] = [(0.35, 0), (0.65, 0.42), (1, 0.88)]
 
     package static func scrim(height: CGFloat, outset: CGFloat = 0) -> LinearGradient {
-        // Extend the edge colors without moving the fade inside the artwork.
         let extent = max(1, height + 2 * outset)
         return LinearGradient(stops: scrimStops.map {
             .init(color: .black.opacity($0.opacity), location: ($0.location * height + outset) / extent)
@@ -21,7 +20,6 @@ package enum FeaturedArtwork {
 
     @MainActor
     package static func releasePicture(_ image: Image, aspect: CGFloat, reduceTransparency: Bool) -> some View {
-        // Mirror the visible crop, including when the only source is a tall poster.
         ExtendedArtworkFill(picture: Color.clear.overlay { ArtworkFillImage(image) }.clipped(),
                             artworkAspectRatio: aspect, sideCrop: 0)
             .softensReflectionFoot(!reduceTransparency)
@@ -59,7 +57,6 @@ package struct ReleaseCardCaption<Logo: View, Stamp: View>: View {
             stamp
         }
         .padding(.horizontal, inset)
-        // Place the visible baseline, not the date font's empty descender area, at the inset.
         .alignmentGuide(.bottom) { $0[.lastTextBaseline] + inset }
     }
 }

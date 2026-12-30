@@ -106,7 +106,6 @@ final class PlayerSurfacePanGestureRecognizer: UIPanGestureRecognizer {
 #if os(tvOS)
 import GameController
 
-/// Leave navigation to UIKit. Only observe the Siri Remote's Play/Pause button.
 @MainActor
 final class RemoteTouchInput {
     private var pads: [(pad: GCMicroGamepad, originalAbsolute: Bool)] = []
@@ -147,9 +146,8 @@ final class RemoteTouchInput {
             ScrubDiagnostics.note(
                 "remote-click-sample x=\(snapshot.dpad.xAxis.value) y=\(snapshot.dpad.yAxis.value) "
                     + "pressed=\(snapshot.buttonA.isPressed) age=\(age)")
-            // UIKit may deliver a short click after GameController has already
-            // published its release. Match the event streams by timestamp rather
-            // than requiring the button to still be physically down.
+            // UIKit can deliver a short click after GameController reports its release.
+            // Match timestamps instead of checking whether the button is still down.
             guard RemoteClickInterpreter.matchesInput(
                 pressUptime: timestamp, inputUnixTime: inputUnixTime,
                 nowUptime: nowUptime, nowUnixTime: nowUnixTime) else { continue }

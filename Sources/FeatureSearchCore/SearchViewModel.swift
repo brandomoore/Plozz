@@ -3,13 +3,6 @@ import Observation
 import CoreModels
 import CoreNetworking
 
-/// Drives the Search screen: holds the live query, debounces input, runs the
-/// provider search, and guards against stale (out-of-order) responses.
-///
-/// The owning view binds `query` to a `.searchable` field and re-runs `search()`
-/// via `.task(id: query)`, so SwiftUI cancels the previous in-flight task each
-/// time the query changes. The debounce + cancellation checks here turn that
-/// into a single trailing-edge request per pause in typing.
 @MainActor
 @Observable
 public final class SearchViewModel {
@@ -41,32 +34,14 @@ public final class SearchViewModel {
     private let debounce: Duration
     private let diagnostics: PerformanceDiagnostics
     private let searchDiagnostics: SearchDiagnosticJournal
-    /// Shared identity-index lookup folded into dedup so each result card carries
-    /// its full cross-server source set even before the detail picker probes.
     private let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
     private let titleIndex: IdentityIndexSnapshotStore?
     private let spellingCorrection: @MainActor (SearchTitleTypo) -> String?
-    /// The profile's app-wide **disabled** library keys (`"accountID:libraryID"`),
-    /// read fresh per search so a disabled library is kept out of results. Empty
-    /// (the default) means every library is searchable — the zero-cost common path.
-    /// Called only on the main actor (its `Set` result — `Sendable` — is what the
-    /// per-account search tasks capture), so it needn't be `@Sendable` itself.
     private let disabledLibraryKeys: () -> Set<String>
     private let libraryIsCurrent: @MainActor () -> Bool
     private let searchesStudioCredits: Bool
-    /// Optional Seerr (Overseerr/Jellyseerr) discovery search. When set, its hits
-    /// are folded into a trailing "Not in Your Library" section — titles the user
-    /// can request rather than play. Runs concurrently with the library search and
-    /// is best effort. Failure omits discovery without authorizing another read.
-    /// `nil` disables the discovery section entirely
-    /// (the zero-cost path when Seerr isn't connected).
     private let seerSearch: (@Sendable (String) async throws -> MediaSearchPage)?
-    /// Resolves season-level coverage only for a partial Seerr series that also
-    /// matched a playable library result. The cue is shown only when at least one
-    /// season is genuinely requestable, never from aggregate partial status alone.
     private let seerRequestAvailability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
-    /// Best-effort cue enrichment runs after the playable search results publish.
-    /// A new query cancels it so stale availability can never mutate fresh results.
     private nonisolated(unsafe) var availabilityCueEnrichmentTask: Task<Void, Never>?
 
     public init(
@@ -106,15 +81,10 @@ public final class SearchViewModel {
         availabilityCueEnrichmentTask?.cancel()
     }
 
-    /// Runs a debounced search for the current `query`. Safe to call on every
-    /// keystroke via `.task(id: query)`: an empty query resets to idle, and a
-    /// query that changes mid-flight discards the obsolete result.
     public func search() async {
         await search(knownTitles: [], onProgress: nil)
     }
 
-    /// Progressive snapshots are opt-in. The observed state still publishes one
-    /// combined ranking, so a late server cannot move focus on TV or mobile.
     package func search(knownTitles: [MediaItem], onProgress: (@MainActor ([SearchSection]) -> Void)?) async {
         availabilityCueEnrichmentTask?.cancel()
         availabilityCueEnrichmentTask = nil
@@ -144,7 +114,6 @@ public final class SearchViewModel {
         var outcome = PerformanceDiagnostics.Outcome.cancelled
         var metrics = PerformanceDiagnostics.Metrics()
         defer { span?.finish(Task.isCancelled ? .cancelled : outcome, metrics: metrics) }
-        // Background refreshes must not remove the card owning an open menu or focus.
         switch titleState {
         case .loaded where loadedQuery == requested:
             break
@@ -155,7 +124,6 @@ public final class SearchViewModel {
         let discoverySearch = seerSearch
         let delay = debounce
         let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: keys)
-        // Keep the visible portrait's route on refresh; otherwise use account order, not response time.
         let visiblePersonAccount = loadedQuery == requested ? state.value?.first?.people.first(where: {
             $0.accountID != nil && searchQuery.matchesFullPersonName($0.person.name)
         })?.accountID : nil
@@ -186,7 +154,6 @@ public final class SearchViewModel {
             guard let onProgress, isCurrent() else { return }
             onProgress(ranked(results, discovery: nil, correcting: correcting).sections)
         }
-        // Discovery runs alongside the library reads. A failed request cannot authorize a retry.
         async let discoveryItemsTask: MediaSearchPage? = { @MainActor in
             guard let discoverySearch else { return nil }
             do { try await Task.sleep(for: delay) } catch { return nil }
@@ -212,8 +179,6 @@ public final class SearchViewModel {
             guard isCurrent() else { return }
         }
 
-        // A successful literal result anywhere (including a provider's alias or
-        // metadata match) wins outright. Never retry a failed or forbidden source.
         let typo = !results.contains(where: \.hasItems) && outside.isEmpty && !hasPerson
             ? SearchTitleTypo(searchQuery) : nil
         let canRetryDiscovery = discovery != nil
@@ -221,8 +186,8 @@ public final class SearchViewModel {
             let proposed = spellingCorrection(typo).flatMap { typo.accepts($0) ? $0 : nil }
             async let recoveredDiscovery: [MediaItem] = {
                 guard canRetryDiscovery, let discoverySearch, let proposed, await isCurrent() else { return [] }
-                // Only a dictionary spelling of the user's input can go to Seerr.
-                // Never send a private library's title or identity to discovery.
+                // Only send dictionary corrections of the user's input to Seerr.
+                // Library titles and identifiers stay private.
                 let hits = (try? await discoverySearch(proposed))?.items ?? []
                 return typo.confirmed(hits, correction: proposed)
             }()
@@ -255,17 +220,12 @@ public final class SearchViewModel {
                 libraryResults: dedupedLibrary
             )
         } else if let libraryError {
-            // Nothing to show and the library search failed outright — surface the
-            // error (matches prior behaviour). A Seerr-only failure just reads empty.
             titleState = .failed(libraryError)
         } else {
             titleState = .empty
         }
     }
 
-    /// Applies a watched-state mutation to the loaded result sections **in place**
-    /// so affected cards just flip their watched badge, keeping the grid and the
-    /// user's focus stable (no re-search).
     public func applyWatchedState(_ mutation: MediaItemMutation) {
         guard let mutation = mutation.allowed(by: trackerWatchHistory) else { return }
         guard case let .loaded(sections) = titleState else { return }
@@ -274,8 +234,6 @@ public final class SearchViewModel {
         })
     }
 
-    /// Synchronization seam for deterministic tests of the off-critical-path cue.
-    /// Production UI never waits for this work.
     func waitForAvailabilityCueEnrichment() async {
         await availabilityCueEnrichmentTask?.value
     }
@@ -310,10 +268,6 @@ public final class SearchViewModel {
         }
     }
 
-    /// Kind-scoped identity keys of the partially-available shows Seerr can still
-    /// take a request for. Pairs library rows to discovery rows through the shared
-    /// identity overlap rather than a TMDb id, so a show the library only exposes
-    /// under IMDb/TVDB is no longer silently skipped.
     private nonisolated static func requestablePartialSeriesKeys(
         discoveryResults: [MediaItem],
         libraryResults: [MediaItem],
@@ -359,9 +313,8 @@ public final class SearchViewModel {
         }
     }
 
-    /// Returns `nil` unless ownership could be checked on every known source.
-    /// Search cues are optional, so incomplete cross-server data fails closed
-    /// rather than advertising seasons that detail may discover are already owned.
+    /// If any source cannot confirm ownership, a season that looks requestable may already be
+    /// in another library.
     private nonisolated static func ownedSeasonNumbers(
         for item: MediaItem,
         accounts: [ResolvedAccount]
@@ -444,7 +397,8 @@ public final class SearchViewModel {
         }
 
         var canContribute: Bool {
-            // Any read can revoke the others. Never publish half an account.
+            // Any parallel read can revoke access to the whole account, including
+            // results that already succeeded.
             guard titles != nil, !awaitingStudio, !awaitingMusic, !failures.contains(where: \.deniesLibraryAccess) else { return false }
             if case .failure = music, (try? titles?.get())?.isEmpty != false, (try? studios?.get())?.isEmpty != false { return false }
             if case .success = titles { return true }
@@ -599,13 +553,11 @@ public final class SearchViewModel {
                     byIndex[index].awaitingMusic = false
                 case .titles: byIndex[index].titles = result
                 }
-                // A background refresh must withdraw the old page immediately if access is revoked.
                 if case let .failure(error) = result, error.deniesLibraryAccess {
                     if case .loaded = titleState { titleState = .loading }
                     progress(byIndex)
                 } else if !group.isEmpty || (seerSearch != nil && accounts[index].provider.searchesOnDevice),
                           byIndex[index].hits?.isEmpty == false {
-                    // Discovery runs outside this group and may still be debouncing after the last local read.
                     progress(byIndex)
                 }
             }
@@ -613,8 +565,6 @@ public final class SearchViewModel {
         }
     }
 
-    /// Wait for literal evidence across all owners before asking a provider to
-    /// confirm a private spelling. A spacing attempt consumes its owner's retry.
     private func refine(
         _ initial: [AccountResults], query: LibrarySearchQuery, scope: LibraryMatchScope, typo: SearchTitleTypo? = nil,
         diagnosticSearch: SearchDiagnosticJournal.Search?, current: @escaping @MainActor @Sendable () -> Bool,
@@ -673,7 +623,6 @@ public final class SearchViewModel {
         }
     }
 
-    /// Round-robin interleave preserving each account's relevance order.
     nonisolated static func interleave<T>(_ groups: [[T]]) -> [T] {
         let maxCount = groups.map(\.count).max() ?? 0
         var result: [T] = []

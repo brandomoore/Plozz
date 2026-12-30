@@ -49,7 +49,6 @@ private struct PlayerGlassBackground<S: Shape>: ViewModifier {
     }
 }
 
-// Mozz's dock geometry is retained; the host supplies the navigation arrangement.
 enum BottomBar {
     static let edgeMargin: CGFloat = 22
     static let hMargin: CGFloat = 22

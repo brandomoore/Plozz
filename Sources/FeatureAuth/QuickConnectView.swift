@@ -4,12 +4,7 @@ import CoreModels
 import CoreUI
 import FeatureAuthCore
 
-/// TV-friendly Quick Connect screen: shows the big code, a live expiry timer,
-/// and Cancel / Try Again, plus an optional low-emphasis secondary action.
 public struct QuickConnectView: View {
-    /// A low-emphasis alternative action rendered below the code, above the
-    /// Cancel control (e.g. "Sign in with username & password"). Kept visually
-    /// subordinate so Quick Connect remains the primary path.
     public struct SecondaryAction {
         public let title: LocalizedStringResource
         public let handler: () -> Void
@@ -72,10 +67,7 @@ public struct QuickConnectView: View {
         }
         .padding(60)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Default focus lands on Cancel, not the low-priority sign-in link, so a
-        // press of the remote backs out rather than opening password entry.
         .defaultFocus($focused, .cancel)
-        // The remote's Menu/back button should return to the server picker.
         #if os(tvOS)
         .onExitCommand { cancel() }
         #endif
@@ -138,9 +130,6 @@ public struct QuickConnectView: View {
     }
 }
 
-/// Animated ring that depletes over the life of the current code, with the
-/// seconds remaining at its centre. The sole, self-evident signal that a code
-/// is time-limited — it shifts to a warning tint as the deadline nears.
 private struct ExpiryCountdown: View {
     let expiresAt: Date
     let lifetime: TimeInterval

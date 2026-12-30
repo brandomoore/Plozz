@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// A painted selection belongs to a subject and policy, not to its changing candidate list.
 struct ArtworkDisplayIdentity: Hashable {
     let subject: String?
     let policy: String

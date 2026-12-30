@@ -59,7 +59,6 @@ public final class PlozzBrandSelection {
         } catch {
             refresh()
             guard read() == brand.alternateName else { throw error }
-            // Some OS versions apply the icon before reporting a completion error.
             PlozzLog.app.info("Installed app icon matches the request despite UIKit error (code=\((error as NSError).code))")
             return
         }

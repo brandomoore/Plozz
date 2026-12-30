@@ -59,8 +59,6 @@ package struct PlozziOSSearchField: View {
     private var fieldBackground: some View {
         let flat = Color.clear.settingsGroupSurface(in: Capsule())
         if #available(iOS 26.0, *), !reduceTransparency {
-            // Keep both surfaces mounted; replacing the field on focus loses
-            // its first responder and can interrupt typing.
             ZStack {
                 flat.animation(surfaceTransition) { $0.opacity(showsGlass ? 0 : 1) }
                 Color.clear

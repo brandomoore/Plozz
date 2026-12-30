@@ -4,8 +4,6 @@ import CoreModels
 import Security
 #endif
 
-/// The persisted form of a Seerr connection (server URL + API key + optional
-/// user id), stored as a single JSON blob in the Keychain.
 public struct SeerCredentials: Codable, Equatable, Sendable {
     public var baseURL: URL
     public var apiKey: String
@@ -18,13 +16,6 @@ public struct SeerCredentials: Codable, Equatable, Sendable {
     }
 }
 
-/// Persists the Seerr credentials. Abstracted behind a protocol so the service
-/// can be unit-tested with an in-memory double — real Keychain access isn't
-/// available in unit tests.
-///
-/// Per-profile like ``TraktTokenStoring``: ``setNamespace(_:)`` scopes the stored
-/// item so each household profile connects an independent Seerr account. `nil`
-/// (the default/primary profile) keeps the legacy un-namespaced location.
 public protocol SeerCredentialStoring: Sendable {
     func load() -> SeerCredentials?
     func save(_ credentials: SeerCredentials) throws
@@ -33,14 +24,6 @@ public protocol SeerCredentialStoring: Sendable {
 }
 
 #if canImport(Security)
-/// `Security.framework`-backed credential store using a single generic-password
-/// item holding the JSON-encoded ``SeerCredentials`` blob.
-///
-/// Mirrors the app's Keychain conventions (see `TraktService.KeychainTraktTokenStore`):
-/// `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` so the credentials survive
-/// a reboot (tvOS has no passcode prompt) but never leave the device or sync to
-/// iCloud. A reference type with a lock-guarded namespace so the facade holds one
-/// instance and observes profile switches.
 public final class KeychainSeerCredentialStore: SeerCredentialStoring, @unchecked Sendable {
     private let service: String
     private let baseAccount: String
@@ -96,7 +79,6 @@ public final class KeychainSeerCredentialStore: SeerCredentialStoring, @unchecke
     public func save(_ credentials: SeerCredentials) throws {
         let data = try JSONEncoder().encode(credentials)
         var query = baseQuery(account: currentAccount())
-        // Upsert: delete any existing item first, then add.
         SecItemDelete(query as CFDictionary)
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -118,9 +100,6 @@ public enum SeerCredentialStoreError: Error, Equatable {
 }
 #endif
 
-/// In-memory credential store for tests, previews, and non-Apple hosts. **Not**
-/// secure. Namespace-keyed so each profile's credentials stay isolated (the
-/// default profile uses the empty-string key).
 public final class InMemorySeerCredentialStore: SeerCredentialStoring, @unchecked Sendable {
     private var storage: [String: SeerCredentials] = [:]
     private var namespace: String?

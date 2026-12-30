@@ -3,50 +3,23 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// The edits collected by `ProfileEditorView`, handed back to the app so it
-/// can create or update a profile.
-///
-/// Account selection and Plex Home-user mapping no longer live in the editor
-/// — they moved out to Settings → Servers & Libraries → per-server details.
-/// The fields are still on the draft so callers can preserve them across an
-/// update (e.g. Settings carries the existing values through unchanged).
 public struct ProfileDraft: Equatable, Sendable {
-    /// `nil` when creating a new profile; the existing id when editing.
     public var id: String?
     public var name: String
     public var avatarSymbol: String
     public var colorIndex: Int
-    /// Optional account this profile is *backed by* (Plex or Jellyfin). Kept
-    /// on the draft for callers that want to preserve it; not editable here.
     public var linkedAccountID: String?
-    /// The account subset this profile uses. Kept on the draft for callers
-    /// that want to preserve it; not editable here. Settings → Servers &
-    /// Libraries is the new authoritative surface for this.
     public var activeAccountIDs: [String]
-    /// Plex Home user fields. Kept on the draft for callers that want to
-    /// preserve them; not editable here. Settings → Servers & Libraries →
-    /// Plex server is the new authoritative surface.
     public var plexHomeUserID: String?
     public var plexHomeUserName: String?
     public var plexHomeUserAccountID: String?
     public var plexHomeUserRequiresPIN: Bool?
     public var plexHomeUserAvatarURL: String?
-    /// Per–Plex-account Home-user mappings (see `Profile.plexHomeUserBindings`).
     public var plexHomeUserBindings: [String: PlexHomeUserBinding]?
-    /// Optional opt-in profile photo URL (see `Profile.avatarImageURL`).
-    /// When non-nil the avatar renders this image; nil falls back to the
-    /// symbol + color combination.
     public var avatarImageURL: String?
     public var avatarPhotoSource: ProfilePhotoSource?
-    /// Optional emoji avatar (see `Profile.avatarEmoji`). When non-nil the
-    /// avatar renders this emoji on the colored tile; wins over the symbol but
-    /// loses to a photo.
     public var avatarEmoji: String?
-    /// Optional background colour for an emoji avatar (see
-    /// `Profile.avatarEmojiColorIndex`). `nil` = neutral disc (default).
     public var avatarEmojiColorIndex: Int?
-    /// Whether the viewer changed the avatar kind or photo in this editor. A
-    /// name or colour edit leaves a photo restored while editing untouched.
     public var avatarPhotoChanged: Bool
 
     public init(
@@ -87,15 +60,14 @@ public struct ProfileDraft: Equatable, Sendable {
         self.avatarPhotoChanged = avatarPhotoChanged
     }
 
-    /// A deliberate symbol or emoji choice that a server refresh must keep.
     public var declinesServerPhoto: Bool? {
         guard avatarImageURL == nil, avatarPhotoSource == nil else { return nil }
         return avatarPhotoChanged ? true : (id == nil ? false : nil)
     }
 
     public func applyAvatar(to profile: inout Profile) {
-        // A name or color edit must not restore a thumbnail replaced (or
-        // removed) since the editor opened.
+        // A thumbnail can change or disappear while the editor is open. Saving a name or
+        // color must not restore the stale photo.
         let migratedWhileEditing = avatarPhotoSource == nil && avatarImageURL != nil && profile.avatarPhotoSource != nil
         if avatarPhotoChanged && !migratedWhileEditing
             && (avatarPhotoSource == nil || avatarPhotoSource != profile.avatarPhotoSource) {
@@ -107,13 +79,6 @@ public struct ProfileDraft: Equatable, Sendable {
     }
 }
 
-/// Create / edit a profile's cosmetics on tvOS: name, avatar (symbol+color
-/// OR an opt-in borrowed photo), and (when editing) a delete button.
-///
-/// Server-account membership and Plex Home-user mapping are deliberately
-/// **not** in this view — they live in Settings → Servers & Libraries so
-/// "what the profile looks like" is cleanly separated from "what the profile
-/// can watch."
 public struct ProfileEditorView: View {
     private let editingProfile: Profile?
     private let canDelete: Bool
@@ -122,29 +87,10 @@ public struct ProfileEditorView: View {
     private let onSave: (ProfileDraft) -> Void
     private let onDelete: (() -> Void)?
     private let onCancel: () -> Void
-    /// When provided (and editing an existing profile), the editor **auto-saves**:
-    /// every cosmetic change is pushed here live, Cancel/Save is replaced with
-    /// Done + Revert, and backing out keeps the work. Hosts wire this to a
-    /// cosmetics-only persistence path. `nil` keeps the classic explicit-Save
-    /// flow (used for brand-new profiles and first-run setup).
     private let onLiveChange: ((ProfileDraft) -> Void)?
-    /// Whether this editor owns the whole screen.
-    ///
-    /// True for the full-screen cover the profile picker presents. FALSE when it
-    /// is pushed inside Settings, where the surrounding navigation stack hides
-    /// the tab bar as the page appears — which changes the area on offer while
-    /// the editor is demanding a hard 1720x960 minimum. The two cannot both be
-    /// satisfied, and SwiftUI re-ran the enclosing page ~180 times a second
-    /// trying: a completely frozen screen with no crash and no spinner.
-    ///
-    /// Declared by the host rather than measured, for the same reason the PIN
-    /// scaffold's layout is: the caller knows, and the layout engine can only
-    /// keep asking.
     private let ownsFullScreen: Bool
     private let isSetupStep: Bool
 
-    // Snapshot of the values this editor opened with — drives Revert (and, in
-    // the explicit-Save flow, the discard warning).
     private let initialName: String
     private let initialSymbol: String
     private let initialColorIndex: Int
@@ -160,12 +106,8 @@ public struct ProfileEditorView: View {
     @State private var colorIndex: Int
     @State private var photo: EditorPhoto
     @State private var avatarEmoji: String?
-    /// nil = neutral disc behind the emoji (default); a value = palette colour.
     @State private var emojiColorIndex: Int?
     @State private var avatarMode: AvatarMode
-    /// The avatar this editor last applied (initially the one it opened with).
-    /// Unlike the `initial…` lets, state survives the host rebuilding the editor
-    /// from a profile whose photo was restored meanwhile.
     @State private var appliedAvatar: AppliedAvatar
     @State private var pickedAvatar = false
     @State private var photoCandidates: [ProfilePhotoCandidate] = []
@@ -198,8 +140,6 @@ public struct ProfileEditorView: View {
         }
     }
 
-    /// Current tvOS version, so the emoji picker can hide glyphs the device is
-    /// too old to render (they'd otherwise show as empty "tofu" boxes).
     private let osVersion = ProcessInfo.processInfo.operatingSystemVersion
 
     public init(
@@ -229,17 +169,12 @@ public struct ProfileEditorView: View {
 
         let startName = editingProfile?.name ?? ""
         let startSymbol = editingProfile?.avatarSymbol ?? Profile.defaultAvatarSymbols[0]
-        // New profiles pick the first colour not already used in the household,
-        // so a lazy "just hit Save" doesn't leave everyone the same blue.
         let startColor = editingProfile?.colorIndex
             ?? Profile.suggestedColorIndex(existingColorIndices: existingColorIndices)
         let startPhoto = editingProfile?.avatarImageURL
         let normalizedPhoto = (startPhoto?.isEmpty == false) ? startPhoto : nil
         let startEmoji = editingProfile?.avatarEmoji
         var normalizedEmoji = (startEmoji?.isEmpty == false) ? startEmoji : nil
-        // A brand-new profile starts on a fun *random* emoji, so simply hitting
-        // Create (without opening the picker) still yields an emoji avatar
-        // rather than a plain symbol.
         if editingProfile == nil, normalizedEmoji == nil {
             normalizedEmoji = Profile.randomAvatarEmoji(
                 excluding: Set(existingEmojiAvatars)
@@ -247,9 +182,6 @@ public struct ProfileEditorView: View {
         }
         let startEmojiColor = editingProfile?.avatarEmojiColorIndex
 
-        // Open in the mode that matches the profile's current avatar. A NEW
-        // profile (nothing set yet) defaults to Emoji — the funnest, most
-        // expressive option and the one we want people to reach for first.
         let startMode: AvatarMode
         if normalizedPhoto != nil || editingProfile?.avatarPhotoSource != nil {
             startMode = .photo
@@ -283,32 +215,22 @@ public struct ProfileEditorView: View {
     private var isEditing: Bool { editingProfile != nil }
     private var saveTitle: LocalizedStringKey { isSetupStep ? "Continue" : (isEditing ? "Save" : "Create") }
     private var cancelTitle: LocalizedStringKey { isSetupStep && isEditing ? "Close" : "Cancel" }
-    /// Auto-save mode: an existing profile whose host wired a live-change hook.
     private var autoSaves: Bool { isEditing && !isSetupStep && onLiveChange != nil }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSave: Bool { !trimmedName.isEmpty }
 
-    /// The photo URL that would actually be saved right now — only meaningful in
-    /// Photo mode.
     private var effectiveImageURL: String? {
         avatarMode == .photo ? photo.url : nil
     }
 
-    /// The emoji that would actually be saved right now — only meaningful in
-    /// Emoji mode.
     private var effectiveEmoji: String? {
         avatarMode == .emoji ? avatarEmoji : nil
     }
 
-    /// The emoji background colour that would be saved — only meaningful for an
-    /// emoji avatar; nil = the neutral disc.
     private var effectiveEmojiColorIndex: Int? {
         avatarMode == .emoji ? emojiColorIndex : nil
     }
 
-    /// Whether the colour picker is relevant for the current mode. Symbol and
-    /// emoji avatars both offer a colour (emoji adds a Neutral option); a
-    /// borrowed photo ignores it.
     private var colorApplies: Bool { avatarMode != .photo }
 
     private func symbolAccessibilityName(_ symbol: String) -> String {   // l10n:content — derived from the SF Symbol identifier
@@ -325,7 +247,6 @@ public struct ProfileEditorView: View {
             .localizedCapitalized
     }
 
-    /// The draft the current UI state represents.
     private var currentDraft: ProfileDraft {
         ProfileDraft(
             id: editingProfile?.id,
@@ -348,7 +269,6 @@ public struct ProfileEditorView: View {
         )
     }
 
-    /// Whether any saveable field differs from what the editor opened with.
     private var isDirty: Bool {
         pickedAvatar || trimmedName != initialName
             || avatarSymbol != initialSymbol
@@ -369,23 +289,9 @@ public struct ProfileEditorView: View {
 
     #if os(tvOS)
 
-    /// Gap the two-column layout puts on each side of the preview divider.
     private static let columnGap: CGFloat = 48
-    /// The picker column's own content inset, which keeps focus halos off the
-    /// scroll view's edges.
     private static let pickerInset: CGFloat = 28
-    /// How far an emoji rail has to reach past its own leading edge to touch the
-    /// preview divider.
-    ///
-    /// The rail's viewport is widened by this much (and its content inset by the
-    /// same amount, so nothing moves at rest). Without it the fade began at the
-    /// content edge and tiles dissolved a full `columnGap + pickerInset` short of
-    /// the divider, leaving them to vanish in the middle of an empty gap. Now
-    /// they stay solid at rest and dissolve right against the line, as if
-    /// sliding under the preview.
     private static var emojiRailDividerBleed: CGFloat { columnGap + pickerInset }
-    /// Extra viewport on the trailing side, so a little more of the next emoji
-    /// peeks past the fade instead of the rail ending flush with the column.
     private static let emojiRailTrailingBleed: CGFloat = 16
 
     private var tvOSBody: some View {
@@ -393,15 +299,10 @@ public struct ProfileEditorView: View {
             AppBackground(palette: palette).ignoresSafeArea()
 
             HStack(alignment: .top, spacing: Self.columnGap) {
-                // Marking each column a focus SECTION makes Left/Right move
-                // between columns as a whole, instead of the focus engine
-                // hunting for the geometrically-nearest control. Without this,
-                // once you scroll deep into the symbol wall a Left press finds
-                // no colour swatch at that Y and focus just won't cross over.
+                // Deep in the symbol grid, no swatch may line up with the focused
+                // row. Focus sections let Left still reach the other column.
                 previewColumn
                     .focusSection()
-                // Full-height hairline separating the fixed preview/colour
-                // column from the scrolling picker.
                 Rectangle()
                     .fill(palette.cardBorder)
                     .frame(width: 1)
@@ -412,26 +313,17 @@ public struct ProfileEditorView: View {
             .padding(.horizontal, 72)
             .padding(.vertical, 24)
         }
-        // Only when this editor owns the screen. Imposed inside Settings, where
-        // the stack is concurrently hiding the tab bar, it makes the layout
-        // unsatisfiable and the page spins — see `ownsFullScreen`.
+        // In Settings, hiding the tab bar changes the available size during navigation. A
+        // fixed full-screen minimum can trap SwiftUI in a layout loop.
         .frame(
             minWidth: ownsFullScreen ? 1720 : nil,
             minHeight: ownsFullScreen ? 960 : nil
         )
-        // A sheet doesn't inherit the colour scheme the app pushes down at the
-        // root, so semantic colours (.primary/.secondary, materials, the default
-        // TextField text) would render for the *system* scheme — invisible when
-        // it disagrees with the editor's own themed background. Re-assert the
-        // active theme's scheme here so everything resolves correctly.
         .environment(\.colorScheme, palette.isLight ? .light : .dark)
         .task(id: photoSourceAccounts) { await loadPhotoCandidates() }
-        // Live auto-save (existing profiles): push every cosmetic change through.
         .onChange(of: currentDraft) { _, draft in
             if autoSaves { applyLive(draft) }
         }
-        // Menu/back: in auto-save mode nothing is lost, so just close. In the
-        // explicit-Save flow, warn before discarding unsaved edits.
         .onExitCommand(perform: handleExit)
         .alert("Discard changes?", isPresented: $showDiscardConfirmation) {
             Button("Discard", role: .destructive, action: onCancel)
@@ -447,10 +339,6 @@ public struct ProfileEditorView: View {
         }
     }
 
-    /// In auto-save mode: **Done** (just close —
-    /// everything is already saved) + **Revert All Changes** (one press restores
-    /// exactly how the profile was when you opened it). In explicit-Save mode
-    /// (new profile / first-run): **Cancel** + **Save**. Scrolls with the page.
     private var headerRow: some View {
         HStack(alignment: .center, spacing: 20) {
             if let backButton {
@@ -514,7 +402,6 @@ public struct ProfileEditorView: View {
     }
 
     private func handleExit() {
-        // Auto-save mode: work is already persisted, so backing out just closes.
         if autoSaves { onCancel() } else { attemptCancel() }
     }
 
@@ -529,9 +416,6 @@ public struct ProfileEditorView: View {
         }
     }
 
-    /// Restore every field to the snapshot the editor opened with — a single,
-    /// all-at-once revert (not a step-by-step undo). In auto-save mode the
-    /// `onChange` above then persists the restored values.
     private func revertAll() {
         name = initialName
         avatarSymbol = initialSymbol
@@ -554,8 +438,6 @@ public struct ProfileEditorView: View {
                     .tracking(3)
                     .foregroundStyle(palette.secondaryText)
 
-                // Roughly the size the avatar actually renders at elsewhere —
-                // enough to judge the choice without dominating the screen.
                 ProfileAvatarView(profile: previewProfile, size: 160)
                     .shadow(color: .black.opacity(0.3), radius: 20, y: 10)
 
@@ -572,10 +454,6 @@ public struct ProfileEditorView: View {
             }
             .frame(maxWidth: .infinity)
 
-            // Colour lives here — high up beside the live preview, not buried at
-            // the bottom of the scrolling picker — so it reads as prominent and
-            // you can watch the avatar recolour as you pick. Symbol AND emoji
-            // avatars sit on the coloured disc; a borrowed photo ignores it.
             if colorApplies {
                 colorSection
             }
@@ -626,8 +504,6 @@ public struct ProfileEditorView: View {
                 nameSection
                 avatarSection
             }
-            // Breathing room so the tiles' focus halos + shadows are never
-            // clipped by the scroll view's edges.
             .padding(.horizontal, Self.pickerInset)
             .padding(.vertical, 28)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -645,8 +521,6 @@ public struct ProfileEditorView: View {
     private var avatarSection: some View {
         VStack(alignment: .leading, spacing: 24) {
             sectionHeader("Avatar")
-            // A clear, legible mode switch — so it's obvious emoji and photo are
-            // even options — instead of the old low-contrast segmented control.
             SettingsOptionPicker(
                 options: [AvatarMode.emoji, AvatarMode.photo, AvatarMode.symbol],
                 selection: avatarSelection($avatarMode),
@@ -688,12 +562,6 @@ public struct ProfileEditorView: View {
         }
     }
 
-    /// Renders a category's symbols as eager rows of 8. Deliberately NOT a
-    /// `LazyVGrid`: a lazy grid rebuilds cells as they enter/leave the viewport,
-    /// so a row would blank out ("disappear then reappear") as it scrolled near
-    /// the dialog's top edge. A plain `VStack`/`HStack` keeps every tile built,
-    /// and fixing 8 per row means each 8-symbol category is exactly one clean
-    /// line.
     @ViewBuilder
     private func symbolRows(for symbols: [String]) -> some View {
         let perRow = 8
@@ -706,8 +574,6 @@ public struct ProfileEditorView: View {
                     ForEach(row, id: \.self) { symbol in
                         symbolTile(symbol).frame(maxWidth: .infinity)
                     }
-                    // Hold column width on a partial last row so its tiles keep
-                    // the same size as full rows instead of stretching.
                     if row.count < perRow {
                         ForEach(0..<(perRow - row.count), id: \.self) { _ in
                             Color.clear.frame(maxWidth: .infinity)
@@ -726,17 +592,11 @@ public struct ProfileEditorView: View {
             avatarSymbol = symbol
         } label: {
             ZStack {
-                // Theme-aware resting surface (never a stray white material):
-                // the selected tile fills with the chosen avatar colour exactly
-                // as it will render, otherwise a subtle themed card circle.
                 Circle().fill(isSelected
                     ? AnyShapeStyle(ProfileTileColor.color(forIndex: colorIndex))
                     : AnyShapeStyle(palette.cardSurface))
                 Image(systemName: symbol)
                     .font(.system(size: 46, weight: .semibold))
-                    // On the selected coloured disc the glyph adapts to the
-                    // colour (dark on white/yellow, white on dark) so it stays
-                    // legible; unselected uses the theme's primary text.
                     .foregroundStyle(isSelected
                         ? ProfileTileColor.legibleForeground(forIndex: colorIndex)
                         : palette.primaryText)
@@ -759,8 +619,6 @@ public struct ProfileEditorView: View {
     private var emojiCategoriesSection: some View {
         VStack(alignment: .leading, spacing: 28) {
             ForEach(Profile.avatarEmojiCategories) { category in
-                // Hide glyphs the current tvOS is too old to draw (they'd render
-                // as empty boxes); skip a category that ends up empty.
                 let available = category.availableEmojis(
                     osMajor: osVersion.majorVersion,
                     osMinor: osVersion.minorVersion
@@ -775,9 +633,6 @@ public struct ProfileEditorView: View {
         }
     }
 
-    /// One eager horizontal rail per category. Eager construction avoids the
-    /// focus-time blanking a lazy stack caused near the outer vertical scroll
-    /// view's edges, while horizontal scrolling lets categories grow freely.
     @ViewBuilder
     private func emojiRows(for emojis: [String]) -> some View {
         let shadowClearance =
@@ -789,9 +644,6 @@ public struct ProfileEditorView: View {
                     emojiTile(emoji)
                 }
             }
-            // Inset by exactly the amount the viewport is widened below, so the
-            // resting position is unchanged and the gap beside the divider is
-            // preserved — only the scrolled-away edge moves.
             .padding(.leading, Self.emojiRailDividerBleed)
             .padding(.vertical, shadowClearance)
         }
@@ -799,16 +651,8 @@ public struct ProfileEditorView: View {
             fadeWidth: 28,
             verticalOverhang: shadowClearance
         )
-        // Negative padding proposes a WIDER viewport to the scroll view and
-        // shifts it left, without changing the width this rail reports to the
-        // column. That puts the mask's leading fade on the divider itself.
         .padding(.leading, -Self.emojiRailDividerBleed)
-        // No matching content inset on this side: the point is to let the rail
-        // run further right, so more of the next emoji shows before it fades.
         .padding(.trailing, -Self.emojiRailTrailingBleed)
-        // Same pattern as Home's media rows: expand the clipped viewport around
-        // focused content, then cancel that extra room from layout so category
-        // spacing remains unchanged.
         .padding(.vertical, 12 - shadowClearance)
     }
 
@@ -820,9 +664,6 @@ public struct ProfileEditorView: View {
             avatarEmoji = emoji
         } label: {
             ZStack {
-                // The picker keeps a calm neutral disc; the actual background
-                // (neutral or a chosen colour) is set in the Colour section and
-                // shown live in the preview.
                 Circle().fill(palette.cardSurface)
                 Text(emoji)
                     .font(.system(size: 44))
@@ -839,16 +680,12 @@ public struct ProfileEditorView: View {
         .accessibilityLabel(Text("Emoji \(emoji)"))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
-    /// selected after focus moves away.
     @ViewBuilder
     private func selectionBadge(_ isSelected: Bool) -> some View {
         if isSelected {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 34, weight: .bold))
                 .symbolRenderingMode(.palette)
-                // Check glyph first, accent circle behind it. The accent is
-                // monochrome, so the glyph takes the palette's inverse rather
-                // than a hardcoded white that would disappear on a white circle.
                 .foregroundStyle(palette.onAccent, palette.accent)
                 .background(Circle().fill(.white).padding(5))
                 .offset(x: 4, y: 4)
@@ -858,16 +695,10 @@ public struct ProfileEditorView: View {
     // MARK: Colors
 
     private var colorSection: some View {
-        // Fixed 8-wide grid so rows are always even (40 colours = 5 clean rows),
-        // rather than an adaptive grid that leaves a ragged last row.
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 8)
         let emojiMode = avatarMode == .emoji
         return VStack(alignment: .leading, spacing: 16) {
             sectionHeader("Color")
-            // Emoji avatars default to a neutral disc (colours often clash with a
-            // multicolour emoji), so Emoji mode offers a distinct "No color"
-            // option on its own line — kept out of the grid so the colour rows
-            // stay even.
             if emojiMode {
                 HStack(spacing: 12) {
                     neutralSwatch
@@ -885,8 +716,6 @@ public struct ProfileEditorView: View {
         }
     }
 
-    /// The "no colour" option for emoji avatars — a theme neutral disc that maps
-    /// to `emojiColorIndex == nil`.
     private var neutralSwatch: some View {
         ColorSwatchButton(
             title: "Neutral background", color: .gray.opacity(0.35), foreground: .white,
@@ -898,8 +727,6 @@ public struct ProfileEditorView: View {
     }
 
     private func colorSwatch(_ index: Int, emojiMode: Bool) -> some View {
-        // In emoji mode the colour choice writes emojiColorIndex; for symbols it
-        // writes colorIndex.
         let isSelected = emojiMode ? (emojiColorIndex == index) : (index == colorIndex)
         return ColorSwatchButton(
             title: ProfileTileColor.accessibilityName(forIndex: index),
@@ -914,10 +741,6 @@ public struct ProfileEditorView: View {
 
     // MARK: Photos
 
-    /// Grid of borrowable photos sourced from signed-in Jellyfin users and
-    /// Plex Home users that have a *real* photo (provider default silhouettes
-    /// are filtered out upstream — see `ProfilePhotoCandidate`). Tapping one
-    /// stamps its URL onto the draft's `avatarImageURL`.
     @ViewBuilder
     private var photoSection: some View {
         if photoCandidates.isEmpty {
@@ -946,10 +769,6 @@ public struct ProfileEditorView: View {
         }
     }
 
-    /// A borrowable-photo tile: a round photo styled exactly like the symbol /
-    /// emoji / colour tiles (the shared `CircularSelectionButtonStyle`, which
-    /// owns focus and draws our single circular halo — no stray `.plain` tvOS
-    /// platter behind it), with the source labelled beneath the button.
     private func photoTile(_ candidate: ProfilePhotoCandidate) -> some View {
         let isSelected = photo.matches(candidate)
         let diameter: CGFloat = 128
@@ -994,10 +813,6 @@ public struct ProfileEditorView: View {
 
     // MARK: Section headers
 
-    /// L1 section label — uppercase, tracked, and secondary (the shared settings
-    /// section-header idiom) but with an explicit theme-aware colour so it stays
-    /// legible in every theme even inside a sheet (a bare `.secondary` resolves
-    /// to the wrong scheme here).
     private func sectionHeader(_ text: LocalizedStringResource) -> some View {
         Text(text)
             .textCase(.uppercase)
@@ -1006,9 +821,6 @@ public struct ProfileEditorView: View {
             .foregroundStyle(palette.secondaryText)
     }
 
-    /// L2 sub-group label (the symbol categories). Sentence-case and a step
-    /// smaller than an L1 section header so it nests *under* "Avatar" instead of
-    /// competing with it. Theme-aware colour for the same sheet reason.
     private func categoryHeader(_ text: LocalizedStringResource) -> some View {
         Text(text)
             .font(.footnote.weight(.semibold))
@@ -1018,8 +830,6 @@ public struct ProfileEditorView: View {
     #endif
 
     private func loadPhotoCandidates() async {
-        // Pull Plex Home users for every signed-in Plex account in parallel
-        // so the photo grid has every borrowable face on first render.
         let plexAccounts = photoSourceAccounts.filter { $0.server.provider == .plex }
         var plexHomeUsersByAccount: [String: [PlexHomeUser]] = [:]
         await withTaskGroup(of: (String, [PlexHomeUser]).self) { group in
@@ -1041,9 +851,8 @@ public struct ProfileEditorView: View {
     }
 
     private func save() {
-        // `currentDraft` already carries the cosmetic values plus the preserved
-        // non-cosmetic fields (membership / Plex mapping), so callers on the
-        // single `saveProfile(draft)` path never wipe them.
+        // Saving a cosmetic edit must carry forward account membership and Plex Home
+        // mappings even though the editor does not expose them.
         onSave(currentDraft)
     }
 }
@@ -1073,15 +882,6 @@ private struct ProfileNameField: View {
 #if os(iOS)
 
 // MARK: - iOS touch layout
-//
-// A scrollable vertical editor that renders the SAME shared state
-// (`currentDraft`, photo candidates, avatar mode) as the tvOS focus layout —
-// only the presentation differs. It reuses `ProfileAvatarView` for the live
-// preview and `ProfileTileColor` for the swatches, so photo / emoji / symbol /
-// colour all render identically to every other avatar surface. Selection uses
-// plain touch buttons (no focus engine) with a highlighted ring, native
-// segmented mode control, and adaptive grids that reflow for compact vs regular
-// width. Save/Create/Cancel/Delete live in the host's navigation toolbar.
 extension ProfileEditorView {
     var iOSBody: some View {
         ScrollView {
@@ -1268,15 +1068,9 @@ fileprivate struct IOSProfileAvatarPicker: View {
     @State private var showingFullPicker = false
     @State private var rowWidth: CGFloat = 0
 
-    // The compact row fills the available width: it shows the leading "browse
-    // all" opener plus as many suggestions as fit one row (fewer on a narrow
-    // iPhone, more on an iPad-width sheet), with the full set behind the opener.
-    // Apple's avatar-picker pattern (a few options + a first cell that drills
-    // into everything), sized to the container rather than a fixed count.
     private static let cellDiameter: CGFloat = 60
     private static let cellSpacing: CGFloat = 12
 
-    /// How many cells (including the opener) fill the measured row width.
     private var fitCount: Int {
         iOSProfileFitCount(
             width: rowWidth,
@@ -1329,7 +1123,6 @@ fileprivate struct IOSProfileAvatarPicker: View {
     @ViewBuilder
     private var photoRow: some View {
         if photoCandidates.isEmpty {
-            // Reuse the picker's empty-state hint (no "browse all" to open).
             IOSProfilePhotoPicker(photoCandidates: [], photo: $photo)
                 .settingsSearchAnchor("profile-photo")
         } else {
@@ -1361,8 +1154,6 @@ fileprivate struct IOSProfileAvatarPicker: View {
                 IOSProfilePhotoPicker(photoCandidates: photoCandidates, photo: $photo)
             }
         }
-        // Picking any item is a single choice, so close the sheet and return the
-        // user to the updated compact row + live preview.
         .onChange(of: avatarSymbol) { _, _ in showingFullPicker = false }
         .onChange(of: avatarEmoji) { _, _ in showingFullPicker = false }
         .onChange(of: photo) { _, _ in showingFullPicker = false }
@@ -1596,8 +1387,6 @@ fileprivate struct IOSProfileColorSection: View {
     @State private var showingAllColors = false
     @State private var rowWidth: CGFloat = 0
 
-    // Swatches are a touch smaller than avatar tiles; fit as many as the row
-    // width allows.
     private static let cellDiameter: CGFloat = 52
     private static let cellSpacing: CGFloat = 12
 
@@ -1615,9 +1404,6 @@ fileprivate struct IOSProfileColorSection: View {
         let emojiMode = avatarMode == .emoji
         VStack(alignment: .leading, spacing: 12) {
             IOSProfileSectionHeader(text: "Color")
-            // A few swatches inline (current first) + a "More colors" opener to
-            // the full palette, filling the row width like the avatar rows so
-            // colour is reachable without a long scroll.
             HStack(spacing: Self.cellSpacing) {
                 IOSProfileMoreCell(systemImage: "paintpalette", label: "More colors") {
                     showingAllColors = true
@@ -1661,8 +1447,6 @@ fileprivate struct IOSProfileColorSection: View {
 
     private func fewColorIndices(emojiMode: Bool) -> [Int] {
         let current = emojiMode ? emojiColorIndex : colorIndex
-        // The opener always takes one slot; emoji mode also spends one on the
-        // neutral swatch, so it shows one fewer palette colour.
         let count = fitCount - (emojiMode ? 2 : 1)
         return iOSProfileFew(
             current: current,
@@ -1706,9 +1490,6 @@ fileprivate struct IOSProfileColorSwatch: View {
     }
 }
 
-/// The leading "custom / browse all" cell in a compact avatar or colour row.
-/// Mirrors Apple's pattern where the first cell opens a second-level picker with
-/// the full set, keeping the inline row short and the whole editor scannable.
 fileprivate struct IOSProfileMoreCell: View {
     let systemImage: String
     let label: LocalizedStringResource
@@ -1739,8 +1520,6 @@ fileprivate struct IOSProfileMoreCell: View {
     }
 }
 
-/// A label-less circular photo cell for the compact row. The full photo picker
-/// (with provider labels) lives in the "browse all" sheet.
 fileprivate struct IOSProfileCompactPhotoTile: View {
     let candidate: ProfilePhotoCandidate
     @Binding var photo: EditorPhoto
@@ -1773,8 +1552,6 @@ fileprivate struct IOSProfileCompactPhotoTile: View {
     }
 }
 
-/// A second-level modal that hosts a full picker grid with a Done button, themed
-/// to match the editor. Opened by an ``IOSProfileMoreCell``.
 fileprivate struct IOSProfilePickerSheet<Content: View>: View {
     let title: LocalizedStringResource
     @ViewBuilder var content: Content
@@ -1803,9 +1580,6 @@ fileprivate struct IOSProfilePickerSheet<Content: View>: View {
     }
 }
 
-/// Puts the current selection first, then fills from `list` (de-duplicated),
-/// capped at `count` — so a compact row always shows the active choice plus a
-/// few defaults, and the rest live behind the "browse all" opener.
 fileprivate func iOSProfileFew<T: Hashable>(current: T?, from list: [T], count: Int) -> [T] {
     guard count > 0 else { return [] }
     var ordered: [T] = []
@@ -1816,10 +1590,6 @@ fileprivate func iOSProfileFew<T: Hashable>(current: T?, from list: [T], count: 
     return Array(ordered.prefix(count))
 }
 
-/// How many cells of `cell` diameter (plus `spacing`) fit in `width`, so a
-/// compact row fills the available width — fewer on a narrow iPhone, more on an
-/// iPad-width sheet. Clamped so it degrades sanely before the width is measured
-/// and never grows unreasonably wide.
 fileprivate func iOSProfileFitCount(
     width: CGFloat,
     cell: CGFloat,
@@ -1832,13 +1602,6 @@ fileprivate func iOSProfileFitCount(
     return min(maxCount, max(3, n))
 }
 
-/// A category grid for the full-picker sheets that distributes each row **edge
-/// to edge**: the first tile sits flush-left, the last flush-right, with equal
-/// gaps between (a "space-between" layout) so the row fills the sheet width
-/// instead of clustering on the left with dead space on the right. The column
-/// count is the largest **divisor of 8** (8 / 4 / 2) that fits the measured
-/// width, so — because every avatar category holds exactly 8 items — each row is
-/// full and no orphan tile is stranded on a new row.
 fileprivate struct IOSProfileCategoryGrid<Item: Hashable, Cell: View>: View {
     let items: [Item]
     @ViewBuilder let cell: (Item) -> Cell
@@ -1863,7 +1626,6 @@ fileprivate struct IOSProfileCategoryGrid<Item: Hashable, Cell: View>: View {
         .iOSProfileMeasureWidth($width)
     }
 
-    /// A full row: equal spacers push the tiles edge to edge.
     private func fullRow(_ row: [Item]) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(row.enumerated()), id: \.offset) { index, item in
@@ -1873,8 +1635,6 @@ fileprivate struct IOSProfileCategoryGrid<Item: Hashable, Cell: View>: View {
         }
     }
 
-    /// A short final row (shouldn't occur for the 8-item categories, but handled
-    /// so a filtered/odd count stays tidy): fixed gaps, left-aligned.
     private func partialRow(_ row: [Item]) -> some View {
         HStack(spacing: minGap) {
             ForEach(Array(row.enumerated()), id: \.offset) { _, item in
@@ -1893,9 +1653,6 @@ fileprivate struct IOSProfileCategoryGrid<Item: Hashable, Cell: View>: View {
 }
 
 fileprivate extension View {
-    /// Writes this view's laid-out width into `width`. Because the compact rows
-    /// use width-flexible cells, the row width is driven by the parent (not the
-    /// child count), so feeding it back to compute the count can't loop.
     func iOSProfileMeasureWidth(_ width: Binding<CGFloat>) -> some View {
         background {
             GeometryReader { proxy in

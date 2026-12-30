@@ -1,6 +1,5 @@
 import Foundation
 
-/// One submission's correlation labels. Never persisted or shared between reports.
 public final class DiagnosticExportScope: @unchecked Sendable {
     private let lock = NSLock()
     private var aliases: [String: String] = [:]
@@ -15,7 +14,6 @@ public final class DiagnosticExportScope: @unchecked Sendable {
         alias(forDigest: HandoffDiagnostics.correlationID(identifier))
     }
 
-    /// Match identities already digested by the local source journal without exporting that digest.
     public func alias(forDigest digest: String) -> String {
         lock.withLock {
             if let existing = aliases[digest] { return existing }

@@ -5,8 +5,8 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// AVFoundation delivers complete presentation states, including empty clearing
-/// states, on the item timeline. Callback arrival time is not presentation time.
+/// AVFoundation sends complete caption states, including empty clears. Schedule them by item time,
+/// not callback arrival.
 struct NativeSubtitleTimeline {
     struct Event {
         var time: Double
@@ -36,8 +36,6 @@ struct NativeSubtitleTimeline {
         } else {
             events.append(Event(time: time, cues: newCues))
         }
-        // Retain the state crossing the history boundary, not just events that
-        // start inside it. Positive subtitle delay still needs that state.
         if let lastPast = events.lastIndex(where: { $0.time <= playhead - Self.retention }), lastPast > 0 {
             events.removeFirst(lastPast)
         }
@@ -74,8 +72,8 @@ enum NativeSubtitleText {
                 }
             runs.append(.init((string.string as NSString).substring(with: range), color: color))
         }
-        // tx3g declares opaque white as its default even for unstyled text.
-        // Like our ASS decoder, do not mistake that default for an inline color.
+        // An unstyled tx3g cue declares opaque white by default, so white alone does not
+        // establish an inline color.
         if runs.allSatisfy({ $0.color == nil || $0.color == .white }) {
             runs = runs.map { .init($0.text) }
         }
@@ -83,14 +81,8 @@ enum NativeSubtitleText {
         return SubtitleText(runs: runs, isItalic: italic, isBold: bold, layout: layout(attributes))
     }
 
-    /// WebVTT cue settings as AVFoundation reports them. It passes `line:` and
-    /// `position:` percentages through unchanged but drops line numbers and the
-    /// `line`/`position` alignment keywords, and reports an unpositioned cue as
-    /// line 100, position 50. So a `line:` percentage takes WebVTT's default line
-    /// alignment (the box's top edge sits on the line), and `position:` pins the
-    /// edge `align:` implies: left for start/left, right for end/right, the
-    /// centre otherwise. `size:` is limited to what fits beside that anchor, as
-    /// WebVTT does.
+    /// AVFoundation preserves WebVTT percentages but drops line numbers and alignment keywords.
+    /// It reports unpositioned cues as line 100, position 50.
     static func layout(_ attributes: [NSAttributedString.Key: Any]) -> SubtitleCueLayout? {
         let position = number(attributes, kCMTextMarkupAttribute_TextPositionPercentageRelativeToWritingDirection)
         let line = number(attributes, kCMTextMarkupAttribute_OrthogonalLinePositionPercentageRelativeToWritingDirection)
@@ -140,8 +132,6 @@ enum NativeSubtitleText {
     }
 }
 
-/// Owns one item's native caption extraction. Replacing the output on selection
-/// fences queued callbacks from the previous track without guessing its cue end.
 @MainActor
 public final class NativeSubtitleCueOutput: NSObject, AVPlayerItemLegibleOutputPushDelegate {
     private weak var player: AVPlayer?
@@ -226,17 +216,14 @@ public final class NativeSubtitleCueOutput: NSObject, AVPlayerItemLegibleOutputP
         let next = AVPlayerItemLegibleOutput()
         next.suppressesPlayerRendering = !wantsPlayerRendering
         next.textStylingResolution = .sourceAndRulesOnly
-        // The UI permits +/-10 seconds. Scheduling still uses itemTime, never
-        // the early callback's arrival, and clear states are delayed equally.
         next.advanceIntervalForDelegateInvocation = 12
         next.setDelegate(self, queue: .main)
         output = next
-        // Avoid overlapping registrations while the paused rendition changes.
         previous?.setDelegate(nil, queue: nil)
         if let previous { item.remove(previous) }
         item.add(next)
-        // Clearing with nil can reach MediaToolbox's text-markup array parser
-        // as a null CFArray during a live caption ownership transition.
+        // A nil rules array can reach MediaToolbox's text-markup parser as a null CFArray
+        // during a live caption handoff. Clear with an empty array.
         item.textStyleRules = rendersThroughPlayer ? (style.textStyleRules() ?? []) : []
         timeline.reset()
         onCues([])
@@ -264,7 +251,6 @@ public final class NativeSubtitleCueOutput: NSObject, AVPlayerItemLegibleOutputP
             if let current { self.selectedOption = current }
             let selected = self.selectionEnabled ? (current ?? self.selectedOption) : nil
             item.select(nil, in: group)
-            // Clear the old native line before changing drawing ownership.
             await Task.yield()
             guard !Task.isCancelled, self.renderingGeneration == generation, self.item === item else { return }
             self.replaceOutput()

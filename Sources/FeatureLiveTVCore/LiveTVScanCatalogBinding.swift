@@ -36,8 +36,6 @@ public final class LiveTVScanCatalogBinding {
 
     deinit {
         preparation?.cancel()
-        // Avoid the isolated-deinit back-deployment thunk on older Swift
-        // runtimes while keeping cleanup on the main actor.
         let cleanup: @MainActor @Sendable () -> Void = {
             [coordinator, weak model, profileID, ownershipID] in
             if Self.activeBindings[profileID]?.ownershipID == ownershipID {
@@ -105,8 +103,6 @@ public final class LiveTVScanCatalogBinding {
     }
 
     private func revokeScan() {
-        // Keep the active request latched: background catalog updates must not
-        // steal ownership back from the newly presented destination.
         ownsScan = false
         clearRuntime()
     }

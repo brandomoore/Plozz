@@ -62,7 +62,6 @@ extension SiloProvider: MediaLibraryQueryProviding {
             .init(name: "library_id", value: containerID), .init(name: "type", value: kind.rawValue),
             .init(name: "skip_technical", value: "true")
         ])
-        // Two one-card extrema queries, never a catalog scan to populate a menu.
         let scope: [URLQueryItem] = [.init(name: "library_id", value: containerID),
                                     .init(name: "type", value: kind.rawValue), .init(name: "year_min", value: "1")]
         async let oldest = catalogPage(scope, page: .init(limit: 1, sort: .init(field: .year, direction: .ascending)), libraryID: containerID)
@@ -84,8 +83,6 @@ extension SiloProvider: MediaLibraryQueryProviding {
             page: .init(startIndex: page.startIndex, limit: page.limit, sort: nativeSort)
         )
         if page.filters.filter.needsFileMetadata && kind != .series {
-            // Catalog overlays describe only the preferred file. Read all accessible
-            // versions explicitly, at most two detail requests at a time.
             var hydrated: [MediaItem] = []
             for offset in stride(from: 0, to: result.items.count, by: 2) {
                 try Task.checkCancellation()

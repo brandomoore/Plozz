@@ -3,7 +3,6 @@ import CoreModels
 import Foundation
 import Observation
 
-/// Visible rails nominate a card; only the winning card borrows the shared hero player.
 @MainActor
 @Observable
 public final class FeaturedTrailerCoordinator {

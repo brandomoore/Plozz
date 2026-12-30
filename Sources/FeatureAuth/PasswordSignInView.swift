@@ -4,8 +4,6 @@ import CoreModels
 import CoreUI
 import FeatureAuthCore
 
-/// TV-friendly username/password sign-in screen. The lower-priority sibling of
-/// `QuickConnectView`, reached from its secondary action.
 public struct PasswordSignInView: View {
     @State private var viewModel: PasswordSignInViewModel
     private let serverName: String
@@ -34,8 +32,6 @@ public struct PasswordSignInView: View {
                 subtitle: Text("Enter your \(providerName) username and password.")
             )
 
-            // A Form gives the native tvOS grouped-row appearance and the
-            // standard full-screen keyboard when a field is selected.
             Form {
                 TextField("Username", text: $viewModel.username)
                     .textContentType(.username)
@@ -84,7 +80,6 @@ public struct PasswordSignInView: View {
         }
         .padding(60)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The remote's Menu/back button returns to the Quick Connect screen.
         #if os(tvOS)
         .onExitCommand { back() }
         #endif

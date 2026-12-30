@@ -3,16 +3,10 @@ import CoreModels
 
 public protocol MediaTransportByteSource: AnyObject, Sendable {
     var byteSize: Int64 { get }
-    /// False for streaming compatibility without a content-change validator.
-    /// Ranged bytes may be buffered within this lease, not persisted for reuse.
-    /// Whole-response downloads require the separate whole-file contract below.
     var supportsPersistentByteReuse: Bool { get }
-    /// Efficient bounded request size. Larger values opt readers into adaptive
-    /// sequential read-ahead; the source still enforces its own protocol limits.
     var preferredReadSize: Int { get }
-    /// Returns up to `length` bytes. A short positive read is not EOF (for
-    /// example, a validated preparation window may end mid-request). Callers
-    /// advance by the returned count; an empty result denotes EOF.
+    /// A preparation window can end mid-request. Advance by the returned count; only an empty
+    /// read means EOF.
     func read(at offset: Int64, length: Int) async throws -> Data
     func shutdown() async
 }
@@ -22,22 +16,15 @@ public extension MediaTransportByteSource {
     var supportsPersistentByteReuse: Bool { true }
 }
 
-/// A separate persistence contract: one complete response may be saved, but
-/// partial/ranged bytes must never be reused across attempts.
+/// A complete response may be saved, but bytes from separate attempts must never be combined.
 public protocol MediaTransportWholeFileByteSource: MediaTransportByteSource {
     func readWholeFile(consume: @escaping @Sendable (Data) async throws -> Void) async throws
 }
 
-/// Optional lock-only transition from preparation to playback. Called after all
-/// borrowed preparation reads drain, before the reservation is published, even
-/// without a source preparer. Freeze bounded validated caches here; do no I/O.
 public protocol MediaTransportPreparationFinalizingByteSource: MediaTransportByteSource {
     func finishPreparation()
 }
 
-/// Optional specialization for transports that require a distinct underlying
-/// channel per logical cursor. A cancelled read may tear down that cursor's
-/// channel without disrupting cloned cursors that share the same lease.
 public protocol MediaTransportCursorIsolatedByteSource: MediaTransportByteSource {
     func read(
         cursorID: UUID,
@@ -47,14 +34,6 @@ public protocol MediaTransportCursorIsolatedByteSource: MediaTransportByteSource
     func release(cursorID: UUID) async
 }
 
-/// Reference-counted ownership for a random-access source.
-///
-/// Cursors are independent. Closing or cancelling one cursor never closes
-/// another, and the source shuts down exactly once after the final cursor and
-/// every read already admitted by the lease have drained. A lease that never
-/// creates a cursor owns the source until `close()` or deinitialization.
-/// Internal preparation cursors borrow, rather than claim, that initial
-/// ownership; closing a probe cannot close a future playback reservation.
 public final class MediaTransportSourceLease: @unchecked Sendable {
     private struct State {
         var hasUnclaimedLease = true
@@ -119,8 +98,6 @@ public final class MediaTransportSourceLease: @unchecked Sendable {
         return admitted ? MediaTransportSourceCursor(id: id, lease: self) : nil
     }
 
-    /// Preparation alone may borrow a cursor without consuming the initial
-    /// ownership. The resolver drains this borrow before publishing the lease.
     func makePreparationBorrow() throws -> MediaTransportPreparationBorrow {
         let id = UUID()
         try lock.withLock {
@@ -242,9 +219,6 @@ public final class MediaTransportSourceLease: @unchecked Sendable {
     }
 }
 
-/// Closing a probe reader closes its borrowed cursor, not the underlying source.
-/// The wrapper also joins reads that ignore cancellation before it reports
-/// shutdown, and drops its cursor so a retained, closed wrapper pins no lease.
 final class MediaTransportPreparationBorrow: MediaTransportByteSource, @unchecked Sendable {
     let byteSize: Int64
     let preferredReadSize: Int
@@ -355,8 +329,6 @@ public final class MediaTransportSourceCursor: @unchecked Sendable {
         }
     }
 
-    /// Reads the advertised prefix in bounded chunks. A short positive read
-    /// is not EOF; an early EOF must not be handed to an image decoder as a file.
     public func readPrefix(maximumBytes: Int, expectedFileSize: Int64) async throws -> Data {
         guard maximumBytes > 0, expectedFileSize >= 0 else {
             throw MediaTransportError.invalidInput(reason: "invalid prefix size")
@@ -418,7 +390,6 @@ public final class MediaTransportSourceCursor: @unchecked Sendable {
         }
     }
 
-    /// Cancels this cursor's current reads only. The cursor remains reusable.
     public func cancel() {
         let reads = lock.withLock { Array(state.reads.values) }
         reads.forEach { $0.cancel() }

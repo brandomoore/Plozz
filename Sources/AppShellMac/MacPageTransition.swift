@@ -6,8 +6,6 @@ extension EnvironmentValues {
     @Entry var macHeroScroll: MacHeroScroll?
 }
 
-/// Align the incoming document while the column dissolves, then let it settle at
-/// its native scroll position. Neither scroll view's actual offset changes.
 @MainActor final class MacHeroScroll {
     private static let movementKey = "plozz.pageMovement"
     fileprivate static let dissolveDuration = 0.15
@@ -34,8 +32,6 @@ extension EnvironmentValues {
         guard let source, source.window != nil, let scroll = source.enclosingScrollView else { return }
         let offset = max(0, scroll.contentView.bounds.minY - shift)
         guard offset < source.bounds.height else { return }
-        // On a quick reversal a second dissolve would replay the model position
-        // instead of the frame currently on screen. Continue from that frame instead.
         let interrupted = abs(shift) > 0.5
         if interrupted { column.removeAnimation(forKey: kCATransition) }
         self.column = column
@@ -63,7 +59,6 @@ extension EnvironmentValues {
         shift.beginTime = pending.interrupted ? 0 : Self.dissolveDuration
         shift.duration = 0.30
         shift.timingFunction = CAMediaTimingFunction(controlPoints: 0.34, 0, 0.18, 1)
-        // Keep the delay relative to the compositor commit, not the start of layout.
         let group = CAAnimationGroup()
         group.animations = [shift]
         group.duration = shift.beginTime + shift.duration
@@ -80,14 +75,11 @@ struct MacHeroScrollMarker: NSViewRepresentable {
         var input: MacHeroScrollMarker?
 
         func attach() {
-            // SwiftUI also makes transient measurement views for the lazy Home stack.
             guard let input, window != nil else { return }
             if input.detail { input.scroll.detail = self } else { input.scroll.home = self }
             input.scroll.align()
         }
 
-        // Retained Home already has a layer on reattachment. A new detail
-        // document may not have one until its first in-window layout.
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             attach()
@@ -107,8 +99,6 @@ struct MacHeroScrollMarker: NSViewRepresentable {
     }
 }
 
-/// Animate the complete detail column, including the hero's background extension.
-/// The stack itself can pop immediately, keeping its native Back action and scroll state.
 struct MacPageTransition: NSViewRepresentable {
     let stack: UUID
     let depth: Int
@@ -123,8 +113,6 @@ struct MacPageTransition: NSViewRepresentable {
         weak var animatedLayer: CALayer?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        // A marker inside NavigationStack detaches with the root page. Resolve the
-        // native split from its background instead, even on an already pushed stack.
         var splitView: NSSplitView? {
             var branch: NSView = self
             while let parent = branch.superview {
@@ -163,7 +151,6 @@ struct MacPageTransition: NSViewRepresentable {
             || (previous == 1 && depth == 0 && anchor.sharesHomeHero)
         let fade = CATransition()
         fade.type = .fade
-        // Hold the outgoing frame until the compositor starts blending the new page.
         fade.fillMode = .backwards
         fade.duration = handoff ? MacHeroScroll.dissolveDuration : 0.22
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)

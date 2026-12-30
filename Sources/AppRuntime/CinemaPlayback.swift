@@ -7,8 +7,6 @@ import MetadataKit
 import SwiftUI
 
 public extension CinemaPreviewSession {
-    /// Only the initial presentation calls this, never an episode handoff,
-    /// version change, source failover or player recovery.
     func playIfNeeded(
         before item: MediaItem, startPosition: TimeInterval,
         accounts: [ResolvedAccount], profileID: String, isKids: Bool, disabledLibraryKeys: Set<String>,

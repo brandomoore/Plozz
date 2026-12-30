@@ -3,18 +3,8 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Shared label-column width for every row in the Circadian pane (Location /
-/// Turns on-off / Fade / Darkness / Warmth / Preview), so their controls all line
-/// up in one column. Narrower than `LabeledSettingRow`'s 240 default because these
-/// labels are short — the wide default left a big, disconnected gap before each
-/// control.
 private let circadianRowLabelWidth: CGFloat = 160
 
-/// Night Shift: a warm, f.lux-style screen tint that fades in after sunset (or on
-/// a manual schedule) and out before sunrise. tvOS can't warm the system display,
-/// so this multiplies the app's own content (player included) via the window
-/// overlay installed at the app root. Per-profile — each household profile keeps
-/// its own schedule and intensity.
 struct NightShiftDetailView: View {
     @Bindable var model: NightShiftSettingsModel
 
@@ -27,19 +17,10 @@ struct NightShiftDetailView: View {
     }
 }
 
-/// Builds the Circadian Mode settings rows. Extracted from
-/// ``NightShiftDetailView`` so the same controls can appear both as their own
-/// page and folded into Appearance (the top-level "Circadian Mode" row was
-/// retired in favour of living under Appearance).
 @MainActor
 struct CircadianRowsBuilder {
     let model: NightShiftSettingsModel
 
-    /// Everything Circadian now lives in ONE row's detail pane (schedule + Fade +
-    /// Darkness + Warmth + Preview) instead of being scattered across five master
-    /// rows and a "Look" sub-section — so enabling the tint no longer sprays a
-    /// handful of new rows down the list. The pane reveals the extras reactively
-    /// when the tint is on (``CircadianDetail`` observes the model).
     var rows: [SettingsSplitRow] {
         [
             SettingsSplitRow(
@@ -53,12 +34,6 @@ struct CircadianRowsBuilder {
     }
 }
 
-/// The single Circadian detail pane: the schedule control on top, then — once the
-/// tint is enabled — the Fade / Darkness / Warmth steppers and the day preview,
-/// all compact `− value +` rows so they read as one coherent panel instead of
-/// separate pages. Darkness and Warmth drive the live tint preview while focused,
-/// so stepping shows the exact level on screen (the fun level names stay as the
-/// stepper's value).
 private struct CircadianDetail: View {
     @Bindable var model: NightShiftSettingsModel
     @Environment(\.locale) private var locale
@@ -68,8 +43,6 @@ private struct CircadianDetail: View {
             NightShiftScheduleControl(model: model)
 
             if model.settings.isEnabled {
-                // Fade governs only the on/off transition, so it's irrelevant when
-                // the tint is always on.
                 if model.settings.scheduleMode != .alwaysOn {
                     SettingsStepper(
                         options: NightShiftSettingsModel.fadeOptions,
@@ -117,8 +90,6 @@ private struct CircadianDetail: View {
                 .tvOSFocusSection()
             }
         }
-        // Leaving the pane (focus moves to another row, or the page closes) must
-        // never leave the whole-screen calibration tint stuck on.
         .onDisappear { model.isPreviewing = false }
     }
 
@@ -137,8 +108,6 @@ private struct CircadianDetail: View {
         .buttonStyle(PlozzSeasonTabStyle(isSelected: false))
     }
 
-    /// `fadeMinutes` snapped to the nearest available preset, so the Fade stepper
-    /// always highlights a valid option even if a persisted value falls between.
     private var clampedFade: Int {
         NightShiftSettingsModel.fadeOptions.min(by: {
             abs($0 - model.settings.fadeMinutes) < abs($1 - model.settings.fadeMinutes)
@@ -148,21 +117,12 @@ private struct CircadianDetail: View {
 
 // MARK: - Unified schedule control
 
-/// The single Night Shift control: one segmented toggle —
-/// Off · Auto · Manual · Always On — that folds the old separate "Enable" switch
-/// (now the **Off** segment) into the schedule choice. A live description
-/// follows focus (like Skip Intros / Subtitles), and the mode-specific extras —
-/// a location picker for Auto, the two wrap-around clock steppers for Manual —
-/// sit inline beneath it. Off and Always On need no extras. Extras track the
-/// *committed* selection, not focus, so browsing the segments never shuffles the
-/// layout.
 private struct NightShiftScheduleControl: View {
     @Bindable var model: NightShiftSettingsModel
     @Environment(\.locale) private var locale
 
     @State private var focusedMode: NightShiftMode?
 
-    /// Focused option wins (live browsing); otherwise describe what's selected.
     private var describedMode: NightShiftMode { focusedMode ?? mode }
 
     var body: some View {
@@ -187,9 +147,6 @@ private struct NightShiftScheduleControl: View {
                 .contentTransition(.opacity)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Extra breathing room between the mode's description and its inline
-            // controls (Manual's Turns on/off steppers, Auto's Location menu) so
-            // they don't crowd the subtext.
             modeExtras
                 .padding(.top, 40)
         }
@@ -197,8 +154,6 @@ private struct NightShiftScheduleControl: View {
         .animation(.easeInOut(duration: 0.18), value: mode)
     }
 
-    /// Controls specific to the committed mode: a location picker for Auto, the
-    /// two wrap-around clock steppers for Manual. Off and Always On show nothing.
     @ViewBuilder
     private var modeExtras: some View {
         switch mode {
@@ -223,7 +178,6 @@ private struct NightShiftScheduleControl: View {
 
     // MARK: Mode binding
 
-    /// The current unified mode, derived from `isEnabled` + `scheduleMode`.
     private var mode: NightShiftMode {
         guard model.settings.isEnabled else { return .off }
         switch model.settings.scheduleMode {
@@ -233,9 +187,6 @@ private struct NightShiftScheduleControl: View {
         }
     }
 
-    /// Writes the unified mode back onto the two persisted fields. Off flips the
-    /// master switch and leaves the last schedule mode intact, so re-enabling
-    /// returns to it; the others enable and select their schedule.
     private var modeBinding: Binding<NightShiftMode> {
         Binding(
             get: { mode },
@@ -271,10 +222,6 @@ private struct NightShiftScheduleControl: View {
         .settingsSearchAnchor("circadian-region")
     }
 
-    /// A ±15-minute clock stepper that wraps around midnight, reusing the shared
-    /// ``SettingsStepper`` so the manual on/off times get the same − / value / +
-    /// control as Fade and the Skip Intervals. The arrows never disable; they
-    /// nudge the manual on/off time by one step per press and wrap past midnight.
     private func timeStepper(
         _ label: LocalizedStringResource,
         minutes: Int,
@@ -298,8 +245,6 @@ private struct NightShiftScheduleControl: View {
 
 // MARK: - Unified mode
 
-/// The four states of the unified Night Shift control. **Off** replaces the old
-/// standalone enable switch; the other three mirror `NightShiftScheduleMode`.
 private enum NightShiftMode: String, CaseIterable, Hashable {
     case off, auto, manual, alwaysOn
 
@@ -332,9 +277,6 @@ private enum NightShiftMode: String, CaseIterable, Hashable {
         }
     }
 
-    /// One-line, plain-language behaviour shown live under the toggle. Auto and
-    /// Manual stay generic because the concrete schedule (location / times) sits
-    /// right below in the mode's own controls.
     var detail: LocalizedStringResource {
         switch self {
         case .off:
@@ -367,14 +309,8 @@ private enum NightShiftMode: String, CaseIterable, Hashable {
 
 // MARK: - Day/night preview dial
 
-/// A tiny self-contained sky: a sun arcs across by day and a moon by night, with
-/// the sky colour shifting day → sunset → night to mirror the actual Night Shift
-/// intensity. `progress` (0…1) places the celestial body horizontally across the
-/// simulated day; when nil (idle) it rests mid-arc.
 private struct DayNightDial: View {
-    /// 0 = full daylight, 1 = deep night. Drives sky colour + sun vs. moon.
     var intensity: Double
-    /// 0…1 sweep position; nil when no preview is running.
     var progress: Double?
 
     private static let dayTop = (0.40, 0.68, 0.95)

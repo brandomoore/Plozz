@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 import Observation
 
-/// Owns explicitly requested guide work beyond the setup/source sheet's lifetime.
 @MainActor
 @Observable
 public final class LiveTVGuidePreparationModel {

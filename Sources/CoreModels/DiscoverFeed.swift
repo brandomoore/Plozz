@@ -36,7 +36,6 @@ public struct DiscoverPage: Sendable {
     }
 }
 
-/// Page-local chart policy. Region is the viewer's market, not a language filter.
 public struct DiscoverChartPolicy: Sendable {
     public let feed: DiscoverFeed
     public let region: String?
@@ -84,8 +83,6 @@ public struct DiscoverChartPolicy: Sendable {
                 other.append(item)
                 continue
             }
-            // Delay a known language mismatch by five chart positions, not an entire page.
-            // Japanese-language animation keeps its upstream rank; unavailable language is neutral.
             if let viewerLanguage, let original = LanguageMatch.normalized(language(item)),
                original != "und", original != viewerLanguage, !(original == "ja" && genreIDs?.contains(16) == true) {
                 deferred.append((rank + 5, item))
@@ -99,8 +96,6 @@ public struct DiscoverChartPolicy: Sendable {
             rank += 1
         }
         established.append(contentsOf: deferred[next...].map(\.item))
-        // Make room for one relevant local production, not a local-language chart.
-        // Keep the first five global leaders and never promote an artwork-less placeholder.
         if feed.kind == .series, let region,
            let local = established.firstIndex(where: { countries($0)?.contains(region) == true }),
            local > 5 {

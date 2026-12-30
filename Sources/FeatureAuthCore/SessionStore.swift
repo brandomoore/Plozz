@@ -2,16 +2,7 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Persists and restores the authenticated `UserSession`.
-///
-/// Split storage by sensitivity:
-///  * **access token** → Keychain (`SecureStore`);
-///  * **non-secret metadata** (server, user id/name, device id) → `UserDefaults`.
-///
-/// This guarantees the token is never written to a plist and lets relaunch
-/// restore a session without re-login (a Phase 1 quality gate).
 public protocol SessionPersisting: Sendable {
-    /// Stable per-install device id, generated once and reused for all auth.
     func deviceID() -> String
     func save(_ session: UserSession) throws
     func loadSession() -> UserSession?
@@ -63,7 +54,6 @@ public final class SessionStore: SessionPersisting, @unchecked Sendable {
         )
         let data = try JSONEncoder().encode(metadata)
         defaults.set(data, forKey: metadataKey)
-        // Token only ever lives in the Keychain.
         try secureStore.setString(session.accessToken, for: tokenAccount)
         PlozzLog.auth.info("Saved session for user \(session.userName)")
     }

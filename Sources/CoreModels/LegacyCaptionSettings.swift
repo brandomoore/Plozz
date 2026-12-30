@@ -1,16 +1,5 @@
 import Foundation
 
-/// A decode-only mirror of the retired `CaptionSettings` persisted shape, used
-/// purely for one-time migration of a profile's saved subtitle preferences into
-/// the new split stores (`SubtitleBehavior` + `SubtitleStyle`).
-///
-/// It is keyed the same as the old model (`com.plozz.captionSettings`) and its
-/// `Codable` layout matches the old `CaptionSettings` exactly, so data written by
-/// any prior build decodes here. Nothing writes this type — after the new stores
-/// seed themselves from it, it is never touched again. The neutral primitives it
-/// uses (`SubtitleColor`/`SubtitleEdgeStyle`/`SubtitleMode`) share the same
-/// `String` raw values and `Codable` shape as the old nested types, so decoding
-/// is byte-compatible.
 public struct LegacyCaptionSettings: Codable, Equatable, Sendable {
     public var fontScale: Double
     public var textColor: SubtitleColor
@@ -21,7 +10,6 @@ public struct LegacyCaptionSettings: Codable, Equatable, Sendable {
     public var subtitleMode: SubtitleMode
     public var preferredSubtitleLanguage: String?
 
-    /// The `UserDefaults` base key the old `CaptionSettingsStore` persisted under.
     public static let storageKey = "com.plozz.captionSettings"
 
     public init(
@@ -49,9 +37,6 @@ public struct LegacyCaptionSettings: Codable, Equatable, Sendable {
         case autoDownloadSubtitles, subtitleMode, preferredSubtitleLanguage
     }
 
-    /// Tolerant decoder matching the old model: missing keys fall back to the
-    /// same defaults the old `CaptionSettings` used, so partial persisted blobs
-    /// still migrate cleanly.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = LegacyCaptionSettings()
@@ -67,8 +52,6 @@ public struct LegacyCaptionSettings: Codable, Equatable, Sendable {
         )
     }
 
-    /// Loads the legacy blob for a profile namespace, or `nil` if none was ever
-    /// persisted (a fresh install, or already-migrated + cleared).
     public static func load(from defaults: UserDefaults, namespace: String?) -> LegacyCaptionSettings? {
         let key = SettingsKey.scoped(storageKey, namespace: namespace)
         guard let data = defaults.data(forKey: key),

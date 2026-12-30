@@ -3,7 +3,6 @@ import SeerService
 import SwiftUI
 
 public extension View {
-    /// Attach to the whole onboarding flow so page transitions retain prepared results.
     func prepareSeerrSetup(_ service: SeerService) -> some View {
         modifier(SeerSetupPreparation(service: service))
     }

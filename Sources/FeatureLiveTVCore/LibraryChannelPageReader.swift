@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// One window per server, not per library. Consume in library/kind/offset order so
-/// episodes always see their own series, even when a later page arrives first.
 struct LibraryChannelPageReader {
     struct Query: Sendable {
         let libraryID: String
@@ -47,8 +45,6 @@ struct LibraryChannelPageReader {
                     let expected = Key(query: index, offset: offset)
                     while pending[expected] == nil {
                         try await checkAuthorization()
-                        // Use idle slots for first pages, but never guess a second offset
-                        // before observing the total. Bound out-of-order responses as well.
                         while running < width && pending.count + running < 2 * width {
                             let key: Key
                             if let total, nextOffset < total {
@@ -94,8 +90,6 @@ struct LibraryChannelPageReader {
                     } else if width == 1 {
                         nextOffset = offset
                     } else if page.items.count < limit {
-                        // A server cap invalidates every speculative offset. Resume
-                        // serially from the exact number of items actually returned.
                         group.cancelAll()
                         width = 1
                         return

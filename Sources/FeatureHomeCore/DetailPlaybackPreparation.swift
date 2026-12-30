@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 import SharedRendering
 
-/// One already-resolved file, never an instruction to discover versions or episodes.
 public struct DetailPlaybackPreparationCandidate: Hashable, Sendable {
     public let accountID: String
     public let itemID: String
@@ -72,8 +71,6 @@ public struct DetailPlaybackPreparationCandidate: Hashable, Sendable {
     func matchesHandoff(_ item: MediaItem) -> Bool {
         let position = item.resumePosition ?? 0
         guard position.isFinite, position >= 0 else { return false }
-        // Start Over may choose a different time without invalidating the file cache.
-        // Ordinary candidate equality still includes time and supersedes stale work.
         var handoffItem = item
         handoffItem.resumePosition = startPosition
         return Self(
@@ -114,7 +111,6 @@ public struct DetailPlaybackPreparationScope: Hashable, Sendable {
     }
 }
 
-/// The transport owns its TTL and exact-key claim. Feature code only owns cancellation.
 public struct DetailPlaybackPreparationReservation: Sendable {
     public let cancel: @Sendable () async -> Void
     public let requestPlaybackHandoff: @Sendable () async -> Void
@@ -124,7 +120,6 @@ public struct DetailPlaybackPreparationReservation: Sendable {
         self.requestPlaybackHandoff = {}
     }
 
-    /// Opt-in pending tickets can stop warming while retaining source ownership.
     public init(
         cancel: @escaping @Sendable () async -> Void,
         requestPlaybackHandoff: @escaping @Sendable () async -> Void
@@ -136,13 +131,11 @@ public struct DetailPlaybackPreparationReservation: Sendable {
 
 public struct DetailPlaybackPreparationEnvironment {
     public var allowsMultipleVersions: Bool
-    /// Must live-check authorization and return nil for non-WebDAV accounts.
+    /// Recheck authorization on every scope lookup and return nil for non-WebDAV accounts.
     public let scope: @MainActor (String) -> DetailPlaybackPreparationScope?
-    /// Provider-owned decoding of an already-known physical file ID, never a title default.
     private let exactFileRelativePath: @MainActor (MediaItem) -> String?
     let provider: @MainActor (String) -> (any MediaProvider)?
     let inventoryProfileID: @MainActor () -> String?
-    /// The item Play would open for a card, routed to the server it would use.
     private let playbackItem: @MainActor (MediaItem) -> MediaItem
     let prepareFile: PreparePlaybackFile
     let discardPreparedFile: @MainActor () -> Void
@@ -177,7 +170,6 @@ public struct DetailPlaybackPreparationEnvironment {
 
     @MainActor
     package func heroInventoryTarget(for item: MediaItem) -> DetailInventoryTarget? {
-        // Routing can rank several servers, so rule out other slides first.
         guard item.kind == .movie || item.kind == .episode else { return nil }
         let item = playbackItem(item)
         guard let account = item.sourceAccountID, let provider = provider(account),
@@ -221,8 +213,6 @@ public struct DetailPlaybackPreparationEnvironment {
     }
 }
 
-/// Shell-owned lifetime survives dismissal of the detail during Play, but not a
-/// profile/authorization/account change. The resolver independently bounds it by TTL.
 @MainActor
 final class DetailPlaybackPreparationOwnership {
     private var id = UUID()
@@ -272,7 +262,6 @@ final class DetailPlaybackPreparationOwnership {
     }
 }
 
-/// Page-owned, one-candidate preparation. No player, inventory discovery or playback admission.
 @MainActor
 public final class DetailPlaybackPreparationCoordinator {
     private struct Key: Equatable {
@@ -351,7 +340,6 @@ public final class DetailPlaybackPreparationCoordinator {
                 }
                 self.reservation = result
             } catch is CancellationError {
-                // Leaving or changing the page is expected, not a playback failure.
             } catch {
                 guard !Task.isCancelled, (error as? AppError) != .cancelled else { return }
                 PlozzLog.playback.error(
@@ -361,9 +349,6 @@ public final class DetailPlaybackPreparationCoordinator {
         }
     }
 
-    /// Preserve an exact returned reservation across the cover/resume/version gate.
-    /// Legacy in-flight calls are still cancelled. An opt-in pending ticket can
-    /// stop warming; the player's ordinary resolver still admits and claims.
     public func handoff(_ item: MediaItem) {
         guard key?.candidate.matchesHandoff(item) == true, let reservation else {
             invalidate()
@@ -386,7 +371,6 @@ public final class DetailPlaybackPreparationCoordinator {
         }
     }
 
-    /// Source/version changes and revoked identity must never preserve a handoff.
     public func invalidate() {
         generation = UUID()
         task?.cancel()

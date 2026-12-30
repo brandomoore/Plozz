@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// Shared playback chrome. Hosts retain ownership of recovery, navigation and focus.
 public struct PlaybackFailureView<Actions: View>: View {
     private let title: LocalizedStringResource
     private let message: LocalizedStringResource

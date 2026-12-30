@@ -1,22 +1,8 @@
 import Foundation
 
-/// Keyless anime artwork fallback from the **Kitsu** API (`kitsu.io`, JSON:API).
-///
-/// No API key for public reads, per-IP throttled. Used when AniList misses (or has
-/// no banner): Kitsu's `coverImage` is a wide hero candidate and `posterImage` is
-/// vertical key art. Resolution is by title search (Kitsu ids aren't commonly
-/// stamped onto Jellyfin items).
-///
-/// Because a search is the only way in, every hit is checked against
-/// ``AnimeTitleMatch`` before it is used. `filter[text]` is a relevance query that
-/// always returns *something*, so an unverified top hit is not an answer, it is a
-/// guess — and taking it served *Dragon Goes House-Hunting*'s poster for House of
-/// the Dragon. A miss now costs one fall-through to the next source in the chain.
 public struct KitsuArtworkProvider: ArtworkProvider {
     public let id = "kitsu"
     private let base = "https://kitsu.io/api/edge/anime"
-    /// Enough candidates that the right title can be picked out from behind a
-    /// more "relevant" one, small enough to stay one cheap request.
     private static let candidateLimit = 5
 
     public init() {}
@@ -53,12 +39,6 @@ public struct KitsuArtworkProvider: ArtworkProvider {
         )
     }
 
-    /// The first candidate that actually names the title asked for, or `nil`.
-    ///
-    /// Kitsu orders by its own relevance score, so position says nothing about
-    /// identity — only the titles do. An exact agreement anywhere in the set beats
-    /// a merely compatible one earlier in it, because relevance happily ranks
-    /// "Bleach: Thousand-Year Blood War" above plain "Bleach".
     static func bestMatch(
         for query: MetadataQuery,
         among candidates: [Attributes]
@@ -83,13 +63,11 @@ public struct KitsuArtworkProvider: ArtworkProvider {
         let posterImage: Image?
         let coverImage: Image?
         let canonicalTitle: String?
-        /// Locale-keyed titles (`en`, `en_jp`, `ja_jp`, …). Values are nullable in
-        /// Kitsu's payloads, so the dictionary has to admit `nil` or the whole
-        /// record fails to decode and the provider silently answers nothing.
+        /// Kitsu can return null for individual localized titles. A nonoptional dictionary
+        /// value makes the entire record fail to decode.
         let titles: [String: String?]?
         let abbreviatedTitles: [String]?
 
-        /// Every name Kitsu lists this work under, for identity checking only.
         var allTitles: [String?] {  // l10n:content — provider-supplied media titles compared as lookup keys
             [canonicalTitle]
                 + (titles?.values.map { $0 } ?? [])

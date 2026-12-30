@@ -2,12 +2,8 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 
-/// Random-access byte source over FTP. Each playback cursor gets its **own**
-/// FTP control+data connection (one server-side `RETR` cursor per channel), so
-/// a cancelled or seeking cursor never disturbs a sibling — the FTP analogue of
-/// SMB's per-cursor channel isolation. The underlying backend keeps a
-/// contiguous read streaming on one data connection and restarts it with
-/// `REST`+`RETR` on a discontiguous seek.
+/// Each FTP control connection supports one active RETR transfer, so sharing it would let a seek or
+/// cancellation interrupt another cursor.
 final class FTPCursorIsolatedByteSource:
     MediaTransportCursorIsolatedByteSource,
     @unchecked Sendable
@@ -39,9 +35,6 @@ final class FTPCursorIsolatedByteSource:
         guard offset >= 0, length > 0 else {
             throw MediaTransportError.invalidInput(reason: "invalid FTP byte range")
         }
-        // Reads at/after EOF are a normal end-of-stream signal (AVIO probes past
-        // the end), not an error — return empty rather than asking for an
-        // unsatisfiable range.
         guard offset < byteSize else { return Data() }
         return try await state.read(cursorID: cursorID, offset: offset, length: length)
     }
@@ -111,8 +104,6 @@ final class FTPCursorIsolatedByteSource:
                         throw MediaTransportError.cancelled
                     }
                     guard owned, !retried, isRetryableFTPError(error) else { throw mapFTPError(error) }
-                    // Replay only this read, at its original offset, on a fresh
-                    // connection that revalidates the captured representation.
                     retried = true
                 }
             }

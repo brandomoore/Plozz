@@ -6,16 +6,11 @@ import CoreUI
 import UIKit
 #endif
 
-/// Footer panel for Settings showing app identity, release notes, open-source
-/// info, and QR codes for Discord and GitHub. Its two explicit rows provide
-/// focus targets, so the surrounding informational card does not need focus.
 struct SettingsAboutSection: View {
     let version: String
     let build: String
     let repoURL: String
     let showsReleaseNotes: Bool
-    /// Invoked on each remote-select of the panel — drives the hidden Developer
-    /// Mode unlock (seven selects). `nil` leaves the panel inert.
     var onActivate: (() -> Void)? = nil
     var compact = false
 
@@ -142,7 +137,6 @@ struct CompactAboutMascot: View {
             .transformEnvironment(\.themePalette) { palette in
                 if focused { palette = colorScheme == .dark ? .light : .dark }
             }
-            // The modern pose sheet includes transparent margins around its ink.
             .scaleEffect(brand == .classic ? 1 : 4.0 / 3)
             .frame(width: 52, height: 52)
             .accessibilityHidden(true)

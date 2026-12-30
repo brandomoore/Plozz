@@ -12,12 +12,6 @@ struct PlayerOptionsDivider: View {
     }
 }
 
-/// A reusable full-width column of selectable / toggle track rows, extracted from
-/// `PlayerControls`. Shared by the Subtitles track list and the Audio pane — both
-/// render the same compact rows (title, optional external badge / subtitle,
-/// selection mark), differing only in the `TrackRow` data they feed in. Each row
-/// binds to the shared `@FocusState` via its stable `row(id)` slot, so focus
-/// behaviour is identical wherever the stack is used.
 struct PlayerMenuRowStack: View {
     let rows: [PlayerControls.TrackRow]
     let palette: ThemePalette
@@ -31,8 +25,8 @@ struct PlayerMenuRowStack: View {
         self.rows = rows
         self.palette = palette
         _focus = focus
-        // Native focus cannot enter an unrealized selected row. Keep the chosen
-        // stack for this visit so changing tracks never replaces the focused button.
+        // Native focus cannot reach an unrealized selected row. Changing stack types after
+        // selection would replace the focused button.
         _lazyTracks = State(initialValue: subtitleTracks && (rows.firstIndex(where: \.isSelected) ?? 0) == 0)
     }
 
@@ -106,9 +100,6 @@ struct PlayerMenuRowStack: View {
                 }
                 .multilineTextAlignment(.leading)
                 if row.isExternal {
-                    // Marks a subtitle that isn't embedded in the video — one you
-                    // downloaded this session, or a local sidecar file — so it's
-                    // findable in a list full of same-language embedded tracks.
                     ExternalSubtitleBadge()
                 }
                 Spacer(minLength: 8)
@@ -164,10 +155,6 @@ struct PlayerMenuRowStack: View {
     }
 }
 
-/// The Audio menu: one full-width column of selectable tracks (plus any Dialog
-/// Enhance toggle row baked into the row data). Extracted from `PlayerControls`;
-/// the parent still computes the `audioRows` (its selection state feeds the
-/// focus logic too) and passes them in.
 struct AudioPaneView: View {
     let rows: [PlayerControls.TrackRow]
     let palette: ThemePalette

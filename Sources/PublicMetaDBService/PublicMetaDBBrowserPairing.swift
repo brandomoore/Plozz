@@ -185,8 +185,6 @@ public final class PublicMetaDBBrowserPairing {
             throw PublicMetaDBPairingFailure.expired
         } catch {
             if let activeCode {
-                // Cancellation must not cancel its own best-effort remote revocation.
-                // The awaited cleanup has the transport's strict timeout; expiry is the fallback.
                 let cleanup = Task {
                     try await send(.delete, path: "\(Self.path)/\(activeCode)", keys: keys)
                 }
@@ -220,7 +218,6 @@ public final class PublicMetaDBBrowserPairing {
         do {
             (data, response) = try await http.sendRaw(endpoint, baseURL: Self.baseURL)
         } catch let error as AppError where error == .invalidResponse {
-            // An HTML error page can hit the transport's byte cap before status mapping.
             throw PublicMetaDBPairingFailure.unavailable
         }
         guard data.count <= 4096 else { throw PublicMetaDBPairingFailure.invalidResponse }

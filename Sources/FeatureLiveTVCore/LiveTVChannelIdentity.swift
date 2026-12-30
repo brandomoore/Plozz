@@ -16,8 +16,6 @@ public struct LiveTVIdentityResolution: Sendable {
     public let reviews: [LiveTVIdentityReview]
 }
 
-/// Small identity records are durable, separate from evictable downloaded catalogs.
-/// All locator evidence is keyed, never a URL, an unkeyed URL hash, or a display-name identity.
 struct LiveTVChannelIdentityRecord: Codable, Sendable {
     var id: String
     var nativeKey: String?
@@ -162,8 +160,6 @@ struct LiveTVChannelIdentity {
             } else if value.native == nil, let endpoint = value.endpoint,
                       endpointCounts[endpoint] == 1, endpoints.count == 1,
                       records[endpoints[0]].nativeKey == nil {
-                // A path-only rotation is deliberately NOT guessed. Only query token rotation
-                // on a unique, previously known endpoint can retain a no-ID channel.
                 selected = endpoints.first
             }
             if let selectedIndex = selected, used.contains(records[selectedIndex].id) { selected = nil }

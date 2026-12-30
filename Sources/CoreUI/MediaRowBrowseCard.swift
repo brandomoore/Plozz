@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// A rail action, not a media item: no playback, watch-state, or context menu.
 public struct MediaRowBrowseCard: View {
     private let width: CGFloat
     private let style: PosterCardView.Style

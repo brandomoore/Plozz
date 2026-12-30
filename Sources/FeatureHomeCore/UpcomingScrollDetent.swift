@@ -5,7 +5,6 @@ import CoreUI
 import os
 
 extension UpcomingView where TrailingToolbar == ToolbarItemGroup<EmptyView> {
-    /// A navigation reselection resets only the visible Upcoming agenda.
     @MainActor
     public static func scrollToToday(in scrollView: UIScrollView) -> Bool {
         func findProbe(in view: UIView) -> UpcomingScrollProbe.Probe? {
@@ -71,8 +70,6 @@ struct UpcomingScrollDetentDrag: Sendable {
         let pull = today - (start - (translation - self.translation))
         if approachesFromFuture {
             guard pull >= stoppedDisplacement else { return nil }
-            // Discard travel against the stop so reversing immediately tracks
-            // the finger, rather than requiring it to undo the overshoot.
             stoppedDisplacement = pull
             guard !hasArrived else { return nil }
             hasArrived = true
@@ -94,8 +91,6 @@ struct UpcomingScrollDetentDrag: Sendable {
 
     func offset(translation: CGFloat) -> CGFloat {
         let proposed = start - (translation - self.translation)
-        // Once the seal breaks, keep a fixed displacement for the rest of the
-        // gesture so reversing direction cannot jump or reattach the content.
         if hasReleased { return proposed + releaseDistance - heldDistance }
         if approachesFromFuture { return max(today, proposed + stoppedDisplacement) }
         guard start >= today - 2, proposed < today else { return proposed }
@@ -110,7 +105,6 @@ struct UpcomingScrollDetentDrag: Sendable {
 
     static func pull(forStretch distance: CGFloat, releaseDistance: CGFloat = fullReleaseDistance) -> CGFloat {
         let distance = min(stretch(releaseDistance), max(0, distance))
-        // Regrabbing a pixel-rounded return must not pop the hold by itself.
         return min(releaseDistance - 1, 120 * distance / ((0.55 / resistanceScale) * (120 - distance)))
     }
 
@@ -132,15 +126,14 @@ struct UpcomingScrollTargetBehavior: ScrollTargetBehavior {
     let state: UpcomingScrollTargetState
 
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        // Native release velocity is points/ms; the detent policy uses points/s.
+        // The native velocity is in points per millisecond; the detent expects points per
+        // second.
         guard context.axes.contains(.vertical),
               let y = state.target(projected: target.rect.minY, velocity: context.velocity.dy * 1_000) else { return }
         target.rect.origin.y = y
     }
 }
 
-// ScrollTargetBehavior is nonisolated. Exchange value snapshots with the UIKit
-// adapter, without reading views or hopping asynchronously during target selection.
 final class UpcomingScrollTargetState: Sendable {
     private struct State {
         var today: CGFloat?
@@ -159,8 +152,8 @@ final class UpcomingScrollTargetState: Sendable {
     func update(today: CGFloat?, inset: CGFloat, offset: CGFloat, translation: CGFloat,
                 drag: UpcomingScrollDetentDrag?, isDragging: Bool, enabled: Bool) {
         state.withLock {
-            // Layout can query targets before release. Do not latch that early
-            // choice while the finger is still moving; retain it during deceleration.
+            // Layout can request a target while the finger is still moving, so only
+            // reuse the choice once deceleration begins.
             if isDragging, $0.offset != offset || $0.translation != translation {
                 $0.resolved = false
                 $0.target = nil
@@ -249,7 +242,6 @@ final class UpcomingScrollDetent {
     private var touchOrigin: (offset: CGFloat, holdingToday: Bool)?
     private var heldPosition: (offset: CGFloat, today: CGFloat, contentHeight: CGFloat)?
     private var heldPositionExpires = false
-    // Mutated on the main actor; deinit removes the token after the last owner releases it.
     private nonisolated(unsafe) var inactivityObserver: NSObjectProtocol?
     var reduceMotion = false
     var onFeedback: (TouchFeedback.Event) -> Void = { TouchFeedback.shared.emit($0) }
@@ -326,18 +318,14 @@ final class UpcomingScrollDetent {
         }
     }
 
-    /// Releases are about to change in place (a drop, a filter or a refresh).
-    /// Remembers where the page sits relative to Today so removing releases
-    /// above it doesn't move the page; UIKit otherwise keeps the raw offset.
     func holdPositionForContentChange() {
         guard phase == .idle, motion == nil, let scrollView, let todayOffset else { return }
         heldPosition = (scrollView.contentOffset.y, todayOffset, scrollView.contentSize.height)
         heldPositionExpires = false
     }
 
-    /// Reapplies the held relation once the changed content has a new size.
-    /// SwiftUI can resize the content and move Today in separate steps of one
-    /// layout pass, so the hold lasts until that pass ends.
+    /// SwiftUI can resize the content and reposition Today in separate steps of one layout
+    /// pass. Keep the hold until both settle.
     private func restoreHeldPosition() {
         guard let held = heldPosition, phase == .idle, motion == nil, let scrollView, let todayOffset,
               scrollView.contentSize.height != held.contentHeight else { return }
@@ -437,8 +425,8 @@ final class UpcomingScrollDetent {
         let viewport = scrollView.bounds.height - scrollView.adjustedContentInset.top
             - scrollView.adjustedContentInset.bottom
         let releaseDistance = min(UpcomingScrollDetentDrag.fullReleaseDistance, viewport * 0.85)
-        // Tracking can still expose the previous pan's translation. Only an
-        // interacting recognizer owns a new translation, including its first movement.
+        // During tracking the recognizer can still report the previous pan's translation
+        // until the new gesture begins.
         let movedBeforePhase = pan.state == .began || pan.state == .changed
         let origin = start ?? (scrollView.contentOffset.y + (movedBeforePhase ? translation : 0))
         if holdingToday, origin < todayOffset {
@@ -475,8 +463,6 @@ final class UpcomingScrollDetent {
                 let minimum = -scrollView.adjustedContentInset.top
                 let maximum = max(minimum, scrollView.contentSize.height - scrollView.bounds.height
                     + scrollView.adjustedContentInset.bottom)
-                // Once the gesture reaches an outer edge, leave its rubber-band
-                // behavior to UIKit instead of clamping the scroll position.
                 if y <= minimum || y >= maximum {
                     cancelInteraction()
                 } else {
@@ -531,8 +517,6 @@ final class UpcomingScrollDetent {
         animation.damping = spring.damping
         animation.duration = spring.settlingDuration
         animation.delegate = completion
-        // Animate only the agenda host, never the viewport bounds: UIKit's
-        // native edge blur and scroll indicators must remain stationary.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         adjustingOffset = true

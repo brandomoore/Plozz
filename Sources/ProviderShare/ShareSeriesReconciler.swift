@@ -2,19 +2,9 @@ import Foundation
 import SQLite3
 import CoreModels
 
-/// Transaction-bound series equivalence/merge policy for the share catalog. It runs
-/// through the store-owned, actor-confined `CatalogConnection` inside the store's
-/// current `saveEnrichment` transaction and never owns a second connection, actor,
-/// or long-lived state. It reports the canonical ids it merged into back to the
-/// store (which schedules the local-projection repairs) rather than reaching into
-/// store state, so the reconciliation mechanics live here while orchestration stays
-/// in `ShareCatalogStore`.
 struct ShareSeriesReconciler {
     let connection: CatalogConnection
 
-    /// Outcome of a strong-id reconciliation pass: whether the derived catalog
-    /// mutations succeeded, plus the canonical series ids that absorbed a loser (so
-    /// the store can materialize their cached local metadata after commit).
     struct Outcome {
         var ok: Bool
         var mergedCanonicalIDs: [String]
@@ -26,15 +16,8 @@ struct ShareSeriesReconciler {
         case failed
     }
 
-    /// The strong (authoritative) external-id namespaces, in preference order, that
-    /// are trustworthy enough to prove two series are the SAME show.
     private static let strongIDNamespaces = ["Tvdb", "Imdb", "Tmdb"]
 
-    /// Fold `key` together with any OTHER already-enriched series that shares one of
-    /// its strong external ids AND is near-identically titled (a typo/plural folder
-    /// like "Peaky Blinder" vs "Peaky Blinders"). The shared id is the authoritative
-    /// signal; the title check is a conservative guard so a provider mis-id can never
-    /// collapse two genuinely different shows.
     func reconcileSeriesByStrongID(
         key: String,
         ids: [String: String],
@@ -49,7 +32,6 @@ struct ShareSeriesReconciler {
         guard !myStrong.isEmpty else { return Outcome(ok: true, mergedCanonicalIDs: mergedCanonicalIDs) }
         let mySet = Set(myStrong.map { "\($0.0):\($0.1)" })
 
-        // Candidate other series carrying at least one of the same strong ids.
         var candidates: [String] = []
         connection.query("SELECT item_id, provider_ids_json FROM enrichment WHERE item_id LIKE 'series:%';") { stmt in
             guard let itemID = CatalogConnection.columnText(stmt, 0),
@@ -72,8 +54,8 @@ struct ShareSeriesReconciler {
         }
         var current = key
         for other in candidates {
-            // A title-search provider can give both remakes the same id. Never
-            // let that undo the explicit years that kept their files apart.
+            // A provider's title search can assign the same ID to different remakes, so
+            // conflicting explicit years outweigh a shared ID.
             if let year = ShareCatalogID.seriesIdentityYear(current),
                let otherYear = ShareCatalogID.seriesIdentityYear(other), year != otherYear { continue }
             let (canonical, loser) = chooseCanonicalSeries(current, other, resolvedTitle: resolvedTitle)
@@ -90,7 +72,6 @@ struct ShareSeriesReconciler {
         return Outcome(ok: true, mergedCanonicalIDs: mergedCanonicalIDs)
     }
 
-    /// All alias→canonical series-merge rows as a map, for in-memory resolution.
     func seriesMergeMap() -> [String: String] {
         var map: [String: String] = [:]
         connection.query("SELECT alias_key, canonical_key FROM series_merge;") { stmt in
@@ -100,8 +81,6 @@ struct ShareSeriesReconciler {
         return map
     }
 
-    /// Resolve a series key through the alias map, following chains (bounded) so a
-    /// transitively-merged key still lands on the final canonical.
     static func resolveAlias(_ key: String, in map: [String: String]) -> String {
         var current = key
         var seen = Set<String>()
@@ -113,7 +92,6 @@ struct ShareSeriesReconciler {
 
     // MARK: - Canonical selection
 
-    /// A representative display title for a series key (any episode's `series_title`).
     private func seriesDisplayTitle(forKey key: String) -> String {  // l10n:content — media title parsed from filenames, not user-facing prose
         var title = key
         connection.query("""
@@ -124,12 +102,9 @@ struct ShareSeriesReconciler {
         return title
     }
 
-    /// Which of two same-id series is canonical: prefer the one whose title matches
-    /// the resolved canonical name; else more episodes; else the lexicographically
-    /// smaller key (stable). Returns `(canonical, loser)`.
     private func chooseCanonicalSeries(_ a: String, _ b: String, resolvedTitle: String?) -> (String, String) {
-        // Keep the year after absorbing an undated copy, so it cannot become
-        // a bridge to a second, differently dated series on a later pass.
+        // Keep the dated key so an undated copy cannot link two differently dated series
+        // across successive merges.
         if ShareCatalogID.seriesIdentityYear(a) != nil, ShareCatalogID.seriesIdentityYear(b) == nil { return (a, b) }
         if ShareCatalogID.seriesIdentityYear(b) != nil, ShareCatalogID.seriesIdentityYear(a) == nil { return (b, a) }
         if let resolved = resolvedTitle.map({ MediaItemIdentity.normalizedTitle($0) }), !resolved.isEmpty {
@@ -150,9 +125,6 @@ struct ShareSeriesReconciler {
         return n
     }
 
-    /// Physically fold `loser` into `canonical`: re-key its assets, record the alias
-    /// (so a re-scan re-applies it), retarget any aliases that pointed at `loser`,
-    /// and drop the loser's now-redundant enrichment row.
     private func mergeSeries(loser: String, into canonical: String) -> MergeResult {
         guard loser != canonical else { return .noop }
         let loserID = ShareCatalogID.series(loser)

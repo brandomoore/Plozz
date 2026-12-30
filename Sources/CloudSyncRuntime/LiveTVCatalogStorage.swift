@@ -27,7 +27,6 @@ public enum LiveTVCatalogStorage {
 
     public static func cache(profileID: String) throws -> LiveTVIndexedCache {
         if let existing = caches[profileID] { return existing }
-        // This cache contains profile-owned IPTV, not media-server account data.
         let scope = "iptv-profile-v1"
         let cache = LiveTVIndexedCache(
             url: try LiveTVIndexedCache.defaultURL(namespace: profileID, authorizationScope: scope),

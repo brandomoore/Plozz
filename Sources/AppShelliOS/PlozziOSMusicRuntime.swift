@@ -74,7 +74,6 @@ struct PlozziOSMusicDestination: View {
             onNavigateBack: isOverflow ? { overflowNavigation?.returnToMore() } : nil,
             keepsNavigationBar: usesVerticalToolbar
         ) {
-            // The landing action lives inside Music's own navigation stack.
             ZStack {
                 if !usesVerticalToolbar {
                     PlozziOSSettingsAvatarButton(action: onShowSettings)

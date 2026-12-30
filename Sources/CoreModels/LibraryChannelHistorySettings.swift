@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Independent from ordinary library playback. A new authorization token on
-/// every opt-in stops pending channel writes and prevents retroactive coverage.
+/// Each opt-in needs a fresh authorization token so pending channel writes and earlier viewing time
+/// cannot carry over.
 @MainActor
 @Observable
 public final class LibraryChannelHistorySettings {
@@ -23,7 +23,6 @@ public final class LibraryChannelHistorySettings {
         return settings
     }
 
-    /// Use `shared(namespace:)` in application code so every consumer sees the same grant.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         key = SettingsKey.scoped(Self.baseKey, namespace: namespace)

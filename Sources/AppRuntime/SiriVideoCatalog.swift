@@ -6,7 +6,6 @@ public protocol SiriVideoCatalogSource: AnyObject {
     var siriVideoSession: SiriVideoCatalog.Session? { get }
 }
 
-/// Queries the running viewer's live providers. Never index household titles or credentialed artwork.
 @MainActor
 public final class SiriVideoCatalog {
     public static let shared = SiriVideoCatalog()

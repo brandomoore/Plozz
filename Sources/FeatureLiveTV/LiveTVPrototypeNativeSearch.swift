@@ -5,7 +5,6 @@ import CoreUI
 import SwiftUI
 import UIKit
 
-/// Keep browsing in the native tab's focus and presentation hierarchy.
 public struct LiveTVNavigationContainer<Content: View>: View {
     private let content: Content
 
@@ -21,8 +20,6 @@ public struct LiveTVNavigationContainer<Content: View>: View {
     }
 }
 
-/// tvOS's inline keyboard and the existing guide share one search surface.
-/// A TextField here would open another full-screen text-entry presentation.
 struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
     @Binding var query: String
     let restoresGuideFocus: Bool
@@ -90,7 +87,6 @@ struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
         search.reduceMotion = reduceMotion
         if search.restoresGuideFocus != restoresGuideFocus {
             search.restoresGuideFocus = restoresGuideFocus
-            // Completing restoration must retain the programme that just acquired focus.
             if restoresGuideFocus { search.setNeedsFocusUpdate() }
         }
         context.coordinator.synchronizePresentation()
@@ -135,8 +131,9 @@ struct PrototypeNativeSearch<Results: View>: UIViewControllerRepresentable {
             isClosing = true
             search.fadeOut { [weak self] in
                 guard let self, !self.isDismantled, let navigation = self.navigation, let base = self.base else { return }
-                // UISearchContainer owns the search presentation. Pop its owner;
-                // isActive only changes editing and dismiss() can leave it open.
+                // The search container owns presentation. Setting `isActive` only
+                // changes editing, and dismissing search can leave the container
+                // onscreen.
                 navigation.setViewControllers([base], animated: false)
                 self.notifyClosed()
             }
@@ -193,8 +190,6 @@ final class PrototypeSearchController: UISearchController {
     override func viewDidLoad() {
         super.viewDidLoad()
         backPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
-        // Attach to Search itself, never the window: sheets, playback and native
-        // context menus outside this subtree keep their own Back handling.
         view.addGestureRecognizer(backPress)
     }
 
@@ -205,7 +200,6 @@ final class PrototypeSearchController: UISearchController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // Fade the actual presented view, not the SwiftUI representable behind it.
         UIView.animate(withDuration: fadeDuration, delay: fadeDuration, options: [.curveEaseInOut, .beginFromCurrentState]) {
             self.view.alpha = 1
         }

@@ -98,12 +98,6 @@ private final class TransportInflightRead: @unchecked Sendable {
     }
 }
 
-/// Two response slots shared by the playback reader and all its clones. A slot
-/// stays reserved until its underlying read finishes, including after cancellation.
-/// Only completed byte-source reads enter the cache; HTTP validation stays in
-/// the transport. At most 16 MiB is reserved for responses, plus 2 MiB of small
-/// probes across the clone tree. This excludes the caller's output buffers and
-/// the source's independently owned prepared cache.
 private final class TransportRangePipeline: @unchecked Sendable {
     static let maximumRangeBytes = 8 * 1024 * 1024
     private static let maximumSlots = 2
@@ -159,8 +153,8 @@ private final class TransportRangePipeline: @unchecked Sendable {
                 probes.reduce(0) { $0 + $1.data.count }, peakReservedBytes, peakActiveRequests, waitingReaders)
     }
 
-    /// `consume` runs before releasing the slot, so another reader cannot evict
-    /// a response still being copied. No caller retains a pipeline-sized buffer.
+    /// Keep the slot reserved until `consume` finishes so another reader can't evict a response
+    /// mid-copy.
     func read(
         owner: UUID, epoch: UUID, cursor: MediaTransportSourceCursor,
         offset: Int64, length: Int, maximumRangeBytes: Int, byteSize: Int64,
@@ -189,8 +183,6 @@ private final class TransportRangePipeline: @unchecked Sendable {
             }) {
                 selected = existing
             } else if makeRoom() {
-                // A short positive cache boundary can leave a gap before an
-                // already queued successor. Fill that gap, never skip/overlap it.
                 let nextStart = slots.filter {
                     $0.owner == owner && !$0.cancelled && $0.offset > offset
                 }.map(\.offset).min()
@@ -204,8 +196,6 @@ private final class TransportRangePipeline: @unchecked Sendable {
                     waitingForCapacity = true
                     waitingReaders += 1
                 }
-                // A foreground request from a clone may displace speculation,
-                // but cannot admit a third response before cancellation drains.
                 if let speculative = slots.first(where: {
                     !$0.borrowed && !$0.cancelled && $0.result == nil
                 }) {
@@ -231,8 +221,6 @@ private final class TransportRangePipeline: @unchecked Sendable {
             condition.broadcast()
         }
 
-        // Start the adjacent response while the foreground response is still
-        // pending. It is independently completed and never joined to this one.
         if waitingReaders == 0, slot.length >= Self.minimumPrefetchBytes, isCurrent(), !slot.cancelled {
             let availableCount: Int
             if case .success(let data)? = slot.result { availableCount = data.count }
@@ -258,7 +246,6 @@ private final class TransportRangePipeline: @unchecked Sendable {
         return consume(data, slot.offset)
     }
 
-    /// Caller holds `condition`. Completed unborrowed responses are LRU slots.
     private func makeRoom() -> Bool {
         if slots.count < Self.maximumSlots { return true }
         guard let index = slots.firstIndex(where: { !$0.borrowed && $0.result != nil }) else { return false }
@@ -266,7 +253,6 @@ private final class TransportRangePipeline: @unchecked Sendable {
         return true
     }
 
-    /// Caller holds `condition`. Exactly one byte-source read per slot.
     private func start(
         owner: UUID, epoch: UUID, cursor: MediaTransportSourceCursor,
         offset: Int64, length: Int, byteSize: Int64,
@@ -313,8 +299,6 @@ private final class TransportRangePipeline: @unchecked Sendable {
                     if probes.count > Self.maximumProbes { probes.removeFirst() }
                 }
             case .failure(let error):
-                // Failure is terminal for this reader epoch, even if it arrived
-                // speculatively. Never turn rejection/truncation into EOF/retry.
                 slot.onFailure(FailedTransportRead.evidence(error, offset: slot.offset, length: slot.length))
                 for other in slots where other.owner == slot.owner && other.epoch == slot.epoch
                     && other !== slot && other.result == nil && !other.cancelled {
@@ -348,7 +332,6 @@ private final class TransportRangePipeline: @unchecked Sendable {
     }
 }
 
-/// Explicit playback teardown must also close clones still held by preview hosts.
 private final class TransportReaderGroup: @unchecked Sendable {
     private final class WeakReader {
         weak var value: TransportIOReader?
@@ -387,10 +370,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
     private struct ReaderState {
         var position: Int64 = 0
         var isClosed = false
-        /// In-memory read-ahead window. `bufferData` holds the bytes of the file
-        /// starting at absolute offset `bufferStart`; empty when nothing is cached.
-        /// ffmpeg's small (256 KB) AVIO reads are served from here so one large
-        /// underlying transport round-trip satisfies many demux reads.
         var bufferStart: Int64 = 0
         var bufferData = Data()
         var probeWindows: [(start: Int64, data: Data)] = []
@@ -405,7 +384,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
         var pipelineWindowEnd: Int64 = -1
         var pipelineWindowSize = 0
 
-        /// Bytes of `bufferData` available from `position` forward, or 0 on a miss.
         func bufferedAhead(from offset: Int64) -> Int {
             guard !bufferData.isEmpty else { return 0 }
             let delta = offset - bufferStart
@@ -448,8 +426,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
         }
     }
 
-    /// Existing window/chunk limits remain unchanged for transports that do not
-    /// advertise efficient larger requests.
     package static let defaultReadAheadWindow = 4 * 1024 * 1024  // 4 MB
     private static let defaultBackendChunk = 1024 * 1024
     package static let maximumReadAheadWindow = 32 * 1024 * 1024
@@ -515,9 +491,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
         _ = readerGroup.register(self)
     }
 
-    /// The pinned session supplies transport identity, not a format hint or
-    /// a second account lookup. The bounded range pipeline
-    /// applies to cold and prepared HTTP(S) files, never other transports.
     public init(
         resolvedSource: MediaTransportResolvedSource,
         discImageProbeEnabled: Bool = true
@@ -567,8 +540,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
             return readPipeline(rangePipeline, into: buffer, requestedLength: requestedLength)
         }
 
-        // Fast path: serve from the in-memory read-ahead window without touching
-        // the transport. `.hit` copies bytes out and advances the cursor.
         enum Probe { case closed, miss(offset: Int64), hit(count: Int) }
         let probe: Probe = readerState.withLock { state in
             guard !state.isClosed, state.demandRead == nil else { return .closed }
@@ -662,8 +633,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
         )
     }
 
-    /// Small, scattered disc probes must not fetch movie-sized windows. Grow
-    /// only when consuming contiguous windows; a random miss starts small again.
     private func fetchAndServe(
         into buffer: UnsafeMutablePointer<UInt8>,
         offset: Int64,
@@ -687,16 +656,12 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                 } else if !discImageProbeEnabled, let cached = state.probeWindows.last(where: {
                     offset == $0.start + Int64($0.data.count)
                 }) {
-                    // Replaying the cached header after an index seek must not
-                    // restart the sequential growth staircase.
                     precedingWindowSize = cached.data.count
                 } else {
                     precedingWindowSize = 0
                 }
                 var window = precedingWindowSize > 0
                     ? min(precedingWindowSize * 4, maxBackendChunk) : Self.probeWindowSize
-                // Ordinary containers can store their index at EOF. Finish a
-                // bounded tail in one request instead of a slow growth staircase.
                 if !discImageProbeEnabled, requestedLength >= Self.containerProbeWindowSize,
                    remaining <= Self.defaultReadAheadWindow {
                     window = max(window, remaining)
@@ -720,8 +685,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
             state.demandRead = nil
             switch outcome {
             case .failure(let error):
-                // Keep the failed window until cancel or an out-of-window seek. AVIO
-                // reads must not silently retry a rejected speculative request.
                 if !operation.isPrefetch { state.pendingRead = nil }
                 state.failureEvidence = FailedTransportRead.evidence(error, offset: operation.offset, length: operation.length)
                 return -1
@@ -786,9 +749,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                 guard !operation.isCancelled else { throw MediaTransportError.cancelled }
                 var assembled = Data()
                 var cursorOffset = operation.offset
-                // Preserve validated prepared boundaries instead of waiting for
-                // uncached bytes just to fill a speculative-sized demand window.
-                // Prefetch still fills its advertised range before adoption.
                 while assembled.count < operation.length {
                     try Task.checkCancellation()
                     let want = min(chunkSize, operation.length - assembled.count)
@@ -840,8 +800,6 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
             }
             guard candidate >= 0 else { return (-1, nil) }
             let discarded: TransportInflightRead?
-            // A seek within the current buffer still needs the same next window.
-            // Cancelling it here turns cached demux probes into repeated HTTP work.
             let keepsReadAhead = state.pendingRead?.contains(candidate) == true
                 || (state.pendingRead?.isPrefetch == true && state.bufferedAhead(from: candidate) > 0)
             if candidate != state.position,
@@ -932,7 +890,7 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
         return readerGroup.register(reader) ? reader : nil
     }
 
-    /// Called only when the owning playback ends, not for a demuxer reopen.
+    /// Only playback teardown closes all readers; a demuxer reopen must leave them alive.
     package func closeAllReaders() {
         readerGroup.closeAll()
     }

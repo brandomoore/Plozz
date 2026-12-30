@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Recent connection and account reads, shared only through the user's explicit diagnostic submission.
 public final class ServerConnectionDiagnostics: Sendable {
     public static let shared = ServerConnectionDiagnostics()
 

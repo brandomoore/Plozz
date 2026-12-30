@@ -1,6 +1,5 @@
 import Foundation
 
-/// One shape for a group of collection covers, never for the movies inside it.
 public enum CollectionCoverLayout: String, Codable, CaseIterable, Sendable {
     case auto, poster, landscape
 
@@ -30,7 +29,6 @@ public enum CollectionCoverLayout: String, Codable, CaseIterable, Sendable {
         case .auto:
             let ratios = items.prefix(Self.sampleLimit).compactMap(\.primaryImageAspectRatio)
                 .filter { $0.isFinite && $0 > 0 }
-            // Unknown covers do not vote; mixed ties retain the portrait default.
             return ratios.filter { $0 >= 1.33 }.count > ratios.count / 2 ? .landscape : .poster
         }
     }

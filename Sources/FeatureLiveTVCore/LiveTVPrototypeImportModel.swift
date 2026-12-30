@@ -95,8 +95,6 @@ public final class LiveTVPrototypeImportModel {
     public private(set) var serverChannelReferences: [String: LiveTVServerChannelReference] = [:] {
         didSet { serverReferenceRevisionState.revision &+= 1 }
     }
-    /// Monotonic token incremented whenever `serverChannelReferences` is replaced so SwiftUI
-    /// observers avoid O(N) dictionary equality diffs on every body pass.
     public var serverChannelReferencesRevision: Int { serverReferenceRevisionState.revision }
     public private(set) var playlistPhase: LiveTVImportPhase = .idle
     public private(set) var guidePhase: LiveTVImportPhase = .idle
@@ -311,7 +309,6 @@ public final class LiveTVPrototypeImportModel {
     deinit { lastSeenSaveTask?.cancel() }
 
     #if DEBUG
-    /// Legacy fixture/prototype initializer. Production must pass explicit profile configuration.
     public init(
         playlistURL: URL,
         guideURL: URL? = nil,
@@ -460,7 +457,6 @@ public final class LiveTVPrototypeImportModel {
             disabledGuideIDs.insert(sourceID)
             cachedGuides.removeValue(forKey: sourceID)
         }
-        // Fence in-flight results immediately, before SwiftUI starts the replacement task.
         revision &+= 1
         for index in playlistSources.indices where playlistSources[index].phase == .loading {
             playlistSources[index].phase = .idle
@@ -783,19 +779,14 @@ public final class LiveTVPrototypeImportModel {
             cachedPlaylists[status.id].map { (status.id, $0) }
         }
         let servers = serverSources.filter(\.source.isEnabled).compactMap { cachedServerCatalogs[$0.id] }
-        // Guide batches republish after every request without changing the lineup. Array
-        // equality is immediate for storage that was not replaced, so an unchanged lineup
-        // skips rebuilding the channel list and its lookups.
         let inputs = publicationInputs()
         let prepared = preparedPublication
         preparedPublication = nil
         if inputs == publishedChannelInputs {
-            // Adopt equal storage from a re-import so the next comparison is immediate.
             publishedChannelInputs = inputs
             try publishGuides(into: model)
             return
         }
-        // A prepared lineup is the same list, already joined and counted off the main actor.
         let channels: [LiveTVPrototypeChannel]
         let channelIDs: Set<String>
         if let prepared, prepared.inputs == inputs {
@@ -845,8 +836,6 @@ public final class LiveTVPrototypeImportModel {
         serverSources.contains { $0.source.isEnabled && cachedServerCatalogs[$0.id]?.isProvisional == true }
     }
 
-    /// Shows the rows that were on screen last time, so opening Live TV does not wait for the
-    /// lineup. Only an empty guide is seeded; each source's lineup replaces its rows when read.
     private func restoreLastSeen(into model: LiveTVPrototypeModel) async {
         guard let lastSeenStore, model.channels.isEmpty, cachedServerCatalogs.isEmpty,
               cachedPlaylists.isEmpty else { return }
@@ -869,8 +858,6 @@ public final class LiveTVPrototypeImportModel {
         }
         guard !restored.isEmpty else { return }
         cachedServerCatalogs = restored
-        // Aggregate counts lack source/filter/viewer provenance. Derive browsing from
-        // the admitted rows under today's filters rather than exposing saved categories.
         do {
             try publishPlaylists(into: model)
         } catch {
@@ -881,7 +868,6 @@ public final class LiveTVPrototypeImportModel {
             "LIVE_TV event=lastSeenRows channels=\(model.channels.count) elapsed=\(HandoffDiagnostics.ms(started))")
     }
 
-    /// Rows whose lineup could not be read are not a lineup; drop them once loading has ended.
     private func discardLastSeenRows(into model: LiveTVPrototypeModel) {
         guard showsLastSeenRows else { return }
         for (id, catalog) in cachedServerCatalogs where catalog.isProvisional {
@@ -890,7 +876,6 @@ public final class LiveTVPrototypeImportModel {
         try? publishPlaylists(into: model)
     }
 
-    /// Remembers the rows now at the top of the guide for the next time Live TV opens.
     @discardableResult
     public func saveLastSeen(from model: LiveTVPrototypeModel) -> Task<Void, Never>? {
         lastSeenSaveTask?.cancel()
@@ -913,7 +898,6 @@ public final class LiveTVPrototypeImportModel {
         let position = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
         let task = Task { [weak self] in
             let snapshot = await Task.detached(priority: .utility) {
-                // The lineup's own rows are saved: the guide's copies carry display-only edits.
                 let sources = catalogs.keys.sorted().compactMap { sourceID -> LiveTVLastSeenSnapshot.Source? in
                     guard let catalog = catalogs[sourceID], let ids = wanted[sourceID],
                           let viewerScopeID = catalog.viewerScopeID, !viewerScopeID.isEmpty else { return nil }
@@ -948,8 +932,6 @@ public final class LiveTVPrototypeImportModel {
         return task
     }
 
-    /// The lineups a publication joins, in publication order. `replacement` stands in for a
-    /// server lineup that has been mapped but not yet accepted.
     private func publicationInputs(
         replacing replacement: (sourceID: String, catalog: LiveTVServerCatalog)? = nil
     ) -> [PublishedChannelInput] {
@@ -964,9 +946,6 @@ public final class LiveTVPrototypeImportModel {
         } + [PublishedChannelInput(sourceID: "", authorizationID: nil, channels: generatedChannels)]
     }
 
-    /// Joins the lineup that accepting `catalog` will publish and derives the guide's lists from
-    /// it, both off the main actor. A large lineup otherwise stalls the interface while it is
-    /// published. The publication uses the result only if its lineups are still these ones.
     func preparePublication(
         replacing sourceID: String, with catalog: LiveTVServerCatalog, into model: LiveTVPrototypeModel
     ) async {
@@ -1006,8 +985,6 @@ public final class LiveTVPrototypeImportModel {
                 let method = guide.matches[channelID]?.method ?? .displayName
                 let programs = grouped[channelID] ?? []
                 let upcoming = programs.contains { $0.end > model.now }
-                // Explicit guide order is priority; a lower priority feed fills only an
-                // entirely empty interval. Never interleave two feeds' programme intervals.
                 if let existing = chosen[channelID] {
                     if existing.method == .userConfirmed || (method != .userConfirmed
                         && (existing.hasUpcomingListings || !upcoming)) { continue }
@@ -1136,14 +1113,10 @@ public final class LiveTVPrototypeImportModel {
         let channelIDs = window.channelIDs.map { migration[$0] ?? $0 }
             .filter { seen.insert($0).inserted }
         guard channelIDs != window.channelIDs else { return }
-        // Retain the user's scrolled time range, but fence requests still using
-        // retired channel IDs before publishing the reconciled catalog.
         windowRevision &+= 1
         requestedGuideWindow = (channelIDs, window.range)
     }
 
-    /// How far before now the guide keeps programmes, matching the live
-    /// timeline's longest reach (`LiveChannelTimelineLayout.maximumLookback`).
     public static let guideLookback: TimeInterval = 4 * 3_600
 
     public func loadGuideWindow(
@@ -1161,8 +1134,8 @@ public final class LiveTVPrototypeImportModel {
         let windowRequest = windowRevision
         let catalogRequest = revision
         let lookback = DateInterval(start: model.now.addingTimeInterval(-Self.guideLookback), end: model.now)
-        // Query disjoint windows separately so intervening days cannot consume
-        // the indexed result budget before the requested browsing window.
+        // Query disjoint windows separately so intervening days cannot exhaust the result
+        // limit before the requested window.
         let ranges = [range, lookback]
         do {
             var windows: [String: [LiveTVPrototypeProgram]] = [:]
@@ -1275,7 +1248,6 @@ public final class LiveTVPrototypeImportModel {
         return results.sorted
     }
 
-    /// Resolve from the currently published, authorized source, never from a template in a guide row.
     public func playlistReplayInput(
         channel: LiveTVPrototypeChannel, program: LiveTVPrototypeProgram, at now: Date
     ) throws -> LiveChannelInput {
@@ -1308,8 +1280,6 @@ public final class LiveTVPrototypeImportModel {
         return enabledSourceIDs.contains(guide)
     }
 
-    /// Composition supplies only library channels authorized for the active profile.
-    /// This keeps playlist/server refreshes from discarding generated schedules.
     public func setGeneratedCatalog(
         channels: [LiveTVPrototypeChannel], programs: [LiveTVPrototypeProgram], into model: LiveTVPrototypeModel
     ) throws {
@@ -1600,7 +1570,6 @@ public final class LiveTVPrototypeImportModel {
     }
 }
 
-/// One source's contribution to the published lineup, compared to detect an unchanged lineup.
 private struct PublishedChannelInput: Equatable, Sendable {
     let sourceID: String
     let authorizationID: String?

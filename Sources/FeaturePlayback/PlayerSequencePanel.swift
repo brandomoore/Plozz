@@ -42,7 +42,6 @@ struct PlayerSequenceLayout {
     var cardWidth: CGFloat {
         let inset = cardMetrics.cardInset
         let preferred = (maximumImageHeight * 16 / 9).rounded() + inset * 2
-        // It's the inset still, not the playlist's surrounding glass, that peeks.
         return MediaRailViewport(width: viewportWidth, spacing: columnSpacing)
             .slot(preferred: preferred, sideMargin: inset, rounding: .up)
     }
@@ -51,8 +50,6 @@ struct PlayerSequenceLayout {
     }
 }
 
-/// Episode cards live inside one player panel; playlist cards stand alone.
-/// Only visible entries are built; playlist pages are still requested on demand.
 struct PlayerSequencePanel: View {
     enum Source: Equatable { case episodes, playlist, continueWatching }
 
@@ -136,8 +133,6 @@ struct PlayerSequencePanel: View {
         }
     }
 
-    /// Home's Continue Watching row. Picking a card saves
-    /// what is playing and resumes the picked title in place.
     private func continueWatchingRow(_ items: [MediaItem]) -> some View {
         PlayerContinueWatchingPanel(items: items, spoilerSettings: player.spoilerSettings, focus: $focus) {
             player.playFromContinueWatching($0)
@@ -304,8 +299,6 @@ struct PlayerSequencePanel: View {
             }
         }
         .onChange(of: latest) { _, value in
-            // Native focus scrolling has an absolute destination. Inserting
-            // before it mid-animation invalidates that destination and focus.
             if !episodeRowIsScrolling { updateDisplayedEpisodes(value) }
         }
         .onScrollTargetVisibilityChange(idType: PlayerEpisodeEntry.ID.self) {
@@ -384,7 +377,6 @@ struct PlayerSequencePanel: View {
                                     } catch is CancellationError {
                                         return
                                     } catch {
-                                        // The context exposes the error beside the row.
                                     }
                                 }
                         }
@@ -655,7 +647,6 @@ struct PlayerEpisodePanelSurface: ViewModifier {
             .padding(.vertical, layout.containerVerticalInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                // Keep TVUIKit's focused projection out of the panel's glass compositor.
                 Color.clear.modifier(PanelGlassBackground(cornerRadius: layout.metrics.panelCornerRadius))
             }
             .clipShape(RoundedRectangle(

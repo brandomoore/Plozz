@@ -1,12 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Everything needed to (re)open a direct-share file for download, persisted so a
-/// download can resume after a relaunch or a hard kill.
-///
-/// It is `Codable` value data (unlike ``NetworkFileLocator``, which has a
-/// validating initializer); ``makeLocator()`` rebuilds the validated locator on
-/// demand.
 public struct DirectShareDownloadSource: Codable, Sendable, Hashable {
     public var accountID: String
     public var sourceID: String
@@ -34,7 +28,6 @@ public struct DirectShareDownloadSource: Codable, Sendable, Hashable {
         self.mimeType = mimeType
     }
 
-    /// Rebuilds the validated ``NetworkFileLocator`` the transport resolver reads.
     public func makeLocator() throws -> NetworkFileLocator {
         try NetworkFileLocator(
             accountID: accountID,
@@ -48,8 +41,6 @@ public struct DirectShareDownloadSource: Codable, Sendable, Hashable {
 }
 
 public extension DirectShareDownloadSource {
-    /// Convenience: derive a source from a fully-formed locator (plus optional
-    /// format hints, which the locator does not expose back out).
     init(
         locator: NetworkFileLocator,
         container: String? = nil,

@@ -116,9 +116,8 @@ public struct MediaSyncRecords {
             )
         }
         if appliedWatchlistCount > 0 {
-            // Through the host, so the memoized membership set is dropped with
-            // it: a remote removal that leaves the active count where it was is
-            // otherwise invisible to that memo's revision key.
+            // A remote removal can leave the active count unchanged and evade the
+            // membership cache's revision key. Notify the host to invalidate it.
             announceUniversalWatchlistDidChange()
         }
         if preservedLocalCount > 0 {

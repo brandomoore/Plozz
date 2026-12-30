@@ -90,7 +90,6 @@ struct ChannelLogoNativeBackdrop: ViewModifier {
     @Environment(\.isFocused) private var isFocused
 
     func body(content: Content) -> some View {
-        // Let native focus illuminate the plate without replacing its colour or dimming the logo.
         content.opacity(enabled && isFocused ? 0.72 : 1)
     }
 }
@@ -98,7 +97,6 @@ struct ChannelLogoNativeBackdrop: ViewModifier {
 import UIKit
 
 public extension LibraryChannelArtworkMood {
-    /// UIKit backing tint matching ``PlozzChannelWordmark``.
     var uiKitTintColor: UIColor {
         UIColor(tint)
     }

@@ -2,9 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Low-level MyAnimeList API calls.
-///
-/// MAL uses form-encoded bodies for OAuth and the list update endpoints, not JSON.
 struct MALClient: Sendable {
     static let mutationGate = ConcurrencyLimiter(limit: 1)
     let config: MALConfig
@@ -51,7 +48,6 @@ struct MALClient: Sendable {
         )
     }
 
-    /// `POST /v1/oauth2/token` — exchanges the short authorization code for tokens.
     func requestToken(authorizationCode: String, codeVerifier: String) async throws -> MALTokenResponse {
         guard let clientID = config.clientID else {
             throw AppError.unknown("MAL: missing client id")
@@ -76,7 +72,6 @@ struct MALClient: Sendable {
         return try JSONDecoder().decode(MALTokenResponse.self, from: data)
     }
 
-    /// `POST /v1/oauth2/token` — refreshes an expired access token.
     func refreshToken(_ refreshToken: String) async throws -> MALTokenResponse {
         guard let clientID = config.clientID else {
             throw AppError.unknown("MAL: missing client id")
@@ -101,7 +96,6 @@ struct MALClient: Sendable {
 
     // MARK: - User
 
-    /// `GET /v2/users/@me` — the connected user's profile.
     func userInfo(accessToken: String) async throws -> MALUserInfo {
         let endpoint = Endpoint(
             method: .get,
@@ -113,12 +107,10 @@ struct MALClient: Sendable {
 
     // MARK: - Anime list
 
-    /// `GET /v2/users/@me/animelist?status=plan_to_watch` — the plan-to-watch list.
     func planToWatch(accessToken: String) async throws -> MALAnimeListResponse {
         try await animeList(status: "plan_to_watch", fields: "id,title,start_season", accessToken: accessToken)
     }
 
-    /// Every anime the viewer has marked Dropped, with when the entry last changed.
     func droppedAnime(accessToken: String) async throws -> MALAnimeListResponse {
         try await animeList(status: "dropped", fields: "id,title,start_season,list_status", accessToken: accessToken)
     }
@@ -168,8 +160,8 @@ struct MALClient: Sendable {
             }
             let nextOffset = URLComponents(string: next)?.queryItems?
                 .first { $0.name == "offset" }?.value.flatMap(Int.init)
-            // MAL exposes no total count; a contiguous next offset plus the
-            // eventual absence of `paging.next` are its only completion proof.
+            // MAL supplies no total count, so only contiguous offsets followed by a
+            // page without `paging.next` establish a complete list.
             guard let nextOffset,
                   nextOffset == offset + pageEntries.count else {
                 throw WatchlistDestinationError.transient
@@ -179,10 +171,6 @@ struct MALClient: Sendable {
         throw WatchlistDestinationError.transient
     }
 
-    /// `DELETE /v2/anime/{anime_id}/my_list_status` — removes the list entry.
-    ///
-    /// MAL answers 404 when the entry was not there, which for a removal means
-    /// the desired state already holds; the caller treats that as success.
     func deleteAnimeListStatus(animeID: Int, accessToken: String) async throws {
         let endpoint = Endpoint(
             method: .delete,
@@ -202,13 +190,6 @@ struct MALClient: Sendable {
         if let status { parameters["status"] = status.rawValue }
         if let numWatchedEpisodes { parameters["num_watched_episodes"] = String(numWatchedEpisodes) }
 
-        // Through the injected client, like every other call here.
-        //
-        // This used to build its own `URLRequest` against `URLSession.shared`,
-        // which meant it bypassed the app's networking stack entirely — no shared
-        // configuration, and untestable, since a test double could never observe
-        // it. The form encoding is the only thing that differs from a JSON call,
-        // and that belongs in the body rather than in a second transport.
         var endpoint = Endpoint(
             method: .patch,
             path: "/anime/\(animeID)/my_list_status",

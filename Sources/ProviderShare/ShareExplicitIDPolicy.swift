@@ -1,7 +1,5 @@
 import Foundation
 
-/// Canonicalization, ambiguity handling, and compatibility-key projection for
-/// explicit provider IDs from NFO and filename/folder sources.
 enum ShareExplicitIDPolicy {
     static let conflictMarker = "!conflict!"
 

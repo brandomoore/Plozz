@@ -3,8 +3,6 @@ import Foundation
 
 @MainActor
 public enum HomeLiveTVCatalogProjection {
-    /// Keep saved channels even when they fall outside the opening page. The
-    /// Home owner needs only a bounded subset, not a second complete catalog.
     package nonisolated static func serverPreview(
         _ channels: [ServerLiveTVChannel], source: LiveTVServerSource, preferences: LiveTVPreferences
     ) throws -> [ServerLiveTVChannel] {
@@ -55,7 +53,6 @@ public enum HomeLiveTVCatalogProjection {
                       provider.authorizationID == reference.authorizationID else { return nil }
                 sourceName = serverDisplayName(source)
                 accountID = source.accountID
-                // Independently activated servers can retire without invalidating other accounts.
                 routeAuthorizationID = serverAuthorizationID ?? reference.authorizationID
             } else {
                 guard let serverAuthorizationID, channel.source == .iptv, authorization.allowsPlaylist(sourceID),

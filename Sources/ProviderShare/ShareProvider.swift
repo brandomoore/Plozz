@@ -4,20 +4,6 @@ import CoreNetworking
 import MediaTransportCore
 import os
 
-/// Transport-neutral local media-share provider. Conforms to `MediaProvider`
-/// so Home / browse / search / playback treat a share like any other backend —
-/// but everything a real server would compute (libraries, detail, search) is
-/// synthesised from a local scan (`ShareLibraryStore`) instead of network calls.
-///
-/// Connection metadata remains in the ordinary `UserSession`; credentials are
-/// resolved only by the transport adapter. Playback returns a credential-free
-/// `NetworkFileLocator` that EnginePlozzigen opens through the shared resolver.
-///
-/// This type is a thin facade: catalog reads go through the injected
-/// `any ShareCatalogReading` capability (never the concrete `ShareCatalogStore`),
-/// watch-state stamping/writes through `ShareWatchStateService`, and playback
-/// file access (locator, sidecar subtitles, stream probe) through
-/// `SharePlaybackSourceService`. It keeps only browse/playback orchestration.
 public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding, HomeLatestSnapshotProviding, HomeRowInventoryProviding {
     public let kind: ProviderKind = .mediaShare
     public let session: UserSession
@@ -26,14 +12,9 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
 
     private let store: ShareLibraryStore
     private let catalogCoordinator: any ShareCatalogCoordinating
-    /// Resolves the read-only catalog capability for this share on demand (the
-    /// injected coordinator outlives transient provider values). A test override
-    /// short-circuits to a supplied reader.
     private let catalogAccessor: @Sendable (_ scheduleScan: Bool) async -> any ShareCatalogReading
     let watchState: ShareWatchStateService
     private let playbackSource: SharePlaybackSourceService
-    /// Injected engine-side network-file header prober. It uses the same typed
-    /// locator and transport resolver as playback.
     private let streamProber: NetworkFileStreamProbing?
     private let streamProbeCache = ShareStreamProbeCache()
 
@@ -41,8 +22,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         session.server.mediaShareLibraryConfiguration
     }
 
-    /// The main share browser stays media-aware. Only title-scoped file-browser
-    /// routes bypass catalog projection.
     public var fileBrowserLibrary: MediaLibrary {
         ShareLibraryStore.rootLibrary(
             serverName: session.server.name,
@@ -69,8 +48,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         }
         if libraryConfiguration?.contentType == .personalVideos
             || ShareCatalogID.containerID(forFileBrowserID: containerID) != nil {
-            // Raw personal files have filesystem dates, but intentionally carry
-            // no fabricated runtime, release, or ratings metadata.
             return [.name, .dateAdded, .random]
         }
         return SortField.legacyFields
@@ -98,7 +75,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         )
     }
 
-    /// Test seam with an injectable durable store and catalog reader.
     init(
         session: UserSession,
         localMediaContext: LocalMediaContext? = nil,
@@ -134,16 +110,12 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             configuration: configuration
         )
         self.store = libraryStore
-        // Watch state is device-local (a file share has no server), scoped by the
-        // share's stable account id so two shares keep separate progress.
         let watchStore = ShareWatchStore(
             localMediaContext: resolvedContext,
             durableStore: durableLocalStateStore
         )
         let accountID = resolvedContext.accountID
         let displayName = session.server.name
-        // Capture the coordinator + fixed context (not `self`, which is still being
-        // initialised) so the accessor can resolve the read capability lazily.
         let accessor: @Sendable (Bool) async -> any ShareCatalogReading = { scheduleScan in
             if let catalogStore { return catalogStore }
             return await catalogCoordinator.catalogReader(
@@ -195,16 +167,12 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         return libraryIDs.contains { visibility.isEnabled("\(accountID):\($0)") }
     }
 
-    /// App-owned catalog for this share (SQLite index built by a background
-    /// `ShareScanner`), resolved through the injected read capability so the
-    /// concrete store never leaks into the facade.
     var catalog: any ShareCatalogReading {
         get async { await catalogAccessor(true) }
     }
 
-    /// Force a fresh scan + enrichment of this share now (Settings "Scan now").
-    /// Touches `catalog` first so the store/scanner/enricher are registered even if
-    /// Home never queried this share yet, then forces a scan bypassing the throttle.
+    /// Reading the catalog registers the scanner and enrichers if Settings requests a scan
+    /// before Home visits this share.
     public func rescan() async {
         _ = await catalog
         await catalogCoordinator.rescan(accountKey: localMediaContext.accountID)
@@ -219,18 +187,10 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
     }
 
     public func studioLibraries() async throws -> [MediaLibrary] {
-        // The studio query itself establishes membership. Don't count unrelated series
-        // or kick the background scanner merely to obtain the one possible movie scope.
         offersMovieStudios(in: ShareCatalogID.moviesLibrary) ? [catalogMovieLibrary] : []
     }
 
     public func libraries() async throws -> [MediaLibrary] {
-        // Home aggregation calls this at launch, so it must be instant — SQLite
-        // reads only (no network) plus a fire-and-forget scan kick. Indexed
-        // Legacy automatic categories appear once scanning finds content. An
-        // explicitly configured movie/TV root appears immediately under its
-        // stable synthetic id, while the distinct raw file-tree entry is always
-        // available for unmatched content and live navigation.
         let catalog = await self.catalog
         let counts = await catalog.libraryCounts()
         var result: [MediaLibrary] = []
@@ -257,14 +217,12 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
                 result.append(MediaLibrary(id: ShareCatalogID.animeLibrary, title: "Anime", kind: .series,
                                            synthesizedName: .anime))
             }
-            // Legacy/automatic shares historically exposed this stable root as a
-            // library. Keep it in the inventory so saved visibility remains valid.
+            // Saved visibility settings for automatic shares still refer to the root
+            // library ID.
             result.append(contentsOf: await store.libraries())
         case .personalVideos:
             result.append(contentsOf: await store.libraries())
         }
-        // Explicit movie/TV roots expose raw navigation through
-        // `MediaFileBrowsing`, not as a second library tile.
         return result
     }
 
@@ -301,9 +259,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         limit: Int, libraryIDs: [String]?, separateNextUp: Bool, forHome: Bool, requireComplete: Bool = false
     ) async throws -> [MediaItem] {
         guard limit > 0 else { return [] }
-        // Canonicalize ALL stored state before filtering/limiting so several legacy
-        // file-version records collapse to one movie without pushing distinct
-        // titles off the row.
         let isPersonalVideos = libraryConfiguration?.contentType == .personalVideos
         let byCanonical = try await requireComplete ? watchState.confirmedCanonicalRecords() : watchState.allCanonicalRecords()
         let resumable = byCanonical.filter {
@@ -311,8 +266,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
                 && $0.value.position > 1
                 && (isPersonalVideos
                     || !ShareExtraDiscoveryPolicy.isRecognizedExtraItemID($0.key))
-                // Taken off the row deliberately. The position is deliberately still
-                // here, so playing it again resumes rather than restarts.
                 && !$0.value.isDismissedFromContinueWatching
         }
         let ranked = resumable
@@ -321,11 +274,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         var items: [MediaItem] = []
         for (itemID, record) in ranked {
             try Task.checkCancellation()
-            // Resolve through the CATALOG first (indexed → carries series/season
-            // linkage, including the `seasonID` the player's neighbour resolver
-            // needs to offer Up Next / auto-advance), falling back to the raw
-            // file-tree build only for un-indexed items. Personal Videos never
-            // consult stale catalog rows from an earlier library classification.
             let base: MediaItem
             if isPersonalVideos,
                let rawItem = await store.item(id: itemID) {
@@ -352,16 +300,12 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             let suggestions = try await watchState.nextUp(from: byCanonical, ignoringBriefResumes: forHome)
             items += suggestions.filter { libraryIDs?.contains($0.libraryID ?? ShareLibraryStore.rootLibraryID) != false }
         }
-        // Device-observable (in-app log ring) so a missing Continue Watching row
-        // can be traced to "no resumable state on disk" vs "rebuild dropped it".
         PlozzLog.playback.info("share.continueWatching account=\(localMediaContext.accountID) resumable=\(resumable.count) folded=\(byCanonical.count) rebuilt=\(items.count)")
         return Array(items.sorted(by: Self.byWatchRecency).prefix(limit))
     }
 
     public func latest(limit: Int) async throws -> [MediaItem] {
         guard libraryConfiguration?.contentType != .personalVideos else { return [] }
-        // Recently Added, served from the catalog by first-discovery date — no
-        // network, safe on the Home hot path. Empty until the first scan populates.
         let items = await catalog.latest(limit: limit)
         return await watchState.stamp(items)
     }
@@ -386,23 +330,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         return stamped
     }
 
-    /// Titles on this share featuring a person, answered entirely from the local
-    /// catalog.
-    ///
-    /// A share has no person records of its own — its cast is resolved at scan
-    /// time and persisted with the item — so both lookups run against that stored
-    /// cast. The id path serves a person opened from this share (whose id is a
-    /// TMDb one); the name path serves a person opened from a Jellyfin or Plex
-    /// item, whose id means nothing here.
-    /// Like `PlexProvider`, this deliberately implements only the two credit
-    /// lookups and not `person(id:)`/`person(named:)`, taking the protocol
-    /// defaults that answer `nil` without any work.
-    ///
-    /// A share is a filesystem: the catalog knows which people appear in which
-    /// title (from the `<actor>` elements in an NFO), but an NFO's actor block
-    /// carries only name, role, order and thumb — no biography. Kodi and
-    /// Jellyfin both define standalone `person` NFO files that DO carry an
-    /// `<Overview>`, so this could one day answer; nothing writes them here yet.
     public func items(withPerson personID: String, limit: Int) async throws -> [MediaItem] {
         guard libraryConfiguration?.contentType != .personalVideos else { return [] }
         return await catalog.itemsWithPerson(id: personID, name: "", limit: limit).map(projectingWatchHistory)
@@ -417,7 +344,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         try await item(id: id, inspectDiscMenu: true)
     }
 
-    /// A raw Files row must not become a different cut when the catalog groups it.
     package func fileBrowserVideo(id: String) async throws -> MediaItem {
         guard let path = ShareCatalogID.relPath(forFileID: id), !path.isEmpty,
               let file = await store.item(id: id) else { throw AppError.notFound }
@@ -483,8 +409,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             }
             return try await resolvingFileActions(in: await watchState.stamp(item), inspectDiscMenu: inspectDiscMenu)
         }
-        // Indexed items (movies/series/seasons/episodes) resolve from the catalog;
-        // raw file-tree ids (`share:root`, `d:`) fall back to the live browser.
         if let extra = await catalog.extra(fileID: id) {
             var stamped = extra
             stamped.item = extra.supportsResume
@@ -493,9 +417,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             return stamped.playbackItem
         }
         if let indexed = await catalog.item(id: id) {
-            // A user just opened this — fast-track its enrichment ahead of the
-            // background backlog so its hero/poster/overview persist promptly. Fire-
-            // and-forget (no added latency); a no-op once the item is enriched.
             await catalogCoordinator.enrichItem(
                 accountKey: localMediaContext.accountID,
                 itemID: id
@@ -595,8 +516,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
            ShareCatalogID.isSeries(itemID) || ShareCatalogID.isSeason(itemID) {
             return []
         }
-        // Series → seasons, season → episodes (from the catalog); a raw folder's
-        // children are that directory's live listing.
         if ShareCatalogID.isSeries(itemID), let key = ShareCatalogID.seriesKey(forSeriesID: itemID) {
             return await watchState.stamp(await catalog.seasons(seriesKey: key))
         }
@@ -614,8 +533,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         return await presented(Self.sortedBrowseItems(projected, by: .default))
     }
 
-    /// What a browse page still needs once its entries are known. Works on the
-    /// page rather than the directory, so a large folder costs only what it shows.
     private func presented(_ items: [MediaItem]) async -> [MediaItem] {
         guard items.contains(where: { ShareCatalogBrowseProjection.folderPath($0) != nil }) else {
             return await watchState.stamp(items)
@@ -642,12 +559,8 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
            ShareCatalogID.catalogLibrary(forID: containerID) != nil
                || ShareCatalogID.isSeries(containerID)
                || ShareCatalogID.isSeason(containerID) {
-            // An already-open route can outlive a library configuration change.
-            // Retained catalog rows exist only to recover file watch aliases.
             return MediaPage(items: [], startIndex: 0, totalCount: 0)
         }
-        // Indexed library grids page from the catalog; series/season containers are
-        // small (delegate to `children`); the raw file tree lists the directory.
         if let library = ShareCatalogID.catalogLibrary(forID: containerID) {
             let t0 = Date()
             let catalog = await self.catalog
@@ -674,11 +587,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             if ProcessInfo.processInfo.environment["PLZXPAGE"] == "1" {
                 HandoffDiagnostics.emit("SMBPAGE lib=\(library.rawValue) start=\(page.startIndex) limit=\(page.limit) count=\(stamped.count) total=\(total) took=\(Int(Date().timeIntervalSince(t0) * 1000))ms")
             }
-            // Report the EXACT catalog count (not an open-ended estimate) so the grid
-            // sizes its sparse store once and can jump/random-access any page — the
-            // same experience as Plex (totalSize) / Jellyfin (TotalRecordCount).
-            // Guard against a page landing beyond a stale/mid-scan count so the grid
-            // still sees at least what we returned.
             let reportedTotal = max(total, page.startIndex + stamped.count)
             return MediaPage(items: stamped, startIndex: page.startIndex, totalCount: reportedTotal)
         }
@@ -733,7 +641,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             ? entries
             : await catalog.browseItems(entries)
         try Task.checkCancellation()
-        // The store already ordered by filesystem date, before catalog promotion.
         let containsCatalogTitles = all.contains {
             ShareCatalogID.isMovie($0.id)
                 || ShareCatalogID.isSeries($0.id)
@@ -750,7 +657,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         foldersFirst: Bool = true
     ) -> [MediaItem] {
         items.sorted { lhs, rhs in
-            // Group only navigable folders. A directory promoted to a film sorts with films.
             if foldersFirst, (lhs.kind == .folder) != (rhs.kind == .folder) {
                 return lhs.kind == .folder
             }
@@ -782,7 +688,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
                     direction: sort.direction
                 )
             case .dateAdded:
-                // The store applies filesystem timestamps before projection.
                 ordered = nil
             case .year, .criticRating, .userRating, .contentRating, .progress, .plays, .lastPlayed, .lastEpisodeDateAdded:
                 ordered = MediaItemSortOrder.isOrderedBefore(lhs, rhs, sort: sort)
@@ -831,9 +736,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         }
     }
 
-    /// Stable pseudo-random ordering keeps independently fetched pages coherent.
-    /// Swift's process-randomized `hashValue` cannot be persisted across reloads,
-    /// so use a small deterministic FNV-1a rank over the unchanged provider id.
     private static func randomRank(_ id: String) -> UInt64 {
         id.utf8.reduce(14_695_981_039_346_656_037) { value, byte in
             (value ^ UInt64(byte)) &* 1_099_511_628_211
@@ -868,7 +770,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
 
     public func search(query: String, limit: Int) async throws -> [MediaItem] {
         guard libraryConfiguration?.contentType != .personalVideos else { return [] }
-        // Indexed search over the catalog; empty until the first scan populates.
         return await watchState.stamp(await catalogAccessor(false).search(query: query, limit: limit))
     }
 
@@ -905,10 +806,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         try await playbackInfo(for: itemID, mediaSourceID: nil, forceTranscode: forceTranscode)
     }
 
-    /// Resolve the file to stream. The version picker threads the chosen version's
-    /// id (which, for a share, IS the file's rel-path) as `mediaSourceID`; a logical
-    /// `movie:<key>` with no chosen version plays its best default file; a bare
-    /// `f:<rel>` (raw browser / episode) plays directly.
     public func playbackInfo(for itemID: String, mediaSourceID: String?, forceTranscode: Bool) async throws -> PlaybackRequest {
         try await preparePlaybackInfo(for: itemID, mediaSourceID: mediaSourceID, externalPlayer: nil)
     }
@@ -1007,13 +904,10 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         if let ms = mediaSourceID, !ms.isEmpty {
             relPath = ms
         } else if isExtra, let path = await store.path(forItemID: itemID) {
-            // Extras deliberately retain their ordinary `f:` address even if an old
-            // pre-migration movie alias exists for that path.
             relPath = path
         } else if ShareCatalogID.relPath(forFileID: itemID) != nil,
                   isLiveRawFile,
                   let path = await store.path(forItemID: itemID) {
-            // A live raw-file id means the user selected that exact file in Files.
             relPath = path
         } else if let key = ShareCatalogID.movieKey(forMovieID: canonicalItemID),
                   let catalog {
@@ -1064,8 +958,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         }
         onStage("item")
         let item = try await item(id: canonicalItemID, inspectDiscMenu: false)
-        // Resume from the newest canonical/legacy member-file state so a movie
-        // watched before version grouping still resumes after the upgrade.
         let record = trackerWatchHistory?.enabled == true
             ? nil : await watchState.records(for: [canonicalItemID])[canonicalItemID]
         let storedExtraResume = await catalog?.extraResumeBehavior(fileID: canonicalItemID)
@@ -1111,9 +1003,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             sourceMetadata = sourceMetadata ?? MediaSourceMetadata()
             sourceMetadata?.sourceRevision = revision
         }
-        // Surface any text sidecar subtitles sitting next to the video (and in a
-        // sibling Subs/Subtitles folder) as selectable tracks. Best-effort: a
-        // listing/read failure just yields no sidecars rather than blocking play.
         onStage("sidecars")
         let subtitleTracks: [MediaTrack]
         if externalPlayer != nil {
@@ -1202,14 +1091,10 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         return try await playbackSource.networkFileLocator(for: mediaSourceID)
     }
 
-    /// Thin forwarder retained for direct tests of the representation-identity
-    /// policy; the logic lives in `SharePlaybackSourceService`.
     func networkFileLocator(for relativePath: String) async throws -> NetworkFileLocator {
         try await playbackSource.networkFileLocator(for: relativePath)
     }
 
-    /// Forwarder retained for the sidecar-matching unit tests; the logic lives in
-    /// `SharePlaybackSourceService`.
     static func sidecarMatchesVideo(sidecarStem: String, videoStem: String, dedicatedFolder: Bool) -> Bool {
         SharePlaybackSourceService.sidecarMatchesVideo(
             sidecarStem: sidecarStem,
@@ -1219,31 +1104,22 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
     }
 
     public func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {
-        // No server to report to, but persist live progress locally so a hard app
-        // kill still leaves a usable resume point.
         await watchState.recordPlayback(progress, event: event)
     }
 
     // MARK: Images
 
     public func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? {
-        // Artwork via MetadataKit (TMDb) lands in Phase 2c. No poster for now.
         nil
     }
 
-    /// URLComponents produces `nil` for a bare IPv6 literal host (e.g. `fe80::1`)
-    /// — it must be bracketed. IPv4 and hostnames never contain a colon, so this
-    /// only wraps genuine IPv6 literals (and leaves already-bracketed ones alone).
     public static func bracketedHostIfIPv6(_ host: String) -> String {
         guard host.contains(":"), !host.hasPrefix("[") else { return host }
         return "[\(host)]"
     }
 
-    /// The inverse: `URLComponents.host` returns an IPv6 literal *bracketed*
-    /// (`"[fe80::1]"`) on Apple Foundation, but the SMB layer (`NWEndpoint.Host`)
-    /// needs the bare literal — a bracketed string is treated as an unresolvable
-    /// DNS name. Strip a matching surrounding `[...]` so the transport gets
-    /// `fe80::1`.
+    /// Apple Foundation returns IPv6 hosts in brackets, but NWEndpoint.Host treats a bracketed
+    /// literal as a DNS name.
     public static func unbracketedHost(_ host: String) -> String {
         guard host.hasPrefix("["), host.hasSuffix("]"), host.count >= 2 else { return host }
         return String(host.dropFirst().dropLast())
@@ -1270,16 +1146,12 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
 }
 
 extension ShareProvider: ProviderTeardown {
-    /// Release the SMB session when the account is removed / the token refreshes
-    /// and the registry evicts this provider.
     public func teardown() async {
         await store.close()
     }
 }
 
 extension ShareProvider: CapabilityReporting {
-    /// A media share is video-only: no music library, no server-backed remote
-    /// subtitle search. Advertised explicitly so capability-gated UI is correct.
     public var capabilities: ProviderCapability { .video }
 }
 
@@ -1297,7 +1169,6 @@ extension ShareProvider: TrackerResumeDurationProviding {
         try Task.checkCancellation()
         let locator = try await networkFileLocator(for: path)
         let before = try await playbackSource.currentFileRevision(for: path)
-        // Do not reuse path/mtime-keyed facts across file replacements.
         let facts = await streamProber.probe(locator: locator, requirements: .streamDetails)
         try Task.checkCancellation()
         guard let seconds = facts?.durationSeconds, seconds.isFinite, seconds > 0,
@@ -1351,9 +1222,6 @@ extension ShareProvider: SupplementalStreamFactsProviding {
 }
 
 extension ShareProvider: WatchStateProviding {
-    /// Live UI toggle (mark watched / unwatched): the action happens *now*, so
-    /// stamp with the current time. The outbox-drained path uses the timestamped
-    /// ``PlayedStateWriting`` overload below with the play's real capture time.
     public func setPlayed(_ played: Bool, itemID: String) async throws {
         await watchState.setPlayed(played, itemID: itemID, capturedAt: Date())
     }
@@ -1362,19 +1230,12 @@ extension ShareProvider: WatchStateProviding {
 extension ShareProvider: PlayedStateWriting {
     public var usesLocalWatchStateOnly: Bool { true }
 
-    /// Outbox-drained played write: use the play's real `capturedAt` (not the
-    /// drain time) so a stale played write that drains after a newer re-watch
-    /// can't overwrite the newer resume state — the local store orders writes by
-    /// `capturedAt`.
     public func setPlayed(_ played: Bool, itemID: String, capturedAt: Date) async throws {
         await watchState.setPlayed(played, itemID: itemID, capturedAt: capturedAt)
     }
 }
 
 extension ShareProvider: ContinueWatchingRemovable {
-    /// Hides the title from Continue Watching **without** discarding where the
-    /// viewer got to. A share's watch state is ours alone, so unlike a managed
-    /// server there is no need to trade one for the other.
     public func removeFromContinueWatching(itemID: String) async throws {
         await watchState.dismissFromContinueWatching(itemID: itemID)
     }
@@ -1387,8 +1248,6 @@ extension ShareProvider: CompleteWatchHistoryProviding {
 }
 
 extension ShareProvider: ResumeStateWriting {
-    /// Persist a resume position locally. `capturedAt` orders writes so a late
-    /// draining queued resume can't overwrite a newer state.
     public func setResumePosition(_ seconds: TimeInterval, itemID: String, capturedAt: Date) async throws {
         await watchState.setResumePosition(seconds, itemID: itemID, capturedAt: capturedAt)
     }
@@ -1452,13 +1311,12 @@ actor ShareStreamProbeCache {
                     }
                 }
             } onCancel: {
-                // Record synchronously so a finishing loader cannot cache a
-                // result while this cancellation is queued on the actor.
+                // Mark cancellation synchronously or the loader can cache its
+                // result while the actor is still waiting to process cancellation.
                 cancelled.withLock { $0 = true }
                 Task { await self.cancelWaiter(waiterID, for: locator) }
             }
             guard finished else { return nil }
-            // A coalesced request may need coverage beyond the running scan.
         }
         return nil
     }

@@ -4,7 +4,6 @@ import os
 public enum CardCaptionView: String, CaseIterable, Codable, Sendable {
     case home, recommended, browse, collections, playlists, search, watchlist
     case related, episodes, extras, filmography
-    // Retain the override originally introduced for portrait cards.
     case continueWatching = "continueWatchingPortrait"
     case homeLibraries
 
@@ -201,8 +200,9 @@ public struct CardCaptionSettings: Codable, Equatable, Sendable {
            mixed.isEmpty,
            stored == [CardCaptionView.home.rawValue: false],
            preference == .recommended || (storedPreference == nil && preference == .hide) {
-            // Older migration persisted the default-off Home flag as a customization.
-            // Its Home-only shape is ambiguous; reset it once, not explicit presets or other customizations.
+            // A lone Home-off override can be a migrated default rather than a choice.
+            // Reset it only once and preserve explicit presets and other
+            // customizations.
             preference = .recommended
             overrides.removeValue(forKey: .home)
         }
@@ -252,8 +252,6 @@ public final class CardCaptionSettingsStore: CardCaptionSettingsStoring, @unchec
             }
             guard !defaults.bool(forKey: key + ".migrated") else { return .default }
             defaults.set(true, forKey: key + ".migrated")
-            // Legacy Home labels defaulted off. Only an opt-in should become
-            // an override; all other profiles inherit the current app default.
             if let data = defaults.data(forKey: legacyKey) {
                 struct LegacyCaptions: Decodable { let showsCardCaptions: Bool? }
                 let legacy = try JSONDecoder().decode(LegacyCaptions.self, from: data)

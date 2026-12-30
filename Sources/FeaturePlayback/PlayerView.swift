@@ -27,7 +27,6 @@ struct SpatialBoostAlert: ViewModifier {
     }
 }
 
-/// A stable loading owner, including the mobile shell's pre-model resolution.
 public struct PlayerLoadingOverlay: View {
     private let viewModel: PlayerViewModel?
     private let discMenuRequested: Bool
@@ -61,32 +60,15 @@ public struct PlayerLoadingOverlay: View {
     }
 }
 
-/// Full-screen playback using Plozz's **custom** player: an `AVPlayer` rendered
-/// into an `AVPlayerLayer` with a hand-built transport overlay and Siri Remote
-/// handling (`CustomPlayerContainer`). Going custom is what lets us show
-/// Infuse-style trickplay scrubbing thumbnails — the native
-/// `AVPlayerViewController` exposes no hook for server-provided scrub previews.
-/// `PlayerViewModel` still owns resume, progress reporting, the transcode
-/// fallback, and caption styling.
 public struct PlayerView: View {
     @State private var viewModel: PlayerViewModel
     @State private var diagnosticsSampler = PlaybackDiagnosticsSampler()
     @State private var discStatus = TransientStatusPresenter(displayDuration: .seconds(5))
-    /// Suspends Liquid Glass while demanding video is on screen.
-    ///
-    /// Optional so a player hosted outside the app root — previews, tests —
-    /// simply does nothing rather than trapping on a missing dependency.
     @Environment(GlassPerformanceModel.self) private var glassPerformance: GlassPerformanceModel?
-    /// Whether THIS player raised a suspension, so it releases exactly what it
-    /// took. Reading the source again at teardown would be a second judgement
-    /// that could disagree with the first — the request can change under a
-    /// transcode retry — and leak or over-release.
+    /// A transcode retry can change the request before teardown. Release the suspension
+    /// actually acquired rather than inferring it from the final request.
     @State private var suspendedGlass = false
-    /// Whether the suspension this player raised was an HDR one, so it releases
-    /// the same thing it took.
     @State private var suspendedGlassWasHDR = false
-    /// Smooths the HDR/Dolby-Vision HDMI display-mode switch by fading to black
-    /// around it (with a timeout so it can never strand on black).
     @State private var localTransition = HDRTransitionModel()
     private var hdrTransition: HDRTransitionModel { viewModel.onDemandVeil ?? localTransition }
     @Environment(\.locale) private var locale
@@ -97,10 +79,6 @@ public struct PlayerView: View {
     #else
     @Environment(\.scenePhase) private var scenePhase
     #endif
-    /// The app-root window veil (injected by `RootView`). On HDR/DV exit the player
-    /// engages it so black survives the dismiss into Home and covers the TV's slow
-    /// physical panel switch. Optional so previews/tests without it fall back to the
-    /// player-only veil behavior rather than trapping on a missing environment.
     @Environment(DisplayVeilModel.self) private var displayVeil: DisplayVeilModel?
     private let showDiagnostics: Bool
     private let themePalette: ThemePalette
@@ -147,9 +125,6 @@ public struct PlayerView: View {
         ))
         #endif
         .onChange(of: viewModel.shouldDismiss) { _, shouldDismiss in
-            // Playback finished; close the player so it never freezes on the final
-            // frame. Use the HDR-aware path so finishing a Dolby Vision/HDR title
-            // fades cleanly back to SDR instead of flashing.
             if shouldDismiss { dismissSmoothly() }
         }
         .onChange(of: viewModel.effectiveDynamicRange) { oldRange, newRange in
@@ -210,11 +185,6 @@ public struct PlayerView: View {
         }
     }
 
-    /// `playerStack` plus the appearance + diagnostics lifecycle observers,
-    /// split out of `body` so the ~10 chained lifecycle modifiers type-check as
-    /// two shorter chains instead of one (the combined `body` measured
-    /// ~148-181ms). These observers are order-independent, so relocating them
-    /// across the split is a pure compile-time change with identical behavior.
     private var configuredPlayerStack: some View {
         playerStack
         .onAppear {
@@ -234,9 +204,6 @@ public struct PlayerView: View {
             await viewModel.load()
             if needsStreamSampling { startSampling() }
         }
-        // The track controller isn't a View, so it can't read the environment.
-        // Push the app's language in and keep it current: track menus name
-        // languages in it, and an in-app language change has to reach them.
         .onAppear { viewModel.appLocale = locale }
         .onChange(of: artworkPolicy) { _, policy in
             viewModel.updateArtworkPolicy(policy)
@@ -256,28 +223,16 @@ public struct PlayerView: View {
                 diagnosticsSampler.stop()
             }
         }
-        // The resolved source, which is where the stream's real characteristics
-        // first exist — the item that was tapped knows nothing about what a
-        // transcode decided to deliver.
         .onChange(of: viewModel.diagnosticsToken) { _, _ in
             updateGlassSuspension()
         }
-        // The engine's probe lands AFTER the request resolves, and for a share it
-        // carries the only evidence there is. Without this the suspension is
-        // decided from provider metadata that a share never fills in.
         .onChange(of: viewModel.effectiveDynamicRange) { _, _ in
             updateGlassSuspension()
         }
         .onChange(of: viewModel.diagnosticsToken) { _, _ in
-            // A request resolved (initial load, cross-engine swap, or transcode
-            // retry) and the engine is committed — seed the overlay with the
-            // engine + source facts now, even before/if load() reaches ready.
             if needsStreamSampling { startSampling() } else { diagnosticsSampler.stop() }
         }
         .onChange(of: viewModel.playerInstanceID) { _, _ in
-            // The native engine created its live AVPlayer (initial load or
-            // transcode fallback); restart sampling to pick up live per-tick
-            // metrics now that there's a player to read.
             if needsStreamSampling { startSampling() } else { diagnosticsSampler.stop() }
         }
         .onChange(of: viewModel.phase) { _, phase in
@@ -306,24 +261,13 @@ public struct PlayerView: View {
         #endif
     }
 
-    /// The visual layer stack (base + HDR veil + spinner + diagnostics), split
-    /// out of `body` so the type-checker isn't composing the overlay chain and
-    /// the ~10 lifecycle modifiers as one expression. Pure extraction.
     private var playerStack: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
             phaseContent
         }
-        // HDR/Dolby-Vision veil: a black layer above everything that hides the
-        // panel's HDMI display-mode re-sync. Opacity is driven by the transition
-        // model (0 = clear, 1 = black) and always returns to 0 (settle or timeout).
         .overlay { hdrVeilOverlay }
-        // Single bring-up spinner: shown while resolving/loading AND while
-        // `.ready` but the engine hasn't presented its first frame yet, so the
-        // viewer sees one continuous indicator from tap → first frame (no black
-        // gap, no second in-player spinner on an engine swap). Above the HDR veil
-        // so it stays visible during an HDMI display-mode switch.
         .overlay {
             if showsLoadingOverlay { PlayerLoadingOverlay(viewModel: viewModel) }
         }
@@ -331,8 +275,6 @@ public struct PlayerView: View {
         .overlay(alignment: .topLeading) { diagnosticsOverlay }
     }
 
-    /// The HDR/Dolby-Vision exit veil content, extracted from `body` so its
-    /// opacity/animation chain type-checks on its own. Pure extraction.
     private var hdrVeilOverlay: some View {
         Color.black
             .opacity(hdrTransition.veilOpacity)
@@ -344,13 +286,9 @@ public struct PlayerView: View {
             )
     }
 
-    /// The diagnostics overlay content, extracted from `body`. Pure extraction —
-    /// identical gating (only while `.ready` and diagnostics enabled).
     @ViewBuilder
     private var diagnosticsOverlay: some View {
         #if !os(iOS)
-        // Keep diagnostics off during load/failure while Plozzigen is initializing;
-        // this avoids extra SwiftUI preference/layout churn on the crash path.
         if viewModel.controls.diagnosticsEnabled, viewModel.phase == .ready {
             PlaybackDiagnosticsOverlay(
                 diagnostics: diagnosticsSampler.latest,
@@ -364,10 +302,6 @@ public struct PlayerView: View {
         #endif
     }
 
-    /// The phase-driven main content, split out of `body` so the type-checker
-    /// isn't inferring the `ZStack` + `switch` + the large `.ready` container as
-    /// one expression (the combined `body` measured ~148-181ms). Pure view
-    /// extraction — identical structure and behavior.
     @ViewBuilder
     private var phaseContent: some View {
         #if canImport(UIKit)
@@ -407,10 +341,6 @@ public struct PlayerView: View {
     private var ordinaryPhaseContent: some View {
         switch viewModel.phase {
         case .loading:
-            // Black backdrop that hosts the (not-yet-presenting) engine
-            // surface. The bring-up spinner is a top-level overlay
-            // (`showBringUpSpinner`) so it spans this and the `.ready`-but-
-            // awaiting-first-frame window as one continuous indicator.
             VideoSurfaceContainer(
                 engine: viewModel.videoEngine, zoom: viewModel.controls.videoZoom.settings,
                 fitsInsideSafeArea: fitsVideoInsideSafeArea
@@ -448,9 +378,6 @@ public struct PlayerView: View {
         }
     }
 
-    /// The `.ready`-phase custom player, extracted so its large initializer (the
-    /// `PlayerActions` closure bundle + `ThemePaletteBox` factories) type-checks
-    /// on its own instead of inflating `body`. Pure extraction — no behavior change.
     private var readyPlayerContainer: some View {
         CustomPlayerContainer(
             engine: viewModel.videoEngine,
@@ -520,8 +447,6 @@ public struct PlayerView: View {
                 }
             )
         )
-        // Rebuild the host when the engine is swapped (cross-engine
-        // fallback) so it re-hosts the new engine's bare video surface.
         .id(viewModel.engineToken)
         .ignoresSafeArea()
     }
@@ -539,26 +464,8 @@ public struct PlayerView: View {
         if let onDismiss { onDismiss() } else { dismiss() }
     }
 
-    /// Dismiss with a display-aware fade that keeps the screen fully black from the
-    /// moment exit begins until **after** the display has physically switched back,
-    /// so there is no flash on the player-dismiss → Home handoff — even on TVs whose
-    /// panel switches a beat *after* tvOS reports `displayDidSettle`.
-    ///
-    /// `viewModel.exitVeilKind` decides what (if anything) is being hidden: an
-    /// HDR/Dolby-Vision → SDR switch, the Match Frame Rate drop back to the UI's
-    /// refresh rate, or no handshake (a fast fade on tvOS). When there is a switch:
-    ///   1. raise the **player** veil and let it reach solid black (pre-empt) — this
-    ///      hides the switch while the player's `fullScreenCover` is still up;
-    ///   2. engage the **window** veil (`DisplayVeilModel`) at the app root, which
-    ///      sits *beneath* the cover and survives the dismiss into Home;
-    ///   3. stop playback — this resets `preferredDisplayCriteria` and drops the
-    ///      video signal, so the TV starts switching back behind the black veil;
-    ///   4. dismiss promptly: the cover tears down onto the already-black window
-    ///      veil, which holds through the slow physical switch and fades out after
-    ///      an adaptive post-settle buffer (capped so it can never stick).
-    ///
-    /// If no window veil is available (previews/tests), fall back to the player-only
-    /// behavior: wait for the in-player settle/timeout before dismissing.
+    /// Stopping playback starts the HDMI switch, and the panel can settle after tvOS reports
+    /// completion. Raise black before stopping and keep the window veil across dismissal.
     private func dismissSmoothly() {
         viewModel.displayMatchesContent = DisplayContentMatching.isEnabled
         DisplayTransitionDiagnostics.emit(
@@ -570,22 +477,13 @@ public struct PlayerView: View {
         hdrTransition.beginOnDemandExit(kind: exitKind)
         let windowVeil = displayVeil
         Task { @MainActor in
-            // 1. Let the player veil reach solid black before tearing the video
-            //    surface down, so the switch never shows through a half-faded frame.
             await hdrTransition.awaitVeilOpaque()
             guard hdrTransition.isExiting else { return }
             if let exitKind { windowVeil?.engage(kind: exitKind) }
-            // 2. Stop playback: resets `preferredDisplayCriteria` and ends the
-            //    signal, so the TV starts switching back behind black. Run
-            //    concurrently so the final server progress report never prolongs it.
             Task { await viewModel.stop() }
             if windowVeil != nil || exitKind == nil {
-                // 3. The window veil now owns coverage through the physical switch —
-                //    dismiss straight onto it (black under black, no gap).
                 dismissPlayer()
             } else {
-                // No window veil (previews/tests): keep the legacy behavior of
-                // gating the dismiss on the in-player settle (or safety timeout).
                 await hdrTransition.waitForExit()
                 dismissPlayer()
             }
@@ -595,20 +493,9 @@ public struct PlayerView: View {
         #endif
     }
 
-    /// Starts the diagnostics sampler against the active engine. `viewModel.player`
-    /// is the live `AVPlayer` for the native engine and `nil` for Plozzigen — in
-    /// the latter case the sampler publishes the metadata-only baseline plus the
-    /// engine name, so the overlay works on every engine.
-    /// Suspends glass if what is about to play is demanding, once per player.
-    ///
-    /// Driven by the resolved request rather than by the item that was tapped:
-    /// a transcode changes what is actually delivered, and the decision has to
-    /// describe the stream being played.
     private func updateGlassSuspension() {
         let demand = GlassPerformanceBudget.demand(
             for: viewModel.sourceMetadata,
-            // What the display was actually switched to, which for a share is
-            // the ONLY place this is known.
             resolvedRange: viewModel.effectiveDynamicRange.bestAvailable,
             probedWidth: viewModel.engineProbedFacts?.videoWidth
         )
@@ -661,9 +548,6 @@ public struct PlayerView: View {
     }
 }
 
-/// Observes the tvOS display manager and reports when an HDMI display-mode switch
-/// finishes, so the HDR veil can fade back in exactly when the panel has settled.
-/// A no-op on platforms without `AVDisplayManager` (e.g. macOS test builds).
 struct DisplaySettleObserver: ViewModifier {
     var onSwitchStart: (() -> Void)? = nil
     let onSettle: () -> Void

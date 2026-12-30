@@ -18,8 +18,6 @@ extension MacDownloads {
         let versionID = version?.id ?? item.selectedVersionID
         let exact = candidates.filter { $0.versionID == versionID }
         if !exact.isEmpty { return exact.count == 1 ? exact.first : nil }
-        // A qualified version ID can differ from the provider ID saved with an older copy.
-        // Never choose between multiple saved files by registry iteration order.
         if let mediaID = version?.playbackMediaSourceID ?? versionID {
             let matches = candidates.filter { $0.managedHTTPSource?.mediaSourceID == mediaID }
             return matches.count == 1 ? matches.first : nil
@@ -112,7 +110,6 @@ extension MacDownloads {
         do {
             probe = try await library.provider.playbackInfo(for: item.id, mediaSourceID: item.selectedVersionID, forceTranscode: true)
         } catch StreamingQualityError.unavailable, StreamingQualityError.unsupported {
-            // A server can offer the original file without a converted rendition.
             probe = nil
         }
         if let probe { await MacPlaybackRequest.video(probe).release(on: library.provider) }
@@ -260,7 +257,6 @@ final class MacDownloadRequest: Identifiable {
 }
 
 extension View {
-    // The card, not the transient menu, owns preparation and the resulting sheet.
     func macDownloadPresentation(_ request: Binding<MacDownloadRequest?>, showsProgress: Bool = false) -> some View {
         overlay {
             if let current = request.wrappedValue {

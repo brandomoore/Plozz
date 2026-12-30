@@ -8,8 +8,6 @@ extension EnvironmentValues {
     @Entry var plozziOSPickerFlight: PlozziOSProfileAvatarFlight?
 }
 
-/// Keep both profiles' backgrounds on the compositor while activation is working
-/// on the main thread. Inserting a SwiftUI mesh for the incoming profile can snap.
 struct PlozziOSPickerBackground: UIViewRepresentable {
     let palette: ThemePalette
     let gradient: Bool
@@ -44,7 +42,6 @@ struct PlozziOSPickerBackground: UIViewRepresentable {
         }
         view.backgroundColor = UIColor(palette.backgroundBase)
         if gradient {
-            // The stock mesh uses unit coordinates, so the same texture fills any viewport.
             let renderer = ImageRenderer(content: AmbientGradientBackground(palette: palette)
                 .frame(width: 256, height: 256))
             let image = renderer.cgImage
@@ -59,7 +56,6 @@ struct PlozziOSPickerBackground: UIViewRepresentable {
     }
 }
 
-/// The name and artwork share one presentation layer throughout the flight.
 @MainActor
 final class PlozziOSProfileAvatarFlight {
     private let tiles = NSMapTable<NSString, UIView>.strongToWeakObjects()
@@ -95,8 +91,6 @@ final class PlozziOSProfileAvatarFlight {
         captionSpace = (10 + name.size.height) * targetSize / avatarSize
         self.profileID = profileID
         let source = viewport.convert(crop, from: window)
-        // Capture on tap, but install the copy in the same update that hides
-        // the original tile; otherwise both names can be visible for one frame.
         placeCapturedIdentity = { [weak viewport] in
             viewport?.fly(identity, from: source, targetSize: targetSize, reduceMotion: reduceMotion)
         }
@@ -179,8 +173,6 @@ final class PlozziOSProfileAvatarFlight {
                 flight.beginTime = snapshot.layer.convertTime(start, from: nil)
                 landsAt = start + flight.duration
                 snapshot.layer.add(flight, forKey: "profile-to-center")
-                // Revealing the cover and changing its theme are independent:
-                // activation can deliver a new palette anywhere along the flight.
                 let dissolve = CABasicAnimation(keyPath: "opacity")
                 dissolve.fromValue = 0
                 dissolve.toValue = 1
@@ -197,8 +189,6 @@ final class PlozziOSProfileAvatarFlight {
             CATransaction.setDisableActions(true)
             backdrop.frame = bounds
             CATransaction.commit()
-            // Rotation / window resize during a hold. Don't restart the flight
-            // for ordinary layout passes caused by Home appearing behind us.
             if let avatar, avatar.center != destination {
                 landsAt = nil
                 avatar.layer.removeAnimation(forKey: "profile-to-center")
@@ -228,8 +218,6 @@ final class PlozziOSProfileAvatarFlight {
     }
 }
 
-/// The marker never renders the artwork. It only locates the tile in the
-/// correct scene's window when tapped, including scrolled or RTL layouts.
 struct PlozziOSAvatarCaptureMarker: UIViewRepresentable {
     let flight: PlozziOSProfileAvatarFlight
     let profileID: String

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Actual player-clock evidence, never reconstructed from a library's watched flag.
 public struct TrackerPlaybackSample: Codable, Equatable, Sendable {
     public let id: UUID
     public let sessionID: UUID
@@ -56,7 +55,6 @@ public enum TrackerPlaybackDeliveryError: Error, Codable, Equatable, Sendable {
     case retryAfter(TimeInterval?)
 }
 
-/// Kept inside the watch outbox, independently of coalesced server-state mutations.
 public struct TrackerPlaybackDelivery: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID { sample.sessionID }
     public let trackerID: String

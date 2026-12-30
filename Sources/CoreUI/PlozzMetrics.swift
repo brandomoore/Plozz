@@ -46,31 +46,12 @@ extension View {
     }
 }
 
-/// The live, density-scaled spacing + sizing tokens, resolved from the active
-/// profile's `UIDensity` and injected into the SwiftUI environment at the app
-/// root (see `RootView`).
-///
-/// This is the runtime counterpart to `PlozzTheme.Metrics`: where `PlozzTheme`
-/// holds the *standard-density* constants (and the tokens that never scale —
-/// corner radii, focus scales, screen edge padding), `PlozzMetrics` holds the
-/// subset that a density change must move: card artwork sizes, the poster wall's
-/// column count, and the gaps between media. Media views read these via
-/// `@Environment(\.plozzMetrics)` so changing the density setting (or switching
-/// to a profile with a different density) restyles the whole media UI live, with
-/// no view rebuild — exactly like the theme palette.
-///
-/// Anything that should *not* change with density (a card's corner radius, the
-/// screen's edge inset) keeps reading the static `PlozzTheme.Metrics` constants.
 public struct PlozzMetrics: Equatable, Sendable {
-    /// The density this snapshot was resolved from.
     public let density: UIDensity
-    /// The multiplier applied to every size/gap below (1.0 == standard).
     public let scale: CGFloat
     public let usesDesktopSizing: Bool
     private let geometryScale: CGFloat
-    /// Applies to the preferred artwork width *before* fitting whole TV cards, never to the fitted slot or gutters.
     let railTextWidthScale: CGFloat
-    /// Touch Home and its editor keep the compact exceptions on phones and narrow windows.
     enum HomeRailFit: Sendable { case independent, compact, poster }
     var homeRailFit: HomeRailFit = .independent
     package var alignsHomeRails: Bool { homeRailFit != .independent }
@@ -91,7 +72,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         return result
     }
 
-    // Each TV rail measures its own viewport after sidebar and safe-area insets.
     func homePosterPeek(in viewport: CGFloat, leadingInset: CGFloat) -> CGFloat? {
         guard let style = homePosterStyle, viewport > leadingInset else { return nil }
         let slot = portraitRowSlotWidth(
@@ -101,7 +81,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         return max(0, slot - 2 * margin) * MediaRailLayout.peekFraction
     }
 
-    /// Resolve the vertical budget once at the page, not in each scrolling card.
     public func fittingRailHeight(_ height: CGFloat, focusStyle: CardFocusStyle, featuredHeight: CGFloat? = nil) -> Self {
         var result = self
         let heading = UIFont.systemFont(ofSize: sectionHeaderFontSize, weight: .bold).lineHeight.rounded(.up)
@@ -131,59 +110,28 @@ public struct PlozzMetrics: Equatable, Sendable {
     public private(set) var posterHeight: CGFloat
     public private(set) var landscapeWidth: CGFloat
     public private(set) var landscapeHeight: CGFloat
-    /// Artwork width for a Continue Watching card.
-    ///
-    /// Narrower than an ordinary landscape card because it is taller (see
-    /// ``ContinueWatchingCardShape/widthScale``). Its preferred width already
-    /// includes growth for the playback label; do not apply it again when fitting a row.
-    ///
-    /// It has to. This card carries its text *inside* the artwork ("S1, E12 ·
-    /// 17m", on one line, beside a play glyph and a progress bar) rather than in
-    /// a caption underneath that can wrap or grow. The text tracks the reader's
-    /// chosen size while a density-scaled card does not, so at a large text size
-    /// the label simply ran out of card and truncated to "S1, E1 · 4…" — the
-    /// episode you are being told about, cut off. A card whose contents are fixed
-    /// to the text they hold has to be sized by that text.
     public private(set) var continueWatchingWidth: CGFloat
     private let continueWatchingTargetWidth: CGFloat
-    /// Inset between a media card's glass surface and its artwork — shared by
-    /// poster *and* landscape cards so the glass border is a uniform thickness.
     public let cardInset: CGFloat
 
     // MARK: Circular tile sizes (scaled)
 
-    /// Diameter of an artist's circular focus tile (density-scaled).
     public let artistTileDiameter: CGFloat
-    /// Diameter of a cast member's circular focus tile (density-scaled).
     public private(set) var castTileDiameter: CGFloat
-    /// Clearance between a circular avatar and its focus glass halo (scaled).
     public let circleFocusPadding: CGFloat
 
     // MARK: Focus caption movement (scaled)
 
-    /// Distance a focused tile's caption drops on focus (scaled). Shared by the
-    /// circular artist/cast tiles and the borderless cards.
-    ///
-    /// Use ``focusCaptionPush(for:)`` at any call site that knows the focus
-    /// style — how far a card grows depends on it, and so does how far its
-    /// caption has to move to stay clear.
     public let focusCaptionPush: CGFloat
 
     // MARK: Borderless ("Posters") card style (scaled)
 
-    /// Horizontal breathing room reserved on each side of a borderless card inside
-    /// its slot, so cards separate and the focus outline has room (scaled).
     public let borderlessCardSideMargin: CGFloat
 
-    /// Full-width card progress matches the Detailed resume bar, including density and Dynamic Type.
     public var progressBarHeight: CGFloat { resumeChipBarHeight }
 
-    /// Leg length of the "unwatched" corner flag, density-scaled and floored at
-    /// `PlozzTheme.Metrics.unwatchedFlagMinSize` so it grows with the display-size
-    /// setting yet never shrinks below a clearly-visible minimum on tiny cards.
     public private(set) var unwatchedFlagSize: CGFloat
 
-    /// Density-scaled watched check: a 20pt minimum on touch, 36pt on TV.
     public private(set) var watchedBadgeSize: CGFloat
     private var fittedPosterIndicatorWidth: CGFloat?
 
@@ -198,8 +146,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         max(minimum, MediaWatchIndicatorStyle.floatingInset(for: watchedBadgeSize))
     }
 
-    /// A purely proportional mark disappears into a small poster's rounded corner.
-    /// Keep the whole flag or badge legible without using the full-card minimum.
     public func fittingPosterIndicators(toWidth width: CGFloat) -> Self {
         var result = self
         result.fittedPosterIndicatorWidth = width
@@ -211,88 +157,42 @@ public struct PlozzMetrics: Equatable, Sendable {
 
     // MARK: Media spacing (scaled)
 
-    /// Gap between adjacent media cards in a rail and gutter in a poster grid —
-    /// one value so a rail and a grid never disagree.
     public let cardSpacing: CGFloat
     public let gridSpacing: CGFloat
-    /// Vertical gap between stacked rows / sections on a screen.
     public let rowSpacing: CGFloat
-    /// Gap between a section's title and the row/grid beneath it.
     public let sectionTitleSpacing: CGFloat
-    /// Headroom above a rail so a focused card's upward lift isn't clipped.
     public let railTopPadding: CGFloat
-    /// Room below a rail for a focused card's lift + drop shadow.
     public let railVerticalPadding: CGFloat
-    /// Vertical room reserved *inside* a clipping rail for a focused card's lift +
-    /// drop shadow (see `PlozzTheme.Metrics.railShadowClearance`). The rail pads
-    /// its content by this on top and bottom, then negates it in layout via
-    /// `railTopClearanceOffset` / `railBottomClearanceOffset` so the row keeps its
-    /// real height and the clip simply grows to clear the shadow.
     public let railShadowClearance: CGFloat
-    /// Negative top padding applied to a rail's scroll view to cancel the extra
-    /// `railShadowClearance` headroom, restoring the intended `railTopPadding`.
     public var railTopClearanceOffset: CGFloat { railClearanceOffset(for: railTopPadding) }
-    /// Negative bottom padding applied to a rail's scroll view to cancel the extra
-    /// `railShadowClearance` room, restoring the intended `railVerticalPadding`.
     public var railBottomClearanceOffset: CGFloat { railClearanceOffset(for: railVerticalPadding) }
-    /// Negative outer padding that cancels `railShadowClearance` down to an
-    /// arbitrary `desired` rail inset, for rails whose top/bottom insets aren't the
-    /// standard `railTopPadding`/`railVerticalPadding` (e.g. cast or music rails).
-    /// Pairs with a `.padding(.vertical, railShadowClearance)` *inside* the clip:
-    /// the net inset is exactly `desired`, so the row keeps its design height while
-    /// the clip still grows enough to clear the focused card's shadow.
     public func railClearanceOffset(for desired: CGFloat) -> CGFloat { desired - railShadowClearance }
 
     // MARK: Poster grid
 
-    /// Column count for the shared dense poster wall (library + search).
     public let posterGridColumns: Int
 
     // MARK: Caption fonts (scaled)
 
-    /// Point size for a media card's title line, scaled with density so the text
-    /// grows/shrinks with the card instead of staying fixed. At standard density
-    /// this matches the platform `.subheadline` size, so standard looks unchanged.
     public let cardTitleFontSize: CGFloat
-    /// Point size for a media card's subtitle/metadata line, scaled with density.
     public let cardSubtitleFontSize: CGFloat
-    /// Poster captions use a smaller touch text style without shrinking landscape or TV captions.
     public let posterTitleFontSize: CGFloat
     public let posterSubtitleFontSize: CGFloat
-    /// Artwork status-cue typography and insets. These scale with card density but
-    /// retain explicit floors so compact poster walls never make the cue illegible.
     public let cardStatusCueFontSize: CGFloat
     public let cardStatusCueHorizontalPadding: CGFloat
     public let cardStatusCueVerticalPadding: CGFloat
-    /// Resume-chip metrics — the play glyph + progress bar + "… left" line drawn
-    /// on landscape artwork (Continue Watching cards and episode cards on every
-    /// platform). Sized per-platform: tvOS uses its tuned 10-foot constants, iOS
-    /// derives from real text styles so it tracks Dynamic Type natively.
     public let resumeChipFontSize: CGFloat
     public let resumeChipInset: CGFloat
     let releaseCaptionInset: CGFloat
     public let resumeChipBarWidth: CGFloat
     public let resumeChipBarHeight: CGFloat
-    /// Edge length of the trailing accessory (download state) on a resume chip.
     public let resumeChipAccessorySize: CGFloat
-    /// Height of the resume progress bar inside a hero Play button.
-    ///
-    /// Bigger than the card chip's bar — a hero button is a much larger target
-    /// carrying much larger type — and, like it, grown on a damped curve as the
-    /// reader's text size goes up. Without that it stayed a hairline under a
-    /// button whose label had doubled.
     public let heroProgressBarHeight: CGFloat
-    /// Artwork "…" menu: glyph size, tap-target edge, and inset from the artwork
-    /// edge. Sized as a CONTROL (finger/remote), not to match nearby text — which
-    /// is why it doesn't ride `resumeChipAccessorySize`.
     public let artworkMenuGlyphSize: CGFloat
     public let artworkMenuTargetSize: CGFloat
     public let artworkMenuInset: CGFloat
-    /// Point size for a section/row header, scaled with density but *dampened*
-    /// (see `PlozzTheme.Metrics.headerScaleDamping`) so headers stay anchored.
     public let sectionHeaderFontSize: CGFloat
 
-    /// The general poster wall's columns, carrying the scaled gutter.
     public var posterColumns: [GridItem] {
         Array(
             repeating: GridItem(.flexible(), spacing: gridSpacing, alignment: .top),
@@ -300,7 +200,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         )
     }
 
-    /// Library grids use a roomier default without changing the other density presets.
     public var libraryPosterColumns: [GridItem] {
         Array(
             repeating: GridItem(.flexible(), spacing: gridSpacing, alignment: .top),
@@ -308,28 +207,16 @@ public struct PlozzMetrics: Equatable, Sendable {
         )
     }
 
-    /// The layout width reserved for one landscape card in a rail — its full
-    /// glass-surface width (artwork + both insets) so `cardSpacing` lands as a
-    /// true visible gap between cards rather than overlapping the glass.
     public var landscapeCardSlotWidth: CGFloat {
         landscapeWidth + cardInset * 2
     }
 
-    /// How far a focused tile's caption drops, for the focus style in use.
-    ///
-    /// The push is only ever there to keep a growing card off its own title, so
-    /// it has to follow how far the card actually grows: the highlight style
-    /// grows about twice as far past its resting size as the outlined one, and a
-    /// caption that stays put gets sat on. The reserved gap slot and the caption's
-    /// own offset must both come from here, or the card's footprint changes with
-    /// focus and the whole row shifts.
     public func focusCaptionPush(for focusStyle: CardFocusStyle) -> CGFloat {
         guard geometryScale == 1 else { return 0 }
         guard focusStyle == .highlight else { return focusCaptionPush }
         return (focusCaptionPush * PlozzTheme.Metrics.highlightCaptionPushRatio).rounded()
     }
 
-    /// Artwork dimensions shared by real cards and their Settings illustrations.
     public func artworkSize(
         for style: PosterCardView.Style,
         showsSeriesArtwork: Bool = false,
@@ -349,9 +236,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         }
     }
 
-    /// Exact rail footprint for a shared media card. Home uses this instead of a
-    /// separate iOS width table so the slot can never be wider than the rendered
-    /// surface and create invisible inter-card spacing.
     public func cardSlotWidth(
         for style: PosterCardView.Style,
         cardStyle: CardStyle,
@@ -365,10 +249,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         return artworkWidth + sideInset * 2
     }
 
-    /// The leading padding for a row's cards that lines the first card's visible
-    /// edge up with a title inset by `titleInset`. A borderless card's artwork
-    /// sits `borderlessCardSideMargin` inside its slot, so its slot starts that
-    /// much before the title; a framed card's surface fills its slot.
     public func cardRowLeadingPadding(_ titleInset: CGFloat, cardStyle: CardStyle) -> CGFloat {
         switch cardStyle {
         case .framed: titleInset
@@ -376,9 +256,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         }
     }
 
-    /// Fits the visible surface, including the partial final poster, rather than
-    /// counting invisible side margins as artwork. The viewport already excludes
-    /// navigation safe-area insets. Browse grids keep their own sizing.
     public func portraitRowSlotWidth(
         viewportWidth: CGFloat, leadingInset: CGFloat, cardStyle: CardStyle, showsCaption: Bool = true
     ) -> CGFloat {
@@ -413,8 +290,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         #else
         let peek: CGFloat? = nil
         #endif
-        // Rounding up at larger sizes can make Huge artwork smaller than Large:
-        // the same number of cards would have to share the row with wider gaps.
         let preferred = MediaRailLayout.wholeCards(
             available: available, preferredSlot: targetWidth + 2 * inset, spacing: cardSpacing, sideMargin: inset,
             rounding: enlargedText || scale > 1 ? .down : .toNearestOrAwayFromZero
@@ -438,8 +313,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         return result
     }
 
-    /// These metrics with portrait posters scaled by `factor`, for a surface
-    /// that wants more of them on screen.
     public func scalingPosters(by factor: CGFloat) -> PlozzMetrics {
         var metrics = self
         metrics.posterWidth = (posterWidth * factor).rounded()
@@ -475,14 +348,11 @@ public struct PlozzMetrics: Equatable, Sendable {
         let artworkWidth: CGFloat
         if isPhone {
             let span = available - strideOverhead
-            // Default shows one full picture and half the next, excluding the gap.
-            // Keep the compact densities at their existing readable widths.
             let target = scale < 1
                 ? continueWatchingTargetWidth / scale * ((1 + scale) / 2)
                 : span / 1.5 * sizeScale
             artworkWidth = max(1, min(span, target))
         } else {
-            // Keep the same whole columns even when Home aligns the reveal to a poster.
             let standardColumns = min(4, max(2, floor(available / (220 + strideOverhead))))
             let columns = max(1, Int(floor(standardColumns / sizeScale)))
             artworkWidth = max(1, MediaRailLayout.slotWidth(
@@ -499,7 +369,6 @@ public struct PlozzMetrics: Equatable, Sendable {
 
     // MARK: Concentric card corner radii (derived)
 
-    /// Touch artwork keeps the same rounding across responsive card sizes.
     public var posterArtworkCornerRadius: CGFloat {
         geometryScale < 1 ? PlozzTheme.Metrics.touchMediaCornerRadius : PlozzTheme.Metrics.posterArtCornerRadius
     }
@@ -508,18 +377,14 @@ public struct PlozzMetrics: Equatable, Sendable {
         geometryScale < 1 ? PlozzTheme.Metrics.touchMediaCornerRadius : PlozzTheme.Metrics.mediumMediaCornerRadius
     }
 
-    /// Keep the glass frame concentric with the artwork at every card size.
     public var posterCardCornerRadius: CGFloat {
         posterArtworkCornerRadius + cardInset
     }
 
-    /// Outer (glass) corner radius for a landscape / music media card, derived
-    /// from its inner media radius + `cardInset` for the same concentric border.
     public var landscapeCardCornerRadius: CGFloat {
         landscapeArtworkCornerRadius + cardInset
     }
 
-    /// Touch posters have no glass inset; TV retains its existing outer rounding.
     public var borderlessPosterCornerRadius: CGFloat {
         geometryScale < 1 ? posterArtworkCornerRadius : posterCardCornerRadius
     }
@@ -530,18 +395,14 @@ public struct PlozzMetrics: Equatable, Sendable {
 
     // MARK: Caption corner-clearance (derived)
 
-    /// Bottom corner clearance beyond `cardInset`; also the horizontal
-    /// clearance on TV. Touch captions use a separate, smaller horizontal inset.
     public var posterCaptionInset: CGFloat {
         max(posterCardCornerRadius * PlozzTheme.Metrics.captionCornerClearanceFactor - cardInset, 0)
     }
 
-    /// Landscape / music card counterpart of `posterCaptionInset`.
     public var landscapeCaptionInset: CGFloat {
         max(landscapeCardCornerRadius * PlozzTheme.Metrics.captionCornerClearanceFactor - cardInset, 0)
     }
 
-    /// Horizontal clearance from the artwork edge, independent of bottom rounding.
     public var posterCaptionHorizontalInset: CGFloat {
         geometryScale < 1 ? PlozzTheme.Metrics.touchCaptionHorizontalInset : posterCaptionInset
     }
@@ -550,37 +411,26 @@ public struct PlozzMetrics: Equatable, Sendable {
         geometryScale < 1 ? PlozzTheme.Metrics.touchCaptionHorizontalInset : landscapeCaptionInset
     }
 
-    /// Resting artwork-to-caption gap; focus travel is reserved separately on TV.
     public var posterCaptionTopSpacing: CGFloat {
         geometryScale < 1 ? 4 : PlozzTheme.Metrics.cardCaptionSpacing
     }
 
-    /// Landscape / music card counterpart of `posterCaptionTopSpacing`.
     public var landscapeCaptionTopSpacing: CGFloat {
         geometryScale < 1 ? 4 : PlozzTheme.Metrics.cardCaptionSpacing
     }
 
-    /// Shared resting clearance for native media and library captions. Native
-    /// focus margins are drawing overflow, not space in the artwork layout slot.
     public var nativePosterCaptionSpacing: CGFloat { landscapeCaptionTopSpacing }
 
-    /// Native poster artwork overflow needs clearance above the focused caption.
     public var nativePosterCaptionFocusTravel: CGFloat {
         max(focusCaptionPush, PlozzTheme.Metrics.nativeFocusCaptionMinimumPush)
     }
 
-    /// - Parameter dynamicTypeSize: the reader's current text size. Pass the
-    ///   view's `\.dynamicTypeSize` so the metrics REBUILD when it changes —
-    ///   typography here is sampled once at construction, so without that
-    ///   dependency the whole table stays frozen at whatever the size was on
-    ///   launch and a text-size change only takes effect on relaunch.
+    /// Typography is sampled at initialization. Pass the view's Dynamic Type size so changes
+    /// invalidate the metrics without a relaunch.
     public init(density: UIDensity, dynamicTypeSize: DynamicTypeSize = .large) {
         self.init(density: density, geometryScale: 1, dynamicTypeSize: dynamicTypeSize)
     }
 
-    /// Touch-sized geometry for the shared card system. Typography still follows
-    /// the platform's native Dynamic Type metrics; only physical card geometry,
-    /// insets, overlays, and spacing are reduced from the 10-foot tvOS scale.
     public static func touch(
         density: UIDensity,
         dynamicTypeSize: DynamicTypeSize = .large
@@ -588,8 +438,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         PlozzMetrics(density: density, geometryScale: 0.5, dynamicTypeSize: dynamicTypeSize)
     }
 
-    /// Desktop artwork width limits; controls and typography keep the touch
-    /// system's native sizing rather than growing with the pictures.
     public static func desktop(
         density: UIDensity,
         dynamicTypeSize: DynamicTypeSize = .large
@@ -642,11 +490,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         self.usesDesktopSizing = usesDesktopSizing
 
         #if canImport(UIKit)
-        // Resolve typography against the size we were HANDED rather than whatever
-        // the process-wide trait collection happens to hold. Two reasons: the
-        // caller's `\.dynamicTypeSize` is the value SwiftUI actually invalidates
-        // on, and sampling a global would silently disagree with it in previews,
-        // on a secondary scene, or mid-transition.
         let typeTraits = UITraitCollection(
             preferredContentSizeCategory: dynamicTypeSize.plozzContentSizeCategory
         )
@@ -659,15 +502,11 @@ public struct PlozzMetrics: Equatable, Sendable {
         #endif
 
         func step(_ base: CGFloat) -> CGFloat { (base * s).rounded() }        /// Like `step`, but only applies `damping` of the density deviation from
-        /// 1.0 — so `damping: 1` behaves exactly like `step`, `damping: 0` stays
-        /// fixed at the base, and values between let an element nod to density
-        /// without scaling 1:1 with the cards.
         func damped(_ base: CGFloat, _ damping: CGFloat) -> CGFloat {
             let effectiveScale = 1 + (densityScale - 1) * damping
             return (base * effectiveScale).rounded()
         }
 
-        // Desktop artwork has its own targets; other surfaces retain theme geometry.
         self.posterWidth = usesDesktopSizing
             ? DesktopMediaRailLayout.posterMaximum * densityScale : step(PlozzTheme.Metrics.posterWidth)
         self.posterHeight = usesDesktopSizing ? self.posterWidth * 1.5 : step(PlozzTheme.Metrics.posterHeight)
@@ -675,22 +514,12 @@ public struct PlozzMetrics: Equatable, Sendable {
             ? DesktopMediaRailLayout.landscapeMaximum * densityScale : step(PlozzTheme.Metrics.landscapeWidth)
         self.landscapeHeight = usesDesktopSizing ? self.landscapeWidth * 9 / 16 : step(PlozzTheme.Metrics.landscapeHeight)
 
-        // How much bigger the reader has asked the chip's text style to be. 1 at
-        // the default size on every platform, so nothing below changes until
-        // someone actually turns text up.
         let chipTypeGrowth: CGFloat
         #if canImport(UIKit)
         chipTypeGrowth = scaled(.subheadline, 100) / 100
         #else
         chipTypeGrowth = 1
         #endif
-        // Damped and capped rather than followed 1:1. The chip is not all text —
-        // its inset, play glyph and progress bar are fixed — so matching the type
-        // growth exactly would over-widen the card, and at the accessibility sizes
-        // it would run past the width of a phone. Past the cap the text scales
-        // itself down instead (see `ResumeChipOverlay`), which keeps the label
-        // whole; growing the card is what stops that being necessary for the
-        // ordinary large sizes people actually use.
         let cardTypeGrowth = min(1.6, max(1, 1 + (chipTypeGrowth - 1) * 0.75))
         #if os(tvOS)
         self.railTextWidthScale = geometryScale == 1 ? cardTypeGrowth : 1
@@ -722,48 +551,20 @@ public struct PlozzMetrics: Equatable, Sendable {
 
         self.cardSpacing = usesDesktopSizing ? damped(26, 0.5) : step(PlozzTheme.Metrics.cardSpacing)
         self.gridSpacing = usesDesktopSizing ? damped(26, 0.5) : step(PlozzTheme.Metrics.gridSpacing)
-        // Inter-row dead space is dampened so it doesn't grow 1:1 with the cards
-        // — that's what keeps the next row peeking into view at high densities.
         self.rowSpacing = damped(usesDesktopSizing ? 40 : PlozzTheme.Metrics.rowSpacing, PlozzTheme.Metrics.rowSpacingDamping)
-        // The header-to-row gap follows the (dampened) header type so each header
-        // keeps hugging its own row at every density.
         self.sectionTitleSpacing = damped(PlozzTheme.Metrics.sectionTitleSpacing, PlozzTheme.Metrics.headerScaleDamping)
         self.railTopPadding = step(PlozzTheme.Metrics.railTopPadding)
         self.railVerticalPadding = step(PlozzTheme.Metrics.railVerticalPadding)
-        // The lift portion scales with the card; the shadow's own reach is a fixed
-        // pixel size (radius 20 + y 10) that must NOT shrink at low density or it
-        // would clip, so it's added unscaled.
         self.railShadowClearance = step(PlozzTheme.Metrics.railShadowLiftAllowance)
             + PlozzTheme.Metrics.railShadowFixedExtent
 
         self.posterGridColumns = density.posterGridColumns
 
-        // Caption fonts scale with density AND with the reader's text size.
-        //
-        // The title's base is the live platform `.subheadline` size, so it has
-        // always tracked Dynamic Type. The subtitle multiplied a hard-coded
-        // constant instead, so a card's metadata line ("2022 · 45m left") stayed
-        // the same size no matter how large the reader set their text — the title
-        // above it grew and the line under it didn't.
-        //
-        // `UIFontMetrics.scaledValue(for:)` fixes that without changing how
-        // anything looks today: at the default content size it returns the base
-        // unchanged, so standard density on both platforms is byte-identical, and
-        // it grows on the `.subheadline` curve from there — the same curve the
-        // title already follows.
         #if os(tvOS)
         let baseTitleFontSize = preferred(.subheadline)
-        // tvOS keeps its own tuned constant (20 against a 29pt title), scaled on
-        // the same curve as the title so it tracks the reader's text size.
         let baseSubtitleFontSize = scaled(.subheadline, PlozzTheme.Metrics.cardSubtitleFontSize)
         #elseif canImport(UIKit)
         let baseTitleFontSize = preferred(.subheadline)
-        // iOS/iPadOS: one step BELOW the title. `cardSubtitleFontSize` is a tvOS
-        // value (20 reads as secondary against a 29pt title) and applying it here
-        // made the metadata line 20pt against a 15pt title — the caption was
-        // literally larger than the title it described. `.footnote` sits directly
-        // under `.subheadline`, restoring the hierarchy, and being a real text
-        // style it tracks Dynamic Type natively.
         let baseSubtitleFontSize = preferred(.footnote)
         #else
         let baseTitleFontSize = PlozzTheme.Metrics.cardTitleFontSizeFallback
@@ -779,18 +580,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         self.posterSubtitleFontSize = self.cardSubtitleFontSize
         #endif
 
-        // Resume chip. iOS/iPadOS derives from `.subheadline` so the chip sits with
-        // the card's own typography, rather than inheriting tvOS point sizes (which
-        // read as enormous on a handset — the same trap the card caption fell into).
-        //
-        // tvOS keeps its tuned 10-foot constants as the BASE and scales them on the
-        // `.subheadline` curve, the same way the tvOS card subtitle already does.
-        // `UIFontMetrics` is fully available on tvOS (`tvos(11.0)`), and at the
-        // default content size `scaledValue(for:)` returns the base unchanged.
-        //
-        // The bar is the exception on BOTH platforms: its tuned size is kept at
-        // the default text size and only ever scaled UP from there — see
-        // `barTypeScale`.
         #if os(tvOS)
         let baseChipFont = scaled(.subheadline, PlozzTheme.Metrics.resumeChipFontSize)
         let baseChipInset = scaled(.subheadline, PlozzTheme.Metrics.resumeChipInset)
@@ -802,10 +591,8 @@ public struct PlozzMetrics: Equatable, Sendable {
         let baseChipFont = preferred(.subheadline)
         let baseChipInset: CGFloat = 12
         let barScale = barTypeScale(scaled(.subheadline, 100) / 100)
-        // 38 × 6 at the default text size, exactly as they were tuned.
         let baseChipBarWidth = 38 * barScale
         let baseChipBarHeight = 6 * barScale
-        // Matches the chip's cap height closely enough to sit on the same baseline.
         let baseChipAccessory = preferred(.subheadline) + 6
         #else
         let baseChipFont = PlozzTheme.Metrics.resumeChipFontSize
@@ -817,17 +604,13 @@ public struct PlozzMetrics: Equatable, Sendable {
         self.resumeChipFontSize = (baseChipFont * densityScale).rounded()
         self.resumeChipInset = (baseChipInset * densityScale).rounded()
         #if os(tvOS)
-        // Match the touch footer's 12 pt at TV scale, with room for the native focus lift.
         self.releaseCaptionInset = (scaled(.subheadline, 24) * densityScale).rounded()
         #else
         self.releaseCaptionInset = resumeChipInset
         #endif
         self.resumeChipBarWidth = (baseChipBarWidth * densityScale).rounded()
-        // Floored: a sub-pixel bar disappears entirely at micro density.
         self.resumeChipBarHeight = max((baseChipBarHeight * densityScale).rounded(), 3)
         self.resumeChipAccessorySize = (baseChipAccessory * densityScale).rounded()
-        // Hero Play button bar. Same rule: the tuned height at the default text
-        // size, scaled up only as the reader's text grows.
         #if os(tvOS)
         let heroBarBase: CGFloat = 10
         #else
@@ -843,14 +626,10 @@ public struct PlozzMetrics: Equatable, Sendable {
             3
         )
 
-        // Same treatment for the artwork "…" affordance: tuned tvOS constants as the
-        // base, scaled on the `.headline` curve the iOS branch below already uses.
         #if os(tvOS)
         let baseMenuGlyph = scaled(.headline, PlozzTheme.Metrics.artworkMenuGlyphSize)
         let baseMenuTarget = scaled(.headline, PlozzTheme.Metrics.artworkMenuTargetSize)
         #elseif canImport(UIKit)
-        // Match the episode rows' existing, proven affordance: a bold `.headline`
-        // glyph in a 44pt target.
         let baseMenuGlyph = preferred(.headline)
         let baseMenuTarget: CGFloat = 44
         #else
@@ -858,8 +637,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         let baseMenuTarget = PlozzTheme.Metrics.artworkMenuTargetSize
         #endif
         self.artworkMenuGlyphSize = (baseMenuGlyph * densityScale).rounded()
-        // Floored at 44: density must never shrink a control below the comfortable
-        // touch minimum.
         self.artworkMenuTargetSize = max((baseMenuTarget * densityScale).rounded(), 44)
         self.artworkMenuInset = (PlozzTheme.Metrics.artworkMenuInset * densityScale).rounded()
         #if os(tvOS)
@@ -905,8 +682,6 @@ public struct PlozzMetrics: Equatable, Sendable {
             (statusCueVerticalPadding * densityScale).rounded(),
             statusCueMinVerticalPadding
         )
-        // Section headers scale with density but dampened, so they anchor the page
-        // hierarchy instead of ballooning/shrinking 1:1 with the cards.
         let headerBase = damped(PlozzTheme.Metrics.sectionHeaderFontSize, PlozzTheme.Metrics.headerScaleDamping)
         #if os(tvOS)
         self.sectionHeaderFontSize = scaled(.headline, headerBase)
@@ -915,8 +690,6 @@ public struct PlozzMetrics: Equatable, Sendable {
         #endif
     }
 
-    /// The standard-density snapshot, used as the environment default so any view
-    /// that hasn't yet been wired to a profile still renders at standard density.
     public static let standard = PlozzMetrics(density: .standard)
 }
 
@@ -927,8 +700,6 @@ private struct PlozzMetricsKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// The live, density-scaled media metrics for the active profile, injected at
-    /// the app root. Media views read this so a density change restyles them live.
     var plozzMetrics: PlozzMetrics {
         get { self[PlozzMetricsKey.self] }
         set { self[PlozzMetricsKey.self] = newValue }
@@ -939,13 +710,6 @@ public extension EnvironmentValues {
 
 #if canImport(UIKit)
 extension DynamicTypeSize {
-    /// The UIKit content-size category matching this SwiftUI size.
-    ///
-    /// `PlozzMetrics` resolves typography through `UIFontMetrics`, which is a
-    /// UIKit API, while the value SwiftUI invalidates views on is
-    /// `\.dynamicTypeSize`. Mapping across explicitly keeps the two in agreement
-    /// instead of letting the metrics read a process-wide category that SwiftUI
-    /// never told them about.
     var plozzContentSizeCategory: UIContentSizeCategory {
         switch self {
         case .xSmall: return .extraSmall
@@ -964,22 +728,6 @@ extension DynamicTypeSize {
         }
     }
 }
-/// How much a progress bar grows for a given growth in the reader's text size.
-///
-/// Returns **exactly 1 at the default text size**, which is the important part:
-/// the tuned bar sizes are right as they are, and were never the complaint. The
-/// bar only looked short when the text around it had grown and it had not, so
-/// this only ever scales *up* from a size that is already correct.
-///
-/// Damped and capped rather than tracking the type curve: a bar that matched it
-/// 1:1 became a slab and the loudest thing on the card. It is applied to both
-/// dimensions, since a bar that grew only in height would go from short to
-/// stubby.
-///
-/// Width growth is safe here only because the bar is flexible where it shares a
-/// line with a label (see `ResumeProgressCapsule.flexesToFitRow`): this is a
-/// ceiling it may reach, not a width it insists on, so a long label still takes
-/// what it needs first.
 private func barTypeScale(_ typeGrowth: CGFloat) -> CGFloat {
     min(1.7, 1 + (max(1, typeGrowth) - 1) * 0.5)
 }

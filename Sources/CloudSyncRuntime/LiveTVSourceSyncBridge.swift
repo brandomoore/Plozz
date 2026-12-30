@@ -268,7 +268,6 @@ public final class LiveTVSourceSyncBridge {
     private func save(
         _ value: LiveTVSourcesConfiguration, replacing original: LiveTVSourcesConfiguration, profileID: String
     ) throws {
-        // Do not suspend between validating a local edit and committing through the approval policy.
         guard try load(profileID) == original else { throw CancellationError() }
         let sourceStore = store(profileID)
         if let policy = sourceStore as? any LiveTVPortableSourcesStoring {
@@ -284,8 +283,6 @@ public final class LiveTVSourceSyncBridge {
         let pending = profiles.pendingSyncedDeletionProfileIDs
         guard let value = defaults.object(forKey: removedKey) else { return pending }
         guard let ids = value as? [String] else { throw LiveTVPortableStateError.invalidRecord }
-        // Match portable-state removal: a restored roster entry supersedes an old
-        // removal marker, but a pending deletion placeholder still cannot publish.
         return Set(ids).subtracting(profiles.profilesForSync.map(\.id)).union(pending)
     }
 

@@ -3,18 +3,8 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Settings → Libraries → *server* → **Watching as** (Jellyfin / Emby).
-///
-/// A page rather than an inline list, and reachable even when there's only one
-/// user signed in. You can't tell that the person you want is missing until you
-/// look — so "sign in as someone else" has to live where you go to look, which
-/// means the row must always open something.
-///
-/// Plex has its own page (`PlexLinkedUserDetailView`): its Home users come from
-/// one account, so that list is fetched rather than assembled from sign-ins.
 struct ServerUserDetailView: View {
     let scope: ProfileLibrariesScope
-    /// Identifies the server whose sign-ins are listed.
     let serverKey: String
 
     @Environment(\.themePalette) private var palette
@@ -79,7 +69,6 @@ struct ServerUserDetailView: View {
         }
     }
 
-    /// Signing in an additional user, from where you'd discover one is missing.
     private func addUserPanel(_ group: ServerAccountGroup) -> some View {
         SettingsPanel {
             Button {
@@ -97,8 +86,6 @@ struct ServerUserDetailView: View {
         }
     }
 
-    /// Exactly one sign-in represents the profile on a server, so choosing one
-    /// deselects the rest.
     private func choose(_ chosen: Account, in group: ServerAccountGroup) {
         for account in group.accounts {
             scope.onSetAccountIncluded(account.id, account.id == chosen.id)

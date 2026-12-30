@@ -37,7 +37,6 @@ struct ShareBluRayFolder: Sendable {
             && (components.count == 1 || components.dropLast().last?.lowercased() == "bdmv")
     }
 
-    /// Keep the real index path as identity, but classify using the movie folder.
     static func classificationPath(_ path: String) -> String {
         guard isIndex(path) else { return path }
         let root = contentDirectory(path)

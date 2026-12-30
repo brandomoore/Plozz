@@ -4,7 +4,6 @@ import CoreUI
 import MediaDownloads
 import SwiftUI
 
-/// The single-item counterpart of the season manager, always hosted in the detail toolbar.
 struct PlozziOSDetailDownloadButton: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @State private var downloadRecord: DownloadedMediaRecord?

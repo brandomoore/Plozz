@@ -233,7 +233,6 @@ struct MacCustomRowSources: View {
             List {
                 if !sources.isEmpty {
                     Section("Selected (\(sources.count))") {
-                        // A selected row and the checkbox below must have distinct List identities.
                         ForEach(sources, id: \.self) { source in
                             HStack {
                                 VStack(alignment: .leading) {

@@ -1,34 +1,20 @@
 import Foundation
 
 public extension PlaybackDiagnostics {
-    /// How a live channel's HLS session is tracking its playlist: the route the
-    /// engine chose, how far behind the edge it plays, how deep the rewind
-    /// window is, and what AVPlayer's access and error logs say about getting
-    /// segments in. Values are raw numbers; the overlay formats them.
     struct LiveStreamFacts: Equatable, Sendable {
-        /// The engine's route, e.g. `Native HLS` or `Ingest (loopback HLS)`.
         public var route: String? // l10n:content — developer-facing engine route name
-        /// The playlist type AVPlayer reports: `LIVE`, `EVENT` or `VOD`.
         public var playlistType: String? // l10n:content — HLS protocol token
         public var behindLiveSeconds: Double?
-        /// The seekable window's length: how far back the stream can be rewound.
         public var windowSeconds: Double?
-        /// EXT-X-PROGRAM-DATE-TIME at the playhead, when the playlist carries it.
         public var programDate: Date?
-        /// From AVPlayer asking for the playlist to its first frame.
         public var startupSeconds: Double?
-        /// From the tune to the first frame on screen, as the viewer waited it.
         public var tuneToFirstFrameSeconds: Double?
-        /// Variant switches: each new access-log event after the first.
         public var variantSwitches: Int?
         public var segmentRequests: Int?
         public var bytesTransferred: Int64?
-        /// Segments that arrived after they were due.
         public var overdueSegments: Int?
         public var errorCount: Int?
-        /// The last error-log entry's HTTP status, or NSURLError code.
         public var lastErrorStatus: Int?
-        /// The variant playing now: its picture size and declared bandwidth.
         public var variantWidth: Int?
         public var variantHeight: Int?
         public var variantBitrate: Double?
@@ -55,10 +41,8 @@ public extension PlaybackDiagnostics {
             self.lastErrorStatus = lastErrorStatus
         }
 
-        /// One access-log event, reduced to what the totals need.
         public struct AccessEvent: Equatable, Sendable {
             public var playbackType: String?
-            /// The variant's declared BANDWIDTH; negative when unknown.
             public var indicatedBitrate: Double = -1
             public var startupTime: Double
             public var mediaRequests: Int
@@ -78,8 +62,8 @@ public extension PlaybackDiagnostics {
             }
         }
 
-        /// Fold an item's access log in. AVFoundation opens a new event per
-        /// variant switch and reports negative values for "unknown".
+        /// AVFoundation starts a new access event on each variant switch and reports
+        /// unknown values as negative numbers.
         public mutating func apply(accessLog events: [AccessEvent]) {
             guard let last = events.last else { return }
             playlistType = last.playbackType.flatMap { $0.isEmpty ? nil : $0 }
@@ -93,13 +77,11 @@ public extension PlaybackDiagnostics {
             overdueSegments = events.reduce(0) { $0 + max(0, $1.downloadOverdue) }
         }
 
-        /// `5:42 · 1:58:00 window`-style summary pieces for the overlay.
         public var windowText: String? {
             guard let windowSeconds, windowSeconds.isFinite, windowSeconds > 0 else { return nil }
             return PlaybackDiagnostics.formatTimecode(windowSeconds)
         }
 
-        /// `1280×720 · 3.2 Mbps`: what the stream has switched to right now.
         public var variantText: String? { // l10n:content — developer-facing figures
             var parts: [String] = []
             if let variantWidth, let variantHeight, variantWidth > 0, variantHeight > 0 {

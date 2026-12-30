@@ -1,8 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Keeps diagnostics out of the visible transport, Info/Cast card, and menus.
-/// Controls own their geometry; the diagnostics never move or take focus from them.
 struct TelevisionDiagnosticsPlacement<Content: View>: View {
     let controlsLayout: SubtitleControlsLayout?
     @ViewBuilder var content: (CGFloat) -> Content
@@ -14,8 +12,6 @@ struct TelevisionDiagnosticsPlacement<Content: View>: View {
             if !space.isEmpty {
                 ViewThatFits(in: .vertical) {
                     content(space.width)
-                    // A tall menu can leave no readable room. Restore the complete
-                    // panel when it closes rather than clip data or cover controls.
                     Color.clear
                 }
                 .frame(width: space.width, height: space.height, alignment: .topLeading)

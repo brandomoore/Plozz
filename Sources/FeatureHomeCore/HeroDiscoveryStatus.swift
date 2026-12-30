@@ -35,8 +35,6 @@ public enum HeroDiscoveryStatus {
         return item
     }
 
-    /// Availability also appears on Watchlist titles; only discovery attribution
-    /// can classify an item from a mixed carousel as a Featured fallback.
     public static func attributedFeaturedCandidates(
         _ items: [MediaItem], sources: [HeroDiscoverySource]
     ) -> [MediaItem] {

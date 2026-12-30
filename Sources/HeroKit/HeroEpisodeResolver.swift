@@ -1,14 +1,9 @@
 import CoreModels
 
-/// Resolves a hero container on its owning provider. The caller validates live
-/// rows in its viewer and library context before they can influence selection.
 public enum HeroEpisodeResolver {
     public enum SeasonSearch: Sendable {
-        /// Find progress even when a provider omits it from the season summaries.
         case all
-        /// Prefer the current season when summaries establish progress.
         case current
-        /// The detail hero restarts completed shows rather than offering the finale.
         case detail
     }
 

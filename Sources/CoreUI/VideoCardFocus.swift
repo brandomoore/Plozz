@@ -5,7 +5,6 @@ import TVUIKit
 import UIKit
 #endif
 
-/// Shared picture-layout and renderer-entry motion, separate from native focus timing.
 public enum MultiviewMotion {
     public static var duration: TimeInterval {
         #if os(tvOS)
@@ -18,7 +17,6 @@ public enum MultiviewMotion {
     public static var animation: Animation { .easeInOut(duration: duration) }
 }
 
-/// Focus belongs to the video surface, not the player or its transport controls.
 public struct VideoCardFocus {
     public let identifier: String
     public let title: String // l10n:content - Provider-supplied channel label.
@@ -131,7 +129,6 @@ private struct VideoCardSurface<Content: View>: View {
     }
 }
 
-/// One native content owner survives idle, editing and full-screen layout changes.
 private struct NativeVideoCard<Content: View>: UIViewRepresentable {
     let configuration: VideoCardFocus?
     let focus: FocusState<Bool>.Binding
@@ -220,8 +217,6 @@ private struct NativeVideoCard<Content: View>: UIViewRepresentable {
             backgroundHost = background
             super.init(frame: .zero)
             nativeFocusInsets = card.focusSizeIncrease
-            // Apply TVUIKit's sizing to the complete surface, not a second
-            // independently animated transform inside the card.
             card.focusSizeIncrease = .zero
             addSubview(motion)
             addSubview(idle)
@@ -258,8 +253,6 @@ private struct NativeVideoCard<Content: View>: UIViewRepresentable {
                 changingMode = true
             }
             let explicitRequest = configuration?.request != next?.request
-            // A destination chosen while waking supersedes the old control's
-            // focus until the pending native handoff finishes.
             if explicitRequest { explicitFocusRequest = next?.prefersFocus == true }
             requestsFocus = explicitFocusRequest
                 ?? (requestsFocus || (modeChanged && (idle.isFocused || card.isFocused || next?.audible == true)))
@@ -295,8 +288,6 @@ private struct NativeVideoCard<Content: View>: UIViewRepresentable {
             card.frame = bounds.insetBy(dx: -max(0, intrinsic.width - bounds.width) / 2,
                                        dy: -max(0, intrinsic.height - bounds.height) / 2)
             card.layoutIfNeeded()
-            // Cover the floating clip where the video and native corner masks
-            // diverge, without expanding the hosted content's layout or hit area.
             backing.frame = card.contentView.bounds.insetBy(dx: -40, dy: -40)
             if changingMode { preserveOrigin() }
             else if resized, animator?.isRunning != true {
@@ -606,7 +597,6 @@ private struct VideoCardContextMenu: UIViewRepresentable {
             guard window != nil else { return nil }
             let parameters = UIPreviewParameters()
             parameters.backgroundColor = .clear
-            // Anchor the menu to the picture without snapshotting or moving its live renderer.
             return UITargetedPreview(view: self, parameters: parameters)
         }
 
@@ -626,7 +616,6 @@ private struct VideoCardContextMenu: UIViewRepresentable {
                 action?()
                 self.scheduleFocusCheck()
             }
-            // The native preview must return to its original bounds before those bounds change.
             if let animator { animator.addCompletion(complete) }
             else { complete() }
         }
@@ -638,7 +627,6 @@ private struct VideoCardContextMenu: UIViewRepresentable {
     }
 }
 
-/// Scoped to one Multiview workspace; remembers the actual native picture owner.
 @MainActor
 public final class VideoCardFocusMemory {
     fileprivate weak var target: (any UIFocusItem)?
@@ -656,7 +644,6 @@ public extension EnvironmentValues {
     }
 }
 
-/// Bridges the empty space above the toolbar before UIKit chooses a picture.
 public struct VideoCardFocusReturnGuide: UIViewRepresentable {
     @Environment(\.videoCardFocusMemory) private var memory
     public init() {}

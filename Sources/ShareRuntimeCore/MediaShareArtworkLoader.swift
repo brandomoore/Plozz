@@ -4,15 +4,11 @@ import MediaTransportCore
 import ProviderShare
 import SharedRendering
 
-/// Credential-safe AppShell adapter from CoreModels' artwork boundary to the
-/// existing direct-file resolver. It is deliberately display-time only: no path,
-/// URL, or credential leaves this type.
 package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetworkFileFailureReporting {
     private let resolver: any MediaTransportNetworkFileResolving
     private let catalogCoordinator: ShareCatalogCoordinator
 
     package init(resolver: any MediaTransportNetworkFileResolving, catalogCoordinator: ShareCatalogCoordinator) {
-        // Taking playback admission for each poster would repeatedly drain an active library scan.
         self.resolver = resolver.withoutPlaybackAdmission()
         self.catalogCoordinator = catalogCoordinator
     }
@@ -42,8 +38,6 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
         guard reference.isFolderCover else {
             return try await read(try await locator(for: reference), maximumBytes: maximumBytes)
         }
-        // All pictures of such a folder share this reference, so callers cannot move
-        // on to the next one. One retry bounds the time a download permit is held.
         for _ in 0..<2 {
             let locator = try await locator(for: reference)
             do {
@@ -51,7 +45,6 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
                 if ArtworkNetworkFileService.stillImageFailure(data) == nil { return data }
             } catch MediaTransportError.permissionDenied, MediaTransportError.sourceChanged {
                 try Task.checkCancellation()
-                // Access and availability can change without changing the file itself.
                 await catalogCoordinator.rejectFolderCover(locator, for: reference, permanent: false)
                 continue
             } catch let error as ArtworkNetworkFileLoadError where error.failure == .tooLarge {}

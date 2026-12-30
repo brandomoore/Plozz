@@ -10,7 +10,6 @@ public enum ActionButtonProminence {
 }
 
 public extension View {
-    /// Regular secondary actions, independent of the surrounding row or header typography.
     func plozzInlineActionButton(iconOnly: Bool = false, borderShape: ButtonBorderShape? = nil) -> some View {
         labelStyle(InlineActionLabelStyle(iconOnly: iconOnly))
             .buttonBorderShape(borderShape ?? (iconOnly ? .circle : .capsule))
@@ -34,7 +33,6 @@ public extension View {
         #endif
     }
 
-    /// Full-width mobile page actions share label metrics; toolbars keep native sizing.
     @ViewBuilder
     func plozzPageActionLabel() -> some View {
         #if os(iOS)
@@ -55,7 +53,6 @@ private struct MobileActionLabelFrame: ViewModifier {
 
     let layout: Layout
     @Environment(\.controlSize) private var controlSize
-    // Two body ems inside the native regular border matches circles and capsules.
     @ScaledMetric(relativeTo: .body) private var regularSide = 2 * UIFont.labelFontSize
 
     func body(content: Content) -> some View {
@@ -139,7 +136,6 @@ private struct NativeActionButtonModifier: ViewModifier {
     @ViewBuilder
     private func primary(_ content: Content) -> some View {
         #if os(iOS)
-        // Native prominent buttons assume white ink even when the theme's tint is white.
         let button = content.tint(palette.accent)
             .foregroundStyle(isEnabled ? palette.onAccent : palette.secondaryText)
         #else

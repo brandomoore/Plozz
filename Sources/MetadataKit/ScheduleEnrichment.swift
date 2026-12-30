@@ -1,12 +1,6 @@
 import Foundation
 import CoreModels
 
-/// A provider-neutral "next known episode" before it is tied to a series identity.
-///
-/// Each schedule provider (TVmaze / AniList / TheTVDB) decodes its own payload into
-/// this shape, then stamps it with the series identity + source it resolved. Keeping
-/// the mapping in one tested place means numbering rules (per-season vs absolute) and
-/// date precision are decided identically everywhere.
 public struct ProviderNextEpisode: Sendable, Equatable, Hashable {
     public var seasonNumber: Int?
     public var episodeNumber: Int?
@@ -34,8 +28,6 @@ public struct ProviderNextEpisode: Sendable, Equatable, Hashable {
         self.sourceURL = sourceURL
     }
 
-    /// Ties this raw schedule to the resolving series identity + provider, producing
-    /// the persisted/domain ``UpcomingEpisode``.
     public func upcomingEpisode(
         seriesIdentity: MediaIdentity,
         source: MetadataSource,
@@ -56,8 +48,6 @@ public struct ProviderNextEpisode: Sendable, Equatable, Hashable {
     }
 }
 
-/// Parses TheTVDB / TVmaze style `yyyy-MM-dd` calendar days (no time) into a `Date`
-/// at the start of that day in the device time zone. Used for `dateOnly` schedules.
 enum ScheduleDateParsing {
     static let calendarDay: DateFormatter = {
         let f = DateFormatter()
@@ -67,7 +57,6 @@ enum ScheduleDateParsing {
         return f
     }()
 
-    /// ISO-8601 with a time component (e.g. TVmaze `airstamp`).
     static let iso8601: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]

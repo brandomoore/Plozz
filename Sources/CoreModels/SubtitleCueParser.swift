@@ -1,42 +1,12 @@
 import Foundation
 
-/// Parses **text** subtitle payloads (SubRip / WebVTT) into the unified
-/// ``SubtitleCueStream`` the renderer consumes.
-///
-/// This is the canonical text-cue producer for the v2 subtitle architecture: a
-/// provider sidecar (Jellyfin `Stream.vtt`, Plex `.srt`/`.vtt`/`.ass`), a
-/// searched and downloaded subtitle file, or any embedded text track the host
-/// hands us as a string all flow through here into one normalized model. It
-/// handles SubRip and WebVTT (which differ, in practice, by just their header
-/// and the `,` vs `.` millisecond separator) plus a **plain-text** extraction of
-/// ASS/SSA `[Events]` (timing + text with override tags stripped; full styling
-/// is a later `rawASS` pass). Bitmap (PGS/DVB/DVD) streams are produced elsewhere
-/// (engine adapters).
-///
-/// It is **pure** (Foundation only, no AVFoundation/UIKit), so it lives in
-/// CoreModels next to the model it builds and is exhaustively unit-tested.
 public enum SubtitleCueParser {
-    /// Plain rendering fallback for a codec-normalized ASS packet. Vector
-    /// commands are drawing payload, never dialogue.
     public static func textFromASSPacket(_ packet: String, header: String) -> SubtitleText { // l10n:content — provider ASS script header and event, not UI copy
         let fields = packet.split(separator: ",", maxSplits: 8, omittingEmptySubsequences: false)
         guard fields.count == 9 else { return SubtitleText("") }
         return SubtitleMarkup.parseASS(String(fields[8]), playResolution: SubtitleMarkup.playResolution(in: header.components(separatedBy: .newlines)))
     }
 
-    /// Parses `text` (auto-detecting SubRip vs WebVTT) into a cue stream.
-    ///
-    /// - Parameters:
-    ///   - text: the raw subtitle file contents.
-    ///   - id: stream id (typically the originating `MediaTrack.id`).
-    ///   - language: BCP-47/ISO language code, if the caller knows it.
-    ///   - title: human label for the menu, if known.
-    ///   - sourceTrackID: the provider/engine track id, so selection can map the
-    ///     rendered stream back to its `MediaTrack` (defaults to `id`).
-    ///   - isForced / isHearingImpaired: track flags carried into metadata.
-    /// - Returns: a stream whose cues are sorted by start time and assigned
-    ///   monotonic ids. Malformed or empty cues are skipped; a completely
-    ///   unparseable input yields an empty stream (never throws).
     public static func parse(
         _ text: String,
         id: Int = 0,
@@ -60,8 +30,6 @@ public enum SubtitleCueParser {
         return SubtitleCueStream(id: id, metadata: metadata, cues: cues)
     }
 
-    /// Convenience: just the cues, for callers that don't need stream metadata
-    /// (the preview harness, tests, quick checks).
     public static func parseCues(_ text: String) -> [SubtitleCue] {
         let unified = normalizeLineEndings(text)
         let format = detectFormat(unified)
@@ -72,47 +40,22 @@ public enum SubtitleCueParser {
 
     // MARK: - Byte decoding
 
-    /// Decodes raw subtitle-file bytes into text, tolerating the encodings
-    /// sidecar files actually appear in. Order: an explicit BOM (UTF-8 / UTF-16),
-    /// then strict UTF-8, then — when strict UTF-8 fails — a choice between a
-    /// **lenient** UTF-8 decode and a single-byte codepage, and finally
-    /// Windows-1252 / ISO Latin-1 (the last decodes *any* byte sequence, so a
-    /// non-empty input never returns `nil`).
-    ///
-    /// The lenient step matters: a file that is *almost* clean UTF-8 (a couple of
-    /// stray bytes) would otherwise fail strict UTF-8 and fall through to CP1252,
-    /// which mojibakes every multi-byte character of an otherwise-UTF-8 file
-    /// (`é` → `Ã©`, `—` → `â€"`). When the bytes look like UTF-8 we instead
-    /// decode leniently (replacing only the bad bytes), preserving all the valid
-    /// accents. Genuine CP1252/Latin-1 subs (older/European `.srt`, the raw
-    /// sidecar parts Plex serves) have no valid multi-byte runs, so they still
-    /// take the codepage path.
     public static func decodeText(_ data: Data) -> String? {
         guard !data.isEmpty else { return nil }
         if data.starts(with: [0xEF, 0xBB, 0xBF]),
            let utf8 = String(data: data, encoding: .utf8) { return utf8 }
         if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]),
            let utf16 = String(data: data, encoding: .utf16) { return utf16 }
-        // Clean UTF-8 — the overwhelmingly common case (Jellyfin Stream.vtt,
-        // modern subs). Strict decode succeeds only when every byte is valid.
         if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
-        // Not clean UTF-8. If it still *looks* like UTF-8 (has valid multi-byte
-        // runs and only a negligible number of bad bytes), decode leniently so
-        // accents survive instead of mojibake-ing the whole file via CP1252.
+        // A few stray bytes can invalidate an otherwise UTF-8 file. Falling straight back
+        // to CP1252 corrupts every valid multibyte character.
         if looksLikeUTF8(data) { return String(decoding: data, as: UTF8.self) }
         for encoding: String.Encoding in [.windowsCP1252, .isoLatin1] {
             if let decoded = String(data: data, encoding: encoding) { return decoded }
         }
-        // Unreachable for non-empty data (Latin-1 accepts any bytes), but keep a
-        // lenient UTF-8 backstop rather than returning nil.
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// Whether `data` is UTF-8 that merely has a few malformed bytes, versus a
-    /// genuine single-byte codepage. True when it contains at least one
-    /// well-formed multi-byte UTF-8 sequence and only a negligible count of
-    /// invalid bytes — the signature of a mostly-UTF-8 file we should decode
-    /// leniently (preserving accents) instead of mojibake-ing via CP1252.
     private static func looksLikeUTF8(_ data: Data) -> Bool {
         var index = 0
         let bytes = [UInt8](data)
@@ -143,9 +86,6 @@ public enum SubtitleCueParser {
     private static func detectFormat(_ unified: String) -> SubtitleFormat {
         let head = unified.drop(while: { $0 == "\u{FEFF}" || $0 == "\n" || $0 == " " || $0 == "\t" })
         if head.hasPrefix("WEBVTT") { return .webVTT }
-        // ASS/SSA script files open with a `[Script Info]` (or another bracketed)
-        // section header. `[V4+ Styles]` denotes ASS, `[V4 Styles]` legacy SSA;
-        // both parse identically here, so the split is purely cosmetic metadata.
         if head.hasPrefix("[Script Info]") || head.hasPrefix("[V4") || head.hasPrefix("[Events]") {
             return unified.contains("[V4 Styles]") && !unified.contains("[V4+ Styles]") ? .ssa : .ass
         }
@@ -159,10 +99,6 @@ public enum SubtitleCueParser {
             .replacingOccurrences(of: "\r", with: "\n")
     }
 
-    /// Splits the (line-ending-normalized) document into blank-line-separated
-    /// blocks, parses each timing block into a cue, and returns them sorted by
-    /// start with monotonic ids. Header STYLE blocks supply foreground colors;
-    /// structural blocks themselves never become cues.
     private static func parseCuesNormalized(_ unified: String, format: SubtitleFormat) -> [SubtitleCue] {
         let blocks = unified
             .replacingOccurrences(of: "\u{FEFF}", with: "")
@@ -175,7 +111,6 @@ public enum SubtitleCueParser {
 
         for block in blocks {
             let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            // Skip WebVTT structural blocks even if they somehow contain "-->".
             let firstWord = lines.first?.trimmingCharacters(in: .whitespaces).uppercased() ?? ""
             if firstWord.hasPrefix("NOTE") || firstWord.hasPrefix("STYLE") || firstWord.hasPrefix("REGION") {
                 readingStyle = firstWord == "STYLE" && !sawCue && styles != nil
@@ -185,7 +120,6 @@ public enum SubtitleCueParser {
                 continue
             }
             if readingStyle, !block.contains("-->") {
-                // CCExtractor also emits a blank line immediately after STYLE.
                 styles?.append(block)
                 continue
             }
@@ -220,15 +154,11 @@ public enum SubtitleCueParser {
         var layout: SubtitleCueLayout?
     }
 
-    /// Parses `00:00:01,000 --> 00:00:04,000 position:50% line:84%` (SRT or VTT),
-    /// returning the start/end seconds and any WebVTT cue-setting layout.
     private static func parseTimingLine(_ line: String) -> Timing? {
         guard let arrowRange = line.range(of: "-->") else { return nil }
         let startToken = line[..<arrowRange.lowerBound].trimmingCharacters(in: .whitespaces)
         let afterArrow = line[arrowRange.upperBound...].trimmingCharacters(in: .whitespaces)
 
-        // The end timestamp is the first whitespace-delimited token after the
-        // arrow; anything following it is WebVTT cue settings.
         let afterParts = afterArrow.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
         guard let endToken = afterParts.first.map(String.init) else { return nil }
         guard let start = parseTimestamp(startToken), let end = parseTimestamp(endToken) else { return nil }
@@ -237,8 +167,6 @@ public enum SubtitleCueParser {
         return Timing(start: start, end: end, layout: parseCueSettings(settings))
     }
 
-    /// Parses `[HH:]MM:SS[,.]mmm` into seconds. Tolerates 1–3 millisecond digits
-    /// and the WebVTT-optional hours field.
     private static func parseTimestamp(_ token: String) -> Double? {
         let cleaned = token.replacingOccurrences(of: ",", with: ".")
         let dotSplit = cleaned.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
@@ -269,10 +197,6 @@ public enum SubtitleCueParser {
 
     // MARK: - WebVTT cue settings → layout
 
-    /// Maps WebVTT cue settings (`align:`, `line:`, `position:`) to a
-    /// ``SubtitleCueLayout``. Only an explicit position/line produces a
-    /// *source-positioned* layout; a plain `align:` (justification only) and the
-    /// common no-settings case leave the cue in the user's default dialogue lane.
     private static func parseCueSettings(_ settings: String) -> SubtitleCueLayout? {
         guard !settings.isEmpty else { return nil }
 
@@ -323,29 +247,17 @@ public enum SubtitleCueParser {
 
     private static func percentValue(_ value: String) -> Double? {
         let trimmed = value.hasSuffix("%") ? String(value.dropLast()) : value
-        // `line:` may be a line number rather than a percent; we only model the
-        // percentage form, so a bare integer line is treated as unknown.
+        // A WebVTT line value without a percent sign is a line number, not a percentage.
         guard value.hasSuffix("%"), let pct = Double(trimmed) else { return nil }
         return min(max(pct, 0), 100)
     }
 
     // MARK: - ASS / SSA events
 
-    /// Extracts plain, renderable cues from an ASS/SSA script's `[Events]`
-    /// section. This is deliberately a **plain-text** extraction: it reads each
-    /// `Dialogue:` line's timing and text, strips `{\…}` override blocks, and
-    /// converts `\N`/`\n` line breaks — enough to actually display an ASS sidecar
-    /// (common on anime, and served raw by Plex) instead of nothing. The full,
-    /// untouched event text is preserved on each cue's ``SubtitleText/rawASS`` so
-    /// a later styling pass can reconstruct inline colour/karaoke/positioning
-    /// without this stage having flattened it away.
     private static func parseASSCues(_ unified: String) -> [SubtitleCue] {
         let clean = unified.replacingOccurrences(of: "\u{FEFF}", with: "")
         let lines = clean.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 
-        // ASS v4+ default Events column order, overridden by the section's
-        // `Format:` line (SSA orders Start/End/Text the same, so the defaults
-        // also cover headerless files).
         let playResolution = SubtitleMarkup.playResolution(in: lines)
         var startIdx = 1, endIdx = 2, textIdx = 9
         var inEvents = false
@@ -369,11 +281,8 @@ public enum SubtitleCueParser {
                 if let i = cols.firstIndex(of: "text") { textIdx = i }
                 continue
             }
-            // Only spoken events; skip `Comment:`, `Picture:`, `Sound:`, etc.
             guard descriptor == "dialogue" else { continue }
 
-            // Text is the final column and may itself contain commas, so cap the
-            // split at `textIdx` — everything past it stays in one piece.
             let fields = payload.split(separator: ",", maxSplits: textIdx,
                                        omittingEmptySubsequences: false).map(String.init)
             guard fields.count > textIdx,
@@ -392,7 +301,7 @@ public enum SubtitleCueParser {
         }
     }
 
-    /// Parses an ASS timestamp `H:MM:SS.cc` (centiseconds) into seconds.
+    /// ASS timestamps use centiseconds, not milliseconds.
     private static func parseASSTimestamp(_ token: String) -> Double? {
         let parts = token.trimmingCharacters(in: .whitespaces).split(separator: ":")
         guard parts.count == 3,
@@ -403,17 +312,12 @@ public enum SubtitleCueParser {
         return h * 3600 + m * 60 + s
     }
 
-    /// Converts an ASS event's text to display text, keeping inline `\c`
-    /// colour runs and the `\an`/`\pos` placement (see ``SubtitleMarkup``). The
-    /// untouched event text is kept as `rawASS`.
     private static func cleanASSText(_ raw: String, playResolution: CGSize) -> SubtitleText {
         SubtitleMarkup.parseASS(raw, playResolution: playResolution)
     }
 }
 
 private extension SubtitleAlignment {
-    /// Composes a numpad plane from a vertical band + horizontal column, the
-    /// reverse of ``vertical``/``horizontal``.
     init(vertical: Vertical, horizontal: Horizontal) {
         switch (vertical, horizontal) {
         case (.top, .leading): self = .topLeft

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A presentation hint derived from channel rules, never its editable or translated name.
 public enum LibraryChannelArtworkMood: String, Codable, CaseIterable, Sendable {
     case neutral, cinematic, playful, calm, warm, intense, mysterious, imaginative
 

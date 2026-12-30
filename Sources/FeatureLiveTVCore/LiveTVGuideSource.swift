@@ -21,7 +21,6 @@ public struct LiveTVGuideSource: Identifiable, Equatable, Sendable {
         id: "us2", name: "EPGShare US2",
         url: URL(string: "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz")!
     )
-    // Recognition metadata for explicitly supplied guides, never a source selection.
     static let recognizedSources: [LiveTVGuideSource] = [
         LiveTVGuideSource(
             id: "pluto-us", name: "Pluto TV US", url: URL(string: "https://i.mjh.nz/PlutoTV/us.xml.gz")!,

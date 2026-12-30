@@ -1,8 +1,7 @@
 import CoreModels
 import CoreNetworking
 
-/// The host supplies its active viewer and credential checks. A mapped Home
-/// user must never fall through to the library owner's credential.
+/// A mapped Plex Home user must never fall back to the library owner's credential.
 @MainActor
 package enum FamilyGuidanceRequest {
     package static func load(

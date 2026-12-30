@@ -63,8 +63,6 @@ public enum FeaturedCardLayout {
         let width = fit.width
         let heightRatio: CGFloat = releaseCards ? FeaturedArtwork.releaseHeightRatio : (television ? 1.25 : 1.125)
         guard television else { return (CGSize(width: width, height: width * heightRatio), fit.spacing) }
-        // Native clips need integral bounds. Absorb their rounding in the
-        // gutters instead of rounding away some of the reveal.
         let aligned = max(4, (width / 4).rounded(.down) * 4)
         let peek = peekWidth ?? aligned * MediaRailLayout.peekFraction
         let gap = (available - peek) / CGFloat(fit.count) - aligned
@@ -76,7 +74,6 @@ public enum FeaturedCardLayout {
     }
 }
 
-/// The editor and the live rail share the same artwork, title and metadata.
 public struct FeaturedCardArtwork<Video: View>: View {
     private let item: MediaItem
     private let size: CGSize
@@ -122,9 +119,6 @@ public struct FeaturedCardArtwork<Video: View>: View {
         self.video = video()
     }
 
-    /// The show's picture alone, without logo or text, filling the caller's tile.
-    /// Square art (Plex's) is used as is; other sources fall back to the
-    /// text-free backdrop, cropped to fit.
     public func pictureOnly() -> Self {
         var copy = self
         copy.isPictureOnly = true
@@ -195,7 +189,6 @@ public struct FeaturedCardArtwork<Video: View>: View {
         let isRelease = release != nil
         let square = isPictureOnly && !spoilerSettings.shouldHideThumbnail(for: item)
             ? artworkPolicy.references(for: item, placement: .squareHero) : []
-        // Posters carry the title, so a picture-only tile never falls back to one.
         let wide = item.featuredArtworkReferences(
             spoilers: spoilerSettings, includePoster: (isRelease || isLayoutSample) && !isPictureOnly
         )
@@ -402,7 +395,6 @@ private struct FeaturedCardLogo: View {
             let scale = max(size.width / image.size.width, pictureHeight / image.size.height)
             let width = image.size.width * scale
             let height = image.size.height * scale
-            // Map both ends of the logo back to the original, folding at the mirror line.
             let top = pictureHeight - abs(pictureHeight - frame.minY)
             let bottom = pictureHeight - abs(pictureHeight - frame.maxY)
             let upper = min(top, bottom)

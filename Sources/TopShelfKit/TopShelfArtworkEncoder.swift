@@ -2,7 +2,6 @@
 import OSLog
 import UIKit
 
-/// Serializes compression away from the main-actor artwork resolver.
 public actor TopShelfArtworkEncoder {
     public static let shared = TopShelfArtworkEncoder()
 

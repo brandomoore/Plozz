@@ -3,27 +3,8 @@ import CoreModels
 import CoreNetworking
 
 // MARK: - Plex music support (additive, opt-in capability)
-//
-// `PlexProvider` already conforms to `MediaProvider` (video). This file adds the
-// *optional* `MusicProvider` capability as a pure extension — nothing in the
-// video path changes. Feature code detects support via `provider as? MusicProvider`
-// and the conditional Music tab only appears when `musicLibraries()` is non-empty,
-// so video-only Plex users see no change.
-//
-// ## Plex music model
-// A Plex music library is a section of `type == "artist"`. Within it the
-// hierarchy is artist (type 8) → album (type 9) → track (type 10). Albums of an
-// artist and tracks of an album are the node's `/children`. Audio playlists are
-// account-level (`/playlists?playlistType=audio`).
-//
-// ## Container convention for `musicItems(in:kind:page:)`
-// An **empty** `containerID` performs a global, paged query across *all* of the
-// user's music sections (what the landing/grids want). A non-empty `containerID`
-// scopes the query: for `.album` it is an **artist** ratingKey (the artist
-// detail's "albums by this artist"); for `.track` it is the **album** ratingKey.
 extension PlexProvider: MusicSearchProvider {
 
-    /// Plex content-`type` codes for the music hierarchy.
     private enum PlexMusicType {
         static let artist = 8
         static let album = 9
@@ -64,7 +45,6 @@ extension PlexProvider: MusicSearchProvider {
             rows = hubRows(hubs)
         } else {
             let flat = try await client.search(query: term, limit: budget * 4)
-            // PMS can reject punctuation in an indexed title and return an empty legacy page.
             let words = term.split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
             if flat.isEmpty, !words.isEmpty, words != term {
                 try Task.checkCancellation()
@@ -77,8 +57,8 @@ extension PlexProvider: MusicSearchProvider {
         }
         try Task.checkCancellation()
 
-        // sectionId only influences PMS ranking. Under a selection, require each
-        // hit to prove its library, except for the user's account-wide audio lists.
+        // Plex uses `sectionId` for ranking, not filtering. Verify each hit’s library
+        // except for account-wide playlists.
         let visible = rows.filter { row in
             guard row.ratingKey?.isEmpty == false else { return false }
             if row.type == "playlist" { return row.playlistType == "audio" }
@@ -97,7 +77,6 @@ extension PlexProvider: MusicSearchProvider {
             artists: hits("artist", mapArtist, artwork: \.artworkURL),
             albums: hits("album", { row in
                 var album = mapAlbum(row)
-                // A sparse hub can omit the cover even when the album has one.
                 if row.thumb?.isEmpty != false {
                     album.artworkURL = imageURL(itemID: album.id, kind: .primary, maxWidth: Self.artworkWidth)
                 }
@@ -146,8 +125,6 @@ extension PlexProvider: MusicSearchProvider {
     }
 
     public func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest, libraryIDs: [String]?) async throws -> MusicPage {
-        // Library scope only applies to the whole-library (empty container) query;
-        // a non-empty container is already an artist/album scope.
         guard containerID.isEmpty else {
             return try await scopedMusicItems(containerID: containerID, kind: kind)
         }
@@ -178,8 +155,6 @@ extension PlexProvider: MusicSearchProvider {
                 totalCount: result.total
             )
         case .playlist:
-            // Playlists are account-level and small; return the whole set on the
-            // first page and treat it as complete thereafter.
             guard page.startIndex == 0 else { return MusicPage(startIndex: page.startIndex, totalCount: 0) }
             let playlists = try await client.audioPlaylists().map(mapPlaylist(_:))
             return MusicPage(playlists: playlists, startIndex: 0, totalCount: playlists.count)
@@ -201,13 +176,11 @@ extension PlexProvider: MusicSearchProvider {
     private func scopedMusicItems(containerID: String, kind: MusicItemKind) async throws -> MusicPage {
         switch kind {
         case .album:
-            // `containerID` is an artist ratingKey: its children are albums.
             let albums = try await client.children(ratingKey: containerID)
                 .filter { $0.type == "album" }
                 .map(mapAlbum(_:))
             return MusicPage(albums: albums, startIndex: 0, totalCount: albums.count)
         case .track:
-            // `containerID` is an album ratingKey: its children are tracks.
             let tracks = try await client.children(ratingKey: containerID)
                 .filter { $0.type == "track" }
                 .map(mapTrack(_:))
@@ -232,9 +205,6 @@ extension PlexProvider: MusicSearchProvider {
         let sections = try await musicSectionDirectories(sectionFilter: sectionFilter).compactMap(\.key)
         guard !sections.isEmpty else { return [] }
 
-        // Pull each section's most-recent albums, then merge-sort by real play
-        // recency and take the head. Never-played albums (no `lastViewedAt`) are
-        // dropped — Plex sorts them last but still returns them.
         let albums = try await musicHistory(in: sections) { sectionID in
             try await client.recentlyViewedAlbums(
                 sectionID: sectionID,
@@ -291,10 +261,6 @@ extension PlexProvider: MusicSearchProvider {
     private func recentlyPlayedPlaylists(limit: Int, sectionFilter: [String]?) async throws -> [MusicPlaylist] {
         guard limit > 0 else { return [] }
 
-        // Playlists are account-global in Plex (not under a music section), so the
-        // library scope doesn't apply. Plex stamps a playlist's `lastViewedAt` /
-        // `viewCount` when it's played, so keep only played playlists and sort by
-        // real recency — the same rule the album/track rails use.
         let playlists = try await client.audioPlaylists()
         return Array(
             playlists
@@ -310,15 +276,11 @@ extension PlexProvider: MusicSearchProvider {
     }
 
     public func tracks(in containerID: String) async throws -> [MusicTrack] {
-        // Albums: tracks are the album's direct children, already in disc/track
-        // order from the server.
         let children = (try? await client.children(ratingKey: containerID)) ?? []
         let albumTracks = children.filter { $0.type == "track" }
         if !albumTracks.isEmpty {
             return albumTracks.map(mapTrack(_:))
         }
-        // Playlists: fall back to the playlist-items endpoint, which preserves
-        // playlist order.
         let playlistTracks = (try? await client.playlistItems(ratingKey: containerID)) ?? []
         return playlistTracks.filter { $0.type == "track" }.map(mapTrack(_:))
     }
@@ -330,8 +292,6 @@ extension PlexProvider: MusicSearchProvider {
         guard let media = detail.Media?.first, let part = media.Part?.first else {
             throw AppError.notFound
         }
-        // A stable per-(device,item) session id ties a transcode stream to its
-        // owner, deterministic so it's traceable and testable.
         let sessionID = "plozz-audio-\(session.deviceID)-\(trackID)"
         guard let resolved = client.audioPlaybackURL(
             ratingKey: trackID,
@@ -369,11 +329,6 @@ extension PlexProvider: MusicSearchProvider {
     // MARK: Lyrics
 
     public func lyrics(for trackID: String) async throws -> Lyrics? {
-        // A Plex track exposes lyrics as a `streamType == 4` stream on its media
-        // part; its `key` fetches the (usually `.lrc`) file. We re-throw
-        // transport-level failures (offline / DNS / timeout / expired session) so
-        // the caller can retry later, and only return `nil` for a genuine
-        // "this track has no lyrics" outcome from a reachable server.
         let detail: PlexMetadata
         do {
             detail = try await client.metadata(ratingKey: trackID)
@@ -396,17 +351,12 @@ extension PlexProvider: MusicSearchProvider {
             return nil
         }
         guard let text else { return nil }
-        // Plex serves lyrics as either its own timed-JSON payload or an `.lrc`/
-        // plain-text sidecar. `Lyrics(plexLyricsText:)` tries each parser in turn
-        // — it must NOT sniff a leading `[` as JSON, because every real `.lrc`
-        // file starts with `[` and that misrouting silently dropped LRC sidecars.
+        // Both timed JSON and LRC lyrics can start with `[`, so the first character cannot
+        // select the parser.
         guard let lyrics = Lyrics(plexLyricsText: text), !lyrics.isEmpty else { return nil }
         return lyrics.taggingSource(.plex)
     }
 
-    /// Builds a `PlaybackQuality` from Plex media facts. Direct play reflects the
-    /// source audio stream; a transcode is always Plex's progressive MP3 320 kbps
-    /// music target (see `audioTranscodeURL`).
     private static func playbackQuality(media: PlexMedia, part: PlexPart, isTranscoding: Bool) -> PlaybackQuality {
         if isTranscoding {
             return PlaybackQuality(isDirectPlay: false, bitrate: 320_000, transcodeCodec: "mp3")
@@ -430,8 +380,6 @@ extension PlexProvider: MusicSearchProvider {
 
     // MARK: - Multi-section paging
 
-    /// The directory entries for every music (`type == "artist"`) section,
-    /// optionally restricted to a set of visible section IDs.
     private func musicSectionDirectories(sectionFilter: [String]? = nil) async throws -> [PlexDirectory] {
         let all = try await client.sections().filter { $0.type == "artist" && $0.key != nil }
         guard let sectionFilter, !sectionFilter.isEmpty else { return all }
@@ -439,10 +387,6 @@ extension PlexProvider: MusicSearchProvider {
         return all.filter { $0.key.map(allowed.contains) ?? false }
     }
 
-    /// Pages a music content `type` across the in-scope music sections as one
-    /// virtual list. The overwhelmingly common single-section case is a single
-    /// request; multiple music libraries are paged with a cumulative offset walk
-    /// so the grid's pager sees a correct combined `totalCount`.
     private func pagedMusic(type: Int, page: PageRequest, sectionFilter: [String]?) async throws -> (items: [PlexMetadata], total: Int) {
         let sections = try await musicSectionDirectories(sectionFilter: sectionFilter).compactMap(\.key)
         guard !sections.isEmpty else { return ([], 0) }
@@ -460,9 +404,6 @@ extension PlexProvider: MusicSearchProvider {
             return (items, total)
         }
 
-        // Multiple music libraries: probe each section's total (size=0 returns
-        // `totalSize` with no payload), then fetch only the slice that overlaps
-        // the requested window.
         var totals: [Int] = []
         for sectionID in sections {
             let probe = try await client.musicSectionItems(sectionID: sectionID, type: type, start: 0, size: 0, sort: page.sort)
@@ -570,9 +511,5 @@ extension PlexProvider: MusicFeedbackProviding {
 // MARK: - Capability advertisement
 
 extension PlexProvider: CapabilityReporting {
-    /// Plex can serve both video and music libraries. The *presence* of a music
-    /// library is still detected at runtime via `musicLibraries()`, so the Music
-    /// tab stays hidden for accounts without one. `.remoteSubtitles` advertises
-    /// the server-proxied on-demand subtitle search/download (OpenSubtitles.com).
     public var capabilities: ProviderCapability { [.video, .music, .remoteSubtitles, .libraryCollections, .videoPlaylists] }
 }

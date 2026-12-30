@@ -31,7 +31,6 @@ public enum LivePlaybackBuffer: String, CaseIterable, Sendable {
     }
 }
 
-/// A device network/storage preference, independent of profile transfer and VOD read-ahead.
 public struct LivePlaybackBufferStore {
     public static let storageKey = "com.plozz.livePlaybackBuffer"
     private static let logger = Logger(subsystem: "com.plozz.app", category: "settings")

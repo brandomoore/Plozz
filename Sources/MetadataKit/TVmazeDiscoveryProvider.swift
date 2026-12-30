@@ -4,8 +4,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// A bounded two-day premiere/returning-series feed, not the full TVmaze catalog.
-/// Broadcast/local-web and global-web schedules have different show envelopes.
 public struct TVmazeDiscoveryProvider: HeroDiscoveryProviding {
     public let source: HeroDiscoverySource = .tvmaze
     public let isEnabled: Bool
@@ -74,7 +72,6 @@ public struct TVmazeDiscoveryProvider: HeroDiscoveryProviding {
            imdb.range(of: "^tt[0-9]+$", options: .regularExpression) != nil {
             ids[ProviderIDNamespace.imdb.canonicalKey] = imdb
         }
-        // A returning season's air date must never replace the show's first premiere.
         let premiere = show.premiered.flatMap { value -> Date? in
             guard let date = formatter.date(from: value), formatter.string(from: date) == value else {
                 return nil

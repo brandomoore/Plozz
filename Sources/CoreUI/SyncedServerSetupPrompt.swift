@@ -2,13 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// A friendly bottom-sheet card shown once when a server added on another device
-/// (e.g. the Apple TV) syncs here. Replaces the plain system alert so we can show the
-/// real provider logo, a short headline, and clearly-ranked actions.
-///
-/// Two ways to add it: sign in here (opens Add Server pre-filled), or pull the login
-/// from the other device with no typing (the pairing flow). "Not Now" just dismisses —
-/// the server still shows under Settings ▸ iCloud Sync.
 public struct SyncedServerSetupPrompt: View {
     private let descriptor: SyncedAccountDescriptor
     private let palette: ThemePalette
@@ -30,13 +23,11 @@ public struct SyncedServerSetupPrompt: View {
         self.onNotNow = onNotNow
     }
 
-    /// The friendly origin device name ("Brando's TV"), when the publisher stamped one.
     private var originName: String? {
         let n = descriptor.originDeviceName?.trimmingCharacters(in: .whitespacesAndNewlines)
         return (n?.isEmpty ?? true) ? nil : n
     }
 
-    /// SF Symbol for the origin device kind, defaulting to a generic device.
     private var originIcon: String {
         switch descriptor.originDeviceKind {
         case "tv": return "appletv.fill"
@@ -70,8 +61,6 @@ public struct SyncedServerSetupPrompt: View {
                 .padding(.horizontal, 28)
 
             VStack(spacing: 12) {
-                // Zero-typing path (preferred): pull the login from the other device.
-                // The device icon sits inline right before its name.
                 if descriptor.provider.permitsCredentialTransfer {
                     Button(action: onUseOtherDevice) {
                         Group {

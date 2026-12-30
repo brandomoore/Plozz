@@ -4,29 +4,18 @@ import CoreSecureStore
 import Security
 #endif
 
-/// Persists tracker OAuth tokens. Abstracted behind a protocol so the service
-/// can be unit-tested with an in-memory double — real Keychain access isn't
-/// available in unit tests.
 public protocol TrackerTokenStoring: Sendable {
     func load() -> TrackerTokens?
     func save(_ tokens: TrackerTokens) throws
     func clear() throws
-    /// Switches which profile's tokens this store reads and writes. Pass `nil`
-    /// for the default/primary profile, which keeps the legacy un-namespaced
-    /// storage location (backward compatible with already-connected devices);
-    /// any other namespace scopes tokens to that household profile.
+    /// Pass nil for the primary profile to retain access to tokens stored before profile
+    /// namespacing.
     func setNamespace(_ namespace: String?)
-    /// A fixed namespace view sharing the same backing storage.
     func snapshot() -> any TrackerTokenStoring
-    /// Equal for independent stores addressing the same credential.
     var coordinationID: String { get }
 }
 
 #if canImport(Security)
-/// Keychain-backed token store on the shared synced box so this
-/// sign-in reaches the profile's other devices through iCloud Keychain and the
-/// app's encrypted CloudKit transport. The default namespace retains `trakt.oauth`;
-/// other profiles use `trakt.oauth.<namespace>`.
 public final class KeychainTrackerTokenStore: TrackerTokenStoring, @unchecked Sendable {
     private let box: SyncedTokenBox<TrackerTokens>
     private let service: String
@@ -72,9 +61,6 @@ public final class KeychainTrackerTokenStore: TrackerTokenStoring, @unchecked Se
 }
 #endif
 
-/// In-memory token store for tests, previews, and non-Apple hosts. **Not** secure.
-/// Namespace-keyed so each profile's tokens stay isolated (the default profile
-/// uses the empty-string key).
 public final class InMemoryTrackerTokenStore: TrackerTokenStoring, @unchecked Sendable {
     private final class Storage: @unchecked Sendable {
         let id = UUID().uuidString

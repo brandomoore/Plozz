@@ -7,11 +7,6 @@ import FeatureHomeCore
 import UIKit
 #endif
 
-/// The lower-detail metadata block: cast row, plus a studios/tags information
-/// strip. Shown beneath the hero on movie and series detail pages so the rich
-/// metadata Jellyfin already holds (and the web client shows) is finally
-/// surfaced on tvOS — most valuable for anime, where voice cast, studios and
-/// tags are the defining metadata.
 struct DetailExtrasView: View {
     let item: MediaItem
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
@@ -19,8 +14,6 @@ struct DetailExtrasView: View {
     @Environment(\.personalRatingMenu) private var personalRating
     var selectedSource: MediaSourceRef? = nil
     var selectedVersion: MediaVersion? = nil
-    /// Leading inset so the cast row and chip strips align with the hero text
-    /// above. Defaults to the standard screen padding.
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
     var movieReceded: Binding<Bool>?
     var movieHeroReady = false
@@ -31,19 +24,12 @@ struct DetailExtrasView: View {
     @State private var hasEnteredMovieCast = false
     var onMovieRowEntered: (() -> Void)?
     var seriesReceded: Binding<Bool>?
-    /// A series with a definitively empty season/episode browser has no lower
-    /// focus target that could trigger recede, so Cast must be available directly.
+    /// An empty episode browser has no lower focus target to trigger the hero's retreat, so
+    /// Cast must be reachable directly.
     var revealsSeriesCastWithoutBrowser = false
-    /// Withdraws these rows from the focus system while the page is covered by a
-    /// pushed page, or while focus is being restored after one pops. tvOS
-    /// re-establishes focus by geometry and would otherwise land here on the way
-    /// back, visibly, before the episode rail reclaims it.
     var suppressesFocus = false
     var onCastFocusEntered: (() -> Void)? = nil
-    /// Titles related to this one that the viewer actually has. Empty until
-    /// resolved, and empty for good on a title no provider covers.
     var relatedEntries: [RelatedEntry] = []
-    /// Whether related resolution has finished, so the row can hold its space while loading.
     var relatedHasResolved: Bool = true
     var onSelectRelated: ((MediaItem) -> Void)? = nil
     var onSelectTag: ((String, MediaItem) -> Void)? = nil
@@ -51,12 +37,8 @@ struct DetailExtrasView: View {
     var onSelectExtra: ((MediaExtra) -> Void)? = nil
     var onRetryExtras: (() -> Void)? = nil
     var externalAvailability: ExternalTitleAvailability? = nil
-    /// The viewer's spoiler protection, forwarded to the Ratings section so it
-    /// hides scores on the same terms the hero above it already does.
     var spoilerSettings: SpoilerSettings = .default
 
-    /// Extra gap below the cast row on tvOS so a 3-line name wrapping out
-    /// of its circle doesn't overlap the About header below.
     private var castBottomSpacing: CGFloat {
         #if os(tvOS)
         48
@@ -65,27 +47,10 @@ struct DetailExtrasView: View {
         #endif
     }
 
-    /// Whether the series hero has receded, so the rows beneath it are on screen.
-    ///
-    /// ``SeriesCastRevealModifier`` hides an unrevealed row with opacity and an
-    /// offset, which leaves it occupying its full height. That is deliberate for the
-    /// cast — the episode browser's scroll runway is sized assuming the cast is
-    /// there (see `trailingRunwayHeight`) — but it means every additional row costs
-    /// its height in dead space on a route where the hero starts full-screen.
-    ///
-    /// Opening a season goes straight into the browser, so the hero is already
-    /// receded and everything reads correctly. Arriving from search or the hero's
-    /// info button leaves focus on the hero, and that is where the reserved space
-    /// shows up as a void.
     private var seriesContentRevealed: Binding<Bool> {
         revealsSeriesCastWithoutBrowser ? .constant(true) : seriesReceded ?? .constant(true)
     }
 
-    /// Related now stays in the layout and is revealed in place like the cast.
-    /// Removing it meant it could only ever pop in and out — it had no position
-    /// to travel from, so it stood still while the episode row slid away. The
-    /// reserved height costs nothing visually now that the whole column rides
-    /// off the bottom of the screen for the resting page.
     private var showsRelated: Bool {
         guard onSelectRelated != nil else { return false }
         return !relatedEntries.isEmpty || !relatedHasResolved
@@ -133,11 +98,7 @@ struct DetailExtrasView: View {
         guard !suppressesFocus, let movieReceded else { return suppressesFocus }
         if reservesLoadingFocus { return row != .extras }
         if let openingFocus { return openingFocus.row != row }
-        // While the column is offscreen, tvOS can skip a newly mounted
-        // leading rail. Only that rail may receive the first Down.
         if !movieReceded.wrappedValue { return firstRow != row }
-        // The lazy Cast viewport can still be materializing its first card
-        // on the second Down. Related must not win that move by geometry.
         return !hasEnteredMovieCast && (row == .related || row == nil)
             && firstRow == .extras && !item.detailCredits.isEmpty
     }
@@ -152,8 +113,8 @@ struct DetailExtrasView: View {
 
     private var waitsForExtras: Bool {
         guard onSelectExtra != nil else { return false }
-        // Removing the focused loading card while its column is moving can
-        // leave UIKit with no focus at all. Swap it at the landing instead.
+        // Removing the focused loading card during column movement can leave UIKit without
+        // focus. Replace it on landing.
         if loadingRequest != nil && movieTransitionInFlight { return true }
         switch extrasState {
         case .idle, .loading: return true
@@ -219,11 +180,8 @@ struct DetailExtrasView: View {
                         topFocusClearance: focusClearance(for: .cast),
                         onFocusEntered: entryHandler(for: .cast)
                     )
-                        // Detail pages use a fixed composition; profile display
-                        // density belongs to browse cards, not this cast rail.
                         .environment(\.plozzMetrics, .standard)
                         #if os(tvOS)
-                        // Reach even a single cast member from the far end of Episodes.
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .focusSection()
                         #endif
@@ -294,8 +252,6 @@ struct DetailExtrasView: View {
 }
 
 private struct MovieDetailStage: ViewModifier {
-    // Match the normal detail spacing below the full-height hero. Keep the
-    // leading scroll viewport reachable without exposing the heading or cards.
     private static let gap: CGFloat = 32
     static let entryClearance = gap + headingInset
     static let headingInset: CGFloat = 44
@@ -319,8 +275,6 @@ private struct MovieDetailStage: ViewModifier {
             let opening = entrance?.blocksNavigation == true && entrance?.isClosing != true
             let waiting = waitingForExtras && !receded.wrappedValue && hasOpeningPressMonitor
             content
-                // Do not let a lower control take focus behind the hero while
-                // the opening press is reserved for the unresolved first row.
                 .disabled(opening || waiting)
                 .background {
                     MovieBrowserInput(
@@ -447,8 +401,6 @@ private struct MovieBrowserInput: UIViewRepresentable {
             }
             guard context.focusHeading.contains(.down) else { return }
             let presses = MovieOpeningPress.matching(input.item, in: window)
-            // A loading placeholder can transfer focus to Cast or a scroll
-            // filler before Extras mounts. Keep the original handoff alive.
             if presses?.pendingDown == true, input.waitingForExtras || input.opening || input.ready {
                 consumeOpeningDownIfReady()
                 return
@@ -458,8 +410,6 @@ private struct MovieBrowserInput: UIViewRepresentable {
         }
 
         private func correctMovingReveal(_ context: UIFocusUpdateContext, notification: Notification) {
-            // Native reveal uses the moving column's current frame. Once the
-            // column lands that would leave the focused card above the screen.
             guard context.focusHeading.isEmpty || !context.focusHeading.intersection([.up, .down]).isEmpty,
                   let frame = NativeFocusRegion.frame(of: context.nextFocusedItem, in: self),
                   let scroll = sequence(first: self as UIView, next: \.superview)
@@ -473,7 +423,6 @@ private struct MovieBrowserInput: UIViewRepresentable {
                              origin + frame.midY - scroll.bounds.height / 2)
             guard target > 0 else { return }
             let generation = moveGeneration
-            // Let UIKit finish materializing a virtual focus target first.
             coordinator.addCoordinatedAnimations { [weak self, weak scroll] in
                 DispatchQueue.main.async {
                     guard let self, let scroll, generation == self.moveGeneration, scroll.isScrollEnabled,
@@ -502,27 +451,14 @@ private struct SeriesCastRevealModifier: ViewModifier {
             .opacity(revealed ? 1 : 0)
             .disabled(!revealed || suppressesFocus)
             .accessibilityHidden(!revealed)
-            // No `.animation` of its own. A 0.16s pop against the column's 0.9s
-            // travel is why these rows appeared to stand still while the episode
-            // row slid away: an explicit modifier overrides the single ambient
-            // transaction the whole transition rides on.
     }
 }
 
-/// A studio rendered as its TMDb logo on a tile. The tile keeps a fixed height
-/// and adapts its width to the logo's aspect ratio (square logos get a near-
-/// square tile, wide wordmarks get a wide tile) so every tile reads as the same
-/// "size". The background (light or dark) is chosen so the logo stays legible:
-/// transparent logos get a tile that contrasts their ink, while logos that ship
-/// their own opaque background get a tile that blends with it. Falls back to a
-/// text tile if the image can't load.
 #if canImport(UIKit)
 private struct StudioLogoChip: View {
     let url: URL
     let name: String
 
-    /// Fixed tile height; width is derived from the logo's aspect ratio and
-    /// clamped to this range so nothing gets too narrow or runs off the row.
     private let tileHeight: CGFloat = 135
     private let minWidth: CGFloat = 113
     private let maxWidth: CGFloat = 345
@@ -564,9 +500,6 @@ private struct StudioLogoChip: View {
         guard
             let (data, response) = try? await ArtworkSession.data(from: url),
             (response as? HTTPURLResponse).map({ (200...299).contains($0.statusCode) }) ?? true,
-            // Studio tiles are ~180×135pt; a 400px thumbnail is crisp yet a
-            // fraction of a full-size company logo's bitmap. Falls back to a full
-            // decode only if the thumbnail path fails, so a logo never vanishes.
             let loaded = ArtworkImageCache.downsample(data, maxPixelSize: 400) ?? UIImage(data: data)
         else {
             failed = true
@@ -579,9 +512,6 @@ private struct StudioLogoChip: View {
         resolved = true
     }
 
-    /// Derives the tile width from the logo's aspect ratio, keeping the inner
-    /// content area at the fixed tile height so all tiles share one height and
-    /// only differ in width.
     private func tileWidthForAspect(of image: UIImage) -> CGFloat {
         let size = image.size
         guard size.width > 0, size.height > 0 else { return 180 }
@@ -590,19 +520,6 @@ private struct StudioLogoChip: View {
         return min(maxWidth, max(minWidth, contentWidth + inset * 2))
     }
 
-    /// Decides whether the tile behind a logo should be dark or light.
-    ///
-    /// Distinguishes two cases by how much of the image is transparent:
-    /// - **Opaque/baked-in background** (essentially *no* transparency — a solid
-    ///   card, e.g. dark text on a white rectangle): sample the corners (the
-    ///   background) and match the tile to them so the logo blends in instead of
-    ///   showing as a "box within a box".
-    /// - **Transparent logo** (any meaningful transparency — the common case,
-    ///   including logos whose ink reaches the image edges like 20th Century
-    ///   Fox): pick the tile that *contrasts* the logo's own "ink" so a white
-    ///   logo gets a dark tile and a black logo a light one. Corner sampling is
-    ///   deliberately *not* used here, because a transparent logo's corners are
-    ///   often its own ink, not a background.
     private static func prefersDarkTile(for image: UIImage) -> Bool {
         guard let cg = image.cgImage else { return false }
         let size = 28
@@ -647,12 +564,9 @@ private struct StudioLogoChip: View {
         }
 
         let transparentFraction = transparentCount / Double(size * size)
-        // Essentially fully opaque ⇒ the logo is a solid card carrying its own
-        // background; blend the tile with that background's corner shade.
         if transparentFraction < 0.02, cornerWeight > 0 {
             return (cornerLumSum / cornerWeight) < 0.5
         }
-        // Transparent logo ⇒ contrast against the ink.
         let inkLuminance = inkAlphaSum > 0 ? inkLumSum / inkAlphaSum : 0
         return inkLuminance > 0.5
     }
@@ -682,8 +596,6 @@ private struct StudioLogoChip: View {
 }
 #endif
 
-/// A studio with no usable logo, shown as a tile with its name — keeps a
-/// failed logo load visually consistent with the logo tiles.
 private struct StudioTextTile: View {
     let name: String
     let width: CGFloat

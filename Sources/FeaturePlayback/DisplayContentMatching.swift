@@ -5,9 +5,7 @@ import AVKit
 import UIKit
 #endif
 
-/// tvOS Match Content for the key window's display.
 enum DisplayContentMatching {
-    /// Unknown counts as on, so a veil still covers a switch nothing has ruled out.
     @MainActor static var isEnabled: Bool {
         #if os(tvOS)
         displayManager?.isDisplayCriteriaMatchingEnabled ?? true

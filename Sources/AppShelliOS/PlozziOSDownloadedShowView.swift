@@ -4,10 +4,6 @@ import MediaDownloads
 import SwiftUI
 import CoreUI
 
-/// The drill-in page for a single downloaded show: episodes grouped by season, each
-/// with its own episode count, size, and removal actions. Reads the show live from the
-/// model's grouped library so it updates as episodes are deleted, and pops
-/// itself once the last episode is gone.
 struct PlozziOSDownloadedShowView: View {
     let showID: String
     @Bindable var model: PlozziOSDownloadsModel
@@ -70,7 +66,8 @@ struct PlozziOSDownloadedShowView: View {
                 .background { AppBackground(palette: palette) }
                 .navigationTitle(Text(verbatim: ""))
                 .navigationBarTitleDisplayMode(.inline)
-                // Capturing this view's dismiss environment creates an iOS 18 navigation update loop.
+                // Capturing this view's dismiss environment in the destination
+                // causes an iOS 18 navigation update loop.
                 .navigationDestination(item: $detailNav) { [appModel] nav in
                     if let provider = appModel.provider(for: nav.item) {
                         PlozziOSItemDetailView(
@@ -404,8 +401,6 @@ private extension DownloadedMediaRecord {
     }
 }
 
-/// Identifiable wrapper so a downloaded episode's detail page can be pushed via
-/// `navigationDestination(item:)` from the Downloads show page.
 struct PlozziOSDownloadDetailNav: Identifiable, Hashable {
     let item: MediaItem
     var id: String { item.id }

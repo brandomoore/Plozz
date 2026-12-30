@@ -12,14 +12,12 @@ struct PlozziOSLandscapeDirection {
             candidate = nil
             return nil
         }
-        // Gravity is in device coordinates; interface left/right use the opposite convention.
         let direction: UIInterfaceOrientation = x > 0 ? .landscapeLeft : .landscapeRight
         defer { candidate = direction }
         return candidate == direction ? direction : nil
     }
 }
 
-/// One sensor source, leased only by the active compact-phone landscape player.
 @MainActor
 final class PlozziOSLandscapeMotion {
     static let shared = PlozziOSLandscapeMotion()

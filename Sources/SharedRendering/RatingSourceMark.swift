@@ -53,8 +53,6 @@ private struct RatingMarkPositions: PreferenceKey {
     }
 }
 
-// Separate wrapped rows before their marks cross horizontally. The same path
-// runs backwards on collapse, with no offset at either endpoint.
 @Animatable
 private struct RatingLineSeparation: GeometryEffect {
     var wrapped: CGFloat
@@ -68,7 +66,6 @@ private struct RatingLineSeparation: GeometryEffect {
 }
 
 package extension View {
-    /// Keep one visible mark per source above the rows as the header and preview trade places.
     func ratingDisclosureMotion(assets: Bundle) -> some View {
         environment(\.collectsRatingMarks, true)
             .overlayPreferenceValue(RatingMarkPositions.self) { positions in
@@ -92,7 +89,6 @@ package extension View {
             }
     }
 
-    /// Scores in this view slide out from behind their icons when they appear.
     func revealsRatingScores() -> some View {
         environment(\.revealsRatingScores, true)
     }
@@ -103,7 +99,6 @@ package extension View {
 }
 
 private struct RatingScoreReveal: ViewModifier {
-    // Starts as the icons cover the last few percent of their glide.
     static let emerge = Animation.smooth(duration: 0.3).delay(0.26)
 
     let distance: CGFloat
@@ -116,7 +111,6 @@ private struct RatingScoreReveal: ViewModifier {
             content
                 .offset(x: shown ? 0 : -distance)
                 .opacity(shown ? 1 : 0)
-                // Clip at the icon side so the score emerges from behind it.
                 .mask { Rectangle().padding(.vertical, -distance) }
                 .onAppear { withAnimation(Self.emerge) { shown = true } }
         } else {
@@ -128,7 +122,6 @@ private struct RatingScoreReveal: ViewModifier {
 package struct UnavailableRatingSourcesLabel: View {
     package static let motion = Animation.timingCurve(0.35, 0, 0.22, 1, duration: 0.34)
     private static let scoreExit = 0.08
-    /// Scores tuck away before the icons travel back, mirroring their entrance.
     package static let collapse = keepsScores ? motion : motion.delay(scoreExit)
     package static let reveal = AnyTransition.offset(y: -10).combined(with: .opacity)
     package static let scores = AnyTransition.asymmetric(
@@ -189,7 +182,6 @@ package struct UnavailableRatingSourcesLabel: View {
     }
 
     #if os(tvOS)
-    // Apple TV has room to keep the enabled scores in the header in both states.
     private static let keepsScores = true
     #else
     private static let keepsScores = false
@@ -270,8 +262,6 @@ package extension Font {
     }
 }
 
-/// The app and CoreUI package ship the same rating catalog in different bundles.
-/// Only the generic critic glyph needs the host's focus-aware foreground style.
 package struct RatingSourceMark<Critic: View>: View {
     private let rating: ExternalRating
     private let size: CGFloat
@@ -332,7 +322,6 @@ package struct RatingSourceMark<Critic: View>: View {
         case .letterboxd:
             ratingArtwork("LetterboxdDots", aspect: 2.7)
         case .anilist:
-            // The palette can differ from system appearance, including on a focused tile.
             ratingArtwork(palette.isLight ? "AniListLogoOnLight" : "AniListLogoOnDark", aspect: 1.309)
         case .imdb:
             artwork("IMDbLogo")
@@ -398,8 +387,6 @@ package struct RatingSourceMark<Critic: View>: View {
             .scaledToFit()
     }
 
-    /// Hold the geometric mean constant to give the tall and tipped tubs equal
-    /// optical weight without adding empty space between the artwork and score.
     private func ratingArtwork(_ name: String, aspect: CGFloat) -> some View {
         let mass = size * 0.95
         return artwork(name)

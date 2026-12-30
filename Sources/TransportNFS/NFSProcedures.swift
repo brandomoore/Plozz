@@ -1,14 +1,6 @@
 import Foundation
 
-/// The NFSv3 procedures the read-only client issues, as free async functions
-/// over an ``RPCClient``. Keeping them stateless lets both the metadata session
-/// and each byte-source reader (which own separate connections) share one
-/// implementation, and lets tests exercise each procedure against a stubbed
-/// connection. The `credential` is an already-selected ``RPCCredential`` (the
-/// mount negotiates AUTH_UNIX vs AUTH_NONE from the export's advertised flavors).
 enum NFSProcedures {
-    /// Caps on a directory listing so a hostile/looping server can't exhaust
-    /// memory or spin forever.
     static let maxDirectoryEntries = 200_000
     static let maxReadDirIterations = 4_096
 
@@ -74,10 +66,6 @@ enum NFSProcedures {
         _ = try decoder.decodePostOpAttributes()   // file_attributes
         let declaredCount = try decoder.decodeUInt32()
         let eof = try decoder.decodeBool()
-        // Bound the returned data to what we requested — a server must not hand
-        // back more than `count` bytes, and the declared count must match the
-        // opaque length. Caps allocation and enforces the byte-source range
-        // contract.
         let data = try decoder.decodeOpaque(maxLength: Int(count))
         guard data.count == Int(declaredCount), data.count <= Int(count) else {
             throw NFSError.malformedResponse
@@ -85,8 +73,6 @@ enum NFSProcedures {
         return NFSReadResult(data: data, eof: eof)
     }
 
-    /// Reads a whole directory, following `cookie`/`cookieverf` pagination until
-    /// EOF. Skips `.`/`..`.
     static func readDirectory(
         client: RPCClient,
         credential: RPCCredential,
@@ -145,15 +131,12 @@ enum NFSProcedures {
             }
             let eof = try decoder.decodeBool()
             if eof { break }
-            // No-progress guard: a server that returns neither entries nor EOF
-            // would otherwise loop forever.
             guard sawEntry, lastCookie != cookie else { break }
             cookie = lastCookie
         }
         return entries
     }
 
-    /// Reads the leading `nfsstat3` of a result and throws when it isn't OK.
     private static func throwIfNotOK(_ decoder: inout XDRDecoder) throws {
         let status = NFSStatus(rawValue: try decoder.decodeUInt32())
         guard status == .ok else { throw NFSError.status(status) }

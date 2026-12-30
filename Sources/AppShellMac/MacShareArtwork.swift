@@ -53,7 +53,6 @@ final class MacShareArtworkLifecycle: ShareLocalArtworkCacheLifecycle {
         retire(accountID: accountID, revision: credentialRevision)
     }
 
-    // The Mac cache has no disk tier or background prefetches. Only mounted readers own transfers.
     func setPreferredAccountKeys(_ accountKeys: Set<String>, revision: UInt64) async {}
     func setBackgroundWorkAllowed(_ allowed: Bool, revision: UInt64) async {}
 }

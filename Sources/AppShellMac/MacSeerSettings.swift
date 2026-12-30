@@ -129,7 +129,6 @@ private struct MacSeerConnection: View {
                         }
                 }
             }
-            // Reuse the selected account's verified options instead of racing its status check.
             .task(id: preparing ? nil : [revision, retry]) {
                 if !preparing { await load(revision) }
             }
@@ -198,7 +197,6 @@ private struct MacSeerConnection: View {
             }
         }
         if seer.profileConnections.selected?.id == connection.id, case .failed = seer.phase {
-            // The page already shows the failed connection and its retry action.
             loaded = revision
             return
         }

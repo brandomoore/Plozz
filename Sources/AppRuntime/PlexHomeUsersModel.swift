@@ -6,34 +6,14 @@ import CoreNetworking
 import FeatureAuthCore
 import ProviderPlex
 
-/// The Plex Home users ("Who's watching?") facet, extracted from `AppState`.
-///
-/// Owns the in-memory Plex Home-user identity: per-account auth-token overrides
-/// and their credential revisions, the resolved-home-user map, the unprotected-
-/// token cache, the PIN-prompt state, and the "which Plex user are you?" onboarding
-/// selection. It drives switching the active profile's Plex identity across its
-/// enabled Plex accounts (unprotected switches happen silently; the first
-/// protected one raises a PIN prompt).
-///
-/// It depends INTO the `AccountsProvidersModel` hub via that hub's typed interface
-/// (account store, device id, accounts, registry invalidation) — which is why the
-/// hub was extracted first — plus the shared `ProfilesModel` and a `switchProfile`
-/// callback for the PIN-cancel fallback. Kept `@MainActor @Observable` so the PIN
-/// state and `plexIdentityGeneration` observation is identical to when it lived on
-/// `AppState`.
 @MainActor
 @Observable
 public final class PlexHomeUsersModel {
-    /// Context for the "Which Plex user are you?" onboarding step.
     public struct PendingPlexUserSelection: Equatable, Identifiable, Sendable {
         public let accountID: String
         public let serverName: String
         public let users: [PlexHomeUser]
-        /// Plex accounts from the same sign-in batch that should receive the
-        /// selected Home-user binding.
         public let applyToAccountIDs: [String]
-        /// Whether this selection is happening during a brand-new-install first
-        /// run (drives whether we continue to profile-setup or the app).
         public let isFirstRun: Bool
         public let id: UUID
         fileprivate var matchedProfiles: [String: Set<String>] = [:]
@@ -59,16 +39,11 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// A profile activation waiting on a Plex Home user's PIN.
     public struct PlexPINRequest: Identifiable, Equatable, Sendable {
-        /// The id of the profile being activated.
         public let id: String
         public let accountID: String
         public let homeUserID: String
         public let homeUserName: String
-        /// Optional Plex thumb URL for the Home user — used by the PIN
-        /// dialog to render the real avatar above the keypad, like Plex's
-        /// own tvOS PIN screen.
         public let homeUserAvatarURL: String?
 
         public init(
@@ -86,23 +61,13 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// A pending Plex PIN prompt, raised when activating a profile mapped to a
-    /// PIN-protected Plex Home user. `RootView` presents an entry sheet bound to
-    /// this; `nil` when no prompt is outstanding.
     public private(set) var pendingPlexPINRequest: PlexPINRequest?
-    /// A wrong/failed-PIN message shown in the entry sheet, or `nil`.
     public private(set) var plexPINError: LocalizedStringResource?
     public private(set) var isSubmittingPlexPIN = false
     public private(set) var plexPINEntryAvailability: PINEntryAvailability = .checking
     public private(set) var plexReauthentication: PlexAuthViewModel?
     @ObservationIgnored private var plexReauthenticationID: UUID?
-    /// Bumped whenever the active Plex identity (token override) changes so
-    /// `RootView` rebuilds the signed-in subtree and content reloads as the new
-    /// Plex Home user.
     public private(set) var plexIdentityGeneration = 0
-    /// A pending "Which Plex user are you?" step, populated after a Plex account
-    /// with 2+ Home users signs in (and this profile hasn't bound one yet).
-    /// `RootView` presents the picker bound to this; `nil` when none is pending.
     public private(set) var pendingPlexUserSelection: PendingPlexUserSelection?
     @ObservationIgnored
     private var importedOnboardingProfiles: [String: String] = [:]
@@ -120,11 +85,6 @@ public final class PlexHomeUsersModel {
 
     @ObservationIgnored private var onboardingRequest: OnboardingRequest?
 
-    /// A PIN entered to unlock a Plozz profile whose lock the user linked to
-    /// their Plex PIN, waiting to be spent on that profile's next Plex
-    /// Home-user switch so they're only asked once. Never persisted, never
-    /// logged, and dropped after a single read — see
-    /// `prefillPlexPIN(_:forProfile:)`.
     @ObservationIgnored
     private var prefilledPlexPIN: (profileID: String, pin: String)?
     @ObservationIgnored private var foregroundReauthenticationAccounts: Set<String> = []
@@ -170,49 +130,26 @@ public final class PlexHomeUsersModel {
     @ObservationIgnored
     private var pinRequirementCheck: (context: PINRequirementContext, task: Task<Void, Never>)?
 
-    /// Protected tokens stay in memory unless the device explicitly trusts its
-    /// last session for automatic startup. Manual switches never read that session.
     @ObservationIgnored
     private var plexTokenOverrides: [String: String] = [:]
-    /// The Home user's ACCOUNT-level plex.tv token per account.
-    ///
-    /// Separate from `plexTokenOverrides`, which holds the per-SERVER access
-    /// token that PMS authorizes browsing with: plex.tv Discover — the watchlist
-    /// — needs the account-level one, and given a server token answers 401/403.
-    ///
-    /// Held in the box rather than a dictionary beside it so there is exactly ONE
-    /// copy. A parallel dict was how the clearing paths came to update one and not
-    /// the other, leaving a previous identity's token readable.
+    /// Plex Discover requires the Home user's account-level plex.tv token and rejects the
+    /// server token with 401 or 403.
     @ObservationIgnored
     public let plexDiscoverTokens = PlexDiscoverTokenBox()
 
-    /// Per-account identity generation, bumped whenever THIS account's resolved
-    /// Plex identity changes.
-    ///
-    /// Beside the global `plexIdentityGeneration` (which the watchlist reconciler
-    /// keys on, and which must move for any identity change) because supersession
-    /// is an account-level question: two in-flight switches on DIFFERENT accounts
-    /// are both current, and arbitrating them with one shared counter rejects
-    /// whichever finishes second, stranding that account on the owner's token.
+    /// Switches on different accounts can both be current. A shared generation would reject the
+    /// second to finish and leave that account on the owner's token.
     @ObservationIgnored
     private var plexAccountIdentityGenerations: [String: Int] = [:]
 
-    /// Records that `accountID`'s identity changed: bumps its own generation and
-    /// the global one together, so neither can be updated without the other.
     private func bumpIdentityGeneration(for accountID: String, site: String) {
         plexAccountIdentityGenerations[accountID, default: 0] += 1
         plexIdentityGeneration += 1
         PlozzLog.boot("genBump=\(self.plexIdentityGeneration) site=\(site) acct=\(accountID)")
         onIdentityChanged()
     }
-    /// Runtime revision for the effective Plex Home-user credential. Owner
-    /// credentials continue to use the account's persisted revision.
     @ObservationIgnored
     private var plexOverrideCredentialRevisions: [String: CredentialRevision] = [:]
-    /// For each account, the Plex Home-user UUID its server/cloud credentials resolve to.
-    /// Lets the reconciler tell an already-satisfied protected switch apart from a
-    /// stale override left by a previous profile, so a just-entered PIN isn't
-    /// re-armed into an infinite prompt/re-prompt loop.
     @ObservationIgnored
     private var plexResolvedHomeUser: [String: String] = [:]
     @ObservationIgnored
@@ -228,8 +165,6 @@ public final class PlexHomeUsersModel {
     private var plexHomeAuthorizationScopes: [String: [String: CredentialSource]] = [:]
     @ObservationIgnored
     private var plexCredentialSources: [String: CredentialSource] = [:]
-    /// Retained to purge credentials saved by older builds. A previously
-    /// unprotected Home user may now have a PIN, so this cache cannot grant entry.
     @ObservationIgnored
     private let plexHomeUserTokenCache: PlexHomeUserTokenCache
     @ObservationIgnored private let automaticSignInStore: AutomaticSignInStore
@@ -244,38 +179,23 @@ public final class PlexHomeUsersModel {
     public private(set) var automaticallySignIn: Bool
     public private(set) var automaticSignInError: LocalizedStringResource?
 
-    /// The accounts + providers hub (typed). Read for the account store, device
-    /// id, signed-in accounts, and per-account provider-cache invalidation.
     @ObservationIgnored
     private let accountsProviders: AccountsProvidersModel
-    /// The household's profiles + active selection (shared reference).
     @ObservationIgnored
     private let profilesModel: ProfilesModel
-    /// Switches the active profile — used by the PIN-cancel fallback so the UI is
-    /// never left under a profile the user couldn't unlock. Injected because
-    /// profile switching lives on `AppState` (profile-flow domain).
     @ObservationIgnored
     private let switchProfile: @MainActor (String) -> Void
 
-    /// Switches to a Plex Home user, returning the new auth token. Injectable for
-    /// tests; defaults to a live `PlexAuthClient` call.
     @ObservationIgnored
     var plexHomeUserSwitch: @Sendable (_ uuid: String, _ pin: String?, _ adminToken: String, _ deviceID: String) async throws -> String = { uuid, pin, adminToken, deviceID in
         try await PlexAuthClient(deviceProfile: PlexDeviceProfile(clientIdentifier: deviceID))
             .switchHomeUser(uuid: uuid, pin: pin, authToken: adminToken)
     }
-    /// Lists a Plex account's Home users. Injectable for tests; defaults to a
-    /// live `PlexAuthClient` call.
     @ObservationIgnored
     var plexHomeUsersFetch: @Sendable (_ adminToken: String, _ deviceID: String) async throws -> [PlexHomeUser] = { adminToken, deviceID in
         try await PlexAuthClient(deviceProfile: PlexDeviceProfile(clientIdentifier: deviceID))
             .homeUsers(authToken: adminToken)
     }
-    /// Resolves the **server-scoped** access token for `serverID` from a Plex
-    /// account/Home-user token, by asking plex.tv (`/api/v2/resources`) for that
-    /// user's access to the server. Injectable for tests; defaults to a live
-    /// `PlexAuthClient` call. Only a verified absence returns `nil`; storage,
-    /// credential and transport failures must not look like a server with no shares.
     @ObservationIgnored
     var plexServerTokenResolve: @Sendable (_ serverID: String, _ userToken: String, _ deviceID: String) async throws -> String? = { serverID, userToken, deviceID in
         let client = PlexAuthClient(deviceProfile: PlexDeviceProfile(clientIdentifier: deviceID))
@@ -303,21 +223,11 @@ public final class PlexHomeUsersModel {
         self.onIdentityChanged = onIdentityChanged
     }
 
-    /// Called after the effective Plex identity changes.
-    ///
-    /// Switching "watching as" changes whose library, watch state and watchlist
-    /// the app should be showing — but it changes neither the profile nor the
-    /// account set, so none of the usual refresh triggers fire. Nothing observed
-    /// `plexIdentityGeneration` either, so Home, Continue Watching and the
-    /// watchlist all went on showing the previous user's world until the viewer
-    /// switched profiles away and back, which was the only thing that moved the
-    /// namespace. Announcing it is the fix.
     @ObservationIgnored
     private let onIdentityChanged: @MainActor () -> Void
 
     // MARK: Device-only automatic sign-in
 
-    /// Called once by the shell, before it decides whether to show launch gates.
     @discardableResult
     public func restoreAutomaticSignInAtLaunch() -> Bool {
         guard !didAttemptAutomaticSignIn else { return false }
@@ -346,7 +256,6 @@ public final class PlexHomeUsersModel {
                 try automaticSignInStore.invalidate()
                 return false
             }
-            // Validate the whole session before publishing any identity.
             for account in boundAccounts {
                 guard let credential = session.plexCredentials[account.id] else { continue }
                 setPlexTokenOverride(credential.serverToken, for: account.id)
@@ -413,7 +322,6 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// The shell calls this only after its local profile/parental gates succeed.
     public func beginExplicitProfileActivation() {
         profileActivationGeneration += 1
         reconciledProfileID = nil
@@ -423,7 +331,6 @@ public final class PlexHomeUsersModel {
         invalidateAutomaticSignInSession()
     }
 
-    /// Re-prove access without discarding an unchanged viewer's browsing credentials.
     public func suspendProfileAccessForForeground() {
         profileActivationGeneration += 1
         reconciledProfileID = nil
@@ -514,8 +421,6 @@ public final class PlexHomeUsersModel {
 
     // MARK: Token / credential resolution (the AccountsProviders hub seams)
 
-    /// The auth token to use for `accountID`, preferring an in-memory Plex
-    /// Home-user override over the account's stored (admin) token.
     public func resolvedToken(for accountID: String) -> String? {
         guard let account = accountsProviders.accounts.first(where: { $0.id == accountID }) else { return nil }
         if account.server.provider == .plex {
@@ -528,8 +433,6 @@ public final class PlexHomeUsersModel {
             guard plexResolvedHomeUser[accountID] == binding.homeUserID else { return nil }
             return plexTokenOverrides[accountID]
         }
-        // Removing a binding is not yet an owner credential: reconciliation must first
-        // retire the previous Home viewer's override. Never label it as the owner.
         guard plexResolvedHomeUser[accountID] == nil, plexTokenOverrides[accountID] == nil else { return nil }
         return accountsProviders.accountStore.token(for: accountID)
     }
@@ -543,8 +446,6 @@ public final class PlexHomeUsersModel {
             || profilesModel.profiles.contains { $0.homeUserBinding(forPlexAccount: account.id) != nil }
     }
 
-    /// Renewing the household login cannot supply a missing viewer identity.
-    /// Reopen the viewer's question only for an already selected, unusable server.
     public func recoverViewerSelectionAfterSignIn(accountID: String) {
         guard accountsProviders.activeAccountIDs.contains(accountID),
               let account = accountsProviders.accounts.first(where: { $0.id == accountID && $0.server.provider == .plex })
@@ -569,8 +470,6 @@ public final class PlexHomeUsersModel {
         return accountsProviders.accounts.first(where: { $0.id == accountID }).map(CredentialSource.init) == source
     }
 
-    /// Watch outbox dispatch must wait for the selected viewer's actual server
-    /// credential, not merely a profile binding that is still being activated.
     public func hasResolvedWatchMutationIdentity(forAccountID accountID: String) -> Bool {
         guard accountsProviders.activeAccountIDs.contains(accountID),
               !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID),
@@ -584,8 +483,6 @@ public final class PlexHomeUsersModel {
         return plexResolvedHomeUser[accountID] == nil && plexTokenOverrides[accountID] == nil
     }
 
-    /// The effective credential revision for an account, using an override-scoped
-    /// revision when a Plex Home-user override is active.
     public func effectiveCredentialRevision(for account: Account) -> CredentialRevision {
         guard account.server.provider == .plex,
               hasCurrentCredentialSource(for: account.id),
@@ -600,13 +497,6 @@ public final class PlexHomeUsersModel {
         return revision
     }
 
-    /// Installs (or clears) the per-server token override for an account.
-    ///
-    /// Clearing also drops the account-level Discover token, because the two are
-    /// one identity: leaving the Discover half behind let a profile that had
-    /// switched to the owner — or to a different Home user — keep reading and
-    /// writing the PREVIOUS user's watchlist, and made the fail-closed check
-    /// pass on a token that no longer applied.
     private func setPlexTokenOverride(_ token: String?, for accountID: String) {
         if plexTokenOverrides[accountID] != token {
             plexOverrideCredentialRevisions[accountID] = token == nil
@@ -664,8 +554,6 @@ public final class PlexHomeUsersModel {
         case restoreConnections, addSource, profileSetup
     }
 
-    /// Validate a paused identity choice against both the current viewer and the
-    /// saved login. A receipt is not a source membership or an unlocked Plex user.
     public func stagedSetupAccounts(matching refs: [String: String], for id: String) -> [Account] {
         guard !refs.isEmpty, id == profilesModel.activeProfileID,
               (try? profilesModel.confirmPersistedProfile(profilesModel.activeProfile)) != nil,
@@ -685,7 +573,6 @@ public final class PlexHomeUsersModel {
         return accounts.count == refs.count && Set(accounts.map(\.userID)).count == 1 ? accounts : []
     }
 
-    /// Capture the initiating viewer and every credential before scheduling the roster request.
     @discardableResult
     public func beginOnboarding(accountIDs: [String], intent: OnboardingIntent = .restoreConnections, id: UUID = UUID()) -> UUID {
         clearUserSelection()
@@ -722,7 +609,6 @@ public final class PlexHomeUsersModel {
         return request
     }
 
-    /// A failed roster lookup is never evidence that there is no Plex Home.
     public func prepareOnboarding(
         _ id: UUID, isFirstRun: Bool, requiresHomeSelection: Bool = false
     ) async throws -> OnboardingRoute {
@@ -755,8 +641,6 @@ public final class PlexHomeUsersModel {
             throw AppError.invalidResponse
         }
         if users.isEmpty {
-            // A saved Home decision must not turn into owner access when the
-            // roster changes while the chooser is closed.
             guard Set(try profilesModel.confirmedSourceRoster()) == Set(profilesModel.profiles) else {
                 HandoffDiagnostics.emit("plex.onboarding conflict=changedLocalRoster")
                 throw AppError.conflict
@@ -789,8 +673,6 @@ public final class PlexHomeUsersModel {
         case .restoreConnections: return []
         case .profileSetup: return Set(request.accountIDs)
         case .addSource:
-            // New servers use the household import flow. Explicitly adding a known
-            // server that's missing here needs a decision for this viewer instead.
             let members = try profilesModel.confirmedSourceMembership(for: request.profile.id)
             return Set(try request.accountIDs.filter { id in
                 try !members.contains(id) && !accountsProviders.needsPlexConnectionDecision(for: id)
@@ -807,8 +689,6 @@ public final class PlexHomeUsersModel {
         return try accountsProviders.needsPlexConnectionDecision(for: accountID)
     }
 
-    /// iOS can queue the page while an add-source sheet dismisses. Never rebase
-    /// that queued decision onto whichever viewer or credential is now current.
     @discardableResult
     public func presentPreparedUserSelection(_ selection: PendingPlexUserSelection) -> Bool {
         guard (try? currentOnboardingRequest(selection.id)) != nil else { return false }
@@ -838,8 +718,8 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// Publish metadata before membership. A partial write may leave an inactive
-    /// binding, but can never publish an unbound membership (owner access).
+    /// Save the Plex binding before membership because a partial write that leaves membership
+    /// unbound grants owner access.
     private func connect(
         _ users: [PlexHomeUser], in selection: PendingPlexUserSelection, selectedUserID: String? = nil,
         profileChoices: [String: String]
@@ -864,8 +744,6 @@ public final class PlexHomeUsersModel {
         guard Set(try profilesModel.confirmedSourceRoster()) == Set(profilesModel.profiles) else {
             throw AppError.conflict
         }
-        // Check the whole plan before making the first edit. Never arbitrarily
-        // choose between two local profiles that both claim a Home identity.
         let initial = profilesModel.activeProfile
         try profilesModel.confirmPersistedProfile(initial)
         let matches = try users.map { user -> Profile? in
@@ -931,15 +809,11 @@ public final class PlexHomeUsersModel {
             importedOnboardingProfiles[user.id] = profile.id
             try profilesModel.addSourceMemberships(targets, for: profile.id)
         }
-        // The authorized profile switch reloads the hub. Publishing here would
-        // start the initiating viewer's Plex switch before anyone chose a viewer.
     }
 
     public func importOnboardingProfiles(profileChoices: [String: String] = [:]) -> PlexHomeProfileImportResult {
         guard let selection = pendingPlexUserSelection,
               (try? currentOnboardingRequest(selection.id)) != nil else { return .failed }
-        // The local profile already exists; don't assign it to the first Plex
-        // user (or create a duplicate) before the viewer chooses their identity.
         if !selection.profileScopedTargets.isEmpty { return .chooseViewer }
         let before = profilesModel.profiles.count
         do {
@@ -987,16 +861,10 @@ public final class PlexHomeUsersModel {
         return importedOnboardingProfileID(for: user) != nil
     }
 
-    /// Lists the Plex Home users for a signed-in Plex account (for the profile
-    /// editor's "Plex User" picker). Returns `[]` for non-Plex/unknown accounts
-    /// or on failure. Always uses the account's stored (admin) token.
     public func plexHomeUsers(forAccountID accountID: String) async -> [PlexHomeUser] {
         guard let account = accountsProviders.accounts.first(where: { $0.id == accountID }),
               account.server.provider == .plex,
               let adminToken = accountsProviders.accountStore.plexAccountToken(for: accountID) else { return [] }
-        // Log a fetch failure instead of swallowing it silently — an empty picker
-        // then reads as a real error, not indistinguishable from "no Home users".
-        // Contract unchanged: still returns [] on failure.
         do {
             let users = try await plexHomeUsersFetch(adminToken, accountsProviders.deviceID)
             guard !Task.isCancelled,
@@ -1009,8 +877,6 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// Authenticates a proposed Home-user change before saving or replacing the
-    /// current identity. Cancelling the proposal leaves the saved binding intact.
     public func setPlexHomeUserForActiveProfile(accountID: String, user: PlexHomeUser?) {
         guard accountsProviders.activeAccountIDs.contains(accountID),
               let account = accountsProviders.accounts.first(where: {
@@ -1032,7 +898,6 @@ public final class PlexHomeUsersModel {
             ensurePlexIdentityForActiveProfile()
             return
         }
-        // Supersede old refreshes without discarding the current user's credentials.
         plexAccountIdentityGenerations[accountID, default: 0] += 1
         let id = UUID()
         let request = pinRequest(profileID: "\(profile.id)#\(id)", target: (accountID, binding))
@@ -1070,7 +935,6 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// Submits a PIN for the outstanding Plex Home-user switch.
     public func submitPlexPIN(_ pin: String) {
         guard let request = pendingPlexPINRequest else { return }
         guard !pin.isEmpty else {
@@ -1082,9 +946,6 @@ public final class PlexHomeUsersModel {
         checkPlexPINRequirement(for: request, suppliedPIN: pin)
     }
 
-    /// Cancels a proposed selection without changing the existing identity.
-    /// An unresolved saved-profile activation instead keeps its authorization
-    /// gate until the normal profile-switch flow authorizes a fallback.
     public func cancelPlexPIN() {
         cancelPlexReauthentication()
         guard pendingPlexPINRequest != nil else { return }
@@ -1101,8 +962,6 @@ public final class PlexHomeUsersModel {
         authenticatedProfileAccess = nil
         invalidateAutomaticSignInSession()
         clearPlexOverrides()
-        // Clearing credentials is not authorization. Keep the gate until a
-        // fallback actually activates, including when its own lock is cancelled.
         pendingPlexPINRequest = cancelledRequest
         plexPINEntryAvailability = cancelledAvailability == .checking ? .unavailable : cancelledAvailability
         plexPINError = cancelledError
@@ -1116,14 +975,10 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// Treats a programmatic sheet dismissal as a cancel **only** when a prompt
-    /// is still outstanding (a successful switch already cleared it).
     public func dismissPlexPINIfPresented() {
         if pendingPlexPINRequest != nil { cancelPlexPIN() }
     }
 
-    /// Reconciles source toggles and sync without starting authentication ahead
-    /// of the shell's launch/profile gates.
     public func activeAccountsDidChange() {
         clearDisabledPlexIdentities()
         guard reconciledProfileID == profilesModel.activeProfileID else { return }
@@ -1142,13 +997,6 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// Aligns the in-memory Plex identity for each enabled Plex account
-    /// with the active profile's per-account Home-user bindings:
-    /// - Unresolved bindings verify current protection before authenticating.
-    /// - Verification is neutral loading; only confirmed protection shows a PIN.
-    ///   Subsequent accounts are processed after the current one authenticates.
-    /// - An unbound account drops stale overrides. When a Home identity is
-    ///   required, ask the viewer rather than using the household credential.
     public func ensurePlexIdentityForActiveProfile() {
         reconciledProfileID = profilesModel.activeProfileID
         clearDisabledPlexIdentities()
@@ -1168,12 +1016,8 @@ public final class PlexHomeUsersModel {
         let boundCount = plexAccounts.filter { profile.homeUserBinding(forPlexAccount: $0.id) != nil }.count
         PlozzLog.boot("ensurePlexIdentity profile=\(profile.id) plexAccounts=\(plexAccounts.count) withBinding=\(boundCount) gen=\(self.plexIdentityGeneration)")
 
-        // Take any stashed "same PIN as Plex" value for THIS profile up front, so
-        // exactly one pass can ever see it. Reading it here rather than inside the
-        // `pinTarget` branch matters: a profile with no protected binding would
-        // otherwise leave the plaintext PIN sitting in memory for the rest of the
-        // run, to be spent on some unrelated later pass (e.g. after the user links
-        // a protected Home user in Settings).
+        // Consume the PIN even if no binding needs it, or the plaintext can linger and be
+        // replayed against a later binding.
         let prefilledPIN = consumePrefilledPIN(forProfile: profile.id)
 
         var pinTarget: (accountID: String, binding: PlexHomeUserBinding)?
@@ -1201,17 +1045,11 @@ public final class PlexHomeUsersModel {
                     && plexResolvedHomeUser[account.id] == binding.homeUserID
                 if !hasUnprotectedSession {
                     plexHomeUserTokenCache.remove(account: account.id, homeUser: binding.homeUserID)
-                    // Already resolved to exactly this user? It's satisfied —
-                    // leave it, don't re-prompt. (Was the source of the
-                    // re-entrancy loop: success cleared the override, the
-                    // reconciler immediately re-prompted, cover never tore down.)
                     if plexTokenOverrides[account.id] != nil,
                        plexResolvedHomeUser[account.id] == binding.homeUserID,
                        plexPINVerifiedHomeUser[account.id] == binding.homeUserID {
                         continue
                     }
-                    // No authorized identity for this binding; do not expose
-                    // stale credentials while its current protection is checked.
                     let retainsSameViewer = needsForegroundProof
                         && hasCurrentCredentialSource(for: account.id)
                         && plexResolvedHomeUser[account.id] == binding.homeUserID
@@ -1229,8 +1067,6 @@ public final class PlexHomeUsersModel {
                     if discoverToken(for: account.id) != nil {
                         continue
                     }
-                    // Repair only an already-authorized in-memory identity.
-                    // Explicit activation clears it before checking Plex again.
                     let refreshGeneration = plexAccountIdentityGenerations[account.id, default: 0]
                     let activation = profileActivationGeneration
                     Task {
@@ -1440,7 +1276,6 @@ public final class PlexHomeUsersModel {
             return
         }
         if let suppliedPIN, !suppliedPIN.isEmpty {
-            // Metadata must never veto, replace, or discard an entered PIN.
             let result = await performPlexSwitch(
                 accountID: request.accountID, homeUserID: request.homeUserID, pin: suppliedPIN,
                 expectedGeneration: context.identityGeneration, expectedActivation: context.activation,
@@ -1471,7 +1306,6 @@ public final class PlexHomeUsersModel {
                 return
             }
             guard !user.requiresPIN else {
-                // A fresh PIN requirement may supersede an older unprotected proof.
                 if context.binding.requiresPIN != true { invalidateCachedIdentity(for: request.accountID) }
                 if context.selectionID == nil,
                    context.binding.requiresPIN != true || context.binding.pinRequirementVerified != true {
@@ -1487,8 +1321,9 @@ public final class PlexHomeUsersModel {
             }
             plexPINEntryAvailability = .checking
             plexPINError = nil
-            // A token-only response may succeed using the owner's credential even
-            // while a PIN is enabled. Require explicit metadata AND authentication.
+            // Plex can issue a token using the owner's credential even when a PIN is
+            // enabled, so a successful switch alone does not prove the user is
+            // unprotected.
             let result = await performPlexSwitch(
                 accountID: request.accountID, homeUserID: request.homeUserID, pin: nil,
                 expectedGeneration: context.identityGeneration, expectedActivation: context.activation,
@@ -1572,7 +1407,6 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// Builds the PIN prompt for a protected Home-user binding.
     private func pinRequest(
         profileID: String,
         target: (accountID: String, binding: PlexHomeUserBinding)
@@ -1589,24 +1423,10 @@ public final class PlexHomeUsersModel {
         )
     }
 
-    /// Hands this model the PIN the user just entered to unlock a Plozz profile,
-    /// for the case where they set that profile's lock to "same PIN as Plex".
-    ///
-    /// Read and dropped by the very next `ensurePlexIdentityForActiveProfile()`
-    /// pass — which consumes it up front whether or not it ends up being used —
-    /// so the plaintext can't linger in memory or be replayed against a later
-    /// binding. Purely an optimisation of the *prompt*: the profile is already
-    /// unlocked by the time this is called, so if Plex rejects it the person
-    /// simply gets the Plex PIN screen they'd have got anyway.
     public func prefillPlexPIN(_ pin: String, forProfile profileID: String) {
         prefilledPlexPIN = (profileID: profileID, pin: pin)
     }
 
-    /// Verifies that `pin` opens every PIN-protected Plex Home user bound to the
-    /// profile, without publishing any token or changing the active identity.
-    ///
-    /// Used while creating a Profile Lock so "same as Plex" is a verified fact,
-    /// not an unchecked promise discovered to be wrong at the next login.
     public func validatePlexPIN(
         _ pin: String,
         forProfile profileID: String
@@ -1646,17 +1466,12 @@ public final class PlexHomeUsersModel {
         return .valid
     }
 
-    /// Takes the stashed PIN if it belongs to `profileID`, clearing it either way
-    /// — including when it belonged to a different profile, since a stash that
-    /// didn't match is stale by definition.
     private func consumePrefilledPIN(forProfile profileID: String) -> String? {
         defer { prefilledPlexPIN = nil }
         guard let stash = prefilledPlexPIN, stash.profileID == profileID else { return nil }
         return stash.pin
     }
 
-    /// The account-level plex.tv token to use for Discover (watchlist) calls on
-    /// `accountID`, or `nil` to use the account's stored token.
     public func discoverToken(for accountID: String) -> String? {
         guard accountsProviders.activeAccountIDs.contains(accountID),
               !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID),
@@ -1684,9 +1499,6 @@ public final class PlexHomeUsersModel {
         return token
     }
 
-    /// Repairs an authorized unprotected Home user's missing cloud credential
-    /// without refreshing the library
-    /// session or using an owner credential for cloud requests.
     public func resolveDiscoverToken(for accountID: String) async throws -> String? {
         try Task.checkCancellation()
         try OfflineMode.shared.requireNetworkAccess()
@@ -1734,7 +1546,6 @@ public final class PlexHomeUsersModel {
         return token
     }
 
-    /// Drops all Plex token overrides, falling back to stored (admin) tokens.
     private func clearPlexOverrides() {
         cachedIdentityAccounts.removeAll()
         foregroundReauthenticationAccounts.removeAll()
@@ -1762,8 +1573,6 @@ public final class PlexHomeUsersModel {
         }
     }
 
-    /// Authenticates the Home user and optionally refreshes the server credential.
-    /// Only a changed server credential advances the library identity generation.
     @discardableResult
     private func performPlexSwitch(
         accountID: String, homeUserID: String, pin: String?,
@@ -1805,9 +1614,6 @@ public final class PlexHomeUsersModel {
         }
         PlozzLog.auth.debug("performPlexSwitch acct=\(accountID) home=\(homeUserID) pin?=\(pin != nil)")
         guard let adminToken = accountsProviders.accountStore.plexAccountToken(for: accountID) else {
-            // Surface a user-visible error instead of silently returning; otherwise a
-            // PIN submission with no cached admin token vanishes (no dismissal, no error)
-            // and the user can't tell whether the PIN was accepted.
             PlozzLog.auth.error("no admin token cached for acct=\(accountID) — surfacing error")
             if pin != nil { plexPINError = "Couldn’t reach this Plex account. Try signing in again." }
             return .failure(AppError.unauthorized)
@@ -1839,8 +1645,6 @@ public final class PlexHomeUsersModel {
             guard isCurrentSwitch() else { return .failure(CancellationError()) }
             guard !token.isEmpty else { throw AppError.unauthorized }
             PlozzLog.auth.debug("Plex Home-user switch authenticated")
-            // The Home roster proves who belongs to the Home, not which servers
-            // they can browse. Resolve the specific server as this viewer.
             let serverToken = refreshServerCredential
                 ? try await plexServerTokenResolve(account.server.id, token, accountsProviders.deviceID) : nil
             try Task.checkCancellation()
@@ -1848,9 +1652,8 @@ public final class PlexHomeUsersModel {
             let currentSource = hasCurrentCredentialSource(for: accountID)
             let previousToken = currentSource ? plexTokenOverrides[accountID] : nil
             let changedUser = !currentSource || plexResolvedHomeUser[accountID] != homeUserID
-            // A confirmed empty grant can still open this viewer's empty
-            // library. The provider verifies emptiness with their own cloud
-            // token; it must never receive the stored owner's credential.
+            // A viewer with a confirmed empty grant can verify an empty library with
+            // their own cloud token, never the stored owner's credential.
             guard let resolvedToken = refreshServerCredential ? (serverToken ?? token) : previousToken,
                   !resolvedToken.isEmpty else { throw AppError.accessRestricted }
             if !refreshServerCredential,
@@ -1863,7 +1666,6 @@ public final class PlexHomeUsersModel {
                 liveBinding.requiresPIN = false
                 liveBinding.pinRequirementVerified = true
             } else if pin?.isEmpty == false || sharedAuthorization != nil {
-                // Repair a legacy false flag without depending on a Home-user list.
                 liveBinding.requiresPIN = true
                 liveBinding.pinRequirementVerified = true
             }
@@ -1892,10 +1694,6 @@ public final class PlexHomeUsersModel {
                     plexOverrideCredentialRevisions[accountID] = CredentialRevision()
                 }
             }
-            // `token` IS the Home user's account-level plex.tv token — the one
-            // Discover (the watchlist) needs, as opposed to the per-server token
-            // installed above. Publish even when retaining a cached server token,
-            // but only after all identity and credential guards have passed.
             plexDiscoverTokens.setToken(token, for: accountID)
             plexResolvedHomeUser[accountID] = homeUserID
             plexPINVerifiedHomeUser[accountID] = pin?.isEmpty == false || sharedAuthorization != nil ? homeUserID : nil
@@ -1906,8 +1704,6 @@ public final class PlexHomeUsersModel {
             if liveBinding != savedBinding {
                 updated = updated.settingHomeUserBinding(liveBinding, forPlexAccount: accountID)
             }
-            // Onboarding can save the intended binding before it is proved.
-            // Answer only after this exact profile, server and user authenticate.
             let answeredQuestion = updated.resolveAccountAwaitingIdentity(accountID)
             if updated != profilesModel.activeProfile { profilesModel.update(updated) }
             if change != nil { pendingBindingChange = nil }
@@ -1932,8 +1728,6 @@ public final class PlexHomeUsersModel {
                     plexPINEntryAvailability = .checking
                     plexPINError = nil
                 }
-                // A cloud-only repair must leave the browsing tree and its
-                // provider credential revision intact.
                 if previousToken != resolvedToken || changedUser {
                     accountsProviders.registry.invalidate(accountID: accountID)
                     bumpIdentityGeneration(for: accountID, site: "performPlexSwitch")
@@ -1941,7 +1735,6 @@ public final class PlexHomeUsersModel {
                     PlozzLog.boot("refresh unchanged — no genBump acct=\(accountID) home=\(homeUserID)")
                     if answeredQuestion { onIdentityChanged() }
                 }
-                // Other servers in this login reuse the authorized Home session.
                 if completedPINRequest { ensurePlexIdentityForActiveProfile() }
             }
             if refreshServerCredential || previousToken != nil {
@@ -1977,8 +1770,6 @@ public final class PlexHomeUsersModel {
 
     // MARK: Account lifecycle hooks (called by AppState's Events domain)
 
-    /// Old imports have only local account keys. Capture their exact Plex identity
-    /// while the signed-in accounts still identify the owner of each key.
     public func preserveLegacyOrigins(beforeRemoving ids: Set<String>) {
         let accounts = accountsProviders.accounts
         guard accounts.contains(where: { ids.contains($0.id) && $0.server.provider == .plex }) else { return }
@@ -2004,14 +1795,10 @@ public final class PlexHomeUsersModel {
                 try profilesModel.confirmPersistedProfile(profile)
             }
         } catch {
-            // A profile storage failure must not prevent the viewer from signing out.
             PlozzLog.auth.error("Could not preserve legacy Plex profile identity before sign-out")
         }
     }
 
-    /// Forgets an account's Plex Home-user identity — drops any token override,
-    /// the resolved-user marker, and every cached token for it. Called when an
-    /// account is removed or signed out.
     public func forgetAccount(_ id: String) {
         if pendingPlexPINRequest?.accountID == id { cancelPlexReauthentication() }
         if pendingBindingChange?.request.accountID == id { discardPendingBindingChange() }
@@ -2026,17 +1813,11 @@ public final class PlexHomeUsersModel {
         plexResolvedHomeUser[id] = nil
         plexCredentialSources[id] = nil
         plexHomeUserTokenCache.removeAll(account: id)
-        // Invalidates any refresh still awaiting the network for this account.
-        // Removal changes neither the profile's binding nor — without this — the
-        // generation, so a switch that was already in flight would pass both
-        // guards and re-install (and re-cache) credentials for an account the
-        // user has just signed out of.
+        // Removing an account leaves its profile binding intact, so an in-flight switch can
+        // reinstall signed-out credentials unless its generation changes.
         bumpIdentityGeneration(for: id, site: "forgetAccount")
     }
 
-    /// Wipes ALL Plex Home-user state (overrides, revisions, resolved-user map,
-    /// the whole token cache, and any pending PIN / user-selection). Used by the
-    /// debug "reset to first run" path once every account is gone.
     public func resetAllForDebug() {
         cancelPlexReauthentication()
         cancelPINRequirementCheck()
@@ -2061,7 +1842,6 @@ public final class PlexHomeUsersModel {
         plexPINError = nil
     }
 
-    /// Presents a previously fetched roster synchronously (e.g. a presentation fixture).
     func presentUserSelection(_ selection: PendingPlexUserSelection?) {
         guard var selection else { clearUserSelection(); return }
         beginOnboarding(accountIDs: selection.applyToAccountIDs, id: selection.id)
@@ -2071,7 +1851,6 @@ public final class PlexHomeUsersModel {
         presentPreparedUserSelection(selection)
     }
 
-    /// Clears the pending user selection once the onboarding step consumes it.
     public func clearUserSelection() {
         importedOnboardingProfiles = [:]
         onboardingRequest = nil

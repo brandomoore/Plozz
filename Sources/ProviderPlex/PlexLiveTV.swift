@@ -104,8 +104,6 @@ extension PlexProvider: ServerLiveTVProviding {
         )
         let tuneDiagnostic = playbackFailureDiagnostics.begin(layer: .plexLiveTune, content: .live)
         do {
-            // Keep observing a successful allocation even when the caller is
-            // cancelled. Losing its response would lose the owned tuner handle.
             let data = try await Task.detached {
                 try await openingClient.liveTVSessionRequest(
                     path: "/livetv/dvrs/\(dvrID)/channels/\(reference.nativeID)/tune",
@@ -163,8 +161,6 @@ extension PlexProvider: ServerLiveTVProviding {
                     }
                 )
             }
-            // Resolve the server-issued consumer, rather than guessing one from
-            // the shared tuner UUID. For transcoding this starts our own job.
             let playlist = try await Task.detached {
                 try await openingClient.liveTVSessionRequest(
                     path: "/" + resource.path,
@@ -259,7 +255,6 @@ extension PlexProvider: ServerLiveTVProviding {
         let identity = client.liveTVPlaybackIdentityQuery
         let identityNames = Set(identity.map { $0.name.lowercased() })
         var query = try (components.queryItems ?? []).compactMap { item -> AuthenticatedHTTPQueryItem? in
-            // The resolver supplies this account's current credentials.
             let name = item.name.lowercased()
             if ["x-plex-session-identifier", "session", "transcodesessionid"].contains(name) {
                 guard item.value == playbackID else { throw AppError.invalidResponse }
@@ -468,8 +463,8 @@ extension PlexProvider: ServerLiveTVProviding {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        // PMS lineup timezone is not exposed by this API. Adjacent dates avoid
-        // losing a boundary airing; returned epoch times are filtered precisely.
+        // Plex omits the lineup time zone, so a boundary airing can fall on an adjacent
+        // calendar day.
         var day = calendar.startOfDay(for: from).addingTimeInterval(-86_400)
         let last = calendar.startOfDay(for: to).addingTimeInterval(86_400)
         var result: [String] = []

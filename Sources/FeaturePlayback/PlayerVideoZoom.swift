@@ -7,8 +7,6 @@ import Observation
 public typealias PlayerVideoZoom = VideoZoomPreference
 
 extension VideoZoomPreference {
-    /// `fitBounds` constrains cutout-safe Auto-crop and Custom's base, not Normal.
-    /// Both rectangles use the presentation view's coordinate space.
     func scaleFactors(in bounds: CGRect, aspectRatio: Double?, fitBounds: CGRect? = nil,
                       activePicture: CGRect? = nil) -> CGVector {
         if let transform = pictureTransform(in: bounds, fitBounds: fitBounds,
@@ -100,7 +98,6 @@ extension VideoZoomPreference {
     }
 }
 
-/// Playback-session presentation. The owning player persists explicit title choices.
 @MainActor
 @Observable
 public final class PlayerVideoZoomModel {

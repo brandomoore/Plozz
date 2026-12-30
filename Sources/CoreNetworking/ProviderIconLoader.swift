@@ -1,6 +1,5 @@
 import Foundation
 
-/// Optional website artwork never uses the media session's credentials or cookies.
 public struct ProviderIconLoader: Sendable {
     public static let maximumBytes = 256 * 1_024
     private let session: URLSession
@@ -12,7 +11,6 @@ public struct ProviderIconLoader: Sendable {
         guard let source = URLComponents(url: source, resolvingAgainstBaseURL: false),
               let scheme = source.scheme?.lowercased(), ["https", "http"].contains(scheme),
               let host = source.host, !host.isEmpty else { return nil }
-        // Repository and raw-file hosts identify the distributor, not the playlist provider.
         let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard name != "github.com", !name.hasSuffix(".github.com"),
               name != "githubusercontent.com", !name.hasSuffix(".githubusercontent.com") else { return nil }

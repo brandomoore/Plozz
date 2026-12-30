@@ -3,9 +3,6 @@ import Foundation
 import MediaTransportCore
 import Network
 
-/// One entry the FTP backend surfaces for a directory child or a `stat`.
-/// For a *file* the transport re-derives an authoritative `size`/`modifiedAt`
-/// via `SIZE`/`MDTM`; a directory carries no size.
 struct FTPBackendEntry: Sendable, Equatable {
     let name: String
     let kind: RemoteFileEntryKind
@@ -20,28 +17,12 @@ struct FTPBackendEntry: Sendable, Equatable {
     }
 }
 
-/// The protocol engine seam. The real implementation
-/// (``FTPNetworkBackend``) speaks FTP over `NWConnection`; tests inject an
-/// in-memory fake so the filesystem/adapter/byte-source layers run without a
-/// socket — exactly mirroring `SMBTransportBackend`.
-///
-/// All paths passed in are absolute, root-anchored, traversal-checked server
-/// paths (see ``FTPPathPolicy``).
 protocol FTPBackend: Sendable {
-    /// Opens the control channel, negotiates TLS (per the security policy),
-    /// logs in, and prepares the session (`TYPE I`, UTF-8).
     func connect() async throws
-    /// Whether the authenticated server advertised or accepted byte-offset
-    /// restart in binary mode. Queried after `connect()`; gates capability
-    /// advertising and `openSource` without treating missing FEAT as rejection.
     func supportsRestart() async -> Bool
     func list(path: String) async throws -> [FTPBackendEntry]
     func stat(path: String) async throws -> FTPBackendEntry
     func readSmallFile(path: String, maximumBytes: Int) async throws -> Data
-    /// Random-access read for playback. The backend restarts the transfer with
-    /// `REST`+`RETR` on a discontiguous `offset` and continues an already-open
-    /// stream on a contiguous one. `expected` is re-validated (SIZE) so a file
-    /// that changed underneath playback fails with `.sourceChanged`.
     func read(
         path: String,
         at offset: Int64,
@@ -51,14 +32,8 @@ protocol FTPBackend: Sendable {
     func shutdown() async
 }
 
-/// Factory that creates + connects a fresh backend for one playback cursor,
-/// so each cursor owns an isolated control+data channel (mirrors SMB's
-/// per-cursor channel isolation).
 typealias FTPBackendFactory = @Sendable () async throws -> any FTPBackend
 
-/// Maps a raw backend/`NWConnection`/protocol error to the neutral
-/// `MediaTransportError`. FTP reply-code semantics (RFC 959 §4.2):
-/// 530/532 → auth, 550/553 → permission/unavailable, 4xx → transient.
 func mapFTPError(_ error: Error) -> MediaTransportError {
     if let transportError = error as? MediaTransportError {
         return transportError
@@ -118,9 +93,6 @@ func mapReplyCode(_ code: Int) -> MediaTransportError {
     }
 }
 
-/// Validates a freshly-observed file (size + mtime) against the representation
-/// captured at scan time. FTP has no ETag, so change detection rests on
-/// `SIZE` + `MDTM`, mirroring SMB's modification-time identity.
 func validateFTPRepresentation(
     size: Int64,
     modifiedAt: Date?,
@@ -132,12 +104,10 @@ func validateFTPRepresentation(
     }
     switch representation.identity.kind {
     case .modificationTime:
-        // Require the mtime to match when the scan captured one.
         guard modifiedAt == representation.identity.modifiedAt else {
             throw MediaTransportError.sourceChanged(reason: "FTP mtime changed")
         }
     case .strongETag, .fileIdentifier, .snapshot:
-        // FTP never produces these; a mismatch means a wiring bug upstream.
         throw MediaTransportError.sourceChanged(reason: "unexpected FTP identity")
     }
 }

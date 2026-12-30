@@ -1,26 +1,7 @@
 import Foundation
 
-/// Optional capability a `MediaProvider` adopts to let the user toggle an item's
-/// played / "watched" state on the server.
-///
-/// Detected at runtime via `provider as? WatchStateProviding`, mirroring how
-/// music support is detected via `as? MusicProvider`. This keeps the base
-/// `MediaProvider` contract unchanged — providers (and test doubles) that can't
-/// mutate watched state simply don't conform, and the UI hides the action.
-///
-/// **Why this writes through the backend (and never fakes a local flag):** the
-/// media server is the single source of truth for watched state. Writing to it
-/// means any server-side sync the user has configured — e.g. the Jellyfin or
-/// Plex **Trakt** plugin — picks the change up automatically, and every other
-/// client sees it too.
 public protocol WatchStateProviding: Sendable {
-    /// Marks `itemID` played (`true`) or unplayed (`false`) on the server.
-    ///
-    /// Call the kind-aware overload for a known season or series so providers
-    /// can verify and repair servers whose container cascade is incomplete.
     func setPlayed(_ played: Bool, itemID: String) async throws
-    /// Carries known container scope without requiring metadata reads for normal
-    /// episode/movie writes. Capture time still orders local-store writes.
     func setPlayed(_ played: Bool, itemID: String, kind: MediaItemKind?, capturedAt: Date) async throws
 }
 
@@ -34,8 +15,8 @@ public extension WatchStateProviding {
     }
 }
 
-/// Episode IDs are local to one server. Unlike individual history edits, a
-/// selection from an ordered episode list must never fan out to other copies.
+/// Ordered episode IDs belong to one server. Never apply a watched-through selection to copies on
+/// other servers.
 package struct WatchedThroughSelection: Sendable {
     private let orderedIDs: [String]
     private let seasons: Set<String>
@@ -51,8 +32,6 @@ package struct WatchedThroughSelection: Sendable {
                                      resumePosition: 0, playedPercentage: 1, kind: item.kind)
     }
 
-    /// An unavailable episode does not block the rest. Losing access stops the
-    /// whole batch, including writes still awaiting provider-side preparation.
     package func markPlayed(on watch: any WatchStateProviding, capturedAt: Date,
                             authorization: WatchMutationDeliveryAuthorization) async throws {
         try await WatchMutationDeliveryAuthorization.$current.withValue(authorization) {
@@ -78,29 +57,11 @@ package struct WatchedThroughSelection: Sendable {
     }
 }
 
-/// Refinement of ``WatchStateProviding`` for a provider whose played state is
-/// stored **locally** (no authoritative server), where last-writer ordering must
-/// honor the play's *real* event time rather than the moment the write drains.
-///
-/// The cross-server watch outbox can queue a played write and drain it much later
-/// (server asleep, app offline, or the account still resolving at launch). A
-/// fully server-backed provider does not need this timestamp for its writes.
-/// A local store (including Plex's profile-local extra fallback) must stamp
-/// the write with `capturedAt` so a late-draining *stale*
-/// played write can't clobber genuinely newer resume / in-progress state.
-///
-/// Detected at runtime via `provider as? PlayedStateWriting` (preferred over the
-/// timestamp-less ``WatchStateProviding/setPlayed(_:itemID:)`` when present).
 public protocol PlayedStateWriting: WatchStateProviding {
-    /// Only fully local providers can skip server freshness reads before a queued
-    /// reset. Timestamped writes alone do not imply this: a mixed provider can
-    /// use local ordering for extras while ordinary titles remain server-backed.
+    /// A provider can order extras locally but store ordinary titles on the server. Timestamped
+    /// writes alone do not justify skipping freshness checks.
     var usesLocalWatchStateOnly: Bool { get }
 
-    /// Marks `itemID` played/unplayed, stamped with the play's real time
-    /// (`capturedAt`) for local last-writer-wins ordering — see
-    /// ``ResumeStateWriting/setResumePosition(_:itemID:capturedAt:)`` for the
-    /// same rationale applied to resume writes.
     func setPlayed(_ played: Bool, itemID: String, capturedAt: Date) async throws
 }
 
@@ -108,45 +69,18 @@ public extension PlayedStateWriting {
     var usesLocalWatchStateOnly: Bool { false }
 }
 
-/// Optional capability a `MediaProvider` adopts to write a **resume position**
-/// (seconds) to the server **without an active playback session** — the seam the
-/// cross-server watch-state outbox uses to converge a server that the user did not
-/// launch from (e.g. the Jellyfin copy when the title was watched on Plex).
-///
-/// Detected at runtime via `provider as? ResumeStateWriting`, mirroring
-/// ``WatchStateProviding``. Jellyfin writes the position via its playback-progress
-/// (`/Sessions/Playing/Stopped`) endpoint; Plex via `/:/timeline`.
 public protocol ResumeStateWriting: Sendable {
-    /// Sets the saved resume position (seconds) for `itemID` on this server. A
-    /// position of `0` clears the resume point (title finished / start over).
-    ///
-    /// `capturedAt` is *when the play that produced this position actually
-    /// happened* — not when the write is being flushed. It matters for the
-    /// server's recency stamp (Jellyfin's `LastPlayedDate`, which orders its
-    /// Continue Watching row): a mutation that was queued offline and drained
-    /// hours later must converge with its original play time, otherwise a stale
-    /// play jumps to the top of Continue Watching on the next Home load.
+    /// Zero clears the resume point. Use the play time, not the queue drain time, because
+    /// Jellyfin orders Continue Watching by LastPlayedDate.
     func setResumePosition(_ seconds: TimeInterval, itemID: String, capturedAt: Date) async throws
 }
 
-/// A server that can take a title off its own Continue Watching row as a distinct
-/// act, rather than only by having its saved position cleared.
-///
-/// The two are not the same and the difference is visible to the viewer. Clearing
-/// a position says "you are no longer part-way through this"; a server is then
-/// free to keep offering the title for its own reasons — an unwatched next
-/// episode being the common one — and it reappears looking untouched. A dismissal
-/// says "stop showing me this", which is what was actually asked for.
-///
-/// Optional on purpose: a provider that cannot express the difference simply does
-/// not conform, and the caller falls back to clearing the position, which is
-/// close enough for a movie and imperfect for an episode.
 public protocol ContinueWatchingRemovable: Sendable {
     func removeFromContinueWatching(itemID: String) async throws
 }
 
-/// An unfiltered, account-wide Resume + Next Up inventory. Unlike a Home preview,
-/// partial success or an unknown continuation must throw: absence can cause a write.
+/// Missing items can trigger writes. Throw if the account-wide Resume and Next Up inventory is
+/// partial or pagination is uncertain.
 public protocol CompleteWatchHistoryProviding: MediaProvider {
     func completeWatchHistory() async throws -> [MediaItem]
 }

@@ -190,8 +190,6 @@ struct LiveTVSourcesRuntimeHost<Content: View>: View {
         )
         guard notification.object as? String == profileID,
               isPresented, scenePhase == .active, let runtime, !runtime.isCurrent else { return }
-        // Saves can arrive during an import. Retire that snapshot and readmit
-        // the current configuration; sync checkpoints alone remain current.
         runtime.invalidate()
         HandoffDiagnostics.emit("SOURCES event=sourceConfigurationChanged")
         sourceRevision &+= 1
@@ -205,8 +203,8 @@ struct LiveTVSourcesRuntimeHost<Content: View>: View {
     }
 }
 
-/// Navigation pushes only hide the owner; dismantling removes its presentation.
-/// Do not use onDisappear here: source/guide editors must retain their importer.
+/// Pushing an editor triggers onDisappear even though the editor still needs the importer. Release
+/// it only when the presentation is dismantled.
 private struct LiveTVSourcesLifetime: UIViewRepresentable {
     let runtime: LiveTVSourcesRuntime
 

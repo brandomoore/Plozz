@@ -64,8 +64,6 @@ extension SiloProvider: StreamingSessionReleasing, ExternalPlaybackProviding, Vi
     public func releaseStreamingSession(id: String) async {
         do {
             _ = try SiloAPI.pathComponent(id)
-            // A restored external receipt has no in-memory grant. The authenticated
-            // server still enforces the current installation, account and profile.
             let capability: SiloPlaybackCapabilities = try await client.request("/playback/capabilities")
             guard let installationID = capability.installation_id, !installationID.isEmpty else {
                 throw AppError.invalidResponse
@@ -136,7 +134,6 @@ struct SiloStreamingSelection {
             )
         }
         videoBudgetKbps = budget
-        // Compound preferences keep height independent of the bandwidth cap.
         qualityPreference = height == 480 ? "480p" : "\(height)p-high"
     }
 

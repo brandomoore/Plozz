@@ -117,7 +117,8 @@ public struct PublicMetaDBClient: Sendable {
             } catch let error as HTTPRequestNotSentError {
                 throw error.underlying
             } catch {
-                // No upstream idempotency contract: a missing reply cannot authorize a retry.
+                // The service does not guarantee idempotent writes. A missing reply
+                // is not permission to retry.
                 if method != .get { throw PublicMetaDB.Failure.uncertainWrite }
                 throw error
             }
@@ -197,7 +198,6 @@ public struct PublicMetaDBClient: Sendable {
               !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
             throw PublicMetaDB.Failure.invalidInput
         }
-        // Endpoint's URLComponents encodes the path exactly once.
         return value
     }
 
@@ -312,7 +312,6 @@ actor PublicMetaDBRequestGate {
     }
 }
 
-/// A visible operation's revocable scope checks, not a persisted grant.
 enum PublicMetaDBOperationAuthorization {
     @TaskLocal static var current: (@Sendable (_ beforeWrite: Bool) async throws -> Void)?
 }

@@ -1,16 +1,9 @@
 import CoreModels
 import Foundation
 
-/// A request to download one item. The caller (a provider/UI layer) supplies the
-/// cross-server identity, the transport source, and a pinned metadata snapshot;
-/// the queue owns everything after that.
 public struct DownloadRequest: Sendable {
     public var identity: MediaIdentity
-    /// The specific version (file) being downloaded, so two versions of one
-    /// title are stored as separate records rather than one overwriting the
-    /// other. See ``MediaIdentityKey/string(for:versionID:)``.
     public var versionID: String?
-    /// Pinned human-readable version label for the downloads list.
     public var versionLabel: String?
     public var groupID: String?
     public var batchID: String?
@@ -23,8 +16,6 @@ public struct DownloadRequest: Sendable {
     public var directShareSource: DirectShareDownloadSource?
     public var managedHTTPSource: ManagedHTTPDownloadSource?
     public var contentType: String?
-    /// Explicit media file extension (e.g. `mkv`); when nil, derived from the
-    /// source path or content type.
     public var fileExtension: String?
     public var snapshot: PinnedMediaSnapshot
 
@@ -99,7 +90,6 @@ public struct DownloadRequest: Sendable {
         )
     }
 
-    /// Convenience for a direct-share download built from a fully-formed locator.
     public static func directShare(
         identity: MediaIdentity,
         locator: NetworkFileLocator,

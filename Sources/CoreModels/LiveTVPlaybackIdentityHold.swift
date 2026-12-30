@@ -1,7 +1,5 @@
 import Foundation
 
-/// Portable catalog IDs may change only after every player in that profile has
-/// released its preparation. A hold never owns or extends a playback session.
 @MainActor
 public final class LiveTVPlaybackIdentityHold {
     private static var holders: [UUID: WeakHolder] = [:]

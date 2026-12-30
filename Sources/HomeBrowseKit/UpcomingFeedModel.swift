@@ -42,8 +42,6 @@ public final class UpcomingFeedModel {
         didSet { updateHomeRow() }
     }
     public private(set) var isLoading = false
-    /// Keep unresolved filters in place across partial results and the handoff
-    /// to a newer revision. Same-viewer refreshes retain the last settled state.
     @ObservationIgnored private var fallback: HomePresentationRow.Fallbacks.Upcoming = .loading {
         didSet { updateHomeRow() }
     }
@@ -52,7 +50,6 @@ public final class UpcomingFeedModel {
     @ObservationIgnored private var resumeHomeUpdatesAt: ContinuousClock.Instant?
     @ObservationIgnored private nonisolated(unsafe) var homeUpdate: Task<Void, Never>?
     public private(set) var failedSourceCount = 0
-    // A cache, partial progress, or retained interests from a failed source aren't fresh export evidence.
     public private(set) var confirmedReleases: [UpcomingRelease]?
     public private(set) var scopeKey: String?
     public var filters = UpcomingFilters()
@@ -64,7 +61,6 @@ public final class UpcomingFeedModel {
             confirmedReleases = nil
         }
     }
-    /// Dropped shows are left out entirely, like hidden titles.
     @ObservationIgnored public var droppedShows: DroppedShowsModel?
     @ObservationIgnored private var hiddenKey: String?
     @ObservationIgnored private var refreshedAt: Date?
@@ -115,8 +111,6 @@ public final class UpcomingFeedModel {
         return releases.filter { !droppedShows.isDropped($0.item) }
     }
 
-    /// Only Home's shelf waits. The calendar, cache and source requests keep
-    /// receiving live progress, even during a long run of remote repeats.
     package func deferHomeUpdates(until deadline: ContinuousClock.Instant) {
         resumeHomeUpdatesAt = deadline
     }
@@ -187,8 +181,8 @@ public final class UpcomingFeedModel {
         resumeHomeUpdatesAt = nil
     }
 
-    /// Called while SwiftUI may be building the replacement Home. Fence work
-    /// immediately but don't publish empty rows into the outgoing view graph.
+    /// SwiftUI can retire this model while building the replacement Home, so stop work without
+    /// publishing empty rows to the outgoing view.
     package func retire() {
         isRetired = true
         cancelRefresh()
@@ -277,7 +271,6 @@ public final class UpcomingFeedModel {
             defer {
                 if let self, self.generation == generation {
                     if self.refreshRevision == revision, self.fallback == .loading {
-                        // Cancellation without a replacement is not an empty result.
                         self.fallback = .hidden
                     }
                     self.isLoading = false
@@ -367,7 +360,6 @@ public final class UpcomingFeedModel {
                     )
                 }
             } catch is CancellationError {
-                // Scope invalidation owns clearing the previous identity's data.
             } catch {
                 guard let self, self.generation == generation, isCurrent() else { return }
                 PlozzLog.networking.error("Upcoming releases could not be refreshed")

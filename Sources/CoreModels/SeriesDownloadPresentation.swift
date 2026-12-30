@@ -1,13 +1,11 @@
 import Foundation
 
-/// The two independent capabilities offered by a show's download sheet.
 public struct SeriesDownloadPresentation: Equatable, Sendable {
     public let hasLibraryDownloads: Bool
     public let canRequestSeasons: Bool
 
     public var isVisible: Bool { hasLibraryDownloads || canRequestSeasons }
 
-    /// Play or Resume takes precedence over a primary request action.
     public func showsHeroRequest(hasPlayAction: Bool) -> Bool {
         canRequestSeasons && !hasLibraryDownloads && !hasPlayAction
     }

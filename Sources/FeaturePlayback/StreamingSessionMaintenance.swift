@@ -41,7 +41,6 @@ final class StreamingSessionMaintenance {
         }
     }
 
-    /// The caller drains this task before releasing its server session.
     @discardableResult
     func cancel() -> Task<Void, Never>? {
         let previous = task

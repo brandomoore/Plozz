@@ -2,8 +2,6 @@ import Foundation
 import SwiftUI
 import CoreModels
 
-/// Spoiler-safe, decision-first text and state for the series episode browser.
-/// Hidden episode text is replaced before it reaches accessibility or debug output.
 public struct EpisodeColumnPresentation: Equatable, Sendable, CustomDebugStringConvertible {
     public enum ArtworkTreatment: Equatable, Sendable {
         case visible
@@ -28,17 +26,7 @@ public struct EpisodeColumnPresentation: Equatable, Sendable, CustomDebugStringC
 
     public static let hiddenOverviewLabel = "Overview hidden to avoid spoilers"
 
-    /// The title row shown on the card. `Text`, not `String`: the spoiler-hidden
-    /// case composes `SpoilerSettings.maskedTitle` (copy) while the normal case
-    /// keeps the pre-existing, unmigrated plain-title/"E# ·" composition
-    /// verbatim (unchanged behaviour — out of scope for this pass).
     public let titleLine: Text
-    /// A plain-string mirror of `titleLine`'s wording, used only by the flat,
-    /// already-unlocalized `accessibilityLabel`/`debugDescription` strings below
-    /// (pre-existing gap, not part of this pass — computed independently here
-    /// rather than by eagerly resolving `titleLine`'s resource, so it can't drift
-    /// out of sync with the real (English) wording without both call sites
-    /// changing together).
     private let titleLinePlain: String
     public let metadataText: String?
     public let progress: Double?
@@ -47,8 +35,6 @@ public struct EpisodeColumnPresentation: Equatable, Sendable, CustomDebugStringC
     public let overviewTreatment: OverviewTreatment
     public let visibleOverview: String?
     public let accessibilityLabel: String
-    /// Whether this entry is a not-yet-aired episode, which the card renders dimmed
-    /// so it reads as unavailable rather than merely unwatched.
     public let isUpcoming: Bool
 
     public init(item: MediaItem, spoilerSettings: SpoilerSettings) {
@@ -58,10 +44,6 @@ public struct EpisodeColumnPresentation: Equatable, Sendable, CustomDebugStringC
 
         if hidesText {
             titleLine = Text(spoilerSettings.maskedTitle(for: item))
-            // Inlined (not a separate `-> String` helper) to match the existing,
-            // pre-existing, out-of-scope shape of the non-masked branch below —
-            // this mirrors `SpoilerSettings.maskedTitle`'s English wording for
-            // `titleLinePlain`'s already-unlocalized accessibility/debug pipeline.
             if let number = item.episodeNumber {
                 titleLinePlain = "Episode \(number)"
             } else {
@@ -82,10 +64,6 @@ public struct EpisodeColumnPresentation: Equatable, Sendable, CustomDebugStringC
         if let runtime = item.cardRuntimeText?
             .trimmingCharacters(in: .whitespacesAndNewlines),
                   !runtime.isEmpty {
-            // `cardRuntimeText` is bare ("20m"); this struct is a plain String-based
-            // presentation model (not a View), so the "left" suffix is composed
-            // here as plain interpolation, matching this file's existing
-            // not-yet-localized `String`-based accessibility text below.
             metadataText = item.cardRuntimeIsRemaining ? "\(runtime) left" : runtime
         } else {
             metadataText = nil

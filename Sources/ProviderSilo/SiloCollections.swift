@@ -29,7 +29,6 @@ extension SiloProvider {
         guard response.items.allSatisfy({ !$0.id.isEmpty && seen.insert($0.id).inserted }) else {
             throw AppError.invalidResponse
         }
-        // The native endpoint is an unpaginated, viewer-ordered list.
         let items = response.items.dropFirst(page.startIndex).prefix(page.limit).map { card in
             MediaItem(id: Self.personalCollectionID(card.id), title: card.name,
                       kind: .collection, overview: card.description,

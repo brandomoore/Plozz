@@ -1,6 +1,6 @@
 import Foundation
 
-/// Display aliases, not age equivalences. Never use this value for parental controls.
+/// Display aliases do not imply equivalent ages and must not determine parental access.
 public struct ContentRatingPresentation: Equatable, Sendable {
     public let original: String
     public let label: String  // l10n:content - regional classification code or original provider content
@@ -20,7 +20,6 @@ public struct ContentRatingPresentation: Equatable, Sendable {
         }
     }
 
-    /// Text-only surfaces retain the warning independently of the age code.
     public var text: String {  // l10n:content - classification code plus a warning marker
         hasWarning ? "\(label) !" : label
     }
@@ -39,7 +38,6 @@ public struct ContentRatingPresentation: Equatable, Sendable {
     }
 
     private static func splitRegion(_ value: String) -> (String?, String) {
-        // AL/TOUS is itself a Belgian classification; U/A and M/12 are not country prefixes.
         guard key(value) != "al/tous", let separator = value.firstIndex(of: "/") else {
             return (nil, value)
         }

@@ -58,8 +58,8 @@ extension TrackerTokenCoordinator {
         try persistSharedState(journal, key: store.coordinationID, configuration: configuration)
     }
 
-    /// There is deliberately no lease timeout. Once an exchange might have
-    /// reached Trakt, neither its owner nor another device may replay that token.
+    /// A lease must not expire once an exchange might have reached Trakt. No device can safely
+    /// reuse that token, even after a timeout.
     func sharedAccess(
         store: any TrackerTokenStoring,
         configuration: TrackerSharedRefreshConfiguration,
@@ -82,7 +82,6 @@ extension TrackerTokenCoordinator {
         }
         try checkSharedRevision(key, revision)
         var journal = try bindSharedAccount(account, state: state, store: store, configuration: configuration)
-        // Reattempt a failed Keychain write before making any irreversible call.
         try persistSharedState(journal, key: key, configuration: configuration)
         for _ in 0..<8 {
             let remote: TrackerSharedRecord?
@@ -104,8 +103,6 @@ extension TrackerTokenCoordinator {
                 switch pending.kind {
                 case .connect, .disconnect, .successor:
                     if pending.needsBaseline {
-                        // Old journals may contain an authorization whose intent
-                        // was never frozen. It cannot adopt a later sign-out.
                         guard pending.kind != .connect else {
                             journal.pending = nil
                             try persistSharedState(journal, key: key, configuration: configuration)
@@ -177,23 +174,17 @@ extension TrackerTokenCoordinator {
                         do {
                             try persistSharedState(journal, key: key, configuration: configuration)
                         } catch {
-                            // No HTTP call has occurred. Do not retain the
-                            // proposed exchangeStarted state as an uncertain send.
                             throw retainUnspentClaim(
                                 journal: &journal, key: key, configuration: configuration,
                                 retryNotBefore: pending.retryNotBefore
                             )
                         }
-                        // Persisting exchangeStarted is the irrevocable boundary.
-                        // A timeout is not proof that Trakt did not consume it.
                         let refreshed: TrackerTokens
                         do {
                             refreshed = try await exchange(previous)
                                 .inheritingAccountIdentity(from: previous)
                         } catch is HTTPRequestNotSentError {
                             try checkSharedRevision(key, revision)
-                            // Only positive transport evidence can reopen this
-                            // boundary; a generic timeout/unreachable error cannot.
                             throw retainUnspentClaim(
                                 journal: &journal, key: key, configuration: configuration,
                                 retryNotBefore: nil
@@ -237,8 +228,6 @@ extension TrackerTokenCoordinator {
                             continue
                         }
                     }
-                    // A competing claim won. Forget our unspent proposal, never
-                    // take over the winning claim, even after a process restart.
                     journal.pending = nil
                     try persistSharedState(journal, key: key, configuration: configuration)
                 case .exchangeStarted:
@@ -249,8 +238,9 @@ extension TrackerTokenCoordinator {
             }
 
             guard let current else {
-                // A previously observed record cannot disappear legitimately:
-                // sign-out is a durable value, never a CKRecord deletion.
+                // Sign-out writes a durable value rather than deleting the CloudKit
+                // record, so a missing previously accepted record is not a fresh
+                // account.
                 guard journal.accepted == nil else { throw TrackerSharedRefreshError.missingRecord }
                 if configuration.isLocallySignedOut(key) {
                     journal.pending = .init(
@@ -309,8 +299,6 @@ extension TrackerTokenCoordinator {
         let key = store.coordinationID
         let revision = revisions[key, default: 0]
         let state = try loadSharedState(key, configuration: configuration)
-        // An offline disconnect is remembered against the already-bound account;
-        // it must never turn into a disconnect of a future iCloud account.
         let account: String
         if tokens != nil {
             guard let preparedAccount = context?.accountID else {
@@ -358,8 +346,6 @@ extension TrackerTokenCoordinator {
     ) -> TrackerSharedRefreshError {
         journal.pending?.kind = .claimPrepared
         journal.pending?.retryNotBefore = retryNotBefore
-        // persistSharedState retains this exact recoverable state in memory if
-        // Keychain is unavailable. A retry must durably write the boundary again.
         try? persistSharedState(journal, key: key, configuration: configuration)
         return .retryable(retryNotBefore: retryNotBefore)
     }
@@ -418,7 +404,6 @@ extension TrackerTokenCoordinator {
         if let state, state.accountID == account { return state }
         let fresh = TrackerSharedJournalState(accountID: account)
         if state != nil {
-            // Clear before rebinding. Failure leaves the old binding in place.
             try store.clear()
             try persistSharedState(fresh, key: store.coordinationID, configuration: configuration)
             throw TrackerSharedRefreshError.accountChanged
@@ -439,8 +424,6 @@ extension TrackerTokenCoordinator {
            grant.generation < accepted.generation {
             throw TrackerSharedRefreshError.superseded
         }
-        // Keep pending results until the local store also succeeds. On failure,
-        // the server (or the journal) still contains the only valid successor.
         if let tokens = grant.tokens {
             if store.load() != tokens { try store.save(tokens) }
         } else {

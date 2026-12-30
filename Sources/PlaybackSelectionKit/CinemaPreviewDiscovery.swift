@@ -3,8 +3,6 @@ import CoreNetworking
 import Foundation
 import MetadataKit
 
-/// One fresh play intent. Supply only resolved active accounts and revalidate
-/// authorization through the playback session or its `isCurrent` callback.
 @MainActor
 public final class CinemaPreviewDiscovery {
     private let settings: CinemaPreviewSettings
@@ -63,8 +61,6 @@ public final class CinemaPreviewDiscovery {
                 let count = settings.source == .automatic && kind == .plex ? 5 : settings.trailerCount
                 native = try await catalog.serverPreviews(for: item, trailerCount: count)
             } catch AppError.notFound where settings.source == .automatic {
-                // An optional queue endpoint may not be installed. Do not treat
-                // cancellation or denied access as permission to try another source.
                 native = []
             }
             let eligible = native.compactMap { validated($0, owner: owner, feature: item) }
@@ -86,7 +82,6 @@ public final class CinemaPreviewDiscovery {
             try checkCurrent()
             let authorized = await catalog.authorized(trailers)
             var picks = queue(Self.prioritized(authorized), excluding: [], limit: settings.trailerCount)[...]
-            // Keep bumpers in their server-defined positions, independent of the trailer count.
             result = result.compactMap { $0.isTrailer ? picks.popFirst() : $0 }
             let insertion = result.lastIndex(where: \.isTrailer).map { $0 + 1 } ?? 0
             result.insert(contentsOf: picks, at: insertion)
@@ -100,8 +95,6 @@ public final class CinemaPreviewDiscovery {
         return result
     }
 
-    /// Completion only, never skip, failure or an ordinary server intro. This
-    /// must not mark the advertised movie watched or enqueue a server mutation.
     public func markWatched(_ preview: CinemaPreview) {
         guard settings.isEnabled, !isKids, !history.profileID.isEmpty, !Task.isCancelled, isCurrent(), preview.isTrailer,
               let owner = preview.clip.sourceAccountID,
@@ -148,8 +141,8 @@ public final class CinemaPreviewDiscovery {
                 ? Self.localCopy(advertised, account: account) : advertised.removingDiscoveryOwnership()
             if let movie, Self.duplicate(movie, feature) { return nil }
         }
-        // An attached extra can inherit its verified parent's library. An
-        // unrelated trailer cannot inherit the feature's access grant.
+        // A trailer can inherit access from its advertised movie, not from the unrelated
+        // feature playing after it.
         let library = clip.libraryID ?? (trailer ? preview.advertised?.libraryID : feature.libraryID)
         guard scope.allows(accountID: owner, libraryID: library) else { return nil }
         if trailer, settings.hideWatchedTrailers,
@@ -233,8 +226,6 @@ public final class CinemaPreviewDiscovery {
             let native = try await promotions(before: feature)
             if !native.isEmpty || kind == .plex { return native }
         }
-        // A different server can supply its own authorized queue only for an
-        // exact copy. Never pass a foreign rating key or use a random movie.
         guard feature.kind == .movie, !catalog.expired else { return [] }
         let copies = try await catalog.otherCopies(of: [feature], forDiscovery: true, plexOnly: true)
         guard let copy = copies.first(where: { Self.sameTitle(feature, $0) }) else { return [] }
@@ -252,7 +243,6 @@ public final class CinemaPreviewDiscovery {
     }
 
     nonisolated private static func localCopy(_ item: MediaItem, account: ResolvedAccount) -> MediaItem {
-        // An aggregate's embedded refs are not fresh watch evidence for this viewer.
         var copy = item.taggingSource(account.account.id)
         copy.sources = []
         copy.additionalSourceAccountIDs = []
@@ -270,8 +260,6 @@ public final class CinemaPreviewDiscovery {
         return HeroDiscoveryIdentityVerification.matches(lhs, rhs)
     }
 
-    /// A year-qualified movie fallback can suppress a duplicate, but never
-    /// transfer watched state or override conflicting external identities.
     nonisolated private static func duplicate(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
         if sameTitle(lhs, rhs) { return true }
         guard lhs.kind == .movie, rhs.kind == .movie, lhs.productionYear != nil,
@@ -338,8 +326,6 @@ public final class CinemaPreviewDiscovery {
                 }
             }.sorted { rank($0) > rank($1) }
         }
-        // Interleave providers before probing extras so one large catalog
-        // cannot spend the whole request budget. Preserve each shelf's order.
         return (0..<CinemaPreviewCatalog.probeLimit).flatMap { index in
             shelves.compactMap { $0.indices.contains(index) ? $0[index] : nil }
         }

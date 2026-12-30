@@ -100,7 +100,6 @@ public final class SubsonicProvider: MediaProvider, MusicSearchProvider, Capabil
             }
             userID = user.username
         }
-        // The API has no universal server UUID; keep identity tied to the exact origin and subpath.
         let identity = SHA256.hash(data: Data(baseURL.absoluteString.utf8))
             .map { String(format: "%02x", $0) }.joined()
         return UserSession(
@@ -124,7 +123,6 @@ public final class SubsonicProvider: MediaProvider, MusicSearchProvider, Capabil
         let budget = min(limit, 100)
         guard !term.isEmpty, budget > 0, libraryIDs?.contains("music") != false else { return MusicPage() }
 
-        // search3 has no playlist lane. getPlaylists would fetch the whole list on every keystroke.
         let response = try await client.request("search3", [
             .init(name: "query", value: term),
             .init(name: "artistCount", value: String(budget)),
@@ -420,7 +418,6 @@ public final class SubsonicProvider: MediaProvider, MusicSearchProvider, Capabil
         Array(values.dropFirst(page.startIndex).prefix(page.limit))
     }
 
-    // Music-only accounts have no video catalogue. No video endpoint is contacted.
     public func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     public func latest(limit: Int) async throws -> [MediaItem] { [] }
     public func search(query: String, limit: Int) async throws -> [MediaItem] { [] }

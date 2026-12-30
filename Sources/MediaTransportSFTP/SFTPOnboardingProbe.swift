@@ -1,27 +1,16 @@
 import Foundation
 import MediaTransportCore
 
-/// The outcome of a first-connect SFTP onboarding probe.
 public enum SFTPOnboardingProbeResult: Sendable, Equatable {
-    /// The SSH handshake completed, the credentials authenticated, and the
-    /// server's host key was captured. `hostKeySHA256` is the 32-byte SHA-256 of
-    /// the presented host key, to surface for trust-on-first-use approval and to
-    /// persist as the account's mandatory host-key pin.
     case success(hostKeySHA256: Data)
-    /// The server was unreachable or the SSH handshake stalled/failed.
     case unreachable
-    /// The credentials were rejected (auth failure).
     case authenticationFailed
-    /// The server spoke SSH but something else went wrong (subsystem, protocol).
     case failed(String)
-    /// The probe was cancelled.
     case cancelled
 }
 
-/// One browsable directory at the SFTP pick-location step.
 public struct SFTPDirectoryItem: Sendable, Equatable {
     public let name: String
-    /// Absolute, server-rooted path (the parent joined with `name`).
     public let path: String
 
     public init(name: String, path: String) {
@@ -30,7 +19,6 @@ public struct SFTPDirectoryItem: Sendable, Equatable {
     }
 }
 
-/// The outcome of listing an SFTP directory during onboarding.
 public enum SFTPDirectoryListing: Sendable, Equatable {
     case success([SFTPDirectoryItem])
     case authenticationFailed
@@ -39,24 +27,14 @@ public enum SFTPDirectoryListing: Sendable, Equatable {
     case cancelled
 }
 
-/// A testable seam for the SFTP add-share onboarding probe. The real
-/// implementation drives a one-shot `.captureTrustOnFirstUse` SSH connect; tests
-/// substitute a stub so the AppShell onboarding state machine runs offline.
-///
-/// Host-key capture deliberately uses a non-secret probe credential. SSH presents
-/// its host key before user authentication, so onboarding can show and approve the
-/// fingerprint without exposing the user's real password to an untrusted first
-/// connection. The approved pinned reconnect performs real authentication.
+/// SSH presents its host key before user authentication. Use a non-secret probe until the user
+/// approves the fingerprint, then authenticate on a pinned connection.
 public protocol SFTPOnboardingProbing: Sendable {
     func captureHostKey(
         host: String,
         port: Int
     ) async -> SFTPOnboardingProbeResult
 
-    /// Lists the child directories of `path`, connecting `.pinned` to the
-    /// already-approved host key so the user can drill into a subfolder to use as
-    /// the share root. Reconnects per call — onboarding is low-frequency, and this
-    /// mirrors the WebDAV browser's stateless per-request model.
     func listDirectories(
         host: String,
         port: Int,
@@ -67,10 +45,6 @@ public protocol SFTPOnboardingProbing: Sendable {
     ) async -> SFTPDirectoryListing
 }
 
-/// The production ``SFTPOnboardingProbing``: a one-shot `.captureTrustOnFirstUse`
-/// connect over `NIOSSHSFTPBackend`, returning the captured host-key SHA-256. No
-/// user credential is sent until the caller approves this key and reconnects
-/// `.pinned`.
 public struct SFTPOnboardingProbe: SFTPOnboardingProbing {
     public init() {}
 
@@ -98,9 +72,6 @@ public struct SFTPOnboardingProbe: SFTPOnboardingProbing {
             return Self.classify(error)
         }
         guard let fingerprint = backend.capturedHostKeyFingerprint, fingerprint.count == 32 else {
-            // A successful connect under `.captureTrustOnFirstUse` must have
-            // recorded a 32-byte SHA-256; its absence is a hard failure rather
-            // than a silent fall-through to an unpinned save.
             return .failed("Couldn’t read this server’s host key.")
         }
         return .success(hostKeySHA256: Data(fingerprint))

@@ -3,8 +3,6 @@ import CoreModels
 import CoreUI
 import FeatureHomeCore
 
-/// Setup can prepare a picture, not a playable lineup. Home still reads live
-/// history after admission, even if setup stayed open for a long time.
 package struct HomeHeroSetup: Equatable {
     let scope: String
     let selection: Int
@@ -48,8 +46,6 @@ package struct HomeHeroSetup: Equatable {
         await layout.prepareServerDefaults(accounts: sources, isCurrent: isCurrent)
         guard !Task.isCancelled, isCurrent() else { return }
 
-        // Never start discovery, tracker refresh, or a household watchlist import
-        // from setup. Only sample the leading server feeds, using Home's limiter.
         var rows = Set<HomeRowKind>()
         for source in settings.sources {
             if source == .continueWatching { rows.insert(.continueWatching) }

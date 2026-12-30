@@ -37,12 +37,6 @@ public struct MediaAliasConflict: Codable, Hashable, Sendable, Comparable {
     }
 }
 
-/// Exact repairs for strong anime ids persisted before fuzzy-search validation
-/// shipped.
-///
-/// Mainstream ids are used as the anchors because all three came directly from
-/// server metadata and mutually identify one work. Requiring the full triple
-/// makes this a deterministic data migration rather than another title guess.
 enum LegacyAnimeIdentityRepair {
     struct Anchor: Hashable {
         let imdb: String
@@ -89,9 +83,8 @@ enum LegacyAnimeIdentityRepair {
         ]
     }
 
-    /// Resolves only complete triples from one identity scope. A child can carry
-    /// both its own base ids and its show's series ids; mixing fields across those
-    /// scopes can accidentally manufacture a known triple that identifies neither.
+    /// Combining a child's IDs with its series' IDs can produce a valid repair triple that
+    /// identifies neither work.
     static func expectedYear(
         providerIDs: [String: String],
         kind: MediaItemKind
@@ -140,8 +133,6 @@ enum LegacyAnimeIdentityRepair {
     }
 }
 
-/// Durable identity only. Consumer state such as watchlist membership, ratings,
-/// notes, or recommendations belongs in separate records keyed by ``id``.
 public struct MediaAliasRecord: Codable, Hashable, Identifiable, Sendable {
     public let id: MediaAliasID
     public let kind: MediaItemKind
@@ -152,9 +143,6 @@ public struct MediaAliasRecord: Codable, Hashable, Identifiable, Sendable {
     public var presentation: MediaAliasPresentation?
     public var bindingHints: [MediaAliasProviderBindingHint]
     public var locallyValidatedBindings: Set<MediaAliasProviderBindingKey>
-    /// See ``MediaAliasLocalSourceKey``. A lookup handle, never a write target:
-    /// it is what makes a record minted from otherwise unidentifiable evidence
-    /// findable again by the surface that minted it.
     public var localSources: Set<MediaAliasLocalSourceKey>
     public var redirectTarget: MediaAliasID?
     public var conflicts: [MediaAliasConflict]
@@ -237,32 +225,7 @@ public struct MediaAliasRecord: Codable, Hashable, Identifiable, Sendable {
         presentation = presentation?.sanitizedForSync()
     }
 
-    /// Repairs records poisoned before anime title-search validation shipped.
-    ///
-    /// Older `KeylessIDResolver` builds accepted AniList's nearest result without
-    /// checking that it named the requested title. Those ids are durable strong
-    /// evidence, so the later validation fix correctly stops NEW contamination
-    /// but can never remove what was already written:
-    ///
-    /// - Andor → AniList's "Ando of the Woods" (plus an unrelated AniDB id)
-    /// - Arcane → AniList's "a_caFe" (2002)
-    /// - House of the Dragon → "Dragon Goes House-Hunting"
-    /// - Ted Lasso, The Fast and the Furious, Vertigo, and the 2025
-    ///   Lilo & Stitch → unrelated nearest anime results
-    ///
-    /// Every repaired record still carries three mutually-corroborating
-    /// mainstream ids from the viewer's own server metadata. Requiring all three
-    /// makes this repair
-    /// exact rather than title-based; it cannot touch a remake, another work with
-    /// the same name, or a legitimate anime record. These are data migrations,
-    /// not a blacklist of the anime ids themselves — those ids remain valid on
-    /// the works they actually identify.
     private mutating func repairKnownLegacyAnimeContamination() {
-        // This runs from canonical sync encoding too. Almost every record is
-        // already clean, so reject it using the typed namespace directly rather
-        // than rebuilding/normalizing a provider-id dictionary six times. That
-        // repeated string filtering showed up as a 2.8–3.6 second main-thread
-        // Sentry hang while a large alias ledger was captured.
         guard strongEvidence.contains(where: {
             LegacyAnimeIdentityRepair.animeNamespaces.contains($0.namespace)
         }),
@@ -322,11 +285,8 @@ public struct MediaAliasRecord: Codable, Hashable, Identifiable, Sendable {
             value.locallyValidatedBindings.sorted(),
             forKey: .locallyValidatedBindings
         )
-        // Only when there is something to say. A record with no local sources —
-        // every record that predates this field, and every one built purely from
-        // catalogue ids — must encode byte-for-byte as it did before, because the
-        // canonical encoding is what sync compares and what the ledger's payload
-        // budget is measured against.
+        // Omit empty local sources to preserve the exact bytes sync compares and counts
+        // against the ledger budget.
         if !value.localSources.isEmpty {
             try container.encode(
                 value.localSources.sorted(),

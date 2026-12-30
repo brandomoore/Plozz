@@ -267,8 +267,8 @@ public struct ManagedDownloadEngine:
             )
         }
         if usesProgressiveRendition {
-            // Builds before progressive Plex renditions used AVAssetDownloadTask.
-            // Cancel any persisted HLS task before reusing the same identity.
+            // A persisted HLS task can still own the same download identity as a
+            // progressive Plex rendition.
             await BackgroundHLSDownloadSession.shared.discard(
                 profileID: profileID,
                 identityKey: record.identityKey
@@ -1030,7 +1030,6 @@ public struct BackgroundTaskDescriptor: Codable {
     }
 
     public static func canonicalKey(_ value: String) throws -> String {
-        // Existing tasks can have different JSON ordering or escaping.
         try decode(value).encoded()
     }
 
@@ -1153,7 +1152,6 @@ private final class BackgroundDownloadCoordinator:
 
     func usesForegroundTransfer(profileID: String) -> Bool {
         #if os(macOS)
-        // Mac can stream to disk for the app's lifetime and resume after a relaunch.
         true
         #else
         lock.withLock {
@@ -1220,10 +1218,9 @@ private final class BackgroundDownloadCoordinator:
                         return
                     }
 
-                    // Older builds persisted URLSession resume blobs containing
-                    // token-bearing request URLs. Remove any legacy blob and
-                    // always restart managed authenticated downloads with the
-                    // freshly resolved URL.
+                    // Legacy resume files can contain access tokens in request
+                    // URLs. Delete them and restart with a freshly resolved
+                    // URL.
                     try? FileManager.default.removeItem(
                         at: destination.appendingPathExtension("resume")
                     )

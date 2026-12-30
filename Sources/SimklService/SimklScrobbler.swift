@@ -2,7 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Sends watch history to Simkl. Best-effort by contract (like Trakt).
 public protocol SimklScrobbling: TrackerPlaybackAdmitting {
     func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async
     func scrobbleResult(item: MediaItem, progress: Double, event: PlaybackEvent) async throws
@@ -14,15 +13,11 @@ public extension SimklScrobbling {
     }
 }
 
-/// No-op scrobbler when Simkl is unconfigured/disconnected.
 public struct DisabledSimklScrobbler: SimklScrobbling {
     public init() {}
     public func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async {}
 }
 
-/// Live Simkl scrobbler. Sends real-time scrobble events (start/pause/stop)
-/// so "Now Watching" appears on the user's dashboard, plus fires sync/history
-/// on stop past the threshold for durable watched marking.
 public actor SimklScrobbler: SimklScrobbling {
     private let client: SimklClient
     private let tokenStore: SimklTokenStoring
@@ -83,7 +78,6 @@ public actor SimklScrobbler: SimklScrobbling {
             FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "simkl", item: item, outcome: "skip(no usable ids)"))
             return
         }
-        // Fire real-time scrobble for all events.
         do {
             try await client.scrobble(
                 action: action, body: body, accessToken: credentials.accessToken,
@@ -91,16 +85,14 @@ public actor SimklScrobbler: SimklScrobbling {
             )
             FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "simkl", item: item, outcome: "OK(\(action))"))
         } catch AppError.conflict {
-            // 409 = already scrobbled (the real-time path beat the durable drain
-            // to it). That's a success, not a retry — never leave it pending.
+            // Simkl returns 409 when the live scrobble already landed, so the outbox
+            // must treat it as delivered.
             FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "simkl", item: item, outcome: "OK(\(action) already-scrobbled)"))
         } catch {
             FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "simkl", item: item, outcome: "THROW(\(error))"))
             throw error
         }
 
-        // On stop past threshold, also fire sync/history as a durable backup
-        // (the outbox retries this path on failure).
         if event == .stop, progress >= 80, let histBody = Self.historyBody(for: item) {
             do {
                 try await client.addToHistory(
@@ -109,7 +101,6 @@ public actor SimklScrobbler: SimklScrobbling {
                 )
                 FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "simkl", item: item, outcome: "history-backup OK"))
             } catch {
-                // Non-fatal — the scrobble/stop already marked it watched.
                 FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "simkl", item: item, outcome: "history-backup fail (non-fatal)"))
             }
         }
@@ -124,8 +115,7 @@ public actor SimklScrobbler: SimklScrobbling {
 
     // MARK: - Event → action mapping
 
-    /// Maps a playback event to a Simkl scrobble action. `.progress` is skipped
-    /// per Simkl docs ("Do not poll /scrobble/* periodically").
+    /// Simkl forbids periodic scrobble requests, including progress updates.
     static func action(for event: PlaybackEvent) -> String? {
         switch event {
         case .start, .unpause: return "start"
@@ -137,13 +127,8 @@ public actor SimklScrobbler: SimklScrobbling {
 
     // MARK: - Anime ID enrichment
 
-    /// For anime tagged only with AniDB (Shoko/Jellyfin), resolves MAL/AniList ids
-    /// via the shared mapper so Simkl can match — exactly like the MAL/AniList
-    /// scrobblers. No-op for non-anime or when usable ids already exist. The few
-    /// resolved ids are cached on disk, so each title queries at most once.
     private func enrichAnime(_ item: MediaItem) async -> MediaItem {
         let ids = item.providerIDs
-        // Only spend a lookup when we have an anidb anchor but no native list id.
         let lowered = ids.reduce(into: [String: String]()) { $0[$1.key.lowercased()] = $1.value }
         let hasAnidb = (lowered["anidb"] ?? lowered["seriesanidb"]) != nil
         let hasNative = ["mal", "myanimelist", "anilist", "seriesmal", "seriesanilist"].contains { lowered[$0] != nil }
@@ -161,7 +146,6 @@ public actor SimklScrobbler: SimklScrobbling {
 
     // MARK: - Scrobble body (real-time)
 
-    /// Builds a scrobble body for `POST /scrobble/{start,pause,stop}`.
     static func scrobbleBody(for item: MediaItem, progress: Double) -> SimklScrobbleBody? {
         let clamped = min(max(progress, 0), 100)
 
@@ -175,10 +159,6 @@ public actor SimklScrobbler: SimklScrobbling {
             guard let season = item.seasonNumber, let episode = item.episodeNumber else {
                 return nil
             }
-            // Simkl needs the SHOW's ids (or title), never the episode's. Use the
-            // series-namespace ids when present; otherwise fall back to the series
-            // title so Simkl can match. Episode-level ids would resolve to the
-            // wrong show, so never send them as show ids.
             let seriesIDs = simklSeriesIDs(from: item.providerIDs)
             let title = item.parentTitle
             guard !seriesIDs.isEmpty || title != nil else { return nil }
@@ -210,10 +190,6 @@ public actor SimklScrobbler: SimklScrobbling {
             guard let season = item.seasonNumber, let episode = item.episodeNumber else {
                 return nil
             }
-            // Simkl expects show-level IDs, not episode-level. Use the series
-            // namespace (SeriesTmdb, SeriesImdb, etc.) when available, else fall
-            // back to the series title — never episode-level IDs, which resolve
-            // to the wrong show.
             let seriesIDs = simklSeriesIDs(from: item.providerIDs)
             let title = item.parentTitle
             guard !seriesIDs.isEmpty || title != nil else { return nil }
@@ -231,7 +207,6 @@ public actor SimklScrobbler: SimklScrobbling {
         }
     }
 
-    /// Extracts Simkl-compatible ids from a provider id map (episode/movie level).
     static func simklIDs(from providerIDs: [String: String]) -> SimklIDs {
         var ids = SimklIDs()
         for (key, rawValue) in providerIDs {
@@ -259,8 +234,6 @@ public actor SimklScrobbler: SimklScrobbling {
         return ids
     }
 
-    /// Extracts series-level IDs (SeriesImdb, SeriesTmdb, SeriesTvdb) for
-    /// episode scrobbles. Simkl needs the *show* ID, not the episode ID.
     static func simklSeriesIDs(from providerIDs: [String: String]) -> SimklIDs {
         var ids = SimklIDs()
         for (key, rawValue) in providerIDs {

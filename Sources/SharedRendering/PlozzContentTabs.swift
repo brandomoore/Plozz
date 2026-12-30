@@ -5,12 +5,10 @@ import SwiftUI
 package enum MacHeroButtonMetrics {
     package static let controlSize: ControlSize = .extraLarge
     package static let font: Font = .headline
-    // Native extra-large capsule height, including its bezel.
     package static let height: CGFloat = 36
 }
 #endif
 
-/// Shared with callers that need the row's full width before choosing it.
 public enum PlozzContentTabsLayout {
     public static let spacing: CGFloat = 4
     #if os(macOS)
@@ -27,7 +25,6 @@ public enum PlozzContentTabsLayout {
 }
 
 #if os(iOS) || os(macOS)
-/// In-page navigation shared by library modes and series seasons.
 public struct PlozzContentTabs<Option, ID: Hashable, Style: ButtonStyle, ContextActions: View>: View {
     private let options: [Option]
     private let id: KeyPath<Option, ID>

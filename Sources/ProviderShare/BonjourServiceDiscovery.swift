@@ -2,21 +2,11 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// A filesystem service found on the local network via Bonjour, tagged with the
-/// transport that owns the advertised service type. The neutral, multi-transport
-/// generalisation of `DiscoveredSMBServer` — the discovery engine yields these,
-/// and the onboarding flow groups them into per-device "boxes".
 public struct DiscoveredNetworkService: Sendable, Hashable, Identifiable {
-    /// Which transport advertised this service (`_smb._tcp` → `.smb`, etc.).
     public let transport: MediaShareTransportKind
-    /// Human-readable Bonjour instance name (e.g. "MyNAS"); falls back to `host`.
     public let name: String
-    /// A connect target — a `.local` hostname or an IP literal.
     public let host: String
-    /// Advertised port, if any (`nil` = use the transport's default).
     public let port: Int?
-    /// URL scheme advertised by the service type (`_webdav` → `http`,
-    /// `_webdavs` → `https`). nil for non-URL transports.
     public let scheme: String?
 
     public init(
@@ -33,18 +23,12 @@ public struct DiscoveredNetworkService: Sendable, Hashable, Identifiable {
         self.scheme = scheme
     }
 
-    /// De-dup on transport + connect target, so one box's IPv4/IPv6 records for
-    /// a given transport collapse to a single row.
     public var id: String {
         let portKey = port.map { ":\($0)" } ?? ""
         return "\(transport.rawValue)@\(host.lowercased())\(portKey)#\(scheme ?? "")"
     }
 }
 
-/// Maps a Bonjour service type to the transport that owns it, plus that
-/// transport's default port (so the engine can normalise an advertised default
-/// port to `nil` without reaching up into a higher layer). Single source of
-/// truth so the browser and its consumers agree.
 public struct BonjourTransportMapping: Sendable {
     private struct Entry: Sendable {
         let transport: MediaShareTransportKind
@@ -85,11 +69,6 @@ public struct BonjourTransportMapping: Sendable {
 #if canImport(Network)
 import Network
 
-/// Discovers filesystem services across ALL registered transports by browsing
-/// each transport's Bonjour service type(s) with one `NWBrowser` per type, then
-/// resolving each result to a connectable host/port. The engine half of
-/// `SMBServiceDiscovery` (its `NWBrowser`/resolve/de-dup machinery) generalised
-/// so a new transport is a mapping entry, not new discovery code.
 public final class BonjourServiceDiscovery: @unchecked Sendable {
     private let mapping: BonjourTransportMapping
 
@@ -116,8 +95,6 @@ public final class BonjourServiceDiscovery: @unchecked Sendable {
         }
     }
 
-    /// Streams unique `DiscoveredNetworkService`s as they resolve, finishing
-    /// after `timeout` seconds (or when the consumer stops iterating).
     public func discover(timeout: TimeInterval = 6) -> AsyncStream<DiscoveredNetworkService> {
         AsyncStream { continuation in
             guard !OfflineMode.shared.isEnabled else {
@@ -128,16 +105,6 @@ public final class BonjourServiceDiscovery: @unchecked Sendable {
             let box = ResolveBox(continuation: continuation)
             let queue = DispatchQueue(label: "com.plozz.bonjour.discovery")
 
-            // Built here and then never mutated, so the termination handler
-            // below captures a value rather than a mutable variable.
-            //
-            // `onTermination` runs on whatever thread the consumer stops
-            // iterating on, and a `var` is captured by reference — so anything
-            // that appended to the list after the handler was installed would be
-            // mutating an array while another thread read it, which for an Array
-            // is a crash rather than a stale read. Nothing does that today; this
-            // makes it impossible to start rather than relying on the order two
-            // statements happen to be in.
             let browsers: [NWBrowser] = mapping.serviceTypes.compactMap { serviceType in
                 guard let transport = mapping.transport(for: serviceType) else { return nil }
                 let params = NWParameters()
@@ -181,9 +148,6 @@ public final class BonjourServiceDiscovery: @unchecked Sendable {
         }
     }
 
-    /// Serialises browser callbacks + per-endpoint resolutions onto one box so the
-    /// `NWConnection` resolvers, de-dup set, and stream termination don't race.
-    /// Lifted from `SMBServiceDiscovery.ResolveBox`, now transport-aware.
     private final class ResolveBox: @unchecked Sendable {
         private let lock = NSLock()
         private var continuation: AsyncStream<DiscoveredNetworkService>.Continuation?
@@ -243,8 +207,6 @@ public final class BonjourServiceDiscovery: @unchecked Sendable {
             lock.lock()
             defer { lock.unlock() }
             guard let continuation else { return }
-            // Collapse repeated records without throwing away distinct HTTP /
-            // HTTPS WebDAV endpoints or distinct advertised ports.
             let dedupeKey =
                 "\(transport.rawValue)@\(host.lowercased()):\(port ?? 0)#\(scheme ?? "")"
             guard seen.insert(dedupeKey).inserted else { return }
@@ -308,7 +270,6 @@ public final class BonjourServiceDiscovery: @unchecked Sendable {
     }
 }
 #else
-/// Non-Network platforms get an inert discoverer so onboarding still compiles.
 public final class BonjourServiceDiscovery: @unchecked Sendable {
     public init(mapping: BonjourTransportMapping) {}
     public func discoverMediaShares(timeout: TimeInterval = 6) -> AsyncStream<DiscoveredNetworkService> {

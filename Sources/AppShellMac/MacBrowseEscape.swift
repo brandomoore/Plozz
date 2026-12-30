@@ -2,7 +2,6 @@
 import AppKit
 import SwiftUI
 
-/// A pointer-initiated push need not leave keyboard focus inside the detail stack.
 struct MacBrowseEscape: NSViewRepresentable {
     let session: MacSession
     var dismissPeek: () -> Bool = { false }
@@ -54,7 +53,6 @@ struct MacBrowseEscape: NSViewRepresentable {
               session.player?.isMusic != false, session.musicPanel == nil, session.livePlayback == nil,
               session.cinema.player == nil, !session.busy, session.mediaLinks.request == nil else { return false }
         if dismissPeek() { return true }
-        // Prefer the active stack's native Back command.
         if let back = NSEvent.keyEvent(with: .keyDown, location: event.locationInWindow, modifierFlags: .command,
                                        timestamp: event.timestamp, windowNumber: window.windowNumber, context: nil,
                                        characters: "[", charactersIgnoringModifiers: "[", isARepeat: false, keyCode: 33),

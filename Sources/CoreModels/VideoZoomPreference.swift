@@ -1,6 +1,5 @@
 import Foundation
 
-/// The viewer's framing choice, not a saved detector rectangle.
 public struct VideoZoomPreference: Codable, Equatable, Sendable {
     public enum Mode: Int, Codable, CaseIterable, Sendable {
         case fit, fill, stretch, custom, picture
@@ -39,7 +38,6 @@ public struct VideoZoomPreference: Codable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let version = try values.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
         let savedMode = try values.decode(Mode.self, forKey: .mode)
-        // Reset pre-opt-in Auto-crop choices, including transferred title preferences.
         self.init(mode: version < 1 && savedMode == .picture ? .fit : savedMode,
                   customPercent: try values.decodeIfPresent(Int.self, forKey: .customPercent) ?? 100,
                   pictureFitsInsideSafeArea: try values.decodeIfPresent(Bool.self, forKey: .pictureFitsInsideSafeArea) ?? false)

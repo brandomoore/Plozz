@@ -99,12 +99,10 @@ private struct PlozziOSRecentActivityView: View {
     @State private var searchText = ""
     @State private var justCopied = false
 
-    /// Distinct categories present, for the filter menu.
     private var categories: [String] {
         Array(Set(entries.map(\.category))).sorted()
     }
 
-    /// Newest-first entries after applying the category + text filters.
     private var filtered: [PlozzLog.LogEntry] {
         entries.reversed().filter { entry in
             if let selectedCategory, entry.category != selectedCategory { return false }
@@ -169,9 +167,6 @@ private struct PlozziOSRecentActivityView: View {
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     entries = PlozzLog.recentEntries(limit: 500)
                 }
-                // Copy is the reliable path: a toolbar ShareLink's sheet can present
-                // with unresponsive buttons on iPad, so copying to the clipboard is
-                // the dependable way to get the (filtered) log out for a bug report.
                 Button {
                     UIPasteboard.general.string = shareText
                     justCopied = true

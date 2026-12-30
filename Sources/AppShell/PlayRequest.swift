@@ -20,8 +20,6 @@ import AniListService
 import MALService
 import LastFmService
 
-/// Keep the resolved file and its live authorization together until the user
-/// chooses a start position. A later prompt for the same title is a new intent.
 struct PlaybackResumeIntent: Identifiable {
     let id = UUID()
     let item: MediaItem
@@ -55,8 +53,6 @@ struct PlaybackResumeIntent: Identifiable {
     }
 }
 
-/// A fully-resolved request to present the player for an item at an explicit
-/// start position (seconds). `startPosition` of `0` means "start over".
 struct PlayRequest: Identifiable, Equatable {
     let item: MediaItem
     let startPosition: TimeInterval
@@ -65,12 +61,6 @@ struct PlayRequest: Identifiable, Equatable {
     let playlist: VideoPlaylistPlaybackContext?
     let linkAuthorization: (@MainActor () -> Bool)?
 
-    /// Resolves the show's remembered version HERE, so no play path can skip it.
-    ///
-    /// Every tvOS playback starts by building one of these, so applying the
-    /// preference in the initializer makes it structural rather than something
-    /// each caller must remember — which is exactly what four separate paths
-    /// forgot (see `DetailPlaybackSelection.playbackReady`).
     init(
         item: MediaItem,
         startPosition: TimeInterval,

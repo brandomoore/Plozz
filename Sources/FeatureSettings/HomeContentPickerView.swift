@@ -37,7 +37,6 @@ struct HomeContentPickerView: View {
                     #if os(tvOS)
                     .focused($doneFocused)
                     .onChange(of: page?.isCurrent) { _, current in
-                        // The Selected link is disabled after removing the last draft source.
                         if current == true, selections.isEmpty { doneFocused = true }
                     }
                     #endif
@@ -250,7 +249,6 @@ private struct HomeNestedSourcePicker<Content: View, Editor: View>: View {
 }
 
 private extension Array where Element == HomeContentSource {
-    // Keep the original state location observable through retained Settings destinations.
     subscript(containers playlists: Bool, allowsEmpty allowsEmpty: Bool) -> [HeroCollectionSelection] {
         get {
             filter { $0.isContainer(playlists: playlists) }.compactMap { source in

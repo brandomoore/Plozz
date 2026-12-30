@@ -198,7 +198,6 @@ struct ViewCustomizationList<Content: View>: View {
             .contentMargins(.bottom, pinsFocusedHelp && help != nil ? 40 : 0, for: .scrollContent)
             .scrollClipDisabled()
             .mask {
-                // Keep mask geometry stable while native focus scrolls the controls.
                 VerticalEdgeFadeMask(
                     fadeHeight: 40, topStrength: topFadeStrength,
                     bottomStrength: pinsFocusedHelp && help != nil ? 1 : 0, horizontalOverhang: 20

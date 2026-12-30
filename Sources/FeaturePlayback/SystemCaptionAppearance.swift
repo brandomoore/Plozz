@@ -9,15 +9,8 @@ import MediaAccessibility
 import Observation
 import UIKit
 
-/// The caption look set for the whole device (Settings › Accessibility ›
-/// Subtitles & Captioning), as the parts of a ``SubtitleStyle`` it decides.
-/// System-style matching draws Plozz's own subtitles with it, so the
-/// device style applies to every title drawn by the owned overlay. Apple does
-/// not expose its native point-size baseline, padding, line spacing, edge color
-/// or edge dimensions; those remain renderer-defined, not sampled system values.
 struct SystemCaptionAppearance: Equatable {
     var textColor: SubtitleColor
-    /// The typeface family the device names, or `nil` for the system font.
     var fontFamilyName: String?
     var fontDescriptor: UIFontDescriptor? = nil
     var allowsSourceColors: Bool = true
@@ -25,17 +18,13 @@ struct SystemCaptionAppearance: Equatable {
     var allowsSourceFont: Bool = true
     var otherSourceOverrides = SubtitleCaptionSourceOverrides()
     var isBold: Bool
-    /// Text size relative to the device's normal caption size (1 = normal).
     var relativeSize: Double
     var edge: SubtitleEdgeStyle
     var edgeRawValue: Int? = nil
-    /// Text-line background and enclosing window are independent Apple settings.
     var background: SubtitleColor?
     var windowColor: SubtitleColor? = nil
     var windowCornerRadius: Double = 0
 
-    /// Maps Apple's five quantised `MACaptionAppearanceGetRelativeCharacterSize`
-    /// buckets onto Plozz's `fontScale` percentages (40%, 70%, 100%, 175%, 250%).
     static let sizeLadder: [(reported: Double, scale: Double)] = [
         (0.35, 0.40),
         (0.60, 0.70),
@@ -44,10 +33,6 @@ struct SystemCaptionAppearance: Equatable {
         (2.00, 2.50)
     ]
 
-    /// Resolves a reported `MACaptionAppearance` relative character size to
-    /// Plozz's `fontScale`, interpolating linearly between rungs and scaling
-    /// proportionally beyond the endpoints so non-standard system sizes are not
-    /// clamped.
     static func fontScale(forRelativeSize relativeSize: Double) -> Double {
         guard relativeSize.isFinite, relativeSize > 0 else { return 1 }
         guard let first = sizeLadder.first, let last = sizeLadder.last else { return relativeSize }
@@ -67,7 +52,6 @@ struct SystemCaptionAppearance: Equatable {
         return last.scale
     }
 
-    /// Round Plozz's proportional padding to the editor's stepper ticks.
     private static func evenPoints(_ value: Double) -> Double {
         min(40, max(2, (value / 2).rounded() * 2))
     }
@@ -79,11 +63,6 @@ struct SystemCaptionAppearance: Equatable {
         )
     }
 
-    /// `style` drawn in this appearance. The device decides the typeface, size,
-    /// colours, backgrounds, edge and per-field content-override policy. `style`
-    /// keeps placement, HDR brightness and dual subtitles, for which the device
-    /// exposes no caption appearance preference. Plozz scales padding with the
-    /// resolved point size while system-style matching is active.
     @MainActor func applied(to style: SubtitleStyle) -> SubtitleStyle {
         var resolved = style
         resolved.fontFamily = Self.family(named: fontFamilyName)
@@ -107,7 +86,6 @@ struct SystemCaptionAppearance: Equatable {
         resolved.opacity = 1
         resolved.edge = SubtitleStyle.Edge(style: edge)
         resolved.captionEdgeStyleRawValue = edgeRawValue
-        // The device's uniform edge is its outline; it has no second one.
         resolved.border.isEnabled = false
         resolved.background.isEnabled = (windowColor?.alpha ?? 0) > 0
         resolved.background.color = windowColor ?? .clear
@@ -119,8 +97,6 @@ struct SystemCaptionAppearance: Equatable {
         return resolved
     }
 
-    /// The Plozz typeface for a device font family. Families Plozz doesn't
-    /// bundle fall back to the system font.
     static func family(named name: String?) -> SubtitleFontFamily {
         guard let name = name?.lowercased() else { return .system }
         if name.contains("avenir next") { return .avenirNext }
@@ -133,7 +109,6 @@ struct SystemCaptionAppearance: Equatable {
         return .system
     }
 
-    /// The appearance as the device has it now.
     @MainActor static func current() -> SystemCaptionAppearance {
         var fontBehavior = MACaptionAppearanceBehavior.useValue
         let font = MACaptionAppearanceCopyFontDescriptorForStyle(.user, &fontBehavior, .default).takeRetainedValue()
@@ -197,7 +172,6 @@ struct SystemCaptionAppearance: Equatable {
             color.converted(to: $0, intent: .defaultIntent, options: nil)
         }
         let c = (rgb ?? color).components ?? []
-        // Grey spaces carry one component plus alpha.
         let (r, g, b) = c.count >= 3 ? (c[0], c[1], c[2]) : (c.first ?? 1, c.first ?? 1, c.first ?? 1)
         return SubtitleColor(red: Double(r), green: Double(g), blue: Double(b), alpha: Double(opacity))
     }
@@ -214,8 +188,6 @@ struct SystemCaptionAppearance: Equatable {
     }
 }
 
-/// Keeps the device's caption appearance current, so subtitles drawn in it
-/// restyle as soon as the viewer changes it in Settings.
 @MainActor
 @Observable
 final class SystemCaptionStyle {
@@ -249,16 +221,10 @@ final class SystemCaptionStyle {
         for observer in observers { notifications.removeObserver(observer) }
     }
 
-    /// The style subtitles are drawn in: `style` itself, or the device's caption
-    /// appearance applied to it when it follows the system style.
     func resolved(_ style: SubtitleStyle) -> SubtitleStyle {
         style.followsSystemStyle ? appearance.applied(to: style) : style
     }
 
-    /// Both TV hosts and the mobile editor enter here *before* changing a value.
-    /// An appearance edit freezes the entire effective look, not stale custom fields.
-    /// Control avoidance is independent of the device's caption appearance.
-    /// A no-op (including a slider reaching an endpoint) must not stop matching.
     func editing(_ style: SubtitleStyle, _ mutate: (inout SubtitleStyle) -> Void) -> SubtitleStyle {
         let effective = resolved(style)
         var next = effective

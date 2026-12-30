@@ -19,7 +19,6 @@ private enum PlozziOSPlayerSheet: String, Identifiable {
     var id: Self { self }
 }
 
-/// The space `PlayerTouchGestureSurface` reports its tap locations in.
 private let playerTouchSurfaceSpace = "player-touch-surface"
 
 private struct SkipButtonFramePreference: PreferenceKey {
@@ -50,24 +49,15 @@ struct PlozziOSPlayerControlsOverlay: View {
     @State private var scrubPreviewCoordinator: ScrubPreviewCoordinator?
     @State private var presentedSheet: PlozziOSPlayerSheet?
     @State private var menuPresentation = PlayerMenuPresentation()
-    /// Whether the Info / Cast card is expanded. Owned here rather than inside
-    /// the strip because dismissing it is this view's job: the tap that closes
-    /// it lands on the video, above the card, which the strip does not cover.
     @State private var isCardOpen = false
-    /// Whole turns the skip glyphs have made — one per press, signed by
-    /// direction. A running total rather than a flag, so pressing again
-    /// mid-spin adds a turn instead of restarting the one in flight.
     @State private var backwardSpins = 0
     @State private var forwardSpins = 0
     @State private var autoHideTask: Task<Void, Never>?
     @State private var touchGestures = PlayerTouchGestureState()
     @State private var availableSize: CGSize = .zero
-    /// The Skip button's interactive frame, measured in the touch surface's space
-    /// so taps on it never become a ±skip shortcut or pair into a double-tap.
     @State private var skipButtonFrame: CGRect?
     @Environment(\.scenePhase) private var environmentPhase
     private var scenePhase: ScenePhase {
-        // The fullscreen host's environment can freeze while its wired scene stays active.
         guard viewModel.controls.externalDisplayActive else { return environmentPhase }
         return viewModel.controls.deviceSceneIsActive ? .active : .inactive
     }
@@ -94,8 +84,6 @@ struct PlozziOSPlayerControlsOverlay: View {
         self.onClose = onClose
         self.tabletop = tabletop
         self.usesTiles = tabletop.isActive && !classicTabletopControls
-        // A paused or scrubbing handoff is already interactive. Fresh playback
-        // must not mount the transport even for a single frame.
         _controlsVisible = State(initialValue: !viewModel.isDiscMenuPlayback
             && (viewModel.controls.intendsPause || viewModel.controls.isScrubbing
                 || viewModel.controls.controlsVisible || PlozziOSScreenshotSeed.holdsPlayerControls))
@@ -290,7 +278,6 @@ struct PlozziOSPlayerControlsOverlay: View {
             }
 
         }
-        // Opening a panel must never enlarge the viewport shared with the video.
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .ignoresSafeArea()
         .onGeometryChange(for: CGSize.self) {
@@ -331,9 +318,6 @@ struct PlozziOSPlayerControlsOverlay: View {
         .onAppear { attachPictureInPicture() }
         .onAppear { updateAutomaticPictureInPicture() }
         .onChange(of: automaticPictureInPictureEligible) { updateAutomaticPictureInPicture() }
-        // The presenting layer does not exist until the native path has loaded,
-        // and an engine hand-off can replace it mid-session, so re-read it
-        // whenever playback becomes ready rather than once at appear.
         .onChange(of: viewModel.phase) { _, phase in
             attachPictureInPicture()
             if phase != .ready {
@@ -345,12 +329,6 @@ struct PlozziOSPlayerControlsOverlay: View {
 
     private var interactiveControls: some View {
         pointerControls
-        // No AirPlay equivalent yet, and not for want of trying: the engine
-        // declares its native subtitle renditions in the master playlist, but the
-        // wireless AirPlay path serves the media playlist so AVPlayer will not
-        // reject a DV/HDR master on an SDR receiver. A media playlist carries no
-        // EXT-X-MEDIA tags, so there is no legible track to select and the call
-        // changes nothing. Tracked upstream as AetherEngine#227.
         .onDisappear {
             pictureInPicture.allowsAutomaticStart = false
             pictureInPicture.detach()
@@ -666,7 +644,6 @@ struct PlozziOSPlayerControlsOverlay: View {
         viewModel.controls.seekOnTimeline(to: target) { viewModel.requestSeek(to: $0, origin: origin) }
     }
 
-    /// Re-arms or suspends auto-hide when the card opens or closes.
     private func cardOpenChanged() {
         if isCardOpen {
             cancelAutoHide()
@@ -683,13 +660,8 @@ struct PlozziOSPlayerControlsOverlay: View {
     private func scheduleAutoHide(after trigger: PlaybackControlsDelay.Trigger = .interaction) {
         cancelAutoHide()
         #if DEBUG
-        // File-driven captures have no touch input to keep the transport open.
         if PlozziOSScreenshotSeed.holdsPlayerControls { return }
         #endif
-        // An open Info / Cast card counts as being in use, like an open sheet.
-        // Reading a synopsis or scrolling a cast row involves long stretches
-        // with no taps, and the timer cannot tell that from abandonment — so it
-        // took the card away mid-read. It resumes when the card closes.
         guard controlsVisible, allowsAutoHide, !viewModel.showsDiscVideos,
               presentedSheet == nil,
               !versionsPresented,
@@ -702,10 +674,6 @@ struct PlozziOSPlayerControlsOverlay: View {
             return
         }
 
-        // Auto-hide exists to get the chrome out of the way of the video. With
-        // the video on a TV or in a PiP window there is nothing to reveal, and
-        // hiding leaves the user staring at a placeholder with no way to pause
-        // without tapping first.
         guard !isPlayingElsewhere else { return }
         autoHideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(PlaybackControlsDelay.seconds(after: trigger)))
@@ -719,15 +687,10 @@ struct PlozziOSPlayerControlsOverlay: View {
         autoHideTask = nil
     }
 
-    /// True while the frames are presenting somewhere other than this screen.
     private var isPlayingElsewhere: Bool {
         pictureInPicture.isActive || viewModel.externalPlaybackRouteName != nil
     }
 
-    /// Leaving the app moves the video into a PiP window only while it is
-    /// actually playing inline: not paused, not on a disc menu, and only when the
-    /// user has not switched it off. Audio-only playback never reaches this
-    /// player, and a software-decoded source has no PiP controller to start.
     private var automaticPictureInPictureEligible: Bool {
         let enabled = playbackSettings?.settings.automaticPictureInPicture
             ?? PlaybackSettings.default.automaticPictureInPicture
@@ -753,9 +716,6 @@ struct PlozziOSPlayerControlsOverlay: View {
             )
         }
         pictureInPicture.onRestoreUI = { @MainActor in
-            // Nothing to rebuild today: the player stays mounted behind the PiP
-            // window. The handler still has to run so AVKit completes the
-            // restore rather than leaving the window half-dismissed.
         }
     }
 
@@ -766,21 +726,6 @@ struct PlozziOSPlayerControlsOverlay: View {
     }
 }
 
-/// The system AirPlay route picker.
-///
-/// Nothing else is needed to AirPlay a locally-remuxed stream: AetherEngine
-/// watches `isExternalPlaybackActive` on its own AVPlayer and, when a wireless
-/// receiver picks up, reloads at the current position with the device's LAN IP
-/// swapped in for 127.0.0.1 and the MEDIA playlist forced, because the Apple TV
-/// cannot fetch segments from the phone's loopback and rejects a DV/HDR master
-/// playlist on an SDR receiver. That makes this true AirPlay video rather than
-/// screen mirroring. A wired HDMI display is deliberately left on the loopback.
-/// Shown when the video has moved off this screen.
-///
-/// The local surface goes black in both cases, because the frames are being
-/// presented somewhere else: a Picture in Picture window, or an AirPlay
-/// receiver. A black rectangle with floating subtitles over it reads as a
-/// failure, so say plainly where the video went.
 private struct PlozziOSExternalPlaybackPlaceholder: View {
     let routeName: String?
     let isPictureInPicture: Bool
@@ -801,10 +746,6 @@ private struct PlozziOSExternalPlaybackPlaceholder: View {
         .multilineTextAlignment(.center)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Opaque on purpose. The shared player keeps rendering its subtitle
-        // overlay against a black surface, and those cues are meaningless here
-        // while the frames they belong to are on another screen, so this covers
-        // them rather than letting them float over an empty rectangle.
         .background(Color.black)
         .ignoresSafeArea()
         .allowsHitTesting(false)
@@ -842,14 +783,12 @@ struct PlozziOSAirPlayRouteButton: View {
 private struct PlayerRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
-        // Surfaces Apple TV class receivers ahead of audio-only routes.
         view.prioritizesVideoDevices = true
         updateUIView(view, context: context)
         return view
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
-        // Keep the full native hit target without scaling its glyph to the tile.
         uiView.tintColor = context.environment.playerTabletopControls ? .clear : context.environment.playerControlTint
         uiView.activeTintColor = uiView.tintColor
     }
@@ -868,12 +807,6 @@ struct PlozziOSPlayerCloseButton: View {
     }
 }
 
-/// Close, AirPlay and Picture in Picture — all leading.
-///
-/// The title moved out of here to sit above the scrub bar, matching tvOS, where
-/// the name of what you are watching belongs with the timeline rather than in a
-/// corner. Route and PiP join it on the left because they are the same class of
-/// thing: WHERE this is playing, not what.
 private struct PlozziOSPlayerTopBar: View {
     @Environment(\.playerTabletopControls) private var tabletop
     let subtitleLayout: SubtitleControlsLayout
@@ -888,7 +821,6 @@ private struct PlozziOSPlayerTopBar: View {
                 if let onClose {
                     PlozziOSPlayerCloseButton(action: onClose)
                 } else {
-                    // The fullscreen host keeps Close mounted across player changes.
                     Color.clear.frame(width: tabletop ? 64 : 44, height: tabletop ? 54 : 44).allowsHitTesting(false)
                 }
             }
@@ -921,17 +853,8 @@ private struct PlozziOSPlayerTopBar: View {
 }
 
 private extension View {
-    /// Gives a transport glyph a real 44pt touch target.
-    ///
-    /// The sizing has to live on the button's LABEL. Applied to the `Button`
-    /// itself, `.frame(minWidth: 44, minHeight: 44)` only enlarges the layout
-    /// slot the button is centred in; the button stays as big as its label, which
-    /// for these glyphs is around 20pt. The overlay puts a full-screen tap layer
-    /// behind the controls to toggle them, so every tap that landed in the gap
-    /// between the glyph and its 44pt slot fell through to that layer: pressing
-    /// play or skip read as tapping off the controls and dismissed them, and the
-    /// buttons appeared to do nothing. `contentShape` makes the padded area part
-    /// of the label rather than empty space the tap passes through.
+    /// A frame on Button enlarges its layout slot, not its hit target. Size and shape the label
+    /// so taps near the glyph don't dismiss the controls behind it.
     func playerTransportGlyph(font: Font = .title3) -> some View {
         self
             .font(font)
@@ -963,7 +886,6 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     let menuPresentation: PlayerMenuPresentation
     @Binding var isCardOpen: Bool
     let onInteraction: () -> Void
-    /// The full player bounds, not this bottom cluster's intrinsic size.
     let availableSize: CGSize
     var tiled = false
     var onClose: (() -> Void)?
@@ -1021,10 +943,6 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                         onTogglePictureInPicture: onTogglePictureInPicture, onClose: onClose
                     )
                 }
-                // Episode line ABOVE the title, matching `titleBlock` on tvOS:
-                // "S1, E2 · Episode Title" reads as a qualifier of the series
-                // name, so it belongs above the thing it qualifies. This had the
-                // two the other way round.
                 VStack(alignment: .leading, spacing: 1) {
                     if let session = viewModel.cinemaSession, !PlayerTouchLayout.usesCompactTitle(in: availableSize) {
                         Text(session.transportCaption)
@@ -1132,10 +1050,8 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
         }
     }
 
-    /// One named-options menu leaves the title room in portrait.
     @ViewBuilder
     private var trackControls: some View {
-        // Opacity alone leaves native glass children exposed to accessibility.
         if !showsHeader {
             trackControlGroup.hidden()
         } else {
@@ -1284,69 +1200,30 @@ struct PlozziOSPlayerTimeline: View {
 }
 
 
-/// The skip-back / skip-forward glyph: a ring that spins one full turn per
-/// press, with the interval stationary inside it.
-///
-/// Composed rather than using `gobackward.10` and friends, for two reasons. The
-/// composite symbols bake the number into the artwork, so rotating one rotates
-/// the number with it — and Apple only ships numbered variants for 5, 10, 15,
-/// 30, 45, 60, 75 and 90. Interpolating the raw value into a symbol name, which
-/// is what this used to do, produced `gobackward.1` for a one-second interval:
-/// not a symbol, so the button rendered as nothing at all. Drawing the ring and
-/// the number separately supports every interval by construction.
+/// SF Symbols provides numbered skip glyphs for only some intervals. Compose the number separately
+/// or unsupported intervals leave the button blank.
 private struct PlozziOSSkipGlyph: View {
     enum Direction { case backward, forward }
 
     let seconds: Int
     let direction: Direction
     let size: CGFloat
-    /// Signed whole turns. The rotation follows the skip: back winds
-    /// anticlockwise, forward clockwise.
     let turns: Int
 
-    /// Where the circle's centre sits inside the glyph's bounding box.
-    ///
-    /// Not the box's centre, and that is the whole difficulty: the arrowhead
-    /// protrudes above the circle, so the box is taller than the circle by that
-    /// protrusion and its top edge is the arrowhead's tip. The circle's centre
-    /// therefore sits half the protrusion BELOW the box's centre — and rotating
-    /// about the box's centre swung the ring through a small arc rather than
-    /// turning it in place, which is the bob. Fitting the glyph to a square frame
-    /// fixed the text-metrics half of this; the asymmetry is the other half, and
-    /// no amount of framing removes it.
     private static let ringCentre = UnitPoint(x: 0.5, y: 0.54)
 
     var body: some View {
         ZStack {
-            // Sized as an IMAGE, not as text.
-            //
-            // A symbol laid out with `.font` gets text metrics — the box it
-            // occupies includes descender space the glyph does not use, so its
-            // centre sits below the ring's. Rotating about that point swung the
-            // ring through a small arc instead of spinning it in place, which
-            // read as the arrow bobbing up and down. Resizing to a square frame
-            // makes the glyph's own bounds the frame, so its centre and the
-            // rotation anchor are the same point.
             Image(systemName: direction == .backward ? "gobackward" : "goforward")
                 .resizable()
                 .scaledToFit()
                 .fontWeight(.regular)
                 .frame(width: size, height: size)
                 .rotationEffect(.degrees(Double(turns) * 360), anchor: Self.ringCentre)
-                // Keyed to the running total, so a press mid-spin extends the
-                // turn rather than snapping back and starting over.
                 .animation(.easeInOut(duration: 0.45), value: turns)
 
-            // Deliberately outside the rotation. The ring is the thing that
-            // moves; a number that spun with it would be unreadable at exactly
-            // the moment it is being checked.
             Text(verbatim: "\(seconds)")
-                // Proportional to the ring, matching how Apple's own composite
-                // glyphs scale their numerals.
                 .font(.system(size: size * 0.42, weight: .semibold))
-                // The ring is not vertically symmetric — its opening and
-                // arrowhead sit at the top — so the space the numeral occupies
-                // is centred a little below the circle's own centre.
                 .offset(y: size * 0.06)
         }
     }

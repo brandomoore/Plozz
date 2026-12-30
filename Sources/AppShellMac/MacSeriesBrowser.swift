@@ -71,7 +71,6 @@ final class MacSeriesEpisodes {
         do {
             try checkAccess()
             if catalogRevision != revision {
-                // Playback invalidates watch data, not the visible season or its scroll position.
                 if episodes.value == nil { episodes = .loading }
                 let listing = try await EpisodeChildListing.fetch(from: library.provider, containerID: subject.id)
                 try checkAccess()
@@ -126,7 +125,6 @@ final class MacSeriesEpisodes {
         }
     }
 
-    // A provider may omit the owning IDs. Never overwrite a conflicting identity.
     static func children(_ results: [MediaItem], of subject: MediaItem, season: MediaItem?) -> [MediaItem] {
         guard let accountID = subject.sourceAccountID else { return [] }
         let seriesID = subject.kind == .series ? subject.id : subject.seriesID

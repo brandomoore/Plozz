@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Exact request reuse only: changing itemLimit can change the server's ranking.
 actor JellyfinRecommendationRequests {
     struct Key: Hashable, Sendable {
         let scope: UUID

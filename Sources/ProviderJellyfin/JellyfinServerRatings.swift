@@ -2,7 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Reads only the installed plugin's cache, never its upstream providers or refresh endpoints.
 actor JellyfinServerRatings {
     private struct Cached {
         let ratings: [ExternalRating]?
@@ -26,7 +25,6 @@ actor JellyfinServerRatings {
     func ratings(for item: MediaItem, client: JellyfinClient) async throws -> [ExternalRating]? {
         guard client.providerKind == .jellyfin,
               [.movie, .series, .season, .episode].contains(item.kind) else { return nil }
-        // The plugin accepts a Guid, unlike compatible servers' synthetic item IDs.
         let id = item.id.replacingOccurrences(of: "-", with: "")
         guard id.utf8.count == 32,
               id.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) })

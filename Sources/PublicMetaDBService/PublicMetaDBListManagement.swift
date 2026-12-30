@@ -33,7 +33,6 @@ public extension PublicMetaDBService {
         if watchlistSelection?.listID == list.id { disableWatchlist() }
         do { try await client.deleteList(id: list.id) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // A missing list in a complete independent read can confirm deletion.
         }
         do {
             let lists = try await completeOwnedLists(client)
@@ -55,7 +54,6 @@ public extension PublicMetaDBService {
         guard !before.contains(where: { $0.value == content }) else { return }
         do { _ = try await client.addListItem(content, listID: list.id) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // Only the complete membership read below can confirm the attempted add.
         }
         do {
             let after = try await completeListItems(list, client: client)
@@ -78,7 +76,6 @@ public extension PublicMetaDBService {
         guard current.value == entry.value else { throw PublicMetaDB.Failure.incompleteResponse }
         do { try await client.removeListItem(listID: list.id, itemID: entry.id) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // Only the exact entry's absence below can confirm the attempted removal.
         }
         do {
             let after = try await completeListItems(list, client: client)

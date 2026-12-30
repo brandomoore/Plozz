@@ -2,9 +2,8 @@
 import CoreModels
 import SwiftUI
 
-/// A folder rendered with the same stable poster footprint as neighboring media.
-/// The 2:3 slot stays fixed if catalog enrichment later promotes it to a show or
-/// movie, avoiding grid reflow or a tvOS focus jump while scanning.
+/// A scan can promote a folder to a show or movie in place. Changing its footprint then can move
+/// tvOS focus.
 public struct MediaFolderCardLabel: View {
     private let item: MediaItem
     private let reservesSubtitleSpace: Bool

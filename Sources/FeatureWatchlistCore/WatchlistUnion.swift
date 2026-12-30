@@ -1,20 +1,14 @@
 import CoreModels
 import Foundation
 
-/// One row of the watchlist as the viewer sees it.
 public struct WatchlistUnionEntry: Identifiable, Hashable, Sendable {
     public var id: MediaAliasID { aliasID }
     public let aliasID: MediaAliasID
     public let kind: MediaItemKind
     public let presentation: MediaAliasPresentation?
     public let artworkSourceAccountID: String?
-    /// True when a durable intent puts this here — the viewer asked for it.
-    /// False when it is here only because an enabled server's own list holds it.
     public let isExplicit: Bool
-    /// The viewer's own copy, as answered by the server that holds the list.
-    /// See `NativeWatchlistEntry.ownedSource`.
     public let ownedSource: MediaSourceRef?
-    /// Never inferred from a Discover row, synced intent, or source handle alone.
     public let ownedPresentation: MediaAliasPresentation?
     public let attributions: [MetadataAttribution]
     public let addedAt: Date?
@@ -42,28 +36,9 @@ public struct WatchlistUnionEntry: Identifiable, Hashable, Sendable {
     }
 }
 
-/// The watchlist the viewer sees: durable intent, plus what the servers they
-/// have switched ON currently hold, minus what they have explicitly removed.
-///
-/// The universal watchlist used to IMPORT native lists — every native entry
-/// became a durable `.present` intent in the profile's ledger. That conflated
-/// two different statements: "server X's list holds this title right now"
-/// (evidence, which changes when a server is switched off) and "the viewer wants
-/// this title" (intent, which is deliberately server-independent). Because only
-/// intent was modelled, an imported title could not be taken back: switching the
-/// server off left everything it had contributed behind, and the only way out
-/// was deleting each title by hand.
-///
-/// So evidence is no longer promoted. Only what the viewer explicitly acts on is
-/// written down; everything else is recomputed here, at read time, over the
-/// destinations that are enabled right now. Switching a server off retracts its
-/// contribution for free, because there was never anything to retract.
 public struct WatchlistUnion: Sendable, Equatable {
     public let orderedEntries: [WatchlistUnionEntry]
     public let activeAliasIDs: Set<MediaAliasID>
-    /// True when at least one enabled destination is showing stale entries
-    /// because its last read failed. Callers use it to explain a watchlist that
-    /// may be incomplete rather than silently presenting it as the whole truth.
     public let hasStaleDestinations: Bool
     public let revision: UInt64
 
@@ -74,18 +49,8 @@ public struct WatchlistUnion: Sendable, Equatable {
         enabledDestinationIDs: []
     )
 
-    /// - Parameter aliasSnapshot: the DURABLE alias ledger, which is the only
-    ///   thing that knows the whole redirect graph.
-    ///
-    ///   `WatchlistSnapshot` carries a redirect table too, but it is built from
-    ///   the intents it holds — and `WatchlistModel.hydrate` builds it with an
-    ///   EMPTY alias snapshot, so on the common path it knows almost nothing. A
-    ///   native-only title has no intent, so resolving it through there left it
-    ///   on its pre-merge id while the same title arriving as a live library item
-    ///   resolved to the canonical one. Two ids for one title is precisely what
-    ///   the alias ledger exists to prevent: the row couldn't match its own
-    ///   library copy ("not in your library — request it") and the page it opened
-    ///   couldn't find it on the watchlist.
+    /// The intent snapshot lacks redirects for native-only titles. Use the durable alias graph
+    /// or a title may not match its own library copy.
     public init(
         snapshot: WatchlistSnapshot,
         nativeView: NativeWatchlistView,
@@ -111,8 +76,6 @@ public struct WatchlistUnion: Sendable, Equatable {
             return $0.1.aliasID < $1.1.aliasID
         }
 
-        // Canonical identity controls both deduplication and ownership. Keep the
-        // chosen source and its presentation together, in stable destination order.
         var ownedByAlias: [MediaAliasID: NativeWatchlistEntry] = [:]
         var addedAtByAlias: [MediaAliasID: Date] = [:]
         var releaseDateByAlias: [MediaAliasID: Date] = [:]
@@ -139,10 +102,6 @@ public struct WatchlistUnion: Sendable, Equatable {
             }
         }
 
-        // Explicit intent first, in the order the viewer arranged it. Adds
-        // allocate at the front, so this is already the list they built.
-        // Older peers can replay imported evidence after the one-time migration.
-        // Retain sync bytes for round-trip fidelity, but never revive it as intent.
         for intent in snapshot.orderedEntries where intent.origin != .nativeImport {
             let aliasID = aliasSnapshot.resolvedAliasID(for: intent.aliasID)
                 ?? snapshot.resolvedAliasID(for: intent.aliasID)
@@ -151,10 +110,6 @@ public struct WatchlistUnion: Sendable, Equatable {
             entries.append(WatchlistUnionEntry(
                 aliasID: aliasID,
                 kind: intent.kind,
-                // An explicit intent determines order and membership, not which
-                // poster is best. When a server has proved the owned copy, keep
-                // its presentation with the source so the badge and artwork
-                // upgrade together.
                 presentation: Self.presentation(
                     owned?.ownedPresentation, fallback: intent.presentation,
                     releaseDate: releaseDateByAlias[aliasID]
@@ -170,16 +125,10 @@ public struct WatchlistUnion: Sendable, Equatable {
             ))
         }
 
-        // Then the servers'. Sorted by destination so two devices reading the
-        // same set agree, and by the destination's own list position within it
-        // so the order doesn't shuffle between reads.
         for (destinationID, entry) in native {
             let aliasID = aliasSnapshot.resolvedAliasID(for: entry.aliasID)
                 ?? snapshot.resolvedAliasID(for: entry.aliasID)
             guard seen.insert(aliasID).inserted else { continue }
-            // A removal the viewer made here outranks a server that still lists
-            // the title. Without this, deleting something that lives on Plex
-            // would simply come back on the next read.
             if let intent = snapshot.intent(for: aliasID),
                intent.desiredState == .absent,
                intent.metadata.suppressesNativePresence {

@@ -3,7 +3,6 @@ import SharedRendering
 import SwiftUI
 
 enum MacPageLayout {
-    // Align page content with the first card, clear of the previous-page arrow.
     static let inset = MacRailLayout.inset
     static let headerHeight = MacHeroButtonMetrics.height
     static let heroTitleSize: CGFloat = 32
@@ -13,7 +12,6 @@ enum MacPageLayout {
     static let sectionSpacing: CGFloat = 32
     static let actionSpacing = DesktopMediaRailLayout.headingSpacing
 
-    // The native plain list adds its own horizontal cell margin outside listRowInsets.
     static let listCellMargin: CGFloat = 8
     static let listRowInsets = EdgeInsets(top: 0, leading: inset - listCellMargin, bottom: 0, trailing: inset - listCellMargin)
 }
@@ -70,7 +68,6 @@ struct MacSheetHeader<Actions: View>: View {
             MacSheetNavigationButton(back: back != nil) {
                 if let back { back() } else { dismiss() }
             }
-            // Re-register Escape when the sheet's cancel action changes from Close to Back.
             .id(back != nil)
             .accessibilityIdentifier(back == nil ? "sheet-close" : "sheet-back")
             Spacer()

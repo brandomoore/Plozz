@@ -1,13 +1,11 @@
 import CoreModels
 import Foundation
 
-/// Single-use refresh tokens need one owner across Settings, realtime playback,
-/// watchlist sync and independently constructed durable-outbox services.
 public actor TrackerTokenCoordinator {
     public static let shared = TrackerTokenCoordinator()
 
-    /// Captured before OAuth starts. A nil epoch means confirmed server absence,
-    /// never an unknown baseline that may be filled in after authorization.
+    /// Capture the epoch before OAuth starts. Nil means the server confirmed absence, not that
+    /// the baseline can be filled in later.
     public struct ConnectionContext: Sendable {
         let id: UUID
         let scope: String
@@ -55,8 +53,6 @@ public actor TrackerTokenCoordinator {
         if configuration.allowsDiscovery() { return configuration }
         let state = try loadSharedState(store.coordinationID, configuration: configuration)
         if state?.localAuthentication == true { return nil }
-        // Previously shared grants still require their single refresh owner.
-        // Fresh, opted-out sign-ins neither discover nor publish cloud grants.
         return state?.accepted != nil || state?.pending != nil ? configuration : nil
     }
 
@@ -78,8 +74,6 @@ public actor TrackerTokenCoordinator {
                 try checkSharedRevision(key, revision)
                 if !refresh.resolvesAccessToken { continue }
                 if refresh.renewsExpiredTokens { return access }
-                // A passive sync can adopt an expired grant but cannot renew it.
-                // Re-enter the same owner slot rather than returning that token.
                 if let current = store.load() {
                     if !current.isExpired, current.accessToken == access { return access }
                 } else if access == nil {
@@ -122,15 +116,13 @@ public actor TrackerTokenCoordinator {
                 try Task.checkCancellation()
                 guard revisions[key, default: 0] == revision,
                       store.load() == previous else { throw CancellationError() }
-                // Keep a failed write in memory: consuming the old refresh token
-                // again would lose the only valid replacement.
+                // Keep the replacement in memory if saving fails because the
+                // previous refresh token is already spent.
                 pendingWrites[key] = PendingWrite(previous: previous, refreshed: refreshed)
                 try saveLocalRefresh(refreshed, store: store)
                 pendingWrites[key] = nil
                 return refreshed.accessToken
             } catch {
-                // iCloud may have delivered another device's successful rotation.
-                // Never clear a newer grant or retry against a different account.
                 if revisions[key, default: 0] == revision,
                    let current = store.load(), current != previous,
                    current.stableAccountIdentity == previous.stableAccountIdentity,
@@ -156,7 +148,6 @@ public actor TrackerTokenCoordinator {
             )
         }
         while let refresh = refreshes[key] {
-            // Explicit reconnect must remain possible after an uncertain refresh.
             do { _ = try await refresh.task.value }
             catch { try checkSharedRevision(key, revision) }
             try checkSharedRevision(key, revision)
@@ -264,8 +255,6 @@ public actor TrackerTokenCoordinator {
         _ = try await refresh.task.value
     }
 
-    /// Drain single-use exchanges before cloud erasure, then discard local replay
-    /// state. A pending connect/successor must not recreate the just-erased grant.
     func beginCloudErasure(stores: [any TrackerTokenStoring]) async throws -> UUID {
         let keys = Set(stores.map(\.coordinationID))
         guard keys.allSatisfy({ erasures[$0] == nil }) else { throw TrackerSharedRefreshError.superseded }

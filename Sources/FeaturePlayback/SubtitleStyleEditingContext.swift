@@ -3,7 +3,6 @@ import CoreModels
 import MediaAccessibility
 import SwiftUI
 
-/// The appearance editor needs a style mirror and edit callbacks, not a player.
 @MainActor
 public struct SubtitleStyleEditingContext {
     public let controls: PlayerControlsModel

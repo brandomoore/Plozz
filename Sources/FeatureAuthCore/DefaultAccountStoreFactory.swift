@@ -32,7 +32,8 @@ public enum DefaultAccountStoreFactory {
     private static func enableCatalogMaintenance(_ store: AccountStore) {
         store.enableIPTVCatalogMaintenance(
             directory: IPTVCatalogStorage.cacheDirectory,
-            // A per-system-user fallback cannot authorize deleting household-wide caches.
+            // A single system user's Keychain inventory cannot authorize deleting
+            // household-wide caches.
             inventoryStore: KeychainStore(fallbackToPerUser: false)
         )
     }

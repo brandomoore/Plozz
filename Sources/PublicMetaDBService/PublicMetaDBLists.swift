@@ -41,7 +41,6 @@ extension PublicMetaDB {
         }
     }
 
-    /// Recipe keys are open-ended upstream; retain unknown filters without applying them locally.
     public enum RecipeValue: Decodable, Equatable, Sendable {
         case null, bool(Bool), number(Decimal), string(String)
         case array([RecipeValue]), object([String: RecipeValue])
@@ -144,7 +143,6 @@ public extension PublicMetaDBClient {
             PublicMetaDB.List.self, path: "/lists",
             body: NewList(name: name, description: description, isPublic: isPublic, type: type)
         )
-        // The live API stores an omitted description as an empty string.
         guard !result.id.isEmpty, result.name == name, (result.description ?? "") == (description ?? ""),
               result.isPublic == isPublic, result.type == type else { throw PublicMetaDB.Failure.uncertainWrite }
         return result
@@ -193,7 +191,6 @@ public extension PublicMetaDBClient {
             PublicMetaDB.PickPage.self, path: "/catalogs/\(Self.component(id))/items",
             query: [.init(name: "page", value: String(page))]
         )
-        // Picks retains the full candidate count but exposes at most 100 recommendations.
         let exposedPage = PublicMetaDB.Page(
             items: result.page.items, total: min(result.page.total, 100),
             page: result.page.page, perPage: result.page.perPage, totalPages: result.page.totalPages

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A cosmetic subscription, not a playback identity or an authorization grant.
 public struct ProfilePhotoSource: Codable, Hashable, Sendable {
     public let accountID: String
     public let homeUserID: String?
@@ -10,7 +9,6 @@ public struct ProfilePhotoSource: Codable, Hashable, Sendable {
         self.homeUserID = homeUserID
     }
 
-    /// Device-local thumbnails written by the app's profile photo cache.
     public static let cachedPhotoScheme = "plozz-profile-photo"
 
     public static func isCachedPhotoURL(_ url: String?) -> Bool {
@@ -45,8 +43,6 @@ public struct ProfilePhotoSource: Codable, Hashable, Sendable {
     }
 }
 
-/// Older profiles stored a server image URL instead of a photo subscription.
-/// Only an unambiguous match may identify the account that supplies the bytes.
 package struct ProfilePhotoAliases {
     private var identities: [String: Set<ProfilePhotoSource>] = [:]
 
@@ -73,9 +69,6 @@ package struct ProfilePhotoAliases {
     }
 }
 
-/// Translates photo sources between this device's account IDs and the
-/// device-independent account identity used in synced profile records.
-/// Unknown accounts pass through unchanged so a round trip is exact.
 public struct ProfilePhotoSourceSyncMap: Sendable {
     private let toSynced: [String: String]
     private let toLocal: [String: String]
@@ -110,8 +103,8 @@ public enum ServerProfilePhoto: Sendable {
     case bytes(Data)
     case publicURL(URL)
 
-    /// Gravatar's `d` parameter describes a fallback, not the actual image.
-    /// Ask for 404 instead so an uploaded photo remains distinguishable from it.
+    /// Gravatar's d parameter selects a fallback image. Request a 404 to distinguish a missing
+    /// upload from a successful fallback.
     public static func gravatarPhotoProbe(_ url: URL) -> URL? {
         let host = url.host?.lowercased() ?? ""
         guard host == "gravatar.com" || host.hasSuffix(".gravatar.com"),
@@ -135,7 +128,6 @@ public enum ServerProfilePhoto: Sendable {
 }
 
 public protocol ServerProfilePhotoProviding: MediaProvider {
-    /// `nil` means the server confirmed there is no photo. Failures must throw.
     func currentProfilePhoto() async throws -> ServerProfilePhoto?
 }
 

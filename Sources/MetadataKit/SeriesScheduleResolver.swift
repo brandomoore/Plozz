@@ -1,26 +1,11 @@
 import Foundation
 import CoreModels
 
-/// Resolves and caches a series' next-airing-episode schedule.
-///
-/// Cache-first by design: ``cachedRecord(for:)`` never touches the network, so Home
-/// can render "Airing Soon" from whatever the passive worker has already filled. The
-/// network-touching ``refresh(_:tier:)`` runs the same ``MetadataEnrichmentPipeline``
-/// as every other enrichment — inheriting its configured provider ordering, id
-/// threading (exact-id lookups, never a title search per render), and circuit
-/// breakers — requesting *only* ``MetadataField/nextAiringEpisode`` so no other work
-/// is triggered. It persists exactly one ``SeriesScheduleRecord`` per series and
-/// honors the schedule TTL policy, so a fresh record is never re-fetched.
 public actor SeriesScheduleResolver {
-    /// The app-wide resolver, self-configuring from the bundle exactly like
-    /// ``ArtworkRouter/shared`` — so a view can read a cached schedule without any
-    /// app wiring, and a refresh reuses the same provider set as every other
-    /// enrichment.
     public static let shared = SeriesScheduleResolver(
         pipeline: ProductionMetadataProviders.makePipeline()
     )
 
-    /// Background feeds only consult the cache. A season open can fill a missing schedule.
     public static func catalogEpisodes(for series: MediaItem, refresh: Bool) async -> [UpcomingEpisode] {
         let query = MetadataQuery(series)
         let record = await shared.catalogRecord(for: query, refresh: refresh)
@@ -48,18 +33,14 @@ public actor SeriesScheduleResolver {
         self.now = now
     }
 
-    /// The cached record for a series query, or `nil` — **zero network**.
     public func cachedRecord(for query: MetadataQuery) async -> SeriesScheduleRecord? {
         await store.record(for: query.enrichmentCacheKey)
     }
 
-    /// The cached record for a raw series key, or `nil` — **zero network**.
     public func cachedRecord(forSeriesKey key: String) async -> SeriesScheduleRecord? {
         await store.record(for: key)
     }
 
-    /// Uses the same configured providers and result cache as detail enrichment,
-    /// without writing historical entries into the next-episode store.
     public func calendarEpisodes(
         for query: MetadataQuery, in interval: DateInterval
     ) async throws -> [UpcomingEpisode] {
@@ -82,10 +63,6 @@ public actor SeriesScheduleResolver {
         return episodes.filter { $0.airDate >= interval.start && $0.airDate < interval.end }
     }
 
-    /// Ensures a fresh schedule record for `query`, resolving from providers only when
-    /// no fresh record exists (or `force` is set). Returns the current record either
-    /// way. Safe to call on every open of a series (foreground fast-track) — a fresh
-    /// record short-circuits with no network.
     @discardableResult
     public func refresh(
         _ query: MetadataQuery,

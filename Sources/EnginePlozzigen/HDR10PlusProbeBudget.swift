@@ -4,7 +4,6 @@ import AetherEngine
 struct HDR10PlusProbeLimits: Sendable {
     var networkBytes = 8 * 1024 * 1024
     var packets = 128
-    /// Inspection threshold after demuxing, not a native allocation ceiling.
     var packetBytes = 2 * 1024 * 1024
     var rangeBytes = 128 * 1024
     var requestTimeout: TimeInterval = 2
@@ -16,8 +15,6 @@ struct HDR10PlusProbeLimits: Sendable {
             && wallTimeout.isFinite && wallTimeout > 0 && wallTimeout <= 60
     }
 
-    /// Engine-delivered input includes rereads, not transport prefetch or wire
-    /// traffic. The HTTP range source independently reserves its request budget.
     func engineLimits(remainingTime: TimeInterval) -> ProbeLimits {
         ProbeLimits(
             maxInputBytes: Int64(networkBytes),
@@ -52,8 +49,6 @@ final class HDR10PlusProbeBudget: @unchecked Sendable {
 
     var isActive: Bool { remainingTime > 0 }
 
-    /// Reserve the entire requested range, including failed/short requests.
-    /// Retries, seeks and redirects cannot reset the cumulative transfer budget.
     func reserve(upTo count: Int) -> Int {
         lock.withLock {
             guard !cancelled, now() < deadline else { return 0 }

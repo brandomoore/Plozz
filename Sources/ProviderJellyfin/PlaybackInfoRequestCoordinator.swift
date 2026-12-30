@@ -2,8 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Serializes probe-capable requests. Cancelling a reader must not free a slot
-/// while Jellyfin may still be doing the corresponding server-side work.
 public actor PlaybackInfoRequestCoordinator {
     public static let shared = PlaybackInfoRequestCoordinator()
 
@@ -57,14 +55,13 @@ public actor PlaybackInfoRequestCoordinator {
         self.backoff = backoff
     }
 
-    /// Only read-only inventory may resume automatically; never replay a POST
-    /// that might already have allocated a playback session.
+    /// A playback POST can allocate a session even if its response is lost. Only read-only
+    /// inventory requests are safe to replay.
     func inventory(
         server: String, key: Key, retryRateLimit: Bool = true,
         onlyIfIdle: Bool = false,
         operation: @escaping @Sendable () async throws -> PlaybackInfoResponse
     ) async throws -> PlaybackInfoResponse {
-        // A page that has gone by must never leave a backlog ahead of Play.
         if onlyIfIdle, active[server] != nil || blocked[server].map({ $0.until > .now }) == true {
             throw ServerBusy()
         }
@@ -109,8 +106,6 @@ public actor PlaybackInfoRequestCoordinator {
                         server: server, sharesInventory: inventoryKey != nil,
                         admission: permission, waiters: [waiter: reader]
                     )
-                    // Create the worker in its caller's task-local context, not
-                    // the preceding request's diagnostics/authorization scope.
                     Task {
                         for await _ in admission {
                             let result: Result<PlaybackInfoResponse, Error>
@@ -154,8 +149,6 @@ public actor PlaybackInfoRequestCoordinator {
 
     private func cancel(waiter: UUID, key: Key) {
         guard var entry = work[key] else { return }
-        // A started POST owns a playback session in its response. Deliver that
-        // response to the cancelled caller so its existing lease cleanup runs.
         guard entry.sharesInventory || !entry.started else { return }
         entry.waiters.removeValue(forKey: waiter)?.continuation.resume(throwing: CancellationError())
         if entry.waiters.isEmpty, !entry.started {
@@ -175,7 +168,6 @@ public actor PlaybackInfoRequestCoordinator {
             var delay = backoff
             if case .rateLimited(let retryAfter) = transportError, let retryAfter,
                retryAfter.isFinite, retryAfter > 0 {
-                // A malformed remote value must not overflow Duration/Instant.
                 delay = max(delay, .seconds(min(retryAfter, Double(Int32.max))))
             }
             blocked[entry.server] = Backoff(until: .now.advanced(by: delay), error: transportError)
@@ -197,7 +189,6 @@ public actor PlaybackInfoRequestCoordinator {
         if let app = error as? AppError {
             switch app {
             case .serverUnreachable, .cancelled: return .serverUnreachable
-            // HTTP 5xx (including proxy timeouts) maps to invalidResponse.
             case .rateLimited, .invalidResponse, .decoding: return app
             default: return nil
             }

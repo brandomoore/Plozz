@@ -29,7 +29,6 @@ struct MacRelatedTitles: View {
     @State private var loader: RelatedTitlesLoader?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // Only send public catalog IDs. Do not use title or filename lookup on this surface.
     static func providers(for item: MediaItem, config: MetadataProviderConfig) -> [any RelatedTitlesProviding] {
         guard item.kind == .movie || item.kind == .series, !item.isPersonalVideo,
               item.allowsTitleBasedMetadataMatching, item.locallyValidatedPlayableSource,

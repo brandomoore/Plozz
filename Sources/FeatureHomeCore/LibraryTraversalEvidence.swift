@@ -18,7 +18,6 @@ public struct LibraryTraversalSnapshot: Codable, Sendable {
     public let events: [Event]
 }
 
-/// Controller-local, opt-in recording. Encoding and validation happen outside input windows.
 public struct LibraryTraversalRecorder {
     private let identity = UUID()
     private let capacity: Int

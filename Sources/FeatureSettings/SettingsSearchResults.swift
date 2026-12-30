@@ -20,7 +20,6 @@ struct SettingsSearchScope: Equatable, Sendable {
     }
 }
 
-/// One index per presented search. Bundle reads and fuzzy matching stay off the UI actor.
 actor SettingsSearchWorker {
     private var cached: (scope: SettingsSearchScope, index: SettingsSearchIndex)?
 
@@ -193,8 +192,6 @@ struct SettingsSearchTelevisionView<Content: View>: View {
             rootScroll
                 .onChange(of: navigation.sidebarFocusRequest, initial: true) { _, _ in
                     guard navigation.restoringSidebar, !navigation.isCategoryOpen else { return }
-                    // A remounted root starts at the top even when the retained
-                    // category is the only eligible entry farther down the list.
                     proxy.scrollTo(navigation.section, anchor: navigation.section == .playback ? nil : .center)
                 }
         }

@@ -1,4 +1,4 @@
-// tvOS supports AudioPlaybackIntent, but not the audio entity schemas.
+// tvOS supports AudioPlaybackIntent but not the audio entity schemas.
 #if canImport(MediaIntents) && compiler(>=6.4) && (os(macOS) || (os(iOS) && (DEBUG || PLOZZ_MUSIC_INTENTS)))
 import AppIntents
 #if os(macOS)
@@ -175,7 +175,6 @@ enum PlozzQueueLocation: String {
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [.next: "Play Next", .tail: "Add to Queue"]
 }
 
-// The schema requires a warmup result type. Never retain a prepared queue across viewer changes.
 @available(macOS 27.0, iOS 27.0, *)
 @AppEntity(schema: .audio.warmupAudioQueueResult)
 struct PlozzQueueWarmup: TransientAppEntity {

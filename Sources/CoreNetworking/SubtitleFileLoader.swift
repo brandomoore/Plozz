@@ -1,6 +1,5 @@
 import Foundation
 
-/// Bounded, uncached subtitle delivery. Credentials belong only to the resolved request.
 public struct SubtitleFileLoader: Sendable {
     private let session: URLSession
     private let requestTimeout: TimeInterval
@@ -78,7 +77,7 @@ private final class SubtitleRequestDelegate: NSObject, URLSessionTaskDelegate {
         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        // Never forward a token-bearing server subtitle URL to another location.
+        // Subtitle URLs can carry server tokens, so do not follow redirects.
         completionHandler(nil)
     }
 

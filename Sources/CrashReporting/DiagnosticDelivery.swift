@@ -4,7 +4,6 @@ import Foundation
 import Sentry
 import zlib
 
-/// Inspect only envelope headers; the SDK may rate-limit individual items before uploading.
 struct DiagnosticEnvelope {
     let id: String
     let items: Set<String>
@@ -54,7 +53,8 @@ struct DiagnosticEnvelope {
     }
 }
 
-/// Relay returns the accepted envelope ID. The SDK's capture IDs alone only prove local handoff.
+/// An SDK capture ID confirms only local handoff. Relay returns the accepted envelope ID to confirm
+/// delivery.
 final class DiagnosticDelivery: @unchecked Sendable {
     static let shared = DiagnosticDelivery()
     private let lock = NSLock()
@@ -128,9 +128,6 @@ final class DiagnosticDelivery: @unchecked Sendable {
     }
 }
 
-/// Installed only in the SDK's ephemeral session. Leave normal SDK traffic alone unless a
-/// manual submission is awaiting a receipt at this exact endpoint. Pass the original bytes
-/// and response through unchanged so envelope construction, redaction and retries stay SDK-owned.
 final class DiagnosticReceiptProtocol: URLProtocol, @unchecked Sendable {
     private var forwardingTask: URLSessionDataTask?
     private static let transport = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
@@ -146,8 +143,6 @@ final class DiagnosticReceiptProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        // Foundation can turn larger data-task bodies into streams before creating the
-        // protocol instance. Forward the SDK's original in-memory request when available.
         let outgoing = self.task?.originalRequest ?? request
         let task = Self.transport.dataTask(with: outgoing) { [weak self] data, response, error in
             guard let self else { return }

@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Delivery evidence for the existing watchlist outbox, not another queue.
 struct PublicMetaDBWatchlistReceipts: Sendable {
     private struct Receipt: DurableLocalStateValue {
         static let durableLocalStateSchemaID = "com.plozz.publicmetadb-watchlist-delivery.v1"
@@ -25,7 +24,6 @@ struct PublicMetaDBWatchlistReceipts: Sendable {
             let matches = (desiredState == .present) == isPresent
             if let previous = try store.load(Receipt.self, for: key) {
                 if previous.phase == .attempted, (previous.desiredState == .present) != isPresent {
-                    // A matching opposite intent does not settle a still-unobserved write.
                     throw PublicMetaDB.Failure.uncertainWrite
                 }
                 if previous.deliveryID == deliveryID {
@@ -36,7 +34,6 @@ struct PublicMetaDBWatchlistReceipts: Sendable {
                     }
                 }
             }
-            // Even a read-only match must survive loss of the outbox acknowledgement.
             try store.save(Receipt(
                 deliveryID: deliveryID, desiredState: desiredState, phase: matches ? .confirmed : .attempted
             ), for: key)

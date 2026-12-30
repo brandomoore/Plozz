@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 import Observation
 
-/// Public discovery data only. Authentication always resolves the live profile identity.
 @MainActor
 @Observable
 public final class SeerSetupDiscovery {
@@ -89,7 +88,6 @@ public final class SeerSetupDiscovery {
                     if stopAfterMatch {
                         self.isSearching = false
                         self.completedAt = .now
-                        // A prepared result must not wait for unrelated hosts or the plugin timeout.
                         self.work?.cancel()
                     }
                 }

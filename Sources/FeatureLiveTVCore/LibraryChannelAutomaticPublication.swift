@@ -58,7 +58,6 @@ enum LibraryChannelAutomaticPublication {
                     throw LibraryChannelError.publicationConflict
                 }
             }
-            // Source approval is an independent authority, never a planner hint to route around.
             guard !blockedSourceIDs.contains(sourceID) else { continue }
             if existingIndex == nil && next.definitions.count >= LibraryChannelPortableState.maximumDefinitions {
                 if group.isCatchall { throw LibraryChannelError.catalogTooLarge }
@@ -78,8 +77,6 @@ enum LibraryChannelAutomaticPublication {
             } ?? false
             var addedSnapshot: LibraryChannelSnapshot?
             if !unchanged {
-                // Recipes own ordering and epochs. Exact inputs can share storage without
-                // rewriting any already-published revision or changing the wire format.
                 let sharedSnapshot = snapshotsByItems[candidate.items] ?? candidate
                 let boundary: Int64
                 let recoverableSchedule: LibraryChannelSchedule?
@@ -93,8 +90,9 @@ enum LibraryChannelAutomaticPublication {
                         at: Date(timeIntervalSince1970: Double(max(epoch, definition.publishedThrough, latest.epochSeconds)))
                     ).endSeconds
                 } else if let latest {
-                    // Eviction erased the evidence needed to reproduce the frozen slots.
-                    // Restart only beyond that entire horizon, never fabricate replacement guide cells.
+                    // Eviction makes the frozen slots impossible to
+                    // reconstruct, so replacement schedules must begin after
+                    // the entire published interval.
                     boundary = max(epoch, definition.publishedThrough, latest.epochSeconds) + 1
                     definition.revisions = []
                 } else {
@@ -106,7 +104,6 @@ enum LibraryChannelAutomaticPublication {
                 ))
                 addedSnapshot = sharedSnapshot
             }
-            // There is intentionally no independent per-channel auto opt-in: the profile switch owns it.
             definition.isEnabled = true
             var trial = next.definitions
             if let existingIndex { trial[existingIndex] = definition }
@@ -118,7 +115,6 @@ enum LibraryChannelAutomaticPublication {
             } ?? 0
             guard retainedCount + additionalCount <= LibraryChannelPortableState.maximumItems else {
                 if group.isCatchall { throw LibraryChannelError.catalogTooLarge }
-                // Retire an optional stale group instead of retaining a misleading catalogue indefinitely.
                 if let existingIndex {
                     next.definitions.remove(at: existingIndex)
                     next.schedules[id] = nil

@@ -11,12 +11,6 @@ public enum QRCodeCorrectionLevel: String, Sendable {
     case high = "H"
 }
 
-/// Renders a QR code for a string (typically a URL) so a user can scan it with a
-/// phone instead of typing a code. Generated on-device with Core Image; no
-/// network access. Shared by desktop and mobile/TV setup.
-///
-/// Draw it on a light background — QR scanners expect dark modules on a light
-/// field, so callers should place this over white (e.g. a white rounded card).
 public struct QRCodeView: View {
     private let request: QRCodeImageRequest
     @State private var rendered: Rendered?
@@ -55,7 +49,6 @@ public struct QRCodeView: View {
                 try Task.checkCancellation()
                 rendered = Rendered(request: request, image: image)
             } catch is CancellationError {
-                // A replaced or dismissed code must not publish its old pixels.
             } catch {
                 PlozzLog.app.error("Unable to render QR code")
             }
@@ -69,8 +62,7 @@ struct QRCodeImageRequest: Hashable, Sendable {
     var transparentBackground = false
 }
 
-/// Core Image initialization and rendering stay off the main actor. Only a
-/// bounded in-memory set is retained; activation/pairing payloads never hit disk.
+/// Keep QR images off disk because they can contain activation or pairing data.
 actor QRCodeImageStore {
     static let shared = QRCodeImageStore()
     private lazy var context = CIContext()

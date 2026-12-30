@@ -1,7 +1,6 @@
 import CoreGraphics
 import CoreModels
 
-/// Shared by real heroes and their Settings preview. Size never changes image identity.
 public enum HeroLogoSizing {
     public enum Surface: Sendable {
         case home, showcase, detail
@@ -48,7 +47,6 @@ public enum HeroLogoSizing {
         )
     }
 
-    /// Home copy shares the logo's allowed width, without narrowing existing copy for smaller logos.
     public static func homeTextWidth(
         for layout: Layout,
         logoSize: HeroLogoSize = .default,

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Recently Added uses completion, not the hero's "ever watched" policy.
 public enum HomeRecentlyAddedPolicy {
     public static let rowLimit = 20
     public static let candidateLimit = 100
@@ -13,7 +12,6 @@ public enum HomeRecentlyAddedPolicy {
     public static func isWatched(_ item: MediaItem) -> Bool {
         switch item.kind {
         case .series, .season:
-            // A second selected copy may have episodes missing from the primary.
             if item.sources.contains(where: { ($0.unwatchedEpisodeCount ?? 0) > 0 }) {
                 return false
             }
@@ -23,8 +21,6 @@ public enum HomeRecentlyAddedPolicy {
             return item.isPlayed
         case .movie, .episode, .video:
             if item.sources.contains(where: { $0.isPlayed && ($0.resumePosition ?? 0) > 0 }) {
-                // Some providers retain completion during a rewatch. The merger
-                // clears the card's resume, but preserves the original source state.
                 let sources = item.sources.map { source in
                     var copy = source
                     if (copy.resumePosition ?? 0) > 0 { copy.isPlayed = false }

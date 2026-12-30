@@ -2,36 +2,13 @@ import Foundation
 import SQLite3
 import CoreModels
 
-/// Synchronous, transaction-free sidecar-inventory / value-cache / processing-state
-/// SQL mechanics for one share catalog, running over the store-owned, actor-confined
-/// `CatalogConnection`. It owns the *leaf* local-metadata persistence operations —
-/// the `local_metadata_files` status/attempt columns and the
-/// `local_metadata_file_values` parsed-field cache — that depend only on the
-/// connection (plus module-level pure policies and the `PendingLocalMetadataFile`
-/// DTO), never on `ShareCatalogStore` lifecycle state.
-///
-/// It holds no `BEGIN`/`COMMIT`: `ShareCatalogStore` remains the sole transaction
-/// coordinator. Single-row writes here auto-commit through the open connection; the
-/// one multi-statement replace (`replaceSidecarValueCache`) is transaction-free and
-/// the store facade wraps it in one `BEGIN IMMEDIATE`/`COMMIT`.
-///
-/// Association resolution / candidate discovery / winner materialization stay in the
-/// store for now: they read store lifecycle state (`normalizedMetadataReady`,
-/// `hasAnyLocalMetadataCache`) and the shared movie-group asset read helpers, and
-/// they write the shared `metadata_values` projection (an enrichment-domain table).
-/// Those move under the post-B16 read-composition review (B17) rather than being
-/// split here.
 struct LocalMetadataRepository {
     let connection: CatalogConnection
     private var db: OpaquePointer? { connection.db }
 
-    /// The projection columns for `materializePendingLocalMetadataFile`, shared by
-    /// every pending/candidate/reassociation `SELECT` over `local_metadata_files`.
     static let pendingLocalMetadataFileColumns =
         "rel_path, parent_dir, kind, size, associated_video_rel_path, associated_item_id, fingerprint, scan_generation_bound, status, local_attempts"
 
-    /// Row → `PendingLocalMetadataFile` mapper for a `pendingLocalMetadataFileColumns`
-    /// row order. Pure decode; no lifecycle state.
     func materializePendingLocalMetadataFile(_ stmt: OpaquePointer?) -> PendingLocalMetadataFile? {
         guard let relPath = columnText(stmt, 0),
               let parentDir = columnText(stmt, 1),
@@ -49,8 +26,6 @@ struct LocalMetadataRepository {
         )
     }
 
-    /// The next bounded slice of pending sidecars for the scheduled background
-    /// pass, oldest-scanned first.
     func pendingLocalMetadataFiles(limit: Int, maxAttempts: Int) -> [PendingLocalMetadataFile] {
         guard db != nil, limit > 0 else { return [] }
         var out: [PendingLocalMetadataFile] = []
@@ -74,7 +49,6 @@ struct LocalMetadataRepository {
         return status
     }
 
-    /// The cached parsed field values for one sidecar (`nil` when never cached).
     func sidecarValueCache(relPath: String) -> [MetadataField: String] {
         guard db != nil else { return [:] }
         var out: [MetadataField: String] = [:]
@@ -86,9 +60,6 @@ struct LocalMetadataRepository {
         return out
     }
 
-    /// Transaction-free core of the store's `writeSidecarValueCache`: replace one
-    /// sidecar's entire `local_metadata_file_values` row set (delete + insert). The
-    /// store facade wraps this in one `BEGIN IMMEDIATE`/`COMMIT`.
     func replaceSidecarValueCache(relPath: String, fields: [MetadataField: String]) -> Bool {
         var del: OpaquePointer?
         var ok = sqlite3_prepare_v2(db, "DELETE FROM local_metadata_file_values WHERE rel_path=?;", -1, &del, nil) == SQLITE_OK
@@ -132,11 +103,6 @@ struct LocalMetadataRepository {
         return sqlite3_step(stmt) == SQLITE_DONE
     }
 
-    /// Mark a sidecar's TERMINAL processing outcome for its current fingerprint
-    /// (parsed / malformed / oversized / ambiguous). Unchanged terminal files are
-    /// never rereleased. `associatedItemID` is recorded even for a
-    /// malformed/ambiguous outcome (nil there) so the urgent path can tell "no
-    /// association" from "not processed yet".
     @discardableResult
     func markSidecarProcessed(
         relPath: String,
@@ -164,14 +130,6 @@ struct LocalMetadataRepository {
         return sqlite3_step(stmt) == SQLITE_DONE
     }
 
-    /// Reread already-indexed NFOs exactly once after a parser-rule upgrade: mark
-    /// every terminally-processed sidecar whose stored `parser_version` predates the
-    /// current `ShareNFOParser.parserVersion` (or was never stamped) back to
-    /// `pending`, so the local enricher reparses it under the corrected rules and
-    /// restamps the new version. Idempotent — a row already at the current version,
-    /// or one still `pending` (e.g. freshly inventoried this scan), is untouched, so
-    /// the reread happens once, not on every scan. Touches no external/local-version
-    /// state and forces no resolver call.
     @discardableResult
     func markSidecarsPendingForParserUpgrade(to version: Int = ShareNFOParser.parserVersion) -> Int {
         guard db != nil else { return 0 }
@@ -183,8 +141,6 @@ struct LocalMetadataRepository {
         return Int(sqlite3_changes(db))
     }
 
-    /// Record a TRANSIENT transport failure: stays `pending`, bumps the bounded
-    /// retry counter, never fabricates a successful local version.
     @discardableResult
     func markSidecarTransientFailure(relPath: String) -> Bool {
         guard db != nil else { return false }

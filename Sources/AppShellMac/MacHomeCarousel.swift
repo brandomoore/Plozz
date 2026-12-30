@@ -267,7 +267,6 @@ struct MacHomeCarousel: View {
     @State private var visible = false
     @State private var dwellStart = Date()
     @State private var pointer = HeroPointerActivity()
-    // The first selection owns preparation, backdrop motion and the foreground reveal.
     @State private var selections: [Selection] = []
     @State private var slide: MacHeroSlide?
     @State private var landed: (selection: Selection, picture: MacHeroPicture)?
@@ -602,7 +601,6 @@ struct MacHomeCarousel: View {
     }
 }
 
-// Track the whole visible hero, including non-interactive artwork and the gaps between controls.
 struct MacHeroTrackingArea: NSViewRepresentable {
     let page: (Bool, Bool) -> Void
     let movement: (Bool) -> Void
@@ -616,7 +614,6 @@ struct MacHeroTrackingArea: NSViewRepresentable {
             super.viewDidMoveToWindow()
             if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
             guard window != nil else { return }
-            // A pointer click on an arrow need not give its SwiftUI button keyboard focus.
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window, window === event.window, window.attachedSheet == nil,
                       NSApp.modalWindow == nil, let page, !isHiddenOrHasHiddenAncestor,

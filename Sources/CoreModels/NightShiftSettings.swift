@@ -2,14 +2,6 @@ import Foundation
 
 // MARK: - Warmth
 
-/// How warm (toward red) the picture is tinted. This is the *color* axis only —
-/// it's independent of Dimness. Painted as a separate translucent warm layer
-/// over the (already-dimmed) picture, so picking a warmer setting shifts the hue
-/// without changing how dim the screen is. `none` skips the warm layer entirely
-/// for people who only want a dimmer, neutral screen.
-///
-/// Discrete levels rather than a slider because pills are the tvOS-native,
-/// remote-friendly idiom (raw sliders are awkward on the Siri Remote).
 public enum NightShiftWarmth: String, CaseIterable, Identifiable, Codable, Sendable {
     case none
     case light
@@ -31,9 +23,6 @@ public enum NightShiftWarmth: String, CaseIterable, Identifiable, Codable, Senda
         }
     }
 
-    /// Strength of the warm tint at the deepest point of night — how far the
-    /// green/blue channels are scaled down by the multiply. Higher = deeper, more
-    /// saturated.
     public var peakOpacity: Double {
         switch self {
         case .none: return 0.0
@@ -45,11 +34,6 @@ public enum NightShiftWarmth: String, CaseIterable, Identifiable, Codable, Senda
         }
     }
 
-    /// How aggressively green is pulled down relative to blue — i.e. the **hue**.
-    /// Blue is always killed fully (`×(1−warm)`); green is killed at this fraction
-    /// of that rate. A low value keeps lots of green → **orange/amber**; a high
-    /// value strips green too → **red**. So the scale rides orange → orange-red →
-    /// near-pure-red as you climb the levels.
     public var greenKill: Double {
         switch self {
         case .none: return 0.0
@@ -64,12 +48,6 @@ public enum NightShiftWarmth: String, CaseIterable, Identifiable, Codable, Senda
 
 // MARK: - Dimness
 
-/// How much the screen is dimmed — the *brightness* axis, independent of Warmth.
-/// Painted as a translucent **black** layer, which works like sunglasses
-/// (`result ≈ content × (1 − amount)`): it pulls down the bright parts of the
-/// picture while leaving black essentially black, so dark theme doesn't light up.
-/// This is the closest thing to a real brightness reduction available on tvOS,
-/// which exposes no backlight/brightness API to apps.
 public enum NightShiftDimness: String, CaseIterable, Identifiable, Codable, Sendable {
     case none
     case subtle
@@ -91,7 +69,6 @@ public enum NightShiftDimness: String, CaseIterable, Identifiable, Codable, Send
         }
     }
 
-    /// Peak black-layer opacity at the deepest point of night.
     public var peakOpacity: Double {
         switch self {
         case .none: return 0.0
@@ -106,9 +83,6 @@ public enum NightShiftDimness: String, CaseIterable, Identifiable, Codable, Send
 
 // MARK: - Schedule mode
 
-/// How the on/off schedule is decided. `solar` follows the chosen region's
-/// sunset/sunrise; `manual` uses two fixed clock times the viewer picks, in the
-/// device's local time zone.
 public enum NightShiftScheduleMode: String, CaseIterable, Identifiable, Codable, Sendable {
     case solar
     case manual
@@ -127,20 +101,6 @@ public enum NightShiftScheduleMode: String, CaseIterable, Identifiable, Codable,
 
 // MARK: - Channel scalars
 
-/// The per-channel multiply scalars (each `0...1`) the overlay multiplies the
-/// whole app by. Kept as plain `Double`s here (no `SwiftUI.Color`) so `CoreModels`
-/// stays Foundation-only; the UI layer turns these into a `Color`.
-///
-/// Multiplying scales each channel of the content *down* and never adds light, so
-/// black stays black (unlike source-over, which lifts darks toward the tint and
-/// looks bright). This mirrors the system Color Filters.
-///
-/// - Red is kept (only scaled by dimness), so the picture warms by losing
-///   green/blue, not by gaining red.
-/// - Blue is killed quickly with warmth (a warm screen has no blue).
-/// - Green is killed at the level's `greenKill` fraction of the blue rate, so the
-///   leftover green is what reads as **orange/amber**.
-/// - Daytime (both 0) resolves to white → ×1 → no change.
 public struct NightShiftChannelScalars: Equatable, Sendable {
     public var red: Double
     public var green: Double

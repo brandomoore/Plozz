@@ -11,7 +11,6 @@ public enum MetadataDiscoveryHTTPError: Error, Equatable, Sendable {
     case responseTooLarge
 }
 
-/// Bounded transport for public discovery APIs, independent of playback traffic.
 public struct MetadataDiscoveryHTTPClient: Sendable {
     public typealias Sending = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     private let send: Sending

@@ -21,7 +21,6 @@ struct SpatialStageState: Equatable {
     static let heightAngle = Float.pi * 36 / 180
     static let rearHeightAngle = Float.pi * 137 / 180
 
-    // Stage order follows the RMS columns, not the order in which cues play.
     fileprivate static let columns: [SpeakerChannel] = [
         .frontLeft, .center, .frontRight, .surroundLeft, .surroundRight, .rearLeft, .rearRight, .subwoofer,
         .heightFrontLeft, .heightFrontRight, .heightRearLeft, .heightRearRight
@@ -210,8 +209,6 @@ struct SpatialStageMotion {
         var upperRibbon: SIMD64<Float>
     }
 
-    // Let sound travel away from each lens in both directions. A fractional
-    // step spreads the light as it travels, leaving a soft tail behind each note.
     private struct Ribbon {
         var clockwise = SIMD64<Float>.zero
         var counter = SIMD64<Float>.zero
@@ -294,8 +291,6 @@ struct SpatialStageMotion {
         yaw += ((state.mode == .sidebarPreview ? state.previewYaw : 0) - yaw) * ease
         let playing = all || lfe || target != nil
         let targetLevel = playing && state.audioLevel.isFinite ? min(1, max(0, state.audioLevel)) : 0
-        // Brightness saturates early. Follow the RMS levels separately
-        // so a fresh note can swell even when its lens is already fully lit.
         if still {
             attack = .zero
             sustain = .zero
@@ -333,8 +328,6 @@ struct SpatialStageMotion {
         }
         destination = target
         if target != nil {
-            // A finite minimum-jerk arc starts and lands at rest. Sample the
-            // same curve behind the head so the tail is frame-rate independent.
             let duration = 0.32 + 0.12 * abs(travel)
             elapsed = still ? duration + 0.2 : elapsed + dt
             let progress = Self.glide(elapsed / duration)

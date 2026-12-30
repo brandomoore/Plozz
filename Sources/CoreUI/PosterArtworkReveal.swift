@@ -16,7 +16,6 @@ enum PosterArtworkReveal {
         view.layer.add(fade, forKey: animationKey)
     }
 
-    /// Sample only at delivery. A realized rail can be clipped by either scroll axis.
     static func isVisible(_ view: UIView, withinScrollViewports: Bool = false, minimumFraction: CGFloat = 0) -> Bool {
         guard let window = view.window, !view.bounds.isEmpty else { return false }
         let frame = view.convert(view.bounds, to: window)
@@ -36,7 +35,6 @@ enum PosterArtworkReveal {
     }
 }
 
-/// Only an unresolved SwiftUI poster mounts an anchor; it never observes scroll offsets.
 struct PendingPosterAnchor: UIViewRepresentable {
     @MainActor final class Reference {
         weak var view: UIView?

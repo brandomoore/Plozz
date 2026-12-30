@@ -98,7 +98,6 @@ extension PlexProvider: MediaLibraryQueryProviding {
         if needsWatchProjection(in: containerID, kind: kind, page: page) { return [] }
         guard page.sort.field == .name else { return [] }
         if page.usesServerCollections(for: kind) {
-            // The movie facet is not an authoritative offset into a mixed collection grid.
             return LibraryLetterIndex.deferredEntries(direction: page.sort.direction)
         }
         let genreID = try await libraryGenreID(page.filters.genre, in: containerID, kind: kind)

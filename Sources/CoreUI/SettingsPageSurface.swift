@@ -1,9 +1,6 @@
 #if os(iOS) && canImport(SwiftUI)
 import SwiftUI
 
-/// Canonical root for an iPhone/iPad settings screen. It pairs the standard
-/// settings list behavior with Plozz's theme-aware page surface so new screens
-/// cannot accidentally fall back to SwiftUI's system grouped colors.
 public struct SettingsPageList<Content: View>: View {
     private let content: Content
 
@@ -19,7 +16,6 @@ public struct SettingsPageList<Content: View>: View {
     }
 }
 
-/// Gives native, individually selectable list rows the Settings card and page surfaces.
 public struct SettingsGroupedSheetList<Content: View>: View {
     @Environment(\.themePalette) private var palette
     private let content: Content
@@ -36,7 +32,6 @@ public struct SettingsGroupedSheetList<Content: View>: View {
                         let radius = MobileSettingsMetrics.groupCornerRadius
                         row.listRowBackground(
                             Color.clear.settingsGroupSurface(cornerRadius: radius)
-                                // Keep only the group's outside border; List draws the row separators.
                                 .padding(.top, row.id == section.content.first?.id ? 0 : -radius)
                                 .padding(.bottom, row.id == section.content.last?.id ? 0 : -radius)
                                 .clipped()
@@ -56,8 +51,6 @@ public struct SettingsGroupedSheetList<Content: View>: View {
     }
 }
 
-/// Composite panels can contain several NavigationLinks. Hosting a whole panel
-/// in one List cell lets native row activation push all of its destinations.
 public struct SettingsPageScroll<Content: View>: View {
     private let content: Content
 
@@ -99,7 +92,6 @@ public struct SettingsPageSurface: ViewModifier {
             .contentMargins(.vertical, 24, for: .scrollContent)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaPadding(.horizontal, horizontalInset)
-            // Pushed navigation hosts need their own copy of the sheet background.
             .settingsPageBackground(paintsDialogBackground: true)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbarTitleDisplayMode(titleDisplayMode)

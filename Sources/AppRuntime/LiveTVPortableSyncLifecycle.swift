@@ -2,7 +2,6 @@ import CoreModels
 import Foundation
 import Observation
 
-/// Owned by the shell, rather than an immortal NotificationCenter callback.
 @MainActor
 public final class LiveTVPortableSyncLifecycle {
     private let profiles: ProfilesModel

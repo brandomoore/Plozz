@@ -4,8 +4,7 @@ import MediaTransportCore
 import TransportNFS
 
 public struct NFSMediaTransportConfiguration: Sendable, Equatable {
-    /// The advertised export to mount. `nil` preserves legacy accounts, whose
-    /// persisted endpoint path was itself the export root.
+    /// A nil export path means the saved endpoint path is itself the export root.
     public let exportPath: String?
 
     public init(exportPath: String? = nil) {
@@ -16,14 +15,6 @@ public struct NFSMediaTransportConfiguration: Sendable, Equatable {
 public typealias NFSMediaTransportConfigurationProvider =
     @Sendable (String, CredentialRevision) throws -> NFSMediaTransportConfiguration
 
-/// NFSv3 `MediaTransportAdapter`. Mirrors `SMBMediaTransportAdapter`: a stateless
-/// struct whose `connect` mounts the export and produces a session that owns its
-/// backend, so shutting one session down never disturbs another account/role.
-///
-/// The whole neutral machinery (scan/browse/enrich/search/Home/playback) works
-/// unchanged once this adapter is registered under the `nfs` scheme — NFS
-/// playback flows through the same `TransportIOReader` → `MediaTransportByteSource`
-/// bridge the WebDAV/SMB transports use.
 public struct NFSMediaTransportAdapter: MediaTransportAdapter, Sendable {
     public let transportIdentifier = MediaShareTransportKind.nfs.rawValue
 
@@ -41,8 +32,6 @@ public struct NFSMediaTransportAdapter: MediaTransportAdapter, Sendable {
         )
     }
 
-    /// DI seam: tests inject a `backendFactory` returning a stubbed backend so
-    /// the full connect/validate/list/stat/read/openSource path runs offline.
     init(
         configurationProvider: @escaping NFSMediaTransportConfigurationProvider = {
             _, _ in NFSMediaTransportConfiguration()
@@ -88,16 +77,10 @@ public struct NFSMediaTransportAdapter: MediaTransportAdapter, Sendable {
     }
 }
 
-/// The credential-free connection target parsed from the endpoint identity. NFS
-/// mounts the advertised export while keeping the user-selected subfolder as a
-/// filesystem root below that mount. Legacy accounts have no separate export
-/// metadata, so their endpoint path remains both values.
 private struct NFSConnectionTarget: Sendable {
     let host: String
     let exportPath: String
     let rootPath: String
-    /// Explicit nfsd port from `nfs://host:port`, if any (nil → resolve via
-    /// portmap, falling back to 2049).
     let nfsPort: UInt16?
 
     init(
@@ -163,13 +146,6 @@ final class NFSMediaTransportSession: MediaTransportSession, @unchecked Sendable
         await backend.shutdown()
     }
 
-    /// Root GETATTR over the (self-healing) NFS channel. A merely dropped socket
-    /// redials transparently inside `ReconnectingRPCConnection`, so a failure here
-    /// means the mount itself is dead — typically a rebooted server whose root
-    /// handle is now stale — and must be re-mounted rather than handed back.
-    ///
-    /// Without this override the protocol's default `true` silently disabled the
-    /// registry's dead-session eviction for NFS.
     func isHealthy() async -> Bool {
         do {
             try await backend.validate()
@@ -209,9 +185,6 @@ final class NFSMediaTransportFileSystem: MediaTransportFileSystem, @unchecked Se
     }
 
     func probe() async throws -> MediaTransportProbe {
-        // Transport-level capabilities. NFSv3 READ is random-access, mtime gives
-        // change detection, and there is no ETag/If-Match, so per-file seek
-        // safety rests on the stable file handle enforced at read time.
         MediaTransportProbe(
             capabilities: try MediaTransportCapabilities(
                 supportsList: true,
@@ -307,10 +280,6 @@ final class NFSMediaTransportFileSystem: MediaTransportFileSystem, @unchecked Se
         return "\(rootPath)/\(relativePath)"
     }
 
-    /// NFSv3 has no ETag; the representation identity is the modification time
-    /// (see `ShareProvider.networkFileLocator`). This asserts the file still
-    /// matches what the scan captured — the NFS parallel of SMB's
-    /// `validateSMBRepresentation` and WebDAV's strong-ETag `If-Match`.
     static func validateNFSRepresentation(
         _ entry: NFSBackendEntry,
         against representation: RemoteFileRepresentation
@@ -324,8 +293,6 @@ final class NFSMediaTransportFileSystem: MediaTransportFileSystem, @unchecked Se
         }
     }
 
-    /// Normalizes a transport-relative path and rejects traversal — defense in
-    /// depth on top of the scanner's normalization, matching SMB's helper.
     static func normalizedRelativePath(  // l10n:content — throw-reason text is a developer diagnostic. Onboarding-probe callers (SFTPOnboardingProbe/FTPOnboardingProbe.classify) now log the raw reason via PlozzLog and show generic translated copy instead of displaying it — see PlozziOSAddSFTPShareView/PlozziOSAddFTPShareView/UnifiedAddShareModel.
         _ path: String,
         allowEmpty: Bool = false

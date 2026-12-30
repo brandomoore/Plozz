@@ -91,12 +91,10 @@ public enum FamilyGuidanceAvailability: Equatable, Sendable {
     case unavailable
 }
 
-/// Optional provider capability; unsupported backends need no synthetic ratings.
 public protocol FamilyGuidanceProviding: MediaProvider {
     func familyGuidance(for item: MediaItem, accountToken: String?) async throws -> FamilyGuidanceAvailability
 }
 
-/// Resolves the current profile's provider and cloud authorization at activation.
 @MainActor
 public protocol FamilyGuidanceLoading: AnyObject, Sendable {
     var contextID: String { get }

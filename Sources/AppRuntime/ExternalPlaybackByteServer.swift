@@ -4,8 +4,6 @@ import Foundation
 import MediaTransportCore
 import Network
 
-/// One loopback capability for an already-authorized set of immutable files.
-/// Incoming requests can select only these resources, never an upstream URL.
 actor ExternalPlaybackByteServer {
     struct Resource: Sendable {
         let cursor: MediaTransportSourceCursor
@@ -285,7 +283,8 @@ actor ExternalPlaybackByteServer {
                 terminalFailure = true
                 PlozzLog.playback.error("External file source is no longer usable; revoking handoff.")
                 let failed = failed
-                // Shutdown joins serving tasks, so it must run outside this one.
+                // Shutdown waits for all serving tasks, so calling it from this
+                // task would make it wait for itself.
                 Task {
                     await failed()
                     await self.stop()

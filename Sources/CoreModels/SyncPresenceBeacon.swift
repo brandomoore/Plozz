@@ -1,25 +1,11 @@
 import Foundation
 
 // MARK: - Non-secret presence beacon
-//
-// A tiny, NON-SECRET record a configured device publishes to the user's iCloud so
-// a fresh device on the same Apple ID can offer "you already set up Plozz on your
-// Apple TV — bring it here?". It contains NO token, password, hostname, or account
-// id — only enough to prompt. Transport is `NSUbiquitousKeyValueStore` (supported
-// on iOS + tvOS), chosen for v1 because it needs no CloudKit schema and syncs the
-// small blob quickly. Nothing here moves a credential; sign-in still happens
-// per-device (native provider linking).
 
-/// A non-secret "a setup exists" beacon. Safe to replicate via iCloud KVS.
 public struct SyncPresenceBeacon: Codable, Hashable, Sendable {
     public var setupExists: Bool
-    /// Friendly device name that produced the setup (e.g. "Living Room"). Display
-    /// only; no network identity.
     public var deviceName: String
-    /// How many servers the setup has — for a richer prompt ("2 servers"). Count
-    /// only; no server identity.
     public var serverCount: Int
-    /// Number of profiles — display only.
     public var profileCount: Int
     public var schemaVersion: Int
     public var updatedAt: Date
@@ -43,15 +29,12 @@ public struct SyncPresenceBeacon: Codable, Hashable, Sendable {
     }
 }
 
-/// Reads/writes the household presence beacon. Abstracted so the iCloud-backed
-/// implementation can be swapped for an in-memory one in tests/previews.
 public protocol PresenceBeaconStoring: Sendable {
     func read() -> SyncPresenceBeacon?
     func write(_ beacon: SyncPresenceBeacon)
     func clear()
 }
 
-/// In-memory beacon store for tests/previews (no iCloud).
 public final class InMemoryPresenceBeaconStore: PresenceBeaconStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var beacon: SyncPresenceBeacon?
@@ -61,8 +44,6 @@ public final class InMemoryPresenceBeaconStore: PresenceBeaconStoring, @unchecke
     public func clear() { lock.lock(); beacon = nil; lock.unlock() }
 }
 
-/// iCloud key-value-store–backed beacon (iOS + tvOS). No-op-safe when iCloud is
-/// unavailable (missing entitlement / signed out): writes/reads simply don't sync.
 public final class UbiquitousPresenceBeaconStore: PresenceBeaconStoring, @unchecked Sendable {
     public static let key = "com.plozz.syncSetup.presenceBeacon"
     private let store: NSUbiquitousKeyValueStore
@@ -89,10 +70,7 @@ public final class UbiquitousPresenceBeaconStore: PresenceBeaconStoring, @unchec
     }
 }
 
-/// Decides whether a fresh device should offer "bring your setup here".
 public enum PresenceBeaconEvaluator {
-    /// Show the continue-setup prompt when a beacon says a setup exists elsewhere
-    /// AND this device isn't configured yet (no local accounts / not set up).
     public static func shouldOfferContinue(
         beacon: SyncPresenceBeacon?,
         thisDeviceIsConfigured: Bool

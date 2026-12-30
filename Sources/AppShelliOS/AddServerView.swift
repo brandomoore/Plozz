@@ -53,8 +53,6 @@ struct AddServerView: View {
         self.initialIPTVAccount = initialIPTVAccount
         _initialGeneration = State(initialValue: appModel.profiles.selectionGeneration)
         self.initialIPTVMode = initialIPTVMode
-        // Pre-fill the address when adopting a server synced from another device, so
-        // the user only has to sign in. Plex is account-based (no address field).
         _address = State(initialValue: initialProvider == .plex ? "" : initialAddress)
     }
 

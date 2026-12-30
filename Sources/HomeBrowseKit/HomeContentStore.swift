@@ -16,66 +16,22 @@ extension HeroFreshnessCandidatePool {
     }
 }
 
-/// Persists a bounded snapshot of the last successful ``HomeContent``
-/// **per profile**, so the next launch can paint stable rows immediately while
-/// volatile Continue Watching remains a geometry-matched placeholder until the
-/// fresh multi-server aggregate arrives. Featured-only heroes have their own
-/// curated snapshot below; mixed/local heroes wait for complete fresh curation.
-///
-/// Why this makes launch feel instant: image *bytes* already persist across
-/// launches (`ArtworkImageCache` + the on-disk `URLCache`), so once the metadata
-/// snapshot is cached too a relaunch repaints stable Home content from disk with no
-/// network in the critical path. Volatile content publishes once when confirmed.
-///
-/// Security: only already-curated, non-secret metadata is stored — the same
-/// `MediaItem` / `AggregatedLibrary` values that `DetailSnapshotCache` and the
-/// artwork caches already write to the Caches directory. Access tokens continue to
-/// live only in the Keychain; every artwork URL is stripped of credentials before
-/// encoding and re-signed from the active provider at render time. A decode failure
-/// or stale file is treated as a cache miss (Home just does a normal load), so a
-/// `MediaItem` coding change can never crash a launch.
 public protocol HomeContentStoring: AnyObject, Sendable {
-    /// Stable identity for ordering asynchronous writes. On-disk stores use their
-    /// profile-scoped file path so replacement view models share one write stream.
     var persistenceScope: String { get }
-    /// Profile identity for artwork keys, independent of the installed container path.
     var libraryArtworkScope: String { get }
-    /// Durable read. Call from the persistence/preparation actor, not presentation.
     func load() -> HomeContent?
-    /// Persists `content` (bounded) as the newest snapshot. The store operation is
-    /// synchronous; callers dispatch it away from interaction-critical actors.
     func save(_ content: HomeContent)
-    /// Last fully curated hero for the same profile and source configuration.
-    /// Kept separate from Home rows because Featured/Random are asynchronous
-    /// sources and are not part of ``HomeContent``.
     func loadHero(for key: HeroConfigurationKey) -> [MediaItem]?
     func saveHero(_ items: [MediaItem], for key: HeroConfigurationKey)
-    /// Validated alternatives retain source provenance independently of display
-    /// count. A legacy flat snapshot deliberately has no inferred provenance.
     func loadHeroCandidatePool(for key: HeroConfigurationKey) -> HeroFreshnessCandidatePool?
     func saveHeroCandidatePool(_ pool: HeroFreshnessCandidatePool, for key: HeroConfigurationKey)
-    /// Bounded hashed identities, not playback state. Catalog/hero clears retain
-    /// this separate history so a catalog refresh does not make seen titles new.
     func loadHeroExposureHistory() -> HeroExposureHistory
     func saveHeroExposureHistory(_ history: HeroExposureHistory)
     func prewarmHeroCaches()
-    /// Discards the hero snapshot.
-    ///
-    /// `saveHero` refuses to write an empty set, so that a failed refresh cannot
-    /// erase a good one. Genuinely running out of content is the opposite case and
-    /// has to say so explicitly, or the next launch repaints titles the viewer no
-    /// longer has.
     func clearHero()
-    /// Discards the snapshot entirely.
-    ///
-    /// `save` deliberately refuses to overwrite good content with an empty
-    /// aggregate, because an empty usually means a server was briefly
-    /// unreachable. When the profile has NO sources to aggregate that reasoning
-    /// inverts: the emptiness is the answer, and a snapshot of servers the
-    /// profile no longer watches would otherwise be repainted at every launch.
+    /// Saving an empty aggregate preserves the last good snapshot during outages. Clear it
+    /// explicitly when the profile loses all sources.
     func clear()
-    /// Discards only Home rows, retaining a separately curated hero. Used when a
-    /// newer hero write has already superseded an older whole-Home clear.
     func clearRows()
 }
 
@@ -95,7 +51,6 @@ public extension HomeContentStoring {
     func prewarmHeroCaches() {}
 }
 
-/// Prepares the synchronous first-paint cache without doing filesystem work on MainActor.
 public actor HomeContentPrewarmer {
     public static let shared = HomeContentPrewarmer()
 
@@ -129,19 +84,6 @@ public actor HomeContentPrewarmer {
     }
 }
 
-/// The part of ``HeroSettings`` that decides *what the hero contains* — as
-/// opposed to how it presents it.
-///
-/// This is the line between "the world moved" and "the viewer changed their
-/// mind", and everything that has to draw it uses this one type: the persisted
-/// launch seed's validity, whether a loaded carousel survives a recomputation,
-/// and whether a fresh curation folds into what is showing or replaces it.
-/// Content moving is routine and constant; a change to one of these values is a
-/// direct instruction and retires what is on screen at once.
-///
-/// Visual-only settings (trailer behavior, auto-advance timing) are deliberately
-/// excluded: changing them does not change which titles can appear, and must not
-/// throw away a good carousel.
 public struct HeroConfigurationKey: Codable, Hashable, Sendable {
     public var allowsDiscovery: Bool
     public var sources: [HeroSourceKind]
@@ -151,10 +93,8 @@ public struct HeroConfigurationKey: Codable, Hashable, Sendable {
     public var discoverySources: [HeroDiscoverySource]
     public var discoveryContentVersion: Int
     public var metadataLanguage: String
-    /// The libraries the viewer restricted the Random source to. Empty means "all
-    /// currently-visible libraries". Included because narrowing it is a request
-    /// for different titles — unlike the *resolved* library list, which changes
-    /// whenever a server finishes loading and must not retire anything.
+    /// An empty selection means all visible libraries. Key on the selection, not the resolved
+    /// list, which changes as servers finish loading.
     public var randomLibraryKeys: Set<String>
     public var collections: [HeroCollectionSelection]
 
@@ -196,9 +136,6 @@ public struct HeroConfigurationKey: Codable, Hashable, Sendable {
 
     private enum LegacyCodingKeys: String, CodingKey { case collection }
 
-    /// Lenient, like ``HeroSettings``: a persisted key written before a field
-    /// existed reads as that field's default rather than failing the whole decode
-    /// and discarding an otherwise usable seed.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         allowsDiscovery = try container.decodeIfPresent(Bool.self, forKey: .allowsDiscovery) ?? true
@@ -239,11 +176,6 @@ public struct HeroConfigurationKey: Codable, Hashable, Sendable {
     }
 }
 
-/// On-disk (`Caches`) store. Per-profile scoped via `SettingsKey.scoped` so each
-/// profile paints its own last Home (the primary profile keeps an un-suffixed
-/// file). Schema-versioned via the directory name: bump it whenever `MediaItem` /
-/// `AggregatedLibrary` coding changes so old snapshots are simply ignored (a
-/// decode miss falls back to the network) and their files are reclaimed.
 public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     private let directory: URL?
     private let fileURL: URL?
@@ -268,8 +200,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         fileURL.map { "home-profile:\($0.lastPathComponent)" } ?? persistenceScope
     }
 
-    /// Wire format: the bounded content plus the time it was captured (for
-    /// `maxAge`). Kept private so the on-disk shape can evolve behind the protocol.
     private struct Stored: Codable {
         var content: HomeContent
         var savedAt: Date
@@ -288,36 +218,13 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         var savedAt: Date
     }
 
-    /// **Bump when `MediaItem` / `AggregatedLibrary` coding changes** so devices
-    /// with an older snapshot shape start fresh instead of decode-missing forever.
-    /// v2: `MediaSourceRef` gained a `kind` field and the merger now drops
-    /// cross-kind source refs — bumping evicts snapshots that froze a stale
-    /// episode↔movie twin from a pre-fix build.
-    /// v3 removes legacy direct-share relative paths and pre-validation hero
-    /// candidates from persisted `MediaItem.artworkSelections`.
-    /// v4: Plex episodes cached before the `posterURL` fix carry the SHOW's poster
-    /// where the episode's own still belongs — see `DetailSnapshotCache`.
-    /// v5: Plex watchlist rows cached before the Discover-artwork fix hold URLs
-    /// built against the viewer's own server, which had never heard of those
-    /// titles and answered every one of them with the same placeholder — so a
-    /// whole watchlist row wore one show's poster. The live read corrects itself
-    /// now, but a snapshot painted at launch cannot: it made the row flip between
-    /// right and wrong depending on whether the network had answered yet, which
-    /// reads as far more broken than being consistently wrong.
-    /// v6 removes credentials from every persisted artwork URL (including Plex's
-    /// token nested inside a transcoder `url=` parameter). It also evicts Home
-    /// items carrying anime ids from the pre-validation fuzzy-search bug; those
-    /// snapshots could draw a random anime poster before live server data arrived.
     private static let schemaDirName = "plozz-home-content-v6"
     private static let schemaDirPrefix = "plozz-home-content"
     private static let legacySeedSourceSchemaDirName = "plozz-home-content-v5"
     private static let legacyWatchlistSeedSuffix = "-legacy-watchlist-seed"
 
-    // Share at most two decoded row/hero files between store instances.
     private static let maximumMemoScopes = 2
     private static let lock = NSLock()
-    // Order file mutations and their memo publication. Presentation reads
-    // never acquire this lock; they only take the short-lived memo lock.
     private static let mutationLock = NSLock()
     private static var didCleanup = false
     private static var memo: [String: Stored?] = [:]
@@ -327,9 +234,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     private static var heroClearRevision: [String: UInt64] = [:]
     private static var heroExposureMemo: [String: HeroExposureHistory] = [:]
 
-    // Keep the worker's result alive for this reader's handoff to Home, even
-    // when other profiles evict its shared entry before the main actor resumes.
-    // Access under `lock`; a mutation through any store retires the old value.
     private struct Prepared<Value> {
         let revision: UInt64
         let value: Value?
@@ -354,8 +258,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         .current(Self.heroMemo[path], revision: Self.heroMemoRevision[path, default: 0], retaining: &preparedHero)
     }
 
-    /// `validationScope` is a non-secret digest of the authorized Home row inputs.
-    /// Changing it invalidates rows without creating another file for this profile.
     public init(
         namespace: String? = nil,
         directory: URL? = HomeContentStore.defaultDirectory(),
@@ -380,7 +282,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
             return
         }
         let dir = directory.appendingPathComponent(Self.schemaDirName, isDirectory: true)
-        // Per-profile filename: default profile keeps the un-suffixed base.
         let name = SettingsKey.scoped("home-content", namespace: namespace)
         let safe = Data(name.utf8).base64EncodedString()
             .replacingOccurrences(of: "/", with: "_")
@@ -412,7 +313,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     }
 
     private func visible(_ stored: Stored?) -> HomeContent? {
-        // Memoize by file, but validate on every read, including a prepared handoff.
         guard let stored, stored.validationScope == validationScope,
               Date().timeIntervalSince(stored.savedAt) < maxAge,
               !stored.content.isEmpty else { return nil }
@@ -471,8 +371,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         cache.updateValue(value, forKey: key)
     }
 
-    /// The v5 Watchlist retained solely for the one-shot universal-watchlist
-    /// migration. It is never presented as v6 Home content.
     public func loadLegacyWatchlistSeed() -> [MediaItem]? {
         guard validationScope == nil else { return nil }
         prepareDirectory()
@@ -492,7 +390,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         return stored.items
     }
 
-    /// Removes the migration sidecar only after the durable Watchlist accepted it.
     public func clearLegacyWatchlistSeed() {
         guard validationScope == nil else { return }
         prepareDirectory()
@@ -500,9 +397,8 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         try? FileManager.default.removeItem(at: legacyWatchlistSeedFileURL)
     }
 
-    /// True when v5 still holds this profile's source snapshot, or a sidecar
-    /// exists but cannot be decoded. The universal migration must retry rather
-    /// than recording an empty migration as complete in either case.
+    /// An unreadable sidecar is not an empty watchlist. Keep migration pending until the legacy
+    /// data can be recovered.
     public var hasPendingLegacyWatchlistSeed: Bool {
         guard validationScope == nil else { return false }
         prepareDirectory()
@@ -518,7 +414,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         )
     }
 
-    /// The disk read+decode for `load()`. Expired and empty snapshots are misses.
     private func readSnapshot(at fileURL: URL) -> Stored? {
         guard let data = try? IOTimingDiagnostics.measure(
             .homeStoreRead, metrics: { .init(bytes: $0.count) },
@@ -578,8 +473,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
             let data = try JSONEncoder().encode(stored)
             Self.mutationLock.lock()
             defer { Self.mutationLock.unlock() }
-            // Validate the wire representation before replacing a good file.
-            // Codable omits request capabilities and per-play selections.
             let persisted = try JSONDecoder().decode(Stored.self, from: data)
             try FileManager.default.createDirectory(
                 at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
@@ -661,7 +554,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
             loaded = HeroExposureHistory()
         }
         Self.lock.lock()
-        // A writer may have finished while the cold read was decoding.
         let current = Self.heroExposureMemo[path] ?? loaded
         Self.heroExposureMemo[path] = current
         Self.lock.unlock()
@@ -700,8 +592,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
             guard !cacheOnly else { return nil }
             stored = readHero(at: heroFileURL)
             Self.lock.lock()
-            // An off-main write may finish during this decode. Do not republish
-            // the older read over its invalidation and cache it indefinitely.
             if Self.heroMemoRevision[path, default: 0] == revision {
                 Self.remember(stored, for: path, in: &Self.heroMemo)
                 preparedHero = Prepared(revision: revision, value: stored)
@@ -791,9 +681,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         return stored
     }
 
-    /// Drops sibling schema dirs left by earlier versions so a bump reclaims their
-    /// files instead of leaking them (mirrors `DetailSnapshotCache`). Runs at most
-    /// once per process.
     private static func cleanupSupersededCachesOnce(besideSchemaDirIn parent: URL) {
         lock.lock()
         if didCleanup { lock.unlock(); return }
@@ -802,8 +689,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         cleanupSupersededCaches(besideSchemaDirIn: parent)
     }
 
-    /// Performs the loss-safe v5 Watchlist extraction and schema cleanup. Internal
-    /// so the migration ordering can be exercised with an isolated test directory.
     package static func cleanupSupersededCaches(besideSchemaDirIn parent: URL) {
         guard let dirs = try? FileManager.default.contentsOfDirectory(
             at: parent, includingPropertiesForKeys: nil
@@ -826,9 +711,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         }
     }
 
-    /// Copies every decodable profile Watchlist from v5 into a credential-free v6
-    /// sidecar before v5 is deleted. A failed write keeps the entire source
-    /// directory for a retry on the next launch.
     private static func migrateLegacyWatchlistSeeds(
         from legacyDirectory: URL,
         to currentDirectory: URL
@@ -909,8 +791,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     }
 }
 
-/// In-memory store for tests and previews — round-trips within the instance but
-/// never touches disk.
 public final class InMemoryHomeContentStore: HomeContentStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var content: HomeContent?
@@ -986,8 +866,6 @@ public final class InMemoryHomeContentStore: HomeContentStoring, @unchecked Send
     }
 }
 
-/// No-op store: never reads or writes. The default for `HomeViewModel` so tests
-/// and previews stay isolated (production explicitly injects a `HomeContentStore`).
 public final class NoOpHomeContentStore: HomeContentStoring, @unchecked Sendable {
     public init() {}
     public func load() -> HomeContent? { nil }

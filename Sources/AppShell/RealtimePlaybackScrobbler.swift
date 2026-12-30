@@ -20,12 +20,6 @@ import AniListService
 import MALService
 import LastFmService
 
-/// Real-time scrobble fan-out injected into the player. Conforms to
-/// `TraktScrobbling` (the type the player expects) but forwards every
-/// start/pause/stop event to the live trackers so each shows "Now
-/// Watching" the instant playback begins. Other trackers (MAL/AniList) have no
-/// real-time now-watching API, so they continue to converge on stop via the
-/// durable watch-state outbox. Best-effort: errors never reach playback.
 struct RealtimePlaybackScrobbler: TraktScrobbling {
     let trakt: any TraktScrobbling
     let simkl: any SimklScrobbling

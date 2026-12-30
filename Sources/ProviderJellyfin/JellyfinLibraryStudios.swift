@@ -29,13 +29,12 @@ extension JellyfinProvider: LibraryStudioProviding {
                       let name = row.Name, name.range(of: prefix, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil,
                       seen.insert(id).inserted else { continue }
                 let studio = LibraryStudio(id: id, name: name)
-                // A studio record is not proof of an accessible movie in this folder.
                 let proof = try await studioMovies(studio, in: libraryID, page: .init(limit: 1))
                 if !proof.items.isEmpty { matches.append(studio) }
                 if matches.count == limit { break }
             }
             start += page.Items.count
-            // Emby can return TotalRecordCount=0 alongside a nonempty studio page.
+            // Emby can report TotalRecordCount as zero even on a nonempty studio page.
             if matches.count == limit || page.Items.isEmpty { break }
             if let total = page.TotalRecordCount, total > 0 {
                 if start >= total { break }
@@ -66,8 +65,6 @@ extension JellyfinProvider: LibraryStudioProviding {
                 && row.Studios?.contains(where: { $0.Id == studio.id && $0.Name == studio.name }) == true
                 && seen.insert(row.Id).inserted
         }
-        // A movie's immediate parent is often a physical folder, not the user-view ID.
-        // Verify those ancestors in small batches without changing the server's sort order.
         var items: [MediaItem] = []
         for lower in stride(from: 0, to: candidates.count, by: 4) {
             try Task.checkCancellation()
@@ -88,7 +85,6 @@ extension JellyfinProvider: LibraryStudioProviding {
             items += batch.filter { verified.contains($0.Id) }.map { map(item: $0).taggingLibrary(libraryID) }
         }
         try Task.checkCancellation()
-        // A broadened filter's total and offsets cannot describe the verified subset.
         return MediaPage(items: items, startIndex: start, totalCount: items.count == rows.count ? total : start + items.count)
     }
 

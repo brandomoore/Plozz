@@ -4,84 +4,37 @@ import CoreModels
 import CoreNetworking
 import MetadataKit
 
-/// Reference box for the store's "does this catalog have ANY local (NFO/filename)
-/// metadata at all" memo. It lets the read-query helper share — and lazily populate —
-/// the *exact same* cached flag that `ShareCatalogStore`'s write paths invalidate, so
-/// the "no real query on every read-path call for the common no-NFO catalog"
-/// optimization is preserved without the store re-implementing the read cluster.
-/// Only ever touched under the store actor's isolation (all reads are serialized), so
-/// the shared mutable flag races nothing.
 final class LocalMetadataPresence {
     var cached: Bool?
     init(_ cached: Bool? = nil) { self.cached = cached }
 }
 
-/// Pure, synchronous, transaction-free **read-query composition** for one share
-/// catalog, running over the store-owned, actor-confined `CatalogConnection`. It owns
-/// the catalog *read path* — the `MediaItem`-building queries the Home grid, search,
-/// detail, seasons/episodes, and watch-state stamping issue — plus the persisted
-/// enrichment/local-metadata overlay that decorates those items, the movie-grouping
-/// resolution reads, and the small assets-count intents. It depends only on the
-/// connection plus module-level pure types (`ShareCatalogReadProjection`,
-/// `ShareCatalogID`, `ShareMediaParser`, `EnrichmentRepository`, and the enrichment
-/// DTOs), never on `ShareCatalogStore`.
-///
-/// A cheap value type constructed on demand by the store; it holds no independent
-/// mutable lifecycle state, actor, queue, or SQLite connection, and never opens a
-/// transaction. `normalizedMetadataReady` is a value snapshot supplied by the store
-/// (reads are serialized on the store actor, so it equals the live value for the
-/// duration of one read), and the "has any local metadata" memo is shared via the
-/// store-owned `LocalMetadataPresence` box. The store's public read methods forward
-/// here after `ensureOpen()`, so these bodies assume an already-open connection.
 struct CatalogReadQueries {
-    /// Keeps every dynamic `IN`/`VALUES` statement comfortably below SQLite's
-    /// variable limit, including older catalog runtimes with the 999-variable
-    /// default. Physical-folder browsing can hand this type thousands of ids.
+    /// Older SQLite runtimes limit a statement to 999 bound variables, and a folder can supply
+    /// thousands of IDs.
     private static let browseHydrationBatchSize = 200
 
     let connection: CatalogConnection
-    /// Value snapshot of the store's `normalizedMetadataReady` — whether the local
-    /// metadata materialization has completed and normalized winners may be overlaid.
     let normalizedMetadataReady: Bool
-    /// Snapshot of household provider + artwork precedence for this read.
     let metadataConfig: MetadataEnrichmentConfig
-    /// Shared, store-owned memo for `hasAnyLocalMetadata()` (invalidated by store writes).
     let localMetadataPresence: LocalMetadataPresence
 
-    /// Bridge so the moved raw `sqlite3_*` call sites read the connection's handle
-    /// unchanged; the connection owns its lifetime (open/close), which the store's
-    /// forwarders guarantee before delegating here.
     private var db: OpaquePointer? { connection.db }
 
-    /// The `cast_json` column expression for an enrichment SELECT, or a literal
-    /// `NULL` when the column isn't there.
-    ///
-    /// A catalog whose schema migration failed — the "keep reading a legacy catalog
-    /// rather than lose it" path — never gains the column, and naming it directly
-    /// would fail the *whole* statement, so a single new field would take every
-    /// other enrichment value down with it. Degrading to NULL keeps such a catalog
-    /// fully readable minus the one thing it genuinely doesn't have.
     private var castColumn: String {
         connection.hasColumn(table: "enrichment", column: "cast_json") ? "cast_json" : "NULL"
     }
 
-    /// The same expression qualified for a joined `enrichment e`.
     private var joinedCastColumn: String {
         castColumn == "cast_json" ? "e.cast_json" : "NULL"
     }
 
-    /// Leaf enrichment persistence over the same actor-confined connection — used only
-    /// for the `hasUsableEnrichment` fast-path check inside `pendingEnrichment`.
     private var enrichmentRepo: EnrichmentRepository { EnrichmentRepository(connection: connection) }
 
     // MARK: - Read path (build MediaItems)
 
-    /// Whether the catalog has any indexed content yet (false on a fresh share
-    /// before the first scan populates it).
     func isEmpty() -> Bool { count(where: nil) == 0 }
 
-    /// Per-library counts so `libraries()` can hide an indexed library that has no
-    /// content yet (movies = files; tv/anime = distinct series).
     func libraryCounts() -> (movies: Int, tvSeries: Int, animeSeries: Int) {
         let movies = count(where: "library='movies' AND kind='movie'")
         let tv = distinctSeriesCount(library: .tv)
@@ -89,11 +42,6 @@ struct CatalogReadQueries {
         return (movies, tv, anime)
     }
 
-    /// A one-line summary of what the scan actually indexed, for on-device
-    /// diagnosis of "my show isn't in the TV Shows library". Answers the three
-    /// questions that distinguish the possible causes: is the file in `assets` at
-    /// all, what `kind`/`library` did the scan give it, and did it get a
-    /// `series_key` (the column the TV/Anime library queries require).
     func catalogSummary() -> String {  // l10n:content — developer-facing diagnostic, never shown in UI
         guard db != nil else { return "catalog unavailable" }
         var parts: [String] = []
@@ -111,8 +59,6 @@ struct CatalogReadQueries {
         return parts.joined(separator: " ")
     }
 
-    /// Every distinct series key the scan grouped, with its library and episode
-    /// count. Bounded so a large share can't flood the log.
     func seriesKeySummary(limit: Int = 400) -> [String] {
         guard db != nil else { return [] }
         var rows: [String] = []
@@ -130,10 +76,6 @@ struct CatalogReadQueries {
         return rows
     }
 
-    /// Rows whose `rel_path` contains one of `needles`, so "my show isn't in the
-    /// library" can be answered directly: either the file is absent from `assets`
-    /// (the scan never recorded it) or it is present and the row says why it was
-    /// filed elsewhere.
     func pathProbe(_ needles: [String], limit: Int = 12) -> [String] {
         guard db != nil else { return [] }
         var rows: [String] = []
@@ -160,49 +102,15 @@ struct CatalogReadQueries {
         return rows
     }
 
-    /// Discovery times are bucketed to five minutes before ordering.
-    ///
-    /// Sized to a scan, not to a day. It has to be long enough to swallow one
-    /// walk, so that a rebuild's per-row jitter — which encodes directory order,
-    /// not recency — collapses instead of masquerading as a ranking. And it has to
-    /// stay short enough to preserve discoveries that are genuinely apart: two
-    /// files found minutes from each other really were added in that order, and an
-    /// hour-wide bucket threw that away.
+    /// Within a single scan, discovery timestamps reflect directory traversal order rather than
+    /// when files arrived.
     static let discoveryBucketSeconds = 300
 
-    /// Recently added: movies + one entry per series (stamped with the series'
-    /// newest episode discovery time), newest first. Non-network — Home hot path safe.
-    ///
-    /// Ordered by *discovery hour*, then by the file's own modification time.
-    ///
-    /// `first_seen_at` alone is not enough, for two reasons that compound. It is
-    /// stamped per row as the walk reaches it, so everything a single scan finds
-    /// differs only by milliseconds — and those milliseconds encode **directory
-    /// walk order**, which looks like a meaningful ordering and is not. And it
-    /// resets wholesale whenever rows are re-inserted (a share re-added, a catalog
-    /// rebuilt), which leaves the entire library claiming to have arrived at once.
-    /// Measured on a real device mid-development: 8,195 of 8,195 assets had been
-    /// first seen within the hour, so Recently Added was sorting eight thousand
-    /// items by walk order and burying that day's genuinely new arrivals.
-    ///
-    /// Bucketing discovery to the hour collapses that jitter, and the file's own
-    /// mtime then orders within it. Both cases come out right:
-    ///
-    ///  * a file that arrives now lands in the newest bucket alone, so it sorts
-    ///    first whatever its mtime says — a decade-old film added today is still
-    ///    "recently added";
-    ///  * after a rebuild everything shares one bucket, so mtime decides, which is
-    ///    the only true recency signal left once discovery time has been erased.
-    ///
-    /// The id is the final tiebreaker, so the sequence can never depend on the
-    /// order SQLite happens to return rows in.
     func latest(limit: Int, libraries: Set<CatalogLibrary> = Set(CatalogLibrary.allCases)) -> [MediaItem] {
         guard db != nil, limit > 0, !libraries.isEmpty else { return [] }
         var out: [(bucket: Int64, mtime: Double, item: MediaItem)] = []
         var movieRepresentatives: [String: String] = [:]
 
-        // Movies — grouped by movie_key so a multi-file film is one Recently Added
-        // card, dated by the FIRST version discovered (when the movie appeared).
         query("""
         SELECT
           CASE WHEN MIN(COALESCE(movie_group_key, movie_key)) IS NOT NULL
@@ -227,7 +135,6 @@ struct CatalogReadQueries {
             out.append((sqlite3_column_int64(stmt, 3), self.columnDouble(stmt, 4), item))
         }
 
-        // Series (tv + anime), represented by the series card, dated by newest episode.
         query("""
         SELECT series_key, series_title, library,
           CAST(MAX(first_seen_at) / \(Self.discoveryBucketSeconds) AS INTEGER) AS bucket,
@@ -250,9 +157,6 @@ struct CatalogReadQueries {
             out.append((sqlite3_column_int64(stmt, 3), self.columnDouble(stmt, 5), item))
         }
 
-        // The same ordering as the queries, since this merges two already-sorted
-        // sets and `sorted(by:)` is not guaranteed stable — equal keys would
-        // otherwise re-order here even though the SQL is deterministic.
         return withEnrichment(
             out.sorted { lhs, rhs in
                 if lhs.bucket != rhs.bucket { return lhs.bucket > rhs.bucket }
@@ -263,7 +167,6 @@ struct CatalogReadQueries {
         )
     }
 
-    /// Select logical titles before either kind can exhaust the candidate budget.
     func search(query q: String, limit: Int, libraries: [CatalogLibrary] = CatalogLibrary.allCases) -> [MediaItem] {
         let needle = q.trimmingCharacters(in: .whitespacesAndNewlines)
         let budget = min(limit, 2_000)
@@ -271,8 +174,6 @@ struct CatalogReadQueries {
         let literal = Self.likeLiteral(needle)
         var seen = Set<String>()
         var out: [MediaItem] = []
-        // The first pass is an index range. Only a short page needs a contains
-        // scan. Within a range, an exact spelling sorts before its extensions.
         for pattern in [literal + "%", "%" + literal + "%"] {
             let remaining = budget - out.count
             var lanes: [[(item: MediaItem, exact: Bool)]] = []
@@ -323,12 +224,6 @@ struct CatalogReadQueries {
         return complete ? lane : nil
     }
 
-    /// Movie items for the Movies library grid (paged). Movies are **grouped** by
-    /// `movie_key` so several files of one film collapse to a single logical card
-    /// (`movie:<key>`); a row with no key (pre-reparse) stands alone under its own
-    /// `f:<rel_path>` id via `COALESCE`. Enrichment is read from the group's
-    /// representative file id (`f:<MIN(rel_path)>`), which already carries art —
-    /// so grouping never blanks a card.
     func movies(offset: Int, limit: Int) -> [MediaItem] {
         movies(offset: offset, limit: limit, sort: .default)
     }
@@ -430,8 +325,6 @@ struct CatalogReadQueries {
             row.record.map { (row.enrichmentID, $0) }
         })
         let hydrated = hydratedEnrichmentRecords(records)
-        // `rep_id` from the grouped query above IS the group-representative id the
-        // overlay would otherwise re-derive per card with its own SQLite lookups.
         let artworkKeys = Dictionary(
             rows.map { ($0.item.id, $0.enrichmentID) },
             uniquingKeysWith: { first, _ in first }
@@ -444,7 +337,6 @@ struct CatalogReadQueries {
         )
     }
 
-    /// Distinct series items for a TV/Anime library, alphabetical.
     func series(in library: CatalogLibrary, offset: Int, limit: Int) -> [MediaItem] {
         series(in: library, offset: offset, limit: limit, sort: .default)
     }
@@ -458,8 +350,6 @@ struct CatalogReadQueries {
         guard db != nil, library != .movies else { return [] }
         var rows: [(item: MediaItem, enrichmentID: String, record: EnrichmentRecord?)] = []
         let order = catalogOrderClause(sort: sort)
-        // A later copy of the same numbered episode is not a new episode. Only
-        // the episode-arrival sort needs this extra grouping of file versions.
         let latest = sort.field == .lastEpisodeDateAdded
         let episodeRows = latest ? """
             SELECT series_key, MIN(series_title) AS series_title, MAX(year) AS year,
@@ -555,9 +445,6 @@ struct CatalogReadQueries {
         })
     }
 
-    /// SQL order shared by movie and series grid queries. Unknown values always
-    /// sink, independent of direction, and every order ends with deterministic
-    /// name/id tie-breakers so LIMIT/OFFSET cannot duplicate or skip rows.
     private func catalogOrderClause(sort: CoreModels.SortDescriptor) -> String { // l10n:content - SQL syntax
         let direction = sort.direction == .ascending ? "ASC" : "DESC"
         switch sort.field {
@@ -576,7 +463,6 @@ struct CatalogReadQueries {
         case .random:
             return "catalog_random \(direction), catalog_stable_id ASC"
         case .year, .criticRating, .userRating, .contentRating, .progress, .plays, .lastPlayed:
-            // These are ordered from compact query facts, not this SQL page path.
             return "catalog_sort_name ASC, catalog_stable_id ASC"
         }
     }
@@ -654,8 +540,6 @@ struct CatalogReadQueries {
         return MediaPage(items: withEnrichment(items), startIndex: offset, totalCount: total)
     }
 
-    /// Deterministic local shuffle key. SQLite's `random()` would reorder between
-    /// page requests and make LIMIT/OFFSET skip or duplicate cards.
     private func stableRandomOrderExpression(_ id: String) -> String { // l10n:content - SQL syntax
         """
         printf(
@@ -669,10 +553,6 @@ struct CatalogReadQueries {
         """
     }
 
-    /// Exact number of movies in the Movies library, for the grid's `totalCount`
-    /// so it can size its sparse backing store once and random-access any page
-    /// (jump-to-bottom). Counts DISTINCT logical movies (grouped by `movie_key`,
-    /// falling back to `rel_path` for un-keyed rows) to match `movies()`.
     func movieCount() -> Int {
         guard db != nil else { return 0 }
         var stmt: OpaquePointer?
@@ -681,26 +561,10 @@ struct CatalogReadQueries {
         return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
     }
 
-    /// Exact number of distinct series in a TV/Anime library, for the grid's
-    /// `totalCount`. Zero for the movies library (which has no series).
     func seriesCount(in library: CatalogLibrary) -> Int {
         library == .movies ? 0 : distinctSeriesCount(library: library)
     }
 
-    /// Every episode file in a series, addressed for watch-state lookup and
-    /// grouped by season and *logical* episode.
-    ///
-    /// Season containers are synthetic — built by grouping the assets table — so
-    /// they carry no watch state of their own. Rolling their episodes' state up
-    /// needs one pass over the series rather than a query per season, which for a
-    /// 20-season show would be 20 round trips to answer one question.
-    ///
-    /// The logical key matters because one episode can exist as several files
-    /// (a 1080p and a 4K rip). `canonicalItemID` folds *movie* versions together
-    /// but deliberately leaves episode files with their own ids, so counting raw
-    /// files would report "12 of 20 watched" for a 10-episode season. Files that
-    /// share a season+episode number are one logical episode; a file with no
-    /// episode number can't be grouped, so it stands alone under its own path.
     func episodeWatchIdentities(seriesKey: String) -> [(season: Int, logicalKey: String, fileID: String)] {
         guard db != nil else { return [] }
         var out: [(season: Int, logicalKey: String, fileID: String)] = []
@@ -735,8 +599,6 @@ struct CatalogReadQueries {
         return keys
     }
 
-    /// Season container items for a series (distinct season numbers; a `NULL`
-    /// season is treated as season 1).
     func seasons(seriesKey: String) -> [MediaItem] {
         guard db != nil else { return [] }
         var seriesTitle = seriesKey
@@ -768,12 +630,6 @@ struct CatalogReadQueries {
         })
     }
 
-    /// On-disk episode-title fingerprints for content-based series disambiguation.
-    /// EXCLUDES the synthetic `S<n>·E<nn>` placeholder titles that bare-numbered
-    /// files get (they carry no real title) — otherwise a show whose early seasons
-    /// are bare-numbered (Outlander) would send only useless placeholders and match
-    /// nothing, falling through to a wrong same-named show. Real titles from any
-    /// season are used instead.
     func episodeTitleHints(seriesKey: String, limit: Int = 12) -> [(season: Int, episode: Int, title: String)] {
         guard db != nil, limit > 0 else { return [] }
         var out: [(season: Int, episode: Int, title: String)] = []
@@ -796,12 +652,6 @@ struct CatalogReadQueries {
         return out
     }
 
-    /// Distinct FILENAME-derived series titles for a series that differ from its
-    /// stored (folder-derived) title — extra TVDB search candidates for a show
-    /// whose folder is generic. A generic "Avatar (2024)" folder stores title
-    /// "Avatar", but the files say "Avatar The Last Airbender"; offering that as a
-    /// search alternate lets enrichment find the right series. Returns candidates
-    /// longest-first (most specific), capped, excluding the stored title.
     func seriesSearchTitleAlternates(seriesKey: String, storedTitle: String, sampleLimit: Int = 24) -> [String] {
         guard db != nil, sampleLimit > 0 else { return [] }
         var relPaths: [String] = []
@@ -818,10 +668,6 @@ struct CatalogReadQueries {
         }
         let storedNorm = storedTitle.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespaces)
-        // Only a RICHER filename title is a useful alternate: it must have more words
-        // than the stored folder title ("Avatar" → "Avatar The Last Airbender"). A
-        // shorter filename abbreviation ("TP" for a "The Punisher" folder) must NOT
-        // be searched — it fuzzy-matches unrelated shows ("The Syd + TP Show").
         let storedWordCount = storedNorm.split(separator: " ").count
         var seen = Set<String>()
         var alternates: [String] = []
@@ -833,14 +679,9 @@ struct CatalogReadQueries {
                   norm.split(separator: " ").count > storedWordCount else { continue }
             alternates.append(title)
         }
-        // Most specific first: a longer filename title ("Avatar The Last
-        // Airbender") is a stronger search than a short one.
         return alternates.sorted { $0.count > $1.count }
     }
 
-    /// The explicit TheTVDB id a series' folder/filenames declared via a
-    /// `[tvdb-####]` tag, or nil. Read from a sample rel_path — the enricher uses it
-    /// to resolve metadata authoritatively by id instead of an ambiguous title search.
     func seriesEmbeddedTVDBID(seriesKey: String) -> String? {  // l10n:content — SQL query text embedded in the function body, not user-facing prose
         guard db != nil else { return nil }
         var relPath: String?
@@ -871,31 +712,6 @@ struct CatalogReadQueries {
         return withEnrichment(out)
     }
 
-    /// Resolve any catalog id to a rich `MediaItem`, or `nil` if unknown here
-    /// (caller falls back to the raw browser for `share:root` / `d:` ids).
-    /// Items whose persisted cast includes `personID` or `name`, newest first.
-    ///
-    /// A share has only files, so its cast is resolved externally at scan time and
-    /// stored as JSON on the enrichment row — there is no person table and nothing
-    /// to join against. Matching therefore happens in two steps: SQL narrows by
-    /// substring, which the index cannot help with but which is cheap enough
-    /// against one text column, and the survivors are decoded and checked
-    /// properly. The decode is what makes it correct — a raw `LIKE` would match
-    /// "Chris Evans" inside "Chris Evanson", and a person id inside a longer id.
-    ///
-    /// Both keys are accepted because a share's `MediaPerson.id` is a TMDb id
-    /// (`tmdb:person:1892`) while another server's is its own, so a person opened
-    /// from Jellyfin or Plex can only be found here by name.
-    /// A `LIKE` "contains" pattern for `value`, or one that can never match when
-    /// there is nothing to look for.
-    ///
-    /// Both halves matter. An absent key must not degrade to `%%`, which matches
-    /// every row and would send the whole catalog through JSON decoding — the
-    /// id-only lookup passes no name, so that is the ordinary case, not an edge
-    /// one. And `%` or `_` inside a name are `LIKE` wildcards: "Jean_Luc" would
-    /// widen the prefilter rather than narrow it, so they are escaped. Neither
-    /// affects correctness — every candidate is decoded and verified — but both
-    /// decide how much work the verification is handed.
     private static func containsPattern(_ value: String?) -> String {
         guard let value, !value.isEmpty else { return Self.neverMatchesPattern }
         return "%\(likeLiteral(value))%"
@@ -908,13 +724,6 @@ struct CatalogReadQueries {
             .replacingOccurrences(of: "_", with: "\\_")
     }
 
-    /// A `LIKE` pattern on the longest stretch of `name` that survives diacritic
-    /// folding unchanged, so an accented spelling can still be reached.
-    ///
-    /// "Penelope Cruz" folds to a stored "Penélope Cruz" only at the decode step;
-    /// this gets that row *to* the decode by matching on "lope Cruz" — the longest
-    /// run whose characters are identical either way. Deliberately loose: it only
-    /// widens the candidate set, and every candidate is verified properly.
     private static func asciiFoldedProbe(_ name: String) -> String {
         guard !name.isEmpty else { return Self.neverMatchesPattern }
         var best = ""
@@ -931,12 +740,10 @@ struct CatalogReadQueries {
             }
         }
         let trimmed = best.trimmingCharacters(in: .whitespaces)
-        // Too short a run matches most of the catalog and buys nothing.
         guard trimmed.count >= 4 else { return Self.neverMatchesPattern }
         return Self.containsPattern(trimmed)
     }
 
-    /// No stored cast JSON can contain a NUL, so this matches nothing.
     private static let neverMatchesPattern = "\u{0}"
 
     func itemsWithPerson(id personID: String?, name: String, limit: Int, searchLibraries: [CatalogLibrary]? = nil) -> [MediaItem] {
@@ -947,7 +754,6 @@ struct CatalogReadQueries {
         let search = searchLibraries.map { _ in LibrarySearchQuery(trimmedName) }
         let allowed = searchLibraries.map { Set($0.map(ShareCatalogID.library)) }
         var matches: [MediaItem] = []
-        // Ordered by discovery so the newest work leads, matching Recently Added.
         let complete = connection.cancellableRead("""
         SELECT item_id, cast_json FROM enrichment
         WHERE cast_json IS NOT NULL
@@ -957,10 +763,8 @@ struct CatalogReadQueries {
         """, bind: { stmt in
             self.bindText(stmt, 1, Self.containsPattern(trimmedName))
             self.bindText(stmt, 2, Self.containsPattern(personID))
-            // SQLite's LIKE is not Unicode-aware, but the verification below folds
-            // diacritics — so "Penelope Cruz" would never even look at a row
-            // storing "Penélope Cruz". Widening on the longest accent-free run
-            // gets such a row into the candidate set; the decode still decides.
+            // SQLite LIKE does not fold diacritics. A strict prefilter can exclude rows
+            // that would match after decoding.
             self.bindText(stmt, 3, Self.asciiFoldedProbe(trimmedName))
         }) { stmt in
             guard let itemID = self.columnText(stmt, 0),
@@ -992,8 +796,6 @@ struct CatalogReadQueries {
         return item
     }
 
-    /// Resolve only when opening details, never once per card on the browse path.
-    /// Lexical endpoints give the common physical directory of all versions.
     private func fileBrowserContainerID(for id: String) -> String? { // l10n:content - SQL and share-relative navigation IDs
         let parent = "substr(rel_path,1,length(rel_path)-length(basename)-1)"
         let directory: String
@@ -1040,11 +842,6 @@ struct CatalogReadQueries {
         }
     }
 
-    /// Resolve and hydrate catalog ids in bounded batches.
-    ///
-    /// The returned dictionary is keyed by the requested id, even when a legacy
-    /// alias resolves to a canonical logical movie whose `MediaItem.id` differs.
-    /// Duplicate inputs are hydrated once; unknown ids are omitted.
     func browseItems(ids: [String]) -> [String: MediaItem] {
         guard db != nil, !ids.isEmpty else { return [:] }
 
@@ -1237,8 +1034,6 @@ struct CatalogReadQueries {
         return groups
     }
 
-    /// Build logical movies without decoration. All requested groups share the
-    /// same bounded asset reads, then one bulk overlay pass decorates the result.
     private func baseMovieItems(groupKeys: [String]) -> [String: GroupedMovieBase] {
         guard !groupKeys.isEmpty else { return [:] }
         var filesByGroup: [String: [MovieFileRow]] = [:]
@@ -1428,9 +1223,6 @@ struct CatalogReadQueries {
         return result
     }
 
-    /// The best default file to play for a logical movie when the caller named no
-    /// specific version (play-from-card, before the detail's version picker set
-    /// one): the highest parsed resolution, then the largest file.
     func defaultMovieRelPath(forKey key: String) -> String? {  // l10n:content — SQL query text embedded in the function body, not user-facing prose
         guard db != nil else { return nil }
         let groupKey = resolvedMovieGroupKey(key)
@@ -1452,9 +1244,6 @@ struct CatalogReadQueries {
         return best?.rel
     }
 
-    /// Canonical watch-state id for a leaf id: a movie file (`f:<rel>`) folds into
-    /// its logical `movie:<key>` so resume/played is unified across versions; an
-    /// episode file or an un-keyed movie keeps its own id.
     func canonicalItemID(_ id: String) -> String {  // l10n:content — SQL query text embedded in the function body, not user-facing prose
         guard db != nil else { return id }
         if let key = ShareCatalogID.movieKey(forMovieID: id) {
@@ -1469,9 +1258,6 @@ struct CatalogReadQueries {
         return id
     }
 
-    /// Stored watch-state ids relevant to the requested current items, mapped to
-    /// their canonical ids. Normal grid/detail/search stamping uses this bounded
-    /// alias set instead of canonicalizing the entire watch history.
     func watchStateAliases(for itemIDs: [String]) -> [String: String] {
         guard db != nil, !itemIDs.isEmpty else { return [:] }
 
@@ -1504,9 +1290,6 @@ struct CatalogReadQueries {
         return aliases
     }
 
-    /// Whether a legacy/raw `f:` id still has a live catalog row. Playback uses
-    /// this to preserve exact-file selection for existing files while routing a
-    /// deleted legacy file alias to the surviving logical movie.
     func containsFileAsset(id: String) -> Bool {
         guard db != nil, let relPath = ShareCatalogID.relPath(forFileID: id) else { return false }
         var found = false
@@ -1515,9 +1298,8 @@ struct CatalogReadQueries {
         return found
     }
 
-    /// Resolve a pre-grouping `movie:<movie_key>` id to its persisted logical
-    /// group. Keeps v3 Continue Watching records, deep links, and queued watch
-    /// writes working after v4 combines adjacent-year variants.
+    /// Saved Continue Watching entries, deep links and queued writes can still refer to a
+    /// movie’s key from before adjacent years were grouped.
     func resolvedMovieGroupKey(_ key: String) -> String {  // l10n:content — SQL query text embedded in the function body, not user-facing prose
         guard db != nil else { return key }
         var resolved: String?
@@ -1547,11 +1329,6 @@ struct CatalogReadQueries {
         return group
     }
 
-    /// A share file → provider-agnostic ``MediaVersion``. The share has no server
-    /// stream metadata, so the resolution is parsed from the filename and the
-    /// basename is passed as `name` for the shared `EditionParser` to recover the
-    /// edition (Director's Cut, …) and source quality (Remux/BluRay/WEB-DL). The
-    /// version `id` is the file's rel-path, threaded back as the `mediaSourceID`.
     private static func movieVersion(relPath: String, basename: String, size: Int64) -> MediaVersion {
         if ShareMediaParser.isExternalLinkFile(relPath) {
             return MediaVersion(id: relPath, fileName: basename, container: "strmlnk")
@@ -1567,8 +1344,6 @@ struct CatalogReadQueries {
         )
     }
 
-    /// Best-effort resolution height parsed from a filename token (`2160p`, `1080p`,
-    /// `4K`, …). `nil` when the name states none.
     private static func resolutionHeight(fromName name: String) -> Int? {
         let l = name.lowercased()
         if l.contains("2160p") || l.contains("4k") || l.contains("uhd") { return 2160 }
@@ -1580,9 +1355,6 @@ struct CatalogReadQueries {
         return nil
     }
 
-    /// Best-effort HDR range parsed from common release-name tokens. This makes
-    /// SMB version rows distinguish a Dolby Vision file from its SDR sibling
-    /// before the optional header probe has populated full stream metadata.
     private static func videoRange(fromName name: String) -> String? {
         let lower = name.lowercased()
         let compact = lower
@@ -1604,9 +1376,6 @@ struct CatalogReadQueries {
 
     // MARK: - Enrichment read overlay
 
-    /// The pending enrichment for a catalog id — the urgent fast-track path when a
-    /// grid/detail opens an item. A logical movie enriches its REPRESENTATIVE file
-    /// (where movies() reads art); a series enriches its `series:<key>` row.
     func pendingEnrichment(forItemID id: String, version: Int) -> PendingEnrichment? {
         enrichmentCandidate(forItemID: id, skippingUsableAt: version)
     }
@@ -1614,8 +1383,6 @@ struct CatalogReadQueries {
     func enrichmentCandidate(forItemID id: String, skippingUsableAt version: Int? = nil) -> PendingEnrichment? {
         guard db != nil else { return nil }
 
-        // Logical movie → enrich its REPRESENTATIVE file (where movies() reads art),
-        // so opening a movie fast-tracks the id the grid/detail actually display.
         if let mkey = ShareCatalogID.movieKey(forMovieID: id) {
             let groupKey = resolvedMovieGroupKey(mkey)
             var rep: String?
@@ -1629,7 +1396,6 @@ struct CatalogReadQueries {
             return enrichmentCandidate(forItemID: ShareCatalogID.file(rep), skippingUsableAt: version)
         }
 
-        // Series → the enrichment row is keyed by `series:<key>`.
         if ShareCatalogID.isSeries(id), let key = ShareCatalogID.seriesKey(forSeriesID: id) {
             let itemID = ShareCatalogID.series(key)
             if let version, enrichmentRepo.hasUsableEnrichment(itemID: itemID, version: version) { return nil }
@@ -1651,8 +1417,6 @@ struct CatalogReadQueries {
             return out
         }
 
-        // Movie file → the enrichment row is keyed by `f:<relPath>`. Episodes enrich
-        // through their series (above), so a bare episode file id is skipped here.
         if let relPath = ShareCatalogID.relPath(forFileID: id) {
             let itemID = ShareCatalogID.file(relPath)
             if let version, enrichmentRepo.hasUsableEnrichment(itemID: itemID, version: version) { return nil }
@@ -1673,8 +1437,6 @@ struct CatalogReadQueries {
         return nil
     }
 
-    /// Load provenance for a page in one query. The flat row remains authoritative:
-    /// malformed/stale normalized values are ignored and receive legacy attribution.
     private func hydratedEnrichmentRecords(
         _ records: [String: EnrichmentRecord]
     ) -> [String: EnrichmentRecord] {
@@ -1736,7 +1498,6 @@ struct CatalogReadQueries {
         }
     }
 
-    /// Persisted enrichment for a catalog id (movie file id or `series:<key>`).
     func enrichmentRow(itemID: String) -> EnrichmentRecord? {
         guard db != nil else { return nil }
         var stmt: OpaquePointer?
@@ -1759,10 +1520,6 @@ struct CatalogReadQueries {
         case .series:
             return item.id
         case .movie:
-            // A grouped movie (`movie:<key>`) stores its enrichment under the
-            // group's REPRESENTATIVE file id (`f:<MIN(rel_path)>`) — where the
-            // per-file enrichment pass already wrote art/ids — so resolve to that.
-            // A legacy un-grouped `f:` movie id is its own enrichment key.
             return movieRepresentativeIDs?[item.id] ?? movieEnrichmentKey(forID: item.id)
         case .season, .episode:
             return item.seriesID
@@ -1809,21 +1566,6 @@ struct CatalogReadQueries {
         }, artworkKeys: movieRepresentativeIDs)
     }
 
-    /// Overlays persisted LOCAL (`localNFO`/`filename`) metadata onto items —
-    /// taking priority over any external/legacy value `applyEnrichment` already
-    /// applied above (NFO wins over a conflicting filename/folder tag, which in
-    /// turn wins over external — see the Step 3 source-priority table). Local
-    /// candidates are looked up by the SAME logical key local writes use (see
-    /// `ShareLocalMetadataEnricher`): a movie's group-representative file id, a
-    /// series' `series:<key>` id, or an EPISODE'S OWN `f:<relPath>` id — an
-    /// episode's local NFO is never superseded by its show's `tvshow.nfo` (which
-    /// only ever targets the series-level id). `sourceURL` is always nil for
-    /// these sources — the local-provenance-privacy invariant.
-    /// - Parameter artworkKeys: optional `item.id → group-representative id` map a
-    ///   caller has ALREADY resolved. For movies that mapping otherwise costs 1-2
-    ///   SQLite round trips per card (`movieEnrichmentKey`), but the grid/search
-    ///   queries compute the very same value as `rep_id` and used to discard it.
-    ///   Passing it makes a page's overlay pure in-memory work.
     private func withLocalOverlay(
         _ items: [MediaItem],
         artworkKeys: [String: String]? = nil
@@ -1884,12 +1626,6 @@ struct CatalogReadQueries {
         artworkKeys: [String: String]? = nil
     ) -> [MediaItem] {
         guard normalizedMetadataReady, !items.isEmpty else { return items }
-        // Resolve each item's artwork key ONCE. For a movie this is not a pure
-        // function of the item — `localArtworkKey` runs 1-2 SQLite round trips to
-        // map the card to its group's representative file — and it used to be
-        // called a second time in the projection map below. That doubled the
-        // lookups for every rendered card: measured on a 60-card page over a 15k
-        // -file catalog, ~100ms each pass, i.e. the entire cost of the page.
         let keyed = items.map { (item: $0, key: localArtworkKey(for: $0, precomputed: artworkKeys)) }
         let keys = Array(Set(keyed.flatMap { entry -> [String] in
             var keys = entry.key.map { [$0] } ?? []
@@ -1945,8 +1681,6 @@ struct CatalogReadQueries {
         return precomputed?[item.id] ?? movieEnrichmentKey(forID: item.id)
     }
 
-    /// Cheap, cached "does this catalog have ANY local metadata at all" check —
-    /// see `LocalMetadataPresence`.
     private func hasAnyLocalMetadata() -> Bool {
         if let cached = localMetadataPresence.cached { return cached }
         guard db != nil else { return false }
@@ -1962,8 +1696,6 @@ struct CatalogReadQueries {
     ) -> String? {
         switch item.kind {
         case .movie:
-            // Same group-representative id as `localArtworkKey` — reuse a caller's
-            // resolved value rather than paying the lookup again.
             return precomputed?[item.id] ?? movieEnrichmentKey(forID: item.id)
         case .series, .episode:
             return item.id
@@ -2007,8 +1739,6 @@ struct CatalogReadQueries {
         return out
     }
 
-    /// The enrichment row id for a movie item: the group's representative file id
-    /// for a logical `movie:<key>`, else the id unchanged (a legacy `f:` movie).
     private func movieEnrichmentKey(forID id: String) -> String {  // l10n:content — SQL query text embedded in the function body, not user-facing prose
         guard let mkey = ShareCatalogID.movieKey(forMovieID: id) else { return id }
         let groupKey = resolvedMovieGroupKey(mkey)
@@ -2024,12 +1754,6 @@ struct CatalogReadQueries {
 
     // MARK: - Assets-count query intents
 
-    /// Per-source count of persisted provenance rows in `metadata_values`, keyed by
-    /// ``MetadataSource`` (Step 6 diagnostics). One grouped scan — cheap relative to
-    /// a full read — but callers should still invoke it **lazily / on demand** (and
-    /// debounce) since `metadata_values` grows with the library. Empty on a fresh
-    /// catalog. Internal (server/local) and external sources are both included; the
-    /// caller decides what to surface.
     func metadataCountPerSource() -> [MetadataSource: Int] {
         guard db != nil else { return [:] }
         var result: [MetadataSource: Int] = [:]
@@ -2075,9 +1799,6 @@ struct CatalogReadQueries {
     }
 
     // MARK: - Small SQLite helpers
-    //
-    // Thin forwarders onto the actor-confined `CatalogConnection`, mirroring the
-    // store's own primitive wrappers so the moved read-path bodies stay verbatim.
 
     private func query(_ sql: String, bind: (OpaquePointer?) -> Void = { _ in }, row: (OpaquePointer?) -> Void) {
         connection.query(sql, bind: bind, row: row)

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A completed server write, not the optimistic/local Watchlist notification.
 public struct WatchlistProviderChange: Sendable, Equatable {
     public static let notification = Notification.Name("plozz.watchlistProviderDidChange")
 

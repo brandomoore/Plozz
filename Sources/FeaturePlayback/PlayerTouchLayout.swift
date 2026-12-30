@@ -80,7 +80,6 @@ private struct PlayerTouchChromeVisibility: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        // Opacity alone leaves native glass controls in the accessibility tree.
         if hidden {
             content.hidden()
         } else {
@@ -113,7 +112,6 @@ private struct PlayerTouchPanelActionStyle: PrimitiveButtonStyle {
     }
 }
 
-/// Keep native edge margins without adding them to the window's safe area.
 public struct PlayerTouchChromePadding: ViewModifier {
     private let isEnabled: Bool
     private let clearsCameraByRow: Bool
@@ -139,7 +137,6 @@ extension EnvironmentValues {
 }
 
 public extension View {
-    /// Apply to a horizontal control row, not the video or its full-screen overlay.
     func playerCameraSafeRow(minimumHitHeight: CGFloat = 0) -> some View {
         modifier(PlayerCameraSafeRow(minimumHitHeight: minimumHitHeight))
     }
@@ -177,8 +174,6 @@ private struct PlayerCameraSafeTimeline: ViewModifier {
             .padding(.bottom, lift)
             .onGeometryChange(for: CGFloat.self) { proxy in
                 guard !corners.isEmpty else { return 0 }
-                // The tabs anchor the bottom of this slot. Measure the unlifted
-                // hit band from that edge so padding cannot feed back into itself.
                 let slot = proxy.frame(in: .global)
                 let hitBottom = slot.maxY + (hitHeight - PlayerTouchLayout.timelineRowHeight) / 2
                 let band = CGRect(x: slot.minX, y: hitBottom - hitHeight, width: slot.width, height: hitHeight)
@@ -204,7 +199,6 @@ private struct PlayerCameraSafeRow: ViewModifier {
             .opacity(waitsForInsets && !corners.isEmpty && row == .zero ? 0 : 1)
             .padding(.leading, direction == .rightToLeft ? right : left)
             .padding(.trailing, direction == .rightToLeft ? left : right)
-            // Measure the row's OUTER allocation, never the child moved by the padding.
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGRect.self) { proxy in
                 corners.isEmpty ? .zero : proxy.frame(in: .global)

@@ -3,23 +3,16 @@ import CoreNetworking
 import SwiftUI
 import UIKit
 
-/// Tells a scene that is in front although tvOS never said so from one that is still covered.
-///
-/// An app opened while the "Who's Watching?" screen is up is never activated, not even once the viewer has
-/// chosen: the scene stays `.foregroundInactive`, `scenePhase` stays `.inactive`, and nothing an app can ask
-/// for changes that. Focus is the evidence: absent while the system covers the app, and back in the app the
-/// moment that ends. A scene that is active or in the background needs no evidence.
+/// After the tvOS profile picker closes, a scene can remain foreground-inactive indefinitely.
+/// Returning focus signals that the app is visible.
 struct SceneForegroundRule: Equatable {
     private(set) var awaitsActivation = false
     private var hasFocus = false
 
-    /// An ordinary opening gets focus while the app still zooms in, about 0.7 s before its activation.
     static let activationGrace: Duration = .seconds(2)
 
-    /// Moving between the app's own screens can leave nothing focused for a moment.
     static let focusLossGrace: Duration = .seconds(1)
 
-    /// Has to last ``activationGrace`` before it is acted on, and its end by lost focus ``focusLossGrace``.
     var looksInFrontUnannounced: Bool { awaitsActivation && hasFocus }
 
     mutating func enteredForeground() { awaitsActivation = true }
@@ -33,7 +26,6 @@ struct SceneForegroundRule: Equatable {
 }
 
 public extension UIWindowScene {
-    /// `activationState == .foregroundActive`, also when tvOS left the announcement out.
     @MainActor var isInFront: Bool {
         #if os(tvOS)
         activationState == .foregroundActive
@@ -45,11 +37,9 @@ public extension UIWindowScene {
 }
 
 #if os(tvOS)
-/// Applies ``SceneForegroundRule`` to the app's one scene.
 @MainActor @Observable
 public final class SceneForeground {
     public static let shared = SceneForeground()
-    /// For UIKit code that otherwise waits for `UIApplication.didBecomeActiveNotification`.
     public static let cameToFrontUnannounced = Notification.Name("SceneForeground.cameToFrontUnannounced")
     public static let lostUnannouncedFocus = Notification.Name("SceneForeground.lostUnannouncedFocus")
 
@@ -74,7 +64,6 @@ public final class SceneForeground {
         self.focusLossGrace = focusLossGrace
     }
 
-    /// Starts with the app, before its scene connects.
     public func start() {
         guard observers.isEmpty else { return }
         observe(UIScene.willEnterForegroundNotification) { [sceneHasFocus] in
@@ -105,7 +94,6 @@ public final class SceneForeground {
         pending?.cancel()
         pending = nil
         guard rule.awaitsActivation else {
-            // The system has spoken: nothing to correct any more.
             if isInFrontUnannounced { isInFrontUnannounced = false }
             return
         }
@@ -131,7 +119,6 @@ struct UnannouncedForeground: ViewModifier {
 
     func body(content: Content) -> some View {
         let isInFront = isInFrontForTesting ?? SceneForeground.shared.isInFrontUnannounced
-        // Transformed, not read: reading the phase here would rebuild on every phase change.
         content.transformEnvironment(\.scenePhase) { phase in
             if isInFront, phase == .inactive { phase = .active }
         }
@@ -139,7 +126,6 @@ struct UnannouncedForeground: ViewModifier {
 }
 
 public extension View {
-    /// Gives every view below the true `scenePhase` when tvOS leaves the activation out. Install once, at the root.
     func correctsUnannouncedForeground() -> some View { modifier(UnannouncedForeground()) }
 }
 #endif

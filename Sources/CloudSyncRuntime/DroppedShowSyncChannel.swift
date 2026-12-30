@@ -3,10 +3,8 @@ import CoreNetworking
 import FeatureSyncCloud
 import Foundation
 
-/// Syncs each profile's dropped shows between the household's devices.
-///
-/// Records are never deleted while their profile exists: an undrop is a newer
-/// record, not a removal, so the newest decision wins on every device.
+/// Undoing a drop writes a newer decision so peers can resolve it by recency. Only profile deletion
+/// removes the record.
 @MainActor
 public enum DroppedShowSyncChannel {
     public static func make(
@@ -38,7 +36,6 @@ public enum DroppedShowSyncChannel {
         for (name, data) in fallback {
             guard let key = DroppedShowRecordKey.parse(name), !pending.contains(key.profileID) else { continue }
             guard localIDs.contains(key.profileID) else {
-                // A profile this device hasn't received yet keeps its records.
                 result[name] = data
                 continue
             }
@@ -48,8 +45,6 @@ public enum DroppedShowSyncChannel {
         }
         for profile in local {
             let namespace = profile.settingsNamespace(isDefault: profiles.isDefault(profile))
-            // Records that arrived before this profile did, or that a failed
-            // apply skipped, are folded in rather than deleted.
             if let known = byProfile[profile.id] { model.applySyncRecords(known, namespace: namespace) }
             result.merge(
                 model.captureSyncRecords(profileID: profile.id, namespace: namespace, fallback: fallback),
@@ -64,7 +59,6 @@ public enum DroppedShowSyncChannel {
         var byProfile: [String: [DroppedShowRecord]] = [:]
         var rejected = 0
         for (name, value) in changes {
-            // A deletion only follows a deleted profile; never undo a decision for it.
             guard let value else { continue }
             guard let key = DroppedShowRecordKey.parse(name),
                   let record = CanonicalJSON.decode(DroppedShowRecord.self, from: value),

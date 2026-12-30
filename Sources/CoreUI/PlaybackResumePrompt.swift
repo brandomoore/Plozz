@@ -22,7 +22,6 @@ public extension View {
         resumePrompt(request: item, mediaItem: { $0 }, anchorID: anchorID, onChoose: onChoose)
     }
 
-    /// Retains the complete request, including its source and playlist, while choosing a start position.
     func resumePrompt<Request>(
         request: Binding<Request?>,
         mediaItem: @escaping (Request) -> MediaItem,

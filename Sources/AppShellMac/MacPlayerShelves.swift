@@ -55,7 +55,6 @@ final class MacPlayerShelves {
     var next: MediaItem? { current && enabled(.episodes) ? neighbors.next : nil }
 
     private func historyRows(in root: MacLibrary) -> [MediaItem]? {
-        // Home publishes after each server answers, not just when its revision changes.
         if let rows = root.homeHistory { return rows }
         guard let standaloneHistory, standaloneHistory.revision == root.revision,
               standaloneHistory.scope == root.discoveryScope else { return nil }
@@ -84,7 +83,6 @@ final class MacPlayerShelves {
 
     fileprivate func presentation(for episode: MediaItem, spoilers: SpoilerSettings) -> MediaItem {
         guard episode.id == selected.id else { return episode }
-        // A season listing can disagree with the opening card about watch state.
         for source in [selected, item] where spoilers.shouldHideThumbnail(for: source) { return source }
         for source in [selected, item] where spoilers.shouldHideText(for: source) { return source }
         return episode
@@ -162,7 +160,6 @@ final class MacPlayerShelves {
         do {
             try check(token)
             if detail == nil {
-                // A merged opening card can carry parent IDs from a different server.
                 let full = try await library.provider.item(id: selected.id)
                 try check(token)
                 guard full.id == selected.id, full.kind == selected.kind,
@@ -276,7 +273,6 @@ final class MacPlayerShelves {
         episodes = pool
         neighbors = EpisodeSequence.neighbors(of: playing, in: pool)
 
-        // Only cross a season boundary when the adjacent control actually needs it.
         guard let series, let season, let number = playing.seasonNumber, number > 0,
               number > 1 || neighbors.next == nil,
               neighbors.previous == nil || neighbors.next == nil else { return }
@@ -330,7 +326,6 @@ struct MacPlayerShelf: View {
     var body: some View {
         if let session = model.session, model.hasContent(tab) {
             GeometryReader { proxy in
-                // Keep the rail mounted so Back restores its scroll position as well as its focus.
                 MacPlayerShelfRail(model: model, tab: tab, viewport: proxy.size.width, face: $face) {
                     person = model.personRoute(for: $0)
                 }
@@ -487,7 +482,6 @@ struct MacPlayerResumeSlot: Layout {
     let aspect: CGFloat
     let spacing: CGFloat
 
-    // Fit the quarter-card peek horizontally, never by shrinking the drawer's content height.
     private func artworkHeight(_ subviews: Subviews) -> CGFloat {
         let caption = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified).height + spacing : 0
         return max(1, MacPlayerDrawerLayout.shelfHeight - caption)

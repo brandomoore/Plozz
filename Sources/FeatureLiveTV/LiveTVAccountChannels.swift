@@ -3,8 +3,6 @@ import CoreUI
 import FeatureLiveTVCore
 import SwiftUI
 
-/// A connected media server need not have Live TV. Checking is read-only;
-/// only an explicit selection adds this account to the profile's guide.
 struct LiveTVAvailableAccountControls: View {
     let choice: LiveTVServerChoice
     let model: LiveTVSourceManagementModel

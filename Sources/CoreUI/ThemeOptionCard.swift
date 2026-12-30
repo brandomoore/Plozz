@@ -2,17 +2,8 @@
 import SwiftUI
 import CoreModels
 
-/// Focus + selection chrome for a theme card, mirroring `FocusableSettingsPanel`
-/// (Settings' About panel) and the profile tiles: a resting hairline border, an
-/// accent wash + ring when selected, and on focus a soft accent outline blooming
-/// around the whole card plus a gentle shadow + lift — never the inverted/filled
-/// tvOS focus background.
-///
-/// Implemented as a `ButtonStyle` reading `\.isFocused` (rather than a `.plain`
-/// button with a manual overlay) so the system focus fill never draws. The accent
-/// is passed in — not read from `\.themePalette` — because that custom environment
-/// value doesn't reliably reach a `fullScreenCover`. The card's size/padding comes
-/// from the label, so this style is scale-agnostic.
+/// Pass the accent explicitly because the custom theme environment doesn't reliably reach a
+/// fullScreenCover.
 public struct ThemeCardButtonStyle: ButtonStyle {
     let accent: Color
     let isSelected: Bool
@@ -56,13 +47,10 @@ private struct ThemeCardButtonBody: View {
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay(
-                        // Accent wash marks the ACTIVE theme so selection reads
-                        // at a glance, even when another card is focused.
                         RoundedRectangle(cornerRadius: corner, style: .continuous)
                             .fill(accent.opacity(isSelected ? 0.22 : 0))
                     )
             )
-            // Resting border: a soft accent ring when selected, else a hairline.
             .overlay(
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .strokeBorder(
@@ -70,7 +58,6 @@ private struct ThemeCardButtonBody: View {
                         lineWidth: isSelected ? 2 : 1
                     )
             )
-            // Focus outline (accent), shown only when focused.
             .overlay(
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .strokeBorder(accent, lineWidth: 4)
@@ -83,13 +70,6 @@ private struct ThemeCardButtonBody: View {
     }
 }
 
-/// A selectable theme card: a preview swatch above the theme name. Used both by
-/// the onboarding theme picker (`compact: false`, a fixed-width card) and
-/// Settings ▸ Appearance
-/// (`compact: true`, a smaller, flexible-width card that shares available space).
-///
-/// The caller owns focus (apply `.focused(...)`) and selection state; tapping
-/// invokes `action`.
 public struct ThemeOptionCard: View {
     private let theme: AppTheme
     private let isSelected: Bool
@@ -124,13 +104,6 @@ public struct ThemeOptionCard: View {
     }
 }
 
-/// A selectable "picture + label" card shared by the theme picker and the music
-/// player style picker, so both use identical sizing, focus/selection chrome
-/// (`ThemeCardButtonStyle`) and the compact/full geometry. The `swatch` closure
-/// supplies the preview graphic (e.g. `ThemeSwatch` or `MusicStyleSwatch`).
-///
-/// The caller owns focus (apply `.focused(...)`) and selection state; tapping
-/// invokes `action`.
 public struct PreviewCard<Swatch: View>: View {
     private let title: LocalizedStringResource
     private let detail: LocalizedStringResource?
@@ -194,7 +167,6 @@ public struct PreviewCard<Swatch: View>: View {
 
                 VStack(spacing: compact ? 2 : 6) {
                     ZStack(alignment: .top) {
-                        // Keep related titles the same height without fixed line counts.
                         ForEach(titleSizeGroup.indices, id: \.self) { index in
                             Text(titleSizeGroup[index])
                                 .hidden()

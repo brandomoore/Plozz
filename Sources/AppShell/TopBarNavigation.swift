@@ -94,7 +94,6 @@ private struct TopBarNavigationContent: View {
     @Environment(\.isEnabled) private var isEnabled
     private var contentInsets: EdgeInsets {
         EdgeInsets(
-            // Settings retains its root scroll view beneath subpages.
             top: chrome.isChromeHidden && current != .settings
                 ? 0 : TopBarNavigationMetrics.topMargin + TopBarNavigationMetrics.panelHeight,
             leading: safeAreaInsets.leading + PlozzTheme.Metrics.screenPadding,
@@ -115,7 +114,6 @@ private struct TopBarNavigationContent: View {
         let holdsPageFocus = destinationFocus.isWaiting || (isNavigating && contentRequest == nil && !hasEnteredContent)
         ZStack(alignment: .top) {
             pages
-                // While the top bar owns focus, keep the guide's native controls at their resting brightness.
                 .allowsHitTesting(current != .liveTV || !holdsPageFocus)
                 .accessibilityHidden(current == .liveTV && holdsPageFocus)
                 .background {
@@ -255,8 +253,6 @@ private struct TopBarNavigationContent: View {
                     .id(current)
                     .transition(.identity)
             }
-            // Preserve the guide's filters and sources without keeping every
-            // library grid mounted as focus traverses a long navigation list.
             RetainedLiveTVDestination(isActive: current == .liveTV) {
                 content(.liveTV, selection == .liveTV)
             }
@@ -463,7 +459,6 @@ private struct TopBarNativeScrollSurface: UIViewControllerRepresentable {
     }
 }
 
-/// Down is an explicit page-entry command, not a geometric move within the bar.
 final class TopBarDownPressRecognizer: UIGestureRecognizer {
     var canEnter: () -> Bool = { false }
     var onDown: (() -> Void)?

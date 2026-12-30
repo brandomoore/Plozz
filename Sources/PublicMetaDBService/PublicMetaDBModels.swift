@@ -90,7 +90,6 @@ public enum PublicMetaDB {
             let mediaType = try values.decode(MediaType.self, forKey: .mediaType)
             let season = try values.decodeIfPresent(Int.self, forKey: .season)
             let episode = try values.decodeIfPresent(Int.self, forKey: .episode)
-            // Movie records use zero-valued storage fields instead of episode coordinates.
             if mediaType == .movie {
                 guard (season == nil || season == 0), (episode == nil || episode == 0) else {
                     throw Failure.incompleteResponse
@@ -216,9 +215,7 @@ public enum PublicMetaDB {
             content = try Content(from: decoder)
             guard content.isPlayable else { throw Failure.incompleteResponse }
             let values = try decoder.container(keyedBy: CodingKeys.self)
-            // An absent date is not evidence of a watch that happened now.
             guard values.contains(.watchedAt) else { throw Failure.incompleteResponse }
-            // PublicMetaDB stores an explicitly unknown watch date as "".
             if try values.decodeIfPresent(String.self, forKey: .watchedAt) == "" {
                 watchedAt = nil
             } else {
@@ -252,7 +249,7 @@ public enum PublicMetaDB {
                   positionMilliseconds <= runtimeMilliseconds,
                   runtimeMilliseconds.rounded(.down) > 0 else { throw Failure.invalidInput }
             self.content = content
-            // The upstream store rejects decimal milliseconds from real player clocks.
+            // The service rejects fractional milliseconds from player clocks.
             self.positionMilliseconds = positionMilliseconds.rounded(.down)
             self.runtimeMilliseconds = runtimeMilliseconds.rounded(.down)
         }
@@ -282,7 +279,8 @@ public enum PublicMetaDB {
             try values.encode(positionMilliseconds, forKey: .positionMilliseconds)
             try values.encode(runtimeMilliseconds, forKey: .runtimeMilliseconds)
             if content.mediaType == .movie {
-                // Upsert and completion must match the service's movie storage key.
+                // PublicMetaDB keys movies by season zero and episode zero for both
+                // upserts and completions.
                 try values.encode(0, forKey: .season)
                 try values.encode(0, forKey: .episode)
             }

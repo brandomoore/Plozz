@@ -4,20 +4,9 @@ import CoreModels
 import FoundationNetworking
 #endif
 
-/// Abstraction over the transport so providers can be unit-tested with a stub.
 public protocol HTTPClient: Sendable {
-    /// Sends `endpoint` against `baseURL`, returning raw data + response.
-    /// Throws `AppError` for transport/status failures (non-2xx → mapped).
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse)
 
-    /// Like `send`, but does **not** throw on a non-2xx HTTP status — it returns
-    /// `(data, response)` so the caller can inspect the status code *and the
-    /// error body*. Still throws for transport failures (unreachable/cancelled).
-    ///
-    /// Used where the server's error payload carries meaning the status code
-    /// alone doesn't (e.g. Overseerr's request errors: "no default server",
-    /// "quota exceeded", "no permission"). Has a default that falls back to
-    /// `send`; conformers that need error-body access override it.
     func sendRaw(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse)
 }
 
@@ -50,7 +39,8 @@ public extension HTTPURLResponse {
     }
 }
 
-/// Opt-in discovery signal: a rejected TLS identity must not trigger HTTP fallback.
+/// A rejected TLS identity is not an offline HTTPS port. Discovery must not fall back to HTTP on
+/// this error.
 public struct HTTPServerTrustFailure: Error, Sendable {
     public init() {}
 }
@@ -96,7 +86,6 @@ class HTTPDeliveryTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
             let observedHTTP = transaction.requestStartDate != nil || transaction.requestEndDate != nil
                 || transaction.response != nil || transaction.responseStartDate != nil
                 || transaction.responseEndDate != nil
-            // Missing timing from an unknown/custom transport is not proof.
             return !observedConnection || observedHTTP
         })
     }
@@ -110,13 +99,10 @@ class HTTPDeliveryTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
 }
 
 public extension HTTPClient {
-    /// Default: no distinct raw path — reuse `send` (which throws on non-2xx, so
-    /// the error body is unavailable to conformers that don't override this).
     func sendRaw(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         try await send(endpoint, baseURL: baseURL)
     }
 
-    /// Sends and decodes a JSON `Decodable`, mapping failures to `AppError`.
     func decode<T: Decodable>(
         _ type: T.Type,
         from endpoint: Endpoint,
@@ -201,7 +187,6 @@ enum HTTPDecodeDiagnostics {
     }
 }
 
-/// `URLSession`-backed `HTTPClient`.
 public struct URLSessionHTTPClient: HTTPClient {
     private let session: URLSession
 
@@ -221,9 +206,6 @@ public struct URLSessionHTTPClient: HTTPClient {
         return (data, http)
     }
 
-    /// Transport path shared by `send`: performs the request and returns
-    /// `(data, response)` for **every** HTTP status (only transport failures
-    /// throw), so callers that need the error body/status can inspect them.
     public func sendRaw(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         try OfflineMode.shared.requireNetworkAccess()
         let session = session(for: endpoint)
@@ -335,7 +317,6 @@ public struct URLSessionHTTPClient: HTTPClient {
                      .clientCertificateRejected, .clientCertificateRequired:
                     throw HTTPServerTrustFailure()
                 default:
-                    // URLSession can attach the complete failing URL to userInfo.
                     throw endpoint.redactsURLForLogging ? URLError(urlError.code) : urlError
                 }
             }
@@ -368,7 +349,8 @@ public struct URLSessionHTTPClient: HTTPClient {
         return (data, http)
     }
 
-    /// Request identity stays in memory; credentials must never be logged.
+    /// This fingerprint contains raw header values, including credentials. Keep it in memory
+    /// and out of logs.
     static func coalescingHeaderFingerprint(_ headers: [String: String]) -> String {
         headers.map { "\($0.key.lowercased())=\($0.value)" }.sorted().joined(separator: "\n")
     }
@@ -377,7 +359,6 @@ public struct URLSessionHTTPClient: HTTPClient {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw AppError.invalidResponse
         }
-        // Append the endpoint path to any base path the server is hosted under.
         let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
         components.path = basePath + endpoint.path
         if !endpoint.queryItems.isEmpty {
@@ -418,13 +399,10 @@ final class NoHTTPRedirectDelegate: HTTPDeliveryTaskDelegate, @unchecked Sendabl
     }
 }
 
-/// The concrete task delegates are Sendable; their Foundation existential is not.
 private struct UncheckedSendableDelegate: @unchecked Sendable {
     let delegate: (any URLSessionTaskDelegate)?
 }
 
-/// Per-task protection for endpoints carrying credentials or tuner ownership.
-/// A blocked redirect is returned as its original non-success HTTP response.
 final class SameOriginHTTPRedirectDelegate: HTTPDeliveryTaskDelegate, @unchecked Sendable {
     private let origin: NetworkOrigin?
 
@@ -458,7 +436,6 @@ final class SameOriginHTTPRedirectDelegate: HTTPDeliveryTaskDelegate, @unchecked
 }
 
 public extension URLSession {
-    /// PIN polls and credential exchanges must not populate shared caches or cookie storage.
     static let plozzSignIn: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -469,32 +446,17 @@ public extension URLSession {
         return OfflineNetworkSession.make(configuration: config)
     }()
 
-    /// Session tuned for tvOS: short-ish timeouts so the UI can fail fast and
-    /// show a graceful "server unreachable" state instead of hanging.
     static let plozzDefault: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 20
-        // A detail open fans out a burst of enrichment requests (season prewarm,
-        // trailers, ratings, cross-server discovery) to the SAME server host. With
-        // the system default per-host cap (~6) those background requests can occupy
-        // every socket and starve the next page's foreground fetch. A higher cap
-        // keeps the pool from becoming the bottleneck on a fast LAN.
         config.httpMaximumConnectionsPerHost = 8
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         return OfflineNetworkSession.make(configuration: config)
     }()
 
-    /// Dedicated lane for FOREGROUND, user-blocking fetches — specifically opening
-    /// a detail page (`item`/`metadata`). It has its OWN connection pool, so a
-    /// critical-path fetch can NEVER be starved waiting for a free socket behind
-    /// the background enrichment storm running on ``plozzDefault`` (season prewarm,
-    /// trailers, ratings, cross-server discovery). `timeoutIntervalForRequest`
-    /// does not count time spent queued for a connection, so a shared pool let a
-    /// foreground fetch sit ~18s behind background work before `timeoutInterval-
-    /// ForResource` (30s) would even fire — this isolated pool removes that queue
-    /// entirely. Short timeouts so a genuinely slow server fails fast into a
-    /// graceful error instead of a long blank hang.
+    /// The request timeout excludes time queued for a connection. A separate pool keeps
+    /// foreground reads from waiting behind background enrichment.
     static let plozzInteractive: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 10
@@ -505,7 +467,6 @@ public extension URLSession {
         return OfflineNetworkSession.make(configuration: config)
     }()
 
-    /// A cold media lookup must neither occupy a browsing connection nor inherit its short deadline.
     static let plozzPlaybackResolution: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60
@@ -515,9 +476,6 @@ public extension URLSession {
         return OfflineNetworkSession.make(configuration: config)
     }()
 
-    /// Session for probing discovery candidates: very short timeouts so we can
-    /// race several candidate URLs per server and fail fast on the wrong ones
-    /// without stalling the scan. Does not wait for connectivity.
     static var plozzDiscovery: URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 2.5
@@ -530,7 +488,6 @@ public extension URLSession {
 }
 
 public extension JSONDecoder {
-    /// Decoder configured for Jellyfin's PascalCase JSON.
     static var plozz: JSONDecoder {
         let decoder = JSONDecoder()
         return decoder

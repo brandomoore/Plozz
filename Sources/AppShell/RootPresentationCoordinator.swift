@@ -1,6 +1,5 @@
 import Observation
 
-/// One native presenter. Pending requests cannot replace its current owner.
 @MainActor
 @Observable
 final class RootPresentationCoordinator {

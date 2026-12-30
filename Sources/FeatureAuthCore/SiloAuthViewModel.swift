@@ -106,9 +106,6 @@ public final class SiloAuthViewModel {
                         guard generation == current else { return }
                         consecutivePollFailures += 1
                         guard consecutivePollFailures < 3 else { throw failure }
-                        // Continue this challenge, never replay device-start. If
-                        // approval was consumed before the response was lost,
-                        // the next poll's terminal status still ends the flow.
                         pollDelay = max(Double(interval), min(30, Double(interval) * pow(2, Double(consecutivePollFailures))))
                         PlozzLog.auth.info("Silo approval polling interrupted; waiting to continue the existing challenge")
                         continue
@@ -327,9 +324,8 @@ public final class SiloAuthViewModel {
             throw SiloSetupFailure(.init(stage: .approvalLink, reason: .addressMismatch))
         }
         if Self.sameOrigin(manual, baseURL) { return (manual, complete) }
-        // Silo may advertise server.public_url even when the device connected
-        // through a LAN/proxy alias. Never follow that foreign link or transplant
-        // its query. Use the documented activation page on the selected server.
+        // Silo can advertise a public URL different from the chosen LAN or proxy address.
+        // Use the selected server's activation page without copying a foreign query.
         guard manual.lastPathComponent == "activate", complete.path == manual.path,
               manual.query == nil, manual.fragment == nil, complete.fragment == nil,
               ["http", "https"].contains(baseURL.scheme?.lowercased() ?? ""),

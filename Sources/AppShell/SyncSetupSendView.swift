@@ -5,10 +5,6 @@ import FeatureProfiles
 import FeatureSyncSetup
 import SwiftUI
 
-/// tvOS "Set up another device" (sender) screen. The Apple TV has no camera, so it
-/// browses for nearby devices that are waiting to be set up and lets you pick one
-/// (tap-to-pair), with an on-screen code field as a fallback. Credentials then flow
-/// from this Apple TV to the chosen device over the E2E-encrypted pairing channel.
 @MainActor
 struct SyncSetupSendView: View {
     @Environment(\.themePalette) private var palette
@@ -161,8 +157,6 @@ struct SyncSetupSendView: View {
     }
 
     // MARK: Verification code (SAS) confirmation — the sender gates the transfer
-    // on the user confirming both devices show the SAME number, defeating a
-    // man-in-the-middle on the (cameraless) tap-to-pair / code paths.
 
     @ViewBuilder
     private func sasConfirm(_ code: String) -> some View {

@@ -126,7 +126,6 @@ public final class SettingsPageNavigation<Route: Hashable> {
 
     fileprivate func completeFullScreenDismissal() {
         guard pages.isEmpty, returnSourceID != nil else { return }
-        // The root cannot accept focus until the native cover has finished dismissing.
         transitionGeneration += 1
         isTransitioning = false
         returnGeneration += 1
@@ -157,7 +156,6 @@ public struct SettingsPageContext {
     let remove: (UUID) -> Void
     let pop: () -> Void
 
-    /// Finish a multi-page task from a child without popping unrelated settings.
     public func dismissSubtree() {
         guard depth > 0, depth <= pageIDs.count else { return pop() }
         remove(pageIDs[depth - 1])
@@ -184,7 +182,6 @@ private struct SettingsPageCoverWrapperKey: EnvironmentKey {
     static let defaultValue: (@MainActor @Sendable (AnyView) -> AnyView)? = nil
 }
 
-/// Retains every parent while one current page owns input, accessibility and Back.
 public struct SettingsPageStack<Route: Hashable, Root: View, Destination: View>: View {
     let navigation: SettingsPageNavigation<Route>
     let pageWidth: CGFloat
@@ -358,7 +355,6 @@ public extension View {
         modifier(SettingsPageEntryFocus(enabled: enabled))
     }
 
-    /// Requests confirmation for user Back, but not an explicit SettingsPageDismiss.
     func settingsPageBackConfirmation(_ confirmation: SettingsPageBackConfirmation?) -> some View {
         preference(key: SettingsPageBackConfirmationKey.self, value: confirmation)
     }
@@ -437,19 +433,14 @@ public struct SettingsPageActionLink<Label: View>: View {
             .onMoveCommand { direction in
                 if eligible, direction == openOnMove { action(sourceID) }
             }
-            // Leaving the page drops any remembered focus, so the claim on return below is
-            // a real change rather than a stale `true` that moves nothing.
             .onChange(of: context?.isCurrent) { _, current in
                 if current == false { focused = false }
             }
-            // Claim focus in the same update that re-enables the page; a frame later the
-            // focus engine has already put it on the page's first control (Back).
             .onChange(of: context?.returnGeneration) {
                 guard isReturnSource else { return }
                 focused = true
             }
             .task(id: context?.returnGeneration) {
-                // Fallback when the direct claim did not take in that update.
                 guard isReturnSource, !focused else { return }
                 await Task.yield()
                 guard !Task.isCancelled, isReturnSource, !focused else { return }
@@ -464,7 +455,6 @@ public struct SettingsPageActionLink<Label: View>: View {
 }
 #endif
 
-/// Native navigation outside the TV Settings workspace.
 public struct SettingsPageLink<Destination: View, Label: View>: View {
     let destination: () -> Destination
     let label: () -> Label
@@ -489,7 +479,6 @@ public struct SettingsPageLink<Destination: View, Label: View>: View {
             NavigationLink(destination: destination, label: label)
         }
         #else
-        // A NavigationLink can claim all sibling controls in a composite List cell.
         Button { isPresented = true } label: { label() }
             .navigationDestination(isPresented: $isPresented, destination: destination)
         #endif

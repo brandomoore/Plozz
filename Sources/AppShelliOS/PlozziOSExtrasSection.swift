@@ -18,8 +18,6 @@ struct PlozziOSExtrasSection: View {
         PlozziOSHomeRailLayout(pageInset: inset) { metrics in
             content(cardWidth: metrics.cardSlotWidth(for: .landscape, cardStyle: cardStyle))
         }
-            // Crossfade when the extras arrive; the section is inserted into the
-            // page after the hero, so an appearance-driven fade can finish offscreen.
             .transition(.opacity)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: state.diagnosticName)
             .environment(\.plozzCardCaptionView, .extras)

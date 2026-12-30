@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Horizontal candidates report their readable width to `ViewThatFits`.
-/// The vertical fallback uses the available width and lets labels grow in height.
 public struct HeroActionRow<Content: View>: View {
     private let stacksVertically: Bool
     private let alignment: HorizontalAlignment

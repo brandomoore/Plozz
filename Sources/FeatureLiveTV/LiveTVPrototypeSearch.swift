@@ -99,7 +99,8 @@ private struct PrototypeToolbarSearchPresentation: UIViewControllerRepresentable
             search.obscuresBackgroundDuringPresentation = false
             search.hidesNavigationBarDuringPresentation = false
             search.automaticallyShowsCancelButton = false
-            // Integrated iPad search treats its built-in Clear as Cancel. Keep clearing independent of dismissal.
+            // Integrated iPad search treats its built-in Clear button as Cancel, so use
+            // a separate button to clear without dismissing.
             search.searchBar.searchTextField.clearButtonMode = .never
             search.searchBar.searchTextField.rightView = clearButton
         }
@@ -159,7 +160,6 @@ private struct PrototypeToolbarSearchPresentation: UIViewControllerRepresentable
                         item.searchBarPlacementAllowsToolbarIntegration = false
                         item.preferredSearchBarPlacement = .integratedButton
                     }
-                    // Attach only while searching: the toolbar owns the collapsed Search button.
                     UIView.performWithoutAnimation {
                         item.leadingItemGroups = []
                         item.trailingItemGroups = []
@@ -234,7 +234,6 @@ private struct PrototypeToolbarSearchPresentation: UIViewControllerRepresentable
             bar?.layoutIfNeeded()
             dismissalGeneration += 1
             let generation = dismissalGeneration
-            // Wait for UIKit's actual bar animations, not just modal-search dismissal or a guessed delay.
             CATransaction.begin()
             CATransaction.setCompletionBlock { [weak self] in
                 guard let self, self.dismissalGeneration == generation else { return }
@@ -269,7 +268,8 @@ private struct PrototypeToolbarSearchPresentation: UIViewControllerRepresentable
                 return
             }
             let generation = dismissalGeneration
-            // Regular-width UIKit can finish dismissing before it retires the expanded field.
+            // In regular width, UIKit can finish dismissing search before it removes
+            // the expanded field.
             UIView.transition(with: bar, duration: 0.2, options: .transitionCrossDissolve, animations: restore) { [weak self] _ in
                 guard let self, self.dismissalGeneration == generation else { return }
                 self.isDismissing = false
@@ -431,8 +431,6 @@ struct PrototypeSearchFocusBoundary<Content: View>: View {
 #if os(tvOS)
 import UIKit
 
-/// Give native Search a row-sized focused UIView, not the entire lazy stack.
-/// Its keyboard-collapse scrolling still runs unchanged using this real boundary.
 struct PrototypeSearchRowHost<Content: View>: UIViewControllerRepresentable {
     let content: Content
 

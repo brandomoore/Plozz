@@ -1,11 +1,7 @@
 import CoreModels
 import Foundation
 
-/// Case-insensitive HTTP header helpers shared by the range/probe logic.
 public enum HTTPHeaderUtilities {
-    /// Normalizes `HTTPURLResponse.allHeaderFields` (`[AnyHashable: Any]`,
-    /// case varies by server) into a lower-cased-key `[String: String]` for
-    /// reliable lookup.
     public static func normalizedHeaders(from allHeaderFields: [AnyHashable: Any]) -> [String: String] {
         var result: [String: String] = [:]
         for (key, value) in allHeaderFields {
@@ -15,8 +11,6 @@ public enum HTTPHeaderUtilities {
         return result
     }
 
-    /// Same normalization for an already-`[String: String]` header map
-    /// (e.g. one built by hand in a test).
     public static func normalizedHeaders(from headers: [String: String]) -> [String: String] {
         var result: [String: String] = [:]
         for (key, value) in headers {
@@ -26,9 +20,6 @@ public enum HTTPHeaderUtilities {
     }
 }
 
-/// A parsed `Content-Range: bytes start-end/total` response header. A
-/// missing or `*` (unknown) total is treated as unparsable — this module
-/// requires an exact total on every bounded read, never an approximate one.
 struct ContentRange: Equatable {
     let start: Int64
     let end: Int64
@@ -57,26 +48,20 @@ struct ContentRange: Equatable {
     }
 }
 
-/// A validator from the actual GET representation, not its DAV listing.
-/// Modification dates detect changes at HTTP-date (one-second) precision;
-/// they do not provide the byte-identity guarantee of a strong ETag.
 public enum RangeValidator: Equatable, Sendable {
     case strongETag(ETag)
     case lastModified(Date)
-    /// One anonymous delivery lease only. Range/size checks still apply, but
-    /// same-size byte changes cannot be detected or safely reused on disk.
+    /// Range and size checks cannot detect same-size edits without a validator. Never reuse
+    /// these bytes on disk.
     case unvalidatedPlayback
 }
 
-/// Result of successfully probing a resource for range/seek support.
 public struct RangeProbeResult: Equatable, Sendable {
     public let validator: RangeValidator
     public let totalLength: Int64
     public let resourceURL: URL
     public let lastModified: Date?
-    /// Optional, completely validated prefix retained only for this source lease.
     public let initialData: Data
-    /// The final delivery request used an isolated, credential-free session.
     public let usesAnonymousSession: Bool
 
     public var etag: ETag? {
@@ -109,17 +94,9 @@ public struct RangeProbeResult: Equatable, Sendable {
     }
 }
 
-/// Builds and validates the two request/response pairs a safe ranged read
-/// needs: an initial bounded probe that establishes a validator and the
-/// resource's total length, and every subsequent bounded read, which must
-/// reuse it as an `If-Match` or `If-Unmodified-Since` precondition.
-///
-/// All of this is pure request-building / response-validation logic with no
-/// I/O, so it is exhaustively unit-testable against hand-built
-/// status/header/body-length fixtures without a real server.
 public enum RangeProbe {
-    /// Only classifications and byte counts leave the HTTP boundary; header
-    /// values may contain identifiers, credentials, or signed delivery URLs.
+    /// Raw headers can expose credentials, identifiers or signed delivery URLs. Report only
+    /// classifications and byte counts.
     static func diagnosticSummary(status: Int, headers: [String: String], bodyLength: Int) -> String {
         var request = NetworkFilePlaybackEvidence.Request(.rangeRead)
         recordHeaders(headers, in: &request)
@@ -158,12 +135,9 @@ public enum RangeProbe {
 
     // MARK: - Probe (establishes seekability)
 
-    // Some SabreDAV servers interpret an end offset of zero as an open-ended range.
     static let probeByteCount = 2
     public static let initialReadByteCount = 256 * 1024
 
-    /// Two bytes by default, or a 256 KiB initial playback window when requested.
-    /// Always identity encoding; no precondition before the GET validator is known.
     public static func probeRequest(url: URL, prefetch: Bool = false) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -174,12 +148,6 @@ public enum RangeProbe {
         return request
     }
 
-    /// Validates a probe response. Success requires: `206` (not `200` — a
-    /// server that ignores `Range` and returns the whole body is not
-    /// seekable by this module's definition), a strong `ETag` or valid
-    /// `Last-Modified`, a matching `Content-Range`, and the entire requested prefix,
-    /// clamped only at EOF. Explicit streaming compatibility permits both
-    /// validator headers to be absent, never malformed or weak-only validators.
     public static func validateProbe(
         status: Int,
         headers: [String: String],
@@ -237,17 +205,8 @@ public enum RangeProbe {
 
     // MARK: - Bounded reads
 
-    /// Default cap on a single ranged read — generous for a playback chunk
-    /// while still bounding a caller (or a confused server) from requesting
-    /// an unbounded amount into memory at once.
     public static let defaultMaxReadBytes: Int64 = 64 * 1024 * 1024
 
-    /// Builds a bounded-read request for the inclusive byte range
-    /// `[start, end]`, gated on the exact strong `ETag` learned from the
-    /// probe (`If-Match`). Validates the range arithmetic (no negative/
-    /// inverted ranges, no overflow, no exceeding `maxReadBytes`) before
-    /// returning a request — this is the "reject before execution" half of
-    /// range safety.
     public static func readRequest(
         url: URL,
         start: Int64,
@@ -301,15 +260,6 @@ public enum RangeProbe {
         return .success(request)
     }
 
-    /// Validates a bounded read's response against exactly what was
-    /// requested. Every check is exact-match, not "close enough": status
-    /// must be `206` (`200` is explicitly rejected), `Content-Range` must
-    /// echo the requested start/end and the same total the probe saw, the
-    /// `ETag` must be byte-identical to the one the probe pinned, and the
-    /// body length must equal `end - start + 1`. `412`, a missing ETag, or
-    /// an ETag that no longer matches all map to
-    /// ``TransportError/sourceChanged(reason:)`` — the resource changed
-    /// since it was probed, not a generic protocol failure.
     public static func validateRead(
         status: Int,
         headers: [String: String],

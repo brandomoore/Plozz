@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 import FeatureHome
 
-/// Native Search's keyboard does not report focus through SwiftUI FocusState.
-/// Hand entry to its real controller and acknowledge only that controller's content.
+/// SwiftUI FocusState does not report focus inside the native Search keyboard. Confirm entry
+/// through the search controller itself.
 struct SearchPageFocusObserver: UIViewRepresentable {
     let isEnabled: Bool
     let onFocusEntered: () -> Void
@@ -66,7 +66,6 @@ struct SearchPageFocusObserver: UIViewRepresentable {
             pendingFocusCheck?.cancel()
             guard isEnabled, window != nil else { return }
             pendingFocusCheck = Task { @MainActor [weak self] in
-                // Layout and representable updates must finish before notifying SwiftUI.
                 await Task.yield()
                 guard !Task.isCancelled, let self, self.isEnabled, let window = self.window,
                       let search = self.searchController(in: window),
@@ -107,8 +106,8 @@ struct SearchPageFocusObserver: UIViewRepresentable {
                 guard view.window === window, view.isDescendant(of: root) else { return false }
                 frame = view.convert(view.bounds, to: self)
             } else {
-                // Keyboard keys and SwiftUI buttons can be virtual focus items.
-                // Their frames belong to the nearest containing focus environment.
+                // Virtual keyboard keys and SwiftUI buttons report frames in the
+                // coordinate space of their nearest containing focus environment.
                 var parent = item.parentFocusEnvironment
                 var container: (any UIFocusItemContainer)?
                 var belongsToSearch = false

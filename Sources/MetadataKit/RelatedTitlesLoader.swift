@@ -3,11 +3,8 @@ import CoreNetworking
 import Foundation
 import Observation
 
-/// One entry in the Related row: a title related to the one on screen, plus the
-/// viewer's own copy when they have it.
 public struct RelatedEntry: Sendable, Equatable, Identifiable {
     public let related: RelatedTitle
-    /// The viewer's copy, verified by external id. `nil` when they don't have it.
     public let libraryItem: MediaItem?
 
     public init(related: RelatedTitle, libraryItem: MediaItem?) {
@@ -22,8 +19,6 @@ public struct RelatedEntry: Sendable, Equatable, Identifiable {
         libraryItem?.title ?? related.title
     }
 
-    /// Library copy when available; otherwise a navigable external discovery
-    /// item carrying the provider's ids/artwork.
     public var item: MediaItem {
         if let libraryItem { return libraryItem }
         return MediaItem(
@@ -39,13 +34,6 @@ public struct RelatedEntry: Sendable, Equatable, Identifiable {
     }
 }
 
-/// Builds the Related row: resolves related titles, then binds each to the
-/// viewer's own library.
-///
-/// Deliberately **library-first in what it shows**. A row of titles the viewer
-/// can't play is a row of dead ends, and Plozz has no way to get them — requesting
-/// needs Seerr, which is opt-in and most people won't have. So an unmatched title
-/// is dropped rather than shown as an unreachable poster.
 @MainActor
 @Observable
 public final class RelatedTitlesLoader {
@@ -56,10 +44,6 @@ public final class RelatedTitlesLoader {
     private var publishedEntries: [RelatedEntry] = []
     public var entries: [RelatedEntry] { loadScope == libraryScope ? publishedEntries : [] }
     public private(set) var isLoading = false
-    /// Whether a load has finished for the current item. Distinguishes "still
-    /// working" from "finished, and there is genuinely nothing" — the row reserves
-    /// its space for the first and collapses for the second, so the page below it
-    /// doesn't jump once results land.
     private var didResolve = false
     public var hasResolved: Bool { didResolve && loadScope == libraryScope }
 
@@ -70,9 +54,6 @@ public final class RelatedTitlesLoader {
     private let resolver: RelatedTitlesResolver
     private let store: RelatedTitlesStore
     private let search: @Sendable (String, Int) async -> [MediaItem]
-    // Read-only by design: the future unified Plozz identity layer can back this
-    // seam with its durable UUID, but merely browsing Related must never allocate
-    // or persist identity records.
     private let indexedLibrarySources: @Sendable (MediaItem) -> [MediaSourceRef]
     private let loadIndexedItem: (@Sendable (MediaSourceRef) async -> MediaItem?)?
     private let loadIndexedBatches: [String: @Sendable ([String]) async -> [MediaItem]]
@@ -109,8 +90,6 @@ public final class RelatedTitlesLoader {
         preparedRecommendations?.task.cancel()
     }
 
-    /// Prepares only public recommendations while the primary detail loads.
-    /// Native library requests and row publication still wait for fresh detail.
     public func prepareRecommendations(for item: MediaItem) {
         guard !Task.isCancelled, item.allowsTitleBasedMetadataMatching,
               item.kind == .movie || item.kind == .series else { return }
@@ -131,10 +110,6 @@ public final class RelatedTitlesLoader {
         preparedRecommendations = nil
     }
 
-    /// Loads the row for `item`, cache-first.
-    ///
-    /// Safe to call on every open: a fresh record skips the provider chain
-    /// entirely, and re-entering the same page is a no-op.
     public func load(for item: MediaItem, displayMode override: DisplayMode? = nil) async {
         guard !Task.isCancelled, let scope = libraryScope else { return }
         guard item.allowsTitleBasedMetadataMatching else {
@@ -162,10 +137,6 @@ public final class RelatedTitlesLoader {
         publishedEntries = []
         didResolve = false
         isLoading = true
-        // Finalising is guarded on still being the current load. A superseded load
-        // can finish first — its searches were already in flight — and an
-        // unconditional finish would then mark the NEW page resolved while it is
-        // still working, collapsing its placeholder row to nothing.
         defer {
             if activeLoadID == loadID {
                 activeLoadID = nil
@@ -179,11 +150,6 @@ public final class RelatedTitlesLoader {
         guard !titles.isEmpty else { return }
         guard !Task.isCancelled, activeLoadID == loadID, libraryScope == scope else { return }
         if mode == .includeExternal {
-            // Resolve against the eager identity index before publishing. Destination
-            // routing used to do this only after selection, so an owned title wore an
-            // external/requestable mark until it was tapped. The synchronous index
-            // lookup keeps this path network-free while making card state and routing
-            // agree.
             let capabilities = MediaCapabilities.detected()
             publishedEntries = Self.collapsingExternalDuplicates(titles)
                 .prefix(Self.maximumEntries)
@@ -201,8 +167,6 @@ public final class RelatedTitlesLoader {
         await matchToLibrary(titles, loadID: loadID, scope: scope)
     }
 
-    /// The owner cancels its task and invalidates publication before a page can
-    /// resume the same seed. A late response from the old attempt cannot win.
     public func cancel() {
         cancelRecommendationPreparation()
         guard isLoading else { return }
@@ -212,17 +176,10 @@ public final class RelatedTitlesLoader {
         didResolve = false
     }
 
-    /// Builds a validated library item from the shared identity index. Related
-    /// providers must contribute a strong id: title/year fallback is intentionally
-    /// rejected because a wrong ownership match can route playback to another work.
     private func indexedLibraryItem(
         for related: RelatedTitle,
         capabilities: MediaCapabilities, scope: LibraryMatchScope
     ) -> MediaItem? {
-        // One shared retarget, used by a person's credits too — same strong-id
-        // requirement, same kind scoping, same "clear the provider's availability".
-        // Capabilities are passed because this row needs an id a server can load:
-        // the external item's own id is a provider id like `related:tmdb:tv:456`.
         RelatedEntry(related: related, libraryItem: nil).item
             .retargetedToOwnedLibraryCopy(
                 indexedSources: scope.scopedIndex(indexedLibrarySources),
@@ -230,17 +187,6 @@ public final class RelatedTitlesLoader {
             )
     }
 
-    /// Cross-provider Related results often describe the same work under disjoint
-    /// ids (AniList vs TMDb).
-    ///
-    /// Uses the shared ``TitleDedupe`` — the same engine, split guard and kind
-    /// scoping as person credits, the cast strip and the cross-server credit merge.
-    /// This row previously carried its own union-find with its own token format and
-    /// its own conflict rule, which is why fixes to one never reached the other.
-    ///
-    /// The policy is the only thing that differs, and it is `.titleAndYear`
-    /// deliberately: tapping a Related card starts something, so a false merge here
-    /// sends the viewer to the wrong work rather than costing a poster.
     package static func collapsingExternalDuplicates(
         _ titles: [RelatedTitle]
     ) -> [RelatedTitle] {
@@ -271,14 +217,10 @@ public final class RelatedTitlesLoader {
         guard !Task.isCancelled else { return [] }
         let resolved = await resolver.relatedTitles(for: query)
         guard !Task.isCancelled else { return [] }
-        // An empty answer is cached too, so a title no provider covers doesn't
-        // re-run the whole chain on every open.
         await store.store(RelatedTitlesRecord(seedKey: key, titles: resolved, refreshedAt: now()))
         return resolved
     }
 
-    /// Fetch known native copies directly; search only when the index cannot
-    /// supply a verified copy. Both paths share the same bounded work budget.
     private func matchToLibrary(
         _ titles: [RelatedTitle],
         loadID: UUID, scope: LibraryMatchScope
@@ -364,8 +306,6 @@ public final class RelatedTitlesLoader {
                     let earlier = resolved.lastIndex.map { next < $0 } ?? false
                     guard capacity > 0 || earlier else { break }
                     if let source = sources[next], let fetch = loadIndexedBatches[source.accountID] {
-                        // Only the next potential row participates. Do not fetch
-                        // distant recommendations merely because they share a server.
                         let indices = remaining.prefix(max(1, capacity)).filter {
                             sources[$0]?.accountID == source.accountID
                         }
@@ -472,21 +412,9 @@ public final class RelatedTitlesLoader {
         return item.taggingLibrary(libraryID)
     }
 
-    /// Maximum candidate budget, including indexed lookups and search fallbacks.
-    ///
-    /// Comfortably more than the row shows, because a candidate is only kept when
-    /// its ids can be verified against the library — and which candidates those are
-    /// depends on who catalogued the library. An anime shelf managed by Shoko
-    /// verifies TMDb ids and not AniList ones, so a budget sized to the visible row
-    /// would be spent entirely on candidates that can never match.
     static let maximumLookups = 24
-    /// Coalesce partial rows without waiting for another library response.
     private static let publishInterval: Duration = .milliseconds(400)
-    /// The most entries the row will show, once matching has filtered the rest.
     package static let maximumEntries = 12
-    /// Concurrent batch/individual lookups and searches, bounded for busy servers.
     package static let concurrentLookups = 6
-    /// Hits per search: a handful is plenty to find an exact id match, and a large
-    /// page costs the server real work.
     static let searchLimit = 8
 }

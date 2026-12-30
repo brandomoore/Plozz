@@ -87,8 +87,6 @@ public struct SeasonEpisodeCoverage: Equatable, Sendable {
     }
 }
 
-/// Matches an authoritative roster to one source's real library entries. A
-/// numbering conflict falls back to the library list instead of inventing gaps.
 public struct SeasonEpisodeList: Equatable, Sendable {
     public let rows: [SeasonEpisodeRow]
     public let coverage: SeasonEpisodeCoverage?
@@ -173,8 +171,6 @@ public struct SeasonEpisodeList: Equatable, Sendable {
                     conflict = true
                     continue
                 }
-                // Only an explicit server range can cover multiple episodes.
-                // Iterate actual metadata entries, never synthesize numeric gaps.
                 for (number, id) in byNumber where number >= start && number <= end {
                     matched[id, default: []].append(episode)
                 }

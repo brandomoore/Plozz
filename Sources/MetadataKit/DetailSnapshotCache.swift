@@ -1,41 +1,11 @@
 import Foundation
 import CoreModels
 
-/// Persistent, on-disk cache of a title's **resolved detail** — the full item, its
-/// children (seasons/folder contents), any already-loaded episodes-per-season, and
-/// the discovered cross-server sources.
-///
-/// Why this exists: opening a detail page used to re-fetch *everything* from the
-/// server every single time — the item, its seasons and episodes, and a live
-/// cross-server search to find which servers host the title. So a show you'd
-/// already opened ten times still showed a spinner while all of that was fetched
-/// again. This cache lets a revisited title paint its hero, season/episode lists
-/// and server picker **instantly** from the last-known snapshot, while the live
-/// fetch refreshes it in the background (stale-while-revalidate). Image *bytes*
-/// already persist in `URLCache`/`ArtworkImageCache`, so with the metadata cached
-/// too a revisit is effectively free.
-///
-/// One small JSON file per title keeps writes cheap and atomic and lets the store
-/// self-bound by pruning the least-recently-used files once a cap is reached.
-///
-/// Concurrency: this type holds **no mutable state** — every method only reads the
-/// immutable configuration (`directory`/`maxEntries`/`maxAge`) and touches the
-/// filesystem, which is already its own synchronization domain (atomic writes).
-/// It is therefore a plain `Sendable` class, NOT an `actor`: making it an actor
-/// would force every concurrent detail load (and every background `store`) to
-/// serialize on a single executor, so one title's slow encode/prune could starve
-/// another title's snapshot read for many seconds. Instead, the blocking file I/O
-/// runs on a concurrent background queue so independent titles never block each
-/// other, and the periodic LRU prune runs off the write path entirely.
 public final class DetailSnapshotCache: Sendable {
     public static let shared = DetailSnapshotCache()
 
-    /// A no-op cache (no directory ⇒ never reads or writes). The default for the
-    /// view model so tests and previews stay isolated and never touch disk;
-    /// production explicitly opts into ``shared``.
     public static let ephemeral = DetailSnapshotCache(directory: nil)
 
-    /// A point-in-time snapshot of a resolved detail page.
     public struct Snapshot: Codable, Sendable {
         public var item: MediaItem
         public var children: [MediaItem]
@@ -61,35 +31,6 @@ public final class DetailSnapshotCache: Sendable {
         }
     }
 
-    /// Schema-versioned directory. **Bump when `MediaItem`/`MediaSourceRef` coding
-    /// changes** so a device with snapshots from an older shape starts fresh
-    /// instead of failing to decode (decode failures are treated as a cache miss,
-    /// so a stale schema just silently falls back to the network — but a bump also
-    /// reclaims the orphaned files).
-    ///
-    /// v3 also introduced per-content-identity **scoping**: snapshots live under
-    /// `<schema-dir>/<scope-digest>/…` so one profile / account / Plex
-    /// Home-user identity can never read another's cached detail (which would leak
-    /// the wrong sources or watch state). A nil scope maps to a single shared
-    /// `default` subdirectory, preserving the unscoped behaviour for callers (tests,
-    /// previews) that don't provide an identity.
-    ///
-    /// v4: `MediaSourceRef` gained a `kind` field and sources are now cross-kind
-    /// sanitized — bumping evicts snapshots that froze a stale episode↔movie twin
-    /// in `sources` from a pre-fix build.
-    ///
-    /// v5 removes legacy direct-share relative paths and pre-validation hero
-    /// candidates from persisted `MediaItem.artworkSelections`.
-    /// v6: Plex episodes cached before the `posterURL` fix hold the SHOW's poster
-    /// where the episode's own still belongs, so a series page kept serving series
-    /// artwork from cache while a freshly-fetched episode page looked right.
-    /// v7 persists the upcoming schedule with the rest of the series page so a
-    /// revisit or explicit server switch cannot temporarily erase it.
-    /// v8 distinguishes a projected catalog item from an explicitly resolved file inventory.
-    ///
-    /// Exposed (not private) so tests assert against this single source of truth
-    /// rather than repeating the literal: a duplicated copy silently goes stale on
-    /// the next bump, which is exactly how a bump once broke the suite.
     static let schemaDirName = "plozz-detail-cache-v8"
     private static let schemaDirPrefix = "plozz-detail-cache"
     private static let defaultScopeComponent = "default"
@@ -101,8 +42,6 @@ public final class DetailSnapshotCache: Sendable {
     typealias DirectoryContents = @Sendable (URL, [URLResourceKey]) -> [URL]?
     private let directoryContents: DirectoryContents
 
-    /// Resolves the on-disk directory for a base caches directory and an optional
-    /// scope digest: `<base>/<schemaDirName>/<scope-or-default>`.
     private static func resolvedDirectory(base: URL?, scope: String?) -> URL? {
         base.map {
             $0.appendingPathComponent(schemaDirName, isDirectory: true)
@@ -110,28 +49,13 @@ public final class DetailSnapshotCache: Sendable {
         }
     }
 
-    /// Concurrent queue for snapshot reads/writes: independent titles run in
-    /// parallel, so a slow encode/write for one never blocks a read for another.
-    /// `.userInitiated` because a snapshot read backs a user-visible revisit paint;
-    /// writes are coalesced by the caller so this queue stays light.
     private let ioQueue = DispatchQueue(
         label: "com.thatcube.Plozz.DetailSnapshotCache.io",
         qos: .userInitiated,
         attributes: .concurrent
     )
-    /// Owns the off-write-path LRU prune: a successful write asks it to schedule a
-    /// prune, and a burst of writes coalesces into a single directory scan. The
-    /// prune logic itself depends only on this cache's immutable configuration
-    /// (`directory`/`maxEntries`/`maxBytes`/`directoryContents`), so it is passed to
-    /// the coordinator as a self-free closure — no retain cycle, no locking.
     private let pruneCoordinator: DetailSnapshotPruneCoordinator
 
-    /// Entry and byte budgets sized to the device, mirroring `ArtworkMemoryBudget`.
-    ///
-    /// The smallest supported Apple TV has 3 GB, and a detail snapshot carries a
-    /// title's children plus its episodes; the phone-sized budget is not something a
-    /// low-RAM device should pay for on every prune scan. Disk, not RAM, but the scan
-    /// and the JSON decode cost are real there.
     public static let budget: (entries: Int, bytes: Int) = {
         let physical = ProcessInfo.processInfo.physicalMemory
         if physical >= 2_560 << 20 {
@@ -196,8 +120,6 @@ public final class DetailSnapshotCache: Sendable {
         if resolved != nil { pruneCoordinator.schedule() }
     }
 
-    /// Builds a prune coordinator whose scan closure captures only this cache's
-    /// immutable configuration, so the coordinator never retains the cache.
     private static func makeCoordinator(
         directory: URL?,
         maxEntries: Int,
@@ -215,10 +137,6 @@ public final class DetailSnapshotCache: Sendable {
         }
     }
 
-    /// The cached snapshot for `key`, or `nil` when there is no fresh entry (the
-    /// caller should fetch from the network). A hit "touches" the file so the LRU
-    /// prune keeps frequently-opened titles. Runs off the calling actor on the
-    /// concurrent I/O queue.
     public func snapshot(for key: String) async -> Snapshot? {
         await withCheckedContinuation { continuation in
             ioQueue.async {
@@ -227,8 +145,6 @@ public final class DetailSnapshotCache: Sendable {
         }
     }
 
-    /// Browsing a Home row is not a detail visit. Read only the title, without
-    /// decoding the episode lists or extending the snapshot's LRU lifetime.
     public func artworkItem(for key: String) async -> MediaItem? {
         struct Header: Decodable {
             let item: MediaItem
@@ -262,10 +178,6 @@ public final class DetailSnapshotCache: Sendable {
         return snapshot
     }
 
-    /// Persists `snapshot` for `key`, then prunes the least-recently-used files if
-    /// the store has grown past `maxEntries`. The write runs on the concurrent I/O
-    /// queue; the prune is dispatched onto a separate background queue so it never
-    /// blocks the write (or any concurrent read).
     public func store(_ snapshot: Snapshot, for key: String) async {
         await withCheckedContinuation { continuation in
             ioQueue.async {
@@ -283,7 +195,6 @@ public final class DetailSnapshotCache: Sendable {
         pruneCoordinator.schedule()
     }
 
-    /// Drops the snapshot for `key` (used by tests / explicit invalidation).
     public func remove(for key: String) async {
         await withCheckedContinuation { continuation in
             ioQueue.async {
@@ -297,7 +208,6 @@ public final class DetailSnapshotCache: Sendable {
 
     private func fileURL(for key: String) -> URL? {
         guard let directory else { return nil }
-        // A filesystem-safe, collision-free filename from the (arbitrary) key.
         let safe = Data(key.utf8).base64EncodedString()
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "+", with: "-")
@@ -306,16 +216,6 @@ public final class DetailSnapshotCache: Sendable {
     }
 
 #if DEBUG
-    /// Test-only: awaits any LRU prune the ``DetailSnapshotPruneCoordinator`` has
-    /// coalesced from prior ``store(_:for:)`` calls.
-    ///
-    /// `store` deliberately asks the coordinator to *schedule* (debounce) a prune
-    /// off the write path, so the scan is asynchronous relative to `store`'s
-    /// completion and a test that inspects the directory immediately after storing
-    /// races the pending prune. Delegating to the coordinator's deterministic settle
-    /// cancels the outstanding debounce timer, runs the coalesced prune now, and
-    /// resumes — so by the time this returns the directory is settled. Compiled only
-    /// into test/debug builds; it changes no production behaviour.
     func awaitPendingPrune() async {
         await pruneCoordinator.settleForTesting()
     }

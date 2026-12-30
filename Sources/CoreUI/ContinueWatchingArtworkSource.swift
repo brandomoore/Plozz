@@ -9,7 +9,6 @@ public extension EnvironmentValues {
     @Entry var continueWatchingLogoScope: String? = nil
 }
 
-/// Shared logo/background composition for Continue Watching and opt-in landscape rows.
 public struct ContinueWatchingArtworkSource: Sendable {
     let item: MediaItem
     let style: PosterCardView.Style

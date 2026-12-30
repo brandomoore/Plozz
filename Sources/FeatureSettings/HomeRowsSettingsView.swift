@@ -3,7 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Opens the same editor from Home or its settings list.
 public struct HomeRowSettingsView: View {
     private let choice: HomeRowChoice
     private let libraries: [AggregatedLibrary]
@@ -46,7 +45,6 @@ public struct HomeRowSettingsView: View {
     }
 }
 
-/// Home customization destinations share the active profile's existing settings.
 public struct HomeRowsSettingsView: View {
     public let libraries: [AggregatedLibrary]
     public let accounts: [ResolvedAccount]
@@ -618,7 +616,6 @@ struct HomeSectionsSettingsView: View {
 
 }
 
-/// Keep the rows under the user's hands stable while optional discovery finishes.
 @MainActor
 struct HomeSectionReorderSession {
     let catalog: HomeSectionCatalog

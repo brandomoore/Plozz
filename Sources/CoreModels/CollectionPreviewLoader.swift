@@ -1,6 +1,5 @@
 import Foundation
 
-/// A bounded preview, not a sorted or filtered approximation of the full collection.
 public enum CollectionPreviewLoader {
     public static func load(
         selection: HeroCollectionSelection, limit: Int,

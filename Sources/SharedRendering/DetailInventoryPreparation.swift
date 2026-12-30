@@ -16,8 +16,6 @@ package struct DetailInventoryTarget: Sendable {
     let provider: any PlaybackInventoryPreparing
     let item: MediaItem
 
-    /// - Parameter isRouted: The item is exactly what Play opens, with its server
-    ///   already chosen, so other servers' copies don't make it ambiguous.
     package init?(
         _ item: MediaItem, provider: any MediaProvider, profileID: String, isRouted: Bool = false
     ) {
@@ -76,16 +74,13 @@ private struct DetailInventoryPreparation: ViewModifier {
 }
 
 package enum HeroInventoryPreparation {
-    /// Long enough that paging through slides prepares only the one settled on.
     package static let delay = Duration.milliseconds(500)
 }
 
-/// Fetches the start of the file Play would open. Implementations own the
-/// download, because the page's own task ends the moment Play is pressed.
+/// The page task ends when Play is pressed, so the download must have an independent owner.
 public typealias PreparePlaybackFile = @MainActor (MediaItem, PreparedPlaybackInventory) async -> Void
 
 package enum PlaybackFilePreparationTiming {
-    /// A few megabytes cost more than a version list, so wait for a longer rest.
     package static let delay = Duration.seconds(1)
 }
 

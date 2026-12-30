@@ -69,8 +69,8 @@ extension SiloProvider {
     public func downloadRemoteSubtitle(context: RemoteSubtitleContext, subtitleID: String) async throws -> MediaTrack? {
         let (_, session) = try await subtitleSession(context)
         try await requireSubtitleProviders()
-        // A download has no replay receipt. Consume this result before POST so an
-        // uncertain response cannot trigger a second upstream provider download.
+        // Consume the candidate before posting because a lost reply can otherwise trigger a
+        // second upstream subtitle download.
         let candidate = try await playback.takeSubtitleCandidate(subtitleID, context: context)
         struct Body: Encodable {
             let media_file_id: String
@@ -148,8 +148,8 @@ extension SiloProvider {
             throw AppError.invalidResponse
         }
         let basePath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        // The native API serves stored sidecars even when a node serves the movie.
-        // The stable row pin selects the track; the server checks the session/file.
+        // The native API serves stored sidecars even for node-hosted video. The row pin
+        // selects the track, not the number in the URL.
         url.path = (basePath.isEmpty ? "" : "/" + basePath) + "/api/v2/stream/\(id)/subtitles/0.vtt"
         url.queryItems = [
             URLQueryItem(name: "file_id", value: active.sourceID),

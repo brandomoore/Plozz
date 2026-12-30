@@ -15,8 +15,8 @@ extension TraktClient {
             try await paginatedGET(path: path, accessToken: token, requiresCompleteEvidence: true,
                                    reportFilteredTotalsChange: true, validateScope: validate)
         }
-        // Playback has no deletion cursor. Replace the affected current list,
-        // never infer deletion or a backdated watch from a watch-date window.
+        // Trakt exposes no playback deletion cursor, so a watch-date window cannot
+        // establish removals or capture backdated plays.
         guard !group.playback, let prior, !prior.records.isEmpty,
               let watermark = Self.parseTimestamp(prior.stamp), let now = Self.parseTimestamp(revision), now > watermark else {
             return try await category()
@@ -43,8 +43,6 @@ extension TraktClient {
                 changed.append((id, row.plays))
             }
         }
-        // Don't issue thousands of per-title GETs after a bulk edit. One title
-        // always stays targeted; otherwise choose the cheaper paginated read.
         let limit = historyRead == nil ? 100 : 250
         if changed.reduce(0, { $0 + ($1.1 + limit - 1) / limit }) > (total + limit - 1) / limit {
             return try await category()
@@ -81,8 +79,6 @@ extension TraktClient {
         try await validate()
         guard response.statusCode == 200 else { throw oauthError(data: data, response: response) }
         guard data.count <= 32 * 1024 * 1024 else { throw TrackerHistoryError.incompleteSnapshot }
-        // Never infer deletions from a partial title list. If Trakt paginates
-        // the summary, use verified category history unless this is the whole list.
         func header(_ key: String) -> String? {
             response.value(forHTTPHeaderField: "X-Pagination-" + key)
         }

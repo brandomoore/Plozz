@@ -1,8 +1,5 @@
 import Foundation
 
-/// ONC-RPC program / procedure numbers and NFSv3 (RFC 1813) wire types used by
-/// the read-only client: portmap (RFC 1833), MOUNT v3, and the handful of NFSv3
-/// procedures needed to browse and read files.
 enum NFSProgram {
     static let portmap: UInt32 = 100_000
     static let portmapVersion: UInt32 = 2
@@ -34,15 +31,11 @@ enum NFSProcedure {
     static let fsInfo: UInt32 = 19
 }
 
-/// The default port for `nfsd`. Modern servers keep NFS on 2049 even when mountd
-/// is dynamic; the client still resolves mountd (and optionally nfsd) via
-/// portmap.
 enum NFSWellKnownPort {
     static let nfs: UInt16 = 2049
     static let portmap: UInt16 = 111
 }
 
-/// NFSv3 file type (`ftype3`).
 public enum NFSFileType: Sendable, Equatable {
     case regular
     case directory
@@ -59,27 +52,23 @@ public enum NFSFileType: Sendable, Equatable {
     }
 }
 
-/// An NFSv3 opaque file handle (`nfs_fh3`, max 64 bytes).
 public struct NFSFileHandle: Sendable, Equatable {
     public let bytes: Data
     public init(bytes: Data) { self.bytes = bytes }
 }
 
-/// The subset of `fattr3` the media client needs: type, size, identity, mtime.
 public struct NFSFileAttributes: Sendable, Equatable {
     public let type: NFSFileType
     public let size: UInt64
     public let fileID: UInt64
     public let fsID: UInt64
     public let modifiedAt: Date
-    /// Catalog change evidence, not an ETag or a playback precondition.
     public let changeToken: String?
 
     public var isDirectory: Bool { type == .directory }
     public var isRegularFile: Bool { type == .regular }
 }
 
-/// One entry from a `READDIRPLUS` reply.
 public struct NFSDirectoryEntry: Sendable, Equatable {
     public let name: String
     public let fileID: UInt64
@@ -87,7 +76,6 @@ public struct NFSDirectoryEntry: Sendable, Equatable {
     public let attributes: NFSFileAttributes?
 }
 
-/// The result of a bounded `READ`.
 struct NFSReadResult: Sendable, Equatable {
     let data: Data
     let eof: Bool
@@ -96,7 +84,6 @@ struct NFSReadResult: Sendable, Equatable {
 // MARK: - fattr3 / post_op_attr decoding
 
 extension XDRDecoder {
-    /// Decodes a full `fattr3` structure.
     mutating func decodeFileAttributes() throws -> NFSFileAttributes {
         let type = NFSFileType(rawValue: try decodeUInt32())
         _ = try decodeUInt32()               // mode
@@ -126,24 +113,20 @@ extension XDRDecoder {
         )
     }
 
-    /// `post_op_attr` — an optional `fattr3` guarded by a boolean.
     mutating func decodePostOpAttributes() throws -> NFSFileAttributes? {
         guard try decodeBool() else { return nil }
         return try decodeFileAttributes()
     }
 
-    /// `post_op_fh3` — an optional `nfs_fh3` guarded by a boolean.
     mutating func decodePostOpHandle() throws -> NFSFileHandle? {
         guard try decodeBool() else { return nil }
         return NFSFileHandle(bytes: try decodeOpaque(maxLength: 64))
     }
 
-    /// `nfs_fh3` — a length-prefixed opaque handle, max 64 bytes.
     mutating func decodeFileHandle() throws -> NFSFileHandle {
         NFSFileHandle(bytes: try decodeOpaque(maxLength: 64))
     }
 
-    /// `nfstime3` — seconds + nanoseconds since the Unix epoch.
     private mutating func decodeTime() throws -> (seconds: UInt32, nanoseconds: UInt32) {
         try (decodeUInt32(), decodeUInt32())
     }

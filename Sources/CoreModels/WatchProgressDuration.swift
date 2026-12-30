@@ -1,7 +1,5 @@
 import Foundation
 
-/// One viewing can span several engine sessions. Only the clock can supply
-/// tracker evidence, and only the current file can supply a revision-bound measurement.
 package struct WatchProgressDuration: Sendable {
     package private(set) var measured: TimeInterval?
     package private(set) var measuredFile: (revision: String, seconds: TimeInterval)?

@@ -12,10 +12,6 @@ public struct WatchlistPresentationEntry: Identifiable, Sendable, Equatable {
 }
 
 public enum WatchlistPresentationResolver {
-    /// Replaces offline presentation values with current items without changing
-    /// alias identity or stable watchlist order.
-    /// At publication, both discovery candidates and placeholders may consult the
-    /// index for playback. An indexed source does not identify the artwork donor.
     public static func resolve(
         union: WatchlistUnion,
         aliasSnapshot: MediaAliasSnapshot,
@@ -31,8 +27,6 @@ public enum WatchlistPresentationResolver {
                     if candidate.metadataProvenance[.title] == nil {
                         candidate.metadataProvenance[.title] = .init(source: .server)
                     }
-                    // Home feeds this row back as a candidate. Keep live library
-                    // pictures ahead of a potentially older ownership snapshot.
                     for url in [candidate.posterURL, candidate.backdropURL, candidate.heroBackdropURL].compactMap({ $0 })
                         where candidate.artworkMetadataSource(for: url) == nil {
                         candidate.recordArtworkMetadataSource(.server, for: url)
@@ -46,11 +40,6 @@ public enum WatchlistPresentationResolver {
                    candidate.availability == nil {
                     candidate.availability = .unknown
                 }
-                // The server's own answer wins, and needs nothing else to be
-                // ready. The index can only answer once a full catalogue scan
-                // has completed and published; this came back with the
-                // watchlist itself, so a title the viewer owns is recognised as
-                // owned from the first paint rather than after a scan lands.
                 if let owned = entry.ownedSource,
                    !candidate.locallyValidatedPlayableSource {
                     var resolved = candidate.selectingSource(owned)
@@ -62,9 +51,6 @@ public enum WatchlistPresentationResolver {
                         item: attributing(resolved, entry: entry)
                     )
                 }
-                // A merged Discover card can already play via its refs. Home can
-                // also feed back a previously retargeted card. Neither proves
-                // that the displayed pictures came from that library.
                 if let owned = entry.ownedSource, entry.ownedPresentation != nil,
                    candidate.canAdoptWatchlistArtwork(from: owned.accountID, itemID: owned.itemID, kind: owned.kind) {
                     if candidate.metadataProvenance[.title]?.source != .server {
@@ -72,15 +58,9 @@ public enum WatchlistPresentationResolver {
                     }
                     applyOwnedArtwork(entry, to: &candidate)
                 }
-                // Falls back to the MARKED candidate, not the original. A Plex
-                // watchlist entry is a Discover row carrying no availability at
-                // all, and with none the UI reads it as an ordinary library
-                // title: it offered no way to request the title, and opening it
-                // asked the server for the children of an id the server has
-                // never heard of — a page with no play button, no episodes and
-                // nothing to do. Saying "unknown" is the honest answer when no
-                // owned copy was found, and it is what makes the not-in-library
-                // treatment apply.
+                // Plex Discover rows can omit availability, which the UI treats as
+                // a library item. Keep the unknown marker when no owned copy
+                // resolves.
                 var item = indexedSources.flatMap {
                     candidate.retargetedToOwnedLibraryCopy(
                         indexedSources: $0,
@@ -93,9 +73,6 @@ public enum WatchlistPresentationResolver {
             let record = aliasSnapshot.record(for: aliasID)
             let presentation = record?.presentation ?? entry.presentation
             guard let presentation else { return nil }
-            // Carry the record's own external ids onto the placeholder. Without them
-            // nothing downstream can recognise the title — not the index, not a
-            // detail page — so it could only ever stay a dead card.
             var providerIDs: [String: String] = [:]
             for evidence in record?.strongEvidence ?? [] where evidence.kind == entry.kind {
                 providerIDs[evidence.namespace.canonicalKey] = evidence.value
@@ -110,10 +87,6 @@ public enum WatchlistPresentationResolver {
                 posterURL: presentation.artworkURL.flatMap(URL.init(string:)),
                 backdropURL: presentation.backdropURL.flatMap(URL.init(string:)),
                 providerIDs: providerIDs,
-                // Honest until proven otherwise: no live copy has been offered for
-                // this entry. `retargetedToOwnedLibraryCopy` requires this marker,
-                // and it is also what makes the badge correct if the search below
-                // finds nothing.
                 availability: .unknown,
                 locallyValidatedPlayableSource: false,
                 artworkSourceAccountID: entry.artworkSourceAccountID
@@ -124,8 +97,6 @@ public enum WatchlistPresentationResolver {
                     capabilities: capabilities
                 )
             }
-            // Same precedence for an entry with no live candidate: the server's
-            // answer first, the index only as a fallback.
             var item = entry.ownedSource.map {
                 var owned = placeholder.selectingSource($0)
                 owned = applyingOwnedPresentation(entry, to: owned)
@@ -163,8 +134,6 @@ public enum WatchlistPresentationResolver {
 
     private static func applyOwnedArtwork(_ entry: WatchlistUnionEntry, to item: inout MediaItem) {
         guard let presentation = entry.ownedPresentation, let owned = entry.ownedSource else { return }
-        // Native favorites carry current image revisions. A Plex Discover
-        // refresh only carries a cached library match, not a fresh library read.
         let isFavorite = owned.providerKind?.usesMediaBrowserAPI == true || owned.providerKind == .silo
         func replacement(_ raw: String?, for current: URL?) -> URL? {
             guard let raw else { return nil }
@@ -178,7 +147,6 @@ public enum WatchlistPresentationResolver {
             return replacement
         }
         let poster = replacement(presentation.artworkURL, for: item.posterURL)
-        // Favorites publish the row rendition, not the larger hero rendition.
         let currentBackdrop = isFavorite
             ? item.backdropURL ?? item.heroBackdropURL
             : item.heroBackdropURL ?? item.backdropURL
@@ -209,8 +177,6 @@ public enum WatchlistPresentationResolver {
                 if existing.locallyValidatedPlayableSource && !item.locallyValidatedPlayableSource { continue }
                 if existing.locallyValidatedPlayableSource, existing.watchlistAliasID == nil,
                    item.watchlistAliasID != nil { continue }
-                // Preserve the normal winning row, including its unified refs
-                // and watch state. A live member can donate its pictures only.
                 if existing.hasLibraryPrimary, existing.watchlistAliasID == nil,
                    let accountID = existing.sourceAccountID,
                    item.canAdoptWatchlistArtwork(from: accountID, itemID: existing.id, kind: existing.kind) {

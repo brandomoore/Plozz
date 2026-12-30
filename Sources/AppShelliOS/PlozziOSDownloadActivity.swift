@@ -253,8 +253,6 @@ struct PlozziOSSystemDownloadActivityScheduler: PlozziOSDownloadActivityScheduli
         guard registered else { throw RegistrationError.identifierNotPermitted }
         let title = Self.title(for: progress)
         let subtitle = Self.subtitle(for: progress)
-        // Construct/submit away from the main executor, including the iOS 27
-        // asynchronous submission API. Rejection must not stop HTTP transfers.
         try await Task.detached {
             let request = BGContinuedProcessingTaskRequest(
                 identifier: identifier, title: title, subtitle: subtitle

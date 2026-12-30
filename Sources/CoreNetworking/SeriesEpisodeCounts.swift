@@ -1,7 +1,6 @@
 import Foundation
 import CoreModels
 
-/// Counts of available episodes for one viewer on one server, not catalog totals.
 package struct SeriesEpisodeCounts: Sendable {
     package let total: Int
     package let remaining: Int
@@ -17,8 +16,6 @@ package struct SeriesEpisodeCounts: Sendable {
         self.init(total: total, remaining: total - watched)
     }
 
-    /// A specials-only show keeps its original counts. Inconsistent snapshots
-    /// must not turn into a false completion by clamping the difference to zero.
     package func excluding(_ specials: Self) -> Self? {
         Self(total: total - specials.total, remaining: remaining - specials.remaining)
     }
@@ -35,8 +32,6 @@ package struct SeriesEpisodeCounts: Sendable {
     }
 }
 
-/// Per authenticated provider. Cache only the season IDs, never the user's
-/// watch data. Concurrent rails share discovery, then read just their matches.
 package actor SeriesSpecialsIndex {
     package static var shouldLoad: Bool {
         !IdentityEnrichment.isBackgroundScan && !HomeRecommendationScope.isPreparingHero
@@ -72,7 +67,6 @@ package actor SeriesSpecialsIndex {
                     var result: [String: String] = [:]
                     var seen = Set<String>()
                     var expected: Int?
-                    // Never put an unbounded catalog walk on the first Home row.
                     for _ in 0..<4 {
                         try Task.checkCancellation()
                         let batch = try await page(seen.count, 500)
@@ -84,7 +78,6 @@ package actor SeriesSpecialsIndex {
                         for season in batch.seasons {
                             guard !season.id.isEmpty, !season.seriesID.isEmpty,
                                   seen.insert(season.id).inserted else { throw AppError.invalidResponse }
-                            // An ambiguous season must not be subtracted twice.
                             result[season.seriesID] = result[season.seriesID] == nil ? season.id : ""
                         }
                         if seen.count == batch.total { return result }

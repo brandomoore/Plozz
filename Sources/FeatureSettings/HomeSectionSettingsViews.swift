@@ -90,7 +90,6 @@ struct HomeEditorSaveAction: ViewModifier {
                     try Task.checkCancellation()
                     if dismissAfterSave { dismiss() }
                 } catch is CancellationError {
-                    // Leaving an editor cancels its pending save, not the next page.
                 } catch {
                     saveFailed = true
                     PlozzLog.app.error("Could not save settings editor")

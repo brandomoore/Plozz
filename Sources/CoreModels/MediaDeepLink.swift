@@ -1,8 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// Public video links. `p1.` reserves a versioned item-key namespace, separate
-/// from the unversioned provider IDs historically written by Top Shelf.
 public struct MediaDeepLink: Hashable, Sendable {
     public enum Locator: Hashable, Sendable {
         case item(String)
@@ -17,7 +15,6 @@ public struct MediaDeepLink: Hashable, Sendable {
     public enum Target: Hashable, Sendable {
         case exact(owner: String, locator: Locator, version: String?)
         case catalog(namespace: String, id: String, kind: MediaItemKind?, part: SeriesPart? = nil)
-        // Internal App Intent handoff. The public URL parser never creates title actions.
         case spokenTitle(String, VideoAction)
     }
 
@@ -36,8 +33,8 @@ public struct MediaDeepLink: Hashable, Sendable {
         return entityAction
     }
 
-    /// Only an in-process, reauthorized entity can attach a write or trailer action.
-    /// Parsing even the same public URL continues to produce an ordinary details link.
+    /// Only a reauthorized in-process entity may attach a write or trailer action. Public URLs
+    /// must open details without invoking it.
     public func selectingVideoAction(_ action: VideoAction, kind: MediaItemKind) throws -> Self {
         guard isExact else { throw AppError.notFound }
         return Self(target: target, play: action == .play, entityAction: action, entityKind: kind)
@@ -61,8 +58,6 @@ public struct MediaDeepLink: Hashable, Sendable {
         guard !accountID.isEmpty, !itemID.isEmpty, itemID.utf8.count <= 4096 else { return nil }
         let owner = fingerprint(accountID)
         let body: String
-        // A share's version ID is the file's relative path. Address the file
-        // itself so regrouping editions cannot redirect this link to a sibling.
         let file = accountID.hasPrefix("share:") ? versionID : nil
         if let path = file ?? (itemID.hasPrefix("f:") ? String(itemID.dropFirst(2)) : nil) {
             let parts = path.split(separator: "/", omittingEmptySubsequences: false)
@@ -81,8 +76,6 @@ public struct MediaDeepLink: Hashable, Sendable {
         switch url.host?.lowercased() {
         case "tmdb", "imdb", "movie", "series": return true
         case "item":
-            // Older scoped links carry an explicit account and/or action, and
-            // must keep their interpretation even for an unusual server ID.
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             return url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).hasPrefix("p1.")
                 && !query.contains { $0.name == "account" || $0.name == "action" }
@@ -200,7 +193,6 @@ public extension MediaItemKind {
 }
 
 public extension MediaItem {
-    /// A sparse detail refresh may reuse library membership only for the exact copy the link opened.
     func retainingLinkedLibrary(from opened: Self) -> Self {
         guard libraryID == nil, let owner = sourceAccountID, owner == opened.sourceAccountID,
               id == opened.id, kind == opened.kind else { return self }
@@ -217,8 +209,8 @@ public extension MediaItem {
     }
 }
 
-/// A raw file must be found in the receiving viewer's live directory tree;
-/// never treat bytes supplied by a link as a filesystem path.
+/// Resolve link components against the receiving viewer's live directory tree; never use link data
+/// directly as a filesystem path.
 public protocol MediaLinkFileProviding: MediaProvider {
     func linkedFile(components: [String], owner: String) async throws -> MediaItem
 }

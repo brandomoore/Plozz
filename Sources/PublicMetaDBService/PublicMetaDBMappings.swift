@@ -172,7 +172,6 @@ public extension PublicMetaDBClient {
         )
     }
 
-    /// Replaces all of this contributor's chunks in the selected logical season.
     func replaceAnimeMapping(_ mapping: PublicMetaDB.AnimeMapping) async throws -> PublicMetaDB.AnimeReplacement {
         let result = try await send(
             PublicMetaDB.AnimeReplacement.self, method: .post, path: "/anime-seasons", body: Self.encode(mapping)

@@ -31,8 +31,6 @@ enum IPTVReplaySource: Codable, Sendable {
     }
 }
 
-/// Confined to IPTVClient. Pages are decoded on demand; credential-bearing
-/// delivery URLs are sealed separately from the searchable catalogue columns.
 final class IPTVCatalog {
     enum Table: String { case entries, incoming }
     private(set) var db: OpaquePointer?
@@ -60,7 +58,6 @@ final class IPTVCatalog {
         self.url = url
         self.key = SymmetricKey(data: key)
         self.storageLifecycle = storageLifecycle
-        // The owning actor must register before its first database access.
         if storageLifecycle == nil { try open() }
     }
 
@@ -80,7 +77,6 @@ final class IPTVCatalog {
         }
         db = handle
         do {
-            // A previous connection may still be completing its off-main WAL checkpoint.
             try execute("PRAGMA busy_timeout=15000")
             try execute("PRAGMA journal_mode=WAL")
             try execute("PRAGMA journal_size_limit=\(Self.maximumRetainedJournalBytes)")
@@ -119,8 +115,8 @@ final class IPTVCatalog {
         }
     }
 
-    // Ownership transfers only after the catalogue has stopped using every handle.
-    // SQLite close may checkpoint the WAL; never make view teardown wait for disk I/O.
+    // SQLite close can checkpoint the WAL. Transfer handles only after their last use and keep
+    // that disk work off view teardown.
     private struct ConnectionTeardown: @unchecked Sendable {
         let db: OpaquePointer
         let url: URL
@@ -158,8 +154,6 @@ final class IPTVCatalog {
         }
     }
 
-    /// Run on the client's actor, not during synchronous provider construction.
-    /// A busy reader keeps its snapshot; never unlink or force-reset SQLite files.
     @discardableResult
     func reclaimJournal() -> Bool {
         guard db != nil, storageLifecycle?.isActive != false else { return false }
@@ -195,7 +189,6 @@ final class IPTVCatalog {
         if changesLive { try invalidateLineup() }
     }
 
-    /// Changes when another connection commits to the catalogue.
     func dataVersion() throws -> Int64 {
         let statement = try prepare("PRAGMA data_version")
         defer { sqlite3_finalize(statement) }
@@ -203,7 +196,6 @@ final class IPTVCatalog {
         return sqlite3_column_int64(statement, 0)
     }
 
-    /// The saved lineup, if one was written for exactly this catalogue state.
     func lineup(token: String) throws -> [IPTVLineupEntry]? {
         let statement = try prepare("SELECT payload FROM lineup WHERE key = 'live' AND token = ?")
         defer { sqlite3_finalize(statement) }
@@ -213,7 +205,6 @@ final class IPTVCatalog {
         guard status == SQLITE_ROW else { throw Self.databaseError(sqlite3_extended_errcode(db)) }
         guard let bytes = sqlite3_column_blob(statement, 0) else { return nil }
         let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
-        // An unreadable copy is a miss: the sealed records remain the source of truth.
         guard let box = try? AES.GCM.SealedBox(combined: data),
               let opened = try? AES.GCM.open(box, using: key) else { return nil }
         return IPTVLineupEntry.decode(opened)
@@ -258,8 +249,6 @@ final class IPTVCatalog {
         guard budget > 0, !scopes.isEmpty, !query.isEmpty else { return [] }
 
         func matches(_ predicate: String, value: String, count: Int) throws -> [MediaItem] {
-            // Merge ordered (library, kind, NOCASE title, id) index ranges, then
-            // read and decrypt only the selected payloads, not every candidate.
             let branch = "SELECT id, title COLLATE NOCASE AS name FROM entries WHERE library = ? AND kind = ? AND \(predicate)"
             let branches = Array(repeating: branch, count: scopes.count).joined(separator: " UNION ALL ")
             return try records(
@@ -270,8 +259,6 @@ final class IPTVCatalog {
 
         let prefix = query.replacingOccurrences(of: "!", with: "!!")
             .replacingOccurrences(of: "%", with: "!%").replacingOccurrences(of: "_", with: "!_") + "%"
-        // Under NOCASE an exact title sorts before every proper extension of
-        // that title, even when the exact title belongs to the second library.
         var items = try matches("title LIKE ? ESCAPE '!'", value: prefix, count: budget)
         if items.count < budget {
             items += try matches("instr(lower(title), lower(?)) > 1", value: query, count: budget - items.count)
@@ -416,18 +403,15 @@ final class IPTVCatalog {
         try progress(0)
         try execute("BEGIN IMMEDIATE")
         do {
-            // A movie or series import leaves the saved live lineup valid.
             let replacesLive = try library.map {
                 try count(where: "library = ? AND live = 1", values: [$0]) > 0
             } ?? true
             if try replacesLive || count(where: "live = 1", in: .incoming) > 0 { try invalidateLineup() }
             if let library { try remove(library: library) }
             else {
-                // Rebuild secondary indexes once, inside the same atomic replacement.
                 for (name, _) in Self.indexes { try execute("DROP INDEX \(name)") }
                 try execute("DELETE FROM entries")
             }
-            // Report completed batches without publishing a partially replaced catalogue.
             var lastRowID: Int64 = 0
             while let nextRowID = try lastImportRow(after: lastRowID) {
                 try Task.checkCancellation()
@@ -521,7 +505,8 @@ final class IPTVCatalog {
     }
 
     private static func databaseError(_ code: Int32) -> IPTVError {
-        // SQLite messages can contain provider-supplied values; retain only the numeric code.
+        // SQLite error text can contain provider-supplied values, so log only the numeric
+        // code.
         PlozzLog.networking.error("IPTV catalogue SQLite failure code=\(code)")
         HandoffDiagnostics.emit("IPTV catalogue SQLite failure code=\(code)")
         return .database(code)

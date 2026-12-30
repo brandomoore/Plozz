@@ -6,8 +6,6 @@ import FeatureLiveTVCore
 import Foundation
 import Observation
 
-/// Shared composition for all shells. Portable state and encrypted source
-/// transfer are separate channels on the existing CloudKit engine.
 @MainActor
 @Observable
 public final class LiveTVPortableSyncBridge {
@@ -65,7 +63,6 @@ public final class LiveTVPortableSyncBridge {
         let state: CaptureState
         let records: LiveTVPortableLibraryPreparation.CaptureRecords
         let status: Status
-        // Keep the small journal coordinator alive; endOperation releases decoded data.
         let adapter: LiveTVPortableSyncAdapter
     }
 
@@ -159,8 +156,6 @@ public final class LiveTVPortableSyncBridge {
                 }
                 completedCaptures[profile.id] = nil
                 stage = trace(.capture, .prepareJournal)
-                // The adapter still validates ownership. Don't make every profile
-                // scan the entire household's schedule on the main actor.
                 let incomingRecords = profileFallback.mapValues(Optional.some)
                 try await prepare(adapter, profileID: profile.id, epoch: epoch, records: incomingRecords)
                 var libraryIssue: Status?
@@ -247,8 +242,6 @@ public final class LiveTVPortableSyncBridge {
                 result.merge(eligible, uniquingKeysWith: { _, new in new })
                 stage = trace(.capture, .validateRecords)
                 try await updateStatus(pending, profileID: profile.id, epoch: epoch, operation: .capture)
-                // A deterministic size rejection may reuse its checked inputs, but
-                // pending work and transient failures must continue reconciliation.
                 let canReuseSizeFailure = reusableLibrarySizeFailure && statuses[profile.id] == .ready
                 if let libraryIssue { statuses[profile.id] = libraryIssue }
                 finishDiagnostic(.capture, profileID: profile.id)
@@ -356,8 +349,6 @@ public final class LiveTVPortableSyncBridge {
         }
     }
 
-    /// Wire to the existing profile removal lifecycle, not to a transient missing
-    /// profile roster during cloud hydration.
     public func removeProfile(_ profileID: String) throws {
         completedCaptures[profileID] = nil
         if followsMainSync { try sourceSync.removeProfile(profileID) }
@@ -596,8 +587,6 @@ public final class LiveTVPortableSyncBridge {
         await staging.release(lease)
     }
 
-    /// Denial does not depend on downloading new revision inputs. Retain the
-    /// currently valid schedule while pausing it; never install a partial recipe.
     private func applyLibraryRevocations(
         _ report: LiveTVPortableImport, profileID: String, store: any LibraryChannelDefinitionStoring
     ) async throws {
@@ -733,9 +722,6 @@ public final class LiveTVPortableSyncBridge {
     }
 
     private func mayApply(_ profileID: String, epoch: String) -> Bool {
-        // The removal file filters *absent* profiles at operation boundaries.
-        // Its historical markers never override a restored, live profile.
-        // Recheck the live roster after every await, not the file on every snapshot.
         !Task.isCancelled
             && (!followsMainSync || SyncSetupFeatureFlag(defaults: defaults).allowsAutomaticSync)
             && epoch == LiveTVPortableSyncPreferenceStore.storageEpoch(defaults: defaults)
@@ -805,9 +791,8 @@ public final class LiveTVPortableSyncBridge {
         return privateIDs.isEmpty ? values : values.filter { !privateIDs.contains($0.id) }
     }
 
-    /// Main-actor methods can still interleave across cache/snapshot awaits.
-    /// Serialize channel transactions so an older acknowledgement cannot erase
-    /// a newer pending update for the same channel.
+    /// Main-actor operations can interleave at snapshot awaits. Serialize transactions so an
+    /// old acknowledgement cannot erase a newer pending update.
     private func beginOperation() async {
         if !operationInProgress {
             operationInProgress = true
@@ -826,8 +811,6 @@ public final class LiveTVPortableSyncBridge {
         else { operationWaiters.removeFirst().resume() }
     }
 
-    /// Called only after a successful cloud fetch. A joining profile cannot
-    /// publish until its verified baseline and its complete local guide agree.
     public func joiningScheduleProfiles(_ selection: DeviceSyncCategory.Participation) -> Set<String> {
         guard selection.enabled, SyncSetupFeatureFlag(defaults: defaults).allowsAutomaticSync else { return [] }
         return Set(profiles.profiles.map(\.id).filter { !selection.includes($0) })
@@ -874,13 +857,11 @@ public final class LiveTVPortableSyncBridge {
         let sharedIDs = Set(cloud.definitions.map(\.id))
         let category = DeviceSyncCategory.channelSchedules
         let hasGuide = !records.isEmpty || category.hadSharedSchedules(for: profileID, defaults: defaults)
-        // A shared definition or its tombstone owns that ID, even for a manual channel.
         let privateChannels = hasGuide ? original.filter {
             !$0.isAutomatic && records[LiveTVPortableRecordKey(
                 profileID: profileID, kind: .library, entityID: $0.id.uuidString
             ).recordName] == nil
         } : []
-        // The cloud may replace the timetable, never the source identity of an existing channel.
         for remote in cloud.definitions {
             if let old = original.first(where: { $0.id == remote.id }),
                old.sourceID != remote.sourceID || old.automaticKey != remote.automaticKey {
@@ -890,8 +871,8 @@ public final class LiveTVPortableSyncBridge {
         let next = hasGuide ? privateChannels + cloud.definitions : original
         guard next.count <= LibraryChannelPortableState.maximumDefinitions,
               Set(next.map(\.sourceID)).count == next.count else { throw LibraryChannelError.invalidSnapshot }
-        // A retained local channel can reference an input the shared guide doesn't use.
-        // Pin those inputs too, so a concurrent snapshot cleanup cannot break that channel.
+        // Retained local channels can need inputs absent from the shared guide. Pin those
+        // too so concurrent snapshot cleanup cannot remove them.
         var inputs = cloud.snapshots
         var itemCount = inputs.reduce(0) { $0 + $1.items.count }
         let localInputs = Set(next.flatMap(\.revisions).map(\.snapshotID)).subtracting(inputs.map(\.id))
@@ -1008,8 +989,8 @@ public final class LiveTVPortableSyncBridge {
         let data = try Data(contentsOf: url)
         guard data.count <= 1_024 * 1_024 else { throw LiveTVPortableStateError.tooLarge }
         let recorded = Set(try JSONDecoder().decode([String].self, from: data))
-        // The roster can restore a profile after this device recorded its removal.
-        // A historical marker must not delete that profile's current peer state.
+        // The roster can restore a profile after a local removal. An old marker must not
+        // delete the restored profile's current peer state.
         return recorded.subtracting(profiles.profilesForSync.map(\.id)).union(pending)
     }
 
@@ -1116,8 +1097,6 @@ public final class LiveTVPortableSyncBridge {
     }
 }
 
-/// Store reads and record preparation leave the main actor. Consent checks,
-/// source changes and compare-and-swap publication stay on the main actor.
 actor LiveTVPortableLibraryPreparation {
     struct CaptureRecords: Sendable {
         let fingerprints: [SyncRecordID: SHA256.Digest]
@@ -1201,7 +1180,6 @@ actor LiveTVPortableLibraryPreparation {
                 recordIDParseCount += 1
                 #endif
             }
-            // Bound retained identity data to this input; never cache payload bytes.
             owners[name] = owner
             if let profileID = owner.profileID {
                 if owner.isSchedule, let selection, !selection.includes(profileID) { continue }

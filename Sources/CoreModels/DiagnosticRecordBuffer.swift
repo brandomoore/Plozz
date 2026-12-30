@@ -1,7 +1,7 @@
 import Foundation
 
-/// Bounded local technical evidence. Entries intentionally are not Encodable:
-/// exporters must select safe fields and replace record IDs and timestamps.
+/// Do not make entries directly encodable. Exports must select safe fields and replace record IDs
+/// and timestamps.
 public final class DiagnosticRecordBuffer<Value: Sendable>: @unchecked Sendable {
     public struct Entry: Sendable {
         public let timestamp: Date

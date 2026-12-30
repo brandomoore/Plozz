@@ -13,12 +13,7 @@ final class TrackerViewerScope {
     var identityGeneration: Int?
 }
 
-/// tvOS adapter onto the shared ``UniversalWatchlistHost`` runtime. Everything the
-/// watchlist actually *does* — alias resolution, fan-out, native import, identity
-/// reconciliation — lives once in `AppRuntime`; this file only says where the tvOS
-/// shell keeps its pieces.
 extension AppState: UniversalWatchlistHost {
-    /// See `UniversalWatchlistHost.activeProfileAwaitsUnlock`.
     public var activeProfileAwaitsUnlock: Bool { profileFlow.activeProfileAwaitsUnlock }
 
     static func universalWatchlistStorageDirectory() -> URL? {

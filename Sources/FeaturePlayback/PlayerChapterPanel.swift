@@ -69,7 +69,6 @@ struct PlayerChapterPanel: View {
     }
 }
 
-/// Only visible chapter buttons observe the playhead, not the player/tab root.
 private struct PlayerChapterButton: View {
     let chapter: MediaChapter
     let number: Int
@@ -206,7 +205,6 @@ private struct PlayerChapterButton: View {
     }
 }
 
-/// Fits the artwork to the measured caption, rather than leaving an estimated top gutter.
 struct PlayerMediaArtworkLayout: Layout {
     let height: CGFloat
     let inset: CGFloat
@@ -220,7 +218,6 @@ struct PlayerMediaArtworkLayout: Layout {
     }
 
     var captionHorizontalInset: CGFloat {
-        // Edge-to-edge cards already own their caption padding.
         inset > 0 ? 4 : 0
     }
 
@@ -228,8 +225,6 @@ struct PlayerMediaArtworkLayout: Layout {
         let hasCaption = subviews.count > 1
         let captionHeight = hasCaption ? subviews[1].sizeThatFits(.unspecified).height : 0
         let artworkHeight = max(0, height - inset * 2 - (hasCaption ? spacing : 0) - captionHeight)
-        // The caption has already reserved its height. Use one more column
-        // rather than a taller image that would collide with a larger label.
         let width = viewport.slot(preferred: artworkHeight * aspectRatio + inset * 2, sideMargin: inset, rounding: .up)
         return CGSize(width: width, height: height)
     }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Layout-only sizes from half to 1.5 times the original size, with finer stops near default.
 public struct HeroLogoSize: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: Int
     public static let steps = -10...10
@@ -14,7 +13,6 @@ public struct HeroLogoSize: RawRepresentable, Codable, Hashable, Sendable {
 
     public var scale: Double { 1 + Double(rawValue) * 0.05 }
 
-    /// Older saved sizes retain their exact scale until the user adjusts to a new stop.
     public var position: Int {
         Self.allSizes.indices.reduce(0) { closest, candidate in
             abs(Self.allSizes[candidate].rawValue - rawValue) < abs(Self.allSizes[closest].rawValue - rawValue)

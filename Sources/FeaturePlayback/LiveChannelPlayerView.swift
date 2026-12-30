@@ -13,8 +13,6 @@ struct LiveChannelSessionReporting {
 }
 
 #if os(iOS)
-/// Drives the phone's live player without installing a second video-output view.
-/// The system presentation owns transport UI; server reporting and recovery stay in the normal player.
 @MainActor
 public final class LiveChannelSystemSession {
     private let model: LiveChannelPlayerModel
@@ -77,19 +75,12 @@ private struct LiveChannelSystemOverlays: ViewModifier {
 }
 
 public extension View {
-    /// Apply outside navigation containers so their hosting controller owns the request.
     func liveChannelSystemOverlays() -> some View {
         modifier(LiveChannelSystemOverlays())
     }
 }
 #endif
 
-/// Playback host for live channels.
-///
-/// The host deliberately bypasses `PlayerViewModel`: live channels have no
-/// VOD watch history, resume point, duration, or scrobbling lifecycle. The
-/// caller owns any server-specific live session. Video still runs through Plozz's production
-/// AetherEngine adapter and its existing video surface.
 public struct LiveChannelPlayerView: View {
     @Environment(PlaybackSettingsModel.self) private var playbackSettingsModel: PlaybackSettingsModel?
     private let channelID: String
@@ -177,15 +168,10 @@ public struct LiveChannelPlayerView: View {
     @State private var hudInactivity = PlaybackControlsInactivity()
     @State private var focusRevision = 0
     @State private var playbackStartPolicy = LiveChannelPlaybackStartPolicy<LiveChannelSource>()
-    /// The Guide card is up, and its grid owns focus through its own state.
     @State private var guidePresented = false
-    /// Set by the remote's Guide button for the transport to act on.
     @State private var pendingGuideOpen = false
-    /// The VOD player's Playback Info diagnostics, toggled from the Info card.
     @State private var diagnosticsEnabled = false
     @State private var diagnosticsSampler = PlaybackDiagnosticsSampler()
-    /// Whether this channel is holding the app's panels on their frosted, cheaper
-    /// surface, as a demanding VOD title does (`PlayerView`).
     @State private var suspendedGlass = false
     @State private var suspendedGlassWasHDR = false
     @State private var displayTransition = LiveChannelDisplayTransition()
@@ -559,7 +545,6 @@ public struct LiveChannelPlayerView: View {
                         diagnostics: diagnosticsSampler.latest,
                         televisionControlsLayout: model.subtitles.controlsLayout
                     )
-                        // Pinned to the top-left corner, as the VOD player's is.
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .allowsHitTesting(false)
                         .ignoresSafeArea()
@@ -648,7 +633,6 @@ public struct LiveChannelPlayerView: View {
                         in: model.subtitles.controlsLayout, region: .topControls,
                         isVisible: showsPresentationControls
                     )
-                    // Beside the overlay's close button, as VOD's top bar.
                     .padding(.top, LiveChannelOverlay.touchTopBarInset)
                     .padding(.leading, playerLayout.isActive ? 72 : LiveChannelOverlay.touchPresentationLeadingInset)
                     .playerCameraSafeRow(minimumHitHeight: 44)
@@ -806,7 +790,6 @@ public struct LiveChannelPlayerView: View {
         )
     }
 
-    // Split in two so the modifier chain type-checks in reasonable time.
     @ViewBuilder private func previewActivity(_ label: LocalizedStringResource) -> some View {
         if showsActivityInHeader {
             Color.clear.frame(width: 0, height: 0)
@@ -889,7 +872,6 @@ public struct LiveChannelPlayerView: View {
         ))
         .onChange(of: focusedControl) { oldValue, newValue in
             guard let newValue, newValue != .surface else { return }
-            // Initial focus placement isn't a remote navigation event.
             guard isMultiview || oldValue != nil || hudInactivity.lastInteractionAt != nil else { return }
             noteInteraction()
         }
@@ -1016,8 +998,6 @@ public struct LiveChannelPlayerView: View {
                 }
                 #if os(iOS)
                 .background {
-                    // Reserve the stream on will-deactivate, before the guide can
-                    // see a coalesced background phase and retire its preparation.
                     PlayerSceneLifecycleReader { phase in currentModel()?.handleScenePhase(phase) }
                         .frame(width: 0, height: 0)
                         .accessibilityHidden(true)
@@ -1033,7 +1013,6 @@ public struct LiveChannelPlayerView: View {
                     #if os(tvOS)
                     if isActive, isAuthorized, workspace?.isTransferring == true { return }
                     #endif
-                    // Fullscreen obscures its inline owner without retiring it.
                     guard !isActive || !fullscreenOwnsSurface() else { return }
                     currentModel()?.setVisible(false)
                     if currentModel()?.continuesExternally != true { stopPlayback() }
@@ -1090,7 +1069,6 @@ public struct LiveChannelPlayerView: View {
     }
 
     private func beginMultiview() {
-        // The channel picker keeps the inline renderer; no native card replaces it on entry.
         _ = onMultiview?()
     }
 
@@ -1107,8 +1085,8 @@ public struct LiveChannelPlayerView: View {
     }
 
     private func finishReturningToGuide() {
-        // SwiftUI may retain the dismissal closure from presentation time.
-        // Read current state rather than its captured isActive/isExpanded inputs.
+        // SwiftUI can retain the dismissal closure from presentation time, so captured
+        // activity and expansion flags may be stale.
         if returnsToGuideAfterFullscreen {
             returnsToGuideAfterFullscreen = false
             returnFromPlayer()
@@ -1307,7 +1285,6 @@ public struct LiveChannelPlayerView: View {
     }
 
     private var playbackFocusAvailability: LiveChannelPlaybackFocusPolicy.Availability {
-        // The guide owns focus while it is up.
         guard isExpanded, controlsVisible, !guidePresented, let model else {
             return .hidden
         }
@@ -1353,9 +1330,6 @@ public struct LiveChannelPlayerView: View {
         focusPlaybackControlIfNeeded()
     }
 
-    /// On touch the play / pause button turns into the spinner while the
-    /// transport is up and no card or menu covers it; the centred panel would
-    /// sit on top of it.
     private var overlayShowsActivity: Bool {
         #if os(iOS)
         controlsVisible && !tracksArePresented
@@ -1364,7 +1338,6 @@ public struct LiveChannelPlayerView: View {
         #endif
     }
 
-    /// A tap on the bare video, as VOD's touch player: whatever the phase.
     private func dismissControls() {
         guard hasInteractiveControls else { return }
         focusedControl = nil
@@ -1433,11 +1406,6 @@ public struct LiveChannelPlayerView: View {
         onPlaybackStarted()
     }
 
-    /// Suspends glass while a demanding channel plays full screen, as the VOD
-    /// player does for a demanding title (`PlayerView.updateGlassSuspension`):
-    /// the controls, cards and panels drawn over it then take the frosted
-    /// surface. Judged from what the engine probed, since a live stream has no
-    /// provider metadata. A preview or Multiview tile draws no panels over it.
     private func updateGlassSuspension() {
         guard isExpanded, let model, model.hasPresentedFrame else {
             releaseGlassSuspension()
@@ -1465,8 +1433,6 @@ public struct LiveChannelPlayerView: View {
         suspendedGlassWasHDR = false
     }
 
-    /// Samples the playing channel for Playback Info, as the VOD player does,
-    /// only while it's showing: the sampler polls every second.
     private func updateDiagnosticsSampling(_ enabled: Bool) {
         guard enabled, let model else {
             diagnosticsSampler.stop()
@@ -1484,8 +1450,6 @@ public struct LiveChannelPlayerView: View {
         let streamURL: URL? = if case .stream(let url, _) = input { url } else { nil }
         diagnosticsSampler.start(
             player: engine.nowPlayingPlayer,
-            // The engine creates its AVPlayer with the stream, which can be
-            // after Playback Info is opened.
             playerProvider: { engine.nowPlayingPlayer },
             mode: engine.liveSnapshot.route.diagnosticsMode,
             engineName: engine.displayName,
@@ -1630,7 +1594,6 @@ public struct LiveChannelPlayerView: View {
         onNextChannel()
     }
 
-    /// The remote's Guide button: bring the controls up on the Guide card.
     private func openGuide() {
         noteInteraction()
         pendingGuideOpen = true
@@ -1731,7 +1694,6 @@ struct LiveChannelPlaybackStartPolicy<Source: Equatable> {
     }
 }
 
-/// What the glass-suspension decision depends on, as one value to observe.
 private struct GlassDemandKey: Equatable {
     let expanded: Bool
     let presentedFrame: Bool
@@ -1749,18 +1711,14 @@ enum LiveChannelControl: Hashable {
     case retry
     case multiview
     case openLibraryTitle
-    /// The transport's hub, as the scrub bar is for VOD.
     case timeline
     case playback
     case audio
     case subtitles
     case cardTab(LiveChannelCardTab)
-    /// Invisible strip above the open card's tab row. Focusing it IS the
-    /// "leave the card" gesture, as VOD's `infoExit`.
     case cardExit
     case onNowItem(String)
     case trackRow(Int)
-    /// The Info card's Playback Info toggle.
     case playbackInfo
 }
 
@@ -1793,8 +1751,6 @@ enum LiveChannelPlaybackFocusPolicy {
             canToggleFavorite: false
         )
 
-        /// The timeline, whatever else is available: like VOD's scrub bar it is
-        /// always present, and every other control is one press from it.
         var preferredControl: LiveChannelControl { .timeline }
 
         func contains(_ control: LiveChannelControl?) -> Bool {
@@ -1858,7 +1814,6 @@ private struct LiveChannelRevealSurface: UIViewRepresentable {
         @objc func activate() { onReveal() }
 
         @objc func reveal(_ recognizer: UIGestureRecognizer) {
-            // Finish the input on video; don't deliver the same click or swipe to the new timeline.
             if recognizer.state == .ended { onReveal() }
         }
     }
@@ -1904,7 +1859,6 @@ private struct LiveChannelCompactStatusView: View {
         .foregroundStyle(.white.opacity(0.9))
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        // A capsule: the corner radius clamps to half the height.
         .modifier(PanelGlassBackground(cornerRadius: 999))
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
@@ -1974,11 +1928,7 @@ private final class LiveChannelPlayerPlaybackState {
     var archiveDuration: TimeInterval = 0
     var canSeekArchive = false
     var archiveElapsed: TimeInterval = 0
-    /// The viewer paused, so being behind the live edge is their doing until
-    /// they go back to live.
     var timeShifted = false
-    /// A window seek still being stepped through: drawn at once, sent to the
-    /// engine once the presses settle.
     var pendingSeekRequest: LiveChannelSeekRequest?
     var settlingSeek: (request: LiveChannelSeekRequest, startedAt: TimeInterval, sawTarget: Bool)?
     var manualRetryCount = 0
@@ -2001,11 +1951,8 @@ private final class LiveChannelPlayerTrackState {
     private var selectedSubtitleForSource: Int?
     private var didApplySubtitlePreference = false
     private var appliedStyle: SubtitleStyle?
-    /// Whether the engine has actually been told the preferred subtitle. Kept
-    /// apart from `didApplySubtitlePreference` (the choice is made) because a
-    /// selection sent while the channel is still loading can be dropped by the
-    /// engine — the menu then showed subtitles on with nothing drawn until the
-    /// viewer selected them again.
+    /// The engine can drop a subtitle selection during loading, so choosing a preference does
+    /// not mean the engine received it.
     private var hasSentSubtitlePreference = false
 
     init(preferences: LiveChannelTrackPreferences) {
@@ -2013,8 +1960,6 @@ private final class LiveChannelPlayerTrackState {
         subtitles.style = preferences.subtitleStyle
     }
 
-    /// An edit from the Style screen: previewed on the overlay at once, pushed
-    /// to subtitles the engine draws itself, and kept as live TV's style.
     func setSubtitleStyle(_ style: SubtitleStyle, engine: any LiveChannelEngine) {
         preferences.setSubtitleStyle(style)
         refreshStyle(engine: engine)
@@ -2045,11 +1990,8 @@ private final class LiveChannelPlayerTrackState {
         engine.selectSubtitleTrack(track)
     }
 
-    /// - Parameter isReady: the channel has loaded and presented a frame, so a
-    ///   subtitle selection sent now will be honoured.
     func refresh(engine: any LiveChannelEngine, isReady: Bool = true) {
         refreshStyle(engine: engine)
-        // A renderer can change boost eligibility without changing the track list or applied level.
         capabilities = engine.capabilities
         let audio = engine.audioTracks
         let captions = engine.subtitleTracks
@@ -2073,9 +2015,6 @@ private final class LiveChannelPlayerTrackState {
             selectedSubtitleForSource = chosen?.id
             selectedSubtitleID = chosen?.id
         }
-        // Sent once the channel can act on it — on or off, so an engine that
-        // auto-selected a default rendition is also told when the viewer
-        // wants subtitles off.
         guard isReady, !hasSentSubtitlePreference else { return }
         hasSentSubtitlePreference = true
         let chosen = selectedSubtitleForSource.flatMap { id in captions.first { $0.id == id } }
@@ -2143,11 +2082,9 @@ final class LiveChannelPlayerModel {
         get { playbackState.seekableWindow }
         set {
             playbackState.seekableWindow = newValue
-            // No window, no delay to measure: whatever was playing is gone.
             if newValue == nil { playbackState.behindLiveSeconds = 0 }
         }
     }
-    /// How far playback trails the live edge, for the transport's timeline.
     private(set) var behindLiveSeconds: TimeInterval {
         get { playbackState.behindLiveSeconds }
         set { playbackState.behindLiveSeconds = newValue }
@@ -2188,21 +2125,15 @@ final class LiveChannelPlayerModel {
         case nil: nil
         }
     }
-    /// The engine's last playhead, on the same axis as `seekableWindow`.
     @ObservationIgnored private var lastPosition: TimeInterval = 0
-    /// A rolling playlist publishes whole segments; its frontier is a seek
-    /// limit, not the clock for a picture already playing behind live.
     @ObservationIgnored private var rewindClock: (edge: TimeInterval, playlistEdge: TimeInterval, uptime: TimeInterval)?
-    /// Unlike the live badge's delay, this retains normal HLS holdback.
     var seekPosition: TimeInterval { pendingSeekTarget ?? lastPosition }
     var archiveDuration: TimeInterval { playbackState.archiveDuration }
     var archiveDisplayTime: TimeInterval { pendingSeekTarget ?? playbackState.archiveElapsed }
     @ObservationIgnored private var seekCommitTask: Task<Void, Never>?
-    /// One engine seek at a time: a held button keeps moving the target, and
-    /// AVPlayer cancelling its segment loads for every superseded seek is
-    /// what took channels down.
+    /// Keep one seek in flight because each superseding seek cancels AVPlayer's segment loads
+    /// and repeated cancellations can stop the stream.
     @ObservationIgnored private var activeSeekID: UUID?
-    /// From this attempt's tune to its first frame on screen, for Playback Info.
     @ObservationIgnored private(set) var tuneToFirstFrameSeconds: TimeInterval?
     var audioTracks: [MediaTrack] { trackState.audioTracks }
     var trackCapabilities: PlayerEngineCapabilities { trackState.capabilities ?? engine.capabilities }
@@ -2394,24 +2325,17 @@ final class LiveChannelPlayerModel {
     }
 
     var canPause: Bool {
-        // Resuming a deliberately paused replacement must not require the
-        // first frame or seekable range that playback itself will produce.
+        // A replacement paused before startup needs playback to produce its first frame and
+        // seekable range. Waiting for either would block resume.
         networkBlock == nil && !phase.isTerminal && (userPaused || phase == .paused
             || (hasPresentedFrame && (source.input.isArchive || supportsTimeShift)))
     }
 
-    /// Within this of the newest segment is the live edge itself.
     static let liveEdgeTolerance: TimeInterval = 3
     private static let maximumNormalLiveDelay: TimeInterval = 30
 
-    /// Whether the viewer is behind live, as Go Live and the status pill show it.
-    ///
-    /// An HLS stream plays a few segments behind the newest, and that gap grows
-    /// by a segment and snaps back each time the playlist updates. Judged
-    /// against the 3s edge alone, a channel nobody touched flipped Go Live on
-    /// and off every few seconds. So being behind counts once the viewer paused
-    /// (their own time shift), or when the stream has fallen well past any
-    /// live delay on its own.
+    /// Normal HLS delay varies by a segment as the playlist refreshes. Using the time-shift
+    /// tolerance for untouched streams makes Go Live flicker.
     static func isBehindLive(_ behind: TimeInterval, timeShifted: Bool) -> Bool {
         timeShifted ? behind > liveEdgeTolerance : behind >= maximumNormalLiveDelay
     }
@@ -2421,12 +2345,10 @@ final class LiveChannelPlayerModel {
     }
 
     private var supportsTimeShift: Bool {
-        // Scheduled channels retain a broadcast cursor, not a native DVR range.
         if case .libraryChannel = source.input { return true }
         return seekableWindow?.supportsTimeShift == true
     }
 
-    /// Both the provider's playlist and a local recording use the actual seekable range.
     var canSeekWindow: Bool {
         guard !source.input.isArchive, !isScheduledSource, networkBlock == nil, !phase.isTerminal, !isLoading,
               !isSuspended, hasPresentedFrame, let seekableWindow else { return false }
@@ -2434,7 +2356,6 @@ final class LiveChannelPlayerModel {
             > Self.liveEdgeTolerance
     }
 
-    /// Reachable history, excluding the oldest segment's eviction margin.
     var seekWindowSeconds: TimeInterval? {
         guard !source.input.isArchive, let window = seekableWindow, let range = transportSeekRange else { return nil }
         let available = timelineEdge(in: window) - range.lowerBound
@@ -2450,7 +2371,6 @@ final class LiveChannelPlayerModel {
         let providerOnly = enabled ? !needsLocalRewind : retainedPreviewForProviderRewind
         guard providerOnly || (hasPresentedFrame && (enabled ? engine.promoteLocalRewind() : engine.demoteLocalRewind()))
         else { return false }
-        // Keep the requested role for any subsequent retry, but don't reopen the current player.
         playbackState.localRewind = enabled
         retainedPreviewForProviderRewind = enabled && providerOnly
         return true
@@ -2459,7 +2379,6 @@ final class LiveChannelPlayerModel {
     var needsLocalRewind: Bool {
         if localRewind { return true }
         if (seekableWindow?.duration ?? 0) >= LiveChannelRewindPolicy.maximumLocalSeconds { return false }
-        // A short fMP4 or encrypted window stays native even if we reopen it.
         if case .stream(let url, let headers) = source.input, headers.isEmpty,
            hasPresentedFrame, engine.liveSnapshot.route == .nativeHLS,
            PlaybackDeliveryFailure.state(for: url)?.recentLivePlaylist?.nativeOnly == true { return false }
@@ -2478,18 +2397,13 @@ final class LiveChannelPlayerModel {
         return Self.windowSeekTarget(window.lowerBound, window: window)...window.upperBound
     }
 
-    /// How long presses must settle before the stacked seek goes to the engine.
     static let seekCommitDelay: Duration = .milliseconds(450)
 
-    /// Where a window seek lands: inside the window, clear of its oldest
-    /// segment (which the next playlist refresh may evict before the seek lands).
     static func windowSeekTarget(_ requested: TimeInterval, window: LiveSeekableWindow) -> TimeInterval {
         let floor = window.lowerBound + min(6, window.duration / 10)
         return min(max(requested, floor), window.upperBound)
     }
 
-    /// Step through the window from the last requested place, so repeated
-    /// presses stack rather than each measuring from a playhead still moving.
     func seek(by delta: TimeInterval) {
         seek(to: seekPosition + delta)
     }
@@ -2504,7 +2418,6 @@ final class LiveChannelPlayerModel {
         }
     }
 
-    /// The bypass reads the provider's playlist; managed routes read the resident session.
     var offersScrubThumbnails: Bool {
         guard canSeekWindow else { return false }
         switch engine.liveSnapshot.route {
@@ -2514,7 +2427,6 @@ final class LiveChannelPlayerModel {
         }
     }
 
-    /// A scrub preview for the frame `seconds` behind the live edge.
     func scrubThumbnail(behindLive seconds: TimeInterval, maxWidth: Int) async -> CGImage? {
         guard canSeekWindow, let seekableWindow else { return nil }
         let generation = attemptGeneration
@@ -2525,7 +2437,6 @@ final class LiveChannelPlayerModel {
         return image
     }
 
-    /// Land `seconds` behind the live edge.
     func seek(behindLive seconds: TimeInterval, coalescing: Bool = true) {
         guard seconds.isFinite, canSeekWindow, let seekableWindow else { return }
         let position: TimeInterval
@@ -2541,8 +2452,8 @@ final class LiveChannelPlayerModel {
     private func timelineEdge(in window: LiveSeekableWindow) -> TimeInterval {
         if timeShifted, let target = pendingSeekTarget { return target + behindLiveSeconds }
         if let rewindClock { return rewindClock.edge + (uptime() - rewindClock.uptime) }
-        // Normal HLS holdback isn't part of the rail. A short left swipe from
-        // LIVE must go back from the picture, not forward into that holdback.
+        // HLS holdback puts the picture behind the end of the window. A short rewind from
+        // that endpoint can move playback forward.
         return isAtLiveEdge ? playbackState.seekablePicturePosition : window.upperBound
     }
 
@@ -2614,7 +2525,6 @@ final class LiveChannelPlayerModel {
             }
             if !userPaused { engine.play() }
             refreshFromEngine()
-            // A newer intent whose debounce already elapsed is drained by this worker.
             if seekCommitTask != nil { return }
         }
     }
@@ -2645,8 +2555,6 @@ final class LiveChannelPlayerModel {
         refreshExternalContinuation()
     }
 
-    // The guide and AVPlayer must hold the same stream through AVKit's
-    // decision. A candidate alone must not move the inline picture or subtitles.
     private func updateExternalPlaybackLease() {
         let retain = hasExternalPresentation || automaticPiP.isPending
         guard retain != retainsExternalPlayback else { return }
@@ -2665,8 +2573,6 @@ final class LiveChannelPlayerModel {
         let actual = false
         #endif
         let permitted = !stopped && permitsExternalPresentation && networkBlock == nil
-        // Only PiP/AirPlay replace the embedded video. The wired scene still
-        // needs that view, but grants the same continuation to the guide.
         let system = permitted && (presentationRequestedContinuation || actual)
         let next = system || (permitted && externalDisplayActive)
         if !permitted || next { automaticPiP.cancel() }
@@ -2946,7 +2852,6 @@ final class LiveChannelPlayerModel {
             return
         }
         #if os(tvOS)
-        // Control Center/Siri must not pause, cancel a seek, or retire a live stream.
         if scenePhase == .inactive { return }
         #elseif os(iOS)
         if allowAutomaticStart, scenePhase == .inactive || scenePhase == .background,
@@ -2982,7 +2887,7 @@ final class LiveChannelPlayerModel {
             if !isLoading || scenePhase == .background { cancelRecovery() }
             engine.pause()
             if scenePhase == .background {
-                // Pausing alone leaves native HLS fetching manifests/segments.
+                // Pausing native HLS does not stop manifest and segment downloads.
                 needsForegroundLoad = true
                 attemptGeneration += 1
                 isLoading = false
@@ -3148,7 +3053,6 @@ final class LiveChannelPlayerModel {
         monitorTask?.cancel()
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
-                // Poll quickly until the first frame is playing so transitions publish promptly, then settle.
                 let interval: Duration = (self?.hasStartedPlayback == true && self?.phase == .playing)
                     ? .milliseconds(250) : .milliseconds(40)
                 try? await Task.sleep(for: interval)
@@ -3186,8 +3090,6 @@ final class LiveChannelPlayerModel {
         }
 
         let snapshot = engine.liveSnapshot
-        // Engine/AVPlayer dimensions can arrive without an Observation notification.
-        // Publish them through the existing monitor so the retained surface relayouts.
         let aspectRatio = engine.videoAspectRatio
         if videoAspectRatio != aspectRatio { videoAspectRatio = aspectRatio }
         subtitles.tick(engine.subtitlePresentationTime)
@@ -3235,7 +3137,6 @@ final class LiveChannelPlayerModel {
             playbackState.output = .video
             recordPlaybackDiagnostic(.firstFrame)
             tuneToFirstFrameSeconds = max(0, uptime() - firstFrameTimingStartedAt)
-            // The first moment a subtitle selection is sure to be honoured.
             refreshTracks()
             diagnostics.tuneToFirstFrame(
                 attempt: attemptCount,
@@ -3288,8 +3189,8 @@ final class LiveChannelPlayerModel {
         return false
     }
 
-    /// Aether can publish the landed position before it republishes behindLiveSeconds.
-    /// Hand the bar back only when the readings that will actually draw it agree.
+    /// Aether can report the new position before updating `behindLiveSeconds`. Wait for both
+    /// readings to agree before releasing the playhead.
     private func reconcileSeekLanding(_ snapshot: LiveChannelEngineSnapshot) {
         guard let settling = playbackState.settlingSeek else { return }
         let tolerance = PlaybackClockReconciler.pendingSeekReleaseTolerance
@@ -3324,7 +3225,6 @@ final class LiveChannelPlayerModel {
             }
             playbackState.settlingSeek = nil
         } else if elapsed >= 8 {
-            // An evicted target or a refused seek must not leave a fictional playhead.
             diagnostics.event(.seekNotConfirmed, attempt: attemptCount)
             playbackState.settlingSeek = nil
             rewindClock = nil
@@ -3357,12 +3257,10 @@ final class LiveChannelPlayerModel {
         }
         if engine.liveStartupBuffer != .automatic,
            let atLiveEdge = snapshot.isAtLiveEdge, let behind, behind.isFinite {
-            // The intentional cushion is part of the engine's safe live edge, not a user rewind.
             isAtLiveEdge = atLiveEdge
             if atLiveEdge, !userPaused { timeShifted = false }
             behindLiveSeconds = atLiveEdge ? 0 : max(0, behind)
         } else if let behind, behind.isFinite {
-            // Back at the edge by any route ends the time shift.
             if !userPaused, behind <= Self.liveEdgeTolerance { timeShifted = false }
             isAtLiveEdge = !Self.isBehindLive(behind, timeShifted: timeShifted)
             behindLiveSeconds = isAtLiveEdge ? 0 : max(0, behind)

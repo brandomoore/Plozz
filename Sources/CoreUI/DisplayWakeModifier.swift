@@ -28,7 +28,6 @@ struct DisplayWakeModifier: ViewModifier {
 }
 
 public extension View {
-    /// Prevents idle sleep only while this foreground surface has active work.
     func keepsDisplayAwake(while active: Bool) -> some View {
         modifier(DisplayWakeModifier(active: active))
     }

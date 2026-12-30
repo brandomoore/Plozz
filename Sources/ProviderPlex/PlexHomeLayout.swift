@@ -38,11 +38,9 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
     }
 
     private func recentShelf(in libraryID: String, kind: MediaItemKind, count: Int, completeInline: Bool = false) async throws -> RecentShelf {
-        // An explicitly added library row is available even when it isn't promoted to Home.
         func recentShelf(in hubs: [PlexHub]) -> PlexHub? {
             Self.serverHomeSections(hubs, libraryID: libraryID).first { $0.0.kind == .recentlyAdded }?.1
         }
-        // PMS can omit the native mixed TV shelf from a one-item-per-hub index.
         if kind == .movie {
             let index = try await client.sectionHubIndex(sectionID: libraryID)
             try Task.checkCancellation()
@@ -71,8 +69,6 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
         let libraryID: String?
         switch feed {
         case .latest:
-            // The account-wide shelf supplies section provenance. Advance by its raw
-            // offset, not by the number remaining after Home's visibility filter.
             let page = try await client.homeShelfPage(
                 key: "/library/recentlyAdded", startIndex: startIndex, limit: limit
             )
@@ -170,8 +166,8 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
         let read = try await LibraryInventoryStore.shared.refresh(for: source, inventory: { mediaLibraries($0) }) {
             try await client.sections()
         }
-        // Even a cloud-confirmed no-grant clears an older publication. Don't hand that
-        // empty answer on: aggregation must perform its own authorization check.
+        // An empty grant result invalidates the prior publication, but aggregation still
+        // needs its own authorization check.
         return (try await serverHomeLayout(from: read.value), read.value.isEmpty ? nil : read.publication)
     }
 
@@ -181,8 +177,6 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
             omitsMusic: libraries.contains { $0.type == "artist" }
         )
         var seen = Set<String>()
-        // PMS exposes promotion order within a library, not another client's
-        // sidebar pins. Keep the server's library order without fabricating pins.
         for library in libraries where ["movie", "show"].contains(library.type ?? "") {
             guard let libraryID = library.key else { continue }
             try Task.checkCancellation()
@@ -252,8 +246,6 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
             }
         }
         let boundedLimit = min(limit, 100)
-        // One payload at a time, shared only by rows in this batch. A later Home
-        // load must observe watch mutations rather than a time-based item cache.
         for libraryID in libraryOrder {
             do {
                 try Task.checkCancellation()
@@ -351,7 +343,6 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
 
     private static func hasCompleteHomePayload(_ hub: PlexHub?) -> Bool {
         guard let hub else { return false }
-        // Genre folders are a valid non-playable payload, not a failed video shelf.
         if hub.Metadata?.isEmpty != false, let directories = hub.Directory, !directories.isEmpty {
             return true
         }
@@ -372,8 +363,6 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
         let entries = serverHomeSections(hubs, libraryID: libraryID)
         var matches: [String: PlexHub] = [:]
         var reserved = Set<Int>()
-        // A missing rotating shelf shifts positional IDs. Reserve surviving
-        // exact shelves before allowing unmatched slots to adopt new subjects.
         for section in requested {
             guard let key = PlexClient.homeShelfKey(section.contentKey),
                   let index = entries.indices.first(where: {

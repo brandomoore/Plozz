@@ -6,7 +6,6 @@ private extension EnvironmentValues {
     @Entry var settingsCardInset: CGFloat? = nil
 }
 
-/// The earliest y-coordinate for a divider after a description, even through nested row views.
 private enum DescriptionBoundary: AlignmentID {
     static func defaultValue(in dimensions: ViewDimensions) -> CGFloat { dimensions[.bottom] }
     static let alignment = VerticalAlignment(Self.self)
@@ -19,7 +18,6 @@ private struct SettingsRowBoundaryLayout: Layout {
         let row = subviews[0].dimensions(in: proposal)
         var height = row.height
         if let dividerInset, let boundary = row[explicit: DescriptionBoundary.alignment] {
-            // Both the row's existing padding and the divider's focus clearance count toward the gap.
             height = max(height, boundary - dividerInset)
         }
         return CGSize(width: row.width, height: height)
@@ -38,7 +36,6 @@ public extension View {
 }
 #endif
 
-/// A control and its supporting copy form one row, including for group separators.
 public struct SettingsDescribedControl<Control: View, Description: View>: View {
     private let control: Control
     private let description: Description
@@ -81,8 +78,6 @@ public struct SettingsDescribedControl<Control: View, Description: View>: View {
     }
 }
 
-/// Rows sharing a Settings container. Keep each control and its helper in one
-/// child view so the separator follows both. Conditional rows retain their IDs.
 public struct SettingsControlRows<Content: View>: View {
     private let nonTVSpacing: CGFloat
     private let dividerLeadingInset: CGFloat?

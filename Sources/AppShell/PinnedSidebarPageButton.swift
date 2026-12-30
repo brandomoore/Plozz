@@ -2,7 +2,6 @@
 import SwiftUI
 import CoreUI
 
-/// The native-style page affordance: a separate chevron beside a glass capsule.
 struct PinnedSidebarPageButton: View {
     let title: LocalizedStringResource
     let symbol: String
@@ -38,8 +37,6 @@ struct PinnedSidebarPageButton: View {
             .accessibilityHint(Text(Self.openNavigationHint))
             .accessibilityIdentifier("pinned-sidebar-page-button")
         }
-        // Preserve header geometry, and therefore the native search field, while
-        // the expanded menu overlays the page.
         .opacity(isNavigationExpanded ? 0 : 1)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isNavigationExpanded)
         .accessibilityHidden(isNavigationExpanded)
@@ -68,8 +65,6 @@ struct PinnedSidebarPageButton: View {
     )
 }
 
-/// Focus immediately opens the menu, so the capsule has no intermediate white
-/// focus platter. Its geometry stays stable for the shared glass transition.
 private struct NavigationGlassPageButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

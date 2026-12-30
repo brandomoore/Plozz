@@ -1,17 +1,9 @@
 import Foundation
 
-/// A horizontal swipe through a live channel's rewind window, as VOD's scrub
-/// surface does it: the playhead follows the finger (`preview`) and the seek is
-/// made once, where it lifts (`commit`).
-///
-/// Kept free of UIKit so the axis lock and the seconds mapping are testable;
-/// `LiveChannelTimelineScrubPan` feeds it the Siri Remote's pan samples.
 struct LiveChannelTimelineScrub {
-    /// Seconds behind live the scrub is showing; nil when not scrubbing.
     private(set) var behindLive: TimeInterval?
     private(set) var handledHorizontalPan = false
     private var startBehind: TimeInterval = 0
-    // Native focus owns vertical moves here. Lock them out of scrubbing at the normal distance.
     private var gesture = ScrubGestureInterpreter(opensInfoOnSwipeDown: false)
     private var lastSpeed: Double = 0
     private var lastSampleTime: TimeInterval = 0
@@ -28,7 +20,6 @@ struct LiveChannelTimelineScrub {
         behindLive = nil
     }
 
-    /// One pan sample. Right moves toward live (less behind).
     mutating func change(
         translationX: Double, translationY: Double, speed: Double, windowSeconds: TimeInterval,
         isArchive: Bool = false, seekWithoutPausing: Bool = true, isPaused: Bool = false,
@@ -63,7 +54,6 @@ struct LiveChannelTimelineScrub {
         gesture.begin()
     }
 
-    /// Keep a normal swipe from consuming most of a newly tuned channel's history.
     private static func tuning(windowSeconds: TimeInterval, isArchive: Bool = false) -> ScrubGeometry.Tuning {
         let scale = min(max(windowSeconds / 7_200, 0.05), 1.6)
         let shortWindowGain = isArchive ? 1 : min(1, max(0, windowSeconds) / 30)
@@ -80,9 +70,6 @@ struct LiveChannelTimelineScrub {
 import SwiftUI
 import UIKit
 
-/// The Siri Remote's touch surface while the timeline holds focus. Watches the
-/// window like `LiveChannelRemotePresses`, without consuming or redirecting any
-/// other input: focus still moves on a vertical swipe.
 struct LiveChannelTimelineScrubPan: UIViewRepresentable {
     let isEnabled: Bool
     let began: () -> Void

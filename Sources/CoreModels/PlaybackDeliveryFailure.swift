@@ -1,7 +1,5 @@
 import Foundation
 
-/// A loopback relay's typed failure, retained by its player before native playback
-/// can replace an upstream refusal with a generic media-loading error.
 public final class PlaybackDeliveryFailure: @unchecked Sendable {
     private final class Registry: @unchecked Sendable {
         let lock = NSLock()
@@ -17,7 +15,6 @@ public final class PlaybackDeliveryFailure: @unchecked Sendable {
 
     public static let maximumLivePlaylistProbeBytes = 512 * 1_024
 
-    /// Only the registered relay's rewritten root, never an upstream URL or a different rendition.
     public var recentLivePlaylist: (data: Data, nativeOnly: Bool)? {
         lock.withLock {
             guard failure == nil, let livePlaylist, .now < livePlaylist.expires else { return nil }

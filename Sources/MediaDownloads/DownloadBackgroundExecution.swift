@@ -1,7 +1,5 @@
 import Foundation
 
-/// Created only after the system grants execution, and revoked synchronously
-/// before cancellation crosses an actor boundary.
 public final class DownloadBackgroundExecutionLease: @unchecked Sendable {
     private let lock = NSLock()
     private var valid = true
@@ -69,20 +67,14 @@ public struct DownloadActivityProgress: Equatable, Sendable {
         let activeItems = records.filter { $0.status == .downloading || $0.status == .preparing }
         activeItemCount = activeItems.count
         currentItem = activeItems.count == 1 ? activeItems.first.map(ItemProgress.init(record:)) : nil
-        // Count the current step through sequential work, not the unordered registry.
-        // Paused or failed peers leave gaps, so they require explicit completion counts.
         currentItemNumber = activeItems.count == 1 && records.allSatisfy({
             $0.status == .completed || $0.status.isActive
         }) ? completedCount + 1 : nil
         totalUnitCount = Int64(records.count) * 1_000
-        // Equal-weight item progress, not an invented aggregate byte total.
-        // Receiving every byte is not completion until engine finalization passes.
         completedUnitCount = records.reduce(0) { result, record in
             if record.status == .completed { return result + 1_000 }
             var fraction = max(0, record.fractionCompleted ?? 0)
             if record.quality != .original {
-                // Requested renditions have two equally weighted work stages.
-                // Advance preparation only from measured server progress.
                 if record.status == .preparing {
                     let preparation = record.preparationFraction ?? 0
                     fraction = preparation.isFinite ? min(1, max(0, preparation)) / 2 : 0

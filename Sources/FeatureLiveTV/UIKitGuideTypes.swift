@@ -5,8 +5,6 @@ import FeatureLiveTVCore
 import SwiftUI
 import UIKit
 
-/// Presentation values copied from SwiftUI's environment into the pure UIKit EPG.
-/// Equatable so unchanged updates skip cell re-configuration completely.
 struct UIKitGuideEnvironment: Equatable {
     let palette: ThemePalette
     let reduceTransparency: Bool
@@ -63,7 +61,6 @@ struct UIKitGuideEnvironment: Equatable {
     }
 }
 
-/// Shared layout geometry for the UIKit EPG across tvOS and iOS.
 struct UIKitGuideMetrics: Equatable {
     let canvasWidth: CGFloat
     let scaledRowHeight: CGFloat
@@ -153,7 +150,6 @@ final class UIKitGuideSectionLabel: UILabel {
     }
 }
 
-/// Snapshot of one guide row's data, equatable so unchanged visible rows do zero work on updates.
 struct UIKitGuideRowSnapshot: Equatable {
     let rowID: LiveTVGuideRowID
     let channel: LiveTVPrototypeChannel
@@ -190,7 +186,6 @@ struct UIKitGuideRowSnapshot: Equatable {
     }
 }
 
-/// Action callbacks from the UIKit EPG back into the Live TV coordinator.
 @MainActor
 struct UIKitGuideActions {
     let tune: (LiveTVGuideRowID) -> Void
@@ -215,8 +210,6 @@ struct UIKitGuideActions {
     let mountedRowsChanged: (LiveTVGuideRowID, Bool) -> Void
 }
 
-/// Imperative handle allowing `PrototypeBrowser` to command scrolling, focus, and timeline offsets
-/// directly on `UIKitGuideViewController` without bouncing through SwiftUI state.
 @MainActor
 final class UIKitGuideControllerHandle {
     weak var controller: UIKitGuideViewController?
@@ -242,7 +235,6 @@ final class UIKitGuideControllerHandle {
     }
 }
 
-/// Resolves `LocalizedStringResource` at the UIKit `String` boundary using the current environment locale.
 enum UIKitGuideLocalization {
     static func resolve(_ resource: LocalizedStringResource, locale: Locale) -> String {
         var localized = resource
@@ -251,7 +243,6 @@ enum UIKitGuideLocalization {
     }
 }
 
-/// Builds lazy UIKit context menus matching the guide's channel and program actions.
 @MainActor
 enum UIKitGuideMenuBuilder {
     static func menu(
@@ -374,7 +365,6 @@ enum UIKitGuideMenuBuilder {
     }
 }
 
-/// Applies horizontal or vertical soft edge fades via a single `CAGradientLayer` mask.
 @MainActor
 final class UIKitEdgeFadeMask {
     let layer = CAGradientLayer()

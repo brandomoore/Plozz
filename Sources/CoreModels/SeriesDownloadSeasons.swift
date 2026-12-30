@@ -1,12 +1,10 @@
 import Foundation
 
-/// Keeps provider names verbatim while localizing app-supplied fallbacks.
 public enum SeriesDownloadSeasonTitle: Equatable, Sendable {
     case content(String)
     case localized(LocalizedStringResource)
 }
 
-/// A single season identity, with independent library content and request state.
 public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
     public let id: String
     public let number: Int?
@@ -74,8 +72,6 @@ public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Joins by season number, not by provider-local IDs or translated season names.
-/// Unnumbered library entries remain distinct rather than being guessed away.
 public struct SeriesDownloadSeasons: Equatable, Sendable {
     public let rows: [SeriesDownloadSeason]
     public let unassignedEpisodes: [MediaItem]

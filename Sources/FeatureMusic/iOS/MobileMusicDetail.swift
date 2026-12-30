@@ -269,7 +269,6 @@ private struct MobileMusicDetailScaffold<Actions: View, Content: View>: View {
             }
             .coordinateSpace(name: "musicDetailScroll")
             .modifier(MusicDetailScrollEdge())
-            // The hero paints under native chrome; its foreground clears the top inset.
             .ignoresSafeArea(.container, edges: .top)
             .background(deepColor.ignoresSafeArea())
         }

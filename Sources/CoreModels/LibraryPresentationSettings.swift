@@ -38,7 +38,6 @@ public enum LibraryContentMode: String, CaseIterable, Sendable {
     }
 }
 
-/// Saved intent survives temporarily unavailable tabs and recommendation rows.
 public struct LibraryContentLayout: Codable, Hashable, Sendable {
     public var order: [String]
     public var hidden: Set<String>
@@ -122,8 +121,6 @@ public struct LibraryPresentationSettings: Codable, Equatable, Sendable {
     public func visibleModes(supported: [LibraryContentMode]) -> [LibraryContentMode] {
         let visible = navigation.sections(available: supported.map(\.rawValue))
             .enabled.compactMap(LibraryContentMode.init(rawValue:))
-        // A share or a limited provider can support only Browse. Do not overwrite
-        // the shared hidden preference just to keep that library accessible.
         return visible.isEmpty ? supported.filter { $0 == .titles } : visible
     }
 

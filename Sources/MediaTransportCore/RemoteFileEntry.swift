@@ -6,8 +6,6 @@ public enum RemoteFileEntryKind: String, Hashable, Sendable {
     case symlink
 }
 
-/// Adapter-owned, secret-safe diagnostic identifier. It deliberately carries
-/// no free-form server text, URL, header, username, or credential material.
 public struct MediaTransportDiagnostic: Hashable, Sendable, CustomStringConvertible {
     public let code: String
 

@@ -44,7 +44,6 @@ final class SettingsDetailNavigation {
     }
 }
 
-/// A retained settings page and its child share the workspace's directional fade.
 struct SettingsDetailPages<Root: View, Detail: View>: View {
     let navigation: SettingsDetailNavigation
     @ViewBuilder var root: () -> Root
@@ -79,14 +78,11 @@ struct SettingsDetailPages<Root: View, Detail: View>: View {
         }
         .environment(navigation)
         .mask {
-            // Contain the horizontal slide without cutting off the scroll view's
-            // native rendering into the vertical safe-area margins.
             Rectangle().ignoresSafeArea(.container, edges: .vertical)
         }
     }
 }
 
-/// Uses the registered detail pane on TV, or ordinary navigation outside that pane.
 struct SettingsDetailLink<Destination: View, Label: View>: View {
     var pageID: String? = nil
     @ViewBuilder var destination: () -> Destination

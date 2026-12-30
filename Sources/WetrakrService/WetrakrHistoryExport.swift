@@ -272,7 +272,6 @@ private struct WetrakrExportHistoryPage: Decodable, Sendable {
             guard data.isEmpty, meta.total == 0, meta.totalPages <= 1 else { throw TrackerHistoryError.incompleteSnapshot }
             return []
         }
-        // One valid play proves presence; only an explicitly empty complete result proves absence.
         guard meta.total > 0, meta.totalPages > 0, plays.count <= 5_000,
               Set(plays.map(\.id)).count == plays.count else { throw TrackerHistoryError.incompleteSnapshot }
         return try plays.map {
@@ -332,7 +331,8 @@ extension WetrakrClient {
         endpoint.redactsURLForLogging = true
         endpoint.reportsUndeliveredRequests = true
         try Task.checkCancellation()
-        // Full authorization reads use the same serial gate. Never run them while holding it.
+        // Authorization takes the same serial gate, so calling it while holding the gate
+        // deadlocks.
         try await authorize()
         do {
             let (request, clientID) = try prepare(endpoint, accessToken: accessToken)

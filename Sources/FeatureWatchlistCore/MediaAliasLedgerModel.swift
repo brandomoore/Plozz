@@ -201,8 +201,6 @@ public final class MediaAliasLedgerModel {
         return changed
     }
 
-    /// Applies one identity-index publication with one durable write and one
-    /// observable snapshot publication, regardless of intent count.
     @discardableResult
     public func enrichBatch(
         profileID: String,
@@ -223,9 +221,8 @@ public final class MediaAliasLedgerModel {
         fallback: [SyncRecordID: Data] = [:]
     ) async throws -> [SyncRecordID: Data] {
         try ensureDeletionStateAvailable()
-        // Revival is an explicit consequence of the caller's profile list and
-        // happens once. A retry after a concurrent deletion must not feed this
-        // stale list through `loadProfiles` again and undo the new tombstone.
+        // Revive profiles only once. Replaying the original list on retry can undo a
+        // concurrent deletion.
         let requested = Set(profileIDs)
         try await reviveProfiles(requested)
         for profileID in pendingPurgeProfileIDs.sorted() {
@@ -248,11 +245,6 @@ public final class MediaAliasLedgerModel {
             }
             guard mutationGeneration == generation else { continue }
             let removed = deletions.keys
-            // Canonical JSON encoding is CPU work and a large ledger can take
-            // seconds. This model is MainActor-isolated because it publishes
-            // observable snapshots; serialization has no UI state and must not
-            // block focus. The generation checks reject a result if any local
-            // mutation or profile removal lands while the actor is suspended.
             let encoding = Task.detached(
                 priority: .utility
             ) { () -> [SyncRecordID: Data]? in
@@ -458,8 +450,8 @@ public final class MediaAliasLedgerModel {
             } else {
                 let store = try makeStore(for: profileID)
                 try await Task.detached {
-                    // A cold load may still be migrating storage. Purge after it
-                    // finishes, even if it failed to decode the old ledger.
+                    // A cold load can still be migrating storage. Wait for it
+                    // before purging, even if decoding fails.
                     if let loading { _ = await loading.result }
                     try store.destructiveRemove()
                 }.value
@@ -477,13 +469,10 @@ public final class MediaAliasLedgerModel {
         try ensureDeletionStateAvailable()
         let requested = profileIDs.compactMap { id in deletions[id].map { (id, $0) } }
         guard !requested.isEmpty else { return }
-        // Never expose the previous incarnation's aliases. A failed purge
-        // leaves its tombstone in place and the next caller retries it.
         for (profileID, token) in requested where deletions[profileID] == token {
             try await purgeProfileStorage(profileID)
         }
         try Task.checkCancellation()
-        // A newer removal wins over a roster that was waiting on another purge.
         let revived = requested.filter { deletions[$0.0] == $0.1 }
         guard !revived.isEmpty else { return }
         for (profileID, _) in revived { deletions[profileID] = nil }
@@ -497,7 +486,6 @@ public final class MediaAliasLedgerModel {
     }
 
     private func ensureDeletionStateAvailable() throws {
-        // Kept as the single gate for future storage-health checks.
     }
 
     private func persistDeletionState() throws {

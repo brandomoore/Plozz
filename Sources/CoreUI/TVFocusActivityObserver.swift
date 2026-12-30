@@ -2,7 +2,6 @@
 import SwiftUI
 import UIKit
 
-/// Observes the presented HUD's native input without changing focus or consuming presses.
 public struct TVFocusActivityObserver: UIViewRepresentable {
     let onActivity: () -> Void
     let observesPlaybackPresses: Bool
@@ -192,8 +191,6 @@ public struct TVFocusActivityObserver: UIViewRepresentable {
                 if observesPlaybackPresses { reportActivity(for: focusedItem) }
             default: break
             }
-            // Receiving an arrow at the end of a row is still activity. Reject
-            // recognition so UIKit alone performs navigation and press replay.
             return false
         }
 
@@ -263,8 +260,9 @@ public struct TVFocusActivityObserver: UIViewRepresentable {
                     let coordinates: any UICoordinateSpace = self
                     frame = coordinates.convert(item.frame, from: container.coordinateSpace)
                 } else if let parentView {
-                    // SwiftUI's virtual focus items use their hosting view's coordinates
-                    // without exposing a UIFocusItemContainer.
+                    // SwiftUI's virtual focus items can use their hosting
+                    // view's coordinates without exposing a
+                    // UIFocusItemContainer.
                     frame = parentView.convert(item.frame, to: self)
                 } else {
                     return nil

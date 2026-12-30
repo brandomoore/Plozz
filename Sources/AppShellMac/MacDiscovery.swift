@@ -16,8 +16,6 @@ extension MacLibrary {
     }
 }
 
-/// One unlocked activation. Neither an outgoing sheet nor a switch back to the same
-/// profile can authorize an operation against a replacement library.
 @MainActor
 final class MacDiscovery {
     struct Configuration {

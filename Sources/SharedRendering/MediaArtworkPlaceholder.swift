@@ -2,16 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// The neutral stand-in for media artwork that is missing or failed to load.
-///
-/// Shared by the native Mac, TV and mobile artwork loaders.
-///
-/// Normally text-free when a caption names the item. Surfaces that hide their
-/// captions supply a spoiler-safe title so missing artwork remains identifiable
-/// without changing the card's footprint.
-///
-/// Marked decorative so VoiceOver reads the card's real label instead of
-/// announcing an image.
 public struct MediaArtworkPlaceholder: View {
     package nonisolated static let revealDuration = 0.36
 
@@ -39,16 +29,6 @@ public struct MediaArtworkPlaceholder: View {
     private let titleColor: Color
     private let titleFont: Font
 
-    /// - Parameters:
-    ///   - tint: colour the wash and glyph derive from. Defaults to `.secondary`
-    ///     so the placeholder tracks the theme; pass an explicit colour where the
-    ///     backdrop isn't theme-controlled (e.g. over video).
-    ///   - glyphSize: point size of the glyph, so a small episode thumbnail
-    ///     and a full poster stay visually proportionate.
-    ///   - symbol: use `.media` when no playable content is represented. It
-    ///     draws an empty dashed box, without a fill or center glyph.
-    ///   - cornerRadius: matches the enclosing artwork's clipping radius.
-    ///   - title: identifying text only when no visible caption names the item.
     public init(
         tint: Color = .secondary,
         glyphSize: CGFloat = 40,
@@ -140,7 +120,6 @@ package struct ArtworkPlaceholderContent<Symbol: View>: View {
     }
 }
 
-/// A pending image has no failure glyph or title, including during its first fade.
 package struct MediaArtworkSkeleton: View {
     @Environment(\.themePalette) private var palette
     let cornerRadius: CGFloat

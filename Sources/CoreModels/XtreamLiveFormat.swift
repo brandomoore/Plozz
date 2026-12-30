@@ -12,8 +12,6 @@ public enum XtreamLiveFormat: String, CaseIterable, Sendable {
     }
 }
 
-/// Read by the editor and again when resolving a live channel. A changed
-/// preference neither rotates the credential nor interrupts current playback.
 public struct XtreamLiveFormatPreference: Sendable {
     private let key: String
 

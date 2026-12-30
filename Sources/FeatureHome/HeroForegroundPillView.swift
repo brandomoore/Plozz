@@ -1,26 +1,13 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import UIKit
 
-/// Shared visual tokens for the hero foreground's pills and paging-dot container, so
-/// both build an identical background for the selected `PillStyle`. The two flat
-/// styles (`clean`, `glassish`) never sample the backdrop; only `glass` uses a live
-/// `UIVisualEffectView`.
 enum HeroForegroundGlass {
-    /// Fully opaque theme-aware foreground ink. Explicit colors are used instead of
-    /// semantic secondary colors so the renderer never gets an implicit alpha.
     static func primaryInk() -> UIColor {
         UIColor { traits in
             traits.userInterfaceStyle == .light ? .black : .white
         }
     }
 
-    /// Body-copy ink for the hero description: the palette's 60% secondary tier,
-    /// expressed in UIKit.
-    ///
-    /// Replaces an opaque 0.78 / 0.22 ink that predated the palette tiers and
-    /// answered to nothing - it sat between 60% secondary and full primary, so
-    /// the Home hero's description was noticeably brighter than the detail
-    /// page's while meaning to be the same thing.
     static func descriptionInk() -> UIColor {
         UIColor { traits in
             traits.userInterfaceStyle == .light
@@ -29,9 +16,6 @@ enum HeroForegroundGlass {
         }
     }
 
-    /// Builds the live-glass effect view for the `.glass` style, or an effect-less
-    /// container (kept hidden by the caller, which draws a flat capsule instead) for
-    /// the flat styles.
     static func makeView() -> UIVisualEffectView {
         guard HeroForegroundConfig.useGlass else { return UIVisualEffectView(effect: nil) }
         if #available(tvOS 26.0, *) {
@@ -40,9 +24,6 @@ enum HeroForegroundGlass {
         return UIVisualEffectView(effect: UIBlurEffect(style: .dark))
     }
 
-    /// The flat idle-capsule fill. Theme-aware: a dark translucent tint in dark mode,
-    /// a light tint in light mode. Darkness is tunable via `PLZHERO_UIKIT_FILL` (0–1)
-    /// for live eyeballing; defaults to a moderately dark 0.5 in dark mode.
     static let fillAlpha: CGFloat = {
         if let raw = ProcessInfo.processInfo.environment["PLZHERO_UIKIT_FILL"],
            let a = Double(raw), a >= 0 {
@@ -59,10 +40,6 @@ enum HeroForegroundGlass {
         }
     }
 
-    /// The hairline border stroke for the flat capsule. A faint light edge in dark
-    /// mode (and a faint dark edge in light mode) to define the pill against art —
-    /// deliberately subtle. Alpha is tunable via `PLZHERO_UIKIT_BORDER` (0–1) for live
-    /// eyeballing; defaults to 0.10 and `0` removes the border entirely.
     static let borderAlpha: CGFloat = {
         if let raw = ProcessInfo.processInfo.environment["PLZHERO_UIKIT_BORDER"],
            let a = Double(raw), a >= 0 {
@@ -82,26 +59,9 @@ enum HeroForegroundGlass {
     }
 }
 
-/// One hero action **pill** rendered in UIKit (POC). Non-interactive — the SwiftUI
-/// overlay owns focus/selection/dispatch — but it draws the pill visual and the
-/// selected-highlight the same way the SwiftUI `heroPill` does:
-///
-/// * **Idle:** a Liquid Glass capsule (real UIKit `UIGlassEffect` on tvOS 26+,
-///   falling back to an ultra-thin blur that mirrors the SwiftUI `.ultraThinMaterial`
-///   path) with a white glyph/label.
-/// * **Selected + hero focused:** a bright white capsule with a dark glyph/label, a
-///   1.06 lift and a soft shadow, animated with the SwiftUI hero's 0.16 ease-out.
-///
-/// Progress pills (Play resume / active download) draw the shared inline capsule
-/// gauge (≈150pt, matching `ResumeProgressCapsule`) *between* the glyph and the
-/// trailing text, rather than a bar pinned to the bottom edge.
 final class HeroForegroundPillView: UIView {
-    /// Live-glass container, used only for the `.glass` style; hidden for the flat
-    /// styles, which draw the capsule on the view's own layer instead.
     private let glassView: UIVisualEffectView = HeroForegroundGlass.makeView()
     private let style = HeroForegroundConfig.pillStyle
-    /// Optional top-down highlight for the `.glassish` style — a faint sheen that
-    /// fakes glass without any live backdrop sampling.
     private let sheenLayer = CAGradientLayer()
     private let glyphView = UIImageView()
     private let textLabel = UILabel()
@@ -113,13 +73,7 @@ final class HeroForegroundPillView: UIView {
     static let labelVerticalInset: CGFloat = 4
     private let glyphTextGap: CGFloat = 12
     private let glyphSize: CGFloat = 30
-    /// Half the former 150 — the resume trailing now also carries the "S5 E12 • "
-    /// prefix, so a shorter bar keeps the pill from growing over-wide. Mirrors
-    /// `PlayResumeButtonLabel.capsuleWidth`.
     private let barWidth: CGFloat = 75
-    /// Matches `PlayResumeButtonLabel`'s resume bar height on tvOS heroes (the
-    /// SwiftUI detail hero passes `barHeight: 10`) so the UIKit home hero pill and
-    /// the SwiftUI detail hero render an identical bar.
     private let barHeight: CGFloat = 10
 
     private var pill: HeroForegroundModel.Pill?
@@ -137,8 +91,6 @@ final class HeroForegroundPillView: UIView {
         glassView.isHidden = (style != .glass)
         addSubview(glassView)
 
-        // Flat styles get a hairline border on the pill's own layer; `.glassish` adds
-        // a subtle top sheen behind the content.
         if style != .glass {
             layer.borderColor = HeroForegroundGlass.flatBorder().cgColor
             layer.borderWidth = HeroForegroundGlass.borderWidth
@@ -181,10 +133,6 @@ final class HeroForegroundPillView: UIView {
         self.pill = pill
         self.selected = selected
         prominent = pill.prominent
-        // tvOS: focus alone marks the active button, so a pill is only bright (white
-        // fill + dark ink) when it's the *selected* one and the hero holds focus —
-        // never an always-lit "primary" fill. (iOS/iPadOS keep a real filled primary
-        // via PlozziOSHeroActionButtonStyle, since they can't focus a button.)
         let bright = selected
 
         let tint: UIColor = bright ? .black : HeroForegroundGlass.primaryInk()
@@ -222,11 +170,9 @@ final class HeroForegroundPillView: UIView {
             progressTrack.isHidden = true
         }
 
-        // Idle = flat capsule (clean/glassish) or live glass; selected = bright white.
         applyBackgroundAppearance()
         setNeedsLayout()
 
-        // Only the lift scale animates as selection moves (matches SwiftUI 0.16 easeOut).
         let apply = { self.transform = selected ? CGAffineTransform(scaleX: 1.06, y: 1.06) : .identity }
         if selectionChanged {
             UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: apply)
@@ -242,16 +188,9 @@ final class HeroForegroundPillView: UIView {
         super.traitCollectionDidChange(previousTraitCollection)
         guard previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true,
               let pill else { return }
-        // Refresh explicit layer-backed colors when tvOS changes appearance.
         configure(pill, selected: selected)
     }
 
-    /// Resolves the pill background for the current style and selection:
-    /// * **selected** — a bright white capsule (dark ink), any glass/sheen hidden.
-    /// * **idle `.glass`** — the live `UIGlassEffect` view.
-    /// * **idle `.clean` / `.glassish`** — a flat theme-aware translucent fill on the
-    ///   view's own layer (plus a hairline border, and a sheen for `.glassish`), which
-    ///   never samples the moving backdrop so it stays on the ~17ms frame budget.
     private func applyBackgroundAppearance() {
         if selected {
             glassView.isHidden = true
@@ -270,9 +209,8 @@ final class HeroForegroundPillView: UIView {
         }
     }
 
-    /// The label's natural single-line width, ceil'd with a hair of slack so the
-    /// exact-fit capsule never truncates it (the sub-pixel remainder was showing as an
-    /// ellipsis, most visibly once a focused pill scales up).
+    /// Leave room for subpixel rounding or UILabel can ellipsize an exact fit when the focused
+    /// pill scales up.
     private func naturalTextWidth() -> CGFloat {
         guard !textLabel.isHidden, !(textLabel.text ?? "").isEmpty else { return 0 }
         let fit = textLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude,
@@ -280,11 +218,7 @@ final class HeroForegroundPillView: UIView {
         return ceil(fit.width) + 1
     }
 
-    /// The pill's natural size for the parent's manual row layout.
     func preferredSize() -> CGSize {
-        // Icon-only pills (no text, no progress bar) render as a perfect circle: a
-        // square whose side equals the capsule height, so the height/2 corner radius
-        // rounds it fully rather than leaving a stadium/oval.
         if textLabel.isHidden && progressTrack.isHidden {
             return CGSize(width: Self.minimumHeight, height: Self.minimumHeight)
         }
@@ -327,7 +261,6 @@ final class HeroForegroundPillView: UIView {
         }
 
         let midY = bounds.midY
-        // Icon-only circular pill: centre the glyph both axes.
         if !glyphView.isHidden && textLabel.isHidden && progressTrack.isHidden {
             glyphView.frame = CGRect(x: bounds.midX - glyphSize / 2,
                                      y: midY - glyphSize / 2,
@@ -343,10 +276,6 @@ final class HeroForegroundPillView: UIView {
         if !progressTrack.isHidden {
             progressTrack.frame = CGRect(x: x, y: midY - barHeight / 2, width: barWidth, height: barHeight)
             progressTrack.layer.cornerRadius = barHeight / 2
-            // Floor the RESUME fill at a single dot (one bar height → a circle) so
-            // any real progress reads as an intentional start, not a hairline
-            // sliver (matching ResumeProgressCapsule). A live download gauge is
-            // left exact so it isn't misrepresented at low percentages.
             let floorsFill = pill?.kind == .play
             let fillWidth: CGFloat
             if progressFraction <= 0 {
@@ -362,8 +291,6 @@ final class HeroForegroundPillView: UIView {
         }
         if !textLabel.isHidden {
             let remaining = bounds.width - x - hPadding
-            // Prefer the label's own natural width so it never truncates; only fall
-            // back to the (equal, by construction) remaining space if it's larger.
             let w = max(naturalTextWidth(), remaining)
             textLabel.frame = CGRect(x: x, y: 0, width: max(0, w), height: bounds.height)
         }

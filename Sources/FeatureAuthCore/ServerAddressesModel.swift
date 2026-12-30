@@ -78,8 +78,8 @@ public final class ServerAddressesModel {
         pairingServer = nil
         defer { if generation == current { isWorking = false } }
         do {
-            // Cleanup owns its own task so dismissing Settings cannot cancel the
-            // only revocation of this temporary verification login.
+            // Revocation must outlive the Settings task or dismissing the screen can
+            // leave the temporary verification login active.
             let cleanup = Task { [http] in
                 do {
                     try await SiloAuthentication(baseURL: session.server.baseURL, http: http)

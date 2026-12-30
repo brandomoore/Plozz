@@ -4,17 +4,6 @@ import CoreUI
 import FeatureHomeCore
 import SwiftUI
 
-/// Placeholder rail shown while a Home row's items are still loading.
-///
-/// Reuses `CoreUI.SkeletonCardView` — the same placeholder card tvOS's
-/// `HomeSkeletonView` renders — so both platforms share one definition of what a
-/// loading card looks like. Only the *rail* geometry is duplicated here, because
-/// the tvOS skeleton is built around overscan-safe screen padding and its own
-/// row metrics, while iOS uses `PlozziOSPageLayout` insets and `contentMargins`.
-///
-/// Geometry mirrors `PlozziOSHomeMediaRail` exactly (title font, title gap,
-/// visible media spacing, the same `cardSlotWidth`, and the same content margins).
-/// That 1:1 match is the point: when real items arrive, nothing reflows or jumps.
 struct PlozziOSHomeSkeletonRail: View {
     @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -23,9 +12,7 @@ struct PlozziOSHomeSkeletonRail: View {
     let title: Text
     let style: PosterCardView.Style
     var cardCount: Int = 8
-    /// Matches the row's caption preference so replacing placeholders preserves height.
     var showsCaption: Bool = CardCaptionSettings.default.showsLabels
-    /// Matches Continue Watching's narrower, deeper series-artwork card shape.
     var showsSeriesArtwork: Bool = false
     var isLibraryRow = false
     var isContinueWatching = false
@@ -47,15 +34,12 @@ struct PlozziOSHomeSkeletonRail: View {
             in: viewport, metrics: metrics, sizeClass: horizontalSizeClass, cardStyle: cardStyle, isPoster: style == .poster
         ) : metrics.cardSlotWidth(for: style, cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork)
         let pitch = width + spacing + (isLibraryRow && cardStyle == .framed ? 2 * metrics.cardInset : 0)
-        // The default eight placeholders can end before a dense iPad rail's trailing edge.
         let count = metrics.alignsHomeRails ? max(cardCount, Int(ceil(viewport / pitch))) : cardCount
         return PlozziOSMediaSection(
             title: title, artworkInset: !isLibraryRow && cardStyle == .framed ? metrics.cardInset : 0,
             reservesBrowseSpace: !isLibraryRow
         ) {
             ScrollView(.horizontal) {
-                // Match loaded rails: retain eager vertical sizing, but don't
-                // construct cards clipped beyond each horizontal viewport.
                 LazyHStack(alignment: .top, spacing: spacing) {
                     ForEach(0..<count, id: \.self) { _ in
                         if isLibraryRow {
@@ -83,24 +67,12 @@ struct PlozziOSHomeSkeletonRail: View {
                 for: .scrollContent
             )
             .plozziOSMediaRailClearance()
-            // The placeholders are not content the viewer can act on.
             .scrollDisabled(true)
             .accessibilityHidden(true)
         }
     }
 }
 
-/// Placeholder for the Home hero, mirroring tvOS's `HomeHeroSkeletonView`.
-///
-/// Placement comes from `PlozziOSHeroForegroundPlacement`, the same modifier the
-/// real foreground uses, so the two cannot drift as screen sizes change — an
-/// earlier version copied the constants by hand and sat visibly lower and
-/// further indented than the content it stood in for. Only the hero's height is
-/// applied here, from the same `PlozziOSHeroMetrics.height` the carousel uses.
-///
-/// No backdrop: the artwork area stays empty while loading rather than flashing
-/// a placeholder colour across the screen, and the shimmer is confined to the
-/// small shapes — both as tvOS does it.
 struct PlozziOSHomeHeroSkeleton: View {
     @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.themePalette) private var palette
@@ -114,12 +86,6 @@ struct PlozziOSHomeHeroSkeleton: View {
     private var isCompact: Bool { style == .compactPortrait }
 
     var body: some View {
-        // Establish the stage FIRST, then place the column inside it — mirroring
-        // the real carousel, where the ZStack holding the foreground is what
-        // carries `.frame(height: heroHeight)`. Applying the height *after* the
-        // placement instead left the placement's `maxHeight: .infinity` resolving
-        // against an unbounded scroll proposal, so the column was sized to its
-        // content and then re-centred rather than pinned to the hero's bottom.
         Color.clear
             .frame(
                 height: PlozziOSHeroMetrics.height(
@@ -133,16 +99,12 @@ struct PlozziOSHomeHeroSkeleton: View {
             )
             .overlay {
                 column
-                    // The SAME placement the real foreground uses — not a copy of
-                    // its numbers. See `PlozziOSHeroForegroundPlacement`.
                     .plozziOSHeroForegroundPlacement(style: style, logoSize: logoSize)
             }
             .shimmering()
             .accessibilityHidden(true)
     }
 
-    /// Mirrors `PlozziOSHomeHeroForeground`: the metadata block, then the action
-    /// row, in a 12pt VStack.
     private var column: some View {
         VStack(alignment: isCompact ? .center : .leading, spacing: 12) {
             metadataBlock
@@ -150,21 +112,15 @@ struct PlozziOSHomeHeroSkeleton: View {
         }
     }
 
-    /// Mirrors `PlozziOSHeroMetadata`'s 9pt VStack: title/logo, genres line,
-    /// overview.
     private var metadataBlock: some View {
         VStack(alignment: isCompact ? .center : .leading, spacing: 9) {
-            // Title block — the real hero shows a logo capped at this height, or
-            // a two-line .largeTitle. Reserve the same box.
             if isRunningOnMac {
                 let budget = HeroLogoSizing.Layout.desktop.budget
                 bar(width: budget.width * logoSize.scale, height: budget.height * logoSize.scale)
             } else {
                 bar(width: isCompact ? 260 : 380, height: isCompact ? 95 : 130)
             }
-            // Genres — .subheadline, one line.
             textBar(font: .subheadline, width: isCompact ? 220 : 300)
-            // Overview — .subheadline, up to three lines.
             textBar(font: .subheadline, width: isRunningOnMac ? 360 : (isCompact ? 300 : 460))
             textBar(font: .subheadline, width: isRunningOnMac ? 320 : (isCompact ? 280 : 430))
             if !isRunningOnMac {
@@ -173,10 +129,6 @@ struct PlozziOSHomeHeroSkeleton: View {
         }
     }
 
-    /// Mirrors the action row: pills whose height is driven by the same
-    /// `.headline` label plus the hero action fallback's 12pt vertical
-    /// padding and 48pt floor, so the row grows with Dynamic Type exactly as the
-    /// real buttons do.
     private var actionRow: some View {
         HStack(spacing: 12) {
             pill(width: 150)
@@ -184,10 +136,6 @@ struct PlozziOSHomeHeroSkeleton: View {
         }
     }
 
-    /// A bar sized to a real font's line height, so Dynamic Type scales the
-    /// placeholder exactly like the text it stands in for. Fixed point heights
-    /// were what made the content jump when the real hero replaced it — they
-    /// only matched at the smallest text size.
     private func textBar(font: Font, width: CGFloat) -> some View {
         Text(verbatim: " ")
             .font(font)

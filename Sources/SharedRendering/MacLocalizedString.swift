@@ -2,7 +2,6 @@
 import Foundation
 
 extension LocalizedStringResource {
-    /// Resolve at the AppKit or media-metadata boundary, never when storing the resource.
     package func macString(locale: Locale) -> String {
         var resource = self
         resource.locale = locale

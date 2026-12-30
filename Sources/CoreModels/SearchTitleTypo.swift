@@ -1,6 +1,5 @@
 import Foundation
 
-/// A last-resort *lookup*, not an identity rule. Never merge media by spelling.
 public struct SearchTitleTypo: Sendable {
     public static let resultLimit = 3
     public let words: [String]
@@ -18,9 +17,6 @@ public struct SearchTitleTypo: Sendable {
             && !word.allSatisfy { "ivxlcdm".contains($0) }
     }
 
-    /// One letter inserted, dropped, substituted, or swapped with its neighbor
-    /// in exactly one long word. Require the same first two letters and all
-    /// other words (including sequel numbers) in the same order.
     public func accepts(_ normalizedTitle: String) -> Bool {
         guard normalizedTitle.utf8.count <= 100 else { return false }
         let parts = normalizedTitle.split(separator: " ")

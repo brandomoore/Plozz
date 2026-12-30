@@ -1,28 +1,13 @@
 import Foundation
 
-/// How the player handles skip markers (intros, credits, recaps, previews,
-/// commercials). These persisted modes also describe the resolved player
-/// behavior; Settings separates enablement, automatic behavior and timing.
-///
-///  * `.off` — never skip; markers aren't even fetched.
-///  * `.on` — show a focusable **Skip** button while inside a marker (manual).
-///  * `.autoDelay` — show the Skip button, then skip automatically after a short
-///    grace period if the viewer doesn't act (the button is the chance to skip
-///    immediately, or swipe-up to cancel the auto-skip).
-///  * `.autoInstant` — skip the moment playback enters a marker, with only a
-///    brief on-screen "Skipping…" notice.
 public enum SkipIntrosMode: String, Codable, CaseIterable, Sendable {
     case off
     case on
     case autoDelay
     case autoInstant
 
-    /// Seconds of playback the Skip button stays before `.autoDelay` jumps. Tied
-    /// to playback position (not wall-clock) so it pauses with the video and the
-    /// button's countdown ring depletes in lock-step.
     public static let autoSkipDelay: TimeInterval = 5
 
-    /// Short label for the settings picker / summaries.
     public var title: LocalizedStringResource {
         switch self {
         case .off:
@@ -52,8 +37,6 @@ public enum SkipIntrosMode: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// One-line explanation shown beneath the focused option in settings. Worded
-    /// for any kind of marker, since the same modes apply to each.
     public var detail: LocalizedStringResource {
         switch self {
         case .off:
@@ -83,15 +66,11 @@ public enum SkipIntrosMode: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Whether skip markers should be fetched at all (any mode except Off).
     public var fetchesMarkers: Bool { self != .off }
 
-    /// Whether the player skips without a button press (delay or instant).
     public var isAutomatic: Bool { self == .autoDelay || self == .autoInstant }
 }
 
-/// The skip mode for each marker kind, as the player acts on it: one ``base``
-/// mode for every kind, except where the viewer chose a kind's mode separately.
 public struct SkipMarkerModes: Equatable, Sendable {
     public var base: SkipIntrosMode
     public var overrides: [MediaSegment.Kind: SkipIntrosMode]
@@ -111,7 +90,6 @@ public struct SkipMarkerModes: Equatable, Sendable {
 
     public static let allOff = SkipMarkerModes(base: .off)
 
-    /// The mode for segments of `kind`. Unknown segments are never offered.
     public func mode(for kind: MediaSegment.Kind) -> SkipIntrosMode {
         guard kind.isSkippable else { return .off }
         let mode = overrides[kind] ?? base
@@ -127,7 +105,6 @@ public struct SkipMarkerModes: Equatable, Sendable {
         return delay.isFinite ? min(30, max(1, delay)) : SkipIntrosMode.autoSkipDelay
     }
 
-    /// Whether any kind wants markers fetched.
     public var fetchesMarkers: Bool {
         MediaSegment.Kind.skippable.contains { mode(for: $0).fetchesMarkers }
     }

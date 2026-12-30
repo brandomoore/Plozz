@@ -7,18 +7,12 @@ import MediaTransportHTTP
 import MediaTransportWebDAV
 import Observation
 
-/// Which credential the user is adding a WebDAV share with.
 enum WebDAVAuthMode: String, CaseIterable, Sendable {
     case anonymous
     case usernamePassword
     case bearer
 }
 
-/// Drives the "Add a WebDAV share" flow: enter address + credentials, preflight
-/// TLS (with explicit trust-on-first-use approval for a self-signed cert over
-/// HTTPS), browse folders via PROPFIND, and confirm. All network work goes
-/// through an injected ``WebDAVOnboardingProbing`` so the state machine is
-/// unit-testable offline; the real probe is validated on-device.
 @MainActor
 @Observable
 final class AddWebDAVShareViewModel {
@@ -29,7 +23,6 @@ final class AddWebDAVShareViewModel {
         case done(WebDAVShareConfiguration)
     }
 
-    // Inputs
     var address = ""
     var authMode: WebDAVAuthMode = .anonymous
     var username = ""
@@ -37,38 +30,29 @@ final class AddWebDAVShareViewModel {
     var bearerToken = ""
     var displayName = ""
 
-    // State
     private(set) var step: Step = .enterAddress
     private(set) var isWorking = false
     private(set) var errorMessage: LocalizedStringResource?
     private(set) var folders: [WebDAVOnboardingFolder] = []
     private(set) var currentPath = "/"
 
-    /// The finished config, published when the user confirms a folder.
     private(set) var configuration: WebDAVShareConfiguration?
 
     private let probe: any WebDAVOnboardingProbing
-    /// The approved trust decision for the active attempt.
     private var trust: WebDAVOnboardingTrust = .system
-    /// Approved leaf pin, if any (carried into the final configuration).
     private var approvedPin: Data?
 
-    /// An immutable snapshot of the inputs for one connection attempt. Captured
-    /// when the user taps Connect so that editing the address/credentials while
-    /// an async preflight/validate is in flight can never send the new
-    /// credential to the old origin (or vice versa).
+    /// Capture credentials and origin together before preflight so edits during an await cannot
+    /// send new credentials to the old server.
     private struct Attempt {
         let base: URL
         let origin: TransportOrigin
         let originURL: URL
-        /// Percent-encoded path the user entered (browse starts here).
         let enteredPath: String
         let credential: WebDAVCredential
         let shareAuth: AppState.WebDAVShareAuth
     }
     private var attempt: Attempt?
-    /// Bumped on every user-initiated step (connect / approve / navigate) so a
-    /// late-arriving response from a superseded request is ignored.
     private var generation = 0
 
     init(probe: any WebDAVOnboardingProbing = WebDAVOnboardingProbe()) {
@@ -86,22 +70,15 @@ final class AddWebDAVShareViewModel {
         }
     }
 
-    /// Non-nil only when the entered address is plain `http://` AND a credential
-    /// (not anonymous) is selected — so the user is told their credential will
-    /// be sent unencrypted. Never shown for `https://`.
     var insecureHTTPWarning: String? {
         guard !isAnonymous, let (_, origin) = parseAddress(), !origin.isSecure else { return nil }
         return "This uses http://, so your username, password, or token is sent unencrypted. "
             + "On a trusted home network that’s usually fine; use https:// to encrypt it."
     }
 
-    /// Parsed base URL + normalized origin, or nil if the address is invalid.
-    /// Rejects userinfo/query/fragment up front (defense-in-depth; AppState
-    /// re-checks at persistence).
     private func parseAddress() -> (base: URL, origin: TransportOrigin)? {
         var raw = address.trimmingCharacters(in: .whitespaces)
         guard !raw.isEmpty else { return nil }
-        // Default to https when no scheme is typed.
         if !raw.lowercased().hasPrefix("http://"), !raw.lowercased().hasPrefix("https://") {
             raw = "https://" + raw
         }
@@ -143,8 +120,6 @@ final class AddWebDAVShareViewModel {
         }
     }
 
-    /// Snapshots the current inputs into an immutable attempt (or nil if the
-    /// address is invalid).
     private func makeAttempt() -> Attempt? {
         guard let (base, origin) = parseAddress(), let originURL = origin.originURL else { return nil }
         let basePath = URLComponents(url: base, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
@@ -171,8 +146,6 @@ final class AddWebDAVShareViewModel {
             errorMessage = Self.message(for: .invalidURL)
             return
         }
-        // Credentials over plain http are allowed (LAN media share); the view
-        // shows `insecureHTTPWarning` so the user knows they're unencrypted.
         self.attempt = attempt
         generation += 1
         let gen = generation
@@ -180,8 +153,6 @@ final class AddWebDAVShareViewModel {
         isWorking = true
         defer { if gen == generation { isWorking = false } }
 
-        // HTTPS: preflight trust first so a self-signed cert is approved before
-        // any credential is sent.
         if attempt.origin.isSecure {
             let result = await probe.preflightTrust(url: attempt.base)
             guard gen == generation else { return } // superseded
@@ -204,7 +175,6 @@ final class AddWebDAVShareViewModel {
         await validateAndBrowse(attempt: attempt, generation: gen)
     }
 
-    /// User approved the captured certificate fingerprint (trust-on-first-use).
     func approveTrust() async {
         guard case .confirmTrust(let sha256) = step, let attempt else { return }
         trust = .pinnedLeaf(sha256: sha256)
@@ -245,8 +215,6 @@ final class AddWebDAVShareViewModel {
         }
     }
 
-    /// Navigates the folder picker to `path`. Supersedes any in-flight browse so
-    /// an out-of-order response can't overwrite a newer selection.
     func loadFolders(at path: String) async {
         guard let attempt else { return }
         generation += 1
@@ -273,8 +241,6 @@ final class AddWebDAVShareViewModel {
         }
     }
 
-    /// Builds a URL at `encodedPath` on `origin`. `encodedPath` is a
-    /// percent-encoded path (safe to assign to `percentEncodedPath`).
     private func url(origin: URL, encodedPath: String) -> URL? {
         guard var components = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
             return nil
@@ -283,7 +249,6 @@ final class AddWebDAVShareViewModel {
         return components.url
     }
 
-    /// Confirms the current folder as the share root, producing the final config.
     func useCurrentFolder() {
         guard let attempt, let baseURL = url(origin: attempt.originURL, encodedPath: currentPath) else {
             errorMessage = Self.message(for: .invalidURL)
@@ -330,7 +295,6 @@ final class AddWebDAVShareViewModel {
 }
 
 private extension TransportOrigin {
-    /// The scheme://host[:port] URL with no path, for folder-browse requests.
     var originURL: URL? {
         var components = URLComponents()
         components.scheme = scheme

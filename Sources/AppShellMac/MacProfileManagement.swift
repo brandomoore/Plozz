@@ -100,7 +100,6 @@ private struct MacProfileAccount: View {
 }
 
 private extension View {
-    // Keep each switch in its own reusable list row, even within a group.
     func profileAccessRow(first: Bool = true, last: Bool = true) -> some View {
         let top = first ? CardGeometry.contentRadius : 0
         let bottom = last ? CardGeometry.contentRadius : 0
@@ -180,7 +179,6 @@ struct MacProfileManagement: View {
                         }
                     }
                 }
-                // Scope the draft and PIN proof above the list, not to its reusable rows.
                 .id(profile.id)
                 .id(ObjectIdentifier(household))
             } else {
@@ -217,7 +215,6 @@ struct MacProfileManagement: View {
     }
 }
 
-// AppKit list footers have a fixed height, even when the explanation wraps.
 private struct MacProfileExplanation: View {
     let text: LocalizedStringResource
 
@@ -301,7 +298,6 @@ private struct MacProfileDraft<HouseholdActions: View>: View {
         .task(id: edit.canEditAccess) {
             if edit.canEditAccess { access = session.libraryAccess(for: edit.profile) }
         }
-        // A shortcut on a lazy list row only exists while that row is mounted.
         HStack(spacing: 12) {
             if let failure { Text(failure) }
             Spacer()

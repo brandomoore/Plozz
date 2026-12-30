@@ -35,10 +35,8 @@ public enum LibraryFilter: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Independent genre/year facets intersect the selected quick filter.
 public struct LibraryFilters: Codable, Hashable, Sendable {
     public var filter: LibraryFilter
-    /// Server genre label, not a provider-local tag ID.
     public var genre: String?
     public var year: Int?
 
@@ -127,12 +125,10 @@ public struct LibraryQueryCapabilities: Equatable, Sendable {
     }
 }
 
-/// Original server sort inputs, separate from externally enriched display ratings.
 public struct LibrarySortValues: Codable, Hashable, Sendable {
     public var sortName: String?
     public var dateAdded: Date?
     public var lastEpisodeDateAdded: Date?
-    /// Ratings use a common 0...100 scale.
     public var audienceRating: Double?
     public var criticRating: Double?
     public var userRating: Double?
@@ -163,8 +159,6 @@ public struct LibrarySortValues: Codable, Hashable, Sendable {
     }
 }
 
-/// Native queries remain paged. Only explicitly requested unsupported options
-/// use the lightweight inventory; ordinary browsing never starts an inventory.
 public protocol MediaLibraryQueryProviding: MediaProvider, MediaSortFieldProviding {
     func prepareLibraryQueryCapabilities() async throws
     func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind)
@@ -193,8 +187,6 @@ extension MediaLibraryQueryProviding {
             && libraryQueryCapabilities(in: containerID, kind: kind).usesRegularEpisodeCounts
     }
 
-    /// Direct provider callers use the same bounded index as the library grid.
-    /// Applying a server watch predicate before projection would lose eligible titles.
     package func projectedLibraryPage(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage? {
         guard needsWatchProjection(in: containerID, kind: kind, page: page) else { return nil }
         return try await LibraryQuerySession(provider: self, containerID: containerID, kind: kind)
@@ -221,7 +213,6 @@ extension MediaLibraryQueryProviding {
     }
 }
 
-/// Source identity belongs to this failure, never a provider-wide last-error slot.
 public struct LibrarySourceFailure: Error, Sendable, CustomStringConvertible {
     public let underlyingError: any Error
     public let servers: [MediaServer]
@@ -258,8 +249,6 @@ public struct LibraryQueryReference: Sendable {
     }
 }
 
-/// An inventory retains IDs and query facts, never posters, full descriptions,
-/// cast lists, subtitle tracks, or authenticated resource URLs.
 public struct LibraryQueryRecord: Sendable {
     public var reference: LibraryQueryReference
     public var title: String
@@ -362,8 +351,6 @@ public struct LibraryQueryRecord: Sendable {
     }
 
     static func isInProgress(_ item: MediaItem) -> Bool {
-        // A series can have an active episode without a completed episode (or
-        // a known runtime). Its completion fraction is not a playback offset.
         !item.isPlayed && ((item.resumePosition ?? 0) > 0 || (item.playedPercentage ?? 0) > 0
             || (item.librarySortValues?.episodeWatchRollup == true && item.hasBeenPlayed))
     }
@@ -517,7 +504,6 @@ public struct LibraryQueryRecord: Sendable {
         case .plays: order = compare(values?.playCount, other.values?.playCount)
         case .lastPlayed: order = compare(lastPlayed, other.lastPlayed)
         case .random:
-            // A stable inventory order, rather than reshuffling every page.
             order = compare(Self.randomRank(reference.id), Self.randomRank(other.reference.id))
         }
         if let order { return order }

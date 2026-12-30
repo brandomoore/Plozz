@@ -19,7 +19,8 @@ public struct M3UPlaylistChannel: Codable, Sendable {
     public let groups: [String]
     public internal(set) var replayTemplate: M3UReplayTemplate? = nil
 
-    // Raw templates are persisted separately by the encrypted source catalog, never as channel metadata.
+    // Raw replay templates belong only in the encrypted source catalog, never in serialized
+    // channel metadata.
     private enum CodingKeys: String, CodingKey {
         case id, number, name, category, symbol, accent, tagline, logoURL, streamURL, logoNeedsDarkBackground
         case guideID, guideName, httpHeaders, language, country, groups

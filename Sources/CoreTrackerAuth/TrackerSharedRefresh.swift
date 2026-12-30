@@ -1,7 +1,6 @@
 import CoreSecureStore
 import Foundation
 
-/// A server change tag is an opaque compare-and-swap capability, not a clock.
 public struct TrackerSharedRecord: Sendable {
     public let value: Data
     public let version: Data
@@ -12,8 +11,6 @@ public struct TrackerSharedRecord: Sendable {
     }
 }
 
-/// Implementations must use a private, end-to-end encrypted channel. A successful
-/// conditional write must be acknowledged by the server before returning.
 public protocol TrackerSharedRefreshTransport: Sendable {
     func accountID() async throws -> String
     func read(scope: String, accountID: String) async throws -> TrackerSharedRecord?
@@ -42,8 +39,8 @@ public enum TrackerSharedRefreshError: Error, Equatable {
 
 }
 
-/// Persisted only in device-local Keychain. Includes the successor BEFORE trying
-/// to publish it, so a failed cloud write can resume without another exchange.
+/// Save the successor in the device-local Keychain before cloud publication so a failed upload can
+/// resume without repeating the exchange.
 public protocol TrackerSharedRefreshJournal: Sendable {
     func read(scope: String) throws -> Data?
     func write(_ value: Data, scope: String) throws
@@ -65,7 +62,6 @@ public struct SecureTrackerSharedRefreshJournal: TrackerSharedRefreshJournal {
     }
 
     private func key(_ scope: String) -> String {
-        // Scope contains service/profile identifiers, never credential material.
         Data(scope.utf8).base64EncodedString()
     }
 }
@@ -89,9 +85,6 @@ public struct TrackerSharedRefreshConfiguration: Sendable {
     }
 }
 
-/// Installed synchronously before constructing the app's Trakt services. Keeping
-/// this selection independent of the settings-sync toggle prevents a disabled
-/// toggle or cloud outage from silently enabling an unsafe local refresh.
 public final class TrackerSharedRefresh: @unchecked Sendable {
     public static let shared = TrackerSharedRefresh()
     private let lock = NSLock()
@@ -113,8 +106,6 @@ public final class TrackerSharedRefresh: @unchecked Sendable {
         return configuration
     }
 
-    /// Remote push payloads are hints only. Re-read the current CAS record instead
-    /// of letting an old/out-of-order push overwrite a newer local grant.
     public func synchronize(store: any TrackerTokenStoring) async throws {
         try await TrackerTokenCoordinator.shared.synchronizeShared(store: store.snapshot())
     }

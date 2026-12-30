@@ -3,8 +3,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Samples only the initial cover group before publication. Plex often omits
-/// dimensions; use the normal authenticated artwork path rather than guess from a URL.
 public enum CollectionCoverArtwork {
     public static func preparing(_ items: [MediaItem]) async throws -> [MediaItem] {
         try await preparing(items, loadAspectRatio: measure)

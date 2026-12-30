@@ -2,7 +2,7 @@ import CoreModels
 import Foundation
 
 extension MDBListHistoryExportTarget {
-    // /sync/state supports only TMDb IDs for individual episodes.
+    // MDBList's /sync/state accepts only TMDb IDs for individual episodes.
     var exportID: Int? { season == nil ? ids.tmdb : episodeIDs?.tmdb }
 }
 

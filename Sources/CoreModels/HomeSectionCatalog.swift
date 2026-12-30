@@ -1,7 +1,5 @@
 import Foundation
 
-/// Available Home sections adapt existing row feeds; this catalog never owns
-/// playback or persisted preferences. The separately configured Hero is pinned.
 public struct HomeSectionCatalog: Equatable, Sendable {
     public let choices: [HomeRowChoice]
 

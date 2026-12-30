@@ -1,28 +1,13 @@
 import Foundation
 
 // MARK: - Subtitle search accessibility preferences
-//
-// Mirrors the 4-level SDH (hearing-impaired) and Forced preferences that Plex's
-// subtitle-search API exposes (`hearingImpaired` / `forced`, values 0–3). Modelled
-// once in CoreModels so the same intent drives every backend:
-//   • Plex — passed through natively as the search query parameters.
-//   • Jellyfin / SMB — applied client-side (the search endpoint / file list has no
-//     equivalent knob), by filtering + ranking the candidate list.
-// Kept accessibility-forward: a viewer who needs SDH sets it once, per profile.
 
-/// How SDH tracks are selected for playback and subtitle searches. Raw
-/// values are the Plex `hearingImpaired` parameter (0–3).
 public enum HearingImpairedPreference: Int, Codable, CaseIterable, Sendable {
-    /// Prefer non-SDH subtitles (SDH allowed, ranked lower). Plex default.
     case preferNonSDH = 0
-    /// Prefer SDH subtitles (ranked higher).
     case preferSDH = 1
-    /// Only surface SDH subtitles.
     case onlySDH = 2
-    /// Only surface non-SDH subtitles.
     case onlyNonSDH = 3
 
-    /// The Plex `hearingImpaired` query value.
     public var plexParameterValue: Int { rawValue }
 
     public var displayName: LocalizedStringResource {
@@ -75,12 +60,8 @@ public enum HearingImpairedPreference: Int, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Whether this preference *restricts* the pool to one SDH-ness (the "Only"
-    /// levels) rather than merely re-ranking.
     public var isExclusive: Bool { self == .onlySDH || self == .onlyNonSDH }
 
-    /// Whether an SDH candidate is *allowed* under this preference (the "Only"
-    /// levels filter; "Prefer" levels allow everything).
     public func allows(isHearingImpaired: Bool) -> Bool {
         switch self {
         case .onlySDH: return isHearingImpaired
@@ -89,7 +70,6 @@ public enum HearingImpairedPreference: Int, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// A rank contribution (higher = better) for an SDH-ness under this preference.
     public func rank(isHearingImpaired: Bool) -> Int {
         switch self {
         case .preferSDH, .onlySDH: return isHearingImpaired ? 1 : 0
@@ -98,17 +78,10 @@ public enum HearingImpairedPreference: Int, Codable, CaseIterable, Sendable {
     }
 }
 
-/// How forced subtitle candidates are treated in a search. Raw values are the
-/// Plex `forced` parameter (0–3). A "forced" subtitle only covers foreign-language
-/// passages (e.g. aliens speaking in a sci-fi film).
 public enum ForcedSubtitlePreference: Int, Codable, CaseIterable, Sendable {
-    /// Prefer non-forced (full) subtitles. Plex default.
     case preferNonForced = 0
-    /// Prefer forced subtitles.
     case preferForced = 1
-    /// Only surface forced subtitles.
     case onlyForced = 2
-    /// Only surface non-forced subtitles.
     case onlyNonForced = 3
 
     public var plexParameterValue: Int { rawValue }
@@ -151,8 +124,6 @@ public enum ForcedSubtitlePreference: Int, Codable, CaseIterable, Sendable {
                 comment: "Explanation shown under the Prefer Forced subtitle search option."
             )
         case .onlyForced:
-            // Natural key collides with `SubtitleMode.forcedOnly.detail` — deliberately
-            // shared, single catalog entry (see note there).
             return LocalizedStringResource(
                 "Only show forced subtitles for foreign-language passages.",
                 comment: "Explanation that only forced (foreign-language-passage) subtitles are shown; used for both the subtitle display mode and the subtitle search preference."
@@ -183,8 +154,6 @@ public enum ForcedSubtitlePreference: Int, Codable, CaseIterable, Sendable {
     }
 }
 
-/// The combined SDH + Forced search preference, applied uniformly to every
-/// provider's subtitle-search results.
 public struct SubtitleSearchPreference: Codable, Equatable, Sendable {
     public var hearingImpaired: HearingImpairedPreference
     public var forced: ForcedSubtitlePreference
@@ -199,10 +168,6 @@ public struct SubtitleSearchPreference: Codable, Equatable, Sendable {
 
     public static let `default` = SubtitleSearchPreference()
 
-    /// A copy whose forced preference is overridden to "only forced" when the
-    /// content-type subtitle mode is Forced-Only — so the mode and the preference
-    /// can never contradict (the mode is the single source of truth for the
-    /// forced-only gate; the preference only refines ranking otherwise).
     public func resolvedForcedOnly(mode: SubtitleMode) -> SubtitleSearchPreference {
         guard mode == .forcedOnly else { return self }
         return SubtitleSearchPreference(hearingImpaired: hearingImpaired, forced: .onlyForced)

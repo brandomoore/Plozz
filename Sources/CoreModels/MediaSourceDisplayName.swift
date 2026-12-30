@@ -1,12 +1,8 @@
 import Foundation
 
-/// Display-only names from provider labels, file paths, or streaming locators.
-/// Never use the result to construct a playback URL or provider identity.
 public enum MediaSourceDisplayName {
     private static let fileNameQueryKeys: Set<String> = ["filename", "file_name"]
 
-    /// Unlike a filename, a formatter can use spaced slashes to separate languages.
-    /// Reject locators and opaque identifiers rather than displaying their raw text.
     static func serverDescription(from rawValue: String?) -> String? {
         guard let value = nonempty(rawValue),
               !value.contains("://"), !value.contains("\\"), !value.contains("?"),
@@ -37,7 +33,6 @@ public enum MediaSourceDisplayName {
                       !first.properties.isEmojiPresentation else { break }
                 wrapped += continuation
             }
-            // Only join continuation text when it completes a file, not another description field.
             return name(from: hasMediaExtension(wrapped) ? wrapped : release)
         }
         if lines.count > 1, !value.contains("://"), !value.contains("?") {
@@ -47,15 +42,12 @@ public enum MediaSourceDisplayName {
                 return name(from: file)
             }
             if let fieldsStart = trimmed.firstIndex(where: isDescriptionField) {
-                // Structured descriptions can have a decorated title but no filename.
-                // Keep that title, not repeated language, quality or source-status rows.
                 return trimmed[..<fieldsStart].lazy
                     .filter { !$0.isEmpty && !isResolutionHeader($0) }
                     .compactMap { name(from: undecoratedTitle($0)) }
                     .first
             }
         }
-        // A bare key/value query is not a display label, even without a URL prefix.
         let isQueryOnly = value.range(
             of: #"^[^/?&#\\:\s=]+\s*="#, options: .regularExpression
         ) != nil
@@ -64,8 +56,8 @@ public enum MediaSourceDisplayName {
             guard let component = basename(value), !isOpaqueComponent(component) else { return nil }
             return value
         }
-        // Raw line breaks make Foundation re-escape existing percent sequences.
-        // Remove display wrapping before decoding, never decode the result twice.
+        // Raw line breaks make Foundation escape existing percent sequences again, so strip
+        // wrapping before decoding once.
         let locator = value.components(separatedBy: .newlines).joined()
         guard let components = URLComponents(string: isQueryOnly ? "?" + locator : locator) else {
             return nil
@@ -86,8 +78,6 @@ public enum MediaSourceDisplayName {
     }
 
     private static func isResolutionHeader(_ line: String) -> Bool {
-        // Ratings use partial circles, emoji variation selectors and fractions,
-        // not just full circles. Require the entire suffix to be decoration.
         line.range(
             of: #"^(?:[248]K|[0-9]{3,4}[pi]|UHD|FHD|HD|SD)[\s\p{S}\p{P}\p{M}\p{No}]*$"#,
             options: [.regularExpression, .caseInsensitive]
@@ -114,8 +104,6 @@ public enum MediaSourceDisplayName {
         for item in components.queryItems ?? [] {
             let key = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             guard fileNameQueryKeys.contains(key) else { continue }
-            // Decode once through URLComponents. Never guess a filename from
-            // unrelated values or display a nested locator as a filename.
             guard let value = nonempty(item.value),
                   !value.hasPrefix("//"), !value.contains("?"),
                   value.rangeOfCharacter(from: .controlCharacters) == nil,
@@ -131,13 +119,11 @@ public enum MediaSourceDisplayName {
         name(from: path).flatMap(basename)
     }
 
-    /// Invisible break opportunities for long dot/underscore-separated filenames; never a stored filename.
     public static func wrappingFileName(_ value: String) -> String {
         value.replacingOccurrences(of: ".", with: ".\u{200B}")
             .replacingOccurrences(of: "_", with: "_\u{200B}")
     }
 
-    /// Named languages in an explicit source-description field, not inferred tracks or filename hints.
     public static func declaredAudioLanguages(from rawValue: String?) -> [String] {
         guard let description = nonempty(rawValue) else { return [] }
         var languages: [String] = []
@@ -164,7 +150,6 @@ public enum MediaSourceDisplayName {
                 .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
                 .filter { !$0.isEmpty && $0 != "multi" && $0 != "multilingual" }
             let codes = tokens.compactMap { declaredLanguageCodes[$0] }
-            // A globe alone also labels regions, subtitles, and mixed technical rows.
             guard codes.count == tokens.count else { continue }
             for code in codes where !languages.contains(code) { languages.append(code) }
         }
@@ -187,8 +172,6 @@ public enum MediaSourceDisplayName {
         return header.compactMap { compactAudioFlagLanguages[$0] }
     }
 
-    // Language flags in the bridge's explicit "<flags> • 💾 <size>" header, not country inference.
-    // Ambiguous regional variants such as Canada do not add a distinct language.
     private static let compactAudioFlagLanguages: [Character: String] = [
         "🇫🇷": "fr", "🇬🇧": "en", "🇺🇸": "en", "🇪🇸": "es", "🇩🇪": "de",
         "🇮🇹": "it", "🇵🇹": "pt", "🇧🇷": "pt", "🇳🇱": "nl", "🇸🇪": "sv",
@@ -215,7 +198,6 @@ public enum MediaSourceDisplayName {
         return result
     }()
 
-    /// An explicitly byte-unit size in a source description, never a bitrate or filename token.
     public static func declaredFileSizeBytes(from rawValue: String?) -> Int64? {
         guard var description = nonempty(rawValue) else { return nil }
         for marker in ["🗂", "📁", "📂"] {
@@ -268,8 +250,6 @@ public enum MediaSourceDisplayName {
     }
 
     private static func isOpaqueComponent(_ value: String) -> Bool {
-        // Preserve real filenames, Unicode and prose. Only long, unbroken
-        // identifier-shaped components are excluded from display.
         guard !hasMediaExtension(value) else { return false }
         let unwrapped = value.components(separatedBy: .newlines).joined()
         guard unwrapped.utf8.count >= 64,

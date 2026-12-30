@@ -12,47 +12,20 @@ import FeatureLiveTVCore
 import SeerService
 
 // MARK: - CloudSyncUIModel
-//
-// Small @Observable facet holding the CloudKit "needs sign-in" server UI state,
-// kept off AppState so AppState's tracked-mutable-property budget stays flat
-// (per the architecture layering guard).
 @MainActor
 @Observable
 public final class CloudSyncUIModel {
-    /// Synced servers this device isn't signed into yet ("Needs sign-in").
     public internal(set) var pendingSyncedServers: [SyncedAccountDescriptor] = []
-    /// A newly-detected synced server to prompt about (Set Up / Ignore), or nil.
     public var pendingServerPrompt: SyncedAccountDescriptor?
-    /// A same-Apple-ID device asking to be set up (it opened its "set up from another
-    /// device" screen). Drives a one-tap source-side confirm before this TV pushes its
-    /// servers + logins over the local pairing channel. nil = no pending offer.
     public var pendingSyncSetupOffer: SyncPairingRendezvous?
     public init() {}
 }
 
 // MARK: - AppState + CloudKit config auto-sync
-//
-// Wires the pure/engine layers (CoreModels.CloudSyncMirror + FeatureSyncCloud) into
-// the app. Two seams:
-//   • `currentSyncConfigSnapshot()` — build the NON-SECRET snapshot to publish
-//     (descriptors, profiles, per-profile settings + membership). NEVER tokens.
-//   • `applyRemoteConfigSnapshot(_:)` — reconcile an incoming merged snapshot into
-//     the app's stores, CONFIG-ONLY: it imports/updates the profile roster,
-//     settings and membership, but never signs a device in and never touches the
-//     Keychain. ProviderCredentialSync owns the separate encrypted sign-in channel.
-//
-// Everything is gated on the device-wide `SyncSetupFeatureFlag` consent choice and
-// is idempotent + loop-safe: applying a remote change leaves the local state equal
-// to the mirror, so the observation-driven re-publish it triggers is a no-op.
 extension AppState {
 
     private static let cloudContainerIdentifier = AppInstallation.current.cloudContainerIdentifier
 
-    /// A writable directory for the sync state, robust across platforms. Tries
-    /// Application Support (iOS), then Caches (tvOS's reliably-writable area), then
-    /// the temporary directory as a last resort — so `cloudSync` is never nil just
-    /// because a preferred directory couldn't be created (the bug that left tvOS
-    /// unable to activate sync at all).
     static func writableStateDirectory() -> URL? {
         let fm = FileManager.default
         for domain in [FileManager.SearchPathDirectory.applicationSupportDirectory, .cachesDirectory] {
@@ -70,21 +43,12 @@ extension AppState {
             .appendingPathComponent("AliasLedger", isDirectory: true)
     }
 
-    /// Build the ONE multiplexed service, capturing `self` weakly for the primary
-    /// (Config V3) and media-state (`mediaStateV1`) channels' closures. Apple
-    /// permits exactly one active `CKSyncEngine` per private database, so both
-    /// channels are configured on this SINGLE `CloudConfigSyncService` instead of
-    /// two separate services (see `CloudConfigSyncService`'s multiplexing doc
-    /// comment). The enabled-check reads the device-wide flag straight from
-    /// `UserDefaults` (thread-safe) so it needs no main-actor hop. Returns `nil`
-    /// only if no writable state location exists.
+    /// Only one CKSyncEngine can be active per private database, so all channels must use the
+    /// same engine.
     static func makeCloudSync(for appState: AppState) -> CloudConfigSyncService? {
         TraktSharedRefreshBootstrap.install(containerIdentifier: cloudContainerIdentifier)
-        // tvOS restricts persistent storage — .applicationSupportDirectory often
-        // can't be created — so fall back to Caches (CKSyncEngine can rebuild its
-        // state if it's ever purged). Per-Apple-TV-user (both dirs are partitioned
-        // by the runs-as-current-user entitlement), so each system user's engine
-        // state stays separate.
+        // tvOS can deny creation of Application Support. Caches is safe because
+        // CKSyncEngine can rebuild purged state.
         guard let baseDir = Self.writableStateDirectory() else { return nil }
         let syncDir = baseDir.appendingPathComponent("PlozzSync", isDirectory: true)
         let configStateURL = syncDir.appendingPathComponent("cloud-config-v3.json")
@@ -107,8 +71,6 @@ extension AppState {
             }
         )
 
-        // Tracker sign-ins. Same shared bridge on both shells; the payload is
-        // stored in encrypted CloudKit fields; Keychain remains the local store.
         let trackerTokenChannel = CloudConfigSyncService.ChannelConfiguration(
             schema: .trackerTokensV1,
             stateFileURL: syncDir.appendingPathComponent(
@@ -125,8 +87,6 @@ extension AppState {
             }
         )
 
-        // A sign-in that arrived from another device is just bytes in the
-        // Keychain until the services re-read it, so re-run their status checks.
         NotificationCenter.default.addObserver(
             forName: .plozzTrackerTokensDidChangeRemotely,
             object: nil,
@@ -138,8 +98,6 @@ extension AppState {
             }
         }
 
-        // A local sign-in has nothing to observe it, so the store raises this and
-        // the engine publishes it rather than waiting for the next sweep.
         SyncedTokenRegistry.shared.setChangeHandler { [weak appState] in
             Task { await appState?.cloudSync?.publishLocalChanges() }
         }
@@ -193,7 +151,6 @@ extension AppState {
         ), channels: channels)
     }
 
-    /// Force an immediate two-way sync (manual "Sync Now").
     public func syncCloudNow() {
         let config = cloudSync
         guard let config else {
@@ -212,12 +169,8 @@ extension AppState {
         }
     }
 
-    /// Lightweight pull when the app comes to the foreground, so config changed on
-    /// another device appears promptly (tvOS push is unreliable).
     public func syncCloudOnForeground() {
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
-        // The first active scene can arrive before bootstrap. Activation already
-        // stages local edits and fetches; don't run a second capture alongside it.
         if case .launching = state, HardwarePerformanceTier.resolve().isLegacy { return }
         accountsProviders.reloadAccounts()
         if launchCloudTask == nil {
@@ -234,33 +187,21 @@ extension AppState {
 
     // MARK: Same-Apple-ID rendezvous offer (source side)
 
-    /// Surface a one-tap confirm when another of the user's devices is asking to be set
-    /// up (it opened its "set up from another device" screen and published a rendezvous
-    /// to iCloud). We never push credentials silently — the single confirm keeps a human
-    /// in the loop (matching Apple's "set up new device" pattern) — but it's zero typing:
-    /// no code, no QR. Mirrors the iOS source-side behavior so a TV can set up a phone.
     public func checkForSyncSetupOffer() {
         guard SyncSetupFeatureFlag().allowsAutomaticSync,
               !isPresentingSyncSetup,
               cloudSyncUI.pendingSyncSetupOffer == nil else { return }
         let localIDs = Set(accountsProviders.accounts.map(\.id))
         guard !localIDs.isEmpty else { return }   // nothing to give
-        // Pairing hands another device this household's servers, profiles and
-        // credentials, and the receiver opens in a grown-up profile. That is a
-        // grown-up decision, so it isn't offered from inside an enforced Kids
-        // Profile.
         guard !profileFlow.managementRequiresParentalPIN else { return }
         guard let offer = syncSetup.discoverRendezvousTargets().first(where: { offer in
             guard !dismissedSyncSetupOfferKeys.contains(Self.syncSetupOfferKey(offer)) else { return false }
-            // A per-server request is only fulfillable if THIS device holds that
-            // account; otherwise skip it (another device may be able to serve it).
             if let requested = offer.requestedAccountID { return localIDs.contains(requested) }
             return true
         }) else { return }
         cloudSyncUI.pendingSyncSetupOffer = offer
     }
 
-    /// The user closed this offer's flow. Do not discard a newer, unseen request.
     public func declineSyncSetupOffer(_ offer: SyncPairingRendezvous) {
         dismissedSyncSetupOfferKeys.insert(Self.syncSetupOfferKey(offer))
         if cloudSyncUI.pendingSyncSetupOffer == offer {
@@ -272,13 +213,8 @@ extension AppState {
         offer.deviceID + ":" + offer.publicKeyData.base64EncodedString()
     }
 
-    /// Poll for rendezvous offers every few seconds while the app is open, so the TV
-    /// prompts within seconds of the phone opening its "set up from another device"
-    /// screen — iCloud KVS delivery to a foreground-idle tvOS app is otherwise
-    /// best-effort. Also pulls config changes roughly every 30s so household edits
-    /// made elsewhere (e.g. a "Remove Everywhere") converge on an idle, already-open
-    /// Apple TV without the user backgrounding the app (tvOS push is unreliable).
-    /// Idempotent; guarded on the feature flag each tick.
+    /// tvOS push and iCloud key-value delivery are unreliable while the app sits idle in the
+    /// foreground, so setup offers and household removals need polling.
     func startSyncSetupOfferPolling() {
         guard SyncSetupFeatureFlag().allowsAutomaticSync, syncSetupOfferPollTask == nil else { return }
         syncSetupOfferPollTask = Task { [weak self] in
@@ -304,9 +240,6 @@ extension AppState {
         }
     }
 
-    /// Reset a corrupted/divergent sync state: wipe the iCloud zone and re-seed from
-    /// THIS device. Other devices re-converge from the clean slate. Local config is
-    /// untouched.
     public func resetCloudSync() {
         let config = cloudSync
         Task {
@@ -317,8 +250,6 @@ extension AppState {
         }
     }
 
-    /// Repair a device stuck not-receiving (stale CKSyncEngine change token):
-    /// re-download the whole zone fresh. Non-destructive to the shared cloud data.
     public func redownloadCloudSync() {
         let config = cloudSync
         Task {
@@ -383,11 +314,8 @@ extension AppState {
 
     // MARK: Publish side (V3 flat record capture)
 
-    /// Capture the current canonical, NON-SECRET flat record map this device syncs:
-    /// server descriptors, cosmetic profile DTOs, per-profile membership, and one
-    /// record per per-profile setting key. Canonical (sorted-key) bytes so a
-    /// re-capture after applying a remote change is byte-identical (the anti-clobber
-    /// invariant). NEVER tokens; NOT the device-local active-profile selection.
+    /// Recapturing an applied remote record must reproduce its exact bytes or sync can
+    /// overwrite it as a local edit. Exclude tokens and the device's active profile choice.
     public func captureSyncRecords(fallback: [SyncRecordID: Data]) -> [SyncRecordID: Data] {
         HouseholdSyncRecords(profiles: profilesModel).capture(
             accounts: accountsProviders.accounts, deviceName: DeviceDisplayName.current(fallback: "Apple TV"),
@@ -395,10 +323,6 @@ extension AppState {
         )
     }
 
-    /// Drop local state DERIVED from a previous iCloud account so it is never
-    /// re-published into a newly-switched Apple ID (the pending "needs sign-in"
-    /// servers came from the old account's sync). This device's OWN signed-in
-    /// accounts and local profiles are untouched.
     public func clearRemoteDerivedSyncState() {
         var store = PendingSyncedServersStore()
         store.removeAll()
@@ -409,11 +333,6 @@ extension AppState {
 
     // MARK: Apply side (V3 exact apply)
 
-    /// Apply the EXACT local changes the ledger dictated (nil value = delete). CONFIG
-    /// ONLY: roster + settings + membership + the pending-server list. Never signs a
-    /// device in, never changes credentials. Authorized shares also receive their
-    /// non-secret library configuration. Applying exactly these keeps
-    /// capture(apply) == record (no clobber).
     public func applySyncRecords(_ changes: SyncLocalChanges) {
         let outgoingProfile = profilesModel.activeProfile
         let outgoingNamespace = profilesModel.activeNamespace
@@ -428,11 +347,8 @@ extension AppState {
             applyShares: accountsProviders.applySyncedMediaShareLibraries,
             removeProfile: removeMediaAliases(forProfileID:)
         )
-        // 4. Descriptors → pending "needs sign-in" servers.
         if applied.descriptorsTouched { refreshPendingSyncedServers() }
 
-        // Replacing the settings objects refits every visible Home shelf, even
-        // when the only change was another viewer's preference.
         if outgoingProfile != profilesModel.activeProfile
             || outgoingNamespace != profilesModel.activeNamespace
             || outgoingMembership != profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID)
@@ -440,25 +356,16 @@ extension AppState {
             || applied.settings.contains(profilesModel.activeProfileID) {
             rebuildSettingsModels()
         }
-        // A remote change can make a DIFFERENT profile active — a peer deleting
-        // the one we were on falls back to `profiles.first` — and it can also
-        // deliver a lock onto the profile we're already sitting in. Re-check the
-        // gate so neither ends with an unlocked view of a locked profile.
         profileFlow.enforceLockOnActiveProfile(leaving: outgoingProfile)
         PlozzLog.sync.info("CloudSync: applied \(changes.count) exact change(s)")
     }
 
     // MARK: Pending synced servers
 
-    /// Recompute the pending (needs-sign-in) server list from the synced descriptor
-    /// set this device has accumulated, and — on the Apple TV — queue a one-time
-    /// prompt for any newly-detected server. Runs after applying config so
-    /// `accountsProviders.accounts` reflects this device.
     public func refreshPendingSyncedServers() {
         providerCredentialSync.reconcile()
         let store = PendingSyncedServersStore()
         let localIDs = Set(accountsProviders.accounts.map(\.id))
-        // Household-removed (tombstoned) servers are hidden here and never prompted.
         let removedIDs = RemovedAccountsStore().removedIDs
         if let prompt = cloudSyncUI.pendingServerPrompt,
            removedIDs.contains(prompt.id) || localIDs.contains(prompt.id) {
@@ -466,21 +373,14 @@ extension AppState {
         }
         cloudSyncUI.pendingSyncedServers = store.pending(excludingLocal: localIDs)
             .filter { !removedIDs.contains($0.id) }
-        // Credentials can arrive after descriptors. Keep fallback sign-in in
-        // Settings instead of interrupting automatic setup with an early prompt.
     }
 
-    /// Whether the delete UI should offer the "Everywhere" vs "This device" choice —
-    /// simply whether cross-device sync is on. The destructive "Everywhere" action has
-    /// its own second confirm, so we don't gate on live device detection (which lags).
     public var offersRemoveEverywhere: Bool { SyncSetupFeatureFlag().isEnabled }
 
-    /// Whether the user has other devices on this iCloud account.
     public var hasOtherHouseholdDevices: Bool {
         !HouseholdDevicesStore().otherDevices(excluding: accountsProviders.accountStore.deviceID()).isEmpty
     }
 
-    /// Register this Apple TV in the household presence registry.
     func heartbeatHouseholdPresence() {
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
         HouseholdDevicesStore().heartbeat(
@@ -488,9 +388,6 @@ extension AppState {
             deviceName: DeviceDisplayName.current(fallback: "Apple TV"))
     }
 
-    /// Remove a server from EVERY device on this iCloud account: publish a removal
-    /// tombstone so peers sign it out and stop re-publishing it, remove it here, and
-    /// push the change now. Reversible by re-adding the server anywhere.
     public func removeAccountEverywhere(id: String) {
         var removed = RemovedAccountsStore()
         removed.markRemoved(id, at: Int(Date().timeIntervalSince1970))
@@ -501,8 +398,6 @@ extension AppState {
         scheduleCloudPublish()  // propagate the tombstone + delete the descriptor
     }
 
-    /// Clear any household-removal tombstone for an account the user just (re)added, so
-    /// its descriptor syncs again and peers stop treating it as removed.
     public func clearRemovalTombstone(for id: String) {
         var removed = RemovedAccountsStore()
         guard removed.isRemoved(id) else { return }
@@ -510,8 +405,6 @@ extension AppState {
         scheduleCloudPublish()
     }
 
-    /// The user chose to ignore a pending server — keep it listed (deletable) but
-    /// stop surfacing it / prompting for it.
     public func ignorePendingSyncedServer(_ id: String) {
         var store = PendingSyncedServersStore()
         store.ignore(id)
@@ -519,21 +412,15 @@ extension AppState {
         cloudSyncUI.pendingSyncedServers = store.pending(excludingLocal: Set(accountsProviders.accounts.map(\.id)))
     }
 
-    /// The user dismissed / handled the current prompt.
     public func clearPendingServerPrompt() { cloudSyncUI.pendingServerPrompt = nil }
 
     // MARK: Lifecycle + change observation
 
-    /// Activate the engine (if enabled) and start observing local config changes.
     func startCloudSyncIfEnabled(deferForHome: Bool = false) {
         TraktSharedRefreshBootstrap.install(containerIdentifier: Self.cloudContainerIdentifier)
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
-        // Never start a real CloudKit engine inside a unit-test host. xctest runs
-        // without the app's iCloud entitlement, so CloudKit traps (SIGTRAP) the
-        // moment the container is touched — which kills the whole test process and
-        // silently drops every remaining test in the bundle. The flag defaults ON
-        // when unset, and a test host's UserDefaults is always unset, so every test
-        // that reached `bootstrap()` hit this.
+        // Touching a CloudKit container without the iCloud entitlement traps the XCTest
+        // process rather than returning an error.
         guard !Self.isRunningUnitTests else { return }
         if initialSetupRestoration.needsRestoration {
             restoreInitialICloudSetup()
@@ -566,16 +453,11 @@ extension AppState {
         startSyncSetupOfferPolling()
     }
 
-    /// Standalone XCTest bundles also lack the entitlement for CloudKit.
     static var isRunningUnitTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             || NSClassFromString("XCTestCase") != nil
     }
 
-    /// Re-arming Observation: fires whenever the roster or account set changes,
-    /// then schedules a debounced publish and re-arms itself. Catches profile
-    /// add/remove/rename/avatar and server add/remove; finer per-setting edits ride
-    /// the next roster change or launch publish.
     func armCloudConfigObservation() {
         guard cloudSync != nil else { return }
         withObservationTracking {
@@ -589,7 +471,6 @@ extension AppState {
         }
     }
 
-    /// Coalesce a burst of edits into one publish shortly after they settle.
     public func scheduleCloudPublish() {
         guard SyncSetupFeatureFlag().allowsAutomaticSync,
               cloudSync != nil else {
@@ -611,7 +492,6 @@ extension AppState {
         if enabled {
             setSyncSetupEnabled(true)
         } else {
-            // Nothing has started yet; declining must not touch the cloud household.
             syncSetup.setEnabled(false)
         }
     }
@@ -672,9 +552,6 @@ extension AppState {
         Task { await refreshSyncedTrackerSignIns() }
     }
 
-    /// Turn cross-device Sync & Setup on/off. Enabling activates CloudKit sync and
-    /// starts observing; disabling stops publishing but NEVER deletes the shared
-    /// cloud config (other devices keep syncing).
     public func setSyncSetupEnabled(_ on: Bool) {
         guard !on || !cloudSyncStatus.isRecovering else {
             PlozzLog.sync.info("iCloud Sync cannot be enabled during recovery")
@@ -724,8 +601,6 @@ extension AppState {
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                // Tracker selection does not depend on alias hydration. Start it
-                // before the first row traversal, not in the middle of it.
                 let ids = profilesModel.profiles.map(\.id)
                 async let aliases: Void = mediaAliasLedger.loadProfiles(ids)
                 if HardwarePerformanceTier.resolve().isLegacy && isActiveProfileAuthorized
@@ -736,8 +611,6 @@ extension AppState {
                 try await self.mediaAliasLedger.activate(
                     profileID: self.profilesModel.activeProfileID
                 )
-                // Loading the native lists also republishes navigation destinations.
-                // Don't rebuild the shell mid-move, or delay first content on an idle Home.
                 if runtimeFeatureFlags.isEnabled(.universalWatchlist),
                    startupBackgroundWorkGate.homeNavigation?.isNavigating == true {
                     try await startupBackgroundWorkGate.waitForLaunchWindow()
@@ -755,9 +628,6 @@ extension AppState {
         }
     }
 
-    /// Profile roster/selection changes require activation and one native import.
-    /// Ordinary alias/watchlist snapshot mutations are observed separately below;
-    /// they must never re-enter preparation or fetch provider watchlists.
     func armMediaAliasObservation() {
         withObservationTracking {
             _ = profilesModel.profiles

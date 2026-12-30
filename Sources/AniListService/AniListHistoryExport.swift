@@ -61,8 +61,8 @@ extension AniListClient {
         guard target.mediaID > 0, target.userID > 0 else {
             throw TrackerHistoryExportError.notWritten(.invalidResponse)
         }
-        // Only status changes. Dates, counts, scores, notes and episode progress
-        // must not be reconstructed from a server's movie watched flag.
+        // A server's watched flag establishes only movie status, not AniList dates, counts,
+        // scores, notes or episode progress.
         var endpoint = try Endpoint(
             method: .post, path: "",
             headers: ["Authorization": "Bearer \(accessToken)", "Content-Type": "application/json", "Accept": "application/json"]

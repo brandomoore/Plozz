@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 import HeroKit
 
-/// Builds the shared on-demand cross-server source probe used by both app shells.
 public func crossServerSourceResolver(
     in accounts: [ResolvedAccount],
     identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
@@ -45,8 +44,6 @@ public func crossServerSourceResolver(
     }
 }
 
-/// Recovers only curated hero titles missing from the index, never the full
-/// Discovery candidate feed. Search suggestions still require live verification.
 public func heroLibraryTargetResolver(
     in accounts: [ResolvedAccount],
     identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
@@ -57,15 +54,6 @@ public func heroLibraryTargetResolver(
                                   visibility: visibility, allowsDiscovery: allowsDiscovery)
 }
 
-/// A cross-account library search for the Related row: one query fanned out to
-/// every signed-in server, results pooled.
-///
-/// Pooled rather than per-account because a related title only has to exist
-/// *somewhere* the viewer can reach. Which server holds it is the detail page's
-/// problem once they open it, not this row's.
-///
-/// The same short deadline as the cross-server probe applies: a cold or unreachable
-/// server must not hold up a row that is, by design, supplementary.
 public func relatedTitleLibrarySearch(
     in accounts: [ResolvedAccount],
     libraryScope: @escaping @MainActor @Sendable () -> LibraryMatchScope? = { .unrestricted }
@@ -73,8 +61,6 @@ public func relatedTitleLibrarySearch(
     pooledLibrarySearch(in: accounts, libraryScope: libraryScope)
 }
 
-/// Resolves an indexed copy only through its active account, with the same
-/// cooperative deadline as fallback searches. Native metadata stays authoritative.
 public func relatedTitleLibraryItemLoader(
     in accounts: [ResolvedAccount]
 ) -> @Sendable (MediaSourceRef) async -> MediaItem? {
@@ -118,8 +104,6 @@ public func relatedTitleLibraryItemLoader(
     }
 }
 
-/// Only batch-capable active accounts appear here. Other providers keep the
-/// individual lookup path; provider kinds and raw item IDs are not account keys.
 public func relatedTitleLibraryBatchLoaders(
     in accounts: [ResolvedAccount]
 ) -> [String: @Sendable ([String]) async -> [MediaItem]] {

@@ -1,6 +1,4 @@
-// Adapted from brandomoore/Mozz at 58dab0015d09a4978f2c484e072d1bc0e30f69dc.
 // Copyright (C) 2026 Mozz contributors. GPL-3.0-only with Apple distribution permission.
-// See FeatureMusic/iOS/Mozz-NOTICE.txt.
 import SwiftUI
 
 package struct MusicButtonPress: ViewModifier {
@@ -48,7 +46,6 @@ package struct MusicButtonPress: ViewModifier {
             .onChange(of: pressed) { _, pressed in
                 if pressed { pressedAt = .now }
             }
-            // Hold only the visual feedback, never the action. A second press cancels the release.
             .task(id: pressed) {
                 guard !pressed, let start = pressedAt else { return }
                 if !reduceMotion {

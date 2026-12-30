@@ -1,8 +1,7 @@
 import Foundation
 import OSLog
 
-/// A playback origin is evidence about which feed to display, never permission to
-/// write to another server. Keep it separate from the watch mutation outbox.
+/// Playback origin can choose a display feed but cannot authorize a write to another server.
 public struct ContinueWatchingOrigin: Sendable {
     fileprivate struct Entry: Codable, Hashable, Sendable {
         let accountID: String
@@ -57,8 +56,6 @@ public struct ContinueWatchingOrigin: Sendable {
         }.max { $0.playedAt < $1.playedAt }
     }
 
-    /// A native episode can lack parent catalog IDs at playback start, while
-    /// Home resolves those IDs for the very same physical series before merging.
     package func corroborating(_ items: [MediaItem]) -> Self {
         guard !isEmpty else { return self }
         var result = self
@@ -102,8 +99,6 @@ public struct ContinueWatchingOrigin: Sendable {
                 if let previous = records[address] as? Data,
                    let saved = try? PropertyListDecoder().decode(Entry.self, from: previous) {
                     guard saved.playedAt <= now else { return }
-                    // Continuing the same listed title doesn't invalidate its positive
-                    // observation. Playback after a disappearance starts a new epoch.
                     if saved.missingSince == nil, saved.wasListed == true,
                        !MediaItemIdentity.externalIdentitiesConflict(saved.identities, entry.identities),
                        !MediaItemIdentity.titlesPlausiblyContradict(titleA: saved.title, yearA: saved.year, kindA: saved.kind,
@@ -137,8 +132,8 @@ public struct ContinueWatchingOrigin: Sendable {
             let playedAt: Date
         }
 
-        /// Playback may initially identify a series only by its server-local ID.
-        /// Resolve newer ambiguous origins before allowing an older one to write.
+        /// A newer play may identify a series only by its server-local ID. Resolve
+        /// ambiguous newer origins before allowing an older write.
         package func possibleNewerOrigins(for anchor: MediaItem, in origin: ContinueWatchingOrigin) -> Set<CompetingOrigin> {
             let ids = MediaItemIdentity.identities(for: anchor)
             return Set(origin.entries.compactMap { key, records in
@@ -164,7 +159,6 @@ public struct ContinueWatchingOrigin: Sendable {
                 && origin.entry(for: item, identitySources: identitySources)?.missingSince == date
         }
 
-        /// Playback, a later positive listing, or another refresh can supersede an observation.
         @discardableResult
         package func update(listed: Bool, missingSince: Date?, defaults: UserDefaults) throws -> Bool {
             try ContinueWatchingOrigin.lock.withLock {
@@ -182,8 +176,6 @@ public struct ContinueWatchingOrigin: Sendable {
         }
     }
 
-    /// Previews only schedule verification. Neither their cap nor a fallback
-    /// provider endpoint is evidence for changing watch state.
     package func listingsToVerify(previews: [String: [MediaItem]], namespace: String?,
                                   accounts: [ResolvedAccount]) -> [Listing] {
         var candidates: [Listing] = []

@@ -4,14 +4,9 @@ import Foundation
 import Security
 import TraktService
 
-/// Uses the deployed tracker record type, encrypted `value` field and private
-/// zone. Only the non-secret record-name prefix is new; no schema deployment is
-/// needed. These records must NEVER enter SyncLedger's last-writer-wins merge.
 public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
-    // Keep the existing trackerToken grammar: older sync clients retain opaque
-    // tracker payloads, but delete record names their capture cannot represent.
-    // A separate Keychain service/account prevents old Trakt clients decoding
-    // the coordination envelope as an OAuth grant.
+    // Keep the trackerToken prefix. Older clients preserve opaque payloads under that prefix
+    // but delete names they cannot represent.
     public static let recordPrefix = "trackerToken:com.plozz.trakt.sharedGrant|"
     public static let wetrakrRecordPrefix = "trackerToken:com.plozz.wetrakr.sharedGrant|"
     public static let mdbListRecordPrefix = "trackerToken:com.plozz.mdblist.sharedGrant|"
@@ -29,8 +24,6 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
         self.containerIdentifier = containerIdentifier
     }
 
-    /// Check capability BEFORE constructing CKContainer, including test hosts
-    /// and branded applications. Store receipts do not establish iCloud capability.
     public static func isAvailable(containerIdentifier: String, bundle: Bundle = .main) -> Bool {
         guard !isTestHost else { return false }
         #if os(macOS)
@@ -60,14 +53,12 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
         if let values = provisionedContainers(bundle) { return values.contains(containerIdentifier) }
         guard bundle.url(forResource: "embedded", withExtension: "mobileprovision") == nil,
               !isSimulator else { return false }
-        // Apple removes distribution profiles; sandbox receipts can also be absent.
-        // Only the canonical device app has this profileless distribution fallback.
+        // Apple strips distribution profiles and sandbox receipts may be missing, so only
+        // the canonical device app gets this fallback.
         return containerIdentifier == "iCloud.com.thatcube.Plozz"
             && bundle.bundleIdentifier == "com.thatcube.Plozz"
     }
 
-    /// Unknown capability in the canonical app must fail as "iCloud unavailable",
-    /// not silently downgrade a shared credential to an unsynchronized refresh.
     public static func requiresCoordination(containerIdentifier: String, bundle: Bundle = .main) -> Bool {
         guard !isTestHost else { return false }
         if isAvailable(containerIdentifier: containerIdentifier, bundle: bundle) { return true }
@@ -117,8 +108,6 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
         return scope
     }
 
-    /// Freeze legacy Trakt records too: their old LWW transport is only a
-    /// migration source, never an authority after the CAS record exists.
     public static func manages(recordName: String) -> Bool {
         if prefixes.contains(where: { recordName.hasPrefix($0) }) { return true }
         guard recordName.hasPrefix("trackerToken:"),
@@ -208,8 +197,6 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
             }
             record = restored
         } else {
-            // Saving an already-existing zone is idempotent. No new record type
-            // or field is introduced here (production CK schema stays unchanged).
             do { _ = try await container.privateCloudDatabase.save(CKRecordZone(zoneID: schema.zoneID)) }
             catch { throw Self.mapError(error, operation: "zone save") }
             try await requireAccount(accountID)
@@ -240,7 +227,7 @@ public actor CloudTraktRefreshTransport: TraktSharedRefreshTransport {
     static func mapError(_ error: Error, operation: String) -> Error {
         if error is CancellationError || error is TraktSharedRefreshError { return error }
         let ns = error as NSError
-        // CloudKit descriptions/userInfo can contain record or account data.
+        // CloudKit error descriptions and userInfo can contain record or account data.
         PlozzLog.sync.error("Trakt iCloud \(operation) failed: domain=\(ns.domain) code=\(ns.code)")
         guard let cloud = error as? CKError else { return TraktSharedRefreshError.unavailable }
         switch cloud.code {

@@ -3,7 +3,6 @@ import CoreNetworking
 import CoreSecureStore
 import Foundation
 
-/// A deliberately selected list, never an implicit consequence of connecting a key.
 public actor PublicMetaDBWatchlistDestination: WatchlistBatchApplying {
     public nonisolated let id = WatchlistDestinationID(rawValue: "publicmetadb")!
     public nonisolated var reconciliationScope: String { access.current?.scope ?? "publicmetadb#disabled" }
@@ -171,10 +170,8 @@ public actor PublicMetaDBWatchlistDestination: WatchlistBatchApplying {
                 }
             }
         } catch PublicMetaDB.Failure.uncertainWrite {
-            // Observe once; never turn a missing POST reply into a blind duplicate add.
             return try await confirm(desiredState, content: content, access: access, deliveryID: deliveryID)
         } catch {
-            // The client reserves uncertainWrite for ambiguous dispatches; these are definite refusals.
             try access.receipts.allowRetry(deliveryID: deliveryID, content: content)
             throw error
         }
@@ -191,7 +188,6 @@ public actor PublicMetaDBWatchlistDestination: WatchlistBatchApplying {
             }
             try access.receipts.confirm(deliveryID: deliveryID, content: content)
         } catch {
-            // Even a failed verification GET must not schedule another unconfirmed POST.
             PlozzLog.networking.error("PublicMetaDB watchlist change is unconfirmed; automatic replay stopped")
             throw WatchlistDestinationError.permanent
         }

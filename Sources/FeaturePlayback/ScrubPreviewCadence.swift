@@ -1,7 +1,5 @@
 import Foundation
 
-/// Request pacing for touch swipes only; the playhead and remote scan timer
-/// continue advancing independently.
 struct ScrubPreviewCadence {
     static let precisionInterval: TimeInterval = 1.0 / 30
     static let traversalInterval: TimeInterval = 0.25

@@ -1,10 +1,5 @@
 import Foundation
 
-/// Generic async UI state used across features for consistent
-/// loading / loaded / empty / error rendering.
-///
-/// Keeping this in `CoreModels` means every feature renders these states the
-/// same way without duplicating the enum.
 public enum LoadState<Value: Sendable>: Sendable {
     case idle
     case loading
@@ -17,8 +12,6 @@ public enum LoadState<Value: Sendable>: Sendable {
         return nil
     }
 
-    /// A short, value-free name for telemetry. Deliberately omits the payload:
-    /// a diagnostic line must never print library or title names.
     public var diagnosticName: String {
         switch self {
         case .idle: return "idle"

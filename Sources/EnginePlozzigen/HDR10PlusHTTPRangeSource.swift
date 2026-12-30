@@ -7,9 +7,8 @@ protocol HDR10PlusRangeSource: AnyObject, Sendable {
     func close()
 }
 
-/// Synchronous only at the AVIO boundary; URLSession delegate callbacks run on
-/// their own queue. Never use data(for:) here: a server ignoring Range could
-/// otherwise buffer an entire movie before the response is inspected.
+/// A server can ignore Range, so `data(for:)` could buffer the entire movie before the probe can
+/// check the response.
 final class HDR10PlusHTTPRangeSource: NSObject, HDR10PlusRangeSource, URLSessionDataDelegate,
     @unchecked Sendable {
     private let url: URL
@@ -101,8 +100,6 @@ final class HDR10PlusHTTPRangeSource: NSObject, HDR10PlusRangeSource, URLSession
             result = bytes
         } else {
             result = nil
-            // One failed request ends this source; an old callback cannot
-            // become the response for a later AVIO request.
             failed = true
             current.cancel()
         }
@@ -155,7 +152,6 @@ final class HDR10PlusHTTPRangeSource: NSObject, HDR10PlusRangeSource, URLSession
             condition.broadcast()
         }
         condition.unlock()
-        // Reject 200/redirect errors at the header boundary, before body delivery.
         completionHandler(range == nil ? .cancel : .allow)
     }
 
@@ -200,8 +196,6 @@ final class HDR10PlusHTTPRangeSource: NSObject, HDR10PlusRangeSource, URLSession
         var redirected: URLRequest?
         if follow {
             redirects += 1
-            // Retain only this probe's headers. No cookies, shared credentials,
-            // Referer or arbitrary redirect-supplied headers are forwarded.
             var safe = URLRequest(url: request.url!)
             safe.cachePolicy = .reloadIgnoringLocalCacheData
             safe.timeoutInterval = min(budget.remainingTime, budget.limits.requestTimeout)

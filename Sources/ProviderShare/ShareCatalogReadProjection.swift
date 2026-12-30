@@ -3,25 +3,12 @@ import SQLite3
 import CoreModels
 import MetadataKit
 
-/// Pure row/candidate → `MediaItem` mapping and metadata-overlay policy for the
-/// share catalog read path. It holds NO SQLite handle, transport, network,
-/// scheduler, or global state: the store owns the connection and executes the
-/// queries, then hands typed rows/records here for projection. Keeping these
-/// mappers pure means the winner-priority table (localNFO > filename > external >
-/// legacy), rating projection, and display-title upgrade rules live in one
-/// directly-testable place rather than being diffused across the store actor.
 enum ShareCatalogReadProjection {
-    /// A single persisted local (`localNFO`/`filename`) field candidate for an item.
-    /// The store queries these rows; projection applies them.
     struct LocalFieldRow {
         var source: MetadataSource
         var valueJSON: String
     }
 
-    /// Whether a persisted `metadata_values` row's JSON payload still equals the
-    /// value the flat enrichment record projects for `field` — the flat row stays
-    /// authoritative, so a stale/malformed normalized value is ignored and receives
-    /// legacy attribution instead of overriding the projection.
     static func metadataValueMatches(
         field: MetadataField,
         valueJSON: String,
@@ -55,17 +42,7 @@ enum ShareCatalogReadProjection {
         }
     }
 
-    /// Decode the enrichment columns (provider_ids_json, overview, genres_json,
-    /// runtime, poster_url, backdrop_url, logo_url, title) starting at `startingAt`
-    /// into a record. Shared by the standalone `enrichmentRow` lookup and the JOINed
-    /// grid queries (movies/series), so a page fetch reads enrichment in ONE query
-    /// instead of N+1 per-row lookups. Returns nil when the core columns are all NULL
-    /// (no enrichment row matched the LEFT JOIN); `title` is a supplementary 8th
-    /// column not counted in that emptiness check.
     static func enrichmentRecord(fromColumns stmt: OpaquePointer?, startingAt base: Int32) -> EnrichmentRecord? {
-        // Spans every value column, cast included. Stopping at 7 meant a record
-        // whose only content was cast read as entirely empty and was discarded at
-        // decode — the row was on disk and simply never came back.
         let allNull = (0..<9).allSatisfy { sqlite3_column_type(stmt, base + $0) == SQLITE_NULL }
         if allNull { return nil }
         var rec = EnrichmentRecord()
@@ -81,9 +58,6 @@ enum ShareCatalogReadProjection {
         return rec
     }
 
-    /// Recognized rating-source aliases mapped onto `RatingSource` for the
-    /// `MediaItem.ratings` projection. Unrecognized sources stay losslessly in
-    /// the persisted `metadata_values` payload but don't project here.
     static func recognizedRatingSource(_ raw: String) -> RatingSource? {
         switch raw.lowercased() {
         case "imdb": return .imdb
@@ -98,11 +72,6 @@ enum ShareCatalogReadProjection {
         return .outOfTen
     }
 
-    /// Overlay persisted LOCAL (`localNFO`/`filename`) metadata onto an item —
-    /// taking priority over any external/legacy value `applyEnrichment` already
-    /// applied (NFO wins over a conflicting filename/folder tag, which in turn wins
-    /// over external — the Step 3 source-priority table). `sourceURL` is always nil
-    /// for these sources — the local-provenance-privacy invariant.
     static func applyLocalMetadata(_ item: MediaItem, _ fields: [MetadataField: LocalFieldRow]) -> MediaItem {
         var copy = item
         func attribution(for field: MetadataField) -> MetadataAttribution? {
@@ -146,9 +115,6 @@ enum ShareCatalogReadProjection {
             copy.releaseDate = date
             copy.metadataProvenance[.premiereDate] = attribution(for: .premiereDate)
         }
-        // seasonNumber/episodeNumber are EPISODE-only (C1, final projection boundary):
-        // even if a stray value reached persistence, never overlay it onto a
-        // non-episode item.
         if item.kind == .episode {
             if let row = fields[.seasonNumber], let value = CatalogJSON.decode(Int.self, row.valueJSON) {
                 copy.seasonNumber = value
@@ -174,7 +140,6 @@ enum ShareCatalogReadProjection {
                 copy.metadataProvenance[.ratings] = attribution(for: .ratings)
             }
         }
-        // Provider ids: local wins per-namespace over whatever's already present.
         for (field, row) in fields where field.rawValue.hasPrefix("providerID.") {
             guard let value = CatalogJSON.decode(String.self, row.valueJSON), !value.isEmpty else { continue }
             let namespace = String(field.rawValue.dropFirst("providerID.".count))
@@ -187,9 +152,8 @@ enum ShareCatalogReadProjection {
         return copy
     }
 
-    /// Local artwork references are credential-free payloads from the catalog. The
-    /// attribution intentionally carries no URL: relative paths never escape into
-    /// portable provenance.
+    /// Keep relative share paths out of portable artwork attribution, even when the local
+    /// reference is credential-free.
     static func applyLocalArtwork(
         _ item: MediaItem,
         _ selections: [ArtworkSelection],
@@ -211,8 +175,6 @@ enum ShareCatalogReadProjection {
         guard !selections.isEmpty else { return copy }
         var byPlacement = Dictionary(uniqueKeysWithValues: copy.artworkSelections.map { ($0.placement, $0) })
         for selection in selections where !selection.references.isEmpty {
-            // The catalog is household-shared. Retain local alternatives so each
-            // profile and artwork surface can choose its own source at presentation.
             byPlacement[selection.placement] = selection
             let field: MetadataField
             switch selection.placement {
@@ -224,8 +186,6 @@ enum ShareCatalogReadProjection {
             case .banner, .seasonBanner: continue
             default: continue
             }
-            // The URL fields still contain the external image. Do not relabel
-            // those URLs as local merely because a sidecar is also available.
             let hasURL: Bool
             switch field {
             case .posterURL: hasURL = copy.posterURL != nil || copy.seriesPosterURL != nil
@@ -240,8 +200,6 @@ enum ShareCatalogReadProjection {
         return copy
     }
 
-    /// Merge an already-fetched enrichment record onto an item. Extracted from
-    /// `withEnrichment` so the JOINed grid queries can reuse the exact same merge.
     static func applyEnrichment(_ item: MediaItem, _ rec: EnrichmentRecord) -> MediaItem {
         var copy = item
         for url in [
@@ -265,7 +223,6 @@ enum ShareCatalogReadProjection {
                 )
             }
         }
-        // Merge ids (don't clobber any already present).
         if !rec.providerIDs.isEmpty {
             var ids = copy.providerIDs
             for (k, v) in rec.providerIDs where ids[k] == nil {
@@ -285,8 +242,6 @@ enum ShareCatalogReadProjection {
             copy.genres = rec.genres
             adopt(.genres)
         }
-        // Cast belongs to the show/film, so an episode inherits its series' people
-        // rather than carrying none — the same way it inherits show artwork.
         if copy.people.isEmpty, !rec.cast.isEmpty {
             copy.people = rec.cast
             adopt(.cast)
@@ -311,15 +266,6 @@ enum ShareCatalogReadProjection {
             copy.logoURL = logo
             adopt(.logoURL, artworkURL: logo)
         }
-        // Display-title upgrade (series/movies only, never episodes): overlay the
-        // resolved canonical name when it's IDENTICAL, MORE SPECIFIC (current is a
-        // word-prefix of resolved), or a NEAR-IDENTICAL typo/plural of the current
-        // ("Peaky Blinder" → "Peaky Blinders") — so a generic or misspelled folder
-        // shows the real name, but a spinoff that wrongly matched its parent is never
-        // renamed DOWN. A more-specific upgrade must NOT add a non-canonical variant
-        // word (abridged/recap/…): "Sword Art Online" must never become "Sword Art
-        // Online: Abridged" even if a bad match slips through. Applied at READ time
-        // so it's durable across re-scans.
         if item.kind == .series || item.kind == .movie,
            let resolved = rec.title, !resolved.isEmpty, resolved != copy.title {
             let a = MediaItemIdentity.normalizedTitle(copy.title)
@@ -330,18 +276,12 @@ enum ShareCatalogReadProjection {
                 adopt(.title)
             }
         }
-        // Episodes get the series art as a fallback, not as their own poster.
         if item.kind == .episode {
             if copy.seriesPosterURL == nil, let poster = rec.posterURL {
                 copy.seriesPosterURL = poster
                 adopt(.posterURL, artworkURL: poster)
             }
             copy.posterURL = item.posterURL // keep episode's own (none yet) — series art via fallback field
-            // …and actually populate that fallback field. `rec` is the SERIES'
-            // enrichment record, so its backdrop is series-level and safe to show
-            // for an unwatched episode. This was the missing half of the line
-            // above: spoiler `.placeholder` mode reads only `fallbackArtworkURL`,
-            // so without it every hidden episode on a share rendered blank.
             if copy.fallbackArtworkURL == nil, let backdrop = rec.backdropURL {
                 copy.fallbackArtworkURL = backdrop
                 adopt(.backdropURL, artworkURL: backdrop)
@@ -350,8 +290,6 @@ enum ShareCatalogReadProjection {
         return copy
     }
 
-    /// Build a series item from already-decoded row values. Pure: the store
-    /// composes the query and supplies the columns; this only shapes a `MediaItem`.
     static func seriesItem(key: String, title: String, library: CatalogLibrary, year: Int?) -> MediaItem {  // l10n:content — media title, feeds MediaItem.title
         MediaItem(
             id: ShareCatalogID.series(key),
@@ -363,9 +301,6 @@ enum ShareCatalogReadProjection {
         )
     }
 
-    /// Accepts two fixed projections:
-    /// - Season: rel_path, title, series_title, season, episode, library, year.
-    /// - Item/inventory: rel_path, title, kind, library, year, series_title, series_key, season, episode.
     static func episodeItem(from stmt: OpaquePointer?, seriesKey: String) -> MediaItem {
         let colCount = sqlite3_column_count(stmt)
         let relPath = CatalogConnection.columnText(stmt, 0) ?? ""
@@ -393,11 +328,6 @@ enum ShareCatalogReadProjection {
             seasonNumber: season,
             episodeNumber: episode,
             seriesID: ShareCatalogID.series(seriesKey),
-            // Give the episode its season id (the provider's own `season:key:N`
-            // scheme that `children(of:)` decodes) so the player's neighbour
-            // resolver — gated on `kind == .episode && seasonID != nil` — engages
-            // for SMB shares too, enabling auto-advance, the Up Next card, and the
-            // next-episode prefetch. Without it SMB episodes never hand off.
             seasonID: season.map { ShareCatalogID.season(seriesKey, $0) },
             mediaInfo: colCount >= 11 ? MediaSourceMetadata(
                 fileSizeBytes: sqlite3_column_int64(stmt, 10) > 0 ? sqlite3_column_int64(stmt, 10) : nil,

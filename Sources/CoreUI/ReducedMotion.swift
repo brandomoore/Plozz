@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Stops app-owned animation without changing layout, view identity, or focus targets.
 public struct ReducedMotion: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

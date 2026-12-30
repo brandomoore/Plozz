@@ -27,8 +27,6 @@ extension PlexProvider: LibraryStudioProviding {
                 guard let name = row.title,
                       name.range(of: prefix, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil,
                       seen.insert(name).inserted else { continue }
-                // The facet's key can be doubly percent-encoded. The exact filter
-                // takes its literal credited title, not a slug or the directory key.
                 let studio = LibraryStudio(id: name, name: name)
                 let proof = try await studioMovies(studio, in: libraryID, page: .init(limit: 1))
                 if !proof.items.isEmpty { matches.append(studio) }
@@ -64,7 +62,6 @@ extension PlexProvider: LibraryStudioProviding {
                   seen.insert(id).inserted else { return nil }
             return map(metadata: row, libraryID: libraryID)
         }
-        // Discard the server's potentially unfiltered total rather than spin over unrelated rows.
         return MediaPage(items: items, startIndex: start, totalCount: items.count == rows.count ? total : start + items.count)
     }
 

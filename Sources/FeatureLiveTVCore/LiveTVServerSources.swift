@@ -2,15 +2,11 @@ import CoreModels
 import CryptoKit
 import Foundation
 
-/// Resolve only from the current profile's authorized accounts. Never fall back to household accounts.
 public typealias LiveTVServerProviderResolver = @MainActor @Sendable (String) -> LiveTVAuthorizedServerProvider?
 
 public struct LiveTVAuthorizedServerProvider: Sendable {
     public let accountID: String
-    /// A nonsecret, opaque identity that changes with the profile, server user, or provider authorization.
     public let authorizationID: String
-    /// Stable profile/server/viewer identity, independent of credential or session rotation.
-    /// Missing scope disables last-seen persistence, not live provider access.
     public let viewerScopeID: String?
     public let kind: LiveTVPrototypeSource
     public let provider: any ServerLiveTVProviding
@@ -30,7 +26,6 @@ public struct LiveTVAuthorizedServerProvider: Sendable {
 public struct LiveTVServerChannelReference: Equatable, Sendable {
     public let sourceID: String
     public let accountID: String
-    /// Runtime catalog authorization snapshot; compare before opening and after awaited playback preparation.
     public let authorizationID: String
     public let channelID: String
 
@@ -150,16 +145,12 @@ struct LiveTVServerCatalog: Sendable {
     let kind: LiveTVPrototypeSource
     let channels: [LiveTVPrototypeChannel]
     let references: [String: LiveTVServerChannelReference]
-    /// Provider channel IDs in this catalogue, kept so each guide batch need not rebuild them.
     private let nativeChannelIDs: Set<String>
     var programs: [LiveTVPrototypeProgram]
     var inlineGuideFailure: LiveTVServerImportError?
     var pendingGuideChannelIDs: Set<String> = []
-    /// Holds only the rows last on screen, shown until the lineup itself has been read.
     let isProvisional: Bool
 
-    /// The rows last on screen, admitted under the current authorization. Each identifier is
-    /// derived again, so a row is shown only if this source and account still publish it as saved.
     init?(
         lastSeen: LiveTVLastSeenSnapshot.Source, source: LiveTVServerSource,
         context: LiveTVAuthorizedServerProvider
@@ -208,7 +199,6 @@ struct LiveTVServerCatalog: Sendable {
         kind = context.kind
         var references: [String: LiveTVServerChannelReference] = [:]
         references.reserveCapacity(channels.count)
-        // Every channel shares the source prefix; hash it once and extend a copy per channel.
         var prefix = SHA256()
         prefix.update(data: Data((source.id + "\u{1F}" + source.accountID + "\u{1F}").utf8))
         self.channels = try channels.enumerated().map { index, channel in

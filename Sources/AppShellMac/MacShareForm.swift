@@ -172,7 +172,6 @@ extension UnifiedAddShareModel {
         let input = address.trimmingCharacters(in: .whitespaces)
         guard !input.isEmpty else { return nil }
         let includesScheme = input.contains("://")
-        // A bare WebDAV host would trigger automatic HTTP/HTTPS detection.
         if selectedTransport == .webDAV && !includesScheme && detectedWebDAVScheme == nil {
             return "Enter a WebDAV URL starting with https:// or http://."
         }

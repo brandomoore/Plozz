@@ -1,7 +1,6 @@
 import CoreModels
 import SwiftUI
 
-/// Opt-in episode-row entry. Ordinary Home and library rows keep native focus.
 public struct MediaRowEpisodeEntry {
     public enum Phase: Equatable, Sendable {
         case loading

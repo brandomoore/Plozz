@@ -2,7 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Owns provider transport independently of watch reporting and view cancellation.
 actor LibraryChannelPlaybackLease {
     private let provider: any LibraryChannelPlaybackProviding
     private let request: PlaybackRequest

@@ -1,7 +1,6 @@
 import Foundation
 import Network
 
-/// Connectivity is an opportunity to retry, not proof that a server is reachable.
 @MainActor
 public final class WatchOutboxConnectivity {
     public private(set) var isConnected = false

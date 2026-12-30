@@ -2,8 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// Shared season actions and coverage, including completed seasons so a mixed
-/// request never looks like the entire series has finished.
 public struct SeasonRequestMenuContent: View {
     private let availability: MediaRequestAvailability
     private let isSubmitting: Bool
@@ -51,7 +49,6 @@ public struct SeasonRequestMenuContent: View {
             } else {
                 Button {} label: {
                     Label {
-                        // Join content and complete localized copy with a nonlinguistic separator.
                         Text(verbatim: season.title)
                             + Text(verbatim: " — ")
                             + Text(season.statusTitle)

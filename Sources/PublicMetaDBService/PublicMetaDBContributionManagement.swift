@@ -175,7 +175,6 @@ public extension PublicMetaDBService {
               current.contributor == record.contributor else { throw AppError.conflict }
         do { try await client.deleteContribution(category, id: record.id) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // Only a complete, exact-record absence read can confirm this request.
         }
         try await confirmContributionChange(expectedConnectionID) {
             let after = try await read()

@@ -4,23 +4,11 @@ import CoreModels
 import CoreUI
 import SharedRendering
 
-/// Everything the metadata Settings surface needs, bundled so `SettingsView`'s init
-/// grows by a single parameter. The two `@Observable` models are app-wide (created
-/// once in `AppState`); the baseline order/roles describe the build's Info.plist
-/// defaults so the UI can mark each provider "baseline" vs "override"; the closures
-/// forward to the media-share runtime facet (diagnostics, cache-budget application,
-/// clear). Kept in `CoreModels` terms so `FeatureSettings` needs no `MetadataKit`
-/// dependency.
 public struct MetadataSettingsDependencies {
     public var providers: MetadataProviderSettingsModel
     public var cacheBudget: CacheBudgetSettingsModel
-    /// Step 9: the household TMDB bring-your-own-key model (opt-in, verify, remove).
     public var tmdbKey: TMDBUserKeyModel
-    /// The build's baseline source order (Info.plist / code defaults) — seeds the
-    /// single list and its default priority order.
     public var baselineOrder: [MetadataSource]
-    /// The sources the build disables by default (below the divider at baseline) —
-    /// used to show baseline-vs-override.
     public var baselineDisabled: Set<MetadataSource>
     public var diagnosticsSnapshot: @MainActor () async -> MetadataEnrichmentDiagnosticsSnapshot
     public var applyCacheBudgets: @MainActor (CacheBudgetSettings) async -> Void
@@ -49,9 +37,6 @@ public struct MetadataSettingsDependencies {
 
 public typealias MetadataProviderListLogic = CoreModels.MetadataProviderListLogic
 
-/// The "Metadata Providers" Settings page: provider enable/disable + ordering (over the
-/// Info.plist baseline), TMDB credentials, and a focused diagnostics destination.
-/// A household-wide concern (like Servers/Seerr), so it lives under "This Apple TV".
 public struct MetadataSettingsDetailView: View {
     let deps: MetadataSettingsDependencies
     let onOpenArtwork: () -> Void
@@ -61,9 +46,6 @@ public struct MetadataSettingsDetailView: View {
         self.onOpenArtwork = onOpenArtwork
     }
 
-    /// Whether a provider row is currently lifted for reordering. Owned by the
-    /// shared ``LiftableReorderList`` and mirrored out so this page can disable its
-    /// other controls while a reorder is in progress.
     @State private var isReordering = false
 
     private var providers: MetadataProviderSettingsModel { deps.providers }
@@ -93,9 +75,6 @@ public struct MetadataSettingsDetailView: View {
         }
         .scrollClipDisabled()
         #if os(iOS)
-        // On tvOS the diagnostics `SettingsRoute` destination is registered by the
-        // module's own `SettingsView`. AppShelliOS can't see the internal route, so
-        // register it here for the stack this view is pushed onto.
         .navigationDestination(for: SettingsRoute.self) { route in
             if route == .metadataDiagnostics {
                 MetadataDiagnosticsDetailView(deps: deps)
@@ -106,8 +85,6 @@ public struct MetadataSettingsDetailView: View {
 
     // MARK: - Providers
 
-    /// The single-list sections (enabled above the divider, disabled below) derived
-    /// from the user override + the build baseline, so a provider is never hidden.
     private var sections: MetadataProviderListLogic.Sections {
         MetadataProviderListLogic.sections(
             settings: providers.settings,
@@ -149,10 +126,6 @@ public struct MetadataSettingsDetailView: View {
         }
     }
 
-    /// The providers list: the app-wide reorder-and-hide control
-    /// (``LiftableReorderList``) over the same flattened model on both platforms —
-    /// lift-and-step with the d-pad on tvOS, native drag on iOS/iPadOS. Moving a
-    /// provider across the "Disabled" divider is what turns it off.
     private var providersSection: some View {
         SettingsPanel(
             title: "Providers",
@@ -232,7 +205,6 @@ public struct MetadataSettingsDetailView: View {
 
     private var tmdbKey: TMDBUserKeyModel { deps.tmdbKey }
 
-    /// A binding onto the model's obscured draft field.
     private var draftKeyBinding: Binding<String> {
         Binding(get: { tmdbKey.draftKey }, set: { tmdbKey.draftKey = $0 })
     }
@@ -487,9 +459,6 @@ private struct MetadataDiagnosticsOverviewPanel: View {
     }
 }
 
-/// Both halves are pre-built `Text` so a row can mix our copy with a measured
-/// value without resolving either early — `String(localized:)` here would have
-/// frozen the wording at the language in effect when the panel was built.
 private struct MetadataDiagnosticMetric: View {
     let title: Text
     let value: Text

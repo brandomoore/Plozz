@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// The live-lineup fields the channel list and guide matching need, in catalogue order.
-/// Reading them from one saved blob avoids opening and decoding every sealed record.
 struct IPTVLineupEntry: Equatable, Sendable {
     var id: String
     var title: String
@@ -44,7 +42,6 @@ struct IPTVLineupEntry: Equatable, Sendable {
     private static let version: UInt8 = 2
     private static let absent = UInt32.max
 
-    /// Length-prefixed UTF-8 fields; `nil` when a lineup cannot be represented.
     static func encode(_ entries: [IPTVLineupEntry]) -> Data? {
         guard entries.count < Int(absent) else { return nil }
         var bytes: [UInt8] = [version]
@@ -71,7 +68,6 @@ struct IPTVLineupEntry: Equatable, Sendable {
         return Data(bytes)
     }
 
-    /// `nil` for anything that is not a complete lineup written by `encode`.
     static func decode(_ data: Data) -> [IPTVLineupEntry]? {
         data.withUnsafeBytes { buffer -> [IPTVLineupEntry]? in
             var offset = 0
@@ -80,7 +76,6 @@ struct IPTVLineupEntry: Equatable, Sendable {
                 defer { offset += 4 }
                 return UInt32(littleEndian: buffer.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
             }
-            // Outer optional: malformed. Inner optional: an absent field.
             func text() -> String?? {
                 guard let length = integer() else { return nil }
                 if length == absent { return .some(nil) }
@@ -93,7 +88,6 @@ struct IPTVLineupEntry: Equatable, Sendable {
             offset = 1
             guard let count = integer() else { return nil }
             var entries: [IPTVLineupEntry] = []
-            // Every entry needs at least its eight length prefixes.
             guard Int(count) <= (buffer.count - offset) / 32 else { return nil }
             entries.reserveCapacity(Int(count))
             for _ in 0..<count {

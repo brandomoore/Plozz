@@ -2,7 +2,6 @@
 import CoreUI
 import SwiftUI
 
-/// Offers consent before sending is available; enabling sharing never submits a report.
 public struct DiagnosticsSendButton: View {
     @Binding private var sharingEnabled: Bool
     private let isConfigured: Bool

@@ -6,9 +6,6 @@ public enum RuntimeFeatureFlag: String, CaseIterable, Codable, Hashable, Sendabl
     case offlineMode
 }
 
-/// Typed runtime rollout values shared by both application shells. The flag
-/// controls exposure and integration only; durable content stores never read
-/// it, so disabling the feature cannot erase local state.
 public struct RuntimeFeatureFlags: Codable, Hashable, Sendable {
     private var enabled: Set<RuntimeFeatureFlag>
 

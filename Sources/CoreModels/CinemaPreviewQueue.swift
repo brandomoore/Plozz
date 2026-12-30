@@ -1,7 +1,5 @@
 import Foundation
 
-/// One play intent. The shell owns its player; only a successful return from
-/// discovery or a clip transition may advance toward the feature.
 @MainActor
 package final class CinemaPreviewQueue {
     package enum Command: Sendable {
@@ -30,7 +28,7 @@ package final class CinemaPreviewQueue {
         }
     }
 
-    /// A nil destination is the feature boundary, not the end of the current clip.
+    /// A nil destination means the feature boundary, not the end of this clip.
     package static func destination(for seconds: TimeInterval, durations: [TimeInterval], paused: Bool) -> Position? {
         var local = max(0, seconds)
         for (index, length) in durations.enumerated() {
@@ -45,7 +43,6 @@ package final class CinemaPreviewQueue {
         guard settings.cinemaPreviews.isEnabled, startPosition == 0, item.kind == .movie || item.kind == .episode,
               !item.isExtra, !item.isTrailer, item.effectiveDiscPlayback(default: settings.discPlayback) != .openMenu
         else { return nil }
-        // Never retarget an explicit account that is no longer available.
         if item.sourceAccountID == nil, item.selectedSourceAccountID == nil, let primaryAccountID {
             return item.taggingSource(primaryAccountID)
         }
@@ -97,7 +94,6 @@ package final class CinemaPreviewQueue {
                 try checkCurrent(isCurrent)
                 return try await lookup()
             } catch {
-                // A provider cancelling its own lookup is not a viewer cancellation.
                 if canContinue(isCurrent) {
                     log("Cinema preview lookup failed; playing the feature.")
                 }
@@ -112,8 +108,6 @@ package final class CinemaPreviewQueue {
         return result
     }
 
-    /// The startup budget includes negotiation, whether the adapter does it
-    /// before publishing a player (Mac) or inside the mounted player.
     package func waitForCommand(
         isCurrent: @escaping @MainActor () -> Bool,
         prepare: (@MainActor () async throws -> Void)? = nil,
@@ -161,8 +155,8 @@ package final class CinemaPreviewQueue {
         return await iterator.next()
     }
 
-    /// Cleanup can outlive the wait. Never cancel a transport release or start
-    /// another preview on a transport that hasn't drained.
+    /// Transport release can outlive the timeout. Do not cancel it or start another preview on
+    /// an undrained transport.
     package func drain(_ stop: @escaping @MainActor () async -> Void) async -> Bool {
         await race(timeout: .seconds(3), cancelWork: false) {
             await stop()
@@ -188,7 +182,6 @@ package final class CinemaPreviewQueue {
         return Position(index: index + 1)
     }
 
-    // A task group would still wait for an uncooperative server on scope exit.
     private func race<Value: Sendable>(timeout: Duration, cancelWork: Bool,
                                        work: @escaping @MainActor () async -> Value) async -> Value? {
         let (results, output) = AsyncStream<Value>.makeStream()

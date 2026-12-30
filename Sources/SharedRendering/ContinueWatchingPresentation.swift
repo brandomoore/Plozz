@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// The three supported Continue Watching presentations; portrait never uses thumbnails.
 public enum ContinueWatchingArtworkStyle: String, CaseIterable, Sendable {
     case logoAndArtwork
     case thumbnail

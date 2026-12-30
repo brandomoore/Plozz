@@ -1,8 +1,5 @@
 import Foundation
 
-/// Copy for the Profile Lock feature, shared by all app shells.
-///
-/// The feature is a lock; the PIN is the credential people create/change/remove.
 public enum ProfileLockCopy {
     public static let profileChanged: LocalizedStringResource = "This profile changed. Choose it again."
 
@@ -90,18 +87,12 @@ public enum ProfileLockCopy {
         comment: "Heading for the second, confirming entry of a new PIN."
     )
 
-    /// Shown when an entered PIN doesn't match.
-    ///
-    /// One definition: six call sites had this literal inline, each resolving it
-    /// eagerly with `String(localized:)`, so a translator saw six identical
-    /// strings and a language change froze whichever had already been built.
     public static let incorrectPIN = LocalizedStringResource(
         "profileLock.incorrectPIN",
         defaultValue: "Incorrect PIN. Try again.",
         comment: "Shown under the PIN pad when the entered PIN is wrong."
     )
 
-    /// Shown when Plex rejects a switch for a reason other than a wrong PIN.
     public static let plexSwitchFailed = LocalizedStringResource(
         "plexPIN.switchFailed",
         defaultValue: "Couldn’t switch Plex user. Please try again.",
@@ -156,20 +147,12 @@ public enum ProfileLockCopy {
         comment: "Recovery choices when Plex PIN verification is unavailable."
     )
 
-    /// Shown on the lock row when Plex — not Plozz — is what's asking for a PIN.
-    /// Without it the row reads a bare "Off" on a profile you demonstrably can't
-    /// open without a code, which looks like a bug.
     public static let plexAlreadyAsks = LocalizedStringResource(
         "settings.profileLock.plexAlreadyAsks",
         defaultValue: "This user already has a Plex PIN.",
         comment: "Second line on the Profile Lock row when the profile has no Plozz lock but does play as a PIN-protected Plex Home user."
     )
 
-    /// Shown under the keypad, and on the setup screen, when iCloud Sync is off.
-    ///
-    /// Worth saying out loud: a parent setting a lock reasonably assumes it
-    /// applies everywhere, and with Sync off it does not — the same profile is
-    /// still open on the iPhone.
     public static let lockIsDeviceOnly = LocalizedStringResource(
         "settings.profileLock.deviceOnly",
         defaultValue: "iCloud Sync is off, so this lock only applies on this device.",
@@ -231,12 +214,6 @@ public enum ProfileLockCopy {
     )
 }
 
-/// Copy for Kids Profiles — the restriction half of the lock.
-///
-/// "Kids Profile" is the term Netflix, Disney+ and Hulu all use, so it needs no
-/// explaining. The description is deliberately precise about what it does and
-/// does NOT do: external Home Discovery is disabled, but library content is
-/// governed by the selected server user's restrictions, not an app-wide filter.
 public enum KidsProfileCopy {
     public static let title = LocalizedStringResource(
         "settings.kidsProfile.title",
@@ -251,16 +228,6 @@ public enum KidsProfileCopy {
     )
 
     // MARK: Parental PIN
-    //
-    // The household PIN that turns a Kids Profile from curation into
-    // enforcement. Called a "Parental PIN" rather than another kind of lock,
-    // because a Profile Lock is personal ("don't open my profile") while this is
-    // shared ("you're allowed to change what the child can reach"). Netflix and
-    // Apple keep those two ideas apart too; running them together is what forces
-    // someone to put a PIN on four grown-up accounts to protect one child.
-    //
-    // This replaced a nudge telling people to lock their own profile, which was
-    // a workaround for not having this.
 
     public static let parentalPIN = LocalizedStringResource(
         "settings.parentalPIN.title",
@@ -274,12 +241,6 @@ public enum KidsProfileCopy {
         comment: "Explains the settings and profile-switching protection provided by the household Parental PIN."
     )
 
-    /// Shown under the Kids Profile row when the household has no Parental PIN.
-    ///
-    /// Says the state and the fix, and nothing else. This replaced a line that
-    /// reused the Parental PIN page's subtitle, which read as a non-sequitur
-    /// under a toggle: it opened with "One PIN for the household" with nothing to
-    /// attach that to, and said "this screen" of a screen it wasn't on.
     public static let kidsNeedsParentalPIN = LocalizedStringResource(
         "settings.kidsProfile.needsPINForSettings",
         defaultValue: "Settings and profile switching aren't protected yet — open Kids Profile to add a Parental PIN.",
@@ -328,14 +289,6 @@ public enum KidsProfileCopy {
         comment: "Title of the second step when creating a Parental PIN, confirming the digits match."
     )
 
-    // The parent-controlled group on a Kids Profile's settings page.
-    //
-    // A section, not a door. An earlier version put one row called "Grown-ups"
-    // where Libraries had been: tapping it asked for a PIN and returned you to
-    // the same list, so it was named for contents it never had. Rows keep their
-    // own names now — a locked Libraries row still says Libraries — and the
-    // grouping carries the meaning.
-
     public static let parentalControls = LocalizedStringResource(
         "settings.parentalControls.title",
         defaultValue: "Parental Controls",
@@ -348,21 +301,12 @@ public enum KidsProfileCopy {
         comment: "Subtitle of the Parental Controls group after the Parental PIN has been entered, making the limited duration clear."
     )
 
-    /// Distinct from the "Appearance" row that holds theme and layout — this one
-    /// is the profile's own identity, and naming both "Appearance" on one page
-    /// would be two different things wearing the same word.
     public static let nameAndAvatar = LocalizedStringResource(
         "settings.profile.nameAndAvatar",
         defaultValue: "Name & Avatar",
         comment: "Row opening the profile's own name, avatar and colour. Available to a Kids Profile, unlike the parental controls."
     )
 
-    /// Label for the control that opens the profile picker.
-    ///
-    /// "Switch Profile" is a promise there's someone to switch TO. With a single
-    /// profile the picker is still worth opening — you can add one or edit the
-    /// one you have — so the label says that instead of offering a switch that
-    /// can't happen.
     public static func openProfiles(profileCount: Int) -> LocalizedStringResource {
         profileCount > 1
             ? LocalizedStringResource(

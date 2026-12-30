@@ -74,7 +74,6 @@ public struct SeerRequestOptions: Sendable {
     public var tiersOnly: Bool { !servers.isEmpty && servers.allSatisfy { $0.server == nil } }
 }
 
-/// Presentation IDs are ephemeral. Persist only the connection-local selection.
 public struct SeerRequestQuality: Identifiable, Sendable {
     public let id = UUID()
     public let is4k: Bool
@@ -107,7 +106,6 @@ public struct SeerRequestQuality: Identifiable, Sendable {
     }
 }
 
-/// Seerr checks request rights separately from the right to override a service.
 struct SeerRequestPermissions: Equatable {
     let standard: Bool
     let fourK: Bool
@@ -124,7 +122,6 @@ struct SeerRequestPermissions: Equatable {
 
 extension SeerClient {
     func requestServers(isTV: Bool, permissions: SeerRequestPermissions) async throws -> [SeerRequestQuality] {
-        // Ordinary requests keep Seerr's user defaults without querying any services.
         guard permissions.fourK || (permissions.standard && permissions.advanced) else {
             return [.init(is4k: false)]
         }

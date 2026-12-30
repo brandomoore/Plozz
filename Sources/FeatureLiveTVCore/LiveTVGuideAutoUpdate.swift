@@ -2,14 +2,7 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Keeps programme guides that are already saved on the device current while the app is
-/// open, so Live TV opens on listings it does not have to wait for.
-///
-/// Each pass asks an account only whether its saved guide is due; the provider contacts
-/// its server at most once per chosen interval, never per channel, and never downloads a
-/// guide the profile has not used before.
 public enum LiveTVGuideAutoUpdate {
-    /// Launch belongs to Home; the first check waits until it has settled.
     public static let startDelay: TimeInterval = 60
     static let minimumWait: TimeInterval = 300
     static let firstRetry: TimeInterval = 900
@@ -29,7 +22,6 @@ public enum LiveTVGuideAutoUpdate {
                 var failed = false
                 for id in accountIDs {
                     try Task.checkCancellation()
-                    // Resolved again on every pass: only the current profile's authorized accounts.
                     guard let context = resolver(id), context.kind == .iptv else { continue }
                     do {
                         if let due = try await context.provider.updateSavedLiveTVGuide() {
@@ -44,7 +36,6 @@ public enum LiveTVGuideAutoUpdate {
                 try await sleep(wait(next: next, failed: failed, failures: &failures, interval: interval, now: now()))
             }
         } catch {
-            // Cancelled: the profile, accounts, setting, or foreground state changed.
         }
     }
 

@@ -10,7 +10,6 @@ public enum NativeStreamDetailsReader {
         guard item.status == .readyToPlay else { return metadata }
         do {
             let enabled = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack)
-            // HLS can publish ready before AVPlayerItem's tracks are available.
             let tracks = enabled.isEmpty ? try await item.asset.load(.tracks) : enabled
             try Task.checkCancellation()
             let videoTracks = tracks.filter { $0.mediaType == .video }

@@ -24,7 +24,6 @@ package struct MDBListRatingVisibility {
     }
 
     package func visibleScores(_ ratings: [ExternalRating]) -> [ExternalRating] {
-        // The header applies the limit after merging these scores with the title's own ratings.
         var sources = settings
         sources.headerRatingLimit = .unlimited
         return sources.headerRatings(from: ratings, kind: kind, isAnime: isAnime, hidesRatings: hidden)
@@ -51,7 +50,8 @@ extension MDBListService {
             guard let title = MDBListTitleIdentity(item) else { throw MDBListCatalogError.missingTitle }
             return try await client.sourceRatings(for: title)
         }
-        // The show matrix is indexed by TMDb coordinates, not the library's display order.
+        // The show matrix uses TMDb season and episode numbers, which can differ from the
+        // library's display order.
         guard client.isSupporter != false, let target = MDBListHistoryExportTarget(item: item),
               let series = target.ids.tmdb, let season = target.season, let episode = target.number,
               try await target.canScrobble(resolve: resolveTrackingEpisode) else { return [] }
@@ -112,7 +112,6 @@ public extension MDBListClient {
                 body: [title.bucket: [Change(ids: title.ids, rating: rating)]]
             )
         } catch {
-            // A lost response doesn't mean the write failed. Refresh must read back the server state.
             await stateCache.update(kind: title.kind, tmdbID: title.tmdbID) { _ in nil }
             throw error
         }
@@ -242,7 +241,6 @@ struct MDBListRating: Decodable, Sendable {
         guard !key.isEmpty, key.count <= 64, key != RatingServiceSource.retiredAverageID else { return nil }
         let service = RatingServiceSource(key)
         let scale = service.scale
-        // Media Info and the Jellyfin plugin use different native units.
         let display: Double
         if let score {
             display = score / (100 / scale.maximum)

@@ -5,9 +5,6 @@ import CoreUI
 import FeatureProfiles
 import FeatureSyncSetup
 
-/// tvOS "Set up from another device" screen: shows a QR + short code, advertises
-/// over the local network, receives the sealed setup, and persists it so the TV is
-/// signed in with no typing.
 @MainActor
 struct SyncSetupReceiveView: View {
     @Environment(\.themePalette) private var palette
@@ -96,7 +93,6 @@ struct SyncSetupReceiveView: View {
     }
 
     // MARK: Verification code (SAS) — shown so the user can confirm both devices
-    // display the SAME number before any credentials are trusted.
 
     @ViewBuilder
     private func sasComparison(_ code: String) -> some View {

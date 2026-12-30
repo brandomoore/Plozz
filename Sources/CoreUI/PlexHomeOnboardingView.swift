@@ -10,8 +10,6 @@ public enum PlexHomeProfileImportResult: Equatable, Sendable {
     case added, existing, chooseViewer, failed
 }
 
-/// One Plex Home decision followed by the viewer's identity, without authenticating
-/// any of the other profiles being imported.
 public struct PlexHomeOnboardingView: View {
     private let users: [PlexHomeUser]
     private let serverName: String

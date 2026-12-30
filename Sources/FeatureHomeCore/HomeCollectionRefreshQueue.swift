@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// One bounded preview per source, with one delayed follow-up for server automation.
 struct HomeCollectionRefreshQueue {
     struct Request {
         let source: HeroCollectionSelection

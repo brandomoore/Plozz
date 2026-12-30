@@ -123,7 +123,6 @@ extension MacSession {
         try voicePlayer().volume = Double(percent) / 100
     }
 
-    /// Bind async work to the initiating viewer, library visibility, queue and transport.
     private func voiceCheck(_ root: MacLibrary) -> @MainActor () throws -> Void {
         let scope = linkContext.scope
         let revision = voice.revision

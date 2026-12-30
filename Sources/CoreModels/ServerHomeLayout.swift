@@ -1,6 +1,5 @@
 import Foundation
 
-/// A server's ordered Home sections, independent of Plozz's presentation.
 public struct ServerHomeLayout: Codable, Equatable, Sendable {
     public enum Source: String, Codable, Sendable {
         case server
@@ -49,13 +48,11 @@ public struct ServerHomeSection: Codable, Hashable, Identifiable, Sendable {
         }
     }
 
-    /// Provider-local section identity; never qualified before a provider request.
     public var id: String
     public var kind: Kind
     public var title: String? // l10n:content — server-authored Home section heading
     public var libraryID: String?
     public var includesNextUp: Bool
-    /// Optional provider-issued shelf locator, validated and stripped of credentials by the provider.
     public var contentKey: String?
 
     public var isAccountWideHistory: Bool {
@@ -75,7 +72,6 @@ public struct ServerHomeSection: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// Items and their continuation come from the same provider response, not layout discovery.
 public struct ServerHomeRowContent: Sendable {
     public var items: [MediaItem]
     public var browseID: String?
@@ -86,8 +82,6 @@ public struct ServerHomeRowContent: Sendable {
     }
 }
 
-/// A saved custom row retains its source and request, even when the server's
-/// automatic layout changes or that source is temporarily unavailable.
 public struct HomeServerRowDefinition: Codable, Hashable, Identifiable, Sendable {
     public var accountID: String
     public var serverName: String
@@ -128,7 +122,6 @@ public struct HomeResolvedRowDefaults: Codable, Equatable, Sendable {
     public var omitsMusic: Bool
     public var omitsReading: Bool
     public var source: ServerHomeLayout.Source?
-    /// Sources without a readable native arrangement retain their provider rows.
     public var fallbackAccountIDs: Set<String>
 
     public init(

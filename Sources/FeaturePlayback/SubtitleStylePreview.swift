@@ -50,7 +50,6 @@ final class SubtitlePreviewOptions {
     }
 
     func finishFullscreenPresentation() {
-        // Retain playback across the presentation-completion/remount boundary.
         fullscreenPresented = false
     }
 
@@ -227,8 +226,8 @@ struct SubtitleStylePreviewCanvas: View {
                         isHDR: showsHDRBrightness,
                         activePictureRect: hdrVideo == nil ? picture : nil
                     )
-                    // Cue equality uses identity/timing, not text. Refresh only
-                    // passive captions; keep video, background and editor alive.
+                    // Cue equality ignores text, so a locale change needs a new
+                    // caption identity even when timing stays the same.
                     .id(locale.identifier)
                 }
                 if let hdrVideo {
@@ -315,7 +314,6 @@ private struct SubtitlePreviewBackground: View {
                     else { phase = (phase + 1) % SubtitlePreviewPalettes.cycle.count }
                 }
             } catch is CancellationError {
-                // The page left the screen or motion was disabled.
             } catch {
                 PlozzLog.app.error("Subtitle preview background animation failed.")
             }

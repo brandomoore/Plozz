@@ -1,21 +1,6 @@
 import Foundation
 
-/// Pure ordering/enablement logic for **any** "one ordered list split by a Disabled
-/// divider" preference: items above the divider are on (in priority/display order),
-/// items below it are off.
-///
-/// Factored out of the metadata-providers screen so the exact same model — and the
-/// exact same interaction — backs every reorder-and-hide surface in the app
-/// (metadata providers, navigation libraries, …). Generic over the element so a
-/// caller only has to supply a `Hashable` identity; SwiftUI-free so it stays
-/// unit-testable without a running view hierarchy.
-///
-/// The divider is a real member of the flattened list (see ``ListItem``) rather
-/// than an implicit boundary: that is what lets a single drag (iOS) or a single
-/// d-pad step (tvOS) *cross* it and thereby change enablement, instead of needing a
-/// separate toggle control.
 public enum OrderedVisibilityList {
-    /// Splices live edits into saved order without dropping unavailable entries.
     public static func mergingOrder<Element: Hashable>(
         _ edited: [Element], into order: [Element], available: [Element]
     ) -> [Element] {
@@ -43,8 +28,6 @@ public enum OrderedVisibilityList {
         public let focusTarget: Element
     }
 
-    /// Menu moves stay within their section. Hide sends an item to the bottom
-    /// without taking focus there; Show and positional moves follow the item.
     public static func applying<Element: Hashable>(
         _ action: Action,
         to element: Element,
@@ -90,8 +73,6 @@ public enum OrderedVisibilityList {
         return Edit(sections: next, focusTarget: focusTarget)
     }
 
-    /// The two sections the UI shows: ``enabled`` above the divider (in order),
-    /// ``disabled`` below it.
     public struct Sections<Element: Hashable>: Equatable {
         public var enabled: [Element]
         public var disabled: [Element]
@@ -101,8 +82,6 @@ public enum OrderedVisibilityList {
             self.disabled = disabled
         }
 
-        /// Every element, enabled first then disabled — the flattened order the
-        /// tvOS lift-and-step interaction reasons about.
         public var combined: [Element] { enabled + disabled }
 
         public func restoring(_ element: Element, at index: Int) -> Self? {
@@ -114,16 +93,11 @@ public enum OrderedVisibilityList {
         }
     }
 
-    /// The flattened representation used by the native iOS `List` reorder
-    /// affordance. The divider stays in the collection so dragging an element
-    /// across it changes enablement; the placeholder is appended after the divider
-    /// when nothing is disabled yet, giving a visible drop target.
     public enum ListItem<Element: Hashable>: Hashable {
         case element(Element)
         case divider
         case disabledPlaceholder
 
-        /// The wrapped element, or `nil` for the divider/placeholder rows.
         public var element: Element? {
             guard case let .element(element) = self else { return nil }
             return element
@@ -140,9 +114,6 @@ public enum OrderedVisibilityList {
                 : sections.disabled.map(ListItem.element))
     }
 
-    /// Applies native `List.onMove` offsets to the flattened list, then splits it
-    /// back at the divider. The divider itself is immovable; elements dropped
-    /// before it are enabled, elements dropped after it are disabled.
     public static func moving<Element: Hashable>(
         fromOffsets offsets: IndexSet,
         toOffset destination: Int,
@@ -170,7 +141,6 @@ public enum OrderedVisibilityList {
         return Sections(enabled: enabled, disabled: disabled)
     }
 
-    /// `order` with `element` moved by `delta` (clamped: out-of-range is a no-op).
     public static func moved<Element: Hashable>(
         _ element: Element,
         by delta: Int,
@@ -184,7 +154,6 @@ public enum OrderedVisibilityList {
         return order
     }
 
-    /// Moves `element` from the enabled section to the top of the disabled section.
     public static func disabling<Element: Hashable>(
         _ element: Element,
         in sections: Sections<Element>
@@ -196,8 +165,6 @@ public enum OrderedVisibilityList {
         return next
     }
 
-    /// Moves `element` from the disabled section to the bottom of the enabled
-    /// section.
     public static func enabling<Element: Hashable>(
         _ element: Element,
         in sections: Sections<Element>
@@ -209,12 +176,6 @@ public enum OrderedVisibilityList {
         return next
     }
 
-    /// One step of the lifted-row move, treating the whole thing as a single
-    /// ordered list with the divider between `enabled` (above) and `disabled`
-    /// (below). Moving up raises priority; crossing the divider upward re-enables
-    /// (at the bottom of enabled). Moving down lowers priority; crossing the
-    /// divider downward disables (at the top of disabled). At the very top/bottom
-    /// it's a no-op.
     public static func stepped<Element: Hashable>(
         _ element: Element,
         up: Bool,
@@ -230,7 +191,6 @@ public enum OrderedVisibilityList {
                 next.enabled.swapAt(index, index + 1)
             } else {
                 guard !required.contains(element) else { return sections }
-                // Crossing the divider downward → disable at the top of disabled.
                 next.enabled.remove(at: index)
                 next.disabled.insert(element, at: 0)
             }
@@ -243,7 +203,6 @@ public enum OrderedVisibilityList {
             } else if index > 0 {
                 next.disabled.swapAt(index, index - 1)
             } else {
-                // Crossing the divider upward → re-enable at the bottom of enabled.
                 next.disabled.remove(at: index)
                 next.enabled.append(element)
             }
@@ -252,13 +211,6 @@ public enum OrderedVisibilityList {
         return sections
     }
 
-    /// Splits `available` into enabled/disabled sections using a persisted order +
-    /// hidden set, appending anything the persisted order has never seen so a newly
-    /// discovered element shows up (enabled) instead of silently vanishing.
-    ///
-    /// This is the resolution rule every "reorder + hide a discovered collection"
-    /// preference needs: persisted order is advisory, the live collection is
-    /// authoritative.
     public static func resolving<Element: Hashable>(
         available: [Element],
         order: [Element],

@@ -25,7 +25,6 @@ struct PlozziOSHomeReleasePosition: ViewModifier {
     }
 }
 
-/// Content changes inside a row's reserved footprint, never the other way around.
 struct PlozziOSHomeRowSlot<Content: View>: View {
     let presentation: HomePresentationRow
     let captions: CardCaptionSettings
@@ -87,8 +86,6 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
             .hidden()
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) {
-                // Measure every footprint, but mount rail content only near
-                // the viewport. The lazy content never determines row height.
                 GeometryReader { geometry in
                     LazyVStack(alignment: .leading, spacing: 0) {
                         Group {
@@ -104,7 +101,6 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
                                     )
                                 }
                             } else if scrollsStatus {
-                                // Keep long diagnostics reachable within the reserved row.
                                 ScrollView { content }
                                     .scrollBounceBehavior(.basedOnSize)
                             } else {
@@ -119,7 +115,6 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
     }
 }
 
-/// Item updates do not invalidate the row's unchanged sizing template.
 private struct PlozziOSHomeRowFootprint: View {
     @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.horizontalSizeClass) private var sizeClass

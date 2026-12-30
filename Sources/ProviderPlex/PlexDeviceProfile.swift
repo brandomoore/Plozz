@@ -1,17 +1,8 @@
 import Foundation
 import CoreModels
 
-/// Stable identity Plozz presents to Plex.tv and Plex Media Servers.
-///
-/// `clientIdentifier` must be stable for the lifetime of an install so Plex can
-/// recognise the same device across sessions (and so PIN-issued auth tokens stay
-/// bound to it). It is the same per-install device id Plozz uses for Jellyfin
-/// (see `FeatureAuth.AccountStore.deviceID`).
-///
-/// Every Plex request carries a small set of `X-Plex-*` headers identifying the
-/// product/device, plus `Accept: application/json` so servers return JSON rather
-/// than their default XML. When authenticated, `X-Plex-Token` carries the secret
-/// token; it is sensitive and must be redacted before logging (see `PlozzLog`).
+/// Plex binds PIN-issued tokens to `clientIdentifier`, so it must stay stable for the lifetime of
+/// the installation.
 public struct PlexDeviceProfile: Sendable, Hashable {
     public var product: String
     public var version: String
@@ -42,8 +33,6 @@ public struct PlexDeviceProfile: Sendable, Hashable {
         self.clientIdentifier = clientIdentifier
     }
 
-    /// The `X-Plex-*` headers (plus `Accept`) sent on every request. When a
-    /// `token` is present it's added as `X-Plex-Token`.
     public func headers(token: String? = nil) -> [String: String] {
         var headers = [
             "Accept": "application/json",

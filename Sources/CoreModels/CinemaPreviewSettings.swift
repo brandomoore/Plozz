@@ -37,7 +37,6 @@ public struct CinemaTrailerFolder: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Per-profile preferences for previews before a movie or episode.
 public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
     public static var title: LocalizedStringResource { "Trailers before playback" }
 
@@ -46,7 +45,8 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
 
         fileprivate var defaultTrailerCount: Int { self == .server ? 0 : 2 }
 
-        /// Zero requests only the Plex pre-roll. Jellyfin and Emby choose their own count.
+        /// Zero requests only the Plex pre-roll. Jellyfin and Emby choose their own trailer
+        /// counts.
         public var trailerCounts: ClosedRange<Int> {
             switch self {
             case .server: 0...5
@@ -132,8 +132,6 @@ public struct CinemaPreviewSettings: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// Only the active profile's video libraries contribute choices. A live-only
-/// IPTV account must not look like a movie library while discovery is pending.
 public struct CinemaPreviewSettingsSupport: Sendable {
     package let hasPlexMovies: Bool
     package let hasEpisodeServer: Bool
@@ -219,8 +217,6 @@ public struct CinemaPreviewSettingsSupport: Sendable {
         )
     }
 
-    /// Switching accounts must not silently opt a server-only viewer into Plozz trailers.
-    /// Resolve unsupported choices only on an explicit enable or source change.
     package func enabling(_ settings: CinemaPreviewSettings, from source: CinemaPreviewSettings.Source) -> CinemaPreviewSettings {
         var result = settings
         result.source = hasServer || source == .automatic ? source : .plozz

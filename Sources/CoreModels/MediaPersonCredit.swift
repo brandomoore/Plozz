@@ -1,7 +1,6 @@
 import Foundation
 
 public extension MediaProvider {
-    /// An unscoped person endpoint can't prove membership when a library is hidden.
     func libraryCredits(for person: MediaPerson, own: Bool, limit: Int,
                         excludingLibraries disabled: [String]) async throws -> [MediaItem] {
         if disabled.isEmpty {
@@ -44,7 +43,6 @@ public enum MediaCrewRole: Int, CaseIterable, Sendable {
     }
 }
 
-/// A detail-rail presentation, not a replacement for the source's person route.
 public struct MediaPersonCredit: Identifiable, Equatable, Sendable {
     public let id: String
     public private(set) var person: MediaPerson
@@ -75,7 +73,6 @@ public struct MediaPersonCredit: Identifiable, Equatable, Sendable {
             }
             return current
         }
-        // Resolve all aliases first: a later credit can join two earlier groups.
         for (index, person) in people.enumerated() {
             var aliases = ["id:\(person.id)"]
             if let identity = person.creditIdentity, !identity.isEmpty { aliases.append("id:\(identity)") }

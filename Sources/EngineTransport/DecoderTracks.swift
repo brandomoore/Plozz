@@ -13,7 +13,6 @@ package enum DecoderTracks {
     }
 
     package static func audio(_ tracks: [TrackInfo], route: VideoRoute) -> [MediaTrack] {
-        // Bypass tracks are diagnostic only; the decoder cannot switch them.
         guard route != .remoteBypass else { return [] }
         return tracks.map { track in
             MediaTrack(
@@ -49,15 +48,12 @@ package enum DecoderTracks {
                 isForced: track.isForced,
                 isHearingImpaired: track.isHearingImpaired,
                 isCommentary: track.isCommentary
-                // Keep isImageBasedSubtitle false: the engine can render bitmap
-                // tracks. isBitmapSubtitle still derives their format from codec.
             )
         }
     }
 
     private static func containerTrackTitle(_ track: TrackInfo) -> String? {
         let title = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Aether's demuxer uses these exact fallbacks when the container has no title.
         guard !title.isEmpty,
               title != "Track \(track.id) (\(track.codec))",
               title != track.language.map({ "\($0.uppercased()) (\(track.codec))" }) else { return nil }

@@ -17,10 +17,6 @@ private struct PlozziOSDetailViewModelKey: Hashable {
 }
 
 struct PlozziOSItemDetailView: View {
-    /// One view model per title/origin, retained across body re-evaluations. The
-    /// factory used to run inside `canonicalDetail`'s view builder, so every render
-    /// pass could construct another `ItemDetailViewModel` and start its loads again
-    /// — the entering freeze and the metadata/play label repopulating in place.
     @State private var detailViewModels =
         KeyedViewStateCache<PlozziOSDetailViewModelKey, ItemDetailViewModel>()
 
@@ -35,11 +31,6 @@ struct PlozziOSItemDetailView: View {
     let playlistOrigin: VideoPlaylistPlaybackOrigin?
     let openingArtwork: PlozziOSHeroArtworkSeed?
     let linkedItem: MediaItem?
-    /// Show this episode as the page's own subject instead of redirecting to its
-    /// series.
-    ///
-    /// "Go to Episode" opens the standalone episode page. Ordinary browsing,
-    /// including Continue Watching, opens the series with its current resume target.
     let presentsEpisodeAsSubject: Bool
 
     init(
@@ -69,11 +60,6 @@ struct PlozziOSItemDetailView: View {
             .plozziOSTracksHeroContainerHeight(enabled: usesVerticalToolbar)
             .environment(\.plozziOSDetailArtworkReplay, appModel.detailArtworkReplay)
             .modifier(PlozziOSDetailScrollEdge())
-            // Detail-path telemetry anchor (PLZXFAN-gated; kind only). Deliberately
-            // at the page body: the episode browser sits inside a lazy container, so
-            // an anchor there never fires unless the viewer scrolls it into view —
-            // which is why the series fixture produced zero detail lines. This fires
-            // on every detail open, which is what the return-path capture needs.
             .onAppear {
                 if FanoutDiagnostics.isEnabled {
                     FanoutDiagnostics.emit(
@@ -84,12 +70,6 @@ struct PlozziOSItemDetailView: View {
             }
             .detailOpenFeedback()
             .environment(\.plozzArtworkArea, .details)
-            // Each detail page installs its own router. A pushed destination —
-            // whether from an inline `NavigationLink` or a
-            // `navigationDestination` — does not inherit environment installed
-            // on the stack that owns it, so the tab-level router is nil here and
-            // navigation actions ("Episode Info") were filtered out of every
-            // menu on this page.
             .plozziOSItemNavigation(appModel: appModel)
     }
 
@@ -227,7 +207,6 @@ struct PlozziOSItemDetailView: View {
 }
 
 
-/// First-paint schedule text only; the resolver still owns freshness and corrections.
 @MainActor
 final class PlozziOSDetailScheduleReplay {
     private struct Entry {
@@ -278,10 +257,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @Environment(HeroTrailerController.self) private var trailerController
     @Environment(\.themeMusicController) private var themeMusicController
     @Environment(PlozziOSAppModel.self) private var appModel
-    /// Pushes another title from the Related row. Read here rather than only in a
-    /// subview because a `navigationDestination` is hosted by the stack, so it
-    /// inherits the STACK's environment — the router has to be read where the page
-    /// itself is declared.
     @Environment(\.mediaItemArtworkNavigator) private var artworkItemNavigator
     @State private var tagBrowser: HomeRowBrowseModel?
     @State private var viewModel: ItemDetailViewModel
@@ -314,13 +289,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @State private var versionOverride: String?
     @State private var seasonSheet: PlozziOSSeasonPickerMode?
     @State private var heroPullDistance: CGFloat = 0
-    /// True for the duration of a native edge back-swipe. A small vertical
-    /// component of that pan used to reach the scroll view and stretch the hero
-    /// while the page was leaving, so the picture appeared to resize/bounce.
     @State private var isInteractivePopActive = false
-    /// Whether the page's own scroll view is moving. Pull-stretch is a vertical
-    /// scroll gesture; geometry changes from a navigation or inset update must not
-    /// move the hero.
     @State private var isHeroScrollActive = false
     private let seerService: SeerService?
     private let openingKind: MediaItemKind
@@ -329,8 +298,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
     private let initialEpisode: MediaItem?
     private let playlistOrigin: VideoPlaylistPlaybackOrigin?
     private let originProvider: (any MediaProvider)?
-    /// Whether the episode is this page's own subject rather than a season/series
-    /// page's fronted child — see `showsEpisodeSubjectHero`.
     private let presentsEpisodeAsSubject: Bool
     private let openingArtwork: PlozziOSHeroArtworkSeed?
     private let linkedItem: MediaItem?
@@ -450,8 +417,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
         .toolbar(.visible, for: .navigationBar)
         .plozzOnPageAppearanceChange { appeared in
             guard appeared, !seasonToolbarReady, openingKind == .series else { return }
-            // UIKit coalesces toolbar mutations into an in-flight navigation push.
-            // Keep fetching concurrently; release only the toolbar item after the push.
+            // UIKit folds toolbar changes into an active navigation push. Defer the
+            // toolbar item until the push finishes, not the fetch.
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.32)) {
                 seasonToolbarReady = true
             }
@@ -496,7 +463,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                                 $0.id == options.selectedVersionID
                             }
                         )
-                        // Recreate download state when the selected server, item or version changes.
                         .id("\(downloadItem.sourceAccountID ?? "")|\(downloadItem.id)|\(downloadItem.selectedVersionID ?? "")")
                     } else if detail.item.kind == .movie {
                         Button { seasonSheet = .downloads } label: { Image(systemName: "arrow.down.circle") }
@@ -673,16 +639,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
             usesVerticalToolbar: usesVerticalToolbar
         ) / 2
         return ScrollView {
-            // Only the hero and the first sections exist on the push frame. The
-            // information grid, cast, extras and related rows are offscreen work;
-            // building them synchronously during the transition is what made the
-            // page feel locked while it "loaded everything".
-            // Each section is type-erased deliberately. Built concretely, the
-            // LazyVStack's content closure carries the whole section tuple in one
-            // stack frame; on device that frame and the surrounding SwiftUI update
-            // overflow the main thread's stack while the page is being built
-            // (SIGSEGV in __chkstk_darwin / the type-metadata demangler). Keeping
-            // the builder's value type small is what makes the page open.
+            // Without type erasure, the LazyVStack builder holds the full section tuple
+            // in one frame and can overflow the main thread's stack.
             LazyVStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
                 AnyView(PlozziOSDetailHeroSection(
                     item: heroTarget,
@@ -715,15 +673,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                     },
                     loadVersions: viewModel.playbackVersionsLoader(for: versionTarget),
                     actionHandler: appModel.mediaItemActionHandler,
-                    // Re-resolve the play target at FIRE time rather than using
-                    // the one captured when the body was evaluated. A tap that
-                    // races a discovery/snapshot update would otherwise fire the
-                    // stale capture: the picker has already moved on to a richer
-                    // version set, so it highlights 4K while the play target
-                    // still points at the originally-opened 720p. Reading the
-                    // live state here guarantees playback derives from the same
-                    // source of truth the UI most recently showed. (tvOS's
-                    // ItemDetailView does this and documents it as CRITICAL.)
                     onPlay: { selection, fromBeginning in
                         let liveTarget = seriesPlayTarget ?? detail.item
                         let fresh = playbackItem(for: liveTarget)
@@ -738,8 +687,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                     trailerItem: trailer,
                     onPlayTrailer: trailer != nil || viewModel.isTrailerLookupPending ? { play($0) } : nil,
                     heroRequest: request,
-                    // "Go to Episode" opens the episode's own page, so offer
-                    // a way over to its show.
                     offersParentNavigation: showsEpisodeSubjectHero(detail.item),
                     presentsEpisodeStill: showsEpisodeSubjectHero(detail.item),
                     pullDistance: heroPullDistance
@@ -820,10 +767,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                     onSelectTag: appModel.allowsHomeContentAccess && !appModel.isOfflineMode ? openTag : nil
                 ))
             }
-            // No trailing padding here. The information band is the last thing in
-            // this stack and paints its own tint, so a gap added out here is page
-            // background sitting under the band: the tint stopped short of the
-            // bottom of the page. The band carries the trailing space itself.
             .frame(maxWidth: .infinity, alignment: .leading)
             .plozzDesktopMediaRailLayout()
         }
@@ -853,8 +796,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 + geometry.contentInsets.top
             return max(0, -topOffset)
         } action: { _, pullDistance in
-            // Only a vertical overscroll stretches the hero. While the native
-            // back-swipe owns the touch, the page must stay fixed.
             guard !isInteractivePopActive else { return }
             guard pullDistance == 0 || isHeroScrollActive else { return }
             heroPullDistance = pullDistance
@@ -881,10 +822,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
     }
 
-    /// Polls a discovery title's live Seerr status while the detail page is open
-    /// so a request made here (or elsewhere) reflects in the hero CTA
-    /// (Request → Requested → Downloading % → Play) — mirroring the Home hero.
-    /// Fast while a request is still spinning up, relaxed once downloading/idle.
     private func pollDiscoveryStatus() async {
         guard isDiscoveryItem else { return }
         while !Task.isCancelled {
@@ -914,7 +851,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
     }
 
-    /// The hero's air-schedule line ("New episode every Wednesday"), or `nil`.
     private func upcomingHeroLine(for detail: ItemDetailViewModel.Detail) -> LocalizedStringResource? {
         guard let schedule = detail.upcomingSchedule ?? appModel.detailSchedules.record(for: detail.item, scope: detailScheduleScope) else { return nil }
         return SeriesUpcoming.heroLine(nextEpisode: schedule.upcomingEpisode, cadence: schedule.cadence, schedule: schedule.upcomingEpisodes)
@@ -928,10 +864,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
         PlozziOSPageLayout.horizontalInset(for: horizontalSizeClass, usesDesktopSizing: metrics.usesDesktopSizing)
     }
 
-    /// Whether this page's subject is an episode in its own right, rather than a
-    /// season/series page fronting one. iOS carries an explicit flag for this
-    /// (set only by the menu's "Episode Info" route), unlike tvOS which infers
-    /// it — here `initialEpisode` is set in *both* cases and can't separate them.
+    /// Both standalone episode pages and series pages with a resume target can have an
+    /// initialEpisode, so its presence cannot identify the page.
     private func showsEpisodeSubjectHero(_ item: MediaItem) -> Bool {
         presentsEpisodeAsSubject && item.kind == .episode
     }
@@ -1240,8 +1174,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         } else {
             playlist = nil
         }
-        // A series can't be played directly (see `playbackTarget`), so resolve
-        // its next-up episode first. Every other kind plays as-is.
         if !item.kind.needsPlaybackTargetResolution {
             if let linkedItem, usesLinkedSelection(for: item) || item.explicitSourceSelection {
                 let selection = item.retainingLinkedLibrary(from: linkedItem)
@@ -1338,8 +1270,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         if sourceOverride == nil, versionOverride == nil, let linkedItem {
             if item.kind == .episode, linkedItem.kind.needsPlaybackTargetResolution,
                usesLinkedSelection(for: item) { return item }
-            // Detail refresh and merged snapshots cannot substitute a sibling
-            // edition. Only the user's own source/file picker releases the pin.
             return DetailPlaybackSelection.applyingResumeItem(item, to: linkedItem)
         }
         let selected = playbackSelection(for: item).playItem
@@ -1492,9 +1422,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         "This season is already requested. Refresh status to see the latest state."
                 }
             } else {
-                // Seerr already tracks this title — the seeded availability was
-                // stale. Pull the real status so the CTA reflects reality instead of
-                // showing a misleading error.
                 if let status = await appModel.seerService.availability(for: item) {
                     requestStatusOverride = status.0
                 }
@@ -1579,7 +1506,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         guard let caughtUp = await verifiedCaughtUpSeasons(for: refreshed, detail: detail, scope: scope, refreshID: refreshID),
               !Task.isCancelled, seasonRequestRefreshID == refreshID,
               viewModel.state.value.map({ seasonRequestScopeKey(for: $0) }) == scope else { return false }
-        // Publish the server status and the local evidence in the same update.
         withAnimation(seasonToolbarAnimation(for: detail)) {
             seasonRequestState.apply(
                 refreshed,
@@ -1591,7 +1517,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         return true
     }
 
-    // The toolbar needs the insertion transaction to morph its shared glass, not just the label.
     private func seasonToolbarAnimation(for detail: ItemDetailViewModel.Detail) -> Animation? {
         guard #available(iOS 26, *), isPageVisible, !reduceMotion, seasonSheet == nil,
               seasonRequestState.availability == nil, !seasonRequestRefreshFailed,
@@ -1717,10 +1642,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
     }
 }
 
-/// Renders a `MediaVersion` title: the joined technical facts (or provider
-/// name) verbatim when known, otherwise our own generic "Version" copy —
-/// kept as a real resource here rather than baked into a `String` so it
-/// translates like everything else.
 private func versionTitleText(_ displayLabel: String?) -> Text {
     if let displayLabel {
         return Text(verbatim: displayLabel)
@@ -1933,16 +1854,8 @@ struct PlozziOSInlineSeriesBrowser: View {
                         && selectedSeasonID != nil
                         && displayedEpisodes == nil
                         && !isSelectedSeasonFailed
-                        // A cached page is being restored from disk: hold rather than
-                        // paint a skeleton that would be replaced a moment later.
                         && !viewModel.isRestoringSnapshot,
                     loadFailed: isSelectedSeasonFailed,
-                    // Reserve the rail's height on every load AND paint the
-                    // shimmering placeholder cards while the episodes are in flight:
-                    // an empty reserved band reads as broken, and the sweep is the
-                    // only affordance saying the row is coming. The placeholder is
-                    // present from the rail's first frame, so nothing appears or
-                    // disappears mid-page — it is replaced in place by the cards.
                     showsSkeleton: true,
                     currentEpisodeID: viewModel.seriesSelection.railTargetID ?? initialEpisode?.id,
                     onInteraction: {},
@@ -1961,20 +1874,11 @@ struct PlozziOSInlineSeriesBrowser: View {
                 )
             }
             .task(id: overviewRequest) { await viewModel.fillSeasonOverviews(overviewRequest) }
-            // Rail telemetry (PLZXFAN-gated; counts only). The detail half of the
-            // reported reflow is unmeasured, and this is its gate: the rail paints a
-            // skeleton exactly when `displayedEpisodes == nil`, and a return refresh
-            // that clears the season list would make it reappear under the viewer.
-            // Cards-arrived trace: pairs with DETAILVIEW's timestamp to give the
-            // real open latency (item -> seasons -> episodes) instead of a guess.
             .onChange(of: displayedEpisodes?.count ?? -1, initial: true) { _, count in
                 guard FanoutDiagnostics.isEnabled else { return }
                 let stamp: Int = Int(ProcessInfo.processInfo.systemUptime * 1000)
                 FanoutDiagnostics.emit("DETAILCARDS t=\(stamp) count=\(count)")
             }
-            // Cast and Related arrive from their own network round trips, so they get
-            // their own arrival timestamps: "cast is slow" is only actionable with a
-            // number next to DETAILVIEW's.
             .onChange(of: viewModel.state.value?.item.detailCredits.count ?? -1, initial: true) { _, count in
                 guard FanoutDiagnostics.isEnabled else { return }
                 let stamp: Int = Int(ProcessInfo.processInfo.systemUptime * 1000)
@@ -2019,9 +1923,6 @@ struct PlozziOSInlineSeriesBrowser: View {
         return viewModel.episodes(for: selectedSeasonID)
     }
 
-    /// The selected season's unreleased episodes, appended after the owned ones as
-    /// non-playable entries — the same treatment tvOS gives them, so a show mid-run
-    /// shows what is still to come rather than ending at the last file on disk.
     private func upcomingPlaceholders(after owned: [MediaItem]) -> [MediaItem] {
         guard let series = viewModel.state.value?.item else { return [] }
         let schedule = viewModel.upcomingEpisodes(for: [selectedSeasonID ?? series.id])
@@ -3162,7 +3063,6 @@ private struct PlozziOSUnavailableEpisodeRow: View {
     let episode: MediaItem
 
     private var stillReferences: [ArtworkReference] {
-        // Backdrops and the series poster can be inherited, even on provider episode records.
         var references = episode.artworkSelections.first { $0.placement == .episodeThumbnail }?.references ?? []
         if let poster = episode.posterURL, poster != episode.seriesPosterURL {
             references.append(.remote(poster))
@@ -3344,7 +3244,6 @@ private struct PlozziOSEpisodeDownloadRow: View {
     private func downloadingStatusText(
         for record: DownloadedMediaRecord
     ) -> some View {
-        // Metrics are formatted data, not another translatable status template.
         if let fraction = record.fractionCompleted {
             Text(fraction, format: .percent.precision(.fractionLength(0)))
                 + (transferMetricsText(for: record, includesSeparator: true) ?? Text(verbatim: ""))
@@ -3689,7 +3588,6 @@ private func downloadCollectionBadgeState(
     return nil
 }
 
-/// Backing data for a bulk season/show download confirmation.
 struct PlozziOSSeasonDownloadPrompt: Identifiable {
     var isBulk: Bool {
         if case .episode = scope { return false }
@@ -3736,12 +3634,6 @@ struct PlozziOSInlineEpisodeRail: View {
     let episodes: [MediaItem]?
     let isLoading: Bool
     var loadFailed: Bool = false
-    /// Whether the reserved rail shows its skeleton or only holds the space.
-    ///
-    /// A first load holds the geometry invisibly: the cards must not push the page
-    /// down when they arrive (the same reflow Home's preallocated hero avoids), but
-    /// the viewer has not asked for anything, so there is nothing to animate. An
-    /// explicit season switch shows the skeleton as feedback.
     var showsSkeleton: Bool = true
     var currentEpisodeID: String? = nil
     let onInteraction: () -> Void
@@ -3770,9 +3662,6 @@ struct PlozziOSInlineEpisodeRail: View {
     }
 
     var body: some View {
-        // Shared guardrail (CoreUI): the placeholder always reserves the rail's real
-        // height, and is only painted when the viewer asked for the change. A local
-        // copy of this rule is how the page ended up reflowing when cards arrived.
         PlozziOSRailViewport { _ in
             PlozzReservedPlaceholder(isPending: isLoading, revealsPlaceholder: showsSkeleton) {
                 PlozziOSInlineEpisodeSkeletonRail()
@@ -4092,8 +3981,6 @@ struct PlozziOSInlineEpisodeEntry: View {
         PlozziOSEpisodeStill(
             item: episode, spoilers: appModel.settings.spoilers.settings
         ) {
-            // Shared with the tvOS cards so a missing episode still looks the same
-            // on every platform; this was a bare filled rectangle with no glyph.
             MediaArtworkPlaceholder(
                 glyphSize: 32, symbol: .init(for: episode),
                 cornerRadius: metrics.landscapeArtworkCornerRadius,
@@ -4126,14 +4013,8 @@ struct PlozziOSInlineEpisodeEntry: View {
 
     @ViewBuilder
     private var episodeMenuActions: some View {
-        // Download actions now come from the shared catalog like every other
-        // action, so this no longer appends its own — which is what kept them
-        // exclusive to this one surface.
         ForEach(mediaActions) { action in
             Button(role: action.isDestructive ? .destructive : nil) {
-                // Navigation is a view-layer concern: the action handler
-                // deliberately ignores it, so routing everything through the
-                // handler would leave "Episode Info" visible but inert.
                 if action.isNavigation {
                     pendingNavigationTarget = episode.navigationTarget(for: action)
                 } else {
@@ -4180,9 +4061,6 @@ struct PlozziOSInlineEpisodeEntry: View {
             for: episode,
             context: MediaItemActionContext(orderedSiblings: episodes)
         )
-        // Drop navigation actions only when nothing can route them, matching
-        // `MediaItemContextMenu`. Filtering them unconditionally is what kept
-        // "Episode Info" out of this menu even after the button learned to route.
         .filter { !$0.isNavigation || navigator != nil }
     }
     private var currentDownloadRecord: DownloadedMediaRecord? {
@@ -4230,27 +4108,15 @@ struct PlozziOSInlineEpisodeEntry: View {
     }
 }
 
-/// Compact per-episode download status overlaid on the thumbnail. Per the
-/// desired read: a neutral **white progress ring with no center glyph** while
-/// downloading (unmistakably progress, not a button), and a **filled gray
-/// down-arrow** when complete (a settled status, not an action). Hidden when the
-/// episode isn't downloaded — download itself is started from the ⋯ menu.
 struct PlozziOSCastSection: View {
     @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.themePalette) private var palette
-    // Scales the trailing whitespace with the OS text size so the space under the
-    // (variably wrapped) cast names stays proportional at every Dynamic Type level,
-    // mirroring the space above the About header rather than a fixed gap.
     @ScaledMetric(relativeTo: .subheadline) private var regularBottomPadding: CGFloat = 32
     @ScaledMetric(relativeTo: .subheadline) private var compactBottomPadding: CGFloat = 24
-    /// Opens a person's own page, told which server listed them — their credits
-    /// are answered with that server's own person id.
     @Environment(\.mediaPersonSourceNavigator) private var openPerson
     let people: [MediaPerson]
-    /// The server this title came from, and therefore whose person ids its cast
-    /// list holds.
     let sourceAccountID: String?
 
     private var credits: [MediaPersonCredit] { MediaPersonCredit.ordered(people) }
@@ -4325,10 +4191,7 @@ struct PlozziOSCastSection: View {
                         .frame(width: tileDiameter, alignment: .top)
                         .multilineTextAlignment(.center)
                         }
-                        // Plain, so the tile keeps its own colours: a bordered
-                        // style would tint the name and role blue.
                         .buttonStyle(.plain)
-                        // The whole tile takes the tap, not just the artwork.
                         .contentShape(Rectangle())
                         .disabled(openPerson == nil)
                     }
@@ -4344,9 +4207,6 @@ struct PlozziOSCastSection: View {
             .scrollIndicators(.hidden)
             .accessibilityIdentifier("detail-cast-rail")
         }
-        // Symmetric scaled whitespace above and below the cast rail so it sits with
-        // balanced breathing room between the hero and the info band — and the gap
-        // under the (variably wrapped) names mirrors the gap over the About header.
         .padding(.vertical, verticalPadding)
     }
 
@@ -4357,9 +4217,6 @@ struct PlozziOSCastSection: View {
 }
 
 
-/// Detail pages paint their own hero scrim. The native scroll-edge backdrop
-/// appeared a beat after the page and read as a dim popping in over the status
-/// bar; hide it so the page keeps its own, already-stable shading.
 private struct PlozziOSDetailScrollEdge: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {

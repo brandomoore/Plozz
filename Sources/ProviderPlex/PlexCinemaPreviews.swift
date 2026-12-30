@@ -31,8 +31,6 @@ extension PlexProvider {
 
         let queue = try await client.cinemaQueue(ratingKey: item.id, trailerCount: trailerCount)
         try Task.checkCancellation()
-        // The selected item can itself be a preview. Anchor on the actual
-        // feature in the returned window, not an offset, count or playQueueItemID.
         guard let end = queue.firstIndex(where: { $0.type == "movie" || $0.type == "episode" }),
               queue[end].type == "movie",
               queue[end].ratingKey == item.id, queue[end].hasLibraryKey else { return [] }
@@ -67,8 +65,8 @@ extension PlexProvider {
 }
 
 extension PlexMetadata {
-    /// PMS returns signed video URLs as GUIDs for theatrical and Blu-ray
-    /// promotions. Never forward the server's headers or persist that GUID.
+    /// Plex can put signed video URLs in promotion GUIDs. Never persist them or forward server
+    /// headers to those URLs.
     var promotion: (asset: String, url: URL, bitrate: Int)? {
         guard type == "clip", subtype == "trailer", extraType == 1, hasLibraryKey, key != nil,
               parentKey == nil, parentRatingKey == nil,
@@ -111,8 +109,6 @@ extension PlexMetadata {
         guard hasLibraryKey, let media = Media, !media.isEmpty else { return false }
         if !isServerClip {
             if promotion != nil { return true }
-            // A Plex Pass trailer is a PMS metadata item, not a playable file.
-            // Its IVA path identifies the asset but must never be requested directly.
             guard type == "clip", subtype == "trailer", extraType == 1,
                   guid?.hasPrefix("iva://") == true, key != nil else { return false }
             return media.allSatisfy { rendition in
@@ -125,8 +121,6 @@ extension PlexMetadata {
                 return rendition.videoCodec != nil
             }
         }
-        // Playback selects a rendition, then its first part. Finding a local
-        // file somewhere else in the response is not enough.
         return media.allSatisfy { rendition in
             guard let part = rendition.Part?.first, part.exists != false, part.accessible != false,
                   part.file?.contains("://") != true, part.file?.lowercased().hasSuffix(".strm") != true,

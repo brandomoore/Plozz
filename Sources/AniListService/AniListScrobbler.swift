@@ -2,8 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Sends anime watch progress to AniList. Only fires for anime content
-/// (items with an `anilist` or `mal` provider ID, indicating anime).
 public protocol AniListScrobbling: TrackerPlaybackAdmitting {
     func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async
     func scrobbleResult(item: MediaItem, progress: Double, event: PlaybackEvent) async throws
@@ -15,13 +13,11 @@ public extension AniListScrobbling {
     }
 }
 
-/// No-op scrobbler when AniList is unconfigured/disconnected.
 public struct DisabledAniListScrobbler: AniListScrobbling {
     public init() {}
     public func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async {}
 }
 
-/// Reports eligible movie and episode plays against current viewer-owned list evidence.
 public actor AniListScrobbler: AniListScrobbling {
     private let client: AniListClient
     private let tokenStore: AniListTokenStoring

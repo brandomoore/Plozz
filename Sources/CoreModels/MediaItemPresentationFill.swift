@@ -1,8 +1,6 @@
 import Foundation
 
 public extension MediaItem {
-    /// An indexed Discover row can play through its sources without its display
-    /// ID being a library ID. Never substitute a sibling for a physical primary.
     var hasLibraryPrimary: Bool {
         locallyValidatedPlayableSource && (sources.isEmpty || sources.contains {
             $0.accountID == sourceAccountID && $0.itemID == id
@@ -36,8 +34,6 @@ public extension MediaItem {
         }
     }
 
-    /// Replace only the roles the verified copy supplies. The renderer still
-    /// decides between these library candidates and online providers per surface.
     mutating func preferWatchlistArtwork(
         poster: URL?, backdrop: URL?, heroBackdrop: URL? = nil, logo: URL? = nil,
         accountID: String, retainingFallbacks: Bool = false
@@ -104,7 +100,6 @@ public extension MediaItem {
         }
     }
 
-    /// A fresh server-selected list is authoritative, including an empty list.
     mutating func mergeHydratedRatings(from full: MediaItem) {
         if full.usesProviderRatings || (!usesProviderRatings && ratings.isEmpty) {
             ratings = full.ratings
@@ -112,19 +107,6 @@ public extension MediaItem {
         }
     }
 
-    /// Take from `donor` whatever this copy lacks, changing nothing it already has.
-    ///
-    /// The other half of folding duplicates. ``MediaItemMerger`` decides identity —
-    /// which copy is primary, which servers it lives on, the union of its ids — but
-    /// deliberately does not reach into presentation. Two descriptions of one title
-    /// are rarely complete in the same places: one server has the overview and no
-    /// artwork, another the reverse, and a credits provider may have a poster and
-    /// nothing else. Showing the first and discarding the rest is how a row ends up
-    /// with grey tiles beside copies that had art all along.
-    ///
-    /// Lived in `HeroCurator` as a private helper, which meant only the hero
-    /// benefited; it is a property of merging two `MediaItem`s, so it belongs here
-    /// where every fold can use it.
     mutating func fillingMissingPresentation(from donor: MediaItem) {
         var adoptedArtwork: [URL] = []
         discoverySources = HeroDiscoverySource.normalized(discoverySources + donor.discoverySources)
@@ -192,8 +174,6 @@ public extension MediaItem {
         }
         if artworkSelections.isEmpty, !donor.artworkSelections.isEmpty {
             artworkSelections = donor.artworkSelections
-            // A server with one image may have no typed selections. Filling
-            // those from the old slide must not put catalog art back on top.
             if watchlistAliasID != nil {
                 let poster = posterURL.flatMap { artworkMetadataSource(for: $0) } == .server
                 let wide = (heroBackdropURL ?? backdropURL).flatMap { artworkMetadataSource(for: $0) } == .server

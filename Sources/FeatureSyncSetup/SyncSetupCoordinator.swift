@@ -2,25 +2,10 @@ import Foundation
 import CoreModels
 
 // MARK: - Sync & Setup coordinator (pure orchestration)
-//
-// Ties the pieces together WITHOUT touching networking, iCloud, or the Keychain:
-//   • a source device EXPORTS a non-secret SyncConfigSnapshot from its accounts +
-//     profiles;
-//   • a fresh device APPLIES an incoming snapshot, producing (a) profiles to
-//     import and (b) a `LocalAuthorization(.pending)` per account — i.e. "we know
-//     which servers/accounts you use, now sign in on this device".
-//
-// v1 never transfers a secret: applying a snapshot only yields PENDING auths. The
-// device then mints its own token via native provider linking (Quick Connect /
-// Plex link). Media-share passwords are entered manually. This type is the seam
-// the app drives; the live Bonjour transport + real stores plug in around it.
 
 public struct SyncSetupCoordinator: Sendable {
     public init() {}
 
-    /// Build the non-secret snapshot a source device shares. Accounts contribute
-    /// token-free descriptors; profiles are wrapped with a version for granular
-    /// reconciliation. No token is read or copied (Account has none).
     public func exportSnapshot(
         accounts: [Account],
         profiles: [Profile],
@@ -37,18 +22,12 @@ public struct SyncSetupCoordinator: Sendable {
         )
     }
 
-    /// Result of applying an incoming snapshot on a fresh/target device.
     public struct Application: Equatable, Sendable {
-        /// Profiles to import/merge locally.
         public var profiles: [Profile]
-        /// One pending authorization per account the device does not yet hold a
-        /// credential for — the app should offer native sign-in for each.
         public var pendingAuthorizations: [LocalAuthorization]
-        /// Accounts already authorized locally that a synced descriptor tried to
-        /// move onto an untrusted origin — must NOT be applied silently; the app
-        /// should re-verify. (Guards the endpoint-retarget attack.)
+        /// A synced account ID does not authorize sending local credentials to a new
+        /// origin. Require reverification before applying the change.
         public var needsReverification: [String]
-        /// Accounts that were signed in via a transferred credential (no tap needed).
         public var authorizedAuthorizations: [LocalAuthorization]
 
         public init(
@@ -63,9 +42,6 @@ public struct SyncSetupCoordinator: Sendable {
             self.authorizedAuthorizations = authorizedAuthorizations
         }
 
-        /// Move the given account ids from `pending` to `authorized` because their
-        /// credentials arrived over the pairing channel. Each authorized entry
-        /// records the trusted origin(s) from `origins[id]`.
         public func markingAuthorized(_ ids: Set<String>, deviceID: String,
                                       origins: [String: Set<String>] = [:]) -> Application {
             guard !ids.isEmpty else { return self }
@@ -90,11 +66,6 @@ public struct SyncSetupCoordinator: Sendable {
         }
     }
 
-    /// Apply an incoming snapshot against this device's current authorizations.
-    /// - Parameters:
-    ///   - snapshot: the received non-secret config.
-    ///   - existingAuthorizations: this device's current `LocalAuthorization`s by id.
-    ///   - thisDeviceID: the per-install device id to stamp on new pending auths.
     public func apply(
         snapshot: SyncConfigSnapshot,
         existingAuthorizations: [String: LocalAuthorization],
@@ -107,7 +78,6 @@ public struct SyncSetupCoordinator: Sendable {
             if let existing = existingAuthorizations[descriptor.id] {
                 switch existing.state {
                 case .authorized:
-                    // Already signed in here. Only flag if it tries to retarget.
                     if existing.requiresReverification(for: descriptor) {
                         reverify.append(descriptor.id)
                     }
@@ -117,7 +87,6 @@ public struct SyncSetupCoordinator: Sendable {
                         : LocalAuthorization(id: descriptor.id, state: .pending, deviceID: thisDeviceID))
                 }
             } else {
-                // New to this device — needs a fresh native sign-in.
                 pending.append(LocalAuthorization(id: descriptor.id, state: .pending, deviceID: thisDeviceID))
             }
         }

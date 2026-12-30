@@ -2,8 +2,6 @@ import CoreModels
 import Foundation
 import MetadataKit
 
-/// Shared by the episode card and its warmer so source preference, explicit
-/// artwork references, and spoiler protection select the same image.
 public struct EpisodeArtworkSource: Sendable {
     public let references: [ArtworkReference]
     public let pinIdentity: String
@@ -25,8 +23,6 @@ public struct EpisodeArtworkSource: Sendable {
         let seriesOnly = item.isUpcomingUnaired || treatment == .placeholder
         var seen = Set<ArtworkReference>()
         let seriesReferences = seriesOnly ? item.protectedSeriesArtworkReferences() : item.seriesArtworkReferences()
-        // Schedule placeholders inherit the show's backdrop. Never resolve an
-        // episode still for them, even if online artwork is preferred.
         let primary: [ArtworkReference] = if item.isUpcomingUnaired {
             item.artworkReferences(for: .detailBackdrop)
         } else if seriesOnly {
@@ -36,8 +32,8 @@ public struct EpisodeArtworkSource: Sendable {
         }
         references = (primary + seriesReferences)
             .filter { seen.insert($0).inserted }
-        // Posterless episode and spoiler-safe show art otherwise have the same
-        // empty reference list. Their prepared images must never share a key.
+        // Posterless episodes and spoiler-safe show art can both have empty reference
+        // lists. Separate their keys to avoid revealing an episode still.
         pinIdentity = "\(item.stablePresentationID)|\(seriesOnly ? "series-artwork" : "episode-artwork")"
         let placements: [ArtworkPlacement] = seriesOnly
             ? [.detailBackdrop, .seriesPoster] : [.episodeThumbnail, .detailBackdrop, .seriesPoster]

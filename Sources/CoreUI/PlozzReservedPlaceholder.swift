@@ -3,31 +3,6 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Reserves a view's final geometry while its content is still loading.
-///
-/// Loading placeholders exist for two different jobs, and mixing them up is what
-/// produced the reflows this exists to prevent:
-///
-/// 1. **Reserve the space** so the page does not jump when real content arrives.
-/// 2. **Signal that something is happening**, which is only worth showing when the
-///    viewer asked for it (a filter change, a season switch) or the wait is long.
-///
-/// A placeholder that is *only* the second thing leaves a zero-height hole and
-/// reflows the page; one that is always visible flashes on every load. So the
-/// placeholder is **always laid out** while pending (`isPending`), and
-/// `revealsPlaceholder` decides only whether it is painted. Neither decision may
-/// be driven by elapsed time — see `docs/swiftui-guidelines.md`.
-///
-/// ```swift
-/// PlozzReservedPlaceholder(
-///     isPending: episodes == nil,
-///     revealsPlaceholder: viewerChangedSeason
-/// ) {
-///     EpisodeSkeletonRail()          // real card height
-/// } content: {
-///     EpisodeRail(episodes)
-/// }
-/// ```
 public struct PlozzReservedPlaceholder<Placeholder: View, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let isPending: Bool
@@ -51,8 +26,6 @@ public struct PlozzReservedPlaceholder<Placeholder: View, Content: View>: View {
         Group {
             if isPending {
                 placeholder
-                    // Laid out either way: `.opacity` keeps the placeholder's real
-                    // height, which is the whole point of reserving it.
                     .opacity(revealsPlaceholder ? 1 : 0)
                     .accessibilityHidden(!revealsPlaceholder)
                     .transition(.opacity)
@@ -61,14 +34,10 @@ public struct PlozzReservedPlaceholder<Placeholder: View, Content: View>: View {
                     .transition(.opacity)
             }
         }
-        // Content arrives underneath the viewer without moving the page; a short
-        // fade keeps it from snapping in. Nothing here gates hit testing.
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: isPending)
     }
 }
 
-/// Reveals one presentation group once its initial content is ready.
-/// Later refreshes update in place without replaying the entrance.
 public struct PlozzFadeInOnAppear: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = false
@@ -168,7 +137,6 @@ private struct PlozzPageAppearanceReader: UIViewControllerRepresentable {
 
 public extension View {
     #if os(iOS)
-    /// Reports native entry completion (or entry start when requested), and leaving the page.
     func plozzOnPageAppearanceChange(
         startsDuringTransition: Bool = false,
         perform: @escaping (Bool) -> Void

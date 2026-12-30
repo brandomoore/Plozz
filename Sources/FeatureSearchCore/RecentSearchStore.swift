@@ -13,7 +13,8 @@ public enum RecentSearchResult: Identifiable {
     }
 }
 
-/// Save opened destinations locally, never keystrokes, playback requests or signed artwork.
+/// Recent searches may store opened destinations, never keystrokes, playback requests or signed
+/// artwork.
 public struct RecentSearchStore {
     public struct Audience: Codable, Equatable {
         private struct Viewer: Codable, Equatable {
@@ -127,8 +128,6 @@ public struct RecentSearchStore {
     private func entries(adding selection: Entry? = nil) throws -> [Entry] {
         var recent = selection.map { [$0] } ?? []
         guard let data = defaults.data(forKey: key) else { return recent }
-        // Older histories can already contain both routes. Keep the most recent
-        // position but use the library destination instead of a stale request.
         for entry in try JSONDecoder().decode([Entry].self, from: data) {
             if entry.audience == audience, let index = recent.firstIndex(where: { $0.matches(entry) }) {
                 if entry.isLibraryItem && !recent[index].isLibraryItem { recent[index] = entry }
@@ -145,7 +144,6 @@ public struct RecentSearchStore {
         return provider.reauthenticatedImageURL(url, maxWidth: nil)
     }
 
-    /// Whitelist presentation and route fields; do not archive the provider's full detail response.
     private static func seed(_ item: MediaItem) -> MediaItem {
         let safe = item.sanitizingArtworkCredentials()
         return MediaItem(id: safe.id, title: safe.title, kind: safe.kind, isPersonalVideo: safe.isPersonalVideo,

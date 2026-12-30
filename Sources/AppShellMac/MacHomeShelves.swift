@@ -82,7 +82,6 @@ final class MacHomeShelves {
         return HomeSectionCatalog(libraries: libraries, serverRows: serverRows, recommendations: recommendations)
     }
 
-    // Layout discovery must not hold up the sidebar, hero or global history feeds.
     func loadServerRows(for root: MacLibrary) async {
         guard root.active, !Task.isCancelled else { return }
         let token = UUID()
@@ -210,7 +209,6 @@ final class MacHomeShelves {
 
 extension MacLibrary {
     var serverHomeRequest: MacHomeShelves.ServerRequest {
-        // Resolved defaults are the result of this request, never a trigger for another one.
         let intent = home.visibility.intent
         let selected = (intent.rowCustomization?.availableServerRows ?? []).filter {
             intent.isHomeRowVisible(HomeRowChoice(serverRow: $0))
@@ -239,7 +237,6 @@ extension MacLibrary {
         return HomeSectionIssueResolver.resolve(
             content: content, failures: feeds.rowFailures, visibility: home.visibility, accounts: customRowAccounts
         ).filter { issue in
-            // Custom rows are independent traversals, not absent aggregator responses.
             if issue.choice.collectionSection != nil { return false }
             if case .failed = issue.reason { return true }
             if issue.choice.serverRow != nil { return !shelves.loadingServerRows }
@@ -257,7 +254,6 @@ extension MacLibrary {
         content.sectionIssues = issues ?? homeIssues
         let dropped = DroppedShowsModel.shared
         if dropped.hasDroppedShows { content = content.excludingDroppedShows(dropped.isDropped) }
-        // HomeRow replaces pending items. Keep cached and progressively published cards instead.
         var pending = loadingRows
         if !continuing.isEmpty { pending.remove(.continueWatching) }
         if !recent.isEmpty { pending.remove(.recentlyAdded) }

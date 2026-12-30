@@ -1,9 +1,5 @@
 import CoreModels
 
-/// The source ordering active before provenance was introduced.
-///
-/// Step 2 deliberately models this as data without changing any preference. Later
-/// work can replace the policy while the router and persisted provenance stay stable.
 enum CurrentMetadataPriority {
     static let policy = MetadataPriorityPolicy(rules: artworkRules + overviewRules + scheduleRules)
 
@@ -48,11 +44,6 @@ enum CurrentMetadataPriority {
         overview(.music, []),
     ]
 
-    /// Which schedule provider owns a series' next-episode lookup, by content type.
-    /// Anime leads with AniList (its `nextAiringEpisode` is exact and keyless); other
-    /// TV leads with TheTVDB then TVmaze (TheTVDB is key-gated and inert on keyless
-    /// builds, so keyless devices fall straight through to TVmaze). Movies have no
-    /// episode schedule.
     private static let scheduleRules: [MetadataPriorityRule] = [
         cast(.movie, [.tmdb]),
         cast(.tvShow, [.tmdb]),
@@ -99,11 +90,6 @@ enum CurrentMetadataPriority {
         )
     }
 
-    /// Cast chain. TMDb only for now: it is the one bundled source with billed
-    /// cast, character names and headshots for both film and TV. Anime included —
-    /// AniList models voice actors separately from characters and would need its
-    /// own mapping, so it stays out until that is built rather than shipping a
-    /// half-populated row.
     private static func cast(
         _ type: ContentType,
         _ sources: [MetadataSource]

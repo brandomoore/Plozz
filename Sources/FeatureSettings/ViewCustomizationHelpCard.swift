@@ -99,7 +99,6 @@ struct ViewCustomizationHelpCard: View {
     }
 }
 
-/// A location map, not a sample of the artwork a provider might return.
 struct ArtworkScopeDiagram: View {
     let area: ArtworkArea
     var detailKind: DetailKind = .movie

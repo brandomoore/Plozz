@@ -14,19 +14,15 @@ public typealias LibraryChannelCompletionSink =
     @MainActor @Sendable (LibraryChannelItem, MediaItem, UUID) async throws -> Void
 
 public enum LibraryChannelHistoryReporting: Sendable {
-    /// The application sink owns every origin, tracker, cross-server and UI mutation.
-    /// Revalidate the supplied opt-in token and profile at any asynchronous commit.
+    /// The viewer can opt out or change profiles before an async completion commits. Revalidate
+    /// both the opt-in token and the profile at commit.
     case externalCompletion(LibraryChannelCompletionSink)
-    /// Compatibility path for callers without the application's mutation pipeline.
     case sourceAndTrakt(
         scrobbler: any TraktScrobbling,
         onCompleted: @MainActor @Sendable (LibraryChannelItem, MediaItem, UUID) async -> Void
     )
 }
 
-/// VOD decoder with broadcast scheduling, deliberately not PlayerViewModel:
-/// no ordinary resume/progress reporting, automatic next episode or teardown scrobble.
-/// Synchronous callbacks must be I/O-free when an asynchronous durable validator is supplied.
 @MainActor
 @Observable
 public final class LibraryChannelPlaybackSession {
@@ -42,7 +38,6 @@ public final class LibraryChannelPlaybackSession {
     public private(set) var isWatching = false
     public private(set) var historyIssue = false
     public private(set) var secondsWatched: TimeInterval = 0
-    /// Reset pane-derived tracks/cues; this notification must not request another tune.
     @ObservationIgnored public var onSourceReset: (@MainActor () -> Void)?
     @ObservationIgnored public var onStateChanged: (@MainActor () -> Void)?
     @ObservationIgnored public var onPlaybackFailure: (@MainActor (LibraryChannelError) -> Void)?
@@ -158,8 +153,6 @@ public final class LibraryChannelPlaybackSession {
         return item
     }
 
-    /// The source remains valid and its timer will advance at the next immutable
-    /// boundary. A live-pane owner must not turn this into whole-source teardown.
     public var recoverableProgrammeIssue: LibraryChannelError? {
         guard case .unavailable(let error) = state,
               activeAuthorization != nil, authorization() == activeAuthorization,
@@ -172,8 +165,6 @@ public final class LibraryChannelPlaybackSession {
         }
     }
 
-    /// Follows internal boundary/seek replacements, not a captured load task.
-    /// An owner cancellation still retires its own source through stopAndDrain.
     public func waitUntilSettled() async throws {
         let started = uptime()
         while true {
@@ -201,7 +192,6 @@ public final class LibraryChannelPlaybackSession {
                     fail(.authorizationChanged)
                     throw error
                 }
-                // Validation suspends; a pause, boundary or source replacement may have intervened.
                 guard (state == .playing || (state == .paused && loadingStarted == nil)),
                       engine.status == .ready else { continue }
                 return
@@ -371,7 +361,6 @@ public final class LibraryChannelPlaybackSession {
         }
     }
 
-    /// Internal for deterministic clock/engine fixtures.
     func tick() {
         guard state != .idle else { return }
         guard validateAuthorization != nil else { tickValidated(); return }
@@ -476,7 +465,6 @@ public final class LibraryChannelPlaybackSession {
         engine.pause()
         let lease = takePlaybackLease()
         onSourceReset?()
-        // Cleanup belongs to this source even if the callback replaces the tune.
         guard generation == stamp else {
             Task { try? await lease?.release() }
             return
@@ -564,7 +552,6 @@ public final class LibraryChannelPlaybackSession {
             }
             await engine.load(request: resolved, startPosition: resolved.startPosition)
             try check(stamp)
-            // Loading can autoplay; restore pause intent before validation suspends.
             if intendedPause { engine.pause() }
             try await validate(stamp)
             HandoffDiagnostics.emit(
@@ -685,14 +672,12 @@ public final class LibraryChannelPlaybackSession {
         else if clock() >= slot.end { prepare(at: clock()) }
         else if slot.end.timeIntervalSince(clock()) <= Self.maximumPlayingDrift,
                 engine.currentTime >= Double(slot.item.durationSeconds) - Self.joinTolerance {
-            // A join can legitimately land slightly ahead of the broadcast clock.
-            // Hold the last frame until its published boundary instead of reporting
-            // a missing file or starting the next scheduled program early.
+            // A join can put playback ahead of the broadcast clock. Hold the last frame
+            // until the scheduled boundary rather than advancing early.
             state = .loading
             loadingStarted = uptime()
             pendingReconciliation = false
         } else {
-            // A shortened/missing cut does not shift the virtual broadcast.
             engine.pause()
             fail(.mediaChanged)
         }

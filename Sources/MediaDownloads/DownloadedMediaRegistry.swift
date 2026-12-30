@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Revocation waits only for a synchronous registry commit, never transport I/O.
 final class DownloadMutationPermit: @unchecked Sendable {
     private let lock = NSLock()
     private var valid = true
@@ -22,13 +21,6 @@ final class DownloadMutationPermit: @unchecked Sendable {
     }
 }
 
-/// The single source of truth for what is downloaded / downloading, backed by a
-/// durable, non-evictable store and keyed by cross-server ``MediaIdentity``.
-///
-/// Idempotency guarantee: ``beginDownload(_:)`` persists a `.downloading` (or
-/// `.queued`) record **before** any byte is fetched, so a hard kill always leaves
-/// a recoverable, resumable record. All mutations are serialized on the actor and
-/// flushed to the store synchronously.
 public actor DownloadedMediaRegistry {
     private let store: any DownloadedMediaStoring
     private let permitsSourceHistory: @Sendable () -> Bool
@@ -53,8 +45,6 @@ public actor DownloadedMediaRegistry {
 
     // MARK: - Observation
 
-    /// A live stream of progress/status events. Each subscriber gets its own
-    /// stream; the caller keeps it alive for as long as it wants updates.
     public func events() -> AsyncStream<DownloadProgressEvent> {
         AsyncStream { continuation in
             let id = UUID()
@@ -108,7 +98,6 @@ public actor DownloadedMediaRegistry {
             } else if let resumePosition, resumePosition.isFinite {
                 record.snapshot.resumePosition = max(0, resumePosition)
             }
-            // Recheck the originating profile after the actor hop, once per pinned version.
             guard permitsSourceHistory() else { return }
             try persist(record)
         }
@@ -118,14 +107,6 @@ public actor DownloadedMediaRegistry {
         state.records[identityKey]
     }
 
-    /// The record for a specific **version** of an item, if that exact version
-    /// has been downloaded.
-    ///
-    /// Download-management controls use this to keep separately saved versions
-    /// distinct. Playback uses ``playbackRecords(for:preferring:)`` instead.
-    ///
-    /// A `nil` `versionID` means "the caller has no particular version in mind",
-    /// which falls back to the any-version lookup.
     public func record(for item: MediaItem, versionID: String?) -> DownloadedMediaRecord? {
         if item.kind == .episode, item.explicitSourceSelection {
             return DownloadMediaIdentity.selectedRecord(
@@ -146,21 +127,12 @@ public actor DownloadedMediaRegistry {
            ] {
             return record
         }
-        // Fall back to scanning by version: an item reached from a different
-        // server resolves to a different identity, but a downloaded copy still
-        // carries the version id the picker is showing.
         return state.records.values.first {
             $0.versionID == versionID && $0.snapshot.sourceItemID == item.id
         }
     }
 
-    /// The record satisfying any of an item's cross-server identities, if present.
-    /// Version-agnostic: use it for "does a download exist for this title?" (the
-    /// downloads list, a card badge), not to choose a playable file.
     public func record(for item: MediaItem) -> DownloadedMediaRecord? {
-        // Records are keyed by identity AND version, so an exact-key hit only
-        // finds version-less copies; a version-scoped copy has to be matched on
-        // its `identity` field instead.
         let identities = MediaItemIdentity.identities(for: item)
         for identity in identities {
             if let record = state.records[MediaIdentityKey.string(for: identity)] {
@@ -176,7 +148,6 @@ public actor DownloadedMediaRegistry {
         if !identitySet.isEmpty {
             let versioned = state.records.values
                 .filter { identitySet.contains(MediaIdentityKey.string(for: $0.identity)) }
-                // Deterministic pick when several versions are downloaded.
                 .sorted { $0.identityKey < $1.identityKey }
             if let first = versioned.first { return first }
         }
@@ -197,9 +168,6 @@ public actor DownloadedMediaRegistry {
         return sourceScopedMatches.sorted { $0.identityKey < $1.identityKey }.first
     }
 
-    /// All matching copies in this profile, with the requested version first.
-    /// The resolver must check each file: an incomplete or missing preferred
-    /// copy must not hide another usable download.
     public func playbackRecords(
         for item: MediaItem,
         preferring versionID: String?
@@ -229,7 +197,6 @@ public actor DownloadedMediaRegistry {
             var capturedIdentities = MediaItemIdentity.identities(for: pinned)
             if case let .external(source, _) = record.identity,
                !source.hasPrefix(DownloadMediaIdentity.accountSourcePrefix) {
-                // Older snapshots can omit IDs that are still present in the key.
                 capturedIdentities.removeAll {
                     if case .title = $0 { return true }
                     return false
@@ -259,7 +226,6 @@ public actor DownloadedMediaRegistry {
         }
     }
 
-    /// The records belonging to a download group (e.g. a season).
     public func records(inGroup groupID: String) -> [DownloadedMediaRecord] {
         state.records.values.filter { $0.groupID == groupID }
     }
@@ -270,9 +236,6 @@ public actor DownloadedMediaRegistry {
 
     // MARK: - Writes
 
-    /// Persists the initial (or refreshed) record for a download BEFORE fetching
-    /// bytes. Idempotent: re-calling for an already-tracked identity preserves its
-    /// existing byte progress and pinned file, only refreshing reopen info/status.
     @discardableResult
     public func beginDownload(_ record: DownloadedMediaRecord) throws -> DownloadedMediaRecord {
         var toStore = mergedRecord(
@@ -288,7 +251,6 @@ public actor DownloadedMediaRegistry {
         return toStore
     }
 
-    /// Atomically accepts a preflighted group before any transfer starts.
     public func beginDownloads(
         _ records: [DownloadedMediaRecord]
     ) throws -> [DownloadedMediaRecord] {
@@ -316,8 +278,6 @@ public actor DownloadedMediaRegistry {
         return stored
     }
 
-    /// Replaces an existing record with a newly queued quality while its prior
-    /// media remains in the deterministic replacement-backup folder.
     @discardableResult
     public func beginQualityReplacement(
         _ record: DownloadedMediaRecord
@@ -393,7 +353,6 @@ public actor DownloadedMediaRegistry {
         try persist(record)
     }
 
-    /// Records byte progress for an in-flight download.
     public func updateProgress(
         identityKey: String,
         bytesDownloaded: Int64,
@@ -424,8 +383,6 @@ public actor DownloadedMediaRegistry {
         emitAggregates(forGroup: record.groupID)
     }
 
-    /// Transitions a record's status (e.g. to `.paused`/`.failed`/`.completed`),
-    /// optionally attaching a non-secret reason.
     public func setStatus(
         identityKey: String,
         _ status: DownloadStatus,
@@ -444,7 +401,6 @@ public actor DownloadedMediaRegistry {
         try persist(record)
     }
 
-    /// Marks a download complete with its final byte total.
     public func markCompleted(
         identityKey: String, totalBytes: Int64, subtitleStatus: DownloadSubtitleStatus? = nil
     ) throws {
@@ -476,7 +432,6 @@ public actor DownloadedMediaRegistry {
         try persist(record)
     }
 
-    /// Removes a record from the catalog (the caller deletes the file).
     public func remove(identityKey: String) throws {
         guard let record = state.records[identityKey] else { return }
         var next = state

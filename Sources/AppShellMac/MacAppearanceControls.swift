@@ -177,7 +177,6 @@ where Option.RawValue == String {
                             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                                 .accessibilityHidden(true)
                             ZStack {
-                                // Reserve the tallest localized title across the row.
                                 ForEach(options, id: \.rawValue) { candidate in
                                     Text(candidate[keyPath: title]).hidden().accessibilityHidden(true)
                                 }

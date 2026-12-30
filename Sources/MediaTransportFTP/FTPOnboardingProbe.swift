@@ -2,10 +2,8 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 
-/// One browsable directory at the FTP pick-location step.
 public struct FTPDirectoryItem: Sendable, Equatable {
     public let name: String
-    /// Absolute, server-rooted path (the parent joined with `name`).
     public let path: String
 
     public init(name: String, path: String) {
@@ -14,7 +12,6 @@ public struct FTPDirectoryItem: Sendable, Equatable {
     }
 }
 
-/// The outcome of listing an FTP directory during onboarding.
 public enum FTPDirectoryListing: Sendable, Equatable {
     case success([FTPDirectoryItem])
     case authenticationFailed
@@ -23,11 +20,6 @@ public enum FTPDirectoryListing: Sendable, Equatable {
     case cancelled
 }
 
-/// A testable seam for the FTP add-share folder browser: connect + `LIST` a path,
-/// returning its child directories so the user can drill into a subfolder to use
-/// as the share root. Tests substitute a stub; the real probe drives a one-shot
-/// `FTPNetworkBackend` connection (reconnects per call — onboarding is
-/// low-frequency, mirroring the WebDAV/SFTP browsers' stateless model).
 public protocol FTPOnboardingProbing: Sendable {
     func listDirectories(
         host: String,

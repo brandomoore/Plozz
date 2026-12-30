@@ -15,7 +15,6 @@ extension MacLibrary {
         var card = item
         card.sources = item.sources.filter { ref in
             guard !ref.itemID.isEmpty, !item.rejectedSourceIDs.contains(ref.id) else { return false }
-            // Account history is independent of Home visibility; supplemental copies are not.
             if ref.accountID == origin, ref.itemID == item.id,
                item.usesPlaybackOriginForHistory || item.isServerWatchHistoryMember { return true }
             return scope.allows(accountID: ref.accountID, libraryID: ref.libraryID)
@@ -30,7 +29,6 @@ extension MacLibrary {
     }
 }
 
-/// The slide keeps its catalog identity and artwork; only the verified copy can play.
 struct MacHeroLibraryRequest: Equatable {
     let item: MediaItem
     let revision: UUID
@@ -95,8 +93,6 @@ final class MacHeroPlayback {
     private static func knownTarget(for item: MediaItem, in root: MacLibrary) -> MediaItem? {
         guard item.kind.needsPlaybackTargetResolution else { return item }
 
-        // History is account-wide. Unlike a live child listing, a row must prove
-        // its own identity before it can inherit anything from this container.
         for row in root.continuing where row.kind == .episode && !row.isPlayed && row.sourceAccountID == item.sourceAccountID {
             guard item.kind == .series ? row.seriesID == item.id : row.seasonID == item.id,
                   let episode = children([row], of: item, scope: root.discoveryScope).first else { continue }

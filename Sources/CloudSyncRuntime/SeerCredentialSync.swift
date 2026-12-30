@@ -7,8 +7,6 @@ import Foundation
 import Observation
 import SeerService
 
-/// Seerr uses profile IDs, not media-server account IDs. Reuse the pairing
-/// projection so sessions and unfinished setup never enter the cloud ledger.
 @MainActor @Observable
 public final class SeerCredentialSync {
     struct Permission: Equatable {
@@ -132,8 +130,8 @@ public final class SeerCredentialSync {
         var owners = try connections.cloudBindings()
         let previous = owners
         var requests: [String: Data] = [:]
-        // A partial or unavailable roster is never removal authority. The shell
-        // supplies the entire confirmed household or declines the operation.
+        // Only a complete, confirmed household roster can authorize removals. A missing
+        // profile in a partial roster is not a deletion.
         let ids = Set(profiles.filter { eligible($0) }.map(\.id))
         for (id, binding) in owners where !ids.contains(id) {
             let owner = try JSONDecoder().decode(Binding.self, from: binding)
@@ -199,8 +197,6 @@ public final class SeerCredentialSync {
                 let currentDigest = try digest(current.connections.isEmpty ? tombstone : encode(current))
                 let remote = digest(bytes)
                 if remote == owner?.accepted && remote != currentDigest { continue }
-                // Rotation and deletion follow an unchanged synced copy only.
-                // Never replace a locally edited profile, session or disconnect.
                 if currentDigest != remote || !current.configured {
                     guard !current.configured || currentDigest == owner?.accepted else { continue }
                     if bytes == tombstone { incoming[id] = .init() }

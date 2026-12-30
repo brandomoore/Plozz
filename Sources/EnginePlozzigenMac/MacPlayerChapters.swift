@@ -35,7 +35,6 @@ extension MacPlayer {
         guard drawerChapters.contains(chapter) else { return false }
         if let disc = engine.discChapters.first(where: { $0.startSeconds == chapter.start }),
            chapterList(media: engine.mediaChapters, disc: [], duration: engine.duration).isEmpty {
-            // Only the engine knows the backend's offset from the disc title timeline.
             songs.stop()
             engine.selectChapter(id: disc.id)
             reveal()

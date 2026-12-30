@@ -6,18 +6,6 @@ import FeaturePlayback
 import Foundation
 @preconcurrency import AetherEngine
 
-/// On-device scrub previews for titles whose server has none, decoded from the
-/// original file with AetherEngine's `FrameExtractor` (the Infuse approach).
-///
-/// Each still seeks the extractor's own demuxer to the nearest keyframe and
-/// decodes one low-res frame, so it costs a small ranged read rather than a
-/// pre-generated BIF on the server's disk. The extractor opens lazily on the
-/// first scrub, never at load, so it can't compete with startup buffering:
-///  * When Plozzigen is the playing engine, the extractor is session-coupled and
-///    yields while playback is starved; a network share reuses a clone of the
-///    engine's leased reader (the only way to read it).
-///  * When AVPlayer is playing (e.g. a natively playable MP4), a standalone
-///    extractor reads the original over HTTP.
 @MainActor
 public final class PlozzigenScrubStillExtractor: ScrubStillExtracting {
     private let source: PlaybackSource
@@ -61,9 +49,8 @@ public final class PlozzigenScrubStillExtractor: ScrubStillExtracting {
         }
     }
 
-    /// Opens the extractor once, coalescing concurrent first requests. A failed
-    /// open isn't cached: a network share can't clone its reader until the engine
-    /// has loaded, so the next scrub sample tries again.
+    /// A network share can't clone its reader until the engine loads, so an early open failure
+    /// must remain retryable.
     private func openExtractor() async -> FrameExtractor? {
         if let extractor { return extractor }
         if let openTask { return await openTask.value }

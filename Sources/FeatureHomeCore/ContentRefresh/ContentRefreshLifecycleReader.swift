@@ -3,9 +3,8 @@ import SwiftUI
 import UIKit
 import CoreUI
 
-/// Zero-size app-lifecycle adapter. UIKit's activation notification is used
-/// instead of relying on a coalesced SwiftUI `scenePhase` change across
-/// suspend/resume, which can leave Home believing it never left the foreground.
+/// SwiftUI can coalesce scenePhase changes across suspension and miss the return to the foreground.
+/// Use UIKit's activation notification.
 public struct ContentRefreshLifecycleReader: View {
     private let coordinator: ContentRefreshCoordinator
 

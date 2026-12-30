@@ -67,7 +67,6 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
             && libraryScope.allows(accountID: item.sourceAccountID, libraryID: item.libraryID)
     }
 
-    // Two rows are reserved for paging even on units with a small item allowance.
     var pageSize: Int { max(1, min(80, CPListTemplate.maximumItemCount - 2)) }
 
     func pagedList(
@@ -347,7 +346,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
     }
 }
 
-/// Paging changes the current template instead of consuming another level of CarPlay's five-template stack.
+/// CarPlay limits navigation to five templates, so paging must reuse the current one.
 @MainActor
 private final class VideoListPage {
     weak var list: CPListTemplate?

@@ -2,10 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Public catalog discovery using the bundled project's existing v4 login.
-/// Filters describe country of origin and original language, not availability.
-/// One release year per pass keeps unpaginated filter responses bounded.
-/// API: https://github.com/thetvdb/v4-api/blob/main/docs/swagger.yml.
 public struct TVDBDiscoveryProvider: HeroDiscoveryProviding {
     public let source: HeroDiscoverySource = .tvdb
     private let config: TVDBConfig
@@ -45,7 +41,8 @@ public struct TVDBDiscoveryProvider: HeroDiscoveryProviding {
                 URLQueryItem(name: "sort", value: "score"),
                 URLQueryItem(name: "year", value: String(year))
             ]
-            // v4 documents sortType only for series; neither filter has paging.
+            // TVDB v4 documents sortType only for series, and neither filter endpoint
+            // supports pagination.
             if kind == .series { query.append(URLQueryItem(name: "sortType", value: "desc")) }
             let data = try await client.discoveryData(
                 path: kind == .movie ? "movies/filter" : "series/filter",
@@ -80,8 +77,6 @@ public struct TVDBDiscoveryProvider: HeroDiscoveryProviding {
             guard !Task.isCancelled, let id = item.providerIDs.providerID(.tvdb) else { return (index, nil) }
             return (index, await client.translatedText(id: id, isMovie: item.kind == .movie, language: language))
         }
-        // Translation must not consume the whole discovery deadline and discard a
-        // usable feed. Keep original text for requests that miss this smaller budget.
         await withTaskGroup(of: (Int, TVDBMetadata?)?.self) { group in
             group.addTask {
                 do { try await Task.sleep(for: .seconds(4)) } catch { return nil }
@@ -137,9 +132,6 @@ public struct TVDBDiscoveryProvider: HeroDiscoveryProviding {
         }
     }
 
-    /// The required ISO-3166/639 alpha-3 IDs come from v4's own catalogs, rather
-    /// than assuming two-letter app locales are valid filter values. These
-    /// static catalogs cost two requests once per provider instance.
     private actor LocaleCatalog {
         private let client: TVDBClient
         private var countries: [LocaleRecord]?

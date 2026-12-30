@@ -6,15 +6,6 @@ import OSLog
 #endif
 
 // MARK: - SyncSetupService (app-facing facade)
-//
-// Composes the flag, presence beacon, coordinator, and pairing session into the
-// small surface the app UI binds to. It stays decoupled from AppState by taking
-// closures for the current config / device identity, so it is unit-testable and
-// can be wired into both the tvOS `AppState` and the iOS `PlozziOSAppModel`.
-//
-// v1 moves NON-SECRET config only. Applying an incoming config never signs a
-// device in — it yields pending authorizations the app fulfils via native
-// provider linking (Quick Connect / Plex link). Manual media-share passwords.
 
 @MainActor
 @Observable
@@ -24,9 +15,6 @@ public final class SyncSetupService {
         public var accounts: [Account]
         public var profiles: [Profile]
         public var profileSettings: [ProfileSettingsSnapshot]
-        /// Per-profile explicit server membership (profile id → chosen account-id
-        /// subset). Only profiles that made an explicit choice appear; a profile
-        /// absent here has no selection to apply. See SyncConfigSnapshot.
         public var profileMemberships: [String: [String]]
         public init(
             accounts: [Account],
@@ -82,25 +70,6 @@ public final class SyncSetupService {
 
     // MARK: Opt-in
 
-    /// What the `isEnabled` flag gates — and what it deliberately does NOT.
-    ///
-    /// The flag is the consent decision for PASSIVE behaviour: publishing the
-    /// presence beacon (`publishPresence`) and surfacing the auto "continue here"
-    /// offer (`continueOffer`). Both are gated on `isEnabled`, so a device that
-    /// hasn't opted in never advertises itself or nudges other devices.
-    ///
-    /// It intentionally does NOT gate the EXPLICIT, user-initiated pairing
-    /// (`makeHostPairing` / `receiveSetup` / `sendSetup`). Those are only reached by
-    /// a person tapping "Set up another device" / "Set up this device from another"
-    /// in Settings — consent is the tap itself — and a brand-new device must be able
-    /// to RECEIVE a setup while its own flag is still off-by-default. Gating the
-    /// interactive flow behind a pre-toggle would break exactly the first-run case
-    /// the feature exists for. Security on those paths comes from the SAS/QR
-    /// authentication in SyncPairingSession, not from this flag.
-    ///
-    /// Turn cross-device sync on/off (the consent decision). When enabled and this
-    /// device is configured, it publishes a presence beacon so other devices can
-    /// offer to continue here.
     public func setEnabled(_ on: Bool) {
         let wasEnabled = isEnabled
         var f = flag; f.isEnabled = on
@@ -111,8 +80,6 @@ public final class SyncSetupService {
 
     // MARK: Presence beacon
 
-    /// Publish a NON-SECRET beacon reflecting the current config, so a fresh
-    /// device on the same Apple ID can offer "bring your setup here".
     public func publishPresence() {
         guard isEnabled, !OfflineMode.shared.isEnabled else { return }
         let cfg: LocalConfig
@@ -133,7 +100,6 @@ public final class SyncSetupService {
         ))
     }
 
-    /// Returns the beacon to offer a "continue setup here" prompt, or nil.
     public func continueOffer() -> SyncPresenceBeacon? {
         guard isEnabled else { return nil }
         let beacon = beaconStore.read()
@@ -143,9 +109,6 @@ public final class SyncSetupService {
 
     // MARK: Pairing — target (this device receives config, e.g. Apple TV)
 
-    /// A prepared target-side pairing: the short code, the QR invite (carrying the
-    /// public key), the friendly device name (advertised for discovery), and the
-    /// identity used to open the received bundle.
     public struct HostPairing: Sendable {
         public let code: String
         public let invite: SyncPairingInvite
@@ -154,7 +117,6 @@ public final class SyncSetupService {
         public let sourceRequestID: UUID?
     }
 
-    /// Create a fresh code + QR invite + identity this device shows to be set up.
     public func makeHostPairing(ttlSeconds: Int = 180, sourceRequestID: UUID? = nil) -> HostPairing {
         let code = SyncPairingCode.generate()
         let identity = SyncPairingIdentity()
@@ -171,11 +133,6 @@ public final class SyncSetupService {
 
     // MARK: Same-Apple-ID rendezvous (zero-typing credential auto-skip)
 
-    /// Publish this device's pairing offer to iCloud so a same-Apple-ID device can set
-    /// it up WITHOUT a scanned QR or typed code. The offer carries only the Bonjour
-    /// service name + the ephemeral PUBLIC key (both non-secret); because only the
-    /// user's own devices can read it, a reader that pins this key gets QR-equivalent
-    /// authentication and skips the numeric SAS. Call when showing the receive screen.
     public func publishRendezvous(
         for pairing: HostPairing,
         ttlSeconds: Int = 24 * 60 * 60,
@@ -193,45 +150,28 @@ public final class SyncSetupService {
         ))
     }
 
-    /// Remove this device's rendezvous offer (pairing finished or screen closed).
     public func withdrawRendezvous() {
         rendezvousStore.withdraw(deviceID: deviceID())
     }
 
-    /// The best same-Apple-ID device currently asking to be set up (freshest offer,
-    /// never this device), or nil. The source uses this to auto-adopt with no typing.
     public func discoverRendezvousTarget(now: Date = Date()) -> SyncPairingRendezvous? {
         PairingRendezvousMatcher.target(from: rendezvousStore.all(), thisDeviceID: deviceID(), now: now)
     }
 
-    /// All same-Apple-ID devices currently asking to be set up (freshest first). Lets
-    /// the app skip an offer the user declined and still surface OTHER devices.
     public func discoverRendezvousTargets(now: Date = Date()) -> [SyncPairingRendezvous] {
         PairingRendezvousMatcher.targets(from: rendezvousStore.all(), thisDeviceID: deviceID(), now: now)
     }
 
-    /// The public key of an offer to PIN when connecting — so the source authenticates
-    /// the host out-of-band (via iCloud account membership) exactly like a scanned QR,
-    /// and no SAS comparison is needed. Exposed for the pairing model's adopt path.
     public func expectedPublicKey(for rendezvous: SyncPairingRendezvous) -> Data {
         rendezvous.publicKeyData
     }
 
-    /// The iCloud-authenticated public key for a Bonjour-discovered / typed pairing
-    /// `serviceName`, IF a same-Apple-ID device published a rendezvous for it. Returns
-    /// nil when there's no matching rendezvous (a different Apple ID) — in which case
-    /// the caller must fall back to the numeric SAS confirmation. Lets the manual
-    /// "tap a nearby device" / typed-code paths skip the code when both devices share
-    /// this iCloud account, exactly like the automatic offer path.
     public func rendezvousPublicKey(forServiceName serviceName: String, now: Date = Date()) -> Data? {
         PairingRendezvousMatcher.targets(from: rendezvousStore.all(), thisDeviceID: deviceID(), now: now)
             .first(where: { $0.serviceName == serviceName })?
             .publicKeyData
     }
 
-    /// Everything a target device needs to persist a received setup: the config
-    /// (descriptors + profiles), any transferred credentials, and the computed
-    /// application (which accounts are authorized vs still pending sign-in).
     public struct ReceivedSetup: Sendable, Equatable {
         public let config: SyncConfigSnapshot
         public let secrets: SyncSecretsBundle?
@@ -260,16 +200,9 @@ public final class SyncSetupService {
         }
     }
 
-    /// Result of persisting a received setup on this device, so the UI can confirm
-    /// success or surface a partial/total failure instead of silently claiming
-    /// everything worked. `applyReceivedSetup` returns this from each shell.
     public struct ApplyOutcome: Sendable, Equatable {
-        /// Credentialed accounts that arrived with a token/envelope and were meant
-        /// to be signed in without a tap.
         public var expectedCredentialed: Int
-        /// How many of those actually persisted to the account store.
         public var addedCredentialed: Int
-        /// Ids of the credentialed accounts that FAILED to persist (for a re-add hint).
         public var failedAccountIDs: [String]
         public var importedProfiles: Int
 
@@ -281,22 +214,14 @@ public final class SyncSetupService {
             self.importedProfiles = importedProfiles
         }
 
-        /// At least one credentialed account was expected but NONE persisted — the
-        /// device is NOT signed in; the caller must surface an error and must not
-        /// mark setup complete.
         public var isTotalCredentialFailure: Bool {
             expectedCredentialed > 0 && addedCredentialed == 0
         }
-        /// Some (but not all) credentialed accounts failed — setup is usable but the
-        /// UI should tell the user which servers to re-add.
         public var isPartialFailure: Bool {
             !failedAccountIDs.isEmpty && addedCredentialed > 0
         }
     }
 
-    /// Host side: advertise our invite over the link, receive the sealed bundle,
-    /// and compute what to persist. Accounts whose credentials arrived are marked
-    /// authorized (no sign-in needed); the rest are pending for native sign-in.
     public func receiveSetup(
         pairing: HostPairing,
         over link: PairingLink,
@@ -326,10 +251,6 @@ public final class SyncSetupService {
 
     // MARK: Pairing — source (this device sends its config + credentials)
 
-    /// Guest side: over the link, run the authenticated handshake (QR key pinning
-    /// when `expectedPublicKey` is set, otherwise a SAS numeric-comparison the user
-    /// confirms via `confirmSAS`), then seal + send this device's config and —
-    /// unless `configOnly` — its credentials.
     public func sendSetup(
         over link: PairingLink,
         expectedPublicKey: Data?,
@@ -340,9 +261,6 @@ public final class SyncSetupService {
     ) async throws {
         await progress(.configuration)
         let cfg = try configProvider()
-        // A per-server request (restrictToAccountIDs set) transfers ONLY the chosen
-        // account(s) and no profiles/settings — the receiver just wants that one
-        // server. A whole-device request (nil) sends everything, as before.
         let accounts: [Account]
         let profiles: [Profile]
         let profileSettings: [ProfileSettingsSnapshot]

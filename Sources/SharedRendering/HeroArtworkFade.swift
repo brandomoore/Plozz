@@ -11,7 +11,6 @@ public enum HomeHeroMotion {
         return (travel * (progress - 1), travel * progress)
     }
 
-    /// Mirror the cropped edges instead of zooming the picture during a slide.
     public static func panel(
         size: CGSize, offset: CGFloat, @ViewBuilder artwork: () -> some View, @ViewBuilder edge: () -> some View
     ) -> some View {
@@ -41,7 +40,6 @@ package enum LandscapeDetailHero {
     }
 }
 
-/// Home on both native Mac and Designed for iPad leaves the next row in sight.
 public enum DesktopHomeHero {
     public static let minimumPeek: CGFloat = 96
     public static let arrowInset: CGFloat = 8
@@ -61,7 +59,6 @@ public enum DesktopHomeHero {
     }
 }
 
-/// Mask the artwork and its scrim together, leaving the real page surface visible underneath.
 public enum HeroArtworkFade {
     public static func start(isLight: Bool) -> CGFloat {
         isLight ? 0.38 : 0.62

@@ -3,9 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// iOS/iPadOS first-run onboarding — mirrors the tvOS entry: the branded Plozz
-/// wordmark + "Free forever and open source." tagline, a direct provider chooser
-/// and a "Set up from another device" button.
 @MainActor
 struct PlozziOSOnboardingView: View {
     @Environment(\.themePalette) private var palette
@@ -77,7 +74,6 @@ struct PlozziOSOnboardingView: View {
     }
 }
 
-/// Identifiable wrapper so a chosen provider can drive `.fullScreenCover(item:)`.
 private struct OnboardingProvider: Identifiable {
     let kind: ProviderKind
     var id: String { kind.rawValue }

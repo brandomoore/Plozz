@@ -3,7 +3,6 @@ import CoreNetworking
 import CoreTrackerAuth
 import Foundation
 
-/// A client is bound to one profile activation and grant, not to a particular access token.
 public struct MDBListClient: Sendable {
     @TaskLocal static var validateScope: (@Sendable () async throws -> Void)?
 
@@ -50,7 +49,6 @@ public struct MDBListClient: Sendable {
         }
     }
 
-    /// For a single status lookup with an already resolved token, or a fixture.
     init(
         http: any HTTPClient, accessToken: String, quota: MDBListQuota = MDBListQuota(), quotaID: String = UUID().uuidString,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -162,7 +160,7 @@ public struct MDBListClient: Sendable {
     }
 }
 
-/// Grants can share an account's cooldown, but never its cached data.
+/// Grants for the same account share its cooldown but must not share cached data.
 actor MDBListQuota {
     private var accounts: [String: Int] = [:]
     private var resumeAt: [String: Date] = [:]

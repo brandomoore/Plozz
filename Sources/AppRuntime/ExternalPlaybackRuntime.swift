@@ -81,8 +81,6 @@ public final class ExternalPlaybackRuntime {
         }
     }
 
-    /// Only correlation and non-secret identity survive suspension or termination.
-    /// Media URLs, tokens, subtitle URLs and provider metadata never enter this record.
     struct Receipt: Codable {
         let id: UUID
         let owner: Owner
@@ -147,7 +145,6 @@ public final class ExternalPlaybackRuntime {
         }
     }
 
-    /// Only the next scene departure belongs to this handoff, not a later browsing session.
     public func consumeForegroundDeparture(forProfile profileID: String) -> Bool {
         defer { foregroundDepartureProfileID = nil }
         return foregroundDepartureProfileID == profileID
@@ -179,7 +176,6 @@ public final class ExternalPlaybackRuntime {
         }
     }
 
-    /// Every new ordinary play intent supersedes an older external return.
     public func beginPlaybackIntent(context: ExternalPlaybackContext? = nil) {
         foregroundDepartureProfileID = nil
         processingTask?.cancel()
@@ -325,8 +321,8 @@ public final class ExternalPlaybackRuntime {
             guard let streaming = provider as? any StreamingQualityProviding else {
                 throw ExternalPlayerError.unsupportedSource
             }
-            // External players seek on the complete source timeline. Do not ask
-            // the server to trim the rendition to a resume offset as well.
+            // External players seek on the full timeline, so trimming the rendition at
+            // the resume point would apply the offset twice.
             var options = options
             options.startPosition = 0
             request = try await streaming.playbackInfo(
@@ -604,14 +600,13 @@ public final class ExternalPlaybackRuntime {
             if pending.progress == nil, let duration, position > duration + 5 {
                 throw ExternalPlayerError.invalidCallback
             }
-            // Native Player measures the actual file; catalog runtimes can describe
-            // a different edition. Infuse and older receipts retain the runtime fallback.
+            // Native Player measures the actual file, while the catalog duration can
+            // belong to a different edition.
             let boundedPosition = pending.progress != nil
                 ? position : duration.map { min(position, max(0, $0)) } ?? position
             let percent = pending.progress.map { $0 * 100 } ?? WatchProgressMath.watchedPercent(
                 position: boundedPosition, engineDuration: duration ?? 0, itemRuntime: nil
             )
-            // The durable outbox owns retries and cross-server/tracker convergence.
             try await onProgress(ExternalPlaybackCompletion(
                 id: pending.id, item: item, position: boundedPosition, watchedPercent: percent,
                 reportedAt: pending.returnedAt ?? pending.createdAt,
@@ -676,8 +671,6 @@ public final class ExternalPlaybackRuntime {
         var identity = url.absoluteString
         if strippingPassword, var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
            components.user != nil || components.password != nil {
-            // A player may remove authentication from lastPlayedUrl. Account,
-            // credential revision and nonce still bind the callback to its owner.
             components.user = nil
             components.password = nil
             if let resource = components.url { identity = resource.absoluteString }

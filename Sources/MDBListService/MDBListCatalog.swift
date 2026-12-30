@@ -22,7 +22,7 @@ private struct MDBListLinkResponse: Decodable, Sendable {
     let lists: [MDBListCatalogEntry]
 
     init(from decoder: Decoder) throws {
-        // The by-name API can return separate movie and show lists for the same slug.
+        // MDBList can return separate movie and show lists for the same slug.
         if var array = try? decoder.unkeyedContainer() {
             var entries: [MDBListCatalogEntry] = []
             while !array.isAtEnd { entries.append(try array.decode(MDBListCatalogEntry.self)) }
@@ -38,7 +38,6 @@ public enum MDBListCatalogError: Error, Sendable {
 }
 
 extension MDBListService {
-    /// Recheck the viewer immediately before dispatch, including after a token refresh.
     package func withCatalogClient<Value: Sendable>(
         connection: String, work: @MainActor (MDBListClient) async throws -> Value
     ) async throws -> Value {
@@ -94,7 +93,6 @@ extension MDBListService {
             let lists = try await withCatalogClient(connection: connectionID) { client in
                 try await client.publicLists(route: route)
             }
-            // A single website feed cannot identify which half of a pair was selected.
             guard lists.count == 1, let list = lists.first else { return .choices(lists) }
             return .single(.init(id: .publicLink(route.publicPath, listID: list.id), title: list.name))
         }
@@ -102,7 +100,6 @@ extension MDBListService {
         _ = try await publicFeeds.page(route.publicPath, offset: 0, limit: 1)
         try Task.checkCancellation()
         guard connectionRevision == revision, permitsTracking() else { throw CancellationError() }
-        // The anonymous feed contains titles, not the list's display name.
         let name = route.slug.split(whereSeparator: { $0 == "-" || $0 == "_" })
             .map { $0.lowercased() == "tv" ? "TV" : $0.capitalized }
             .joined(separator: " ")
@@ -166,7 +163,6 @@ public extension MDBListClient {
                     URLQueryItem(name: "unified", value: "true")
                 ])
             } catch AppError.decoding {
-                // Ask for the original lists without twin-list merging. Only a valid array confirms emptiness.
                 return try await get("/lists/user")
             }
         }

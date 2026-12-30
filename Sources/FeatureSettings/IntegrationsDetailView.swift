@@ -72,8 +72,6 @@ struct IntegrationsDetailView: View {
                 confirmingWetrakrReconnect = false
             }
             .task(id: mdbList != nil) {
-                // Load all statuses up front so the left list's value
-                // summaries are correct before any row is focused.
                 async let t: Void = trakt.refreshStatus()
                 async let s: Void = simkl.refreshStatus()
                 async let w: Void = wetrakr.refreshStatus()
@@ -296,9 +294,6 @@ struct IntegrationsDetailView: View {
         } + watchStatus
     }
 
-    /// The status + action controls shown in a tracker's detail pane for every
-    /// phase except the active connecting flow (which renders its own QR / code
-    /// entry with its own Cancel).
     @ViewBuilder
     private func trackerActionBar<Settings: View>(
         phase: TrackerRowPhase,
@@ -340,11 +335,6 @@ struct IntegrationsDetailView: View {
                 Label("Couldn't connect", systemImage: "exclamationmark.triangle.fill")
                     .font(.headline)
                     .foregroundStyle(.orange)
-                // The reason, which the phase has been carrying all along and this
-                // view was discarding. "Couldn't connect" alone sends someone to
-                // check their Wi-Fi when the service has actually rejected the
-                // app's credentials — a wrong diagnosis is worse than a vague one,
-                // because Retry cannot fix it and nothing says so.
                 if let message {
                     Text(message)
                         .font(.subheadline)
@@ -425,9 +415,6 @@ struct MALAuthorizationCodeEntryView: View {
 
 // MARK: - Shared Components
 
-/// Last.fm desktop-auth connecting view. Shows a QR to the Last.fm approval page;
-/// the user scans it and approves on their phone (NO code typed on the TV), and
-/// the service polls in the background until it flips to Connected.
 struct LastFmConnectingView: View {
     let authURL: String
     let onCancel: () -> Void
@@ -460,7 +447,6 @@ struct LastFmConnectingView: View {
     }
 }
 
-/// Reusable device-code connecting view (QR + code + countdown) for Trakt/Simkl.
 struct DeviceCodeConnectingView: View {
     let serviceName: String
     let userCode: String
@@ -517,7 +503,6 @@ struct DeviceCodeConnectingView: View {
     }
 }
 
-/// Open-source credits & licensing.
 struct AttributionsDetailView: View {
     var body: some View {
         ScrollView {
@@ -545,7 +530,6 @@ struct AttributionsDetailView: View {
 
 }
 
-/// A single focusable credit card with the shared inverted-card focus look
 /// and optional license badge pills.
 private struct AttributionCard: View {
     let title: String   // l10n:content — third-party project name (legal attribution)

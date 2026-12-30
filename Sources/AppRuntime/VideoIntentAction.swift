@@ -33,7 +33,6 @@ public enum VideoIntentAction {
         guard let handler, handler.isDurableWatchlistPresentationReady(),
               let available = handler.watchlistAction(for: item, context: .none) else { throw AppError.accessRestricted }
         let desired: MediaItemAction = adding ? .addToWatchlist : .removeFromWatchlist
-        // A repeated request already in the desired state must not toggle it back.
         if available == desired { handler.perform(desired, on: item, context: .none) }
     }
 }

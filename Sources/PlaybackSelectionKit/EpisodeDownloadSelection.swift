@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// A download choice is a physical file; a movie or episode row may contain several choices.
-/// Grouping does not assert that equal-sized files contain identical bytes.
 public struct EpisodeDownloadSelection: Sendable {
     public struct Option: Identifiable, Sendable {
         public let id: String
@@ -87,8 +85,6 @@ public struct EpisodeDownloadSelection: Sendable {
         alwaysAsk || isBulk || episodes.count != 1 || episodes.first?.options.count != 1
     }
 
-    /// Season children are browse snapshots, not proof that a file is the only
-    /// version. Refresh exact IDs on demand without one request per episode.
     @MainActor
     public static func resolvingBulkVersions(
         for items: [MediaItem],
@@ -136,8 +132,6 @@ public struct EpisodeDownloadSelection: Sendable {
         if selected { selectedIDs.insert(episode.recommendedID) }
     }
 
-    /// Do not group by title, across accounts, across series, or across conflicting
-    /// episode identities/ranges. Unnumbered entries retain their physical identity.
     public static func groupedItems(_ items: [MediaItem]) -> [[MediaItem]] {
         enum Key: Hashable {
             case episode(String, String, Int, Int, Int)

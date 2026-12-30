@@ -40,7 +40,6 @@ public enum ChannelLayout: String, Sendable {
     }
 }
 
-/// The source layout and cue order, not a claim about the connected receiver.
 public enum HDMIAudioSample: Sendable, Hashable {
     case lpcm
     case encoded(HDMIAudioFormat)
@@ -88,7 +87,6 @@ public enum HDMIAudioSample: Sendable, Hashable {
     }
 }
 
-/// The receiver is connected to this Apple TV, not to the viewer's profile.
 public struct HDMIAudioPassthrough: RawRepresentable, Hashable, Sendable {
     public static let storageKey = "com.plozz.hdmiAudioPassthrough"
     public static let off = Self(formats: [])
@@ -165,7 +163,6 @@ public enum HDMIAudioTestError: Error {
 }
 #endif
 
-/// Output compatibility belongs to this device, not a profile or synced server.
 public struct LosslessAudioSettingsStore {
     public static let storageKey = "com.plozz.losslessSurround"
     public static let defaultEnabled = true

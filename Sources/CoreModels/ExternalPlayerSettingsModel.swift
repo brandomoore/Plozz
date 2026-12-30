@@ -28,8 +28,6 @@ public final class ExternalPlayerSettingsModel {
         }
     }
 
-    /// Preserve the active viewer's existing choice once; later profile changes
-    /// and imported settings must never replace the device's explicit selection.
     public func migrateIfNeeded(from legacy: ExternalPlayerSettings) {
         guard defaults.object(forKey: Self.storageKey) == nil else { return }
         settings = legacy

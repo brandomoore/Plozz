@@ -3,7 +3,6 @@ import Foundation
 
 // MARK: - Stored tokens
 
-/// AniList access token (no refresh; implicit grant tokens are long-lived ~1 year).
 public struct AniListTokens: Codable, Sendable, Equatable {
     public var accessToken: String
     public var accountIdentity: String?
@@ -20,7 +19,6 @@ public struct AniListTokens: Codable, Sendable, Equatable {
 
 // MARK: - User
 
-/// The authenticated AniList user's profile.
 public struct AniListUser: Sendable, Equatable {
     public let id: Int
     public let name: String
@@ -71,7 +69,6 @@ struct AniListTitle: Decodable {
 
 // MARK: - Media list status
 
-/// AniList media list status values.
 public enum AniListMediaListStatus: String, Sendable {
     case current = "CURRENT"
     case completed = "COMPLETED"
@@ -96,7 +93,7 @@ struct AniListPlanningMedia: Decodable, Equatable {
 }
 
 struct AniListPlanningEntry: Decodable, Equatable {
-    /// Unix seconds of the entry's last change.
+    /// AniList reports the last change in Unix seconds.
     var updatedAt: Int?
     var media: AniListPlanningMedia
 }

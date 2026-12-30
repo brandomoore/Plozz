@@ -1,12 +1,9 @@
 import Foundation
 
-/// An unplayed share file has no playback measurement yet. Only ask for its
-/// headers after a tracker resume has been matched to this particular copy.
 public protocol TrackerResumeDurationProviding: Sendable {
     func trackerResumeDuration(for item: MediaItem) async throws -> TimeInterval?
 }
 
-/// Read-only server evidence for an explicitly selected user and library.
 @MainActor
 public final class TrackerServerHistorySource {
     public let scope: WatchMutationServerScope
@@ -69,8 +66,8 @@ public final class TrackerServerHistorySource {
                 in: library.id, kind: kind, page: .init(startIndex: items.count, limit: 200)
             )
             try requireCurrent()
-            // Emby reports zero total on an empty end probe, even after a
-            // complete nonempty inventory. Never accept this before that end.
+            // Emby can report zero total on an empty end probe. Accept it only after
+            // collecting the full count reported by earlier pages.
             if page.items.isEmpty, let total, items.count == total,
                page.startIndex == items.count, page.totalCount == 0 {
                 break
@@ -89,8 +86,6 @@ public final class TrackerServerHistorySource {
             }
             items += page.items
             progress(items.count)
-            // Probe the advertised end too: a provider's fallback page count is
-            // not evidence that an unexpectedly truncated inventory is complete.
         }
         if includingResumeHistory, provider.catalogResumeRequiresEnrichment {
             let feed = try await provider.continueWatching(limit: Int.max, inLibraries: [library.id])
@@ -106,7 +101,6 @@ public final class TrackerServerHistorySource {
                 else { throw TrackerHistoryError.incompleteSnapshot }
                 guard let position = candidate.resumePosition else { continue }
                 guard position.isFinite, position >= 0 else { throw TrackerHistoryError.incompleteSnapshot }
-                // Discovery only: the exporter still rereads selected item details.
                 items[index].resumePosition = position
             }
         }

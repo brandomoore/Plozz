@@ -1,6 +1,5 @@
 import Foundation
 
-/// Confirmed production status, independent of episode availability or schedules.
 public enum MediaSeriesStatus: String, Codable, Hashable, Sendable {
     case returning
     case ended

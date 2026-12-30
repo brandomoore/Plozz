@@ -3,7 +3,6 @@ import Foundation
 import OSLog
 #endif
 
-/// Local, bounded evidence for source loss. Only explicit diagnostic submission exports it.
 public final class LiveTVSourceDiagnostics: @unchecked Sendable {
     public enum Event: String, Codable, Sendable {
         case sourceRead, sourceMissing, sourceReadFailed, sourceSave, sourceSaveFailed

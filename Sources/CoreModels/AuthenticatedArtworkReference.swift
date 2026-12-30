@@ -1,6 +1,6 @@
 import Foundation
 
-/// Persistable artwork identity; authentication happens only at the download boundary.
+/// Authenticate only at download time so persisted artwork references stay free of credentials.
 public struct AuthenticatedArtworkReference: Sendable, Equatable {
     public static let scheme = "plozz-artwork"
     public let accountID: String

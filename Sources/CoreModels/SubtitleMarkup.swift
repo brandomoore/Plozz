@@ -1,22 +1,13 @@
 import Foundation
 import CoreGraphics
 
-/// Turns inline subtitle markup into display text plus the formatting the
-/// renderer can honour: colour runs and source placement. Everything else
-/// (karaoke, fonts, ruby, voice spans) is stripped, as before.
-///
-/// Inline colours and supported WebVTT CSS count as source colour. ASS style-sheet colours are
-/// deliberately ignored: nearly every script's `Default` style is white, and
-/// treating that as the file's choice would override the viewer's text colour
-/// on every line instead of acting as a fallback.
+/// ASS scripts commonly default to white. Treating that style as an explicit source color overrides
+/// the viewer's choice on every line.
 enum SubtitleMarkup {
     static let webVTTElements: Set<String> = ["c", "i", "b", "u", "ruby", "rt", "v", "lang"]
 
     // MARK: - SubRip / WebVTT
 
-    /// Parses SRT/VTT cue text: `<font color>` and WebVTT colour classes
-    /// (`<c.yellow>`) become runs, `<i>`/`<b>` whole-cue emphasis, and an SRT
-    /// `{\an8}` override the cue's plane.
     static func parseSubRip(_ raw: String, webVTTStyles: WebVTTColorStyles? = nil) -> SubtitleText {
         let lowered = raw.lowercased()
         let isItalic = lowered.contains("<i>") || lowered.contains("<i ") || lowered.contains("<i.")
@@ -40,7 +31,6 @@ enum SubtitleMarkup {
                 index = raw.index(after: close)
                 continue
             }
-            // SRT carries ASS-style override blocks (`{\an8}` for a top line).
             if ch == "{", raw[raw.index(after: index)...].first == "\\",
                let close = raw[index...].firstIndex(of: "}") {
                 let block = String(raw[raw.index(after: index)..<close])
@@ -91,7 +81,6 @@ enum SubtitleMarkup {
         builder.color = pushed
     }
 
-    /// The `color=` value of a `<font …>` tag, quoted or not.
     private static func fontColorAttribute(_ tag: String) -> String? {
         guard let range = tag.range(of: "color", options: .caseInsensitive) else { return nil }
         var rest = tag[range.upperBound...].drop { $0 == " " }
@@ -105,9 +94,6 @@ enum SubtitleMarkup {
 
     // MARK: - ASS / SSA
 
-    /// Parses an ASS event's text: `\c`/`\1c` colour overrides become runs
-    /// (`\r` resets), the first `\an` sets the plane and `\pos` the anchor,
-    /// normalised against the script's play resolution.
     static func parseASS(_ raw: String, playResolution: CGSize) -> SubtitleText {
         let lowered = raw.lowercased()
         let isItalic = lowered.contains("\\i1")
@@ -169,7 +155,6 @@ enum SubtitleMarkup {
         var drawingMode: Int?
     }
 
-    /// Reads the tags inside one `{…}` block (without the braces).
     static func assOverrides(in block: String) -> ASSOverrides {
         var result = ASSOverrides()
         for tag in block.split(separator: "\\").map({ $0.trimmingCharacters(in: .whitespaces) }) {
@@ -199,9 +184,7 @@ enum SubtitleMarkup {
         return result
     }
 
-    /// The script's `PlayResX`/`PlayResY`, which `\pos` coordinates are in.
-    /// Per the ASS spec a script declaring neither is 384×288; one declaring
-    /// only one axis derives the other at 4:3.
+    /// ASS coordinates default to a 384×288 canvas when the script specifies neither axis.
     static func playResolution(in lines: [String]) -> CGSize {
         var x: Double?
         var y: Double?
@@ -227,7 +210,6 @@ enum SubtitleMarkup {
 
     // MARK: - Runs
 
-    /// Accumulates characters into same-colour runs.
     struct RunBuilder {
         var color: SubtitleColor?
         private var runs: [SubtitleTextRun] = []
@@ -264,8 +246,6 @@ enum SubtitleMarkup {
 }
 
 extension SubtitleText {
-    /// Trims leading/trailing whitespace across run boundaries, dropping runs
-    /// that end up empty, so the joined text matches a trimmed plain string.
     static func trimmed(_ runs: [SubtitleTextRun]) -> [SubtitleTextRun] {
         var runs = runs
         while let first = runs.first {
@@ -282,7 +262,6 @@ extension SubtitleText {
 }
 
 extension SubtitleColor {
-    /// An HTML/WebVTT colour: `#RRGGBB`, `#RGB`, bare hex, or a common name.
     init?(markup value: String) {
         let v = value.trimmingCharacters(in: .whitespaces).lowercased()
         let n: UInt32
@@ -300,7 +279,6 @@ extension SubtitleColor {
         )
     }
 
-    /// CSS color values are not class names: `green` is exactly #008000.
     init?(css value: String) {
         let v = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if v == "transparent" { self = .clear; return }
@@ -348,7 +326,6 @@ extension SubtitleColor {
         self.init(red: red, green: green, blue: blue, alpha: alpha)
     }
 
-    /// An ASS `&HBBGGRR&` colour (an optional leading alpha byte is ignored).
     init?(assBGR hex: String) {
         guard !hex.isEmpty, hex.count <= 8, let n = UInt32(hex, radix: 16) else { return nil }
         self.init(

@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Failure-only evidence for version selection and playback negotiation.
 public enum PlaybackPreparationDiagnostics {
     public enum Operation: String, Encodable, Sendable {
         case versions, alternateVersions, detailVersions, episodeVersions, negotiation
@@ -48,7 +47,6 @@ public enum PlaybackPreparationDiagnostics {
             transport: [], http: [],
             validation: [.init(route: .playbackInventory, reason: reason)]
         ))
-        // Compare identifiers locally; never include them in the diagnostic.
         PlozzLog.playback.error(
             "format=plozz-preparation-1 provider=\(provider.rawValue) operation=\(operation.rawValue) "
                 + "validation=\(reason.rawValue)"

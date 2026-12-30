@@ -66,7 +66,7 @@ actor SimklRequestGate {
     private func dispatched(key: String, method: HTTPMethod) {
         let lane = key + (method == .get ? "/read" : "/write")
         nextRequest = nextRequest.filter { $0.value > now() }
-        // The current PIN integration uses the app-wide V1 bucket, including across profiles.
+        // Simkl’s V1 PIN integration shares one app-wide rate limit across profiles.
         nextRequest[lane] = now().addingTimeInterval(method == .get ? 0.11 : 1.01)
     }
 

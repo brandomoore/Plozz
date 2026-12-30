@@ -59,7 +59,6 @@ struct MacDiscoverBrowse: View {
                         }
                     }
                     .task(id: model.filters.availableNow) {
-                        // Let cancelled pages release their loading flags before resuming the same model.
                         let previous = loading
                         let task = Task {
                             await previous?.value
@@ -233,7 +232,6 @@ private struct MacDiscoverFooter: View {
             guard let attempt else { return }
             let end = row.items.last(where: model.filters.includes)?.stablePresentationID
             await model.loadMore(row.feed)
-            // A successful retry can still leave the same filtered edge on screen.
             if let updated = model.visibleRows.first(where: { $0.feed == row.feed }), updated.canContinue,
                updated.nextPage != row.nextPage,
                updated.items.last(where: model.filters.includes)?.stablePresentationID == end {

@@ -3,14 +3,8 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// The compact, in-Settings picker for the watch-status indicator: a row of
-/// preview cards (`PreviewCard` + `WatchStatusIndicatorSwatch`) that share the
-/// detail pane's width, mirroring `CompactThemePicker`. Tapping a card selects
-/// that indicator; the active one carries the same accent wash/ring the theme and
-/// music-player pickers use.
 struct CompactWatchIndicatorPicker: View {
     @Binding var selection: WatchStatusIndicator
-    /// Height of side-by-side option illustrations.
     var swatchHeight: CGFloat = 248
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

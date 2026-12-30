@@ -1,8 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-// macOS Picker can enable disabled tags. Keep unavailable choices visible
-// with native menu checkmarks, including a saved value outside the current list.
+// A macOS Picker can let users select disabled tags.
 package struct MacMenuChoices<Value: Hashable>: View {
     let options: [Value]
     @Binding var selection: Value

@@ -1,8 +1,6 @@
 import CloudKit
 import Foundation
 
-/// Enumerate every zone before deleting anything. Never substitute the local
-/// ledger for server inventory: it can omit records from other devices.
 enum CloudSyncErasure {
     enum Failure: Error {
         case authorizationChanged

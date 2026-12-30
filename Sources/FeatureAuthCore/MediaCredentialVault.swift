@@ -113,18 +113,11 @@ public struct MediaShareTrustMaterial: Codable, Equatable, Sendable {
     }
 }
 
-/// Version-independent credential value used by transport resolvers.
-///
-/// It is never stored directly. `MediaShareCredentialCodec` owns the exact
-/// prefixed wire format so arbitrary legacy passwords are never parsed as JSON.
 public struct MediaShareCredentialEnvelope: Equatable, Sendable {
     public let transport: MediaShareTransportKind
     public let authentication: MediaShareAuthentication
     public let trust: MediaShareTrustMaterial
-    /// The protocol-level root that must be connected before applying the
-    /// selected library subpath. NFS needs this distinction because an export
-    /// must be mounted as advertised even when the user selects a folder below it.
-    /// Other transports derive their connection root from the persisted URL.
+    /// NFS must mount the advertised export root even when the selected library is a subfolder.
     public let transportRootPath: String?
 
     public init(
@@ -259,8 +252,8 @@ public enum MediaShareCredentialCodec {
         return encodedPrefix + data.base64EncodedString()
     }
 
-    /// Decodes the exact prefixed format, or treats an unprefixed SMB value as
-    /// the legacy raw password. No other unprefixed value is interpreted.
+    /// Unprefixed SMB values are literal legacy passwords, even if they look like JSON. Other
+    /// transports require a prefix.
     public static func decode(
         _ storedValue: String,
         expectedTransport: MediaShareTransportKind,
@@ -292,10 +285,6 @@ public enum MediaShareCredentialCodec {
         return envelope
     }
 
-    /// Decodes only Plozz's exact self-describing versioned format.
-    ///
-    /// Retirement and recovery use this path because account metadata may have
-    /// been removed before a crash. Unversioned legacy values are never accepted.
     public static func decodeVersioned(
         _ storedValue: String
     ) throws -> MediaShareCredentialEnvelope {
@@ -363,7 +352,6 @@ public enum MediaShareCredentialCodec {
     }
 }
 
-/// Immutable Keychain entries addressed by account plus credential revision.
 public final class MediaCredentialVault: @unchecked Sendable {
     private let secureStore: SecureStore
     private let lock = NSLock()
@@ -421,9 +409,8 @@ public final class MediaCredentialVault: @unchecked Sendable {
         return envelope
     }
 
-    /// Decodes the credential envelope without requiring a generated private-key
-    /// child item to be present. Replacement logic uses this to reject key-ID reuse
-    /// even when the old child key was lost.
+    /// Even if a generated private key is missing, its envelope still reserves the key ID
+    /// against reuse during replacement.
     public func credentialMetadata(
         accountID: String,
         revision: CredentialRevision,
@@ -453,9 +440,6 @@ public final class MediaCredentialVault: @unchecked Sendable {
             return try MediaShareCredentialCodec.decodeVersioned(encoded)
         } catch let error as MediaCredentialError
             where error == .invalidIdentifier {
-            // The account/revision lookup key was validated before reading. An
-            // invalid identifier here therefore came from fields inside the stored
-            // envelope and is malformed persisted data, not a caller-key error.
             throw MediaCredentialError.malformedEnvelope
         }
     }
@@ -467,9 +451,8 @@ public final class MediaCredentialVault: @unchecked Sendable {
         try secureStore.removeValue(for: key)
     }
 
-    /// Permanently removes a credential revision and any generated private key
-    /// it references. The retirement marker is written before either item is
-    /// deleted, so retrying after a crash cannot resurrect or substitute a key.
+    /// Persist the retirement marker before deleting either item so a retry after a crash
+    /// cannot resurrect or substitute a key.
     public func retire(
         accountID: String,
         revision: CredentialRevision
@@ -487,9 +470,8 @@ public final class MediaCredentialVault: @unchecked Sendable {
         try secureStore.removeValue(for: key)
     }
 
-    /// Removes one unjournaled credential item without decoding it. This is only
-    /// used to repair an already-hidden account whose active pointer is missing,
-    /// and only for transports that cannot own generated private-key child items.
+    /// Raw discard is safe only for a hidden account without an active pointer and a transport
+    /// that can't own a generated child key.
     public func discardCredential(
         accountID: String,
         revision: CredentialRevision

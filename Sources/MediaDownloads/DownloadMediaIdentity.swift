@@ -1,6 +1,5 @@
 import CoreModels
 
-/// Chooses the durable registry key used for an offline copy.
 public enum DownloadMediaIdentity {
     public static let accountSourcePrefix = "plozz-account:"
 
@@ -11,7 +10,6 @@ public enum DownloadMediaIdentity {
         guard item.kind == .episode, item.explicitSourceSelection else {
             return primary(for: item)
         }
-        // Reuse a legacy key only when its snapshot proves it is this exact file.
         if let existing = selectedRecord(for: item, in: existingRecords) {
             return existing.identity
         }

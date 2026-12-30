@@ -1,8 +1,6 @@
 import Foundation
 
-/// Display cleanup only. Never use the result as a channel identity or guide-matching key.
 public enum IPTVChannelName {
-    /// Prefer affected names, retaining at most three distinct preview rows.
     public static func previewSamples(from names: some Sequence<String>) -> [String] {
         let limit = 3
         var changed: [(name: String, cleaned: String)] = []
@@ -24,8 +22,6 @@ public enum IPTVChannelName {
     }
 
     public static func cleaned(_ name: String) -> String {
-        // Most lineups are ASCII, and a large one cleans tens of thousands of names
-        // while Live TV opens. The byte path applies the same rules without Unicode work.
         cleanedASCII(name) ?? cleanedUnicode(name)
     }
 
@@ -43,7 +39,6 @@ public enum IPTVChannelName {
 
         var words = value.replacingOccurrences(of: "|", with: " | ")
             .split(whereSeparator: \.isWhitespace).map(String.init)
-        // Keep the tag itself: a short uppercase prefix is not proof of a country.
         if words.count > 3, words[0] == "|", words[2] == "|",
            (2...5).contains(words[1].count),
            words[1].allSatisfy({ $0.isASCII && ($0.isUppercase || $0.isNumber) }) {
@@ -69,8 +64,6 @@ public enum IPTVChannelName {
         return result.isEmpty ? name : result
     }
 
-    /// The rules of `cleanedUnicode` for an ASCII name; `nil` for any other name.
-    /// Plain loops over bytes: this also has to be quick in unoptimized builds.
     private static func cleanedASCII(_ name: String) -> String? {
         var contiguous = name
         return contiguous.withUTF8 { bytes -> String? in
@@ -81,7 +74,6 @@ public enum IPTVChannelName {
                 index += 1
             }
             return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: count + 1) { value -> String in
-                // Whitespace runs collapse to one space; leading and trailing runs vanish.
                 var length = 0
                 var pendingSpace = false
                 index = 0
@@ -115,7 +107,6 @@ public enum IPTVChannelName {
                     }
                 }
 
-                // A word is a byte range, or (when `tags` is set) a spaced tag that has been joined.
                 var starts: [Int] = []
                 var ends: [Int] = []
                 var wordStart = -1
@@ -142,7 +133,6 @@ public enum IPTVChannelName {
                 }
                 wordCount -= first
 
-                // `tags[word]` names the spaced tag that word and its followers were joined into.
                 var tags: [Int: Int] = [:]
                 var skipped: [Int: Int] = [:]
                 var end = wordCount
@@ -222,7 +212,6 @@ public enum IPTVChannelName {
             return scan == to
         }
         let length = upper - lower
-        // Every named descriptor starts with a letter or digit and has two to five characters.
         if length >= 2, length <= 5 {
             var token = [UInt8](repeating: 0, count: length)
             var scan = 0

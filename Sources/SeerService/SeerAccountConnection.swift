@@ -52,16 +52,16 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
     public var defaultID: UUID?
     public var lastSuccessfulID: UUID?
     public var rememberLastUsed = false
-    // Older clients require this key when decoding the shared ledger.
+    // Older clients require askEachTime to decode the shared ledger.
     private var askEachTime = false
-    // A browsing default in an older ledger was never consent to skip the account picker.
+    // A saved browsing default does not authorize skipping the request account picker.
     var useDefaultForRequests: Bool?
     private var askForQuality: Bool?
     private var movieRequestMode: SeerRequestMode?
     private var tvRequestMode: SeerRequestMode?
-    // A deliberate empty list must not re-adopt a legacy household key.
+    // An empty connection list can be intentional. Without this flag, clearing it can restore
+    // the household key.
     public var configured = false
-    /// Device-local, unauthenticated setup progress; never a request destination.
     public var setupServer: SeerServerIdentity?
 
     public init() {}
@@ -86,7 +86,6 @@ public struct SeerProfileConnections: Codable, Hashable, Sendable {
                            fixed: SeerRequestDefaults?) throws {
         guard let index = connections.firstIndex(where: { $0.id == connectionID }) else { throw AppError.notFound }
         if isTV { tvRequestMode = mode } else { movieRequestMode = mode }
-        // A server/profile ID is only meaningful within the connection that supplied it.
         if let fixed {
             if isTV { connections[index].tvRequests = fixed }
             else { connections[index].movieRequests = fixed }
@@ -201,8 +200,8 @@ public final class SeerAccountConnectionStore: SeerAccountConnectionStoring, @un
         try secureStore.removeValue(for: key)
     }
 
-    /// Save provenance and credentials atomically. A failed Keychain write must
-    /// never leave another iCloud account free to claim an imported credential.
+    /// Store credentials and provenance atomically so a failed Keychain write cannot leave an
+    /// imported credential open to another iCloud account.
     package func applyCloudBindings(_ bindings: [String: Data],
                                     replacements: [String: SeerProfileConnections] = [:]) throws {
         lock.lock(); defer { lock.unlock() }
@@ -265,7 +264,6 @@ public final class InMemorySeerAccountConnectionStore: SeerAccountConnectionStor
 
 private func legacyConnections(_ connection: SeerConnection, profile: Profile) -> SeerProfileConnections {
     var state = SeerProfileConnections()
-    // Unverified mappings stay unusable rather than becoming administrator requests.
     let identity = profile.seerrRequestIdentity
     let endpoint = SeerServerIdentity(baseURL: connection.baseURL)
     var saved = SeerAccountConnection(

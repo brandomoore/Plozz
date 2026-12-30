@@ -12,8 +12,6 @@ public struct DisplayedHeroArtwork: Sendable {
     }
 }
 
-/// One presentation's actual backdrop and wordmark. Consumers never resolve
-/// another image just to sample or hand off what is already displayed.
 @MainActor @Observable
 public final class HeroArtworkDisplayState {
     public private(set) var displayed: DisplayedHeroArtwork?
@@ -59,8 +57,6 @@ public final class HeroArtworkDisplayState {
     func enqueue(_ artwork: FirstPaintArtwork?, itemID: String, owner: UUID) {
         let ticket = UUID()
         pendingReports[owner, default: [:]][itemID] = ticket
-        // Arrival can precede activation. Coalesce per subject so an outgoing
-        // report cannot discard the current subject's pending image.
         Task { @MainActor [weak self] in
             guard let self, self.pendingReports[owner]?[itemID] == ticket else { return }
             self.pendingReports[owner]?[itemID] = nil

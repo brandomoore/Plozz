@@ -2,8 +2,6 @@
 import CoreModels
 import Foundation
 
-/// Owns only the current lookahead window, including completed work. Updating it
-/// never awaits artwork and cancellation cannot cancel another visible consumer.
 @MainActor
 public final class ArtworkPrefetchWindow {
     public struct Request: Sendable {

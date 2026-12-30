@@ -19,8 +19,6 @@ public extension HomeRowBrowseView {
 }
 #endif
 
-/// Both shells supply their normal cards and navigation; membership and controls
-/// are shared so a Home shelf means the same thing on either platform.
 public struct HomeRowBrowseView<Card: View>: View {
     private let initialModel: HomeRowBrowseModel
     @State private var refreshed: HomeRowBrowseModel?
@@ -241,7 +239,6 @@ private struct HomeRowBrowseContent<Card: View>: View {
     }
 
     private var loadingGrid: some View {
-        // Reserve only the viewport, not a scrollable page of speculative titles.
         Color.clear.containerRelativeFrame(.vertical)
             .overlay(alignment: .top) {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: metrics.gridSpacing) {

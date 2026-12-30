@@ -3,24 +3,6 @@ import CoreModels
 import Foundation
 import Sentry
 
-/// Sentry-backed crash reporter. Configured for **maximum privacy**: crash and
-/// hang captures and typed sync/setup failures, with automatic UI/network telemetry disabled and a
-/// hard scrub of anything that could carry PII before it leaves the device.
-///
-/// What is sent (only when the user has opted in AND a DSN is baked in):
-///   • Crash stack traces (the whole point) and watchdog/hang signals.
-///   • Coarse tags: app version/build, OS version, device model, provider kinds,
-///     and the last observed fixed screen category (never a route or content name).
-///   • Fixed screen-category history and typed Live TV sync stages/error codes.
-///   • Temporary, bounded IPTV setup stages, counts, and handled failure categories.
-///   • Bounded IPTV transport and live-engine failure categories and numeric codes.
-///   • A bounded in-memory operation timeline attached to existing events, including active operations.
-///   • Numerical memory-pressure evidence when supplied by the SDK.
-///   • Original foreground/active booleans when supplied by the SDK.
-/// What automatic reports omit: user identity, IP fields, server URLs/hostnames, media titles,
-/// profile names, automatic network/UI breadcrumbs, or performance traces.
-/// Manual submissions use separate typed attachment exports; their optional
-/// message is explicitly user-provided and is not claimed to be anonymous.
 @MainActor
 public final class SentryCrashReporter: CrashReporter {
     private let dsn: String
@@ -46,17 +28,10 @@ public final class SentryCrashReporter: CrashReporter {
             options.dist = context.build
             options.environment = context.environment
 
-            // ---- Privacy hardening ----
-            // Never attach the device's default PII (IP address, etc.).
             options.sendDefaultPii = false
-            // Killing swizzling removes Sentry's automatic UI/network breadcrumbs,
-            // which are the main vector for leaking titles/URLs. Crashes are still
-            // captured via the signal/mach-exception handlers, not swizzling.
             options.enableSwizzling = false
-            // Stack traces on crashes are exactly what we want.
             options.attachStacktrace = true
 
-            // No performance, tracing, or session telemetry.
             options.enableAutoPerformanceTracing = false
             options.tracesSampleRate = NSNumber(value: 0)
             options.enableAutoSessionTracking = false
@@ -65,14 +40,11 @@ public final class SentryCrashReporter: CrashReporter {
             options.enableCaptureFailedRequests = false
             options.maxBreadcrumbs = 100
 
-            // Keep the two crash-adjacent signals that are genuinely useful on an
-            // Apple TV, where MetricKit is unavailable:
             #if !os(macOS)
             options.enableWatchdogTerminationTracking = true // approximates jetsam/OOM kills
             #endif
             options.enableAppHangTracking = true
 
-            // Final belt-and-suspenders scrub of every outgoing event/breadcrumb.
             options.beforeSend = { event in Self.prepareEvent(event) }
             options.beforeBreadcrumb = { crumb in CrashRedaction.scrub(crumb) }
         }
@@ -155,13 +127,12 @@ public final class SentryCrashReporter: CrashReporter {
         isActive = false
     }
 
-    /// Only event capture pays serialization cost. User-requested reports use this same hook.
     nonisolated static func prepareEvent(
         _ event: Event, diagnostics: PerformanceDiagnostics = .shared
     ) -> Event? {
         event.context?[CrashPerformanceContext.key] = nil
-        // Fatal reports are recovered on relaunch. The SDK can fall back to a new
-        // timestamp when the original crash time or watchdog breadcrumbs are absent.
+        // Sentry can timestamp a recovered fatal event at relaunch, so matching it by time
+        // risks attaching diagnostics from the wrong session.
         let snapshot = event.level == .fatal ? nil
             : event.timestamp.flatMap { diagnostics.snapshot(forEventAt: $0) }
         if let snapshot,
@@ -356,7 +327,6 @@ public final class SentryCrashReporter: CrashReporter {
         ]
         if let evidence = diagnostic.evidence {
             fields.append(evidence.route?.rawValue ?? "none")
-            // Split distinct native causes, not each request's timing or changing sequence.
             if let cause = evidence.nativeErrors.last ?? evidence.nativeLogErrors.last {
                 fields += [cause.domain.rawValue, String(cause.code)]
             }
@@ -393,7 +363,6 @@ public final class SentryCrashReporter: CrashReporter {
         let event = Event(level: .warning)
         event.tags = ["report.kind": "iptv-setup"]
         event.context = ["iptv_setup": setupData(diagnostic)]
-        // The same allowlist reconstructs the message, grouping, and tags at final upload.
         return CrashRedaction.scrub(event)
     }
 

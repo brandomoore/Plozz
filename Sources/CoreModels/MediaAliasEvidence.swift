@@ -25,30 +25,8 @@ public struct MediaAliasStrongEvidence: Codable, Hashable, Sendable, Comparable 
     }
 }
 
-/// Title/year evidence, used only when a title carries no strong external id.
-///
-/// ## Why this admits series when ``MediaItemIdentity``'s title fallback does not
-///
-/// The asymmetry is deliberate, and it is stated here once so it is not rediscovered
-/// as a bug. The two rules answer different questions with different costs of being
-/// wrong:
-///
-/// - ``MediaItemIdentity`` asks *"may I play this title from that server?"*. A false
-///   title match there unions two works' sources, and the viewer presses Play and
-///   gets the wrong film. Series titles carry far less signal than film titles
-///   (regional variants, reboots, season-as-title), so series are excluded outright.
-/// - This type asks *"is this the row the viewer already added?"*. A false match here
-///   merges two watchlist rows — visible, and undone by removing one. Refusing series
-///   is not the safe choice: weak evidence only ever exists for a title that had
-///   nothing stronger, so a series with no external ids would fail to find its own
-///   record after a relaunch and mint a **fresh** Plozz UUID every launch. That is
-///   unbounded durable growth in an iCloud-synced ledger, which is a release blocker
-///   and strictly worse than the merge it would avoid.
-///
-/// What makes admitting series safe here is the rule below: a year is **mandatory**
-/// (``MediaItemIdentity``'s fallback tolerates a missing year), and matching is
-/// kind-scoped. The remake/reboot collisions that make series titles untrustworthy —
-/// "One Piece" 1999 vs 2023, and the like — differ in year and so never meet.
+/// Series without external IDs need a kind, title and year match to avoid creating a new watchlist
+/// record on every launch. This evidence is too weak to route playback.
 public struct MediaAliasWeakEvidence: Codable, Hashable, Sendable, Comparable {
     public let kind: MediaItemKind
     public let normalizedTitle: String
@@ -110,22 +88,8 @@ public struct MediaAliasPresentation: Codable, Hashable, Sendable {
     }
 }
 
-/// The viewer's own copy of a title: one account, one item id on it.
-///
-/// Deliberately NOT a ``MediaAliasProviderBindingKey``. A binding is a
-/// reconciliation target — `WatchlistMutationTarget` reads
-/// `locallyValidatedBindings` to decide which id to write to a destination — and
-/// for Plex that set means **Discover** ratingKeys. Putting a local library
-/// ratingKey in there would send a watchlist write to an id the Discover API
-/// does not know, which is the exact silent no-op that made removing a show
-/// fail. This is a lookup handle only: nothing ever writes to it.
-///
-/// It exists because a durable alias must be findable again by whoever created
-/// it. A subject with no catalogue ids and no year — the show an episode hero is
-/// promoted to, which is a bare `id` + `title` stub — has no strong evidence and
-/// no weak evidence either, and on Plex no binding, so the ledger minted a record
-/// indexed under nothing at all. The write "succeeded", the button asked for the
-/// same title a moment later, and the ledger had no way to answer.
+/// A local Plex ratingKey can identify a library copy for lookup, but the watchlist API accepts
+/// only Discover ratingKeys for writes.
 public struct MediaAliasLocalSourceKey: Codable, Hashable, Sendable, Comparable {
     public let accountDescriptorID: String
     public let providerItemID: String
@@ -286,9 +250,6 @@ public struct MediaAliasEvidence: Codable, Hashable, Sendable {
     public var presentation: MediaAliasPresentation?
     public var bindingHints: [MediaAliasProviderBindingHint]
     public var locallyValidatedBindings: Set<MediaAliasProviderBindingKey>
-    /// See ``MediaAliasLocalSourceKey``. Derived from the item on **every** path
-    /// that builds evidence from one, so the read and the write cannot disagree
-    /// about it.
     public var localSources: Set<MediaAliasLocalSourceKey>
 
     public init?(
@@ -317,9 +278,6 @@ public struct MediaAliasEvidence: Codable, Hashable, Sendable {
         self.localSources = localSources
     }
 
-    /// Evidence for `item`, optionally widened by the **canonical evidence of its
-    /// cross-server component** so two copies of one title resolve to the same alias
-    /// even when their payloads expose different id sets.
     public init?(
         item: MediaItem,
         canonicalEvidence: MediaIdentity? = nil,
@@ -327,10 +285,8 @@ public struct MediaAliasEvidence: Codable, Hashable, Sendable {
         locallyValidatedBindings: Set<MediaAliasProviderBindingKey> = []
     ) {
         guard item.kind == .movie || item.kind == .series else { return nil }
-        // `plexGuid` is included deliberately: a Plex Discover / Watchlist row carries
-        // *only* that id (the Discover fetch omits the external `Guid` array), so
-        // without it every such row produced no strong evidence at all and fell to
-        // weak title/year — the one case the ledger most needs to get right.
+        // Plex Discover omits the external Guid array, so PlexGuid can be the only strong
+        // evidence on a watchlist row.
         var namespaces = MediaItemIdentity.strongExternalNamespaces.map(\.namespace)
         namespaces.append(.plexGuid)
         namespaces.append(.wetrakr)
@@ -371,12 +327,6 @@ public struct MediaAliasEvidence: Codable, Hashable, Sendable {
             ),
             bindingHints: bindingHints,
             locallyValidatedBindings: locallyValidatedBindings,
-            // Derived HERE, from the item alone, on purpose. Both the read
-            // (`TitleIdentityResolver.durableAliasID`, which passes no bindings)
-            // and the write (`universalWatchlistEvidence`, which passes them all)
-            // funnel through this initializer, so deriving the handle from the
-            // item's own coordinates is the one way to guarantee the two sides
-            // look the title up under the same key.
             localSources: Self.localSources(for: item)
         )
     }

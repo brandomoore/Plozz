@@ -5,8 +5,6 @@ import MediaPlayer
 import MetadataKit
 import UIKit
 
-/// A backdrop and title logo, without the Continue Watching card's playback
-/// chrome. Posters and sources already known to carry a title stay untouched.
 public enum NowPlayingVideoArtwork {
     static func artworkLookup(for item: MediaItem, router: ArtworkRouter = .shared) async -> URL? {
         await router.artworkURL(
@@ -85,8 +83,6 @@ public enum NowPlayingVideoArtwork {
             guard let image = await imageLoader(reference) else { continue }
             guard !Task.isCancelled else { return }
 
-            // The picture is useful immediately. An optional logo lookup must
-            // never leave the system card blank or delay playback metadata.
             let usesBackdrop = !suppressesLogo && !titled.contains(reference)
                 && image.size.width > image.size.height
             onUpdate(usesBackdrop ? artwork(background: image) : NowPlayingSession.artwork(from: image))
@@ -101,17 +97,12 @@ public enum NowPlayingVideoArtwork {
         let image = logo.map {
             $0.isMonochrome ? $0.image.withTintColor(.white, renderingMode: .alwaysOriginal) : $0.image
         }
-        // System controls primarily show square artwork. Supply that shape
-        // ourselves instead of shrinking the logo to survive a crop of wide art.
         let side = min(background.size.width, background.size.height)
         return MPMediaItemArtwork(boundsSize: CGSize(width: side, height: side)) { size in
             composite(background: background, logo: image, size: size)
         }
     }
 
-    /// Maximize the prepared ink inside the full canvas, not a hero's equal-area
-    /// budget. Keep this composition at every size: the system can make its tiny
-    /// thumbnail by downsampling the large artwork without another callback.
     static func logoRect(imageSize: CGSize, canvas: CGSize) -> CGRect {
         AVMakeRect(
             aspectRatio: imageSize,

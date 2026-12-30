@@ -173,8 +173,6 @@ struct PlozziOSDownloadSelectionSheet: View {
     }
 }
 
-/// Preparation and automatic downloads never present a sheet. Only a prepared
-/// selection requiring a decision can enter the modal presentation path.
 struct PlozziOSDownloadSelectionPresenter<Content: View>: View {
     private struct Confirmation: Identifiable {
         let id = UUID()
@@ -300,7 +298,6 @@ struct PlozziOSDownloadQualityDescription: View {
     }
 }
 
-/// Shared by the real sheet and hosted interaction fixtures.
 struct PlozziOSDownloadSelectionContent: View {
     let title: Text
     @Binding var selection: EpisodeDownloadSelection

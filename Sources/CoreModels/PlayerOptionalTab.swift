@@ -1,6 +1,5 @@
 import Foundation
 
-/// Optional player cards in display order. Info is always available.
 public enum PlayerOptionalTab: CaseIterable, Sendable {
     case chapters, cast, episodes, playlist, continueWatching
 

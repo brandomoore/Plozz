@@ -5,7 +5,6 @@ import Foundation
 package enum LibraryCollage {
     package static let size = CGSize(width: 720, height: 405)
 
-    /// The caller provides a top-left origin and draws each poster in its native orientation.
     package static func draw<Image>(
         _ images: [Image], in context: CGContext, dimensions: (Image) -> CGSize, paint: (Image, CGRect) -> Void
     ) {

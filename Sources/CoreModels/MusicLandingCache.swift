@@ -1,28 +1,11 @@
 import CryptoKit
 import Foundation
 
-/// Persistent, on-disk cache of the **combined, de-duplicated** Music landing
-/// page. Lets a revisited (or relaunched) Music tab paint its rails instantly
-/// from the last-known merged snapshot while the live fetch refreshes it in the
-/// background (stale-while-revalidate), exactly like `DetailSnapshotCache` does
-/// for detail pages.
-///
-/// The snapshot stores the **already-merged** unified-library content, and the
-/// cache key incorporates the profile, authenticated viewers and visible libraries.
-///
-/// Concurrency: holds no mutable state — every method only reads the immutable
-/// configuration and touches the filesystem (its own synchronization domain via
-/// atomic writes). A plain `Sendable` class, not an `actor`, so independent
-/// reads/writes never serialize on a single executor; blocking file I/O runs on
-/// a concurrent background queue and the LRU prune runs off the write path.
 public final class MusicLandingCache: Sendable {
     public static let shared = MusicLandingCache()
 
-    /// A no-op cache (no directory ⇒ never reads or writes). The default for the
-    /// view model so tests and previews stay isolated and never touch disk.
     public static let ephemeral = MusicLandingCache(directory: nil)
 
-    /// A point-in-time snapshot of the merged landing content.
     public struct Snapshot: Codable, Sendable, Equatable {
         public var recentlyPlayed: [RecentlyPlayedItem]
         public var albums: [MusicAlbum]
@@ -49,9 +32,6 @@ public final class MusicLandingCache: Sendable {
         }
     }
 
-    /// Schema-versioned directory. **Bump when the music models' coding changes**
-    /// so a device with snapshots from an older shape starts fresh (decode
-    /// failures are treated as a miss; a bump also reclaims orphaned files).
     private static let schemaDirName = "plozz-music-landing-cache-v3"
     private static let schemaDirPrefix = "plozz-music-landing-cache"
 

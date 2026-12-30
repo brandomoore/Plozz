@@ -3,16 +3,8 @@ import SwiftUI
 
 // MARK: - Platform-native settings toggles
 
-/// A platform-aware `ToggleStyle` used across the app — the Settings detail
-/// pane AND the onboarding library picker — so every real on/off control looks
-/// consistent. iOS/iPadOS use the native switch without custom geometry or colors.
-/// tvOS uses its native On/Off presentation with the shared settings row style.
 public struct SettingsSwitchToggleStyle: ToggleStyle {
     @Environment(\.settingsFormRowsFlushLeading) private var groupFlushLeading
-    /// When false the row does NOT pull its leading edge outward — pass this
-    /// inside a bordered card so the focus card nests concentrically instead of
-    /// hugging the card's border. Default true (flush-left, for the borderless
-    /// split-detail panes where the title lines up with the pane heading).
     var flushLeading: Bool
 
     public init(flushLeading: Bool = true) {
@@ -35,15 +27,8 @@ public struct SettingsSwitchToggleStyle: ToggleStyle {
     }
 }
 
-/// An On/Off row with an explicit `canFocus` gate.
-///
-/// Unlike a stock `Toggle` (whose internal `Button` can't be removed from focus
-/// with `.focusable(false)`, and where `.disabled` dims the row), this owns its
-/// `Button` and renders with the custom `SettingsFocusButtonStyle`, which ignores
-/// `\.isEnabled`. So `.disabled(!canFocus)` takes the control out of the focus
-/// order **without** dimming it — letting a caller steer where a directional
-/// focus move lands (e.g. keep this off the focus map until sibling controls have
-/// been focused) while it still looks fully enabled.
+/// On tvOS, `focusable(false)` can't remove a Toggle's internal button from focus, and disabling
+/// the Toggle dims it.
 public struct FocusGatedSwitch: View {
     private let title: LocalizedStringResource
     @Binding private var isOn: Bool
@@ -78,21 +63,10 @@ public struct FocusGatedSwitch: View {
         }
         .buttonStyle(SettingsFocusButtonStyle())
         .padding(.leading, flushLeading ? -hInset : 0)
-        // Custom button style ignores `\.isEnabled`, so disabling only removes it
-        // from the focus order — no dimming.
         .disabled(!canFocus)
     }
 }
 
-/// An On/Off action row with an arbitrary label.
-///
-/// Use this when "on/off" is really a **side-effectful action** rather than a
-/// simple boolean binding — e.g. the per-profile server master switch, where one
-/// press expands/collapses a whole card and mutates a multi-account set. A plain
-/// `Button` makes the press path unambiguous on tvOS (a real `Toggle` with a
-/// custom style drove nothing here), and reading `isOn` from live state each
-/// render keeps it honest even when the hosting screen is a cached navigation
-/// destination.
 public struct SettingsSwitchButton<Label: View>: View {
     private let isOn: Bool
     private let flushLeading: Bool

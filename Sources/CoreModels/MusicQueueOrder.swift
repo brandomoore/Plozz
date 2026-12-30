@@ -30,8 +30,6 @@ public enum MusicTransportCommand: Sendable {
     }
 }
 
-/// Queue-local identities distinguish repeated insertions of even the same playlist entry.
-/// Editing the order never asks a transport to seek, resolve or replace the current song.
 package struct MusicQueueOrder: Sendable {
     package private(set) var tracks: [MusicTrack]
     package private(set) var occurrences: [Int]
@@ -44,8 +42,6 @@ package struct MusicQueueOrder: Sendable {
         case restart, play(Int), reshuffle, finish
     }
 
-    /// A user skip never follows Repeat One. Resolve positions, not provider
-    /// IDs: two identical songs can be different occurrences in this queue.
     package func step(
         _ command: MusicTransportCommand, at index: Int, repeatMode: MusicRepeatMode,
         restartPrevious: Bool = false
@@ -116,7 +112,6 @@ package struct MusicQueueOrder: Sendable {
         tracks.removeSubrange(range)
     }
 
-    /// Returns the new index of the exact occurrence the caller is playing.
     package mutating func toggleShuffle(keeping index: Int) -> Int {
         guard tracks.indices.contains(index) else { return index }
         if let original {
@@ -145,8 +140,6 @@ package struct MusicQueueOrder: Sendable {
         var order = tracks.indices.shuffled()
         if let previous, tracks.indices.contains(previous) {
             let song = tracks[previous]
-            // Avoid a repeated song across passes when possible, even if the
-            // queue contains several occurrences of the same provider item.
             if let next = order.firstIndex(where: {
                 tracks[$0].id != song.id || tracks[$0].sourceAccountID != song.sourceAccountID
             }) {

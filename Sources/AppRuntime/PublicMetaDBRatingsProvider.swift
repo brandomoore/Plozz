@@ -3,7 +3,6 @@ import CoreNetworking
 import PublicMetaDBService
 import RatingsService
 
-/// Keeps optional, connection-scoped ratings outside the existing shared disk cache.
 public struct PublicMetaDBRatingsProvider: CachedExternalRatingsProviding {
     private let base: any ExternalRatingsProviding
     private let service: PublicMetaDBService
@@ -25,7 +24,6 @@ public struct PublicMetaDBRatingsProvider: CachedExternalRatingsProviding {
             }
         }
         let ratings = await existing
-        // Consent or profile can change while an unrelated rating provider finishes.
         let additional = if let lookup {
             await service.cachedCommunityRatings(for: lookup) ?? []
         } else {

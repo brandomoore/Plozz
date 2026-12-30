@@ -12,7 +12,6 @@ extension View {
     }
 }
 
-// The main window and Settings are independent scenes. Neither owns the viewer’s model.
 private struct MacAppLanguage: ViewModifier {
     let model: AppLanguageSettingsModel?
     @Environment(\.locale) private var inheritedLocale
@@ -67,7 +66,6 @@ struct MacSupportSettings: View {
               keywords: "diagnostics FPS hitches thermal memory stats")
     ]
 
-    // Never put a diagnostic payload into a browser URL or an email draft.
     static let reportURL = AppLinks.repository.appending(path: "issues/new/choose")
     static let feedbackURL = URL(string: "mailto:hello@plozz.app?subject=Plozz%20Feedback")
 
@@ -413,7 +411,6 @@ struct MacStartupReleaseNotes: ViewModifier {
             .sheet(isPresented: Binding(
                 get: { ready && session.releaseNotes.hasPendingStartupNotes },
                 set: { presented in
-                    // A setup or playback presentation can preempt this sheet without reading it.
                     if !presented, session.canPresentReleaseNotes { session.releaseNotes.dismissStartupNotes() }
                 }
             )) {

@@ -3,10 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Shared navigation picker for first run, new profiles, and feature onboarding.
-///
-/// Selection applies live to the active profile. Every entry point uses this
-/// same screen so an existing choice remains selected without special-case copy.
 struct SelectNavigationStyleView: View {
     @Bindable var appState: AppState
     var setupBack: (() -> Void)? = nil
@@ -79,7 +75,6 @@ struct SelectNavigationStyleView: View {
     }
 }
 
-/// Keeps appearance choices inside one cover for newly-created profiles.
 struct NewProfileAppearanceFlowView: View {
     let appState: AppState
     let deviceColorScheme: ColorScheme

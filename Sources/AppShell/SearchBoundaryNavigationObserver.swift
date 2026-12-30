@@ -4,8 +4,8 @@ import UIKit
 import FeatureHome
 import CoreUI
 
-/// The native keyboard moves between keys inside one UIKit focus item. Only
-/// UIKit's failed-movement notification proves that Left reached its boundary.
+/// The native keyboard moves between keys within one UIKit focus item. Only a failed move tells us
+/// that Left reached the edge.
 struct SearchBoundaryNavigationObserver: UIViewRepresentable {
     let isEnabled: Bool
     let onOpenNavigation: () -> Void

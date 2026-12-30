@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Queue summary for the Downloads page, including transfers the user can resume.
 public struct DownloadTransferSummary {
     public let transfers: [DownloadedMediaRecord]
     public let isRunning: Bool
@@ -17,7 +16,6 @@ public struct DownloadTransferSummary {
         isRunning = transfers.contains(where: \.status.isActive)
         bytesPerSecond = transfers.lazy.filter { $0.status == .downloading }
             .compactMap { metrics[$0.identityKey]?.bytesPerSecond }.reduce(0, +)
-        // A partial estimate would imply that paused or unsized work finishes with the running transfers.
         guard bytesPerSecond > 0 else { remaining = nil; return }
         var outstanding = 0.0
         for record in transfers {
@@ -71,17 +69,10 @@ public struct DownloadTransferSampler: Sendable {
     }
 }
 
-/// A live update emitted by the registry as downloads change. Future UI binds a
-/// per-item progress bar, a per-group aggregate, and a global indicator to this
-/// one stream.
 public enum DownloadProgressEvent: Sendable, Equatable {
-    /// A single record changed (progress tick or status transition).
     case item(DownloadedMediaRecord)
-    /// A record was removed from the catalog.
     case removed(identityKey: String)
-    /// Aggregate progress for a group (season) — Σ bytes over Σ totals.
     case group(GroupProgress)
-    /// Global aggregate across all active downloads.
     case global(GlobalProgress)
 
     public struct GroupProgress: Sendable, Equatable {

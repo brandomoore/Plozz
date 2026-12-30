@@ -8,9 +8,6 @@ import FeatureSyncSetup
 
 // MARK: - Reusable pairing screens/components used by the Sync & Setup page.
 
-/// Shared "the other device is set up" success screen, shown to the sender after a
-/// successful pair. Uses the app's design language — provider logos + server names
-/// and profile avatars + names — rather than a generic checkmark.
 @MainActor
 struct SyncSetupSentSuccessView: View {
     @Environment(\.themePalette) private var palette
@@ -34,7 +31,6 @@ struct SyncSetupSentSuccessView: View {
     }
 }
 
-/// Full-screen QR scanner screen (camera needs the full screen).
 @MainActor
 struct SyncSetupScannerScreen: View {
     let onCode: (String) -> Void
@@ -54,7 +50,6 @@ struct SyncSetupScannerScreen: View {
     }
 }
 
-/// Manual code-entry sheet.
 @MainActor
 struct SyncSetupCodeEntryScreen: View {
     @Environment(\.themePalette) private var palette
@@ -93,7 +88,6 @@ struct SyncSetupCodeEntryScreen: View {
     }
 }
 
-/// Minimal AVFoundation QR scanner with pinch-to-zoom.
 struct QRScannerView: UIViewControllerRepresentable {
     let onCode: (String) -> Void
 

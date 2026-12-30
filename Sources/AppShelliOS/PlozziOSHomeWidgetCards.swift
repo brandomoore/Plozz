@@ -50,7 +50,6 @@ extension HomeWidgetCards {
             }
         }
         guard allowsFetch else { return nil }
-        // One request at a time per shelf; try alternate artwork without probing every source on a slow server.
         var attempted = Set<ArtworkReference>()
         for ref in refs {
             guard !Task.isCancelled, attempted.count < 3 else { return nil }

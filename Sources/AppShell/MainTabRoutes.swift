@@ -18,59 +18,32 @@ import AniListService
 import MALService
 import LastFmService
 
-/// A navigation value for opening an item's detail page **from a library tile**,
-/// carrying the library's owning `Account.id` to identify untagged native items.
-/// Ordinary library, Home and Search entry share the same source-selection policy.
 struct LibraryDetailRoute: Hashable {
     let item: MediaItem
-    /// The owning `Account.id` of the library this item was opened from, or `nil`
-    /// when the origin can't be resolved (then the detail falls back to best).
     let originAccountID: String?
     var mediaLinkScope: PendingPlayRequest.Scope?
 }
 
-/// A navigation value for opening a person page.
-///
-/// Carries the account the person was seen on, because credits are answered by
-/// that source's own server using its own person id — and a bare id is not
-/// globally unique across servers, so this must never resolve through the
-/// cross-server aggregate (see `AggregatedLibraryProvider.item(id:)`).
 struct PersonRoute: Hashable {
     let person: MediaPerson
-    /// The owning `Account.id` of the item this person was listed on, or `nil`
-    /// when it can't be resolved (then the page shows no library credits).
     let sourceAccountID: String?
     var searchSources: SearchPersonSources?
 }
 
-/// A navigation value for opening a *series* page focused on one of its
-/// episodes. Tapping a lone episode (e.g. from "Recently Added") routes through
-/// this instead of pushing the episode itself, so the user always lands on the
-/// rich series/season page with the current provider resume target, rather than
-/// pinning Play to a potentially stale card or opening a single-episode page.
 struct EpisodeContextRoute: Hashable {
     let episode: MediaItem
     let originAccountID: String?
-    /// The owning series' id (falls back to the episode id only if unset, which
-    /// shouldn't happen for an episode that carries a `seriesID`).
     var seriesID: String { episode.seriesID ?? episode.id }
     var sourceAccountID: String? { episode.sourceAccountID }
 }
 
-/// A navigation value for opening a *series* page focused on a specific season.
-/// Tapping a season item (e.g. from "Recently Added") routes through this instead
-/// of pushing the season itself, so the user always lands on the rich series page —
-/// with the tapped season selected, and its "next up" episode selected for Play.
 struct SeasonContextRoute: Hashable {
     let season: MediaItem
     let originAccountID: String?
-    /// The owning series' id.
     var seriesID: String { season.seriesID ?? season.id }
     var sourceAccountID: String? { season.sourceAccountID }
 }
 
-/// Provider-local IDs are only unique within an account. Keep route context and
-/// library origin distinct even when two servers use identical numeric IDs.
 enum DetailViewModelCacheKey: Hashable {
     case title(itemID: String, accountID: String?, originID: String?, openingSource: MediaItemSourceIdentity?)
     case episode(seriesID: String, episodeID: String, accountID: String?, originID: String?)

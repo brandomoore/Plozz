@@ -1,41 +1,15 @@
 import Foundation
 
-/// Owns movie audio, series tracks and movie/series zoom memory for a playback session:
-/// key derivation (cross-server identity first, per-server fallback), gated
-/// reads, gated writes fanned out to every key, and the cross-server
-/// reconciliation that runs once a series' external ids resolve.
-///
-/// Extracted from `PlayerViewModel` so this cohesive slice — which servers a
-/// remembered choice sticks across, and how audio/subtitle are reconciled
-/// independently — is unit-testable with a fake store, without a running engine.
-/// It performs no engine/UI side effects itself: ``reconcile`` returns a
-/// ``ReconcileOutcome`` describing what the caller should apply to playback, so
-/// the engine work stays on the `@MainActor` view model.
-///
-/// Provider-agnostic by design: the whole point is that a choice made on Plex
-/// follows the show to Jellyfin (and back) via the shared external-id keys.
 public struct SeriesTrackMemory: Sendable {
-    /// The backing preference store, or `nil` for standalone/test players that
-    /// don't persist title memory.
     package let store: (any SeriesTrackPreferenceStoring)?
-    /// Account id used for the per-server fallback key when the item itself has no
-    /// `sourceAccountID` (e.g. a lightweight episode row).
     let accountFallbackID: String?
-    /// Whether per-series audio memory is enabled (profile toggle).
     let rememberAudio: Bool
-    /// Whether per-series subtitle memory is enabled (profile toggle).
     let rememberSubtitle: Bool
     private let zoomPlatform: VideoZoomDefaults.Platform?
 
-    /// The side effects the caller should apply to live playback after a
-    /// cross-server reconcile. Fields default to "nothing to do".
     public struct ReconcileOutcome: Equatable {
         public init() {}
-        /// A remembered soundtrack imported from another server that should be
-        /// applied to the engine once its audio tracks are known. `nil` = no import.
         public fileprivate(set) var importedAudio: RememberedSeriesAudio?
-        /// `true` when the load-time subtitle selection should be re-applied
-        /// because a remembered subtitle decision was imported from another server.
         public fileprivate(set) var shouldReapplyInitialSubtitle: Bool = false
         public fileprivate(set) var importedVideoZoom: VideoZoomPreference?
     }
@@ -56,7 +30,6 @@ public struct SeriesTrackMemory: Sendable {
         !item.isExtra && !item.isTrailer && (item.kind == .movie || item.kind == .episode)
     }
 
-    /// Movie keys are kind-qualified; series keys preserve existing stored choices.
     public func localKey(for item: MediaItem) -> String? {
         guard supportsTitlePreferences(for: item) else { return nil }
         if item.kind == .movie {
@@ -70,7 +43,6 @@ public struct SeriesTrackMemory: Sendable {
         )
     }
 
-    /// Strong movie identities or series-level episode identities. Never title matching.
     public func crossServerKeys(for item: MediaItem) -> [String] {
         guard supportsTitlePreferences(for: item) else { return [] }
         if item.kind == .movie {
@@ -83,15 +55,12 @@ public struct SeriesTrackMemory: Sendable {
         return SeriesTrackPreferenceKey.crossServerKeys(providerIDs: item.providerIDs)
     }
 
-    /// Ordered keys to read/write remembered preferences: cross-server identity
-    /// first (so a choice transfers between servers) then the per-server fallback.
     public func preferenceKeys(for item: MediaItem) -> [String] {
         crossServerKeys(for: item) + [localKey(for: item)].compactMap { $0 }
     }
 
     // MARK: Reads (gated on the toggles)
 
-    /// Movie audio is always remembered; the audio toggle applies only to series.
     public func rememberedAudioLanguage(for item: MediaItem) -> String? {
         guard item.kind == .movie || rememberAudio else { return nil }
         return firstAudio(preferenceKeys(for: item))?.language
@@ -122,8 +91,6 @@ public struct SeriesTrackMemory: Sendable {
         options.rememberedSeriesAudio = audio ?? rememberedSeriesAudio(for: item)
     }
 
-    /// The remembered subtitle decision for this item's series, or `nil` when the
-    /// toggle is off or nothing is remembered.
     public func rememberedSubtitle(for item: MediaItem) -> RememberedSubtitleSelection? {
         guard item.kind == .episode, rememberSubtitle else { return nil }
         return firstSubtitle(preferenceKeys(for: item))
@@ -131,10 +98,6 @@ public struct SeriesTrackMemory: Sendable {
 
     // MARK: Writes (gated on the toggles)
 
-    /// Records the viewer's manual audio-language pick for the movie or series,
-    /// fanned out to every key so it follows the title to any server. Only a
-    /// language-tagged, non-empty track is remembered; the language is normalized
-    /// (`eng` → `en`) so a code that differs in form between servers still matches.
     public func recordAudioSelection(language: String?, for item: MediaItem) {
         guard item.kind == .movie || rememberAudio, let store,
               let language, !language.isEmpty else { return }
@@ -160,9 +123,6 @@ public struct SeriesTrackMemory: Sendable {
                                                   decoderLocal: decoderLocal), forKey: key)
     }
 
-    /// Records the viewer's manual subtitle pick (a language, or Off) for the
-    /// item's series, fanned out to every key. A concrete language is normalized so
-    /// it matches cross-server; Off is always remembered as-is.
     public func recordSubtitleSelection(_ selection: RememberedSubtitleSelection?, for item: MediaItem) {
         guard item.kind == .episode, rememberSubtitle, let store, let selection else { return }
         let normalized: RememberedSubtitleSelection
@@ -179,8 +139,7 @@ public struct SeriesTrackMemory: Sendable {
 
     // MARK: Title zoom
 
-    // Track choices stay shared. Legacy zoom on an unqualified title has no
-    // known device type, so it must not override any platform's default.
+    // Unqualified zoom records lack a device type and must not override any platform's default.
     private func zoomKeys(_ keys: [String]) -> [String] {
         guard let zoomPlatform else { return [] }
         return keys.map { "zoom:\(zoomPlatform.rawValue):\($0)" }
@@ -198,16 +157,6 @@ public struct SeriesTrackMemory: Sendable {
 
     // MARK: Cross-server reconciliation
 
-    /// Reconciles per-series memory across servers once the cross-server keys are
-    /// resolvable (external ids folded onto the item). Audio, subtitle and zoom are
-    /// reconciled **independently** — the viewer may have changed only one this
-    /// session, and the fields can live under different keys when servers
-    /// expose different external-id subsets:
-    /// - Viewer changed this dimension this session → their pick is the newest
-    ///   truth; mirror it onto every key.
-    /// - Otherwise → if a cross-server key carries a value that differs from the
-    ///   per-server key, import it: backfill the per-server key and report the
-    ///   import so the caller applies it to live playback.
     public func reconcile(
         item: MediaItem,
         viewerChangedAudio: Bool,
@@ -272,9 +221,6 @@ public struct SeriesTrackMemory: Sendable {
         return nil
     }
 
-    /// First remembered audio language across `keys`, in order. Resolved per field
-    /// (not per stored object) so a show whose external-id coverage differs across
-    /// servers can hold audio under one key and subtitle under another.
     private func firstAudio(_ keys: [String]) -> RememberedSeriesAudio? {
         guard let store else { return nil }
         for key in keys {
@@ -285,8 +231,6 @@ public struct SeriesTrackMemory: Sendable {
         return nil
     }
 
-    /// First remembered subtitle decision across `keys`, in order. Resolved per
-    /// field for the same reason as ``firstAudioLanguage``.
     private func firstSubtitle(_ keys: [String]) -> RememberedSubtitleSelection? {
         guard let store else { return nil }
         for key in keys {

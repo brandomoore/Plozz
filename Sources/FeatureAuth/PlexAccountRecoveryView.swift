@@ -3,7 +3,6 @@ import CoreModels
 import CoreUI
 import FeatureAuthCore
 
-/// Keeps account linking inside the unresolved profile gate, not behind it in Settings.
 public struct PlexAccountRecoveryView: View {
     private let name: String
     private let message: LocalizedStringResource

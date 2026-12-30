@@ -26,8 +26,6 @@ package struct VideoTrackerDelivery: TraktScrobbling {
         mdbListAdmission = mdbList?.historyActivationID
     }
 
-    /// A viewer-owned registry never changes namespace. Reuse its exact grants,
-    /// including injected stores, rather than reopening a second set of credentials.
     @MainActor
     package init(services: TrackerServices) {
         trakt = services.trakt.playbackScrobbler()

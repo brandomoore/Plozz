@@ -2,40 +2,17 @@ import Foundation
 import CoreModels
 import MediaTransportCore
 
-/// Bounded outcome of one urgent (opened-item) local resolution attempt.
 enum ShareLocalMetadataOutcome: Sendable, Equatable {
-    /// No pending/retryable sidecar associates with the item — nothing to do.
     case noPendingWork
-    /// A sidecar was read, parsed, and materialized successfully.
     case resolved
-    /// A sidecar reached a TERMINAL non-success outcome (malformed/oversized/
-    /// ambiguous) — settled, will not be retried until its fingerprint changes.
     case terminal
-    /// A transient transport failure. Retryable up to the bounded attempt cap.
     case transientFailure
-    /// The work was cancelled at an await boundary (interrupt/suspend/removal).
-    /// Distinct from `transientFailure`: it leaves the sidecar's fingerprint,
-    /// status, and `local_attempts` UNCHANGED — cancellation burns no attempt — and
-    /// must not fall through to external enrichment.
+    /// Cancellation must preserve the sidecar's fingerprint, status and retry budget and must
+    /// not start external enrichment.
     case cancelled
 }
 
-/// Second, entirely LOCAL pass after a scan: reads changed NFO sidecars through
-/// a dedicated `.metadata` transport session, parses them with `ShareNFOParser`,
-/// and materializes deterministic per-field winners into `metadata_values` as
-/// `localNFO`/`filename`-sourced candidates — independent of, and never
-/// resetting, the existing external `ShareEnricher`'s version/attempts.
-///
-/// Ownership + scheduling: owned by `ShareCatalogCoordinator` alongside
-/// `ShareEnricher`; runs ONLY from background metadata scheduling slices (never
-/// synchronously from a Home/grid/detail read) and from the urgent opened-item
-/// path, which promotes a pending/changed associated sidecar ahead of external
-/// fast-track and awaits exactly one bounded outcome before releasing it (see
-/// `ShareCatalogCoordinator`).
 actor ShareLocalMetadataEnricher {
-    /// Local materialization version — bump when the WINNER-SELECTION/combine
-    /// logic changes (not the NFO field vocabulary alone), to re-materialize
-    /// already-processed items. Deliberately independent of `ShareEnricher.version`.
     static let version = 1
 
     private let store: ShareCatalogStore
@@ -56,9 +33,6 @@ actor ShareLocalMetadataEnricher {
         await browser.close()
     }
 
-    /// Resolves one bounded scheduler slice of pending sidecars. Mirrors
-    /// `ShareEnricher.enrichPendingSlice`'s shape so the coordinator can compose
-    /// "local work first, external work with the remainder" from one slice budget.
     func resolvePendingSlice(
         maxItems: Int,
         maxDuration: Duration
@@ -98,11 +72,6 @@ actor ShareLocalMetadataEnricher {
         return ShareEnrichmentSliceResult(attempted: attempted, hasMore: hasMore)
     }
 
-    /// Resolves the ONE sidecar (if any) associated with `itemID` right now —
-    /// the urgent opened-item path. Performs exactly one bounded read+parse
-    /// attempt (retries beyond that happen through the background slice pass,
-    /// bounded by `ShareCatalogStore.maxLocalAttempts`), so the caller never
-    /// hangs the opened item indefinitely regardless of outcome.
     func resolveOne(itemID: String) async -> ShareLocalMetadataOutcome {
         if Task.isCancelled { return .cancelled }
         if await store.rematerializeLocalMetadataIfNeeded(
@@ -163,11 +132,6 @@ actor ShareLocalMetadataEnricher {
                 file.relPath, maximumBytes: ShareNFOParser.maxBytes
             )
         } catch {
-            // Cancellation leaves the sidecar UNCHANGED and burns no attempt — it is
-            // not a transient transport failure. This covers a raw CancellationError,
-            // a mapped MediaTransportError.cancelled (a session teardown can surface
-            // it *after* the task's cancellation state is no longer observable), or
-            // any error thrown while the task is still cancelled.
             if error is CancellationError
                 || (error as? MediaTransportError) == .cancelled
                 || Task.isCancelled {
@@ -177,8 +141,6 @@ actor ShareLocalMetadataEnricher {
             return .transientFailure
         }
 
-        // A cancellation after the read but before any parse/persist mutation also
-        // leaves the sidecar unchanged.
         if Task.isCancelled { return .cancelled }
 
         let outcome: ShareLocalMetadataOutcome
@@ -220,9 +182,6 @@ actor ShareLocalMetadataEnricher {
         return outcome
     }
 
-    /// JSON-encodes each present, VALIDATED field from a parsed NFO document,
-    /// keyed by its final `MetadataField` — the per-sidecar cache
-    /// (`local_metadata_file_values`) that survives independent of association.
     private static func encodeCache(_ parsed: ParsedNFO) -> [MetadataField: String] {
         var out: [MetadataField: String] = [:]
         func put(_ field: MetadataField, _ value: some Encodable) {
@@ -247,10 +206,6 @@ actor ShareLocalMetadataEnricher {
         if !parsed.tags.isEmpty { put(.tags, parsed.tags) }
         if let runtime = parsed.runtimeSeconds, runtime > 0 { put(.runtime, runtime) }
         if let premiered = parsed.premiered { put(.premiereDate, premiered) }
-        // airDate/seasonNumber/episodeNumber are EPISODE-only. Encode them only from
-        // an `episodedetails` document so a `tvshow.nfo`/movie NFO carrying stray
-        // season/episode/aired values can never persist episode-scoped fields (C1,
-        // second defense boundary — the parser already root-gates acceptance).
         if parsed.root == .episodedetails {
             if let aired = parsed.aired { put(.airDate, aired) }
             if let season = parsed.season { put(.seasonNumber, season) }
@@ -258,9 +213,7 @@ actor ShareLocalMetadataEnricher {
         }
         if !parsed.ratings.isEmpty { put(.ratings, parsed.ratings) }
 
-        // Provider ids: normalize + validate per namespace independently; the
-        // `default` flag is only a tie-break among DUPLICATE values for the SAME
-        // namespace, never permission to discard other namespaces.
+        // An NFO's default flag breaks ties within one ID namespace, not across providers.
         var byNamespace: [String: (value: String, isDefault: Bool)] = [:]
         for id in parsed.ids {
             guard let canonical = ShareMediaParser.canonicalExplicitID(

@@ -74,7 +74,6 @@ final class HDMIListeningTest {
         self.sample = sample
         self.offeredAfterEnabling = offeredAfterEnabling
         stride = sample == .height ? 13 : 9
-        // Precomputed from the finished sample, never from encoded HDMI bursts.
         if let url = Bundle.main.url(forResource: sample.assetName, withExtension: "rms", subdirectory: "HDMITests"),
            let data = try? Data(contentsOf: url), data.count == Int(sample.duration * 50) * stride {
             envelope = Array(data)

@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Includes the still-art lead-in only when a trailer is ready.
 public enum HeroTrailerTimeline {
     public static let leadIn: TimeInterval = 3
 

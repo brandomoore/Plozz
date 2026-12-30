@@ -1,6 +1,4 @@
-// Adapted from brandomoore/Mozz at 58dab0015d09a4978f2c484e072d1bc0e30f69dc.
 // Copyright (C) 2026 Mozz contributors. GPL-3.0-only with Apple distribution permission.
-// See Mozz-NOTICE.txt. Plozz adapters retain the original player motion and geometry.
 #if os(iOS)
 import CoreModels
 import SwiftUI
@@ -8,17 +6,11 @@ import SwiftUI
 import UIKit
 #endif
 
-/// The now-playing seek bar: a knob-less capsule that fills to the current
-/// position. At rest — and while playing — it looks identical. While you
-/// press-and-drag to seek, the bar grows taller and brightens, and both time
-/// labels (elapsed on the left, remaining on the right) brighten and scale up.
-/// Apple-Music style.
 struct SeekBar: View {
     let elapsed: Double
     let duration: Double
     let trackID: String?
     let quality: PlaybackQuality?
-    /// Called once, on release, with the target time to seek to.
     let onSeek: (Double) -> Void
 
     // MARK: Tunables
@@ -87,8 +79,6 @@ struct SeekBar: View {
                     .frame(width: min(w, max(h, w * progress)))
             }
             .frame(width: w, height: h)
-            // Scale the complete painted bar inside its fixed 20-point layout
-            // reservation, so pickup feels responsive without moving the labels.
             .scaleEffect(scrubbing ? seekScale : 1)
             .frame(width: w, height: geo.size.height, alignment: .center)
             .overlay {
@@ -99,8 +89,6 @@ struct SeekBar: View {
             }
             .animation(anim, value: scrubbing)
         }
-        // Reserve the taller (seeking) height so the labels below don't shift
-        // when the bar grows.
         .frame(height: seekHeight)
     }
 
@@ -118,10 +106,6 @@ struct SeekBar: View {
             .onEnded { value in
                 let target = time(atX: value.location.x, width: width)
                 scrubValue = target
-                // Keep displaying the released target until the player's periodic
-                // snapshot catches up. Handing control straight back to `elapsed`
-                // exposes its pre-seek value for up to one tick and makes the fill
-                // spring away, then back.
                 settleGeneration &+= 1
                 let generation = settleGeneration
                 settlingValue = target

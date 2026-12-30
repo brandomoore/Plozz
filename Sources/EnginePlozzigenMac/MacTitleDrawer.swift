@@ -100,7 +100,6 @@ private struct DrawerTabs: View {
                 let identifier = "player-tab-\(tab.map { String(describing: $0) } ?? "info")"
                 Button {
                     selected = tab
-                    // Return and Space are handled below without releasing keyboard focus.
                     keyboardFocus = false
                     focused = nil
                 } label: {

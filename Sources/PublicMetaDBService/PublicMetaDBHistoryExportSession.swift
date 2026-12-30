@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 import Observation
 
-/// One visible, explicitly approved export. Receipts record delivery, never permission.
 @MainActor
 @Observable
 public final class PublicMetaDBHistoryExportSession {
@@ -156,7 +155,6 @@ public final class PublicMetaDBHistoryExportSession {
             var resolvedEpisodes: Set<PublicMetaDB.Content> = []
             for entry in inventory {
                 try requireCurrent(current)
-                // Refresh only relevant rows; never manufacture watches from series totals.
                 guard mode == .watched ? (entry.isPlayed || entry.hasBeenPlayed) : (entry.resumePosition ?? 0) > 0 else { continue }
                 let item = try await source.item(accountID: accountID, itemID: entry.id)
                 try requireCurrent(current)
@@ -309,8 +307,6 @@ public final class PublicMetaDBHistoryExportSession {
         } catch PublicMetaDB.Failure.uncertainWrite {
             throw PublicMetaDB.Failure.uncertainWrite
         } catch {
-            // Transport ambiguity and failed readback are always uncertainWrite.
-            // A definite refusal/undispatched request can be reconsidered by a new preview.
             if let previous { try store.save(previous, for: key) }
             else { try store.remove(key) }
             throw error
@@ -329,7 +325,6 @@ public final class PublicMetaDBHistoryExportSession {
             case .resume: _ = try await client.saveResume(change.resume())
             }
         } catch PublicMetaDB.Failure.uncertainWrite {
-            // Independent readback can establish the desired state, not who wrote it.
         }
         do {
             let after = try await readRemote(change.content)
@@ -370,8 +365,8 @@ public final class PublicMetaDBHistoryExportSession {
             guard baseline.played || baseline.hasBeenPlayed, baseline.lastPlayedAt.map({
                 $0.timeIntervalSince1970.isFinite && $0 <= Date()
             }) ?? true else { return nil }
-            // During a rewatch, lastPlayedAt can describe the unfinished play,
-            // not the older completion represented by the watched flag.
+            // During a rewatch, lastPlayedAt can refer to the unfinished play rather
+            // than the completion being exported.
             let date = (baseline.resumePosition ?? 0) > 0 ? nil : baseline.lastPlayedAt
             return Change(mode: mode, content: content, watchedAt: date, position: nil, runtime: nil)
         case .resume:

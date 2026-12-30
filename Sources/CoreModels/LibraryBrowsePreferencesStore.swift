@@ -23,7 +23,6 @@ public struct LibraryBrowsePreferencesStore {
     }
 
     public static func address(accountID: String, libraryID: String, mode: String) -> String {
-        // Length-prefixing keeps arbitrary provider IDs from colliding.
         [accountID, libraryID, mode].map { "\($0.utf8.count):\($0)" }.joined()
     }
 

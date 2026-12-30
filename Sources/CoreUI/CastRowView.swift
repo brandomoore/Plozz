@@ -2,17 +2,9 @@
 import SwiftUI
 import CoreModels
 
-/// A horizontally-scrolling, focusable row of cast/crew members, each shown as a
-/// circular headshot with their name and (for actors) the character they play.
-/// For anime this surfaces the voice cast — exactly the metadata the web client
-/// shows but that Plozz previously dropped.
 public struct CastRowView: View {
-    /// `nil` hides the header entirely (previously spelled as an empty string,
-    /// which a LocalizedStringResource can't express).
     private let title: LocalizedStringResource?
     private let credits: [MediaPersonCredit]
-    /// Leading inset for the title and first headshot. Detail pages pass the
-    /// hero leading padding so the cast row aligns with the hero text above.
     private let leadingInset: CGFloat
     private let topFocusClearance: CGFloat
     private let onFocusEntered: (() -> Void)?
@@ -77,8 +69,8 @@ public struct CastRowView: View {
                     }
                     .scrollTargetLayout()
                     #if os(tvOS)
-                    // A lazy focus target can be outside the viewport until tvOS
-                    // scrolls it into view. Only leaving the content should gate entry.
+                    // A lazy focus target can be offscreen until tvOS scrolls
+                    // to it. Viewport visibility alone must not block entry.
                     .background {
                         NativeFocusRegionObserver(
                             onFocusExited: { castHasFocus = false },
@@ -86,11 +78,6 @@ public struct CastRowView: View {
                         )
                     }
                     #endif
-                    // Keep the rail clipping (no `scrollClipDisabled`) so the focus
-                    // engine holds the first/last card at its inset, and reserve room
-                    // *inside* the clip for the focused card's lift + shadow. The
-                    // negative outer padding restores the original 12/24 insets, so
-                    // the row's height is unchanged — only the clip grows.
                     .padding(.vertical, metrics.railShadowClearance)
                     .padding(.top, topFocusClearance)
                 }
@@ -110,9 +97,6 @@ public struct CastRowView: View {
     }
 }
 
-/// A single cast member: a circular avatar that lifts on focus with the shared
-/// circular glass halo, and the person's name and role beneath. A deliberately
-/// smaller, density-aware variant of the artist/profile circular style.
 private struct CastMemberCard: View {
     let credit: MediaPersonCredit
     let onFocusEntered: (() -> Void)?
@@ -121,13 +105,8 @@ private struct CastMemberCard: View {
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.specialtyMediaRailViewport) private var viewport
     @Environment(\.locale) private var locale
-    /// Installed per navigation stack. When absent the tile stays inert, which is
-    /// the right behaviour on surfaces that have nowhere to push a person to.
     @Environment(\.mediaPersonNavigator) private var navigateToPerson
 
-    /// Cast cards read a touch small on the detail page, so scale the whole tile
-    /// (avatar + caption type) up 25%. `CastRowView` is detail-page-only, so this
-    /// doesn't affect any other surface.
     private static let scale: CGFloat = 1.25
 
     var body: some View {

@@ -3,7 +3,6 @@ import Foundation
 import CoreModels
 import Synchronization
 
-/// One ordered response per foreground transfer. The URLSession delegate queue is serial.
 final class ManagedDownloadStream: NSObject, URLSessionDataDelegate, Sendable {
     let origin: URL
     init(origin: URL) { self.origin = origin }
@@ -24,8 +23,8 @@ final class ManagedDownloadStream: NSObject, URLSessionDataDelegate, Sendable {
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        // Pause delivery as well as the socket: URLSession may already have queued
-        // callbacks when the consumer falls behind. Never reject a valid large block.
+        // Suspending the socket doesn't stop callbacks URLSession has already queued, so
+        // pause delivery too.
         backlog.withLock { state in
             guard !state.stopped else { return }
             state.bytes += data.count

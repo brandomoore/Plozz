@@ -9,28 +9,6 @@ import FeatureLiveTVCore
 import CoreSecureStore
 import CoreUI
 
-/// The accounts + providers hub, extracted from `AppState`.
-///
-/// Owns the multi-account core: the persisted `AccountPersisting` store, the
-/// `ProviderRegistry`, the signed-in `accounts` and the active-account subset,
-/// and every provider-resolution accessor (`provider(forAccountID:)`,
-/// `homeAccounts`, `resolvedActiveAccounts`, …). This is the dependency HUB the
-/// Plex-home-user, media-share, profile-flow, and household facets sit downstream
-/// of, so it's extracted first and exposes a stable typed interface rather than
-/// throwaway closures.
-///
-/// It depends OUTWARD only through narrow injected seams so the hub never reaches
-/// back into the domains that will later be split out of `AppState`:
-///  - `tokenResolver` — the effective auth token for an account (Plex Home-user
-///    override aware). Wired by `AppState` today; becomes the Plex-home-user
-///    facet's responsibility in a later batch.
-///  - `credentialRevision` — the effective credential revision (override aware).
-///  - `onActiveAccountsChanged` — fired after `reloadAccounts` recomputes the
-///    active set, so the media-share runtime can update its preferred-account
-///    keys. Keeps the media-share concern out of the hub.
-///
-/// Kept `@MainActor @Observable` so `accounts` / `activeAccountIDs` observation is
-/// identical to when they lived on `AppState`.
 @MainActor
 @Observable
 public final class AccountsProvidersModel {
@@ -39,49 +17,34 @@ public final class AccountsProvidersModel {
 
     public func didAuthenticateLocally(accountID: String) {
         onLocalAccountAuthentication(accountID)
-        // A successful relink may return the same token. Consumers must still
-        // rebuild captured providers, but only for the current profile's sources.
+        // A successful relink can return the same token, so token changes alone cannot tell
+        // consumers when to rebuild providers.
         if activeAccountIDs.contains(accountID) { activeSignInGeneration &+= 1 }
     }
 
-    /// All signed-in accounts, in stable order.
     public private(set) var accounts: [Account] = []
-    /// Whether `accounts` reflects what is on disk yet. `false` until the first
-    /// `reloadAccounts()` completes: consumers that would prune durable state on an
-    /// empty list (Home's cached snapshot is the first) must wait for this, or they
-    /// throw away a perfectly good snapshot during launch, before the account store
-    /// has been read, and the page has to re-fetch everything.
+    /// An empty account list before the first reload is not evidence of sign-out. Pruning
+    /// against it discards valid saved snapshots.
     public private(set) var hasResolvedAccounts = false
     private var publishedAccountIDs: Set<String> = []
     private var publishedProfileID: String?
     private var publishedSelection: [String]?
-    /// Do not reuse the previous profile's grants between a switch or failed
-    /// write and the account hub's next publication.
     public var activeAccountIDs: Set<String> {
         guard !accountSelectionIsUnavailable, publishedProfileID == profilesModel.activeProfileID,
               publishedSelection == profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID)
         else { return [] }
         return publishedAccountIDs
     }
-    /// Snapshot on reload so rendering picker badges never reads the Keychain.
     @ObservationIgnored private var lastReloadedViewer: AutomaticSignInStore.Session.ProfileAccess?
 
-    /// An explicit selection has no locally available accounts, including when
-    /// its selected accounts were removed. Never substitute an excluded account.
     public private(set) var watchesNothingByChoice = false
-    /// Non-nil replaces, never supplements, online providers while browsing downloads.
     public var localProviders: [String: any MediaProvider]?
 
-    /// The persisted multi-account store (token per account in the Keychain).
     @ObservationIgnored
     public let accountStore: AccountPersisting
-    /// Resolves the right `MediaProvider` per account, with a per-account cache.
     @ObservationIgnored
     public let registry: ProviderRegistry
 
-    /// The household's profiles + active selection. Shared reference (the same
-    /// instance `AppState` holds); read for the active-set resolution and the
-    /// media-share local-media context.
     @ObservationIgnored
     private let profilesModel: ProfilesModel
     @ObservationIgnored private let serverPhotos = ServerPhotoRefresh()
@@ -130,27 +93,15 @@ public final class AccountsProvidersModel {
         return model.trackerWatchHistory
     }
 
-    /// The auth token to use for an account id, preferring an in-memory Plex
-    /// Home-user override over the account's stored (admin) token. Injected so the
-    /// hub doesn't own Plex-home-user state.
     @ObservationIgnored
     public var tokenResolver: @MainActor (String) -> String? = { _ in nil }
-    /// The effective credential revision for an account (Plex override aware).
     @ObservationIgnored
     public var credentialRevision: @MainActor (Account) -> CredentialRevision = { $0.credentialRevision }
     @ObservationIgnored
     public var cloudTokenResolver: @MainActor (Account, CredentialRevision) async throws -> String? = { _, _ in nil }
     @ObservationIgnored var embyConnectService: (String) -> EmbyConnectService = { .init(deviceID: $0) }
-    /// Fired after `reloadAccounts` recomputes the active set, with the resolved
-    /// active ids and the full account list, so the media-share runtime can update
-    /// its preferred-account keys without the hub knowing about media shares.
     @ObservationIgnored
     public var onActiveAccountsChanged: @MainActor (Set<String>, [Account]) -> Void = { _, _ in }
-    /// Fired at the START of every `reloadAccounts`, before anything is
-    /// recomputed, so caches keyed on the account set are dropped rather than
-    /// serving a stale answer. Separate from `onActiveAccountsChanged` (which
-    /// fires at the end, after the new set is known) because an invalidation must
-    /// happen even if the recompute below returns early.
     public var onAccountsInvalidated: @MainActor () -> Void = {}
     @ObservationIgnored private let removedAccountIDs: () -> Set<String>
 
@@ -173,7 +124,6 @@ public final class AccountsProvidersModel {
         sourceDiagnosticObserver = ObservationLease(center: .default, token: token)
     }
 
-    /// This device's stable client identifier.
     public var deviceID: String { accountStore.deviceID() }
 
     public func configureAuthenticatedArtwork() {
@@ -247,8 +197,6 @@ public final class AccountsProvidersModel {
             profilesModel.unconfirmedAccountSelectionProfileIDs.contains(profilesModel.activeProfileID)
     }
 
-    /// Sync may record a question before the account's provider is known.
-    /// Only locally present, active Plex accounts can require an identity choice.
     public var pendingIdentityAccount: Account? {
         let pending = profilesModel.activeProfile.pendingIdentityAccountIDs
         guard !pending.isEmpty else { return nil }
@@ -263,8 +211,6 @@ public final class AccountsProvidersModel {
     }
 
     public var liveTVServerChoices: [LiveTVServerChoice] {
-        // Listing connected servers must not resolve credentials during a render.
-        // The resolver verifies access when the user checks or imports a server.
         guard !accountSelectionIsUnavailable else { return [] }
         return accounts.compactMap { account in
             guard activeAccountIDs.contains(account.id),
@@ -285,8 +231,6 @@ public final class AccountsProvidersModel {
             + identities.joined(separator: "|")
     }
 
-    /// Stable watch-state ownership. Unlike the live authorization fingerprint,
-    /// this survives token rotation and process restarts.
     public var watchMutationServerScope: WatchMutationServerScope {
         let primaryID = primaryActiveAccount?.id
         return WatchMutationServerScope(
@@ -324,9 +268,8 @@ public final class AccountsProvidersModel {
         }
     }
 
-    /// Validate and resolve without a suspension between them. The returned
-    /// provider therefore cannot belong to a replacement viewer, even if a
-    /// switch happens while the caller awaits this main-actor operation.
+    /// Suspending between validation and provider lookup can route a watch mutation to a
+    /// different viewer after a profile switch.
     public func provider(
         forWatchMutationAccountID accountID: String,
         isPlexIdentityResolved: (String) -> Bool
@@ -395,8 +338,6 @@ public final class AccountsProvidersModel {
         }
     }
 
-    /// The provider for the primary active account — the single-provider Home in
-    /// this branch. `nil` when not signed in.
     public var primaryProvider: (any MediaProvider)? {
         if let localProviders {
             return primaryActiveAccount.flatMap { localProviders[$0.id] }
@@ -406,16 +347,11 @@ public final class AccountsProvidersModel {
         return resolveProvider(for: providerResolutionContext(for: account, token: token))
     }
 
-    /// The active account that drives the current single-provider UI.
     public var primaryActiveAccount: Account? {
         guard !accountSelectionIsUnavailable else { return nil }
         return accounts.first { activeAccountIDs.contains($0.id) }
     }
 
-    /// The active accounts paired with their resolved providers. Multi-account
-    /// Home/Search fan out over this list (one provider call per account,
-    /// merged by the view model). Tokens are resolved on demand and never
-    /// stored on the value.
     public var resolvedActiveAccounts: [ResolvedAccount] {
         guard !accountSelectionIsUnavailable else { return [] }
         if let localProviders {
@@ -435,9 +371,6 @@ public final class AccountsProvidersModel {
         }
     }
 
-    /// Resolves specific account ids into `ResolvedAccount`s for the onboarding
-    /// "choose your libraries" step (which fans a library-listing call out over
-    /// the just-added accounts). Tokens are resolved on demand.
     public func resolvedAccounts(withIDs ids: [String]) -> [ResolvedAccount] {
         guard !accountSelectionIsUnavailable else { return [] }
         if let localProviders {
@@ -458,11 +391,10 @@ public final class AccountsProvidersModel {
         }
     }
 
-    /// Home and Search resolve exactly the active profile's available sources.
     public var homeAccounts: [ResolvedAccount] { resolvedActiveAccounts }
 
-    /// Configured sources for navigation, not authorization to access their data.
-    /// Pending credentials must not turn a media profile into a Live-TV-only one.
+    /// Configured sources count for navigation while credentials are pending, but their
+    /// presence does not authorize data access.
     public var navigationAccounts: [Account] {
         let ids = activeAccountIDs
         return accounts.filter { ids.contains($0.id) }
@@ -477,9 +409,6 @@ public final class AccountsProvidersModel {
         )
     }
 
-    /// Resolves the provider for a specific account id — used to route a tapped
-    /// library/item from the merged Home back to its owning provider. Tokens are
-    /// resolved on demand and never stored on the value.
     public func provider(forAccountID id: String) -> (any MediaProvider)? {
         guard activeAccountIDs.contains(id), !accountSelectionIsUnavailable else { return nil }
         if let localProviders {
@@ -491,7 +420,6 @@ public final class AccountsProvidersModel {
         return resolveProvider(for: providerResolutionContext(for: account, token: token))
     }
 
-    /// Builds the provider-resolution context for an account + resolved token.
     public func providerResolutionContext(
         for account: Account,
         token: String
@@ -553,12 +481,6 @@ public final class AccountsProvidersModel {
         profilesModel.activeProfileID == id ? trackerWatchHistory : nil
     }
 
-    /// Resolves a provider through the registry, logging any resolution error
-    /// (unregistered provider, missing/stale credential revision, local-media
-    /// context mismatch) instead of silently swallowing it. Returns `nil` on
-    /// failure exactly as the previous `try?` did, so the observable resolution
-    /// behavior is unchanged — the only new effect is a diagnostic log line so
-    /// config/state bugs aren't invisible.
     private func resolveProvider(for context: ProviderResolutionContext) -> (any MediaProvider)? {
         do {
             return try registry.provider(for: context)
@@ -568,16 +490,12 @@ public final class AccountsProvidersModel {
         }
     }
 
-    /// The active account ids for a specific profile, filtered to accounts that
-    /// are still signed in. Absent IDs are retained but never authorize another account.
     public func activeAccountIDs(forProfile id: String) -> [String] {
         guard profilesModel.sourceMembershipsPrepared else { return [] }
         let known = Set(accounts.map(\.id))
         return (profilesModel.storedActiveAccountIDs(for: id) ?? []).filter(known.contains)
     }
 
-    /// A signed-out connection may be recoverable on another device, but its
-    /// descriptor is not a discovery result and cannot be advertised to peers.
     public func scopedSetupDescriptors(_ candidates: [SyncedAccountDescriptor]) -> [SyncedAccountDescriptor] {
         guard !accountSelectionIsUnavailable else { return [] }
         let members = Set(profilesModel.storedActiveAccountIDs(for: profilesModel.activeProfileID) ?? [])
@@ -629,7 +547,6 @@ public final class AccountsProvidersModel {
                   let token = tokenResolver(account.id), !token.isEmpty else {
                 throw MediaTransportError.authentication(reason: "inactive authenticated HTTP identity")
             }
-            // After an address edit, an old provider must not override the freshly saved origin.
             let provider = published.connectionScopeKey == account.connectionScopeKey
                 ? self.provider(forAccountID: account.id) : nil
             let origin = provider as? any AuthenticatedHTTPOriginProviding
@@ -653,8 +570,6 @@ public final class AccountsProvidersModel {
         _ = try profilesModel.confirmedSourceMembership(for: profilesModel.activeProfileID)
     }
 
-    /// Plex credentials stay staged until the Home identity flow commits its
-    /// explicit targets. Every other provider joins only the initiating profile.
     public func connectAuthenticatedSource(_ account: Account) throws {
         guard account.server.provider != .plex else { return }
         let profileID = profilesModel.activeProfileID
@@ -687,8 +602,6 @@ public final class AccountsProvidersModel {
     public func beginsFirstRun(adding provider: ProviderKind) throws -> Bool {
         guard !profilesModel.firstRunProfileSetupComplete else { return false }
         if accounts.isEmpty { return true }
-        // A failed or cancelled Plex Home decision leaves staged credentials,
-        // not a configured viewer. Retrying must still complete first run.
         guard provider == .plex, accounts.allSatisfy({ $0.server.provider == .plex }),
               try profilesModel.confirmedSourceRoster().count == 1 else { return false }
         return try profilesModel.confirmedSourceMembership(for: profilesModel.activeProfileID).isEmpty
@@ -709,10 +622,6 @@ public final class AccountsProvidersModel {
         refreshActiveAccountSelection()
     }
 
-    /// Reloads accounts from the store and recomputes the active set for the
-    /// active profile. Reconciles the provider cache first, then fires
-    /// `onActiveAccountsChanged` so the media-share runtime can update its
-    /// preferred-account keys.
     public func reloadAccounts(updatingServerAddressesFor addressAccountID: String? = nil, usePreparedSession: Bool = false) {
         try? prepareSourceRegistration()
         profilesModel.retryUnconfirmedAccountSelections()
@@ -724,8 +633,8 @@ public final class AccountsProvidersModel {
             do { try accountStore.remove(id: account.id) }
             catch { PlozzLog.auth.error("Household account removal is pending local credential storage recovery") }
         }
-        // Receipt of a household revocation denies use even if Keychain deletion
-        // must be retried on a later reload.
+        // Household revocation takes effect even if Keychain deletion fails and the
+        // credential remains on disk.
         let updated = revoked.isEmpty ? roster : accountStore.loadAccounts().filter { !removed.contains($0.id) }
         let viewer = AutomaticSignInStore.Session.ProfileAccess(profilesModel.activeProfile)
         let selectedIDs = Set(profilesModel.storedActiveAccountIDs(for: viewer.id) ?? [])
@@ -743,13 +652,11 @@ public final class AccountsProvidersModel {
             registry.updateServerAddresses(accountID: addressAccountID,
                                            alternatives: account.server.alternateConnectionURLs ?? [])
         } else {
-            // Silo grants, IPTV relays and active share views depend on provider identity.
             let retained = updated.compactMap { account -> ProviderResolutionContext? in
                 let isMediaShare = account.server.provider == .mediaShare
                 guard [.mediaShare, .silo, .iptv].contains(account.server.provider), viewer == lastReloadedViewer,
                       localProviders == nil, !accountSelectionIsUnavailable,
                       activeAccountIDs.contains(account.id), selectedIDs.contains(account.id),
-                      // Guest shares expose a confirmed, empty credential.
                       let token = tokenResolver(account.id), isMediaShare || !token.isEmpty else { return nil }
                 return providerResolutionContext(for: account, token: token)
             }
@@ -762,8 +669,6 @@ public final class AccountsProvidersModel {
         publishActiveAccountSelection()
     }
 
-    /// Membership edits do not change household credentials or unrelated
-    /// providers. Retire only disabled sources, retaining other connections.
     public func refreshActiveAccountSelection() {
         profilesModel.retryUnconfirmedAccountSelections()
         let resolved = Set(activeAccountIDs(forProfile: profilesModel.activeProfileID))
@@ -875,8 +780,6 @@ public final class AccountsProvidersModel {
         if updated { reloadAccounts() }
     }
 
-    /// Retries credentials whose launch-time Keychain read failed, without
-    /// rebuilding accounts or providers during an interactive navigation path.
     @discardableResult
     public func retryUnconfirmedCredentials() -> Bool {
         let membershipsRecovered = profilesModel.retryUnconfirmedAccountSelections()
@@ -886,9 +789,6 @@ public final class AccountsProvidersModel {
         return true
     }
 
-    /// Refresh public names and canonical addresses on both platforms. Reloading
-    /// propagates address changes to retained providers and library/Home tasks.
-    /// Offline servers are skipped; account and credential identities are retained.
     public func refreshServerNames() {
         guard !OfflineMode.shared.isEnabled else { return }
         let store = accountStore

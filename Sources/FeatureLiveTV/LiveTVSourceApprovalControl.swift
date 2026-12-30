@@ -3,8 +3,6 @@ import CoreUI
 import Observation
 import SwiftUI
 
-/// Source-level control for the existing Sources page. Intentionally absent for
-/// unrestricted profiles; a grant covers the entire source, never one channel.
 public struct LiveTVSourceApprovalControl: View {
     let source: LiveTVPlaylistSource
     let sourceStore: any LiveTVSourcesStoring

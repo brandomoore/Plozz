@@ -67,8 +67,6 @@ struct ExtrasRowView: View {
         }
     }
 
-    // Use only the active library item's artwork, never a title search for
-    // generic clip names such as "Official Trailer". Playback uses the original.
     static func cardItem(for extra: MediaExtra, parent: MediaItem) -> MediaItem {
         var card = extra.item
         guard parent.kind == .movie || parent.kind == .series,

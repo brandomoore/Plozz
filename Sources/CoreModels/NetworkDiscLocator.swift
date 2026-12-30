@@ -1,6 +1,5 @@
 import Foundation
 
-/// One decrypted disc folder whose files retain ordinary transport identity checks.
 public struct NetworkDiscLocator: Hashable, Sendable {
     public struct File: Hashable, Sendable {
         public let path: String

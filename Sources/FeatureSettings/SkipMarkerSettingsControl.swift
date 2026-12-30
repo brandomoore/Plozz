@@ -457,7 +457,6 @@ private struct SkipBehaviorMenuContent: View {
             if behavior == .off {
                 Divider()
             }
-            // Native checked actions retain one selection without flattening the divider.
             Toggle(isOn: Binding(
                 get: { selection == behavior },
                 set: { _ in selection = behavior }

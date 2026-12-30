@@ -18,7 +18,6 @@ struct NavigationGlassAnchors: PreferenceKey {
     }
 }
 
-/// A persistent glass surface, separate from focus targets and focus highlights.
 struct NavigationGlassMorph: View {
     let buttonFrame: CGRect?
     let menuFrame: CGRect
@@ -44,8 +43,8 @@ struct NavigationGlassMorph: View {
     }
 }
 
-/// Supply interpolated geometry to the material itself. tvOS does not reliably
-/// animate glassEffectID replacement through a preference-resolved background.
+/// tvOS does not reliably animate glassEffectID replacement through a preference-resolved
+/// background, so interpolate the material's geometry directly.
 struct NavigationGlassSurfaceView: View, Animatable {
     var frame: CGRect
     var cornerRadius: CGFloat
@@ -65,8 +64,6 @@ struct NavigationGlassSurfaceView: View, Animatable {
             .frame(width: frame.width, height: frame.height)
             .plozzGlassPanel(cornerRadius: cornerRadius, scrimOpacity: 0.08)
             .position(x: frame.midX, y: frame.midY)
-            // Geometry is already interpolated; do not start a second material
-            // animation each time this body supplies the next frame.
             .transaction { $0.animation = nil }
     }
 }
@@ -83,7 +80,6 @@ enum NavigationGlassSurface: Equatable {
     ) -> Self {
         if isExpanded { return .menu }
         guard showsPageButton else { return .none }
-        // Retain the outgoing panel until the new Search capsule is measured.
         return hasButtonFrame ? .button : .menu
     }
 }

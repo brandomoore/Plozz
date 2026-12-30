@@ -3,10 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Card picker for the spoiler hide-mode, mirroring the theme and music-player
-/// pickers: a live preview of each mode (a blurred still vs. generic placeholder
-/// art) with the active card ringed. Replaces the old inline pill picker so the
-/// choice is shown, not just labelled.
 struct SpoilerModePicker: View {
     @Binding var mode: SpoilerSettings.Mode
     @Environment(\.themePalette) private var palette

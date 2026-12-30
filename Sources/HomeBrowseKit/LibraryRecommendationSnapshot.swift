@@ -1,8 +1,6 @@
 import CoreModels
 import CoreNetworking
 
-/// One library, not a household merge. Preserve the diagnostics for each
-/// independent rail so an unavailable endpoint need not hide the others.
 package struct LibraryRecommendationSnapshot: Sendable {
     package let recent: HTTPResponseDiagnostics.CapturedResult<HomeRowPage>
     package let watching: HTTPResponseDiagnostics.CapturedResult<[MediaItem]>

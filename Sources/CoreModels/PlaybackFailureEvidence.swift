@@ -1,6 +1,5 @@
 import Foundation
 
-/// Bounded facts, not redacted free text. No field can hold an address or a header value.
 public struct PlaybackFailureEvidence: Codable, Equatable, Sendable {
     public enum Route: String, Codable, Sendable { case none, nativeFile, nativeHLS, localHLS, software, audio }
     public enum NativeCapture: String, Codable, Sendable { case pending, captured, noItem, timedOut, busy }

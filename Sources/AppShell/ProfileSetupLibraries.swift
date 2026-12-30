@@ -4,12 +4,6 @@ import FeatureSettings
 import Foundation
 import Observation
 
-/// Library discovery for the new-profile setup step.
-///
-/// Settings discovers libraries inside `MainTabView`; the setup step is a cover
-/// presented above everything, so it needs its own small loader rather than
-/// reaching into that view's state. Same discovery model underneath — only the
-/// ownership differs.
 @MainActor
 @Observable
 final class ProfileSetupLibrariesLoader {
@@ -21,8 +15,6 @@ final class ProfileSetupLibrariesLoader {
     @ObservationIgnored private let discovery = LibraryDiscoveryModel()
     @ObservationIgnored private var revision = 0
 
-    /// Rediscovers over the accounts the profile currently includes. Safe to call
-    /// on every toggle: a newer call supersedes an in-flight one.
     func reload(appState: AppState, isCurrent: () -> Bool) async {
         revision += 1
         let mine = revision
@@ -49,8 +41,6 @@ final class ProfileSetupLibrariesLoader {
 }
 
 extension AppState {
-    /// Builds the Libraries screen's dependencies from app state, so the setup
-    /// step can render the real screen instead of a copy.
     func profileLibrariesScope(
         librariesStore: ProfileSetupLibrariesLoader
     ) -> ProfileLibrariesScope {

@@ -5,15 +5,10 @@ import CoreNetworking
 import Foundation
 import Observation
 
-/// Shared presentation coordinator for Jellyfin/Emby trickplay tiles, Plex BIF
-/// previews, and on-device stills for servers with neither. Platform-specific
-/// controls only provide the scrub position.
 @MainActor
 @Observable
 public final class ScrubPreviewCoordinator {
     public private(set) var image: CGImage?
-    /// `false` once the source has proven it can never yield previews, so hosts
-    /// can drop the preview frame instead of showing an endless spinner.
     public private(set) var isAvailable = true
 
     @ObservationIgnored
@@ -59,8 +54,6 @@ public final class ScrubPreviewCoordinator {
                 loader = bif
             }
         default:
-            // Server-generated previews always win; on-device stills are only
-            // the fallback for a server that has none.
             guard let generatedStills else { return nil }
             loader = GeneratedScrubThumbnailLoader(extractor: generatedStills)
         }
@@ -70,7 +63,6 @@ public final class ScrubPreviewCoordinator {
         loader.prefetch()
     }
 
-    /// Updates the visible frame and returns whether it was already in memory.
     @discardableResult
     public func update(for seconds: TimeInterval) -> Bool {
         revision &+= 1
@@ -95,8 +87,6 @@ public final class ScrubPreviewCoordinator {
                 let requestedImage = await loader.thumbnail(forSeconds: request.seconds)
                 guard !Task.isCancelled, let self else { return }
                 isAvailable = !loader.isPermanentlyUnavailable
-                // Finish useful work during motion, but never overwrite a newer
-                // cache hit or move the preview back across a direction change.
                 if request.revision >= publicationFloor {
                     if let requestedImage { setImage(requestedImage) }
                     else if !isAvailable { setImage(nil) }

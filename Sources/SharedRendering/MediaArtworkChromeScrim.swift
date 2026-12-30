@@ -2,18 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// The legibility wash behind artwork chrome.
-///
-/// One definition so every surface that draws controls on artwork darkens it the
-/// same way — and so those controls can stay FLAT. Per-element drop shadows were
-/// doing this job before, which made each control carry its own halo and read as
-/// a sticker sitting on the image rather than part of it.
-///
-/// The two-ended vertical form is taken from the iOS episode rows, which had it
-/// first and had it right: controls live in the top and bottom bands, so darken
-/// exactly those and leave the subject in the middle untouched. (A radial wash
-/// from one corner — the earlier tvOS treatment — dims the subject on its way
-/// across the frame and only ever protects one corner.)
 public struct MediaArtworkChromeScrim: View, Equatable {
     private let hasTopChrome: Bool
     private let hasBottomChrome: Bool
@@ -27,14 +15,6 @@ public struct MediaArtworkChromeScrim: View, Equatable {
         return result
     }
 
-    /// - Parameter bottomStart: where the bottom ramp begins, as a fraction of
-    ///   the artwork's height. The default half-way point suits a card whose
-    ///   chrome sits directly on the picture.
-    /// - Parameter bottomDepth: how dark that ramp gets at the very bottom edge.
-    ///   The default is the depth chrome needs when nothing else is darkening the
-    ///   artwork; a caller that lays down its own wash over the same region (a
-    ///   Continue Watching card and its reflection — see ``ExtendedArtworkFill``)
-    ///   passes less, because the two compound and would otherwise reach black.
     public init(
         top: Bool,
         bottom: Bool,
@@ -52,7 +32,6 @@ public struct MediaArtworkChromeScrim: View, Equatable {
             if edgeOutset > 0 {
                 GeometryReader { geometry in
                     let height = geometry.size.height + 2 * edgeOutset
-                    // Extend edge colors without shifting the fade inside the artwork.
                     LinearGradient(stops: stops.map {
                         .init(color: $0.color, location: ($0.location * geometry.size.height + edgeOutset) / height)
                     }, startPoint: .top, endPoint: .bottom)
@@ -66,19 +45,6 @@ public struct MediaArtworkChromeScrim: View, Equatable {
         .allowsHitTesting(false)
     }
 
-    /// The bottom stop has to be dark enough that chrome sitting on it reads the
-    /// SAME on a black poster and a white one. The chrome's own tones are fixed
-    /// (see ``PlozzMediaChrome``), so any variance left in this backdrop shows up
-    /// directly as the text looking bright on one card and washed out on the next
-    /// — which is exactly what a translucent 0.58 did over pale artwork. Deeper,
-    /// and starting its ramp higher, gives a consistent bed to read against.
-    ///
-    /// Both ramps are **eased** rather than straight lines. A linear ramp changes
-    /// at a constant rate, so where it begins the rate goes from nothing to
-    /// something within one row, and the eye reads that as an edge drawn across
-    /// the artwork. Easing in from zero slope (see ``ArtworkGradientRamp``) makes
-    /// the darkening start where it is too slight to notice, which is the only
-    /// way it can start without announcing itself.
     package var stops: [Gradient.Stop] {
         Self.gradientStops(top: hasTopChrome, bottom: hasBottomChrome, bottomStart: bottomStart, bottomDepth: bottomDepth)
     }

@@ -42,7 +42,6 @@ package struct DownloadNotificationTarget: Hashable, Sendable {
             "version": 1,
             "profile": profileID,
             "item": identityKey,
-            // Reference-date seconds preserve the registry's exact Date value.
             "createdAt": recordCreatedAt.timeIntervalSinceReferenceDate,
         ]
         if let batchID { payload["batch"] = batchID }
@@ -233,7 +232,6 @@ package final class DownloadNotificationDelegate: NSObject, UNUserNotificationCe
         target: DownloadNotificationTarget?,
         completionHandler: @escaping @Sendable () -> Void
     ) {
-        // The OS may snapshot immediately after completion, including ignored notifications.
         Task { @MainActor in
             if let target { DownloadNotificationNavigation.shared.receive(target) }
             completionHandler()

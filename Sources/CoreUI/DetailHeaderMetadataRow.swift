@@ -12,8 +12,6 @@ public extension EnvironmentValues {
     }
 }
 
-/// One line at every width; formats yield individually before lower-priority ratings.
-/// Only an overflowing row opens a disclosure; fully visible metadata is static.
 public struct DetailHeaderMetadataRow: View {
     private let ratings: [ExternalRating]
     private let badges: [MediaBadge]
@@ -102,7 +100,6 @@ public struct DetailHeaderMetadataRow: View {
     }
 
     private var previews: [Preview] {
-        // ViewThatFits needs a globally unique identity for every flattened candidate.
         (0...ratings.count).reversed().flatMap { ratingCount in
             (0...badges.count).reversed().map { badgeCount in
                 Preview(ratingCount: ratingCount, badgeCount: badgeCount)

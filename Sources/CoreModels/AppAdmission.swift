@@ -2,9 +2,6 @@ import CoreFoundation
 import Foundation
 import Observation
 
-/// Admission to the app is separate from server authentication and profile access.
-/// Source availability, account selection within a profile, and profile setup
-/// completion must not decide whether an explicitly standalone install can open.
 public struct AppAdmissionContext: Equatable, Sendable {
     public let hasMediaAccounts: Bool
     public let explicitStandaloneChoice: Bool
@@ -22,8 +19,6 @@ public struct AppAdmissionContext: Equatable, Sendable {
     }
 }
 
-/// Shared startup selection policy. An explicit entry can temporarily expose
-/// Live TV; a later launch respects the profile's configured destinations.
 public enum AppAdmissionNavigation {
     public static func destinations<Destination: Equatable>(
         _ configured: [Destination],
@@ -58,8 +53,6 @@ public protocol AppAdmissionStoring: Sendable {
     func resetStandaloneChoiceForDebugging()
 }
 
-/// Non-secret, device-wide preference. Deliberately has no profile namespace and
-/// is not transferred with server credentials or tied to a source registry.
 public final class AppAdmissionStore: AppAdmissionStoring, @unchecked Sendable {
     static let standaloneChoiceKey = "com.plozz.appAdmission.standalonePlayback"
     private let defaults: UserDefaults
@@ -69,8 +62,8 @@ public final class AppAdmissionStore: AppAdmissionStoring, @unchecked Sendable {
     }
 
     public func loadStandaloneChoice() -> Bool {
-        // UserDefaults.bool(forKey:) coerces strings and numbers. Only a real
-        // persisted Boolean may opt an install into standalone admission.
+        // UserDefaults.bool(forKey:) coerces strings and numbers. Only a stored Boolean can
+        // opt this installation into standalone admission.
         guard let value = defaults.object(forKey: Self.standaloneChoiceKey) as? NSNumber,
               CFGetTypeID(value) == CFBooleanGetTypeID() else {
             return false
@@ -87,7 +80,6 @@ public final class AppAdmissionStore: AppAdmissionStoring, @unchecked Sendable {
     }
 }
 
-/// Retained once by each app shell, never rebuilt when the viewer changes.
 @MainActor
 @Observable
 public final class AppAdmissionModel {
@@ -100,8 +92,6 @@ public final class AppAdmissionModel {
         self.explicitStandaloneChoice = store.loadStandaloneChoice()
     }
 
-    /// The caller supplies actual feature availability. A stored choice cannot
-    /// admit a zero-account install into a build with no standalone destination.
     public func context(
         hasMediaAccounts: Bool,
         standalonePlaybackAvailable: Bool
@@ -112,8 +102,6 @@ public final class AppAdmissionModel {
         )
     }
 
-    /// Queue navigation before publishing admission. Consumption belongs to the
-    /// destination shell, after it has selected Live TV, not to profile setup.
     @discardableResult
     public func enterStandalonePlayback(isAvailable: Bool) -> Bool {
         guard isAvailable else { return false }
@@ -122,8 +110,6 @@ public final class AppAdmissionModel {
         return recordStandaloneChoice(isAvailable: isAvailable)
     }
 
-    /// A successful, explicitly requested IPTV setup can retain admission
-    /// without re-entering onboarding or stealing the current destination.
     @discardableResult
     public func recordStandaloneChoice(isAvailable: Bool) -> Bool {
         guard isAvailable else { return false }
@@ -140,8 +126,6 @@ public final class AppAdmissionModel {
         return true
     }
 
-    /// Only the explicit "reset to first run" diagnostic action revokes this
-    /// choice. Signing out, deleting sources, and switching profiles do not.
     public func resetForDebugging() {
         pendingLiveTVEntry = false
         store.resetStandaloneChoiceForDebugging()

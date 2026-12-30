@@ -48,8 +48,6 @@ package struct SettingsSectionLabel: View {
 }
 #endif
 
-/// A settings choice is one focusable row; the system still owns its menu.
-/// Inline picker options override grouped containers that otherwise add a submenu.
 package struct SettingsMenuRow<Options: View>: View {
     let title: LocalizedStringResource
     let value: Text

@@ -1,25 +1,9 @@
 import Foundation
 import CoreModels
 
-/// Resolves a title into strong **external IDs** (IMDb / TVDB / AniList / MAL)
-/// with **no API key**, so items lacking server metadata — notably local
-/// media-share files — can still merge across servers, pull external ratings, and
-/// scrobble to Trakt/Simkl.
-///
-/// Sources (all keyless, per-IP rate-limited):
-///  - **Anime** → AniList GraphQL (`id` = AniList id, `idMal` = MyAnimeList id).
-///  - **TV** → TVmaze `singlesearch` (`externals.imdb`, `externals.thetvdb`).
-///  - **Movies** → none here (no reliable keyless movie-id source); the bundled
-///    TheTVDB tier and the optional user TMDb token fill movie ids in a later phase.
-///
-/// Returned keys use the canonical spellings the merge engine resolves
-/// (`ProviderIDNamespace` — alias/case-insensitive): `Imdb`, `Tvdb`, `AniList`,
-/// `Mal`. Values are best-effort; a miss simply returns fewer keys.
 public struct KeylessIDResolver: Sendable {
     public init() {}
 
-    /// Resolve external IDs for a title. `isAnime` routes to AniList; otherwise a
-    /// TV title uses TVmaze. Movies (`isTV == false`, non-anime) return empty.
     public func externalIDs(title: String, year: Int?, isAnime: Bool, isTV: Bool) async -> [String: String] {  // l10n:content — media title used as an external-provider lookup key
         await sourcedExternalIDs(
             title: title,
@@ -63,10 +47,6 @@ public struct KeylessIDResolver: Sendable {
         guard let url = URL(string: "https://graphql.anilist.co"),
               let response = await MetadataHTTP.postJSON(AniListIDResponse.self, url: url, body: body),
               let media = response.data?.Media else { return [:] }
-        // AniList's search always answers with its nearest match, so an unchecked
-        // hit does not identify the file — it renames it. That is worse here than
-        // in the artwork providers: these ids are written onto the item, and every
-        // later lookup, rating and scrobble inherits the wrong work.
         guard AnimeTitleMatch.names(
             [media.title?.romaji, media.title?.english, media.title?.native]
                 + (media.synonyms?.map { $0 } ?? []),
@@ -139,7 +119,6 @@ public struct KeylessIDResolver: Sendable {
 }
 
 private extension CharacterSet {
-    /// URL-query-value-safe set (excludes `&`, `=`, `?`, `+`, space handled by encoding).
     static let urlQueryValueAllowed: CharacterSet = {
         var set = CharacterSet.urlQueryAllowed
         set.remove(charactersIn: "&=?+")

@@ -2,8 +2,6 @@
 import SwiftUI
 
 public extension View {
-    /// Nests media content inside the shared framed-card surface using one
-    /// concentric rule on every platform: outer radius = inner radius + inset.
     func plozzFramedMediaCard(
         innerCornerRadius: CGFloat,
         isFocused: Bool = false,

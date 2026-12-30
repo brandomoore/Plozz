@@ -3,23 +3,9 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// The full-screen "choose a PIN" flow: enter four digits, then enter them again
-/// to confirm.
-///
-/// Lives here, in FeatureProfiles, because two very different places need the
-/// exact same thing — Settings → Everyone → Profiles → *name* → Profile Lock, and
-/// the picker's "just created a profile, want to lock it?" step. Sharing the flow
-/// (rather than each rebuilding a keypad) is what keeps them from drifting, and
-/// it means the confirm-mismatch behaviour is defined once.
-///
-/// The raw PIN never leaves this view: it is turned into a salted `ProfileLock`
-/// verifier here and only that is handed back.
 public struct ProfileLockSetupView: View {
     private let profile: Profile
-    /// Offered when the profile plays as a Plex Home user that already asks for a
-    /// PIN, so one entry can satisfy both.
     private let offersPlexPINReuse: Bool
-    /// Whether the lock will reach the user's other devices. Drives the caveat.
     private let syncEnabled: Bool
     private let validatePlexPIN: (String) async -> PlexPINValidationResult
     private let onComplete: (ProfileLock) -> Void
@@ -43,14 +29,10 @@ public struct ProfileLockSetupView: View {
         self.onCancel = onCancel
     }
 
-    /// The first entry, held while it's confirmed. In memory for the few seconds
-    /// between the two entries and never persisted.
     @State private var firstEntry: String?
     @State private var errorMessage: LocalizedStringResource?
-    /// Confirmed PIN data and dialog visibility are deliberately separate.
-    /// SwiftUI clears a presentation binding as a dialog dismisses; using that
-    /// same optional as the PIN storage erased the PIN during async Plex
-    /// validation, then falsely reported that the two local entries did not match.
+    /// SwiftUI clears the dialog binding on dismissal, but asynchronous Plex validation still
+    /// needs the confirmed PIN.
     @State private var confirmedPIN: String?
     @State private var showingPlexChoice = false
     @State private var isValidatingPlexPIN = false
@@ -83,11 +65,8 @@ public struct ProfileLockSetupView: View {
         ) {
             ProfileAvatarView(profile: profile, size: PINLayout.badgeSize)
         }
-        // Reusing the PIN for Plex has to be ASKED, not assumed. Saying yes means
-        // Plozz forwards these digits to plex.tv when this profile plays as that
-        // Home user — a third party the person didn't necessarily have in mind
-        // when they chose a PIN for Plozz. Only shown when the profile actually
-        // plays as a PIN-protected Plex user.
+        // Reusing the local PIN sends the digits to plex.tv, so it requires explicit
+        // consent.
         .confirmationDialog(
             Text(ProfileLockCopy.usePlexPIN),
             isPresented: $showingPlexChoice,
@@ -122,7 +101,6 @@ public struct ProfileLockSetupView: View {
         .onDisappear { validation?.cancel() }
     }
 
-    /// Builds the lock from the confirmed PIN once the Plex question is settled.
     private func finish(sharesWithPlex: Bool) {
         guard let pin = confirmedPIN,
               let lock = ProfileLock.make(pin: pin, matchesPlexPIN: sharesWithPlex) else {
@@ -165,8 +143,6 @@ public struct ProfileLockSetupView: View {
             return
         }
         guard first == pin else {
-            // Start over rather than letting them retry just the confirmation:
-            // when the two disagree we don't know which one they meant.
             errorMessage = ProfileLockCopy.mismatch
             firstEntry = nil
             return

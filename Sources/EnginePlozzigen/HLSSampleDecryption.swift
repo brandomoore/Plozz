@@ -1,21 +1,6 @@
 import CommonCrypto
 import Foundation
 
-/// Decrypts the head of an encrypted HLS segment so a scrub preview can be
-/// decoded from it, for every scheme whose key is a plain URL in the playlist:
-///
-/// - `AES-128`: the whole segment, AES-CBC (`LiveHLSScrubThumbnails`).
-/// - `SAMPLE-AES` in MPEG-TS: Apple's H.264 scheme. Each slice NAL unit leaves
-///   its first 32 bytes clear, then encrypts one 16-byte block in ten, chained
-///   from the key's IV, over the unescaped NAL. The video is pulled out of the
-///   transport stream, decrypted and returned as an Annex B H.264 stream.
-/// - `SAMPLE-AES` in fMP4 (`cbcs`) and `SAMPLE-AES-CTR` (`cenc`): the init
-///   segment's `tenc` and the media segment's `senc` say which bytes of which
-///   sample are protected; decryption is in place, so sizes never change.
-///
-/// Only the bytes that arrived are touched: a sample or NAL cut off by the
-/// head's end is left alone, and the preview needs only the first keyframe.
-/// FairPlay and other DRM key formats are out of reach by design.
 enum HLSSampleDecryption {
     // MARK: AES primitives
 
@@ -41,8 +26,6 @@ enum HLSSampleDecryption {
         return status == kCCSuccess ? output.prefix(written) : nil
     }
 
-    /// A chained cipher for one run of a pattern: the chain (CBC) or the
-    /// counter (CTR) carries across `update` calls, as the schemes require.
     final class Cipher {
         private var ref: CCCryptorRef?
 
@@ -62,7 +45,6 @@ enum HLSSampleDecryption {
 
         deinit { if let ref { CCCryptorRelease(ref) } }
 
-        /// Decrypts `bytes[range]` in place.
         func update(_ bytes: inout [UInt8], _ range: Range<Int>) {
             guard let ref, !range.isEmpty, range.lowerBound >= 0, range.upperBound <= bytes.count else { return }
             var output = [UInt8](repeating: 0, count: range.count)
@@ -77,8 +59,6 @@ enum HLSSampleDecryption {
 
     // MARK: SAMPLE-AES in MPEG-TS (H.264)
 
-    /// The video of a TS head as a decrypted Annex B H.264 stream, or nil when
-    /// the stream holds no H.264 video this scheme covers.
     static func decryptTransportStreamH264(_ data: Data, key: Data, iv: Data) -> Data? {
         guard let elementary = videoElementaryStream(Array(data)) else { return nil }
         var output = Data()
@@ -97,9 +77,8 @@ enum HLSSampleDecryption {
         return output
     }
 
-    /// Apple's pattern: 32 clear bytes, then one encrypted block followed by
-    /// up to nine clear ones, repeating; a final block of 16 bytes or fewer
-    /// stays clear. The CBC chain runs across the encrypted blocks of a NAL.
+    /// Apple SAMPLE-AES leaves 32 bytes clear, then encrypts one block in ten with a single CBC
+    /// chain per NAL. If 16 bytes or fewer remain, leave them clear.
     static func decryptSampleAESNAL(_ nal: inout [UInt8], key: Data, iv: Data) {
         guard nal.count > 48, let cipher = Cipher(mode: CCMode(kCCModeCBC), key: key, iv: iv) else { return }
         var offset = 32
@@ -116,8 +95,6 @@ enum HLSSampleDecryption {
         }
     }
 
-    /// The payload of the first H.264 video stream (`0x1B`, or `0xDB` when
-    /// SAMPLE-AES protected), reassembled from its PES packets.
     static func videoElementaryStream(_ bytes: [UInt8]) -> [UInt8]? {
         let packet = 188
         guard let start = (0..<min(packet, bytes.count)).first(where: { index in
@@ -192,7 +169,6 @@ enum HLSSampleDecryption {
         return nil
     }
 
-    /// NAL units of an Annex B stream, without their start codes.
     static func nalUnits(_ stream: [UInt8]) -> [[UInt8]] {
         var starts: [(code: Int, body: Int)] = []
         var index = 0
@@ -211,7 +187,6 @@ enum HLSSampleDecryption {
         }
     }
 
-    /// Removes emulation-prevention bytes (`00 00 03` → `00 00`).
     static func unescape(_ nal: [UInt8]) -> [UInt8] {
         var output: [UInt8] = []
         output.reserveCapacity(nal.count)
@@ -227,7 +202,6 @@ enum HLSSampleDecryption {
         return output
     }
 
-    /// Re-inserts emulation prevention so the stream parses again.
     static func escape(_ nal: [UInt8]) -> [UInt8] {
         var output: [UInt8] = []
         output.reserveCapacity(nal.count + nal.count / 64)
@@ -245,11 +219,8 @@ enum HLSSampleDecryption {
 
     // MARK: Completeness
 
-    /// Whether a segment head holds its whole first video frame: in TS, the
-    /// next video PES has begun; in fMP4, the first sample ends inside the head.
-    /// A cut keyframe still decodes, as a picture that goes green where the
-    /// bytes ran out, so this, not a decode failure, decides to read more.
-    /// Unparseable input answers true, leaving the decode to judge.
+    /// A truncated keyframe can decode with green patches instead of failing, so check frame
+    /// boundaries before accepting a preview.
     static func leadingFrameIsComplete(_ data: Data, fragmented: Bool) -> Bool {
         let bytes = Array(data)
         return fragmented ? fragmentedLeadingSampleIsComplete(bytes) : transportLeadingFrameIsComplete(bytes)
@@ -295,7 +266,6 @@ enum HLSSampleDecryption {
         return moof.start + (trackRunDataOffset(bytes, trun: trun) ?? 0) + first <= bytes.count
     }
 
-    /// Any video stream: H.264 (incl. SAMPLE-AES 0xDB), HEVC, MPEG-2.
     private static func videoPIDFromPMT(_ body: [UInt8]) -> Int? {
         let pointer = Int(body.first ?? 0)
         let table = 1 + pointer
@@ -326,7 +296,6 @@ enum HLSSampleDecryption {
         let constantIV: Data?
     }
 
-    /// The video track's encryption, from an init segment's `encv` entry.
     static func videoTrackEncryption(initSegment: Data) -> TrackEncryption? {
         let bytes = Array(initSegment)
         for trak in descendants(of: bytes, in: 0..<bytes.count, path: ["moov", "trak"]) {
@@ -364,10 +333,6 @@ enum HLSSampleDecryption {
         return nil
     }
 
-    /// Decrypts, in place, every sample of the video track that lies wholly
-    /// inside `segment` (a media segment's head). Encryption info comes from
-    /// `senc`, or from the auxiliary data `saiz`/`saio` point at; the IV from
-    /// the sample, the track's constant IV, or the playlist's EXT-X-KEY.
     static func decryptFragmentedMP4(
         _ segment: Data, track: TrackEncryption, key: Data, playlistIV: Data? = nil
     ) -> Data {
@@ -415,8 +380,6 @@ enum HLSSampleDecryption {
         return Data(bytes)
     }
 
-    /// Sample encryption info stored as auxiliary data: `saiz` gives each
-    /// entry's size, `saio` where the run of entries starts (from the moof).
     static func auxiliaryEncryption(
         _ bytes: [UInt8], traf: Range<Int>, moofStart: Int, ivSize: Int
     ) -> [(iv: Data?, subsamples: [(clear: Int, protected: Int)])]? {
@@ -496,12 +459,9 @@ enum HLSSampleDecryption {
         }
         switch track.scheme {
         case .cenc:
-            // One counter runs through all of a sample's protected bytes.
             guard let cipher = Cipher(mode: CCMode(kCCModeCTR), key: key, iv: iv) else { return }
             for range in ranges { cipher.update(&bytes, range) }
         case .cbcs:
-            // The constant IV restarts every subsample; within one, the chain
-            // runs across the encrypted blocks of the crypt:skip pattern.
             for range in ranges {
                 guard let cipher = Cipher(mode: CCMode(kCCModeCBC), key: key, iv: iv) else { return }
                 let crypt = track.cryptBlocks == 0 && track.skipBlocks == 0 ? Int.max / 32 : track.cryptBlocks
@@ -557,7 +517,6 @@ enum HLSSampleDecryption {
         }
     }
 
-    /// A sample entry of `type` inside `stsd` (full box + entry count first).
     static func sampleEntry(_ type: String, of bytes: [UInt8], stsd: Range<Int>) -> Range<Int>? {
         guard stsd.lowerBound + 8 <= stsd.upperBound else { return nil }
         return boxes(in: bytes, range: (stsd.lowerBound + 8)..<stsd.upperBound).first { $0.type == type }?.payload

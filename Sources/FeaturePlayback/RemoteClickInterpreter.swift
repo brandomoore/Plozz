@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 
-/// Keeps a physical touchpad click distinct from the finger movement around it.
 struct RemoteClickInterpreter {
     enum Action: Equatable {
         case select, skipBackward, skipForward
@@ -20,14 +19,11 @@ struct RemoteClickInterpreter {
         self.edgeThreshold = edgeThreshold
     }
 
-    /// Correlates native presses with the independently updated controller
-    /// snapshot. Old idle-remote positions must not affect keyboard/iPhone input.
     static func matchesInput(
         pressUptime: Double, inputUnixTime: Double, nowUptime: Double, nowUnixTime: Double
     ) -> Bool {
         guard pressUptime.isFinite, inputUnixTime.isFinite, nowUptime.isFinite, nowUnixTime.isFinite,
               pressUptime > 0, inputUnixTime > 0 else { return false }
-        // UIPress timestamps are uptime; GCPhysicalInputProfile uses Unix time.
         let pressUnixTime = nowUnixTime - (nowUptime - pressUptime)
         return abs(pressUnixTime - inputUnixTime) <= 0.25
     }
@@ -37,8 +33,8 @@ struct RemoteClickInterpreter {
     }
 
     mutating func selectBegan(position: Position?) {
-        // A click's lift can produce a sizeable UIKit pan. Ignore the remainder
-        // of this contact, not a timed window that would swallow the next swipe.
+        // Lifting a click can produce a large UIKit pan. Suppress only the rest of this
+        // contact so the next swipe still works.
         suppressesPan = true
         pendingAction = .select
         guard let position, position.x.isFinite, position.y.isFinite,

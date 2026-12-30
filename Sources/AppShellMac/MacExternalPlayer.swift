@@ -129,7 +129,6 @@ enum MacExternalPlayer {
 
     static func customSchemeURL(_ template: String) -> URL? {
         guard (try? ExternalPlayerURL.validateCustomTemplate(template)) != nil else { return nil }
-        // Launch Services needs only the scheme, never the authenticated video link.
         return URL(string: String(template.prefix { $0 != ":" }) + "://")
     }
 
@@ -148,8 +147,6 @@ enum MacExternalPlayer {
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
     }
 
-    // Reuse the negotiated source so a fallback keeps the same version,
-    // quality, server session and URL.
     static func launch(
         item: MediaItem, request: PlaybackRequest, url: URL, library: MacLibrary,
         model: ExternalPlayerSettingsModel,
@@ -173,7 +170,8 @@ enum MacExternalPlayer {
             return false
         }
         do {
-            // Desktop VLC accepts HTTP(S) directly, not the iOS x-callback scheme.
+            // Desktop VLC accepts HTTP and HTTPS links directly, not the iOS callback
+            // scheme.
             let link = selection.player == .vlc ? url : try ExternalPlayerURL.make(
                 settings: selection, mediaURL: url, title: request.sourceFileName ?? request.item.title,
                 position: request.startPosition, subtitles: request.externalSubtitleURLs,

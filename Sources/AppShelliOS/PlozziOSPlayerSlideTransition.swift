@@ -34,8 +34,6 @@ final class PlozziOSPlayerSlideTransition: NSObject, UIViewControllerTransitioni
         func updateUIView(_ view: UIView, context: Context) {}
     }
 
-    // A vertical bar can change sides during rotation. Reuse the last portrait
-    // frame only for this presentation, window, and authorized browsing scope.
     func preserveBrowsingFrame(of view: UIView, underlay: UIView?, identity: @escaping () -> String?) -> UIView? {
         #if canImport(SwiftUI, _version: 8.0.85)
         if #available(iOS 27.1, *), let window = view.window, view.bounds.height > view.bounds.width,
@@ -80,8 +78,6 @@ final class PlozziOSPlayerSlideTransition: NSObject, UIViewControllerTransitioni
         snapshot.accessibilityElementsHidden = true
         snapshot.isUserInteractionEnabled = false
         if let freezeSurface {
-            // Freeze Close before UIKit changes the camera-safe corner, not
-            // just after it hands us the portrait transition container.
             snapshot.frame = view.convert(view.bounds, to: freezeSurface)
             freezeSurface.addSubview(snapshot)
         }
@@ -153,7 +149,6 @@ final class PlozziOSPlayerSlideTransition: NSObject, UIViewControllerTransitioni
                 portrait?.removeFromSuperview()
                 return
             }
-            // UIKit can restore the bar after completing the modal transition.
             Task { @MainActor in
                 defer { portrait.removeFromSuperview() }
                 let deadline = ContinuousClock.now + .seconds(1)

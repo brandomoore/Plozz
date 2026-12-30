@@ -4,15 +4,6 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 
-/// Level-2 "Help & Diagnostics" page: the user-facing bug-report path plus the
-/// on-device diagnostics controls.
-///
-/// tvOS has no keyboard-friendly text entry and no browser, and Plozz ships with
-/// no backend — so the report flow is a **QR code to a pre-filled GitHub issue**
-/// the user opens on their phone (with a short manual URL + a feedback email as
-/// fallbacks). The pre-filled body carries a small, non-secret environment
-/// summary and a filtered activity projection. The full local activity buffer
-/// remains read-only on the device, separate from the export representation.
 struct HelpDiagnosticsDetailView: View {
     @Environment(\.episodeRailDiagnostics) private var episodeDiagnostics
     let appVersion: String
@@ -21,11 +12,8 @@ struct HelpDiagnosticsDetailView: View {
     let accounts: [Account]
     @Bindable var diagnostics: DiagnosticsSettingsModel
     @Bindable var crashReporting: CrashReportingSettingsModel
-    /// Whether this build shipped with a crash-reporting endpoint. When `false`
-    /// the opt-in is shown disabled with a note (there's nowhere to send reports).
     let crashReportingConfigured: Bool
 
-    /// Email surfaced as a no-GitHub-account fallback for reporting problems.
     private static let feedbackEmail = "feedback@plozz.app"
 
     private var report: DiagnosticsReport {
@@ -40,7 +28,6 @@ struct HelpDiagnosticsDetailView: View {
         )
     }
 
-    /// Distinct signed-in providers (Jellyfin/Plex), or "none" when signed out.
     private var providerSummary: String {
         let names = accounts.map { $0.server.provider.displayName }
         var seen = Set<String>()
@@ -87,11 +74,6 @@ struct HelpDiagnosticsDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     VStack(spacing: 12) {
-                        // "L" correction: the pre-filled issue URL now carries a
-                        // short recent-activity tail as well, so we trade error
-                        // correction for capacity to keep the QR scannable at 10
-                        // feet. It's shown on a clean screen (no print damage to
-                        // recover from), so low correction is fine here.
                         SettingsQRCode(string: report.newIssueURLString, correctionLevel: .low, centerMark: nil)
                             .frame(width: 360, height: 360)
                         Text("Scan to report\na bug")
@@ -106,10 +88,6 @@ struct HelpDiagnosticsDetailView: View {
 
     // MARK: - Send to Developer (surfaced here so it's discoverable, not buried)
 
-    /// The fastest bug-report path for anyone who's turned on crash reporting:
-    /// a required message accompanies privacy-filtered technical evidence.
-    /// Placed right under "Report a Problem" so people actually find it instead
-    /// of only stumbling on it deep inside the Recent Activity page.
     private var sendDiagnosticsPanel: some View {
         SendDiagnosticsCard(
             sharingEnabled: $crashReporting.isEnabled,

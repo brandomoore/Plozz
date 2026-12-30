@@ -1,8 +1,6 @@
 import CoreModels
 
-/// The same flat, profile-resolved list feeds every Home layout on every platform.
 public struct HomePresentationRow: Identifiable, Equatable, Sendable {
-    /// Supplied by layouts that keep a slot while independent Home sources settle.
     public struct Fallbacks: Sendable {
         public enum Upcoming: Sendable {
             case hidden, loading, empty, failed
@@ -64,7 +62,6 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// A loaded-count threshold changes the browse action, not the rail's items or paging.
     public func supportsBrowsing(loadedItemThreshold: Int? = nil) -> Bool {
         switch source {
         case let .home(row):
@@ -196,8 +193,6 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                     }
                 }
             }
-            // An explicitly saved section has a slot even before inventory arrives
-            // and between an empty response and the final section diagnostic.
             if fallbacks.loadingSections, let customization = visibility.rowCustomization {
                 let missing = HomeSectionIssueResolver.savedLibraryChoices(
                     missingFrom: Set(available.map(\.id)), libraries: content.libraries,
@@ -273,7 +268,6 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                     $0.id == section.id && $0.sources == section.sources
                 }), section.sources.contains(where: { $0.libraryKey.map(visibility.isEnabled) != false }) else { continue }
             }
-            // Keep usable cached/partial content visible; its diagnostic remains in the editor.
             var browseItem: MediaItem?
             var style: LibrarySection.Style = issue.choice.collectionSection?.cardStyle == .landscape
                 || issue.choice.collectionSection?.cardStyle == .featured

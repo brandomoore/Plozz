@@ -2,7 +2,7 @@ import Foundation
 
 public enum MusicFeedback: Equatable, Sendable {
     case favorite(Bool)
-    /// Stars on a five-star scale; nil clears the rating.
+    /// Ratings use a five-star scale; nil clears the rating.
     case rating(Double?)
 }
 

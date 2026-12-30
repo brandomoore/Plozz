@@ -16,8 +16,6 @@ public enum NowPlayingCommand: Equatable, Sendable {
     case skip(TimeInterval)
 }
 
-/// A live tuner owns its controls outside MPNowPlayingSession. Give only
-/// the audible, watched pane first refusal before touching a suspended queue.
 @MainActor
 package final class LiveVoiceCommand {
     package enum Action {
@@ -87,8 +85,6 @@ public protocol NowPlayingPublishing: AnyObject {
     func invalidate()
 }
 
-/// One active owner for music and video, including delayed callbacks from an
-/// outgoing player. Releasing an old session must never clear its successor.
 @MainActor
 public final class NowPlayingSession: NowPlayingPublishing {
     private let id = UUID()
@@ -118,7 +114,6 @@ public final class NowPlayingSession: NowPlayingPublishing {
         backend.bind(player: player)
     }
 
-    /// Use the same owner and advertised capabilities as Control Center.
     package static func skip(forward: Bool) throws {
         guard let transport = NowPlayingOwnership.shared.owner?.transport,
               let interval = forward ? transport.skipForward : transport.skipBackward else { throw AppError.accessRestricted }
@@ -137,7 +132,6 @@ public final class NowPlayingSession: NowPlayingPublishing {
         case .skip(let seconds):
             guard transport.canSeek, seconds.isFinite else { throw AppError.accessRestricted }
         case .pause:
-            // A spoken Pause is explicit, even if the remote button is a toggle.
             guard transport.canPause else { return }
         case .stop: break
         }
@@ -270,8 +264,6 @@ final class MediaPlayerNowPlayingBackend: NowPlayingBackend {
         clear()
         self.player = player
         if let player, let session = makeSession(player) {
-            // Bare player layers do not have AVKit's automatic session. Bind
-            // transport explicitly; software decode keeps the app-level center.
             session.automaticallyPublishesNowPlayingInfo = false
             self.session = session
             infoCenter = session.nowPlayingInfoCenter

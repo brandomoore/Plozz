@@ -90,8 +90,8 @@ public struct PlozzCardFocus: DynamicProperty {
         public let focusState: FocusState<Bool>.Binding
         let observation: NativeFocusObservation
         let request: SwiftUI.Binding<Request>
-        // The command value participates in SwiftUI invalidation even when the
-        // native coordinator is the only consumer of the writable binding.
+        // SwiftUI needs the request value to notice changes when only the native
+        // coordinator reads the binding.
         let requestSnapshot: Request
         let usesNativeFocus: Bool
 
@@ -120,8 +120,6 @@ struct PosterFocusReader<Content: View>: View {
     var body: some View { content(focus.isFocused) }
 }
 
-// Observe focus outside the card builder so native focus changes don't
-// re-host live artwork, captions and video.
 private struct CardFocusReporter: ViewModifier {
     let focus: PlozzCardFocus.Binding
     let onFocus: (Bool) -> Void
@@ -142,7 +140,6 @@ public extension View {
         modifier(CardFocusEffectAvailability())
     }
 
-    /// Focus presentation belongs to the surrounding TVUIKit control.
     func plozzSystemCardProjection(cornerRadius: CGFloat) -> some View {
         self
     }
@@ -253,8 +250,6 @@ struct NativeInformationFocusScrollGuard: UIViewRepresentable {
             }
             generation &+= 1
             let transition = generation
-            // Suppress only this focus reveal, before UIKit schedules it. Restore
-            // at completion so the next search can still discover offscreen items.
             scroll.isScrollEnabled = false
             coordinator.addCoordinatedAnimations({}) { [weak self] in
                 guard let self, generation == transition else { return }
@@ -363,8 +358,6 @@ private struct RestingCardShadow: ViewModifier {
 import TVUIKit
 import UIKit
 
-/// Geometry only: retain Z until ancestor perspective is applied when capturing
-/// a native focused image for the separate detail-page transition.
 enum NativeFocusProjection {
     @MainActor
     static func artworkFrame(of view: UIView, in window: UIWindow) -> CGRect? {
@@ -375,8 +368,6 @@ enum NativeFocusProjection {
             var ancestor: UIView? = image
             while let current = ancestor {
                 if current.isFocused {
-                    // UIImageView's native focus rendering need not change its
-                    // layer transform. The public guide describes the painted image.
                     bounds = image.focusedFrameGuide.layoutFrame
                     break
                 }

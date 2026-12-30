@@ -3,7 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Keep native chrome, but make cold entry use the same content-first request as custom navigation.
 struct NativeSidebarNavigation<Content: View>: View {
     let selection: NavigationRailDestination
     let handoff: NavigationDestinationFocusHandoff
@@ -31,7 +30,6 @@ struct NativeSidebarNavigation<Content: View>: View {
                 )
             }
         }
-        // The native TabView owns overscan insets; its focus host must fill the window.
         .ignoresSafeArea()
         .onAppear {
             guard !hasStarted else { return }
@@ -63,7 +61,6 @@ struct NativeSidebarNavigation<Content: View>: View {
     }
 }
 
-/// Native TabView owns the transition; only the presented page may accept focus.
 struct NativeSidebarFocusDestination<Content: View>: View {
     let destination: NavigationRailDestination
     let selection: NavigationRailDestination

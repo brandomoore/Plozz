@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Bounded, order-independent Random source fan-out shared by every Home UI.
 public enum HeroRandomLibraryLoader {
     private static let maxConcurrentFetches = 4
 

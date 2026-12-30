@@ -2,15 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// A small, self-contained preview of how spoiler-hidden episodes look in each
-/// ``SpoilerSettings/Mode`` — rendered as a mini **rail of three episodes**, the
-/// way you'd see them while browsing a season. Mirrors the real `PosterCardView`
-/// treatment: **Blur** shows the real stills, blurred; **Placeholder** swaps in
-/// generic art with the episode number so not even a blurred frame leaks. Both
-/// keep the title hidden until watched, shown as a redacted bar under each tile.
-///
-/// Fabricated graphic (no real media, network or theme needed), like
-/// ``MusicStyleSwatch`` — it's a *picture* of each mode. Fills the caller's frame.
 public struct SpoilerModeSwatch: View {
     private let mode: SpoilerSettings.Mode
     private let cornerRadius: CGFloat
@@ -20,8 +11,6 @@ public struct SpoilerModeSwatch: View {
         self.cornerRadius = cornerRadius
     }
 
-    /// Three distinct "scenes" so the blurred rail reads as three different
-    /// episodes rather than one repeated tile.
     private static let scenes: [[Color]] = [
         [Color(red: 0.18, green: 0.50, blue: 0.72), Color(red: 0.60, green: 0.26, blue: 0.54)],
         [Color(red: 0.86, green: 0.44, blue: 0.22), Color(red: 0.52, green: 0.18, blue: 0.42)],
@@ -43,8 +32,6 @@ public struct SpoilerModeSwatch: View {
         }
     }
 
-    /// One mini episode card in the rail: the mode's thumbnail treatment plus a
-    /// redacted title bar (hidden in both modes).
     private func episodeTile(index: Int, width: CGFloat, height: CGFloat) -> some View {
         let tileCorner = min(cornerRadius, width * 0.16)
         return VStack(alignment: .leading, spacing: height * 0.08) {
@@ -70,8 +57,6 @@ public struct SpoilerModeSwatch: View {
         .frame(width: width)
     }
 
-    /// A fabricated "episode still" — a colourful scene so its blurred version
-    /// clearly reads as a real (hidden) frame rather than a flat wash.
     private func fakeStill(index: Int) -> some View {
         let colors = Self.scenes[index % Self.scenes.count]
         return GeometryReader { geo in
@@ -88,11 +73,6 @@ public struct SpoilerModeSwatch: View {
         }
     }
 
-    /// The "no real frame" look: the same simple, generic **series artwork** shown
-    /// for every episode (a fabricated stand-in for the show's fan-art), so no
-    /// per-episode frame ever leaks. Deliberately reads as a stylised poster, not
-    /// a photo — three identical tiles is the point (you can't tell episodes
-    /// apart). Matches `PosterCardView` swapping in `fallbackArtworkURL` art.
     private func placeholderArt(width: CGFloat) -> some View {
         ZStack {
             LinearGradient(
@@ -100,7 +80,6 @@ public struct SpoilerModeSwatch: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            // A soft "glow" reading as a sun/moon in cover art.
             Circle()
                 .fill(RadialGradient(
                     colors: [Color.white.opacity(0.9), Color.white.opacity(0.15)],
@@ -108,7 +87,6 @@ public struct SpoilerModeSwatch: View {
                 ))
                 .frame(width: width * 0.34, height: width * 0.34)
                 .offset(x: width * 0.14, y: -width * 0.08)
-            // A darker "horizon" band along the bottom.
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 Rectangle()

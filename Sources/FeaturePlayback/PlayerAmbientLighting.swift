@@ -5,7 +5,6 @@ enum VideoGlowTiming {
     static let fadeIn: TimeInterval = 3
 }
 
-/// A palette for the margins only. Never filter, resize, or duplicate the playing surface.
 @MainActor
 final class PlayerAmbientLighting {
     let layer = CAGradientLayer()
@@ -64,7 +63,6 @@ final class PlayerAmbientLighting {
 
     private func setFalloff(_ gradient: CAGradientLayer, from near: CGFloat, to far: CGFloat,
                             length: CGFloat, reach: CGFloat) {
-        // Clip a screen-sized falloff at the display edge rather than fitting a complete fade into each bar.
         let start = max(0, near - reach)
         let end = min(length, far + reach)
         gradient.frame = layer.bounds
@@ -107,7 +105,6 @@ extension CAGradientLayer {
     func updateVideoColors(_ samples: [SIMD4<Float>], visibleOpacity: Float = 1, animated: Bool = true) {
         let animates = animated && !UIAccessibility.isReduceMotionEnabled
         let wasVisible = opacity > 0 || (animation(forKey: "visibility") != nil && (presentation()?.opacity ?? 0) > 0)
-        // Palette updates must not restart or shorten the visibility ramp.
         let hasLight = !samples.isEmpty && (opacity > 0 || samples.contains { $0.w > 0 })
         setVideoGlowOpacity(hasLight ? visibleOpacity : 0, animated: animates)
         if samples.isEmpty && animates { return }

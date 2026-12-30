@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Discovers existing section choices without loading their full contents.
-/// Identity changes fence every publication, including non-cooperative providers.
 @MainActor @Observable
 public final class HomeSectionCatalogModel {
     public struct RequestID: Hashable {
@@ -64,7 +62,6 @@ public final class HomeSectionCatalogModel {
         )
     }
 
-    /// Visible editor pages share discovery; leaving the last consumer cancels it.
     public func load(
         libraries: [AggregatedLibrary], accounts: [ResolvedAccount], visibility: HomeLibraryVisibilityModel,
         recommendationScope: HomeRecommendationScope? = nil, refreshRecommendations: Bool = false

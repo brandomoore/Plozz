@@ -3,7 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Each switch changes profile membership for one root, not a server identity.
 public struct SMBProfileLibrarySection: View {
     let group: ServerAccountGroup
     let libraries: [String: [AggregatedLibrary]]
@@ -52,8 +51,8 @@ public struct SMBProfileLibrarySection: View {
                         && (!included(account.id) || firstVisibleChoice == nil) ? ["profile-library-inclusion"] : [])
                 if included(account.id) {
                     ForEach(choices) { choice in
-                        // Keep disabled legacy selections recoverable. A single
-                        // enabled category needs no duplicate row beneath its root.
+                        // A single disabled legacy category still needs a
+                        // row so the viewer can enable it again.
                         if choices.count > 1 || !visibility.isEnabled(choice.key) {
                             SettingsCheckableRow(title: choice.library.displayName,
                                                  isChecked: visibility.isEnabled(choice.key),

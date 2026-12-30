@@ -6,8 +6,6 @@ public struct MediaAliasSnapshot: Sendable, Equatable {
     public let aliasesByStrongEvidence: [MediaAliasStrongEvidence: Set<MediaAliasID>]
     public let aliasesByValidatedBinding: [MediaAliasProviderBindingKey: Set<MediaAliasID>]
     public let aliasesByWeakEvidence: [MediaAliasWeakEvidence: Set<MediaAliasID>]
-    /// See ``MediaAliasLocalSourceKey``. The index of last resort, and the only
-    /// one a title with no catalogue id and no year is ever filed under.
     public let aliasesByLocalSource: [MediaAliasLocalSourceKey: Set<MediaAliasID>]
     public let activeRecordCount: Int
 

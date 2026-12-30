@@ -5,18 +5,9 @@ struct ShareEnrichmentSliceResult: Sendable, Equatable {
     var attempted: Int
     var hasMore: Bool
     var retryAfter: Duration? = nil
-    /// What the slice's device-bound work cost, when any ran. Left `nil` by the
-    /// leaf enrichers — only the composition knows which part of a slice was
-    /// disk/share work and which part was an internet round trip, and only the
-    /// former may steer the adaptive budget.
     var capacity: ShareMetadataCapacitySample? = nil
 }
 
-/// App-wide admission control for share metadata work.
-///
-/// Opened items jump ahead of the passive backlog. Backlog work runs one slice at a
-/// time across every share, waits between slices, and is interrupted by browsing,
-/// scanning, or playback without losing its durable SQLite position.
 actor ShareMetadataWorkScheduler {
     struct Configuration: Sendable {
         var maxItemsPerSlice: Int
@@ -24,12 +15,7 @@ actor ShareMetadataWorkScheduler {
         var delayBetweenSlices: Duration
         var interactiveIdleDelay: Duration
         var blockedPollDelay: Duration
-        /// Consecutive preferred backlog admissions after which one runnable
-        /// non-preferred account is surfaced ahead of the preferred bias. Must be
-        /// at least 1; larger values bias the active profile more strongly.
         var preferredBacklogBurst: Int
-        /// A non-preferred backlog account that has waited this long is promoted
-        /// ahead of the preferred bias regardless of the burst counter.
         var nonPreferredAgePromotion: Duration
 
         init(
@@ -117,14 +103,6 @@ actor ShareMetadataWorkScheduler {
         var task: Task<Void, Never>
     }
 
-    /// A queued unit of work tagged with the account registration generation that
-    /// was current when it was enqueued, plus the instant it entered the queue.
-    ///
-    /// The generation lets the scheduler DISCARD work whose registration was
-    /// replaced (`remove` + `register`) while it sat in the queue or was suspended
-    /// mid-admission, so stale work can never requeue into — or run under — a
-    /// replacement registration (finding A3). `enqueuedAt` drives backlog fairness
-    /// aging (finding A6).
     private struct QueuedWork {
         var work: Work
         var registrationGeneration: UInt64
@@ -147,25 +125,16 @@ actor ShareMetadataWorkScheduler {
     private var preferredAccountKeys: Set<String> = []
     private var automaticAccountKeys: Set<String>?
     private var automaticScopeRevision: UInt64 = 0
-    /// Preferred backlog admissions that ran back-to-back with no intervening
-    /// non-preferred admission. Updated only on a REAL admission so a blocked
-    /// account cannot consume the burst quota.
     private var consecutivePreferredBacklogAdmissions = 0
     private var worker: Worker?
     private var running: Running?
-    /// Cancellation-insensitive work remains owned until its task actually
-    /// returns. A replacement worker may serve other accounts, but never starts
-    /// overlapping work for an account still draining an older admission.
+    /// Cancellation can leave work running. Keep the account reserved until the task returns,
+    /// even if a replacement worker starts.
     private var draining: [UUID: Running] = [:]
     private var pauseTasks: [UUID: Task<Void, Never>] = [:]
     private var backgroundWorkAllowed = true
     private var backgroundWorkRevision: UInt64 = 0
 
-    /// - Parameter adaptiveBudget: when true (production) the slice size is
-    ///   derived from the device and corrected by observed cost. Tests inject a
-    ///   fixed `Configuration` and pass false so the schedule stays deterministic —
-    ///   an adaptive budget would otherwise make slice sizes and delays depend on
-    ///   whatever machine the suite runs on.
     init(
         adaptiveBudget: Bool = true,
         configuration: Configuration = Configuration(),
@@ -187,10 +156,6 @@ actor ShareMetadataWorkScheduler {
         )
     }
 
-    /// Device-derived, self-correcting slice budget. Replaces the fixed
-    /// `maxItemsPerSlice`/`maxSliceDuration` constants: one number cannot be
-    /// right for both an Apple TV HD and an M-series iPad, and hard-coding the
-    /// safe end of that range is what made a large library take hours.
     private var budget: ShareMetadataBudget
     private let adaptiveBudget: Bool
 
@@ -251,8 +216,6 @@ actor ShareMetadataWorkScheduler {
         ensureWorker()
     }
 
-    /// Prioritizes the active profile's shares ahead of passive work retained for
-    /// other profiles. Urgent opened-item work remains globally first.
     func setPreferredAccountKeys(_ accountKeys: Set<String>) {
         preferredAccountKeys = accountKeys
         if let running,
@@ -312,8 +275,6 @@ actor ShareMetadataWorkScheduler {
         ensureWorker()
     }
 
-    /// Interrupts the account's current operation. Its queued work remains durable
-    /// and automatically resumes when `mayRun` becomes true again.
     func interrupt(accountKey: String) async {
         admissionGenerations[accountKey, default: 0] &+= 1
         if running?.work.accountKey == accountKey {
@@ -325,8 +286,6 @@ actor ShareMetadataWorkScheduler {
         ensureWorker()
     }
 
-    /// Holds an account closed across an external admission transition (scanner or
-    /// playback). Counted so nested transitions cannot resume each other early.
     func suspend(accountKey: String) async {
         guard jobs[accountKey] != nil else { return }
         suspensionCounts[accountKey, default: 0] += 1
@@ -339,8 +298,6 @@ actor ShareMetadataWorkScheduler {
         }
     }
 
-    /// Stops all passive and opened-item metadata work while the app is not active.
-    /// Durable queue entries remain in place and resume from the same position.
     func setBackgroundWorkAllowed(_ allowed: Bool) async {
         await setBackgroundWorkAllowed(allowed, revision: backgroundWorkRevision &+ 1)
     }
@@ -545,8 +502,6 @@ actor ShareMetadataWorkScheduler {
                 requeue(completedWork, resetAge: true)
                 continue
             }
-            // The registration that owned this work may have been replaced while it
-            // ran; if so, discard rather than requeue into the replacement (A3).
             guard registrationGenerations[work.accountKey, default: 0]
                     == queued.registrationGeneration else {
                 continue
@@ -554,25 +509,13 @@ actor ShareMetadataWorkScheduler {
 
             switch outcome {
             case .item:
-                // A served turn restarts age; requeue is generation-guarded.
                 if wasCancelled { requeue(completedWork, resetAge: true) }
             case .backlog(let result):
-                // Close the loop: correct the budget with what the slice's
-                // DEVICE-BOUND work actually cost, and re-read thermal/low-power
-                // state so a device that heats up mid-library is noticed rather
-                // than driven harder. A cancelled slice is not evidence about
-                // capacity, so it is not fed back; neither is a slice that did no
-                // device-bound work, since the remaining time was provider latency.
                 if !wasCancelled, adaptiveBudget, let sample = result.capacity {
                     let deviceBudget = ShareMetadataBudget.forCurrentDevice()
                     let corrected = budget.adjusted(
                         after: sample.elapsed, saturated: sample.saturated
                     )
-                    // A CONSTRAINED device (thermal pressure / Low Power Mode) is a
-                    // hard ceiling — a thermal event must immediately pull back a
-                    // budget that measurement had grown. An unconstrained device
-                    // only supplies the pacing; measured headroom decides the size,
-                    // otherwise the growth path could never take effect.
                     let ceiling = ShareMetadataBudget.isConstrained()
                         ? deviceBudget.itemsPerSlice
                         : ShareMetadataBudget.maximumItemsPerSlice
@@ -611,9 +554,6 @@ actor ShareMetadataWorkScheduler {
             && (queued.userRequested || automaticAccountKeys?.contains(queued.work.accountKey) != false)
     }
 
-    /// Tries every currently queued item once so one playback-blocked share cannot
-    /// starve runnable work from other accounts. Urgent opened-item work is globally
-    /// first; backlog order comes from the pure fairness policy.
     private func dequeueRunnableWork(
         workerID: UUID
     ) async -> (QueuedWork, Job)? {
@@ -666,22 +606,15 @@ actor ShareMetadataWorkScheduler {
                admissionGenerations[work.accountKey, default: 0] == admissionGeneration,
                registrationGenerations[work.accountKey, default: 0] == queued.registrationGeneration,
                suspensionCounts[work.accountKey, default: 0] == 0 {
-                // An enqueue may have landed while `mayRun` yielded the actor.
-                // Consume that duplicate before returning the admitted work.
                 _ = takeQueued(work)
                 noteAdmission(work)
                 return (queued, job)
             }
-            // Failed admission (blocked/suspended/replaced): preserve age; a stale
-            // registration is discarded by `requeue`'s generation guard.
             requeue(queued, resetAge: false)
         }
         return nil
     }
 
-    /// Records that `work` was actually admitted, updating the preferred-burst
-    /// counter. Only a real admission moves the counter, so a blocked account can
-    /// never consume the burst quota. Urgent work leaves the counter unchanged.
     private func noteAdmission(_ work: Work) {
         guard case .backlog(let accountKey) = work else { return }
         if preferredAccountKeys.contains(accountKey) {
@@ -712,10 +645,6 @@ actor ShareMetadataWorkScheduler {
         }
     }
 
-    /// Re-enqueues previously admitted/queued work, DISCARDING it if the account was
-    /// removed or its registration was replaced since the work was tagged (A3).
-    /// `resetAge` restarts the fairness age for a work item that just took a served
-    /// turn; a failed admission preserves the age so it keeps aging toward promotion.
     private func requeue(_ queued: QueuedWork, resetAge: Bool) {
         let accountKey = queued.work.accountKey
         guard jobs[accountKey] != nil,
@@ -783,7 +712,6 @@ actor ShareMetadataWorkScheduler {
         do {
             try await clock.sleep(for: duration)
         } catch {
-            // A cancelled worker exits at the loop condition.
         }
     }
 }

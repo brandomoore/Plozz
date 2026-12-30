@@ -2,7 +2,6 @@ import CoreModels
 import FeatureSyncCloud
 import Foundation
 
-/// Also fence a switch first seen after a relaunch or while sync was disabled.
 package struct LiveTVSyncAccount {
     private var wasSignedOut = false
 

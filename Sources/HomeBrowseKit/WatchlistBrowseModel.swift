@@ -9,7 +9,6 @@ public final class WatchlistBrowseModel {
         set {
             let saved = store.load()
             var updated = saved
-            // Preserve other synced choices even before their notification arrives.
             if newValue.filter != storedPreferences.filter { updated.filter = newValue.filter }
             if newValue.sort != storedPreferences.sort { updated.sort = newValue.sort }
             apply(updated)

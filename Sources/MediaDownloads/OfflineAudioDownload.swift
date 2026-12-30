@@ -2,8 +2,6 @@
 import AVFoundation
 import Foundation
 
-/// One video's durable transfer receipts survive failures in its extra soundtracks.
-/// The caller owns authorization, provider preparation, and network policy.
 public enum OfflineAudioDownload {
     public struct Track: Codable, Hashable, Sendable {
         public let id: Int
@@ -103,7 +101,6 @@ public enum OfflineAudioDownload {
             } else {
                 let alreadyTransferred = receipt.files.values.reduce(0, +)
                 let bytes = try await transfer(stage, file) { received, total in
-                    // Unknown remaining soundtrack sizes must not look complete.
                     await onProgress(alreadyTransferred + received, 0)
                 }
                 try await authorize()
@@ -153,8 +150,6 @@ public enum OfflineAudioDownload {
         let bytes = try fileSize(partial)
         guard bytes > 0 else { throw Failure.invalidReceipt }
         if FileManager.default.fileExists(atPath: destination.path) {
-            // A crash after the previous atomic move can leave an unpublished file.
-            // Its matching receipt still owns the inputs used to rebuild it.
             _ = try FileManager.default.replaceItemAt(destination, withItemAt: partial)
         } else {
             try FileManager.default.moveItem(at: partial, to: destination)

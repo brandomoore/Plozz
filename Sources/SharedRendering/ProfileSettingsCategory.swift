@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Profile-owned categories in a shared order, with platform-specific capabilities.
 public enum ProfileSettingsCategory: String, CaseIterable, Identifiable, Sendable {
     case playback
     case subtitles

@@ -4,7 +4,6 @@ import HomeBrowseKit
 import SharedRendering
 import SwiftUI
 
-/// The connected requests service supplies the viewer identity and its bound lookup together.
 struct MacHomeReleaseRequests {
     let identity: SeerRequestIdentity
     let revision: UUID
@@ -51,8 +50,6 @@ extension MacLibrary {
     }
 
     func upcomingValidity(scope: String, accounts: [ResolvedAccount]) -> @MainActor @Sendable () -> Bool {
-        // The loader checks twice per title. Reopening the whole household's
-        // credential vault here serializes every concurrent lookup on the UI thread.
         return { [weak self] in
             guard let self, active, releaseScope == scope else { return false }
             return accounts.allSatisfy { self.source($0.account.id)?.authorized == true }

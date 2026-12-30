@@ -41,8 +41,6 @@ enum SkipMarkerTrackLayout {
         let maximumHalfGap: CGFloat = 2
         let minimumInterval = minimumSectionWidth + 2 * maximumHalfGap
         var boundaries: [CGFloat] = [0]
-        // Contiguous clips share a single cut. Unlike a skip marker, even a
-        // short studio bumper is a separate, seekable item in the queue.
         if !clipDurations.isEmpty {
             let total = clipDurations.reduce(0, +)
             var elapsed: TimeInterval = 0
@@ -53,8 +51,6 @@ enum SkipMarkerTrackLayout {
             }
         }
         for range in ranges where clipDurations.isEmpty {
-            // Discard unreadable skip windows before measuring the remaining gaps.
-            // Otherwise a tiny window can erase the start of a long credits section.
             if omitShortRanges, minimumSectionWidth > 0,
                size.width * CGFloat(range.upperBound) - size.width * CGFloat(range.lowerBound) < minimumInterval {
                 continue
@@ -65,9 +61,6 @@ enum SkipMarkerTrackLayout {
         }
         boundaries.append(size.width)
         if minimumSectionWidth > 0, clipDurations.isEmpty {
-            // Inspect the remaining neighbors, including unmarked intervals. Removing
-            // both cuts around a tiny piece avoids replacing it with a misleading
-            // enlarged segment or a cut through its center.
             boundaries = boundaries.indices.compactMap { index in
                 guard index > 0, index < boundaries.count - 1 else { return boundaries[index] }
                 guard boundaries[index] - boundaries[index - 1] >= minimumInterval,
@@ -77,7 +70,6 @@ enum SkipMarkerTrackLayout {
         }
         let halfGaps = boundaries.indices.map { index -> CGFloat in
             guard index > 0, index < boundaries.count - 1 else { return 0 }
-            // Keep gaps centered on their time boundary without consuming tiny sections.
             return min(maximumHalfGap, min(
                 (boundaries[index] - boundaries[index - 1]) / 4,
                 (boundaries[index + 1] - boundaries[index]) / 4
@@ -97,7 +89,6 @@ enum SkipMarkerTrackLayout {
             let wider = max(left.width, right.width)
             let narrower = min(left.width, right.width)
             let corner = cornerSize(sectionWidth: wider, neighborWidth: narrower, height: size.height)
-            // Add optical space only on the wider side; leave fully rounded joins alone.
             let extra = min(
                 maximumExtraGap, size.height / 2 - corner.width,
                 wider / 4, (wider - narrower) / 2
@@ -118,7 +109,6 @@ enum SkipMarkerTrackLayout {
         let availableRadius = min(sectionWidth, neighborWidth) / 2 * 1.25
         let radius = min(height / 2, availableRadius)
         let reference = referenceHeight ?? height
-        // Grow the vertical curve with focus instead of stretching a nearly square middle.
         let verticalRadius = min(reference / 2, availableRadius) * (height / reference)
         let extra = sectionWidth > neighborWidth
             ? min(1.5, max(0, height - reference) * 3 / 16, (sectionWidth - neighborWidth) / 2)
@@ -205,7 +195,6 @@ enum SkipMarkerTrackLayout {
     }
 }
 
-/// Splits all three progress fills at legible skip boundaries without changing timing.
 struct PlayerSkipMarkerTrack: View, Equatable {
     let segments: [MediaSegment]
     let duration: TimeInterval

@@ -2,18 +2,10 @@ import Foundation
 import CoreModels
 import Observation
 
-/// Resolution state for a series (or unredirected season) detail page's resting
-/// Play target, driving the hero Play button, technical badges, playback
-/// pre-warming, and watched actions independently of whether the lazy episode
-/// browser has scrolled into view.
 public enum SeriesPlayResolution: Equatable, Sendable {
-    /// Opening target is not yet authoritatively resolved.
     case pending
-    /// Resolved to a playable library episode for the active source.
     case resolved(MediaItem)
-    /// Authoritatively resolved with no playable episode (genuinely empty).
     case empty
-    /// The opening season/container fetch failed; not authoritative emptiness.
     case failed(seasonID: String)
 
     public var target: MediaItem? {
@@ -32,12 +24,6 @@ public enum SeriesPlayResolution: Equatable, Sendable {
     }
 }
 
-/// Page-scoped series selection authority owned by ``ItemDetailViewModel``.
-///
-/// Kept as a dedicated `@Observable` object (referenced `@ObservationIgnored`
-/// from `ItemDetailViewModel`) so the hero observes only narrow selection
-/// changes instead of every episode-cache mutation or unrelated view-model
-/// property.
 @MainActor
 @Observable
 public final class DetailSeriesSelection {
@@ -126,8 +112,6 @@ public final class DetailSeriesSelection {
         update(playResolution: .pending, railTargetID: nil)
     }
 
-    /// Resolves the resting playable episode from an authoritative list of
-    /// library episodes for `series` (or an unredirected standalone `.season`).
     public static func resolveTarget(
         in episodes: [MediaItem],
         series: MediaItem,
@@ -158,8 +142,6 @@ public final class DetailSeriesSelection {
             : playable.first
     }
 
-    /// Resolves an episode matching a preserved `(season, episode)` ordinal
-    /// after an in-place cross-server source switch.
     internal static func resolveSwitchedTarget(
         season: Int,
         episode: Int,

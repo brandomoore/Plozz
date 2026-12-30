@@ -9,7 +9,6 @@ import PublicMetaDBService
 import SwiftUI
 
 #if !os(macOS)
-/// Keep the credential-bearing QR payload separate from its human-readable website.
 package struct TrackerPhoneEntryPanel<Controls: View>: View {
     package init(instruction: LocalizedStringKey?, qrPayload: String?, website: String, @ViewBuilder controls: () -> Controls) {
         self.instruction = instruction

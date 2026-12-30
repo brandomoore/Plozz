@@ -1,7 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Keeps the symbol's layout footprint while an action is waiting to run.
 public struct ActionProgressIcon: View {
     public let systemName: String
     public let isLoading: Bool

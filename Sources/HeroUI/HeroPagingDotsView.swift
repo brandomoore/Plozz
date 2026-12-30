@@ -4,31 +4,13 @@ import UIKit
 import CoreUI
 import FeatureHomeCore
 
-/// The hero's paging dots, drawn as Core Animation layers.
-///
-/// Every part of this animates: the gauge fills the active pill, and on a page
-/// change the pill morphs back to a dot while the next dot grows into a pill,
-/// with the window of dots sliding under them. Describing that to Core Animation
-/// once — rather than recomputing it on each frame — is what lets it run at the
-/// display's full rate while the app itself does nothing.
-///
-/// Layer identity is keyed on the slide index, so a dot that survives a page
-/// change keeps its layer and genuinely travels to its new place instead of one
-/// dot disappearing and another appearing where it landed.
 public final class HeroPagingDotsView: UIView {
     public struct Configuration: Equatable {
         public var count: Int
         public var activeIndex: Int
         public var autoAdvance: Bool
-        /// How far through the dwell the gauge already is.
         public var gaugeFraction: CGFloat
-        /// Seconds left in the dwell, or `nil` when it is not running — paused,
-        /// or auto-advance switched off — in which case the gauge holds still.
         public var gaugeRemaining: TimeInterval?
-        /// Identifies the countdown currently on screen. The monotonic guard
-        /// must not carry a fraction across two different dwells, or a stale
-        /// reading taken between a slide committing and its dwell resetting gets
-        /// locked in and the bar sits there part-full.
         public var rampID: String
 
         public init(
@@ -50,19 +32,10 @@ public final class HeroPagingDotsView: UIView {
 
     private typealias Metrics = HeroPagingIndicatorMetrics
 
-    /// One track layer per slide index, plus the fill that lives inside it.
-    ///
-    /// The fill is a CHILD of its dot rather than a single layer repositioned
-    /// between them. A shared fill carried the previous slide's width to the
-    /// next dot — so a page change flashed the new dot full before the ramp
-    /// restarted it — and it could not take part in the morph, because the dots
-    /// slide to their new places while it was being moved by hand.
     private var dotLayers: [Int: CALayer] = [:]
     private var fillLayers: [Int: CALayer] = [:]
     private var configuration: Configuration?
     private var tint: UIColor = .white
-    /// The ramp currently stated to Core Animation, so a restatement mid-slide
-    /// can pick up where that one has reached instead of jumping backwards.
     private var statedRamp: (id: String, fraction: CGFloat, remaining: TimeInterval, at: Date)?
 
     public override init(frame: CGRect) {
@@ -82,9 +55,6 @@ public final class HeroPagingDotsView: UIView {
         let pageChanged = previous?.activeIndex != configuration.activeIndex
             || previous?.count != configuration.count
         if previous?.count != configuration.count { invalidateIntrinsicContentSize() }
-        // A page change is the only thing worth animating the layout for. A
-        // gauge tick or a re-render with the same page must not restart the
-        // morph, or the dots would keep sliding on the spot.
         layoutDots(animated: pageChanged && previous != nil, tintChanged: tintChanged)
 
         let rampChanged = previous?.rampID != configuration.rampID
@@ -105,9 +75,6 @@ public final class HeroPagingDotsView: UIView {
         CGSize(width: contentWidth(), height: Metrics.dotSize)
     }
 
-    /// Width of the dot window as drawn: one wide pill, the rest circles, plus
-    /// the gaps. Reported so the row sizes itself rather than depending on
-    /// whatever width it happens to be given.
     private func contentWidth() -> CGFloat {
         guard let configuration, configuration.count > 0 else { return 0 }
         let visible = min(configuration.count, Metrics.maxVisible)
@@ -135,9 +102,6 @@ public final class HeroPagingDotsView: UIView {
             maxVisible: Metrics.maxVisible,
             edgeShrink: Metrics.edgeShrink
         )
-        // Centre the row. The window of dots changes width as the active pill
-        // grows and shrinks, and laying out from zero pinned that change to the
-        // leading edge, so the whole row shifted left instead of staying put.
         var totalWidth: CGFloat = 0
         for dot in layout {
             let isActive = dot.index == configuration.activeIndex
@@ -193,14 +157,11 @@ public final class HeroPagingDotsView: UIView {
             dotLayer.cornerRadius = slot.frame.height / 2
             dotLayer.opacity = 1
 
-            // The fill rides inside its dot, so the morph carries it for free.
             let fill = fillLayers[slot.dot.index] ?? makeFillLayer(in: dotLayer)
             if fillLayers[slot.dot.index] == nil {
                 fillLayers[slot.dot.index] = fill
             }
             if tintChanged { fill.backgroundColor = tint.cgColor }
-            // Geometry only — never animated, or the fill would slide around
-            // inside its dot during the page morph.
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             HeroPagingGauge.prepare(
@@ -214,17 +175,12 @@ public final class HeroPagingDotsView: UIView {
                 fill.isHidden = false
                 fill.opacity = 1
             } else if animated, !fill.isHidden, !isCollapsing {
-                // Shrink away with the pill that held it, instead of vanishing
-                // the instant the page turns.
                 HeroPagingGauge.collapse(
                     fill,
                     height: slot.frame.height,
                     duration: Metrics.morphDuration
                 )
             } else if !isCollapsing {
-                // An ordinary layout pass runs moments after a page change — it
-                // must leave a collapse alone rather than tearing it down, which
-                // is what made the bar disappear instantly instead of shrinking.
                 fill.isHidden = true
                 HeroPagingGauge.setStatic(
                     fill,
@@ -235,7 +191,6 @@ public final class HeroPagingDotsView: UIView {
             }
         }
 
-        // Dots that scrolled out of the window leave rather than vanish.
         for (index, dotLayer) in dotLayers where !liveIndices.contains(index) {
             dotLayers[index] = nil
             fillLayers[index] = nil
@@ -252,8 +207,6 @@ public final class HeroPagingDotsView: UIView {
 
     private func makeDotLayer(at frame: CGRect) -> CALayer {
         let dotLayer = CALayer()
-        // Seeded at its destination so a newly created dot doesn't animate in
-        // from the origin on its first layout.
         dotLayer.frame = frame
         dotLayer.cornerRadius = frame.height / 2
         dotLayer.backgroundColor = tint.withAlphaComponent(0.28).cgColor
@@ -287,7 +240,6 @@ public final class HeroPagingDotsView: UIView {
         CATransaction.commit()
 
         guard configuration.autoAdvance, let remaining = configuration.gaugeRemaining else {
-            // Auto-advance off, or the dwell is paused: hold where it stands.
             statedRamp = nil
             HeroPagingGauge.setStatic(
                 fill,
@@ -299,7 +251,6 @@ public final class HeroPagingDotsView: UIView {
         }
         let now = Date()
         var fraction = configuration.gaugeFraction
-        // Only a page change may send the gauge back to the start.
         if !restarting, let stated = statedRamp, stated.id == configuration.rampID {
             fraction = max(
                 fraction,
@@ -323,11 +274,6 @@ public final class HeroPagingDotsView: UIView {
 }
 #endif
 
-/// Hosts ``HeroPagingDotsView`` so a SwiftUI hero can use it.
-///
-/// The dots need no SwiftUI state of their own: everything they show is either
-/// given here or already running inside Core Animation, so a re-render only
-/// re-states the destination rather than driving a frame.
 public struct HeroPagingDotsRepresentable: UIViewRepresentable {
     public let configuration: HeroPagingDotsView.Configuration
     public let tint: UIColor

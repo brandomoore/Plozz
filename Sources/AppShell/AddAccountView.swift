@@ -7,7 +7,6 @@ import FeatureAuth
 import FeatureDiscovery
 import FeatureDiscoveryCore
 
-/// Chooses a provider and opens its connection flow before adding the account.
 struct AddAccountView: View {
     let deviceID: String
     let canReturnToApp: Bool
@@ -73,9 +72,6 @@ struct AddAccountView: View {
         self.onSkipSource = onSkipSource
         self.onCloseSetup = onCloseSetup
         self.onLeaveProvider = onLeaveProvider
-        // Seed the flow's starting screen. This also lets "Add Another Plex
-        // Account" enter Plex linking directly instead of returning to the
-        // provider chooser.
         _choice = State(initialValue: initialProvider)
         _plexAuthViewModel = State(initialValue: PlexAuthViewModel(
             service: PlexAuthService(deviceID: deviceID),
@@ -88,15 +84,11 @@ struct AddAccountView: View {
         ZStack {
             ZStack { pageContent }
                 .id(pageID)
-                // Resolve the page's geometry once at this boundary instead of
-                // pushing the transition down to independently hosted focus rows.
                 .geometryGroup()
                 .transition(pageTransition)
                 .allowsHitTesting(!isTransitioning)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Let overflowing scroll content reach the physical window edges. The
-        // window remains the final clip for the full-page directional push.
         .ignoresSafeArea(.container, edges: .vertical)
         .onChange(of: plexAuthViewModel.phase) { _, phase in
             continueToPreparedPlexPage(for: phase)
@@ -478,9 +470,6 @@ private struct ProviderChoiceRow: View {
             HStack(spacing: 24) {
                 ProviderBrandMark(provider: provider, size: 64)
 
-                // Provider names are brands: rendered verbatim so they are never
-                // extracted as translatable copy, and derived from the provider so a
-                // caller can't pass a name that disagrees with the logo beside it.
                 Text(verbatim: provider.displayName)
                     .font(.system(size: 32, weight: .semibold))
 

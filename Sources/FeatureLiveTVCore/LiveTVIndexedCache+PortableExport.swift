@@ -3,7 +3,6 @@ import Foundation
 
 public struct LiveTVPortableGuideMappingExport: Sendable {
     public let mappings: [String: LiveTVPortableGuideMapping]
-    /// Missing local metadata is not a user-authored mapping removal.
     public let unresolvedChannelIDs: Set<String>
 }
 
@@ -32,8 +31,6 @@ extension LiveTVIndexedCache {
         return .init(mappings: mappings, unresolvedChannelIDs: Set(overrides.keys).subtracting(mappings.keys))
     }
 
-    /// Only identity hints associated with user-authored state leave this actor.
-    /// Cached payloads from a previous endpoint cannot assert current identity.
     public func portableSyncIdentityHints(
         configuration: LiveTVSourcesConfiguration, channelIDs: Set<String>
     ) throws -> [String: LiveTVPortableChannelIdentityHint] {

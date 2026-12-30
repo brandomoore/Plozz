@@ -3,8 +3,6 @@ import Foundation
 
 // MARK: - OAuth device-code DTOs
 
-/// Response to `POST /oauth/device/code`: the code the user types plus polling
-/// parameters.
 public struct TraktDeviceCode: Decodable, Sendable, Equatable {
     public let deviceCode: String
     public let userCode: String
@@ -21,7 +19,6 @@ public struct TraktDeviceCode: Decodable, Sendable, Equatable {
     }
 }
 
-/// Response to the token endpoints (`/oauth/device/token`, `/oauth/token`).
 public struct TraktTokenResponse: Decodable, Sendable, Equatable {
     public let accessToken: String
     public let refreshToken: String
@@ -35,7 +32,6 @@ public struct TraktTokenResponse: Decodable, Sendable, Equatable {
         case createdAt = "created_at"
     }
 
-    /// Converts the response into the persisted token shape.
     public var tokens: TraktTokens {
         TraktTokens(
             accessToken: accessToken,
@@ -47,7 +43,6 @@ public struct TraktTokenResponse: Decodable, Sendable, Equatable {
 
 // MARK: - User
 
-/// Subset of `GET /users/settings` we use to show who's connected.
 public struct TraktUserSettings: Decodable, Sendable, Equatable {
     public let user: User
 
@@ -56,7 +51,6 @@ public struct TraktUserSettings: Decodable, Sendable, Equatable {
         public let name: String?
     }
 
-    /// Prefer the username over the display name.
     public var displayName: String {
         return user.username
     }
@@ -64,8 +58,6 @@ public struct TraktUserSettings: Decodable, Sendable, Equatable {
 
 // MARK: - Scrobble DTOs
 
-/// External database ids for a movie/show/episode, as Trakt expects them.
-/// Only the ids we can resolve are sent; the rest stay `nil` and are omitted.
 struct TraktIDs: Codable, Equatable, Sendable {
     var trakt: Int?
     var imdb: String?
@@ -93,12 +85,10 @@ struct TraktEpisodeRef: Codable, Equatable, Sendable {
     var ids: TraktIDs
 }
 
-/// Body for `POST /scrobble/{start,pause,stop}`.
 struct TraktScrobbleBody: Encodable, Equatable {
     var movie: TraktMovieRef?
     var show: TraktShowRef?
     var episode: TraktEpisodeRef?
-    /// Watched percentage, 0...100.
     var progress: Double
 
     var diagnosticDescription: String {
@@ -200,7 +190,6 @@ struct TraktWatchlistItem: Sendable {
     let providerOrder: Int
 }
 
-/// One show in the account's hidden `dropped` section.
 struct TraktDroppedShowEntry: Decodable, Sendable {
     let hiddenAt: String
     let show: TraktWatchlistTitle

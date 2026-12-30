@@ -2,8 +2,8 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Plex does not reliably retain extra offsets. Only explicitly classified
-/// extras receive a local fallback, isolated by profile, account and server user.
+/// Plex does not reliably retain resume positions for extras. Only confirmed extras qualify for
+/// local fallback.
 actor PlexExtraWatchState {
     private let store: LocalMediaWatchStore
     private var classifications: [String: Bool] = [:]

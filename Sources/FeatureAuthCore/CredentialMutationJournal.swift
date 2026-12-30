@@ -9,12 +9,8 @@ public enum CredentialMutationKind: String, Codable, Equatable, Sendable {
 }
 
 public enum CredentialMutationPhase: String, Codable, Equatable, Sendable {
-    /// Pending immutable credential/trust/child items are being validated. The
-    /// active pointer has not moved and this phase may be rolled back.
     case staged
-    /// The journal and active pointer moved together in one durable state write.
     case prepared
-    /// The new pointer is authoritative; old item cleanup may finish after crash.
     case committed
 }
 
@@ -25,8 +21,6 @@ public struct CredentialMutationEntry: Codable, Equatable, Sendable {
     public let previousRevision: CredentialRevision?
     public let pendingRevision: CredentialRevision?
     public let pendingChildItemIDs: [CredentialChildItemID]
-    /// A previous credential known to be undecodable by this build. Once the new
-    /// pointer commits, recovery may delete its raw vault item without decoding it.
     public let rawCredentialRevisionToDiscard: CredentialRevision?
     public let createdAt: Date
     public var phase: CredentialMutationPhase
@@ -63,18 +57,11 @@ private struct CredentialMutationIndexState: DurableLocalStateValue, Equatable {
     var mutations: [CredentialMutationEntry] = []
 }
 
-/// Durable active-revision index and crash-recovery journal.
-///
-/// `markPrepared` changes the journal phase and active account pointer in one
-/// `DurableLocalStateStore` replacement. A crash therefore sees either staged
-/// pending items that are safe to roll back, or an authoritative pointer that
-/// must finish committing and retire the previous revision.
+/// Commit the prepared phase and active pointer atomically so crash recovery can distinguish a safe
+/// rollback from a replacement it must finish.
 public final class CredentialMutationJournal: @unchecked Sendable {
     private static let maximumMutationCount = 128
     private static let maximumChildItemCount = 16
-    /// Plozz has one process-wide writer. Sharing this lock across instances
-    /// prevents a stale in-memory snapshot from replacing another instance's
-    /// just-committed index update during tests, recovery, or composition churn.
     private static let processLock = NSLock()
 
     private let store: DurableLocalStateStore

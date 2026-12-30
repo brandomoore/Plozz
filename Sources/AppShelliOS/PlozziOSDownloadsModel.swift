@@ -125,9 +125,6 @@ final class PlozziOSDownloadsModel {
     private var artworkNeedsRefresh = true
     @ObservationIgnored
     private var artworkRefreshRevision: UInt64 = 0
-    /// `records` indexed by identity key. `cachedRecord(forSelectedVersionOf:)` is
-    /// called from SwiftUI `body` (menus are built as cards render), so the linear
-    /// scan it replaces ran per card per frame during a scroll.
     @ObservationIgnored
     private var recordsByKey: [String: DownloadedMediaRecord] = [:]
     @ObservationIgnored
@@ -154,8 +151,6 @@ final class PlozziOSDownloadsModel {
             persistPolicy()
         }
     }
-    /// Aggregate offline-download cap expressed in megabits/sec for settings UI.
-    /// `nil` means unlimited.
     var maximumDownloadMegabitsPerSecond: Int? {
         didSet {
             policy.maximumBytesPerSecond =
@@ -397,7 +392,6 @@ final class PlozziOSDownloadsModel {
                     where tracked[record.identityKey] == record.createdAt
                         && (record.status.isActive || record.status == .completed) {
                         guard self.acceptsNewWork else { return }
-                        // Completed videos can still own optional subtitle work.
                         await queue.pause(identityKey: record.identityKey, reason: .manual)
                     }
                     await self.reload()
@@ -491,9 +485,9 @@ final class PlozziOSDownloadsModel {
     func quiesceForProfileSwitch() async {
         beginProfileTransition()
         guard let queue else { return }
-        // In-flight request construction may be blocked on a provider indefinitely.
-        // The two-phase enqueue path rechecks `acceptsNewWork` before persistence and
-        // after deferred persistence, so switching profiles never waits for it.
+        // A provider can block request construction indefinitely. Profile switches rely on
+        // enqueue rechecking admission around persistence rather than waiting for
+        // construction.
         await queue.suspendScheduling()
         while true {
             let active = (await registry?.all() ?? []).filter {
@@ -509,33 +503,20 @@ final class PlozziOSDownloadsModel {
         }
     }
 
-    /// Any downloaded copy of this title, regardless of version. For "does this
-    /// title exist offline?" questions.
     func record(for item: MediaItem) async -> DownloadedMediaRecord? {
         await registry?.record(for: item)
     }
 
-    /// The downloaded copy of the item's **selected version**, so a download
-    /// button reflects the version actually chosen: with 4K selected and only
-    /// 1080p on disk this correctly reports "not downloaded" and lets the 4K be
-    /// fetched alongside it.
     func record(forSelectedVersionOf item: MediaItem) async -> DownloadedMediaRecord? {
         await registry?.record(for: item, versionID: item.selectedVersionID)
     }
 
-    /// Synchronous in-memory lookup for the item's SELECTED version, for callers
-    /// that must answer without awaiting (building a menu as it opens). `records`
-    /// is the already-loaded published snapshot, so this needs no actor hop.
     func cachedRecord(forSelectedVersionOf item: MediaItem) -> DownloadedMediaRecord? {
         guard !recordIndex.isEmpty else { return nil }
         if item.kind == .episode, item.explicitSourceSelection {
             return DownloadMediaIdentity.selectedRecord(for: item, in: fallbackRecords(forSourceID: item.id))
                 .flatMap { recordIndex.record(forKey: $0.identityKey) }
         }
-        // An item can carry SEVERAL identities (the same title on more than one
-        // server), so match the registry's own resolution rather than assuming a
-        // single key — otherwise a download made from one server is invisible to
-        // a card resolved through another.
         guard let versionID = item.selectedVersionID, !versionID.isEmpty else {
             return cachedRecord(for: item)
         }
@@ -585,9 +566,6 @@ final class PlozziOSDownloadsModel {
         )
     }
 
-    /// Synchronous version-agnostic lookup for visual status surfaces. When an
-    /// episode row has no explicit version selected, any downloaded copy satisfies
-    /// its badge just as the registry's authoritative `record(for:)` lookup does.
     func cachedRecord(for item: MediaItem) -> DownloadedMediaRecord? {
         guard !recordIndex.isEmpty else { return nil }
         let identities = MediaItemIdentity.identities(for: item)
@@ -599,7 +577,6 @@ final class PlozziOSDownloadsModel {
            let record = recordIndex.record(forKey: MediaIdentityKey.string(for: identity)) {
             return record
         }
-        // Match the registry: exact copies across all identities precede versioned copies.
         if let key = keys.compactMap({ recordsByIdentityKey[$0]?.first?.identityKey }).min() {
             return recordIndex.record(forKey: key)
         }
@@ -686,8 +663,6 @@ final class PlozziOSDownloadsModel {
         )
     }
 
-    /// Builds every request before persisting any record, then commits the whole
-    /// season/show batch in one registry transaction.
     @discardableResult
     func enqueueBatch(
         groups: [BatchGroup],
@@ -806,11 +781,6 @@ final class PlozziOSDownloadsModel {
         return trackerWatchHistory()?.project(item) ?? item
     }
 
-    /// A playback-ready item reconstructed from a downloaded record, enriched
-    /// with the series/season/episode context captured at download time so the
-    /// offline player can order episodes and show "S1 · E5"-style metadata. The
-    /// reconstructed identity (`id` + account) matches what the offline resolver
-    /// keys the pinned file by, so it plays straight from disk.
     func playbackItem(for record: DownloadedMediaRecord) -> MediaItem? {
         guard var item = detailItem(for: record) else { return nil }
         item.parentTitle = record.snapshot.seriesTitle
@@ -821,8 +791,6 @@ final class PlozziOSDownloadsModel {
         return item
     }
 
-    /// Finds the downloaded record that a live/reconstructed item refers to,
-    /// matching on the portable source id + account captured in the snapshot.
     func downloadedRecord(matching item: MediaItem) -> DownloadedMediaRecord? {
         let candidates = OfflineMode.shared.isEnabled ? playableRecords : records
         return candidates.first { record in
@@ -836,10 +804,6 @@ final class PlozziOSDownloadsModel {
         }
     }
 
-    /// Previous/next **completed** downloaded episodes of the same show as
-    /// `item`, in season/episode order — the basis for fully offline
-    /// "watch the whole show" autoplay. Returns `nil` when `item` isn't a
-    /// downloaded episode, so online playback keeps its provider-based neighbors.
     func offlineNeighborItems(
         for item: MediaItem
     ) -> (previous: MediaItem?, next: MediaItem?)? {
@@ -863,8 +827,6 @@ final class PlozziOSDownloadsModel {
         return (previous, next)
     }
 
-    /// The completed, playable episodes of the show that `record` belongs to,
-    /// ordered by season then episode (reusing the grouped library ordering).
     private func orderedSeriesEpisodes(
         containing record: DownloadedMediaRecord
     ) -> [DownloadedMediaRecord] {
@@ -1005,8 +967,6 @@ final class PlozziOSDownloadsModel {
         }
     }
 
-    /// Capture another supplied image before giving up on a new download.
-    /// This does not change detail-page backdrop selection or existing files.
     static func artworkReferences(
         for item: MediaItem, policy: ArtworkPresentationPolicy
     ) -> [ArtworkReference] {
@@ -1143,7 +1103,6 @@ final class PlozziOSDownloadsModel {
                 if let unattachedFile { await artworkIndex.removeUnattachedFile(at: unattachedFile) }
                 return
             } catch PlozziOSDownloadArtwork.Failure.unavailable where role == .logo {
-                // A title need not have a wordmark. Recheck on the next active artwork refresh.
                 continue
             } catch {
                 complete = false
@@ -1454,7 +1413,6 @@ final class PlozziOSDownloadsModel {
         await reload()
     }
 
-    /// Total bytes stored across completed and in-flight downloads.
     var totalBytesDownloaded: Int64 {
         records.reduce(0) { $0 + $1.bytesDownloaded }
     }
@@ -1479,8 +1437,6 @@ final class PlozziOSDownloadsModel {
         transferMetricsByKey[record.identityKey]
     }
 
-    /// Removes many records as a single unit (a whole season, a whole show, or
-    /// everything), cancelling any in-flight transfer, then reloads once.
     func remove(_ toRemove: [DownloadedMediaRecord]) async {
         guard let queue, !toRemove.isEmpty else { return }
         for record in toRemove {
@@ -1489,18 +1445,14 @@ final class PlozziOSDownloadsModel {
         await reload()
     }
 
-    /// Cancels and deletes every download for this profile.
     func removeAll() async {
         await remove(records)
     }
 
-    /// Cancels every in-flight/queued/paused transfer, leaving completed
-    /// downloads in place.
     func cancelActiveTransfers() async {
         await remove(activeTransfers)
     }
 
-    /// Pauses every actively transferring or queued download.
     func pauseAllActive() async {
         guard let queue else { return }
         for record in records
@@ -1512,7 +1464,6 @@ final class PlozziOSDownloadsModel {
         await reload()
     }
 
-    /// Resumes every paused or failed download.
     func resumeAllPaused() async {
         guard queue != nil else { return }
         for record in records
@@ -1770,9 +1721,6 @@ final class PlozziOSDownloadsModel {
         }
     }
 
-    /// A lifecycle or profile transition can land while request construction or
-    /// queue persistence is awaiting another actor. Records are persisted without
-    /// starting transport, then activated only after current state is rechecked.
     private func activateEnqueued(
         _ records: [DownloadedMediaRecord],
         using queue: DownloadQueue
@@ -1826,8 +1774,6 @@ final class PlozziOSDownloadsModel {
                previous.status == record.status,
                record.status == .downloading || record.status == .preparing {
                 guard acceptsNewWork, progressReloadTask == nil else { return }
-                // Network callbacks may arrive hundreds of times per second.
-                // Publish the latest snapshot at most four times per second.
                 progressReloadTask = Task { @MainActor [weak self] in
                     do {
                         try await Task.sleep(for: .milliseconds(250))
@@ -1886,7 +1832,6 @@ final class PlozziOSDownloadsModel {
             } catch {
                 return
             }
-            // Identical progress reloads can share a lookup, but a newer visit or record cannot.
             guard acceptsNewWork, !Task.isCancelled,
                   artworkRevision == artworkRefreshRevision, records == refreshed else { return }
             artworkFiles = files

@@ -3,7 +3,6 @@ import CoreModels
 import Foundation
 import Observation
 
-/// Keeps Mozz's line animation cadence while Plozz owns lyrics lookup and caching.
 @MainActor
 @Observable
 final class LyricsController {

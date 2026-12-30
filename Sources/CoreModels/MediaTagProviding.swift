@@ -1,7 +1,6 @@
 import Foundation
 
-/// Only providers whose video catalog carries freeform title tags participate.
-/// A candidate page can be sparse: its cursor counts server records, not matches.
+/// The cursor counts server records, not tag matches, so a sparse page need not be the last.
 public protocol MediaTagProviding: MediaProvider {
     func tagCandidates(_ tag: String, in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage
 }

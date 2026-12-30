@@ -77,7 +77,6 @@ struct PlozziOSHeroKeyboardControls: UIViewControllerRepresentable {
         @objc private func editingEnded(_ notification: Notification) {
             guard let window = viewIfLoaded?.window,
                   (notification.object as? UIView)?.window === window else { return }
-            // Let a replacement text field acquire focus before reclaiming idle Home input.
             DispatchQueue.main.async { [weak self] in self?.updateResponder() }
         }
 

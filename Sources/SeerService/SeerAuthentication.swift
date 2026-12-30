@@ -17,7 +17,6 @@ public struct SeerAuthenticatedAccount: Sendable {
     public var mediaUserID: String?
 }
 
-/// A fresh, cookie-isolated login transaction. Passwords are never persisted.
 public actor SeerAuthentication {
     public enum Failure: Error, Equatable {
         case quickConnectUnavailable
@@ -63,7 +62,8 @@ public actor SeerAuthentication {
         let (_, response) = try await http.sendRaw(endpoint, baseURL: baseURL)
         try Task.checkCancellation()
         switch response.statusCode {
-        // A missing secret is rejected before this read-only route contacts Jellyfin.
+        // Seerr rejects a missing secret with 400 before contacting Jellyfin, so this
+        // response confirms the route exists.
         case 400: value.jellyfinQuickConnect = true
         case 404: value.jellyfinQuickConnect = false
         case 401, 403: throw AppError.unauthorized
@@ -236,7 +236,6 @@ public actor SeerAuthentication {
     }
 }
 
-/// All Seerr traffic uses the selected credential and refuses cross-origin redirects.
 struct SeerCredentialHTTPClient: HTTPClient {
     let underlying: HTTPClient
     let config: SeerConfig

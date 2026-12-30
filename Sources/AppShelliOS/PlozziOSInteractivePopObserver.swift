@@ -2,14 +2,6 @@
 import SwiftUI
 import UIKit
 
-/// Reports the enclosing navigation controller's interactive back-swipe.
-///
-/// The detail page's hero grows with a vertical overscroll (pull-to-stretch,
-/// mirroring Home). During an edge back-swipe the system's pan can deliver a
-/// small vertical component to the page's scroll view as well, so the hero
-/// starts stretching and rebounding while the finger is still moving the page
-/// horizontally. Freezing the pull for the duration of the pop gesture keeps the
-/// hero fixed; a normal vertical overscroll still stretches it.
 struct PlozziOSInteractivePopObserver: UIViewRepresentable {
     @Binding var isActive: Bool
 

@@ -13,8 +13,8 @@ extension View {
         modifier(MacAppearance(model: model))
     }
 
-    /// Apply inside each split column, never above NavigationSplitView: an
-    /// explicit scheme there pins its AppKit hosts to their initial appearance.
+    /// Setting the scheme above NavigationSplitView pins its AppKit hosts to their initial
+    /// appearance. Apply it inside each column instead.
     func macContentScheme() -> some View {
         modifier(MacContentScheme())
     }
@@ -62,7 +62,6 @@ struct MacPageBackground: View {
     var body: some View {
         Group {
             if gradient {
-                // Smaller surfaces show the center of Home's mesh, not a compressed copy.
                 let canvas = MacRootView.defaultWindowSize
                 Color.clear.overlay {
                     ThemeMesh.mesh(colors: ThemeMesh.meshColors(tint: nil, palette: palette))
@@ -188,7 +187,6 @@ private struct MacSetupProfiles: View {
             .accessibilityHidden(selected != nil)
 
             if let selected {
-                // Keep the same line breaks when the prompt takes over the moving label.
                 let label = MacProfileChoiceLabel(profile: selected, size: layout.avatarSize, namespace: identity,
                                                   drawsIdentity: inPrompt, nameWidth: tileWidth)
                 let prompt = MacChooserPrompt(identity: label, size: size, fromGrid: selectedFromGrid)
@@ -208,7 +206,6 @@ private struct MacSetupProfiles: View {
         .transaction(value: selected?.id) { transaction in
             transaction.animation = reduceMotion ? nil : .smooth(duration: 0.36)
             guard let flight, selected != nil else { return }
-            // A fast PIN submission can advance to a new challenge during the same flight.
             transaction.addAnimationCompletion(criteria: .removed) {
                 if self.flight == flight { self.flight = nil }
             }
@@ -440,7 +437,6 @@ private struct MacSourceGroup: View {
     @ScaledMetric(relativeTo: .headline) private var minimumTileWidth: CGFloat = 184
 
     var body: some View {
-        // Keep pairs aligned, but allow the three Debug sources to share a row.
         let minimum = providers.count == 3 ? minimumTileWidth : max(220, minimumTileWidth)
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(palette.secondaryText)
@@ -735,7 +731,6 @@ final class MacViewer {
         musicPlayer = fresh.musicPlayer
         spoilers = fresh.spoilers
         detailPage = fresh.detailPage
-        // The running player and tracker services hold these two model references.
         playback.reloadStoredValues()
         subtitles.reloadStoredValues()
     }

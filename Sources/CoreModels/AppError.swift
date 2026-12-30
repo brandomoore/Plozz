@@ -1,43 +1,21 @@
 import Foundation
 
-/// The single error type surfaced to feature/UI code.
-///
-/// Provider and networking layers translate their low-level failures into one
-/// of these cases so the UI can render consistent, friendly states without
-/// knowing about HTTP status codes or `URLError`.
 public enum AppError: Error, Equatable, Sendable {
-    /// Could not reach the server (offline, DNS, timeout, refused).
     case serverUnreachable
-    /// Server reachable but returned an unexpected/invalid response.
     case invalidResponse
-    /// Credentials/token rejected (HTTP 401/403). Triggers re-auth.
     case unauthorized
-    /// The account login is valid, but this server profile requires a fresh PIN proof.
     case profilePINRequired(accountID: String, revision: CredentialRevision)
-    /// The provider explicitly restricted access (HTTP 451), not evidence of a bad password.
     case accessRestricted
-    /// Username/password sign-in was rejected by the server.
     case invalidCredentials
-    /// The requested resource does not exist (HTTP 404).
     case notFound
-    /// The request conflicts with the server's current state (HTTP 409). For
-    /// some endpoints — notably Trakt's `/scrobble` — a 409 means "already
-    /// recorded" and is a *success*, so it is surfaced as a distinct case
-    /// instead of the generic `.invalidResponse` so callers can treat it that way.
+    /// Trakt's scrobble endpoint uses HTTP 409 for an already recorded play, which counts as
+    /// success.
     case conflict
-    /// The server asked us to slow down (HTTP 429), optionally saying for how
-    /// long. Distinct from `.invalidResponse` because answering a rate limit
-    /// with more requests is the one response guaranteed to make it worse.
     case rateLimited(retryAfter: TimeInterval?)
-    /// Quick Connect is disabled on the server.
     case quickConnectUnavailable
-    /// The Quick Connect code expired before the user approved it.
     case quickConnectExpired
-    /// The operation was cancelled by the user.
     case cancelled
-    /// A decoding/encoding problem.
     case decoding
-    /// Anything else, with a non-sensitive message.
     case unknown(String)
 
     public var requiresSignIn: Bool {
@@ -49,7 +27,6 @@ public enum AppError: Error, Equatable, Sendable {
         return requiresSignIn || self == .accessRestricted
     }
 
-    /// Stop queued reads for this account, not just the item that failed.
     public var interruptsAccountReads: Bool {
         switch self {
         case .rateLimited, .unauthorized, .profilePINRequired, .cancelled: return true
@@ -57,16 +34,6 @@ public enum AppError: Error, Equatable, Sendable {
         }
     }
 
-    /// Whether this represents a *transport-level* failure — we never reached a
-    /// server that could give us a real answer (offline, DNS, TLS, timeout,
-    /// connection refused), the request was cancelled, or the session token was
-    /// rejected (which a re-auth will fix). It is **not** a definitive verdict
-    /// about the resource.
-    ///
-    /// Used by the lyrics layer to decide whether a "no lyrics" outcome is
-    /// trustworthy enough to cache: a `notFound`/`invalidResponse` from a
-    /// reachable server is authoritative, but a `serverUnreachable` is just
-    /// noise we must retry later rather than remember.
     public var isTransportFailure: Bool {
         switch self {
         case .serverUnreachable, .cancelled, .unauthorized, .profilePINRequired, .rateLimited:
@@ -77,13 +44,6 @@ public enum AppError: Error, Equatable, Sendable {
         }
     }
 
-    /// A short, user-facing message safe to display.
-    ///
-    /// `LocalizedStringResource` rather than `String` so these survive
-    /// translation: a `String` reaching `Text` renders verbatim and is invisible
-    /// to the String Catalog, which would leave every error message English
-    /// forever. This is Foundation-only, so `CoreModels` stays a dependency-free
-    /// leaf. Semantic keys because "Cancelled." is far too generic to key on.
     public var userMessage: LocalizedStringResource {
         switch self {
         case .serverUnreachable:
@@ -170,13 +130,6 @@ public enum AppError: Error, Equatable, Sendable {
     }
 }
 
-/// Whether a failed identity check means the stored credential is actually bad.
-///
-/// Signing someone out is destructive and, for a tracker, unrecoverable without
-/// a fresh OAuth round trip on a TV remote. Only the server saying "this
-/// credential is rejected" justifies it. Anything else — offline, DNS, timeout,
-/// a 500, a malformed body, a cancelled task — says nothing about the token, and
-/// discarding it there turns a momentary network blip into a permanent sign-out.
 public enum CredentialRejection {
     public static func discardsStoredCredential(_ error: Error) -> Bool {
         switch error {
@@ -192,7 +145,6 @@ public enum CredentialRejection {
         case is CancellationError:
             return false
         default:
-            // An unclassified error is not evidence against the credential.
             return false
         }
     }

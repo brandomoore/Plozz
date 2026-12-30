@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// A palette choice shared by profile avatars and appearance settings.
 public struct ColorSwatchButton: View {
     private let title: LocalizedStringResource
     private let color: Color

@@ -2,7 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// One bounded report per guide batch; never retain addresses, identities, payloads or error descriptions.
 final class IPTVGuideDiagnostics {
     @TaskLocal static var request: Request?
 
@@ -102,7 +101,6 @@ final class IPTVGuideDiagnostics {
         fallbackCounts[reason, default: 0] += channels
     }
 
-    /// Channels whose whole window the saved guide index answered, with no provider request.
     func indexed(channels: Int) { indexedChannels += channels }
 
     func finish(rows: Int? = nil, error: (any Error)? = nil) {

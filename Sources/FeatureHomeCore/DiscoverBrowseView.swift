@@ -2,7 +2,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Feed state and controls are shared; each shell supplies its existing media rail.
 public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHeader: View>: View {
     @State private var modelState = LazyViewState<DiscoverBrowseModel>()
     private let makeModel: @MainActor () -> DiscoverBrowseModel
@@ -38,8 +37,6 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
         let model = modelState.value(makeModel)
         ScrollView {
             #if os(iOS)
-            // Only five feeds. Keep their horizontal scroll positions when they leave the
-            // screen; the unbounded lists of posters inside each rail are still lazy.
             VStack(spacing: 0) {
                 scrollHeader
                 VStack(alignment: .leading, spacing: metrics.rowSpacing) {
@@ -55,8 +52,6 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
             }
             .padding(.bottom, 24)
             #else
-            // A lazy vertical stack culls still-visible rows beyond Search's inset
-            // viewport. Keep the five rail containers; their poster lists stay lazy.
             VStack(alignment: .leading, spacing: metrics.rowSpacing) {
                 if !embeddedInSearch {
                     @Bindable var browse = model
@@ -81,7 +76,6 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
         #endif
         .task(id: isActive ? model.filters.availableNow : nil) {
             guard isActive else { return }
-            // A rapid clear can reopen Browse before cancelled rows release their loading flags.
             let previous = pendingLoad
             let task = Task {
                 await previous?.value
@@ -170,7 +164,6 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
     }
     #endif
 
-    /// Keep the same scrolling rail when Search covers it, but cancel its pending page.
     private struct DiscoverRailPagination<Content: View>: View {
         let isActive: Bool
         let endID: String?
@@ -183,8 +176,6 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
             content(endID != nil ? { @MainActor in requestedEnd = endID } : nil)
                 .task(id: isActive && pageCommitted ? requestedEnd : nil) {
                     guard isActive, pageCommitted, let requestedEnd else { return }
-                    // A filtered first page may still end at the preview's last
-                    // card. Honor that edge after commit, not a stale shorter rail.
                     if requestedEnd == endID { await load() }
                     if !Task.isCancelled, self.requestedEnd == requestedEnd { self.requestedEnd = nil }
                 }
@@ -193,7 +184,6 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
 
 }
 
-/// A rail can be on screen while the footer under its placeholders is still off screen.
 private struct EmptyDiscoverPagination: ViewModifier {
     let nextPage: Int?
     let load: () async -> Void
@@ -202,8 +192,8 @@ private struct EmptyDiscoverPagination: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
-            // Keep one task until the rail gains a match, fails, or leaves the
-            // viewport. Rekeying at every page can cancel the backfill itself.
+            // Keying the task by page number can cancel its own backfill before the
+            // rail finds a match.
             .task(id: isVisible && nextPage != nil) {
                 if isVisible, nextPage != nil { await load() }
             }

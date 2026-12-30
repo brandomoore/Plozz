@@ -1,9 +1,5 @@
 import Foundation
 
-/// HTTP/WebDAV-specific failures retained inside the HTTP adapter boundary.
-///
-/// Associated diagnostic text is never included in `description`, because
-/// callers may construct it from untrusted server responses.
 public enum TransportError: Error, Equatable, Sendable {
     case invalidOrigin(reason: String)
     case crossOriginRedirectRejected(from: String, to: String)

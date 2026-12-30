@@ -2,7 +2,6 @@ import Foundation
 import CoreModels
 import FeatureAuthCore
 
-/// One trusted startup session, never a cache for switching users.
 public struct AutomaticSignInStore {
     struct Session: Codable {
         struct ProfileAccess: Codable, Equatable {
@@ -98,7 +97,6 @@ public struct AutomaticSignInStore {
     }
 
     func disable() throws {
-        // Fail closed even if Keychain deletion is temporarily unavailable.
         blockRestoration()
         try invalidate()
     }

@@ -27,8 +27,6 @@ public struct TVBrowseLayoutButton: View {
     }
 }
 
-/// The browser owns paging and selection. Only the leading column scrolls;
-/// resolve the preview from the live results, never a retained copy of a title.
 public struct TVMediaList<Header: View, Rows: View, Footer: View>: View {
     let item: MediaItem?
     let spoilers: SpoilerSettings

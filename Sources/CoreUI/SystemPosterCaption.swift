@@ -191,7 +191,6 @@ struct SystemPosterCaption: UIViewRepresentable {
     }
 }
 
-/// The single-line marquee shared by native posters and player episode cards.
 public final class NativePosterCaptionLine: UIView {
     private let label = UILabel()
     private let placeholder = UIView()
@@ -302,8 +301,6 @@ public final class NativePosterCaptionLine: UIView {
             centersShortText: centersShortText, horizontalInset: horizontalInset)
         guard next != motion else { return }
         motion = next
-        // The model stays at rest; removing this one animation restores it
-        // immediately, including when a long scroll is interrupted by focus.
         label.layer.removeAnimation(forKey: Self.animationKey)
         let width = contentWidth
         let inset = min(max(0, horizontalInset), bounds.width / 2)
@@ -323,7 +320,6 @@ public final class NativePosterCaptionLine: UIView {
                 fade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
                 fade.locations = [0, NSNumber(value: edge), NSNumber(value: 1 - edge), 1]
             } else {
-                // Edge-aligned poster captions keep the leading glyph visible at rest.
                 fade.colors = rightToLeft
                     ? [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor]
                     : [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]

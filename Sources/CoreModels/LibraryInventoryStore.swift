@@ -4,16 +4,14 @@ import Foundation
 import OSLog
 #endif
 
-/// Library names are shared by profiles using the same authorized server viewer,
-/// not by profiles using different users on the same server. This is a display
-/// cache; callers must resolve current authorization before reading it.
+/// Resolve authorization before reading cached library names. Different users on the same server
+/// must not share this cache.
 public final class LibraryInventoryStore: @unchecked Sendable {
     public static let shared = LibraryInventoryStore()
 
     private struct Entry: Codable {
         let libraries: [MediaLibrary]
         let updatedAt: Date
-        // Live publication order only; an entry restored from disk cannot validate a handoff.
         var sequence: Int?
         private enum CodingKeys: String, CodingKey { case libraries, updatedAt }
     }
@@ -62,8 +60,6 @@ public final class LibraryInventoryStore: @unchecked Sendable {
         return readEntries()[scope(account)]?.libraries
     }
 
-    /// Always contacts the provider. A newer completed answer wins, but merely
-    /// starting (and then cancelling) a refresh does not discard an older one.
     public func refresh(
         for account: ResolvedAccount,
         load: @Sendable () async throws -> [MediaLibrary]
@@ -71,7 +67,6 @@ public final class LibraryInventoryStore: @unchecked Sendable {
         try await refresh(for: account, inventory: { $0 }, load: load).value
     }
 
-    /// Start ordering at the actual provider read, not later when Home consumes it.
     package func refresh<Value: Sendable>(
         for account: ResolvedAccount, inventory: @Sendable (Value) -> [MediaLibrary],
         load: @Sendable () async throws -> Value
@@ -118,7 +113,6 @@ public final class LibraryInventoryStore: @unchecked Sendable {
         let denied = error?.deniesLibraryAccess == true
         guard denied || libraries != nil else { return }
         published[request.scope] = request.sequence
-        // Retire the prior witness even if encoding the replacement display entry fails.
         entries?[request.scope]?.sequence = nil
         var values = readEntries()
         if denied {
@@ -127,7 +121,6 @@ public final class LibraryInventoryStore: @unchecked Sendable {
             return
         }
         guard let libraries else { return }
-        // Do not persist artwork URLs, credentials, or merged cross-account routes.
         let names = libraries.prefix(512).map {
             MediaLibrary(
                 id: $0.id, title: $0.title, kind: $0.kind,
@@ -147,8 +140,8 @@ public final class LibraryInventoryStore: @unchecked Sendable {
 
     package func scope(_ resolved: ResolvedAccount) -> String {
         let account = resolved.account
-        // A Plex Home token is reissued on profile activation. Its verified
-        // viewer ID plus the persisted login revision is the reusable identity.
+        // Plex Home reissues tokens on profile activation. The verified viewer ID and
+        // persisted login revision identify reusable entries across activations.
         let revision = account.server.provider == .plex && resolved.plexHomeUserID != nil
             ? account.credentialRevision : resolved.credentialRevision
         let fields = [

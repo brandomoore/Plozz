@@ -1,12 +1,5 @@
 import Foundation
 
-/// Pure-Swift, read-only NFSv3 client.
-///
-/// Composes the XDR + ONC-RPC layers into the small set of operations Plozz's
-/// scanner and player need: resolve the mount, browse directories, stat files,
-/// read bounded ranges. Mirrors the layering discipline of the SMB/WebDAV
-/// references — all protocol logic is offline-testable because the socket lives
-/// behind ``RPCConnectionFactory``.
 public struct NFSClient: Sendable {
     private let host: String
     private let credential: AuthUnixCredential
@@ -14,9 +7,6 @@ public struct NFSClient: Sendable {
     private let timeout: Duration
     private let connectionFactory: any RPCConnectionFactory
 
-    /// Public entry point. `nfsPort` overrides the nfsd port (from an explicit
-    /// `nfs://host:port`); nil resolves it via portmap (falling back to 2049).
-    /// Uses the default `NWConnection` transport and a plain `AUTH_UNIX` identity.
     public init(host: String, nfsPort: UInt16? = nil, timeout: Duration = .seconds(20)) {
         self.init(
             host: host,
@@ -27,8 +17,6 @@ public struct NFSClient: Sendable {
         )
     }
 
-    /// Full initializer — the DI seam tests use to inject a stubbed
-    /// ``RPCConnectionFactory`` (and, if needed, a specific credential).
     init(
         host: String,
         credential: AuthUnixCredential,
@@ -43,12 +31,8 @@ public struct NFSClient: Sendable {
         self.connectionFactory = connectionFactory
     }
 
-    /// Mounts `exportPath` (e.g. `/volume1/media`) and returns a session bound to
-    /// the resolved root file handle, a dedicated NFS connection, and the
-    /// credential flavor the export advertised.
     public func mount(exportPath: String) async throws -> NFSMountSession {
-        // 1. portmap → mountd port (mountd is dynamic in NFSv3, so it MUST be
-        //    resolved via portmap; there is no well-known fallback).
+        // NFSv3 assigns mountd a dynamic port with no well-known fallback.
         guard let mountPort = try await resolvePort(
             program: NFSProgram.mount,
             version: NFSProgram.mountVersion
@@ -56,10 +40,8 @@ public struct NFSClient: Sendable {
             throw NFSError.mountFailed(.notSupported)
         }
 
-        // 2. MOUNT MNT → root file handle + the credential the export accepts.
         let mounted = try await performMount(exportPath: exportPath, mountPort: mountPort)
 
-        // 3. Resolve nfsd port (explicit override, else portmap, else 2049).
         let nfsPort: UInt16
         if let nfsPortOverride {
             nfsPort = nfsPortOverride
@@ -84,14 +66,6 @@ public struct NFSClient: Sendable {
 
     // MARK: - EXPORT (showmount -e)
 
-    /// MOUNT EXPORT (procedure 5): the server's advertised export list, so
-    /// onboarding can offer real export paths instead of making the user guess
-    /// one. Returns the export dirpaths; the per-export access-group lists are
-    /// decoded (to stay in sync with the wire) but discarded.
-    ///
-    /// Both list loops are bounded because the reply is server-controlled: a
-    /// malformed or hostile mountd must not be able to make this allocate or spin
-    /// without limit.
     public func listExports() async throws -> [String] {
         guard let mountPort = try await resolvePort(
             program: NFSProgram.mount,
@@ -103,8 +77,7 @@ public struct NFSClient: Sendable {
         defer { Task { await connection.close() } }
         let client = RPCClient(connection: connection)
 
-        // EXPORT takes no arguments and, unlike MNT, returns the export list
-        // directly (no leading mountstat3).
+        // Unlike MNT, EXPORT returns the list directly without a leading mount status.
         var decoder = try await client.call(
             program: NFSProgram.mount,
             version: NFSProgram.mountVersion,
@@ -113,14 +86,6 @@ public struct NFSClient: Sendable {
             arguments: Data()
         )
 
-        // exports  = *exportnode           (each link prefixed by a "value follows" bool)
-        // exportnode { dirpath; groups; }
-        // groups   = *name                 (same linked-list encoding)
-        //
-        // On a cap breach we THROW rather than break: a break would leave the XDR
-        // cursor mid-stream, so a hostile server that overruns a cap could make the
-        // remaining bytes (and thus later export names) misparse. Fail closed to
-        // match the readdir parser's `.malformedResponse` discipline.
         var exports: [String] = []
         var nodeCount = 0
         while try decoder.decodeBool() {
@@ -141,7 +106,6 @@ public struct NFSClient: Sendable {
 
     // MARK: - portmap
 
-    /// GETPORT for a program over TCP. Returns nil when unregistered (port 0).
     private func resolvePort(program: UInt32, version: UInt32) async throws -> UInt16? {
         let connection = try await connectionFactory.connect(
             host: host,
@@ -195,8 +159,6 @@ public struct NFSClient: Sendable {
         }
         let handle = try decoder.decodeFileHandle()
 
-        // auth_flavors<>: pick the credential the export actually advertises so
-        // an AUTH_NONE-only export doesn't fail every subsequent AUTH_UNIX call.
         let flavorCount = try decoder.decodeUInt32()
         var flavors: [UInt32] = []
         for _ in 0..<min(flavorCount, 16) {

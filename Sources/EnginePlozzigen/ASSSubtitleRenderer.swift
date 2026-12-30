@@ -11,8 +11,6 @@ struct ASSSubtitleEvent: Hashable, Sendable {
 
     static func appendPackets(_ packet: String, start: Double, end: Double, to events: inout [Self]) {
         guard !packet.isEmpty else { return }
-        // Aether normally emits one packet per cue. Splitting every long override
-        // string into Characters and rebuilding it stalls the presentation thread.
         if !packet.utf8.contains(10) {
             events.append(.init(packet: packet, start: start, end: end))
         } else {
@@ -40,8 +38,6 @@ struct ASSSubtitleDocument: Sendable {
         let bytes = header.utf8
         guard bytes.count > limit else { return header }
         guard bytes.count <= 32 * 1_024 * 1_024 else { throw ASSSubtitleRenderError.allocation }
-        // Some Matroska tracks store megabytes of authoring comments in CodecPrivate.
-        // Preserve the other sections verbatim (in particular embedded font data).
         var result: [UInt8] = []
         var inEvents = false
         var start = bytes.startIndex
@@ -67,8 +63,6 @@ enum ASSSubtitleRenderError: Error {
     case initialization, invalidCanvas, invalidBitmap, allocation
 }
 
-/// Libass state never leaves this actor. Rendering is admitted one frame at a
-/// time by the driver, so expensive karaoke cannot queue behind the video clock.
 actor ASSSubtitleRasterizer {
     private var context: Context?
     private var identity: String?
@@ -193,7 +187,6 @@ actor ASSSubtitleRasterizer {
                 throw ASSSubtitleRenderError.allocation
             }
             guard let library = ass_library_init() else { throw ASSSubtitleRenderError.initialization }
-            // Native diagnostics may contain embedded font names or subtitle text.
             ass_set_message_cb(library, { _, _, _, _ in }, nil)
             guard let renderer = ass_renderer_init(library) else {
                 ass_library_done(library)
@@ -328,7 +321,6 @@ struct ASSSubtitleFramePacer {
             nextTime = time
         }
         let next = nextTime ?? time
-        // Advance from the frame slot, not the display tick, to preserve fractional video rates.
         nextTime = time - next < interval ? next + interval : time + interval
         lastTime = time
         return true
@@ -336,7 +328,6 @@ struct ASSSubtitleFramePacer {
 
     mutating func complete(renderSeconds: Double) {
         guard let lastTime, renderSeconds.isFinite else { return }
-        // Leave at least 30% of the interval for the software video and audio pipelines.
         nextTime = max(nextTime ?? lastTime, lastTime + min(renderSeconds / 0.7, 0.25))
     }
 }
@@ -402,23 +393,17 @@ final class ASSSubtitleRenderer {
     }
 
     private func renderPendingFrame() {
-        // The display link owns cadence. A hard 1/60 cutoff skips alternating
-        // ticks on 59.94 Hz displays; libass itself uses millisecond timestamps.
         guard pending == nil, let document, let time = requestedTime,
               lastTime.map({ abs(time - $0) >= 0.001 }) ?? true else { return }
         let crossedBoundary = nextCueBoundary.flatMap { boundary in
             lastTime.map { $0 < boundary && boundary <= time } == true ? boundary : nil
         }
-        // The pacer tracks the requested horizon, not the cue actually drawn.
-        // Consume every pending edge inside the lookahead before pacing animation.
         let scheduledEdge = scheduled ? crossedBoundary.flatMap {
             time - $0 <= Self.scheduleLookahead ? $0 : nil
         } : nil
         guard scheduledEdge != nil || pacer.admit(time, frameRate: frameRate, cueBoundary: nextCueBoundary) else { return }
         if scheduledEdge == nil { requestedTime = nil }
         let revision = revision, events = events, eventSnapshotRevision = eventSnapshotRevision, rasterizer = rasterizer
-        // A scheduled frame has a real presentation deadline; drawing it faster
-        // must not change its timestamp. Snap cue edges to the authored instant.
         let renderTime = scheduled ? (scheduledEdge ?? time) : renderLead.time(for: time)
         lastTime = scheduled ? renderTime : time
         let started = ProcessInfo.processInfo.systemUptime

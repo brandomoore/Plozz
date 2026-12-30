@@ -2,42 +2,10 @@
 import SwiftUI
 import CoreUI
 
-/// A connected, segmented "pick one of a few" control for the Settings detail
-/// pane.
-///
-/// Unlike ``SettingsOptionPicker`` (separate pills), this draws a single rounded
-/// track split into segments — the iOS segmented idiom — so a short, fixed
-/// choice (e.g. a subtitle mode: Off / On / Forced Only) reads unmistakably as
-/// one multiple-choice control, distinct from the chevroned navigation rows and
-/// the switch toggles.
-///
-/// ## Interaction (press to commit — focus and selection are decoupled)
-/// This behaves like every other tvOS control, because on tvOS focus is purely
-/// spatial: moving focus across the segments changes **nothing**; you press
-/// **Select** to commit the focused segment. A left press at the leading edge
-/// just leaves the control back to the master list (standard), and moving
-/// up/down to a neighbouring control never grabs the wrong value because focus
-/// doesn't drive selection.
-///
-/// ## Look (monochrome, theme-aware)
-/// Two independent, non-competing indicators:
-/// * **Focus** — the segment you're on wears the same theme-aware bright thumb
-///   as every other Settings row (WHITE thumb + black text in dark themes, BLACK
-///   thumb + white text in light themes), without enlarging the control.
-/// * **Selection** — the chosen segment carries a trailing checkmark (matching
-///   other settings choices), with no colour. Only the selected segment makes
-///   room for the mark; selection animates that space between segments.
-///
-/// Best for 2–5 short options. For long labels or many options prefer a menu or
-/// a vertical list instead.
 struct SettingsSegmentedPicker<Option: Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
     let title: (Option) -> LocalizedStringResource
-    /// Reports the option under focus as the user moves across the segments —
-    /// before any Select/commit — and `nil` when focus leaves the control. Lets a
-    /// caller mirror the focused option's own description live, decoupled from
-    /// `selection` (which only changes on Select).
     var onFocusedOptionChange: ((Option?) -> Void)? = nil
 
     @FocusState private var focusedOption: Option?
@@ -73,11 +41,7 @@ struct SettingsSegmentedPicker<Option: Hashable>: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selection)
         }
         .scrollClipDisabled()
-        // English fits without scrolling; longer translations scroll the focused
-        // segment fully into view instead of drawing beyond the detail pane.
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Surface focus movement so a caller can live-update a description of the
-        // focused option — decoupled from selection, which only changes on Select.
         .onChange(of: focusedOption) { _, newValue in
             onFocusedOptionChange?(newValue)
         }
@@ -100,9 +64,6 @@ struct SettingsSegmentedPicker<Option: Hashable>: View {
         }
     }
 
-    /// Press-to-commit segment styling. Focus draws the theme-aware bright thumb
-    /// (decoupled from selection); a merely-selected segment keeps a brighter
-    /// label + checkmark on the plain track.
     private struct SegmentButtonStyle: ButtonStyle {
         let isSelected: Bool
 
@@ -117,8 +78,6 @@ struct SettingsSegmentedPicker<Option: Hashable>: View {
             @Environment(\.colorScheme) private var colorScheme
             @Environment(\.themePalette) private var palette
 
-            // Theme-aware focus thumb, mirroring `SettingsFocusButtonStyle`:
-            // invert against the background so the highlight reads in every theme.
             private var focusThumbFill: Color { colorScheme == .dark ? .white : .black }
             private var focusThumbText: Color { colorScheme == .dark ? .black : .white }
 
@@ -128,9 +87,6 @@ struct SettingsSegmentedPicker<Option: Hashable>: View {
                 return palette.secondaryText
             }
 
-            // Selection wears a subtle neutral fill (no colour) so the chosen
-            // segment reads as a soft inset chip even from across the room; the
-            // focus thumb still overrides it as the bright theme-aware highlight.
             private var segmentFill: Color {
                 if isFocused { return focusThumbFill }
                 if isSelected { return palette.primaryText.opacity(0.14) }

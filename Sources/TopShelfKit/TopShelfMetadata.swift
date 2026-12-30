@@ -48,7 +48,6 @@ enum TopShelfMetadata {
             append("Content Rating", [cleaned([metadata.officialRating, item.officialRating]).first])
         }
         let people = metadata.people.isEmpty ? item.people : metadata.people
-        // Unwatched guest appearances can reveal plot points just like episode titles.
         if !hidesText {
             append("Cast", Array(people.filter(\.isCast).prefix(3).map { Optional($0.name) }))
         }

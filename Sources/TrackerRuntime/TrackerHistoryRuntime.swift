@@ -99,8 +99,6 @@ extension TrackerHistoryHost {
                     },
                     makeSession: { [weak self, weak tracker] selectedScope, permitsDelivery in
                         guard let self else { throw TrackerHistoryError.scopeChanged }
-                        // Enrollment rechecks the full profile; a delivery session
-                        // may only compare and apply to selected media shares.
                         let sharesOnly = !selectedScope.accounts.isEmpty
                             && selectedScope.accounts.allSatisfy { $0.providerKind == .mediaShare }
                         return self.makeTrackerHistoryImportSession(

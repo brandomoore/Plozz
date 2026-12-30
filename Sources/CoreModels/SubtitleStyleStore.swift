@@ -1,13 +1,8 @@
 import Foundation
 import Observation
 
-/// Profile appearance, optional library-category overrides, and an independent
-/// Live TV look. Live TV inherits the base until explicitly customized.
 public struct SubtitleStylePreferences: Codable, Equatable, Sendable {
-    /// The profile-wide appearance, applied to any category without an override.
     public var base: SubtitleStyle
-    /// Per-content-type appearance overrides. Empty today (global-only); a present
-    /// entry replaces `base` whole for that category.
     public var overrides: [SubtitleContentCategory: SubtitleStyle]
     public var liveTV: SubtitleStyle?
 
@@ -21,7 +16,6 @@ public struct SubtitleStylePreferences: Codable, Equatable, Sendable {
         self.liveTV = liveTV
     }
 
-    /// The appearance for a category: its override if present, else the base.
     public func resolved(for category: SubtitleContentCategory) -> SubtitleStyle {
         base.applyingAppearance(overrides[category])
     }
@@ -30,9 +24,8 @@ public struct SubtitleStylePreferences: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case base, overrides, liveTV }
 
-    /// Tolerant decode so a blob written before `overrides` existed (or with a
-    /// missing `base`) still decodes using the historical custom baseline.
-    /// A saved blob is never treated as a newly created profile.
+    /// A saved profile with no base field uses the custom baseline, not the system captions
+    /// default for new profiles.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.base = try c.decodeIfPresent(SubtitleStyle.self, forKey: .base) ?? .default
@@ -41,9 +34,6 @@ public struct SubtitleStylePreferences: Codable, Equatable, Sendable {
     }
 }
 
-/// Persists subtitle **appearance** (`SubtitleStyle`) per profile. The appearance
-/// half extracted from the retired `CaptionSettingsStore`, and the source of
-/// truth that drives the live renderer (`liveSubtitles.style`).
 public protocol SubtitleStyleStoring: Sendable {
     func load() -> SubtitleStylePreferences
     func save(_ preferences: SubtitleStylePreferences)
@@ -54,13 +44,10 @@ public final class SubtitleStyleStore: SubtitleStyleStoring, @unchecked Sendable
     private let key: String
     private let namespace: String?
 
-    /// The `UserDefaults` base key subtitle appearance persists under.
     public static let storageKey = "com.plozz.subtitleStyle"
     public static let legacyLiveStyleStorageKey = "com.plozz.liveSubtitleStyle"
     public static let didChangeNotification = Notification.Name("com.plozz.subtitleStyle.changed")
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the un-suffixed key; other profiles pass their `Profile.id`.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.namespace = namespace
@@ -82,9 +69,6 @@ public final class SubtitleStyleStore: SubtitleStyleStoring, @unchecked Sendable
         }
     }
 
-    /// One-time seed from the retired `CaptionSettings` blob: if this profile has
-    /// no persisted appearance yet but did save the old combined model, adopt its
-    /// custom look (size / colour / background / edge) as the base.
     private func migrateFromLegacyIfNeeded() {
         guard defaults.data(forKey: key) == nil,
               let legacy = LegacyCaptionSettings.load(from: defaults, namespace: namespace) else {
@@ -106,7 +90,6 @@ public final class SubtitleStyleStore: SubtitleStyleStoring, @unchecked Sendable
                 defaults.set(data, forKey: key)
                 NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
             }
-            // The canonical override wins, and disabling it must not revive the old key.
             defaults.removeObject(forKey: legacyKey)
         } catch {
             NSLog("Plozz: could not migrate the legacy Live TV subtitle style; retained the original settings.")
@@ -116,19 +99,12 @@ public final class SubtitleStyleStore: SubtitleStyleStoring, @unchecked Sendable
 
 // MARK: - Observable model
 
-/// Observable wrapper so the settings screen / in-player editor can two-way bind
-/// the subtitle appearance and have changes persisted + broadcast to the live
-/// renderer. `style` is the library base; Live TV can inherit it or use its own look.
 @MainActor
 @Observable
 public final class SubtitleStyleModel {
-    /// The profile-wide appearance (the base). Two-way bindable; edits persist and
-    /// flow to any active player via the live overlay.
     public var style: SubtitleStyle {
         didSet { persist() }
     }
-    /// Per-content-type overrides. Empty today; persisted alongside `style` so
-    /// adding per-category editing later needs no store change.
     public private(set) var overrides: [SubtitleContentCategory: SubtitleStyle] {
         didSet { persist() }
     }
@@ -159,7 +135,8 @@ public final class SubtitleStyleModel {
     public init(store: SubtitleStyleStoring = SubtitleStyleStore()) {
         self.store = store
         let prefs = store.load()
-        // Hydration must not invoke the optional property's persistence observer.
+        // Assign backing storage during hydration to avoid triggering the optional
+        // property's persistence observer.
         self._style = prefs.base
         self._overrides = prefs.overrides
         self._liveTVStyle = prefs.liveTV
@@ -174,8 +151,6 @@ public final class SubtitleStyleModel {
         if let storeObserver { NotificationCenter.default.removeObserver(storeObserver) }
     }
 
-    /// The appearance to render for a content category: its override if present,
-    /// else the global base. Today always the base (overrides empty).
     public func resolved(for category: SubtitleContentCategory) -> SubtitleStyle {
         style.applyingAppearance(overrides[category])
     }
@@ -201,7 +176,6 @@ public final class SubtitleStyleModel {
 private extension SubtitleStyle {
     func applyingAppearance(_ appearance: Self?) -> Self {
         guard var appearance else { return self }
-        // ASS handling is a single profile preference, not part of a separate look.
         appearance.overridesASSStyling = overridesASSStyling
         return appearance
     }

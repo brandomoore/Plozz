@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// One cache per grant. The slot ID also separates a post-write read from a still-running old read.
 actor MDBListRatingCache<Value: Sendable> {
     struct Key: Hashable, Sendable {
         let viewer: WatchMutationServerScope?
@@ -31,7 +30,6 @@ actor MDBListRatingCache<Value: Sendable> {
         do {
             return try await readCurrent(key, client: client, load: load)
         } catch MDBListCatalogError.stateChanged {
-            // A concurrent write retired the slot, not the viewer. Join the new read once.
             return try await readCurrent(key, client: client, load: load)
         }
     }

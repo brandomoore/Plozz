@@ -44,7 +44,6 @@ final class NavigationDestinationFocusHandoff {
     }
 }
 
-/// Reports the content's actual presentation, not the earlier selection write.
 struct NavigationDestinationPresentationAnchor: UIViewControllerRepresentable {
     let destination: NavigationRailDestination
     let request: NavigationDestinationFocusHandoff.Request?
@@ -122,8 +121,6 @@ struct NavigationDestinationPresentationAnchor: UIViewControllerRepresentable {
                 stop()
                 return
             }
-            // The first callback precedes rendering. The next crosses that commit,
-            // so focus cannot redraw the old page before the new surface is painted.
             guard crossedFrame else {
                 crossedFrame = true
                 return

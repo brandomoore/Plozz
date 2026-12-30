@@ -5,18 +5,6 @@ import Security
 #endif
 
 #if canImport(Security)
-/// Keychain storage for one tracker's OAuth tokens, shared by every tracker.
-///
-/// Each tracker used to carry its own byte-identical copy of this — same query
-/// shape, same JSON coding, same namespacing — and every copy wrote a
-/// `…ThisDeviceOnly` item with no synchronizable attribute. That is the
-/// strictest possible setting: it not only skips iCloud Keychain, it forbids it.
-/// So signing into a tracker on one device left every other device signed out,
-/// while the servers those devices talk to synced fine.
-///
-/// On new installations, pending or declined iCloud consent selects device-only
-/// storage. Existing installations retain their historical sign-in behavior.
-/// Tokens are still never written outside the Keychain or logged.
 public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendable {
     private let service: String
     private let baseAccount: String
@@ -40,8 +28,6 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
                                  fallbackToPerUser: false),
             allowsSync: {
                 #if os(macOS)
-                // Mac uses a local Keychain item; the opt-in CloudKit channel
-                // handles transfer without a synchronizable Keychain write.
                 false
                 #else
                 SyncSetupFeatureFlag().allowsAutomaticSignInSync
@@ -117,9 +103,6 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
             "keychain.read account=\(account) source=none "
             + "attrSynchronizable=\(synchronizableAttribute(account))"
         )
-        // Nothing synced yet. A device that signed in before this existed still
-        // holds a device-local item; adopt it so switching storage doesn't read
-        // as being signed out, and so it reaches this account's other devices.
         guard let raw = local.string(for: account),
               let token = decode(raw)
         else { return nil }
@@ -161,8 +144,6 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
             SyncedTokenRegistry.shared.noteChanged()
             try local.removeValue(for: Self.localAuthenticationKey(account))
             try local.removeValue(for: account)
-            // Never the token itself — only whether the synced write landed and
-            // whether the item reads back as synchronizable.
             FanoutDiagnostics.emit(
                 "keychain.sync account=\(account) write=ok "
                 + "readback=\(synced.string(for: account) == nil ? "miss" : "hit") "
@@ -176,9 +157,6 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
         }
     }
 
-    /// What the Keychain actually recorded for the item, which is the only way to
-    /// tell a platform that accepted `kSecAttrSynchronizable` from one that
-    /// quietly stored a local item instead.
     static func storedSynchronizable(service: String, account: String) -> String {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -210,9 +188,7 @@ public final class SyncedTokenBox<Token: Codable & Sendable>: @unchecked Sendabl
             return
         }
         try synced.removeValue(for: account)
-        // A failed legacy deletion must not report a successful sign-out.
         try local.removeValue(for: account)
-        // Deliberate: this must sign the account's other devices out too.
         SyncedTokenRegistry.shared.markSignedOut(
             .init(service: service, account: account)
         )

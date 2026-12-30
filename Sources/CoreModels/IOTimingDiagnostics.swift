@@ -1,8 +1,5 @@
 import Foundation
 
-/// Opt-in synchronous cache and artwork timings, including Release builds. Requires both
-/// `PLZIO=1` and `PLZXMEM=1`; output joins `Library/Caches/plzxmem.log`.
-/// Only the diagnostic emission moves off-thread, never the measured operation.
 public enum IOTimingDiagnostics {
     public enum Label: String, Sendable {
         case identityModelLoad = "identity.model.load"
@@ -49,8 +46,6 @@ public enum IOTimingDiagnostics {
 
     private static let output = Output()
 
-    /// Executes exactly once on the caller's thread and preserves thrown errors.
-    /// Counts are collected only when enabled and after the measured interval.
     public static func measure<Result>(
         _ label: Label,
         minimumDurationNanoseconds: UInt64 = 0,
@@ -107,8 +102,6 @@ public enum IOTimingDiagnostics {
         }
     }
 
-    /// The admission lock never covers formatting or output. A slow file/stdout
-    /// consumer drops new records instead of retaining an unbounded backlog.
     final class Output: @unchecked Sendable {
         private let lock = NSLock()
         private let queue = DispatchQueue(label: "com.plozz.io-timing.output", qos: .utility)

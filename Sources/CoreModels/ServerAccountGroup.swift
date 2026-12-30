@@ -30,8 +30,6 @@ public func serverGroups(from accounts: [Account]) -> [ServerAccountGroup] {
     groupedAccounts(accounts, key: serverKey(for:), name: { $0.server.name })
 }
 
-/// Display grouping only. Connection management and profile mutations still
-/// address individual roots. Never compare credential revisions or secrets here.
 public func libraryPickerGroups(from accounts: [Account]) -> [ServerAccountGroup] {
     func endpoint(_ account: Account) -> String? {
         let url = account.server.baseURL
@@ -41,7 +39,6 @@ public func libraryPickerGroups(from accounts: [Account]) -> [ServerAccountGroup
     }
     return groupedAccounts(accounts, key: { account in
         guard let host = endpoint(account) else { return serverKey(for: account) }
-        // Guest sessions have an empty username, distinct from a named "guest".
         return [host, account.userID, account.userName].reduce("smb-picker:") {
             $0 + "\($1.utf8.count):\($1)"
         }
@@ -78,8 +75,6 @@ private func groupedAccounts(_ accounts: [Account], key: (Account) -> String,
 }
 
 public func serverKey(for account: Account) -> String {
-    // Playlist paths and credentials are deliberately absent from the public origin.
-    // The saved account ID also survives editing or reconnecting the source.
     if account.server.provider == .iptv { return "iptv|\(account.id)" }
     let url = account.server.baseURL
     let host = url.host?.lowercased() ?? url.absoluteString

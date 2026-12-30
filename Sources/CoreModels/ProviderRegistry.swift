@@ -1,14 +1,9 @@
 import Foundation
 
-/// Immutable identity required by providers that own Plozz-local media state.
-///
-/// The account and profile are both explicit so delayed work never consults
-/// whichever profile happens to be active when it eventually executes.
 public struct LocalMediaContext: Hashable, Sendable {
     public let accountID: String
     public let profileID: String
     public let profileNamespace: String?
-    /// Effective server viewer, which may differ from the account's owner.
     public let serverUserID: String?
 
     public init(accountID: String, profileID: String, profileNamespace: String?, serverUserID: String? = nil) {
@@ -19,19 +14,12 @@ public struct LocalMediaContext: Hashable, Sendable {
     }
 }
 
-/// Complete, immutable input used to construct one provider instance.
-///
-/// `session` carries runtime-only credential material. Cache identity comes only
-/// from the stable account id, random credential revision, and relevant local
-/// profile id; secrets are never interpolated into a key or description.
 public struct ProviderResolutionContext: Equatable, Sendable {
     public let session: UserSession
     public let accountID: String
     public let credentialRevision: CredentialRevision
     public let localMediaContext: LocalMediaContext?
     public let trackerWatchHistory: TrackerWatchHistory?
-    /// Live cloud credential lookup fenced to this account and credential
-    /// revision by the runtime. Kept out of cache identity and diagnostics.
     public let cloudTokenResolver: (@Sendable () async throws -> String?)?
     public let embyConnectionToken: (@Sendable () async throws -> String)?
 
@@ -59,8 +47,8 @@ public struct ProviderResolutionContext: Equatable, Sendable {
               lhs.localMediaContext == rhs.localMediaContext,
               lhs.trackerWatchHistory === rhs.trackerWatchHistory else { return false }
         if lhs.session.server.provider == .silo, rhs.session.server.provider == .silo {
-            // Silo resolves rotating bearer material through the credential store.
-            // The random revision still fences a different login, not a refresh.
+            // Silo reads rotating tokens from the credential store. The revision
+            // distinguishes logins, not bearer refreshes.
             var left = lhs.session
             var right = rhs.session
             left.accessToken = ""
@@ -85,37 +73,18 @@ public enum ProviderResolutionError: Error, Equatable, Sendable {
     case localMediaContextRequired(ProviderKind)
 }
 
-/// Resolves immutable account/profile context into a concrete `MediaProvider`.
-///
-/// This is the indirection that lets the composition root stay
-/// provider-agnostic: feature code and `AppShell` ask a resolver for "the
-/// provider for this context" without importing any specific provider module.
 public protocol ProviderResolving: Sendable {
     func provider(for context: ProviderResolutionContext) throws -> any MediaProvider
 }
 
-/// Optional capability a provider adopts to release long-lived connection state
-/// (open sockets, an SMB session) when the registry evicts it — on account
-/// removal, a token refresh, or a factory re-registration. Detected via
-/// `provider as? ProviderTeardown`; providers that hold no such state (or whose
-/// state is released by ARC) simply don't conform and are dropped as before.
 public protocol ProviderTeardown: Sendable {
-    /// Best-effort release of connection state. Safe to call more than once.
     func teardown() async
 }
 
-/// Updates routes without discarding playback state or leaving retained
-/// consumers bound to an address the user removed.
 public protocol ServerAddressUpdating: Sendable {
     func updateServerAddresses(_ alternatives: [URL])
 }
 
-/// A registry mapping `ProviderKind` → provider factory.
-///
-/// The composition root (`AppShell`) registers the concrete factories it links
-/// (today: `.jellyfin`, `.emby`, `.plex`, and `.mediaShare`). Adding another backend is a one-line
-/// `register(.someKind, …)` at the composition root — **no change** to this
-/// type, `AppState`, or any feature module.
 public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
     public typealias Factory = @Sendable (ProviderResolutionContext) throws -> any MediaProvider
 
@@ -132,20 +101,11 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
     }
 
     private var factories: [ProviderKind: Factory] = [:]
-    /// Vending the *same* provider instance for a context is essential, not just
-    /// an optimization:
-    /// a provider owns long-lived connection state (e.g. Plex's resolved/cached
-    /// base URL). Rebuilding it on every `provider(for:)` call — which happens
-    /// constantly as SwiftUI reads `AppState`'s computed provider properties —
-    /// would re-run connection discovery (a burst of reachability probes) on
-    /// every screen open, accumulating sockets until the connection pool chokes.
     private var cache: [CacheKey: CacheEntry] = [:]
     private let lock = NSLock()
 
     public init() {}
 
-    /// Registers (or replaces) the factory for `kind`, evicting only providers
-    /// built by that kind.
     public func register(_ kind: ProviderKind, factory: @escaping Factory) {
         lock.lock()
         factories[kind] = factory
@@ -190,7 +150,6 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
         let provider = try factory(context)
 
         lock.lock()
-        // Another thread may have built it while we were unlocked.
         if let existing = cache[key] {
             lock.unlock()
             guard existing.context == context else {
@@ -202,9 +161,6 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
             Self.teardown([provider])
             return existing.provider
         }
-        // A credential revision supersedes every older profile-scoped provider
-        // for the account. Same-revision providers for distinct local profiles
-        // remain isolated and may coexist.
         var evicted: [any MediaProvider] = []
         let staleKeys = cache.keys.filter {
             $0.accountID == context.accountID
@@ -222,8 +178,6 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
         return provider
     }
 
-    /// Drops memoized providers except those whose complete resolution context
-    /// is still authorized. With no exceptions this is a full reset.
     public func invalidateCache(preserving contexts: [ProviderResolutionContext] = []) {
         lock.lock()
         let staleKeys = cache.compactMap { key, entry in contexts.contains(entry.context) ? nil : key }
@@ -232,9 +186,6 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
         Self.teardown(evicted)
     }
 
-    /// Drops memoized providers for one account without disturbing unrelated
-    /// servers. Used when a runtime-derived identity such as a Plex Home user
-    /// changes without replacing the account's persisted credential.
     public func invalidate(accountID: String) {
         lock.lock()
         let staleKeys = cache.keys.filter { $0.accountID == accountID }
@@ -270,9 +221,6 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
         Self.teardown(evicted)
     }
 
-    /// Fire-and-forget teardown of providers dropped from the cache, so a removed
-    /// account's SMB session (or any other connection state) is actively closed
-    /// rather than left to a `deinit` that may never release the socket.
     private static func teardown(_ providers: [any MediaProvider]) {
         let closeables = providers.compactMap { $0 as? ProviderTeardown }
         guard !closeables.isEmpty else { return }
@@ -282,13 +230,6 @@ public final class ProviderRegistry: ProviderResolving, @unchecked Sendable {
     }
 }
 
-/// A runtime pairing of an `Account` with its resolved `MediaProvider`.
-///
-/// Multi-account aggregation (Home & Search fanning out across several
-/// servers) consumes `[ResolvedAccount]` — `AppState` exposes the active set
-/// and feature view-models (`HomeAggregator`, `SearchViewModel`, …) merge per
-/// account via the `MediaProvider` protocol, so adding/removing accounts
-/// never requires changes to core.
 public struct ResolvedAccount: Sendable {
     public let account: Account
     public let provider: any MediaProvider

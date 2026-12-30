@@ -4,27 +4,14 @@ import AVFoundation
 import CoreMedia
 import CoreModels
 
-/// The HDR/Dolby-Vision display class of a resolved source range. Drives the
-/// tvOS display-mode switch so the
-/// Apple TV negotiates the correct HDMI signalling (true Dolby Vision, HDR10,
-/// HLG, or plain SDR) with the panel before `AVPlayer` starts rendering.
-///
-/// This is the *native* (AVPlayer) path's contribution to true Dolby Vision:
-/// only Apple's own pipeline can light up the DoVi handshake, and a custom
-/// `AVPlayerLayer`-based player (as opposed to `AVPlayerViewController`) has to
-/// drive `AVDisplayManager.preferredDisplayCriteria` itself — tvOS won't switch
-/// the display for us automatically.
+/// Unlike AVPlayerViewController, a custom AVPlayerLayer player must set preferredDisplayCriteria
+/// itself for tvOS to switch display modes.
 enum HDRDisplayMode: Equatable {
     case sdr
     case hdr10
     case hlg
     case dolbyVision
 
-    /// Classifies a source from its declared range tokens. Mirrors Jellyfin's
-    /// `VideoRangeType` vocabulary (`DOVI`, `DOVIWithHDR10`, `DOVIWithSDR`,
-    /// `DOVIWithHLG`, `HDR10`, `HLG`) with `colorTransfer`/`videoRange` as a
-    /// fallback. Any Dolby Vision profile maps to `.dolbyVision` so the panel is
-    /// driven into DoVi mode; the RPU base layer is handled downstream.
     init(_ metadata: MediaSourceMetadata?) {
         self.init(SourceDynamicRange.providerHint(from: metadata) ?? .sdr)
     }
@@ -33,8 +20,6 @@ enum HDRDisplayMode: Equatable {
         switch range {
         case .sdr: self = .sdr
         case .hlg: self = .hlg
-        // Both use PQ/BT.2020 display criteria. HDR10+ additionally requires
-        // the video's per-frame metadata, not a different static display mode.
         case .hdr10, .hdr10Plus: self = .hdr10
         case .dolbyVision: self = .dolbyVision
         }
@@ -44,26 +29,17 @@ enum HDRDisplayMode: Equatable {
 }
 
 #if os(tvOS)
-/// Bootstrap criteria for the native player while the asset's actual preferred
-/// criteria load. HLS may need an initial HDR request before loading its tracks.
-/// Returns nil for SDR; never substitutes for the asset-derived criteria.
-///
-/// The criteria is constructed from a synthetic `CMVideoFormatDescription` whose
-/// codec FourCC selects Dolby Vision (`dvh1`) vs HDR/SDR HEVC (`hvc1`) and whose
-/// colour extensions advertise BT.2020 primaries/matrix with the PQ or HLG
-/// transfer function. These source hints cannot preserve the full stream format
-/// description, so NativeDisplayCriteriaController replaces them with AVFoundation's
-/// preferred criteria instead of treating generic PQ as the final HDR10+ request.
+/// HLS can need an HDR request before tracks load, but synthetic criteria lack the full stream
+/// description and must give way to the asset's preferred criteria.
 func makeDisplayCriteria(mode: HDRDisplayMode, metadata: MediaSourceMetadata?) -> AVDisplayCriteria? {
     guard mode != .sdr else { return nil }
 
     let width = Int32(metadata?.video?.width ?? 3840)
     let height = Int32(metadata?.video?.height ?? 2160)
-    // 0.0 tells tvOS to leave the current refresh rate untouched (dynamic-range
-    // switch only) when the source frame rate is unknown.
+    // A refresh rate of zero tells tvOS to change dynamic range without changing the current
+    // refresh rate.
     let refreshRate = Float(metadata?.video?.frameRate ?? 0)
 
-    // 'dvh1' Dolby Vision HEVC; otherwise standard HEVC.
     let dolbyVisionCodecType: CMVideoCodecType = 0x64766831 // 'dvh1'
     let codecType: CMVideoCodecType = (mode == .dolbyVision)
         ? dolbyVisionCodecType
@@ -93,10 +69,8 @@ func makeDisplayCriteria(mode: HDRDisplayMode, metadata: MediaSourceMetadata?) -
     return AVDisplayCriteria(refreshRate: refreshRate, formatDescription: formatDescription)
 }
 
-/// The bootstrap the native player requests before the asset's own criteria
-/// load. An HDR10+ source requests none and waits for AVFoundation's: a
-/// synthetic PQ format description may keep AVPlayer from passing the per-frame
-/// ST 2094-40 metadata to the display, which showed plain HDR10 (#58).
+/// Synthetic PQ criteria can prevent AVPlayer from passing per-frame HDR10+ metadata to the
+/// display, so wait for AVFoundation's criteria.
 func nativeBootstrapDisplayCriteria(metadata: MediaSourceMetadata?) -> AVDisplayCriteria? {
     guard SourceDynamicRange.providerHint(from: metadata) != .hdr10Plus else { return nil }
     return makeDisplayCriteria(mode: HDRDisplayMode(metadata), metadata: metadata)

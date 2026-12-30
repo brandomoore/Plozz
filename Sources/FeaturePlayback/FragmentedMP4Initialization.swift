@@ -20,8 +20,8 @@ enum FragmentedMP4Initialization {
         }
     }
 
-    /// Emby's HEVC muxer can write an empty `sdtp` in an empty fragmented
-    /// sample table. AVFoundation rejects that box before decoding any samples.
+    /// Emby's HEVC muxer can emit an empty `sdtp` in a fragmented sample table, which
+    /// AVFoundation rejects before decoding.
     static func removingEmptySampleDependencies(from data: Data) throws -> Data? {
         guard data.count <= 1_048_576 else { throw URLError(.dataLengthExceedsMaximum) }
         let root = try boxes(in: data)

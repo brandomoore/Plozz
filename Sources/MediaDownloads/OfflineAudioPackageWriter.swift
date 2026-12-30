@@ -2,7 +2,6 @@
 @preconcurrency import AVFoundation
 import Foundation
 
-/// Combines already-converted files without encoding their video or audio again.
 public enum OfflineAudioPackageWriter {
     public struct Audio: Sendable {
         public let url: URL
@@ -126,8 +125,6 @@ public enum OfflineAudioPackageWriter {
         }
     }
 
-    /// Native readers and the writer stay on one owned worker; cancellation only
-    /// changes the lock-protected flag. No encoding runs on the main actor.
     private final class Work: @unchecked Sendable {
         let inputs: [Input]
         let output: URL

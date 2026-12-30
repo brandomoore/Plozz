@@ -3,7 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Shortcuts from Edit Home use the same catalog and destinations as Settings.
 public struct HomeOptionsView: View {
     @Environment(HeroSettingsModel.self) private var hero
     @Environment(CardStyleSettingsModel.self) private var cards

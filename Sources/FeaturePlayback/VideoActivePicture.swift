@@ -13,7 +13,6 @@ public enum VideoActivePictureState: Equatable, Sendable {
     case measured(normalizedRect: CGRect, displaySize: CGSize)
 }
 
-/// Presentation keeps confirmed framing while the detector rebuilds evidence after a seek.
 struct VideoActivePicturePresentation {
     private(set) var normalizedRect: CGRect?
     private(set) var displayAspectRatio: Double?

@@ -26,8 +26,6 @@ public struct WatchlistDestinationStatus: Equatable, Sendable {
     }
 }
 
-/// Aggregate-only telemetry. No titles, account names, URLs, tokens, usernames,
-/// destination identifiers, or provider-local item identifiers can enter it.
 public struct WatchlistDiagnosticsValues: Equatable, Sendable {
     public let queueDepth: Int
     public let oldestMutationAge: TimeInterval?
@@ -269,8 +267,6 @@ public actor WatchlistReconciler {
         try await mutationStore.enqueueBatch(requests, now: now)
     }
 
-    /// Identity-index/alias-ledger notification hook. Refreshing evidence wakes
-    /// unsupported-identity work and also fans out to newly eligible destinations.
     public func identityEvidenceChanged(
         profileID: String,
         desiredState: WatchlistDesiredState,
@@ -289,8 +285,6 @@ public actor WatchlistReconciler {
         )
     }
 
-    /// Forget confirmations for titles that are no longer watchlisted, keeping
-    /// the bookkeeping proportional to the watchlist rather than to history.
     @discardableResult
     public func forgetConfirmations(
         profileID: String,
@@ -321,9 +315,6 @@ public actor WatchlistReconciler {
                         || destination.capabilities.write.isRemovable else {
                     continue
                 }
-                // This runs on every identity refresh over the whole watchlist.
-                // A destination that already agreed, under the same identity,
-                // needs nothing — re-sending was what rate-limited Plex.
                 let key = WatchlistMutationKey(
                     profileID: profileID,
                     aliasID: change.target.aliasID,
@@ -364,11 +355,6 @@ public actor WatchlistReconciler {
         try await mutationStore.enqueueBatch(requests, now: now)
     }
 
-    /// Drains at most three transport operations, with bounded batches only for
-    /// destinations that opt in. Composite keys still serialize each title.
-    /// Per-destination rate-limit backoff, escalating while a destination keeps
-    /// refusing and cleared as soon as it accepts a write. In memory on purpose:
-    /// a relaunch is a reasonable moment to try a service again.
     private var rateLimitCooldowns: [WatchlistDestinationID: TimeInterval] = [:]
     private static let minimumRateLimitCooldown: TimeInterval = 60
     private static let maximumRateLimitCooldown: TimeInterval = 30 * 60
@@ -530,9 +516,6 @@ public actor WatchlistReconciler {
         )
     }
 
-    /// Applies the explicit-removal suppression and observed-absence boundary.
-    /// Caller resolves native entries to aliases and performs returned additive
-    /// import/reassert action through ``WatchlistModel``.
     public func observeNativePresence(
         profileID: String,
         destinationID: WatchlistDestinationID,
@@ -553,9 +536,6 @@ public actor WatchlistReconciler {
         )
     }
 
-    /// Reconciles one destination read with one durable write. Candidates that
-    /// cannot target this destination and have no queued/prior boundary state are
-    /// ignored without creating bookkeeping.
     public func observeNativeBatch(
         profileID: String,
         destinationID: WatchlistDestinationID,
@@ -620,12 +600,6 @@ public actor WatchlistReconciler {
         return await mutationStore.earliestNextAttempt(profileID: profileID)
     }
 
-    /// A closure that asks `destinationID` which library item an entry is, or
-    /// `nil` when that destination can't answer (a tracker knows what you want
-    /// to watch, not what you own).
-    ///
-    /// Handed out as a closure so callers need not know the destination types,
-    /// and so the registry stays the single place destinations are looked up.
     public func libraryResolver(
         for destinationID: WatchlistDestinationID
     ) -> (@Sendable (WatchlistDestinationEntry) async -> WatchlistLibraryCopy?)? {
@@ -793,7 +767,6 @@ public actor WatchlistReconciler {
             if outcome == .confirmed, destination.reconciliationScope == operationScope {
                 await onWriteSucceeded(mutation.key.profileID, destination.id)
             }
-            // The destination is answering again, so stop punishing it.
             rateLimitCooldowns[destination.id] = nil
             FanoutDiagnostics.emit(
                 "watchlist.apply dest=\(destination.id.rawValue) "
@@ -830,7 +803,6 @@ public actor WatchlistReconciler {
             }
             if defersDestination, case .rateLimited = error as? WatchlistDestinationError,
                let retryDelay = decision.retryDelay {
-                // Escalate per destination, not per title at attempt zero.
                 let escalated = max(
                     retryDelay,
                     min(
@@ -925,7 +897,6 @@ public actor WatchlistReconciler {
                 rateLimitCooldowns[destination.id] = nil
             }
         } catch {
-            // Apply a destination-wide pause once, not once per title in a batch.
             for (index, entry) in current.enumerated() {
                 await recordFailure(
                     error, mutation: entry.0, destination: destination, now: now,

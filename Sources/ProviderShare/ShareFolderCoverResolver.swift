@@ -3,8 +3,6 @@ import CoreNetworking
 import Foundation
 import MediaTransportCore
 
-/// Picks the picture that stands for a folder itself rather than for one of the
-/// titles or seasons inside it.
 enum ShareFolderCoverPolicy {
     static func covers(in candidates: [LocalArtworkCandidate]) -> [LocalArtworkCandidate] {
         let posters = candidates.filter {
@@ -17,11 +15,8 @@ enum ShareFolderCoverPolicy {
     }
 }
 
-/// Finds the cover of a folder no scan has listed. The listing happens when a
-/// tile loads its image, so opening a folder never lists the folders inside it.
 actor ShareFolderCoverResolver {
-    /// One version of a file. A locator lacks the change token, which can be all
-    /// that differs after a repair.
+    /// A repaired image can keep the same locator and differ only in its change token.
     private struct Cover {
         let locator: NetworkFileLocator
         let revision: String
@@ -29,10 +24,7 @@ actor ShareFolderCoverResolver {
     }
 
     private struct Answer {
-        /// How often the listing ran to an answer or an error.
         var attempts = 0
-        /// Every picture of the folder, best first, so that moving on needs no
-        /// listing. Nil until a listing succeeded.
         var covers: [Cover]?
         var lastUse = 0
     }
@@ -46,11 +38,8 @@ actor ShareFolderCoverResolver {
     private var browser: ShareTransportBrowser?
     private var requests = 0
     private var isClosed = false
-    /// By reference, not by folder: a tile saved before a relaunch has another
-    /// reference than the one that replaces it. Keep only the most recent answers.
     private var answers: [NetworkArtworkReference: Answer] = [:]
     private var uses = 0
-    /// Files that turned out not to be pictures.
     private var rejected: Set<String> = []
 
     init(
@@ -72,7 +61,6 @@ actor ShareFolderCoverResolver {
         await closeSession()
     }
 
-    /// The answer `prepare` found. Never lists.
     private func firstCover(for reference: NetworkArtworkReference) -> Cover? {
         markUsed(reference)
         return answers[reference]?.covers?.first { !rejected.contains($0.revision) }
@@ -88,7 +76,6 @@ actor ShareFolderCoverResolver {
     }
 
     func prepare(_ reference: NetworkArtworkReference) async {
-        // Read before the wait below, in which another request may finish the listing.
         let attempt = answers[reference]?.attempts ?? 0
         markUsed(reference)
         guard answers[reference]?.covers == nil,
@@ -101,7 +88,6 @@ actor ShareFolderCoverResolver {
         if requests == 0 { await closeSession() }
     }
 
-    /// Passes over exactly the file that failed, however late the news comes.
     func reject(_ locator: NetworkFileLocator, for reference: NetworkArtworkReference, permanent: Bool) {
         guard let cover = answers[reference]?.covers?.first(where: { $0.locator == locator }) else { return }
         if permanent {
@@ -112,8 +98,6 @@ actor ShareFolderCoverResolver {
     }
 
     private func settle(_ reference: NetworkArtworkReference, folder: String, attempt: Int) async {
-        // A tile asks for its preview and its full size. The one that waited takes
-        // the other's outcome, so a share that times out does so once per folder.
         guard !isClosed, answers[reference]?.covers == nil,
               answers[reference]?.attempts ?? 0 == attempt else { return }
         let browser = browser ?? ShareTransportBrowser(role: .metadata, sessionFactory: sessionFactory)
@@ -122,7 +106,6 @@ actor ShareFolderCoverResolver {
         do {
             entries = try await browser.listDirectory(folder)
         } catch {
-            // An abandoned listing says nothing about the folder: leave it open.
             guard !Task.isCancelled else { return }
             keep(Answer(attempts: attempt + 1), for: reference)
             PlozzLog.networking.error(

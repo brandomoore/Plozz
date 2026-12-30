@@ -1,7 +1,5 @@
 import Foundation
 
-/// A top-level destination shared by every TV navigation style. Library grids
-/// are root screens, rather than pages pushed on top of Home.
 public enum NavigationRailDestination: Hashable, Sendable {
     case home
     case search
@@ -10,12 +8,9 @@ public enum NavigationRailDestination: Hashable, Sendable {
     case liveTV
     case music
     case settings
-    /// A single library, addressed by its ``AggregatedLibrary/key``.
     case library(String)
-    /// The synthetic combined browse over every visible library.
     case allLibraries
 
-    /// A stable string form for scene storage.
     public var storageValue: String {
         switch self {
         case .home: return "home"
@@ -47,13 +42,8 @@ public enum NavigationRailDestination: Hashable, Sendable {
     }
 }
 
-/// One library slot in the rail: either a real library or the synthetic
-/// "All Libraries" entry.
 public struct NavigationRailLibraryEntry: Hashable, Sendable, Identifiable {
-    /// The arrangement key — an ``AggregatedLibrary/key``, or
-    /// ``NavigationLibraryLayout/allLibrariesKey`` for the combined entry.
     public let key: String
-    /// The backing library; `nil` for the combined "All Libraries" entry.
     public let library: AggregatedLibrary?
     public let isOffline: Bool
 
@@ -65,7 +55,6 @@ public struct NavigationRailLibraryEntry: Hashable, Sendable, Identifiable {
 
     public var id: String { key }
 
-    /// Whether this is the synthetic combined entry.
     public var isAllLibraries: Bool { library == nil }
 
     public var destination: NavigationRailDestination {
@@ -73,9 +62,6 @@ public struct NavigationRailLibraryEntry: Hashable, Sendable, Identifiable {
     }
 }
 
-/// Pure resolution of the rail's library slots from the live library set plus the
-/// profile's saved arrangement. SwiftUI-free so the ordering/visibility rules are
-/// unit-testable without a running view hierarchy.
 public enum NavigationDestinationDefaults {
     public static func topBar(
         destinations: [NavigationRailDestination],
@@ -126,7 +112,6 @@ public enum NavigationDestinationDefaults {
         NavigationLibraryLayout.searchKey,
     ]
 
-    /// The editor's catalogue, not the default enabled tabs.
     public static var iOS: [String] {
         iOSDefaultVisibleKeys + [
             NavigationLibraryLayout.watchlistKey,
@@ -151,8 +136,6 @@ public enum NavigationDestinationDefaults {
         iOSAutomaticallyHiddenKeys(available: iOS)
     }
 
-    /// New libraries stay in the editor until explicitly shown. This is a
-    /// presentation default, not a persisted hide or a content restriction.
     public static func iOSAutomaticallyHiddenKeys(
         available: [String], hasUpcomingContent: Bool = true
     ) -> Set<String> {
@@ -163,7 +146,6 @@ public enum NavigationDestinationDefaults {
 }
 
 public enum NavigationRailPlan {
-    /// Filter cached discovery against the current profile before resolving any routes.
     public static func includedLibraries(
         _ libraries: [AggregatedLibrary], accountIDs: Set<String>, visibility: HomeLibraryVisibility
     ) -> [AggregatedLibrary] {
@@ -172,10 +154,6 @@ public enum NavigationRailPlan {
         }
     }
 
-    /// Every key offered by Settings' shared navigation arranger. Built-ins are
-    /// present even with no connected libraries so a temporarily-offline server
-    /// cannot make Home, Search, Settings, or another app destination disappear
-    /// from the editor.
     public static func customizableKeys(
         visibleLibraries: [AggregatedLibrary],
         style: NavigationStyle = .sidebar
@@ -191,18 +169,14 @@ public enum NavigationRailPlan {
         return deduplicated(keys)
     }
 
-    /// The arrangeable library keys: the combined entry first, then each visible
-    /// non-music library in discovery order.
     public static func availableKeys(visibleLibraries: [AggregatedLibrary]) -> [String] {
         [NavigationLibraryLayout.allLibrariesKey] + browsableLibraries(visibleLibraries).map(\.key)
     }
 
-    /// The libraries the rail can offer: everything that is not a music library.
     public static func browsableLibraries(_ libraries: [AggregatedLibrary]) -> [AggregatedLibrary] {
         libraries.filter { !$0.library.isMusic }
     }
 
-    /// The rail's library slots, in the viewer's order, with hidden entries removed.
     public static func entries(
         visibleLibraries: [AggregatedLibrary],
         layout: NavigationLibraryLayout,
@@ -216,8 +190,6 @@ public enum NavigationRailPlan {
         let available = availableKeys(visibleLibraries: visibleLibraries)
         return layout.visibleKeys(available: available).compactMap { key in
             if key == NavigationLibraryLayout.allLibrariesKey {
-                // The combined entry is pointless with nothing to combine, and
-                // actively misleading with exactly one library.
                 guard browsable.count > 1 else { return nil }
                 return NavigationRailLibraryEntry(
                     key: key, library: nil,
@@ -232,11 +204,6 @@ public enum NavigationRailPlan {
         }
     }
 
-    /// Resolves the complete ordered destination list for one navigation style.
-    ///
-    /// `availableKeys` is both the style's supported set and its historical
-    /// default order. All styles include libraries by default. A saved arrangement
-    /// wins in every style.
     public static func destinations(
         visibleLibraries: [AggregatedLibrary],
         layout: NavigationLibraryLayout,
@@ -281,7 +248,6 @@ public enum NavigationRailPlan {
         return destinations
     }
 
-    /// Maps a persisted arrangement key to its built-in destination.
     public static func destination(for key: String) -> NavigationRailDestination? {
         switch key {
         case NavigationLibraryLayout.homeKey: return .home
@@ -296,7 +262,6 @@ public enum NavigationRailPlan {
         }
     }
 
-    /// Stable arrangement key for any destination.
     public static func key(for destination: NavigationRailDestination) -> String {
         switch destination {
         case .home: return NavigationLibraryLayout.homeKey
@@ -311,8 +276,6 @@ public enum NavigationRailPlan {
         }
     }
 
-    /// Resolves a selected destination to the first destination the active style
-    /// can actually show. Settings is the final invariant fallback.
     public static func resolvedSelection(
         _ selection: NavigationRailDestination,
         destinations: [NavigationRailDestination]

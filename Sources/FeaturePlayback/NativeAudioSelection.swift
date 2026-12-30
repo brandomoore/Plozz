@@ -3,8 +3,6 @@ import AVFoundation
 import AudioToolbox
 import CoreModels
 
-/// The audible group's options are the selectable identities. A provider ID,
-/// MP4 track ID, and position in that group are not interchangeable.
 struct NativeAudioSelection {
     struct Choice {
         let option: AVMediaSelectionOption
@@ -20,8 +18,6 @@ struct NativeAudioSelection {
         if let match = request.rememberedSeriesAudio?.match(in: choices.map(\.track)) {
             return choices.first { $0.track.id == match.id }
         }
-        // A joined option keeps its verified provider ID, but AVFoundation may
-        // have filled in fields that weren't in the saved provider signature.
         if let source = request.preferredAudioTrack(in: request.audioTracks),
            let joined = choices.first(where: { $0.track.id == source.id }) { return joined }
         guard let native = request.preferredAudioTrack(in: choices.map(\.track)) else { return nil }
@@ -68,7 +64,6 @@ struct NativeAudioSelection {
             assetFacts.append(facts)
         }
 
-        // isEnabled can still describe the previous soundtrack after a confirmed switch.
         let matches = records.indices.map { AudioLanguagePolicy.counterpart($0, in: records, other: assetRecords) }
         let facts: [MediaSourceMetadata.AudioStream] = records.indices.map { index in
             matches[index].map { assetFacts[$0] } ?? .init(codec: records[index].codec)
@@ -101,7 +96,6 @@ struct NativeAudioSelection {
             guard entry.commonKey == .commonKeyTitle || entry.identifier == .quickTimeUserDataTrackName
                     || entry.identifier?.rawValue == "uiso/name" || entry.identifier?.rawValue == "m3u8/NAME" else { continue }
             if let value = try? await entry.load(.stringValue), !value.isEmpty { return value }
-            // MP4 user-data names can be exposed as bytes rather than a string.
             if let data = try? await entry.load(.dataValue), let value = String(data: data, encoding: .utf8), !value.isEmpty {
                 return value
             }

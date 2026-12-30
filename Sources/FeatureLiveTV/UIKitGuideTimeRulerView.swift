@@ -4,8 +4,6 @@ import FeatureLiveTVCore
 import SwiftUI
 import UIKit
 
-/// Pure UIKit time ruler pinned above the guide grid.
-/// Updates at 60/120 Hz directly from horizontal & vertical scroll offsets without triggering SwiftUI.
 @MainActor
 final class UIKitGuideTimeRulerView: UIView {
     private let sectionLabel = UILabel()
@@ -334,7 +332,6 @@ final class UIKitGuideTimeRulerView: UIView {
         let timelineFrame = timelineMaskContainer.frame
         let isRTL = environment.isRTL
 
-        // Pinned weekday pill once browsing leaves today
         let pxPerSecond = metrics.timelineX(for: 1)
         let seconds = pxPerSecond > 0 ? timelineOffset / pxPerSecond : 0
         let leadingDate = start.addingTimeInterval(seconds.isFinite ? TimeInterval(seconds) : 0)
@@ -361,7 +358,6 @@ final class UIKitGuideTimeRulerView: UIView {
             dayPillContainer.isHidden = true
         }
 
-        // Now triangle marker
         guard showsNowMarker else {
             nowMarkerView.isHidden = true
             return

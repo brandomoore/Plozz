@@ -5,8 +5,6 @@ import FeatureAuthCore
 import Foundation
 import ProviderPlex
 
-/// Refreshes only cosmetic metadata; never switches a Plex user or reads a
-/// library on behalf of the profile borrowing the photo.
 @MainActor
 final class ServerPhotoRefresh {
     private struct Scope: Equatable {
@@ -90,8 +88,6 @@ final class ServerPhotoRefresh {
         var publicURL: URL?
         if case .publicURL(let url) = photo { publicURL = url }
         let localAccountIDs = Set(hub.accounts.map(\.id))
-        // Sources written by another device's account record (legacy per-device IDs)
-        // would otherwise never refresh here and stay a placeholder.
         try profiles.applyServerPhoto(snapshot?.url, source: source, publicURL: publicURL, relinks: { foreign in
             source.relinks(foreign, account: account, localAccountIDs: localAccountIDs)
         }, restores: { profile in

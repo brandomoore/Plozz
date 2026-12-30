@@ -54,8 +54,6 @@ final class DiagnosticRecordingController {
     }
 
     func attach(to window: UIWindow?) {
-        // Full-screen presentation can detach the probe or replace its window.
-        // The receiver and non-key overlay belong to the scene, not that surface.
         guard let scene = window?.windowScene else { return }
         guard self.scene !== scene else { return }
         invalidate()
@@ -135,8 +133,6 @@ final class DiagnosticRecordingController {
         }
         label.layer.removeAnimation(forKey: "recording-expiry")
         label.layer.opacity = 1
-        // The render server expires a stale "recording" badge even if the app's
-        // main thread freezes before it can handle the stop notification.
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [1, 1, 0]
         fade.keyTimes = [0, 0.99, 1]
@@ -228,7 +224,6 @@ private struct DiagnosticRecordingInstaller: UIViewRepresentable {
 #endif
 
 public extension View {
-    /// A local-build-only status receiver; it never starts recording or accepts input.
     func diagnosticRecordingStatus() -> some View {
         #if DEBUG
         background(DiagnosticRecordingInstaller().frame(width: 0, height: 0))

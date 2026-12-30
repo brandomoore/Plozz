@@ -2,8 +2,8 @@ import CoreModels
 import Foundation
 import OSLog
 
-/// A preview change triggers a complete read. Only a confirmed listing followed
-/// by a confirmed absence can authorize a matching peer's native dismissal.
+/// A missing preview item is not proof of removal. Dismiss a peer's item only after complete
+/// listings confirm its presence and then its absence.
 @MainActor
 final class ContinueWatchingRemovalSync {
     let defaults: UserDefaults
@@ -60,7 +60,6 @@ final class ContinueWatchingRemovalSync {
                     continue
                 }
                 guard listing.wasListed else { continue }
-                // A deleted/inaccessible catalog item isn't a history dismissal.
                 let anchor = try await Self.detail(listing.titleID, account: owner)
                 let ownership = origins()
                 guard current(), anchor.kind == listing.kind,
@@ -129,7 +128,6 @@ final class ContinueWatchingRemovalSync {
                         Self.log.error("Peer history removal not confirmed: \(String(describing: type(of: error)))")
                     }
                 }
-                // Keep the transition durable until all peers give a clean readback.
                 if settled, listing.missingSince != nil, current() {
                     try listing.update(listed: false, missingSince: nil, defaults: defaults)
                 }

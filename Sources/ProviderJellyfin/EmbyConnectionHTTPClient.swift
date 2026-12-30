@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 import Synchronization
 
-/// One verified local credential per provider connection, shared by browsing and playback.
 final class EmbyConnectionToken: Sendable {
     private let load: @Sendable () async throws -> String
     private let requests = SharedAsyncRequests<Bool, String>()

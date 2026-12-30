@@ -1,8 +1,6 @@
 import CoreGraphics
 import CoreModels
 
-/// Only clearly separated edge artwork is movable. Layer order is preserved
-/// within each region; a center/crossing layer keeps the entire frame authored.
 struct ASSSubtitleRegionLayout {
     struct Region {
         let indices: [Int]
@@ -32,8 +30,6 @@ struct ASSSubtitleRegionLayout {
         separated = true
         let canvasRect = CGRect(origin: .zero, size: canvas)
         let padding = canvas.height * 0.02
-        // Small animated glyph/blur changes stay inside the same clearance box.
-        // A disjoint replacement or blank frame starts a fresh envelope.
         if !lowerEnvelope.isNull, !lowerEnvelope.intersects(bottomBounds) {
             lowerEnvelope = .null
             upperEnvelope = .null

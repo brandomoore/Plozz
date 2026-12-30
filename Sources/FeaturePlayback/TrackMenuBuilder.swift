@@ -1,31 +1,8 @@
 import CoreModels
 import SwiftUI
 
-/// Pure construction of the audio / subtitle / secondary-subtitle picker menus
-/// shown in `PlayerControls`, plus the small selection/eligibility decisions
-/// that feed them.
-///
-/// This is deliberately a value-only, side-effect-free collaborator: given the
-/// engine's demuxed tracks, the provider's probe, the current selection, and the
-/// viewer's preferred languages, it returns the `PlayerTrackOption` arrays and
-/// the derived facts (which audio id is selected, which tracks are eligible as a
-/// second subtitle line, whether the primary is an un-positionable bitmap). The
-/// `PlayerViewModel` keeps ownership of the mutable state and all engine/overlay
-/// side effects; it simply asks this builder what the menus should contain. That
-/// split makes the fiddly labelling/sort/pinning rules directly unit-testable
-/// without standing up an engine.
 enum TrackMenuBuilder {
 
-    /// The "selected audio" indicator must reflect the track the engine is
-    /// *actually* decoding, not a re-derived default-flag guess (those can
-    /// disagree: e.g. a dual-audio anime whose container defaults to Japanese
-    /// while the engine starts English per the viewer's preference). Priority:
-    /// an in-flight pick (optimistic) → the engine's resolved active track
-    /// (ground truth) → the default-flag heuristic only before either is known.
-    ///
-    /// Returns the id to mark selected and whether the caller should clear its
-    /// `pendingAudioTrackID` (an optimistic pick is only cleared once the engine
-    /// confirms it, or when we fall through to the engine's own active track).
     static func resolveSelectedAudioTrackID(
         current: Int?,
         pending: Int?,
@@ -44,7 +21,6 @@ enum TrackMenuBuilder {
         return (current, false)
     }
 
-    /// Audio picker rows, preferred-language-first.
     static func audioOptions(
         tracks: [MediaTrack],
         selectedID: Int?,
@@ -66,9 +42,6 @@ enum TrackMenuBuilder {
         return disambiguatedOptions(options, locale: locale)
     }
 
-    /// Primary subtitle picker rows: "Off" pinned first, real tracks
-    /// preferred-language-first. An empty track list yields an empty menu (no
-    /// bare "Off" row).
     static func subtitleOptions(
         tracks: [MediaTrack],
         selectedID: Int?,
@@ -91,9 +64,6 @@ enum TrackMenuBuilder {
         return disambiguatedOptions(options, locale: locale)
     }
 
-    /// Second-line (dual) subtitle picker rows: "Off" pinned first, eligible
-    /// tracks preferred-language-first. No `isExternal` flag — the secondary line
-    /// always renders through Plozz's overlay.
     static func secondaryOptions(
         eligible: [MediaTrack],
         providerTracks: [MediaTrack] = [],
@@ -119,14 +89,8 @@ enum TrackMenuBuilder {
         return disambiguatedOptions(options, locale: locale)
     }
 
-    /// The tracks a second subtitle line can show.
-    ///
-    /// Sourced from the PROVIDER's subtitle probe for the sidecar (native) path
-    /// and from the ENGINE's own tracks when the engine decodes a second stream
-    /// itself (`.dualSubtitleDecode`, e.g. Plozzigen). Bitmap (PGS/DVD/DVB/VOBSUB)
-    /// tracks are **never** eligible as a second line (a bitmap cue is drawn at
-    /// its own authored position we can't move), and when the **primary** itself
-    /// is a bitmap subtitle, dual mode is disabled entirely (no eligible seconds).
+    /// Bitmap subtitles have fixed authored positions, so neither lane can use them in dual
+    /// mode.
     static func eligibleSecondaryTracks(
         selectedPrimaryID: Int?,
         engineTracks: [MediaTrack],
@@ -136,23 +100,14 @@ enum TrackMenuBuilder {
         if bitmapPrimary(selectedPrimaryID: selectedPrimaryID, engineTracks: engineTracks, providerTracks: providerTracks) != nil {
             return []
         }
-        // Engine-dual: source from the engine's own tracks (embedded tracks with
-        // no fetchable sidecar are selectable — the engine demuxes them).
         if engineSupportsDualDecode {
             return engineTracks.filter { $0.id != selectedPrimaryID && !$0.isBitmapSubtitle }
         }
-        // Sidecar (native): only text tracks with a fetchable URL, excluding the
-        // primary. (`isBitmapSubtitle` is redundant with the URL requirement here
-        // but kept for symmetry / defence in depth.)
         return providerTracks.filter {
             !$0.isBitmapSubtitle && $0.deliverySource != nil && $0.id != selectedPrimaryID
         }
     }
 
-    /// A short format hint ("PGS", "VOBSUB", "Image", …) when the current primary
-    /// subtitle is a bitmap track — used to explain why the dual picker is empty
-    /// ("Unavailable with PGS subtitles") rather than "None available". `nil` when
-    /// the primary is off or a text track.
     static func imagePrimaryFormat(
         selectedPrimaryID: Int?,
         engineTracks: [MediaTrack],
@@ -170,7 +125,6 @@ enum TrackMenuBuilder {
 
     private static func disambiguatedOptions(_ options: [PlayerTrackOption], locale: Locale) -> [PlayerTrackOption] {
         let counts = Dictionary(grouping: options, by: \.nativeTitle).mapValues(\.count)
-        // Reserve authored labels too: a numbered fallback must not copy another track's title.
         var occupied = Set(options.map(\.nativeTitle))
         return options.map { option in
             guard option.id != PlayerTrackOption.offID, counts[option.nativeTitle, default: 0] > 1 else {
@@ -222,7 +176,6 @@ enum TrackMenuBuilder {
                     includesTextFormats: true
                 )
             }
-            // Use known format differences before resorting to arbitrary track numbers.
             guard Set(formats).count > 1 else { continue }
             for (index, format) in zip(indices, formats) {
                 guard let format, !labels[index].qualifiers.contains(.format(format)) else { continue }
@@ -249,13 +202,6 @@ enum TrackMenuBuilder {
         )
     }
 
-    /// Composes a structured ``TrackLabel`` (base + qualifiers) into the final
-    /// menu-row `Text`: base, then `" ("`, the qualifiers joined with `", "`,
-    /// then `")"`. The separators are punctuation, not copy, so they're kept
-    /// verbatim; each qualifier is resolved to either a real localized `Text`
-    /// (Plozz's own words) or `Text(verbatim:)` (content — a codec/format
-    /// token). `base`/qualifiers are never joined into a plain `String` first,
-    /// which is exactly what would hide the copy from the catalog.
     private static func presentation(for label: TrackLabel, locale: Locale) -> LabelPresentation {
         let base: LabelPresentation
         switch label.base {

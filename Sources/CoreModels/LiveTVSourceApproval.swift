@@ -1,9 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// Local parental authority for one profile and its current server identities.
-/// A profile rename/avatar edit does not revoke access; changing its identity,
-/// Kids restriction revision, household PIN, or account membership does.
 public struct LiveTVSourceApprovalContext: Equatable, Sendable {
     public let profileID: String
     public let requiresApproval: Bool
@@ -42,7 +39,6 @@ public struct LiveTVSourceApprovalContext: Equatable, Sendable {
         )
     }
 
-    /// Uses the existing household verifier; no alternative PIN is created or stored.
     public func authorize(parentalPIN pin: String) -> LiveTVSourceApprovalPermit? {
         guard parentalPIN?.matches(pin: pin) == true else { return nil }
         return LiveTVSourceApprovalPermit(profileID: profileID, identity: identity)
@@ -68,8 +64,6 @@ public struct LiveTVSourceApprovalContext: Equatable, Sendable {
     }
 }
 
-/// Short-lived proof of a successful existing parental-PIN check. Only the
-/// context can create this value; callers must compare current context on save.
 public struct LiveTVSourceApprovalPermit: Sendable {
     fileprivate let profileID: String
     fileprivate let identity: String
@@ -84,16 +78,13 @@ public enum LiveTVSourceApprovalStatus: Equatable, Sendable {
     case unrestricted, approved, needsApproval, parentalPINRequired, disabled
 }
 
-/// Safe to pass to importers and playback coordinators. Never contains a PIN,
-/// source URL, title, artwork, or credentials.
 public struct LiveTVSourceAuthorization: Equatable, Sendable {
     public let profileID: String
-    /// Request-generation fence, NOT a durable channel-identity storage namespace.
-    /// It changes with configuration and grants while channel IDs must survive both.
+    /// This identity changes with configuration and grants, so using it as a storage key would
+    /// lose channel identities across those changes.
     public let identity: String
     public let allowedPlaylistIDs: Set<String>
 
-    /// A server-only catalog never admits standalone playlist configurations.
     package static func serversOnly(profileID: String, activation: UUID) -> Self {
         .init(profileID: profileID, identity: activation.uuidString, allowedPlaylistIDs: [])
     }
@@ -103,8 +94,6 @@ public struct LiveTVSourceAuthorization: Equatable, Sendable {
         return allowedPlaylistIDs.contains(id)
     }
 
-    /// Server sources deliberately stay unchanged: authorized provider identity
-    /// and Live TV permission checks remain mandatory at their existing boundary.
     public func filtering(_ configuration: LiveTVSourcesConfiguration) -> LiveTVSourcesConfiguration {
         var result = configuration
         result.playlists = configuration.playlists.filter { allowedPlaylistIDs.contains($0.id) }
@@ -122,8 +111,6 @@ public extension Notification.Name {
     )
 }
 
-/// Small local-only receipts. Neither cloud configuration nor portable channel
-/// sync can create parental authority. Legacy sources are not inferred approvals.
 public final class LiveTVSourceApprovalStore: @unchecked Sendable {
     private struct Receipt: Codable {
         let sourceIdentity: String
@@ -179,7 +166,6 @@ public final class LiveTVSourceApprovalStore: @unchecked Sendable {
         guard context.profileID == profileID else { throw LiveTVSourceApprovalError.wrongProfile }
         Self.lock.lock()
         defer { Self.lock.unlock() }
-        // Adults retain their sources even if an obsolete child receipt is corrupt.
         let document = context.requiresApproval ? try load() : Document(profileID: profileID)
         let ids = Set(configuration.playlists.filter { source in
             guard source.isEnabled else { return false }
@@ -231,7 +217,6 @@ public final class LiveTVSourceApprovalStore: @unchecked Sendable {
         }
     }
 
-    /// Revocation is always safe: it needs no PIN and never mutates source data or favorites.
     public func revoke(sourceID: String) throws {
         try update { $0.receipts.removeValue(forKey: sourceID) }
     }
@@ -283,17 +268,14 @@ public final class LiveTVSourceApprovalStore: @unchecked Sendable {
     }
 
     private static func sourceIdentity(_ source: LiveTVPlaylistSource) -> String {
-        // Secret-bearing addresses never leave this hash. An edited endpoint or
-        // guide can expose a different lineup, so it needs a fresh parental check.
+        // Changing either the playlist or a guide can expose a different lineup and
+        // requires fresh parental approval.
         LiveTVApprovalDigest.make(
             [source.id, source.playlistURL.absoluteString] + source.guideURLs.map(\.absoluteString)
         )
     }
 }
 
-/// Install at the source-store composition boundary so even editing an address
-/// away and back, deleting/reusing an ID, or a stale settings scene cannot revive
-/// an earlier grant. Failed saves may revoke a grant, but can never broaden it.
 public protocol LiveTVPortableSourcesStoring: LiveTVSourcesStoring {
     func loadSyncConfiguration() throws -> LiveTVSourcesConfiguration
     func applySyncedConfiguration(_ configuration: LiveTVSourcesConfiguration) throws
@@ -339,8 +321,8 @@ public final class LiveTVApprovalAwareSourcesStore: LiveTVPortableSourcesStoring
         try underlying.load()
     }
 
-    /// Remote enablement never clears an independent removal marker. Its explicit
-    /// server-enrollment record does that; this preserves either delivery order.
+    /// Enablement and enrollment records can arrive in either order, so only explicit
+    /// enrollment may clear a removal marker.
     public func applySyncedConfiguration(_ configuration: LiveTVSourcesConfiguration) throws {
         Self.lock.lock()
         defer { Self.lock.unlock() }
@@ -370,8 +352,6 @@ public final class LiveTVApprovalAwareSourcesStore: LiveTVPortableSourcesStoring
         try saveLocked(current)
     }
 
-    /// An explicit sign-in can reverse removal, but must not turn on a source
-    /// the viewer kept connected with "Show in guide" off.
     public func restoreRemovedServer(_ source: LiveTVServerSource) throws {
         Self.lock.lock()
         defer { Self.lock.unlock() }
@@ -412,8 +392,7 @@ private enum LiveTVApprovalDigest {
     static func make(_ value: some Encodable) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        // Invalid local metadata must invalidate authority, never crash or share
-        // a fallback identity with another invalid value.
+        // A shared fallback digest could let invalid metadata match an existing grant.
         guard let data = try? encoder.encode(value) else { return UUID().uuidString }
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }

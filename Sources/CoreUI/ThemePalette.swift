@@ -1,7 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Shared page background, independently configurable from the selected theme.
 public struct AppBackground: View {
     private let palette: ThemePalette
     @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled

@@ -1,24 +1,11 @@
 import Foundation
 
-/// A `MediaLibrary` paired with the account/provider it came from.
-///
-/// The Home/Search aggregator builds these so a merged Libraries row can show
-/// which server each library lives on, route a tapped library back to its owning
-/// provider, and key the user's Home-visibility choices stably per account.
 public struct AggregatedLibrary: Codable, Hashable, Identifiable, Sendable {
-    /// The owning `Account.id`.
     public var accountID: String
-    /// Display name of the account's user (for grouping headers).
     public var accountName: String
-    /// Display name of the server the library lives on.
     public var serverName: String
-    /// The backend the library came from.
     public var providerKind: ProviderKind
-    /// For a media-share library, its file-share transport (SMB/WebDAV/…), so any
-    /// surface that renders the share's drive icon can show the transport badge.
-    /// `nil` for a dedicated media server (which shows its branded logo instead).
     public var transportKind: MediaShareTransportKind?
-    /// The underlying provider-agnostic library.
     public var library: MediaLibrary
 
     public init(
@@ -37,9 +24,7 @@ public struct AggregatedLibrary: Codable, Hashable, Identifiable, Sendable {
         self.library = library
     }
 
-    /// A stable key unique across every account + library, used both as the
-    /// `Identifiable` id and as the persistence key for Home-visibility choices.
-    /// Stable across relaunches because it is derived only from persisted ids.
+    /// Home visibility preferences persist this exact account and library key across launches.
     public var key: String { "\(accountID):\(library.id)" }
 
     public var id: String { key }
@@ -57,8 +42,6 @@ public struct AggregatedLibrary: Codable, Hashable, Identifiable, Sendable {
             ? smbPickerChoices(available, rootName: account.server.name) : available
     }
 
-    /// For one SMB root, prefer indexed views to the redundant file-browser
-    /// shortcut. A files-only root remains selectable, including before indexing.
     public static func smbPickerChoices(_ libraries: [Self], rootName: String) -> [Self] {
         let indexed = libraries.filter { $0.library.synthesizedName != .browseFiles }
         var choices = indexed.isEmpty ? libraries : indexed
@@ -69,8 +52,6 @@ public struct AggregatedLibrary: Codable, Hashable, Identifiable, Sendable {
         return choices
     }
 
-    /// Older snapshots contain synthetic Plex collection libraries. Collections
-    /// now live inside the real library browser instead of separate shortcuts.
     public var isRetiredCollectionShortcut: Bool {
         providerKind == .plex
             && library.kind == .collection

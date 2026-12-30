@@ -16,19 +16,6 @@ extension JellyfinProvider: MusicFeedbackProviding {
     }
 }
 // MARK: - Jellyfin music support (additive, opt-in capability)
-//
-// `JellyfinProvider` already conforms to `MediaProvider` (video). This file adds
-// the *optional* `MusicProvider` capability as a pure extension — nothing in the
-// video path changes. Feature code detects support via `provider as? MusicProvider`
-// and the conditional Music tab only appears when `musicLibraries()` is non-empty,
-// so video-only Jellyfin users see no change.
-//
-// ## Container convention for `musicItems(in:kind:page:)`
-// To page artists/albums/playlists/genres across *all* of the user's music
-// libraries (which is what the grids want), callers pass an **empty**
-// `containerID` for a global, recursive query. A non-empty `containerID` scopes
-// the query: for `.album` it is treated as a **performing-artist id** (the artist
-// detail screen's "albums by this artist"); for `.track` it is the **album id**.
 extension JellyfinProvider: MusicSearchProvider {
 
     // MARK: Libraries
@@ -85,10 +72,8 @@ extension JellyfinProvider: MusicSearchProvider {
                 group.addTask { (.album, try await items("MusicAlbum", parent: parent)) }
                 group.addTask { (.track, try await items("Audio", parent: parent)) }
                 if index == 0 {
-                    // Playlists belong to the user, not to a music view.
                     group.addTask { (.playlist, try await items("Playlist", parent: nil)) }
                 }
-                // A failing lane must not hide a simultaneous access denial from global Search.
                 var failure: Error?
                 while let result = await group.nextResult() {
                     switch result {
@@ -149,7 +134,6 @@ extension JellyfinProvider: MusicSearchProvider {
         }
     }
 
-    // An artist can span multiple libraries. Keep ParentId on every page.
     public func tracks(by artistID: String, in libraryID: String) async throws -> [MusicTrack] {
         guard !artistID.isEmpty, !libraryID.isEmpty else { throw AppError.accessRestricted }
         var songs: [MusicTrack] = []
@@ -192,8 +176,6 @@ extension JellyfinProvider: MusicSearchProvider {
             )
 
         case .album:
-            // Match the performing artists returned by /Artists, including compilations.
-            // empty means "all albums in the library".
             let response: ItemsResponse
             if let parent {
                 response = try await client.musicItems(
@@ -302,8 +284,6 @@ extension JellyfinProvider: MusicSearchProvider {
             return response.Items.map(mapAlbum(_:))
         }
 
-        // Unscoped: one recursive query across every library. Scoped: query each
-        // visible view, then merge-sort by real recency across them.
         guard let parentIDs, !parentIDs.isEmpty else {
             return try await query(parentID: nil)
         }
@@ -363,12 +343,6 @@ extension JellyfinProvider: MusicSearchProvider {
     private func recentlyPlayedPlaylists(limit: Int, parentIDs: [String]?) async throws -> [MusicPlaylist] {
         guard limit > 0 else { return [] }
 
-        // Playlists are account-global in Jellyfin (not under a music view), so
-        // the library scope doesn't apply — one recursive query returns them all.
-        // `filters: ["IsPlayed"]` keeps only playlists the backend has stamped
-        // with a `DatePlayed`; some Jellyfin versions don't stamp playlists when
-        // their member tracks play, in which case this returns empty (handled
-        // upstream — the rail simply omits playlists).
         let response = try await client.musicItems(
             userID: session.userID,
             parentID: nil,
@@ -390,10 +364,6 @@ extension JellyfinProvider: MusicSearchProvider {
     }
 
     public func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest, libraryIDs: [String]?) async throws -> MusicPage {
-        // Scope only applies to the whole-library (empty container) query; a
-        // non-empty container is already an artist/album scope. Playlists are
-        // account-global in Jellyfin (not under a music view), so they ignore the
-        // library scope too.
         guard containerID.isEmpty, kind != .playlist, let libraryIDs, !libraryIDs.isEmpty else {
             return try await musicItems(in: containerID, kind: kind, page: page)
         }
@@ -403,7 +373,6 @@ extension JellyfinProvider: MusicSearchProvider {
         return try await pagedAcrossLibraries(kind: kind, page: page, parentIDs: libraryIDs)
     }
 
-    /// One page of a single music *view* (library), scoped via `ParentId`.
     private func libraryPage(kind: MusicItemKind, parentID: String, startIndex: Int, limit: Int, sort: CoreModels.SortDescriptor) async throws -> MusicPage {
         let sortOrder = JellyfinClient.sortOrder(for: sort.direction)
         switch kind {
@@ -424,10 +393,6 @@ extension JellyfinProvider: MusicSearchProvider {
         }
     }
 
-    /// Pages a music kind across several visible views as one virtual list,
-    /// probing each view's total then fetching only the overlapping slice — the
-    /// Jellyfin analogue of the Plex multi-section walk. Rare (most Jellyfin
-    /// servers have a single music view), so correctness over micro-optimisation.
     private func pagedAcrossLibraries(kind: MusicItemKind, page: PageRequest, parentIDs: [String]) async throws -> MusicPage {
         var totals: [Int] = []
         for parentID in parentIDs {
@@ -513,8 +478,6 @@ extension JellyfinProvider: MusicSearchProvider {
     public func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest {
         let playSessionID = UUID().uuidString
         let resource = try client.audioStreamResource(itemID: trackID, profile: .standalone)
-        // Best-effort metadata for the request's own track (the queue itself is
-        // supplied by the caller, which already holds the loaded track list).
         let track: MusicTrack
         var quality: PlaybackQuality?
         if let dto = try? await client.item(userID: session.userID, id: trackID) {
@@ -554,11 +517,6 @@ extension JellyfinProvider: MusicSearchProvider {
     // MARK: Lyrics
 
     public func lyrics(for trackID: String) async throws -> Lyrics? {
-        // The server answers 404 when a track has no lyrics. We must distinguish
-        // that authoritative "no lyrics" from a transport failure (offline / DNS /
-        // timeout / expired session): the former is a real verdict the caller may
-        // cache, the latter must be retried later. So we re-throw transport-level
-        // `AppError`s and only return `nil` for a genuine empty/absent result.
         let dto: LyricDto
         do {
             dto = try await client.lyrics(itemID: trackID)
@@ -576,11 +534,6 @@ extension JellyfinProvider: MusicSearchProvider {
                 start: JellyfinTicks.seconds(fromTicks: line.Start)
             )
         }
-        // Sort synced lines by timestamp (parity with the LRC and Plex-JSON
-        // parsers). The active-line scan in the player relies on ascending order,
-        // so guard against a server that returns timed lines out of order. Only
-        // sort when there are timestamps — reordering plain (unsynced) lines
-        // would scramble their intended reading order.
         if lines.contains(where: { $0.start != nil }) {
             lines.sort { ($0.start ?? 0) < ($1.start ?? 0) }
         }
@@ -589,9 +542,6 @@ extension JellyfinProvider: MusicSearchProvider {
         return lyrics.isEmpty ? nil : lyrics.taggingSource(source)
     }
 
-    /// Derives `PlaybackQuality` from a track's `MediaSources`/`MediaStreams`,
-    /// reproducing the same direct-play decision `audioStreamURL` relies on so we
-    /// don't need a `PlaybackInfo` round-trip.
     private static func playbackQuality(from dto: BaseItemDto, maxBitrate: Int) -> PlaybackQuality? {
         let source = dto.MediaSources?.first
         let container = MediaFormatHint(container: source?.Container ?? dto.Container).container
@@ -653,7 +603,6 @@ extension JellyfinProvider: MusicSearchProvider {
     }
 
     private func mapTrack(_ dto: BaseItemDto) -> MusicTrack {
-        // Prefer the track's own Primary image; fall back to its album's artwork.
         let artwork = client.imageURL(itemID: dto.Id, kind: .primary, maxWidth: 500)
             ?? dto.AlbumId.flatMap { client.imageURL(itemID: $0, kind: .primary, maxWidth: 500) }
         return MusicTrack(
@@ -686,13 +635,9 @@ extension JellyfinProvider: MusicSearchProvider {
 // MARK: - Capability advertisement
 
 extension JellyfinProvider: CapabilityReporting {
-    /// Jellyfin can serve both video and music libraries. The *presence* of a
-    /// music library is still detected at runtime via `musicLibraries()`, so the
-    /// Music tab stays hidden for accounts without one.
     public var capabilities: ProviderCapability { [.video, .music, .remoteSubtitles, .libraryCollections, .videoPlaylists] }
 }
 
-/// Universal audio uses comma-separated container profiles with pipe-separated codecs.
 enum JellyfinMusicDirectPlayProfile {
     case theme, standalone
 

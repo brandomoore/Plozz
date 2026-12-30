@@ -4,7 +4,6 @@ import Combine
 import CoreModels
 import SwiftUI
 
-/// The shell owns the authenticated library, playback routing and protected artwork.
 @MainActor
 package protocol MacPlayerPanelContent: AnyObject {
     var info: MacPlayerInfo { get }
@@ -49,14 +48,12 @@ private struct PlayerHeaderLayout: Layout {
         let start = left + close.sizeThatFits(.unspecified).width + 8
         let end = bounds.maxX - 10
         let ideal = ceil(title.sizeThatFits(.unspecified).width)
-        // Cap very long song metadata so it can't squeeze the title out of the window.
         let songWidth = min(ceil(song?.sizeThatFits(.unspecified).width ?? 0), max(0, end - start) / 3)
         let songSpace = song == nil ? 0 : songWidth + 8
         let available = max(0, end - start - 8 - ideal - songSpace)
         let soundSize = sound.sizeThatFits(.init(width: available, height: 36))
         let right = end - soundSize.width - 8
         let width = max(0, min(ideal + songSpace, right - start))
-        // Center against the picture until an edge control would overlap the group.
         let x = max(start, min(bounds.midX - width / 2, right - width))
         close.place(at: .init(x: left, y: bounds.midY), anchor: .leading, proposal: .unspecified)
         title.place(at: .init(x: x, y: bounds.midY), anchor: .leading,
@@ -233,8 +230,6 @@ package struct MacPlayerVolumeButton: View {
     }
 }
 
-// The Window Server can start a title-bar drag before the slider receives
-// mouseDown. Exclude the whole capsule, including the gaps around PiP.
 struct SoundWindowGuard: NSViewRepresentable {
     func makeNSView(context: Context) -> Region { Region() }
     func updateNSView(_ view: Region, context: Context) {}

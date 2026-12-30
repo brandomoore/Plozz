@@ -1,6 +1,5 @@
 import Foundation
 
-/// The file and session currently playing, not an item's default edition.
 public struct RemoteSubtitleContext: Hashable, Sendable {
     public let itemID: String
     public let mediaSourceID: String?

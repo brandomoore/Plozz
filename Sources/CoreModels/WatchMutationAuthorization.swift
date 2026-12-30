@@ -1,8 +1,5 @@
 import Foundation
 
-/// A durable viewer identity, not an authorization grant or a credential
-/// generation. Token refresh and relaunch preserve it; choosing another server
-/// user does not. Existing profile binding migration defines Plex Home identity.
 public struct WatchMutationServerScope: Codable, Hashable, Sendable {
     public struct AccountIdentity: Codable, Hashable, Sendable {
         public let accountID: String
@@ -56,8 +53,6 @@ public struct WatchMutationServerScope: Codable, Hashable, Sendable {
         self.accounts = accounts
     }
 
-    /// Length-delimited fields distinguish missing Home identity (owner) from a
-    /// named user without storing tokens or process-local credential revisions.
     package var persistenceKey: String {
         ([profileID] + accounts.flatMap {
             [$0.accountID, $0.providerKind.rawValue, $0.serverID, $0.userID,
@@ -67,7 +62,6 @@ public struct WatchMutationServerScope: Codable, Hashable, Sendable {
 }
 
 public enum WatchMutationServerScopeError: Error, Equatable, Sendable {
-    /// Retry without changing the pending intent; this viewer may return later.
     case unavailable, unsupportedApplier
 }
 
@@ -75,8 +69,6 @@ public enum WatchMutationAuthorizationError: Error, Equatable, Sendable {
     case denied, capabilityUnavailable, unsupportedApplier, superseded
 }
 
-/// A persisted requirement, not a persisted grant. Decoding cannot recreate its
-/// runtime validator. Capture application owners weakly in that validator.
 public struct WatchMutationAuthorization: Codable, Hashable, Sendable {
     public let id: UUID
     private let capability: Capability?
@@ -163,9 +155,6 @@ public struct WatchMutationAuthorization: Codable, Hashable, Sendable {
     }
 }
 
-/// The reconciler binds this to one queued intent. An enforcing applier checks
-/// it again after its own awaits, immediately before calling a provider/tracker.
-/// It cannot retract requests that have already been dispatched.
 public struct WatchMutationDeliveryAuthorization: Sendable {
     @TaskLocal public static var current: WatchMutationDeliveryAuthorization?
     public let serverScope: WatchMutationServerScope?
@@ -186,16 +175,12 @@ public struct WatchMutationDeliveryAuthorization: Sendable {
         if let current { try await current.validator() }
     }
 
-    /// Check read-before-write conditions only at dispatch, not after the write
-    /// changed the very baseline being compared. Ordinary outbox writes are unchanged.
     public static func checkSourcePrecondition(provider: any MediaProvider, target: WatchMutationTarget) async throws {
         try await check()
         try await current?.sourceRequirement?.requireSourcePrecondition(provider: provider, target: target)
         try await check()
     }
 
-    /// Nonthrowing read-only expansion APIs represent denial as inconclusive;
-    /// the reconciler's next throwing check prevents any subsequent writes.
     public static func allowsExpansion() async -> Bool {
         do {
             try await check()
@@ -206,7 +191,6 @@ public struct WatchMutationDeliveryAuthorization: Sendable {
     }
 }
 
-/// Opt-in contract: implementations recheck the task-local delivery requirement
-/// after every internal suspension preceding another provider/tracker operation.
-/// Unmarked appliers cannot receive guarded mutations.
+/// Conformance requires rechecking task-local authorization after each suspension before the next
+/// provider or tracker operation.
 public protocol WatchMutationAuthorizationEnforcing: WatchMutationApplying {}

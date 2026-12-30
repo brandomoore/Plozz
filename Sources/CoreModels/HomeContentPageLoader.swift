@@ -41,8 +41,6 @@ public extension HomeContentSnapshotProviding {
 public enum HomeContentPageLoader {
     public typealias HomeSnapshot = @Sendable (HomeGlobalRow) async throws -> [MediaItem]
 
-    /// Pins snapshot feeds and recommendation identity for one preview/browse
-    /// traversal. A later Home refresh creates a new session.
     public actor Session {
         private let accounts: [ResolvedAccount]
         private let trackerFeeds: [String: TrackerHistoryFeed]
@@ -162,8 +160,8 @@ public enum HomeContentPageLoader {
                 homeSnapshot: { try await self.snapshot($0) }
             )
             try Task.checkCancellation()
-            // List membership is cached by the service. Ownership and the
-            // per-row availability filter must not leak between rows.
+            // MDBList caches membership, but rows can differ in ownership and
+            // availability filters. Do not share filtered pages between them.
             if cachesPages && !source.isMDBList { pages[key] = page }
             return page
         }
@@ -204,7 +202,6 @@ public enum HomeContentPageLoader {
             return shelves
         }
 
-        /// A combined feed may have returned a usable subset while an owner was offline.
         package func invalidateSnapshots(_ kinds: Set<HomeGlobalRow>) {
             for kind in kinds { snapshots[kind] = nil }
         }

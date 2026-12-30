@@ -4,31 +4,9 @@ import Foundation
 import OSLog
 #endif
 
-/// On-device **episode hand-off / bring-up** telemetry. Makes the next-episode
-/// prefetch, engine routing, and time-to-first-frame visible on the Apple TV so
-/// the hand-off can be measured and tuned on real hardware (which can't be
-/// reproduced locally — remote sources, HDMI mode switches, real decode latency).
-///
-/// Every line is tagged `PLZXHAND` (a deliberately unique token so it never
-/// collides with Apple's own logging) under subsystem `com.plozz.app`, category
-/// `handoff`. Search `PLZXHAND` in Console.app, or launch the app with
-/// `PLZXHAND_STDOUT=1` in its environment (via
-/// `DEVICECTL_CHILD_PLZXHAND_STDOUT=1 devicectl device process launch --console`)
-/// to mirror each line to stdout for a live off-device stream.
-///
-/// Design constraints (must hold):
-///  - **Never delay or alter playback.** Emitting is fire-and-forget `os_log` plus
-///    cheap string building; nothing blocks, throws, or feeds back into bring-up.
-///  - **Secret-safe.** Only item ids, provider kinds, engine kinds, and timings —
-///    never tokens/URLs with credentials.
-///  - **Toggleable & free in release.** Debug builds keep a bounded local trace so
-///    intermittent failures can be inspected without relaunching the app; release
-///    builds remain off unless explicitly launched with `PLZXHAND_STDOUT=1`.
-///  - **Linux-safe.** `OSLog` is guarded so pure logic modules still compile on CI.
 public enum HandoffDiagnostics {
     private static let gate = Gate()
 
-    /// Whether hand-off telemetry is currently emitted.
     public static var isEnabled: Bool { gate.isEnabled }
 
     #if PLOZZ_DIAGNOSTICS && os(tvOS)
@@ -37,16 +15,12 @@ public enum HandoffDiagnostics {
     public static var remoteTouchTrace: Bool { false }
     #endif
 
-    /// Enables/disables emission at runtime (e.g. mirrors a diagnostics setting).
     public static func setEnabled(_ enabled: Bool) { gate.setEnabled(enabled) }
 
     #if canImport(OSLog)
     private static let logger = Logger(subsystem: "com.plozz.app", category: "handoff")
     #endif
 
-    /// When launched with `PLZXHAND_STDOUT=1`, each line is ALSO written to stdout,
-    /// which `devicectl device process launch --console` forwards off-device (the
-    /// unified log isn't remotely readable on this toolchain). Opt-in, read once.
     private static let mirrorsStandardOut: Bool =
         ProcessInfo.processInfo.environment["PLZXHAND_STDOUT"] == "1"
     private static let recorder = PlaybackTraceRecorder(
@@ -58,13 +32,9 @@ public enum HandoffDiagnostics {
         #endif
     }
 
-    /// Emits one already-formatted telemetry line (the `PLZXHAND ` prefix is added).
-    /// No-op when disabled.
     public static func emit(_ line: String) {
         guard gate.isEnabled else { return }
         #if canImport(OSLog)
-        // `.notice` so Console.app shows it without the "Include Info Messages"
-        // toggle and it persists to the log store (retrievable via `log show`).
         logger.notice("PLZXHAND \(line, privacy: .public)")
         #endif
         #if PLOZZ_DIAGNOSTICS
@@ -75,22 +45,16 @@ public enum HandoffDiagnostics {
         }
     }
 
-    /// Milliseconds between two dates, formatted for a log line.
     public static func ms(_ from: Date, _ to: Date = Date()) -> String {
         String(format: "%.0fms", to.timeIntervalSince(from) * 1000)
     }
 
-    /// Correlates opaque server/device/session identifiers without publishing
-    /// their contents. Stable across launches so a server-side ID can be matched.
     public static func correlationID(_ value: String?) -> String {
         guard let value, !value.isEmpty else { return "none" }
         return SHA256.hash(data: Data(value.utf8)).prefix(8)
             .map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Returns the bounded persistent playback journal after pending writes
-    /// finish. Existing consumers receive at most 64 KiB; the larger archive and
-    /// failure snapshots remain local.
     public static func persistentPlaybackLogText() -> String {
         #if PLOZZ_DIAGNOSTICS
         recorder.snapshot()
@@ -136,8 +100,6 @@ public enum HandoffDiagnostics {
         }
     }
 
-    /// Bounded, secret-safe detail for diagnostics that originate below Plozz's
-    /// typed error boundary. URLs and common credential assignments are removed.
     public static func redactedDetail(_ raw: String) -> String {
         var result = raw.replacingOccurrences(
             of: #"https?://\S+"#,

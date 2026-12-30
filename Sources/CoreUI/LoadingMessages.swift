@@ -1,13 +1,6 @@
 import Foundation
 import Observation
 
-/// A single quirky, on-brand loading message.
-///
-/// `text` doubles as the SwiftUI localization key: the view renders it through
-/// `LocalizedStringKey(message.text)`, so the English copy here is shown as-is
-/// until a string catalog provides a translation. `accessibilityText` lets a
-/// message read differently for VoiceOver (e.g. spelling out an ellipsis as a
-/// pause) without changing the on-screen wording.
 public struct LoadingMessage: Sendable, Equatable, Identifiable {
     public let id: String
     public let text: String
@@ -19,14 +12,10 @@ public struct LoadingMessage: Sendable, Equatable, Identifiable {
         self.accessibilityText = accessibilityText
     }
 
-    /// What VoiceOver should speak for this message — the explicit override if
-    /// provided, otherwise the visible text.
     public var spokenText: String { accessibilityText ?? text }
 }
 
 public extension LoadingMessage {
-    /// The default playful, tasteful message set. Tasteful and brand-safe; easy
-    /// to extend (append more) and localize (each `text` is a catalog key).
     static let playfulDefaults: [LoadingMessage] = [
         LoadingMessage(id: "wrangling-pixels", text: "Still wrangling the pixels…"),
         LoadingMessage(id: "negotiating-server", text: "Bribing the server with snacks…"),
@@ -418,30 +407,16 @@ public extension LoadingMessage {
     ]
 }
 
-/// Pure, deterministic timing logic for the loading-message experience.
-///
-/// Given the elapsed time since loading began, it decides whether to show only a
-/// plain spinner (the first few seconds) or which playful message to display
-/// once loading drags on. Keeping this free of any clock, async, or UI means the
-/// threshold and cycling behaviour can be unit-tested exhaustively.
 public struct LoadingMessageSequencer: Sendable, Equatable {
     public static let defaultInitialDelay: TimeInterval = 11.0
 
     public enum Phase: Sendable, Equatable {
-        /// Show only the normal loading indicator (no playful message yet).
         case spinnerOnly
-        /// Show the playful `message` (its position is `index` in the list).
         case message(LoadingMessage, index: Int)
     }
 
-    /// How long to wait, showing only a spinner, before the first playful
-    /// message appears. Kept generous so only a genuinely slow load ever surfaces
-    /// a message — quick loads just show the spinner and finish.
     public var initialDelay: TimeInterval
-    /// How long each playful message stays before cycling to the next. Paced so a
-    /// viewer has time to comfortably read one before it changes.
     public var cycleInterval: TimeInterval
-    /// The messages to cycle through. Empty means "spinner only, forever".
     public var messages: [LoadingMessage]
 
     public init(
@@ -454,17 +429,10 @@ public struct LoadingMessageSequencer: Sendable, Equatable {
         self.cycleInterval = cycleInterval
     }
 
-    /// The phase to show for a given elapsed loading time.
-    ///
-    /// - Before `initialDelay` (or with no messages): `.spinnerOnly`.
-    /// - At/after `initialDelay`: the message at `floor((elapsed - initialDelay)
-    ///   / cycleInterval)`, wrapping around the list so it cycles indefinitely.
     public func phase(atElapsed elapsed: TimeInterval) -> Phase {
         guard !messages.isEmpty, elapsed >= initialDelay else { return .spinnerOnly }
         let step: Int
         if cycleInterval > 0 {
-            // Nudge by a tiny epsilon so an elapsed value landing exactly on a
-            // boundary advances deterministically rather than depending on FP.
             step = Int((elapsed - initialDelay + 1e-9) / cycleInterval)
         } else {
             step = 0
@@ -474,24 +442,11 @@ public struct LoadingMessageSequencer: Sendable, Equatable {
     }
 }
 
-/// Persists the "shuffle bag" (a shuffled deck of message IDs plus a cursor)
-/// across app launches so every playful message is shown once before any
-/// repeats — even though each individual load only shows a message or two.
-///
-/// The deck is keyed by a `signature` of the current message set, so changing
-/// the message list (adding/removing entries) naturally starts a fresh deck
-/// rather than dealing stale or missing IDs.
 public protocol LoadingMessageDeckStore: Sendable {
-    /// Returns the saved deck order and cursor for `signature`, or `nil` if
-    /// none exists yet (or it belongs to a different message set).
     func loadDeck(signature: String) -> (order: [String], cursor: Int)?
-    /// Saves the deck order and cursor for `signature`.
     func saveDeck(signature: String, order: [String], cursor: Int)
 }
 
-/// `UserDefaults`-backed deck store used in production. Stores the deck order
-/// and cursor under keys derived from the message-set signature so distinct
-/// message sets never clobber one another.
 public struct UserDefaultsLoadingMessageDeckStore: LoadingMessageDeckStore, @unchecked Sendable {
     private let defaults: UserDefaults
     private let keyPrefix: String
@@ -516,24 +471,11 @@ public struct UserDefaultsLoadingMessageDeckStore: LoadingMessageDeckStore, @unc
     }
 }
 
-/// Observable driver for the loading-message UI.
-///
-/// Starts a spinner-only phase, then (if loading is still going after
-/// `initialDelay`) begins cycling playful messages on a timer. The actual sleep
-/// is injected so tests can drive it deterministically; production uses
-/// `Task.sleep`. Cancellation-safe: `stop()` tears down the loop.
-///
-/// When `shufflesMessages` is `true` (the default), message selection is driven
-/// by a persistent shuffle bag (see `LoadingMessageDeckStore`) so users see the
-/// whole set before repeats, with no bias toward the start of the list. When
-/// `false`, messages are walked in their given order (used by tests).
 @MainActor
 @Observable
 public final class LoadingMessageModel {
-    /// The current phase the view should render.
     public private(set) var phase: LoadingMessageSequencer.Phase = .spinnerOnly
 
-    /// The playful message currently on screen, or `nil` while spinner-only.
     public var currentMessage: LoadingMessage? {
         if case let .message(message, _) = phase { return message }
         return nil
@@ -562,22 +504,15 @@ public final class LoadingMessageModel {
         self.sleep = sleep
     }
 
-    /// Begins the spinner → message-cycling sequence. Idempotent: restarts the
-    /// loop from the beginning each time.
     public func start() {
         stop()
         let seq = sequencer
         guard !seq.messages.isEmpty else { phase = .spinnerOnly; return }
         let sleep = self.sleep
         phase = .spinnerOnly
-        // A non-positive cycle interval has no time axis to advance along, so the
-        // first message simply holds — never spin a zero-sleep loop that would
-        // peg the main actor.
         let cycles = seq.cycleInterval > 0
 
         guard shufflesMessages else {
-            // Deterministic in-order walk (used by tests): show messages in the
-            // exact order they were provided, wrapping around indefinitely.
             loop = Task { @MainActor [weak self] in
                 do { try await sleep(seq.initialDelay) } catch { return }
                 var step = 0
@@ -593,9 +528,6 @@ public final class LoadingMessageModel {
             return
         }
 
-        // Persistent shuffle-bag path: deal one message per cycle from a shuffled
-        // deck saved across launches, so every message is shown once before any
-        // repeat and there is no bias toward the front of the list.
         let messages = seq.messages
         let ids = messages.map(\.id)
         let byID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -604,8 +536,6 @@ public final class LoadingMessageModel {
         let shuffle = self.shuffle
         loop = Task { @MainActor [weak self] in
             do { try await sleep(seq.initialDelay) } catch { return }
-            // Resume the saved deck only if it matches the current message set;
-            // otherwise start a fresh shuffle.
             var order: [String]
             var cursor: Int
             if let saved = store.loadDeck(signature: signature),
@@ -621,8 +551,6 @@ public final class LoadingMessageModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 if cursor >= order.count {
-                    // Deck exhausted: reshuffle. Avoid showing the same message
-                    // twice in a row across the deck boundary.
                     var fresh = shuffle(ids)
                     if ids.count > 1, fresh.first == lastID { fresh.swapAt(0, 1) }
                     order = fresh
@@ -632,8 +560,6 @@ public final class LoadingMessageModel {
                 cursor += 1
                 if let message = byID[id] { self.phase = .message(message, index: step) }
                 lastID = id
-                // Persist after showing so a mid-cycle cancellation never skips a
-                // message (at worst it re-shows the last one next time).
                 store.saveDeck(signature: signature, order: order, cursor: cursor)
                 guard cycles else { return }
                 do { try await sleep(seq.cycleInterval) } catch { return }
@@ -642,11 +568,7 @@ public final class LoadingMessageModel {
         }
     }
 
-    /// A stable, launch-independent signature of the message-ID set, used to key
-    /// the persisted deck. Order-independent (sorted) so only membership matters.
     static func signature(of ids: [String]) -> String {
-        // FNV-1a (64-bit) over the sorted, joined IDs — deterministic across
-        // launches, unlike Swift's per-process-randomized `Hashable`.
         var hash: UInt64 = 0xcbf29ce484222325
         let prime: UInt64 = 0x100000001b3
         for byte in ids.sorted().joined(separator: "\u{1}").utf8 {
@@ -656,7 +578,6 @@ public final class LoadingMessageModel {
         return "\(ids.count)-" + String(hash, radix: 16)
     }
 
-    /// Stops cycling and returns to spinner-only.
     public func stop() {
         loop?.cancel()
         loop = nil

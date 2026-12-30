@@ -3,11 +3,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Fetches the start of one file before Play, using the address Play will open.
-///
-/// The download belongs to this object rather than to a page. Pressing Play ends
-/// the page's own work, and the engine can take over a download still in progress.
-/// Only the latest title is kept, so browsing never holds more than one opening.
 @MainActor
 public final class PlaybackFileWarmer {
     public static let shared = PlaybackFileWarmer()
@@ -35,8 +30,6 @@ public final class PlaybackFileWarmer {
         self.clear = clear
     }
 
-    /// - Parameter isCurrent: Checked again once the address is known, because
-    ///   the profile or title can change while the server is being asked.
     public func warm(
         _ locator: AuthenticatedHTTPPlaybackLocator, resolver: any AuthenticatedHTTPResourceResolving,
         isCurrent: () -> Bool = { true }
@@ -63,7 +56,6 @@ public final class PlaybackFileWarmer {
         })
     }
 
-    /// A different video is starting, so leave the connection to it.
     public func playbackWillOpen(_ url: URL) {
         generation = UUID()
         guard let current, current.url != url else { return }

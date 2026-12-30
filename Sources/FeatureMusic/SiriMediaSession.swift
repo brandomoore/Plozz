@@ -53,8 +53,6 @@ package struct SiriMediaContext {
     }
 }
 
-/// Only the signed-in shell supplies authority. Neither a saved Shortcut
-/// nor an entity query can construct another player or restore a locked viewer.
 @MainActor @Observable
 public final class SiriMediaSession {
     public static let shared = SiriMediaSession()
@@ -67,8 +65,8 @@ public final class SiriMediaSession {
     @ObservationIgnored private var waiting: [UUID: AsyncStream<Void>.Continuation] = [:]
     @ObservationIgnored private var revision = UUID()
 
-    /// A foreground intent can start before SwiftUI attaches the app model.
-    /// Wait only for that attachment, never for a different profile to unlock.
+    /// A foreground intent can arrive before SwiftUI attaches the app model. Wait for that
+    /// attachment only, never for a different profile to unlock.
     public func awaitLaunch() async throws {
         guard source == nil else { return }
         let id = UUID()

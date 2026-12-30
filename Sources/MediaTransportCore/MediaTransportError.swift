@@ -1,10 +1,5 @@
 import Foundation
 
-/// Protocol-neutral failures exposed by media transports.
-///
-/// Associated diagnostic text is intentionally omitted from `description`.
-/// Adapters may retain a secret-safe reason for control flow without risking
-/// accidental disclosure through logging.
 public enum MediaTransportError: Error, Equatable, Sendable {
     case invalidInput(reason: String)
     case unsupportedCapability(String)

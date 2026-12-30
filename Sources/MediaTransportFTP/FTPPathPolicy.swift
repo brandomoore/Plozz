@@ -1,14 +1,7 @@
 import Foundation
 import MediaTransportCore
 
-/// Path containment policy for FTP. FTP addresses resources by **literal,
-/// decoded** absolute paths (a filesystem transport, like SMB — not URL
-/// percent-encoding). Every transport-relative path is anchored under the
-/// configured root and proven traversal-free before a command is sent, as
-/// defense-in-depth on top of `NetworkFileLocator`/scanner normalization.
 public enum FTPPathPolicy {
-    /// Normalizes a configured root into an absolute, `..`-free path beginning
-    /// with `/` and without a trailing slash (except the bare root `/`).
     public static func normalizeRoot(_ rawRoot: String) throws -> String {  // l10n:content — throw-reason text is a developer diagnostic. Onboarding-probe callers (SFTPOnboardingProbe/FTPOnboardingProbe.classify) now log the raw reason via PlozzLog and show generic translated copy instead of displaying it — see PlozziOSAddSFTPShareView/PlozziOSAddFTPShareView/UnifiedAddShareModel.
         let replaced = rawRoot.replacingOccurrences(of: "\\", with: "/")
         var components: [String] = []
@@ -22,8 +15,6 @@ public enum FTPPathPolicy {
         return components.isEmpty ? "/" : "/" + components.joined(separator: "/")
     }
 
-    /// Builds the absolute server path for a transport-relative path, anchored
-    /// under `root`, and asserts it is normalized and contained by `root`.
     public static func absolutePath(root: String, relative: String) throws -> String {  // l10n:content — throw-reason text is a developer diagnostic. Onboarding-probe callers (SFTPOnboardingProbe/FTPOnboardingProbe.classify) now log the raw reason via PlozzLog and show generic translated copy instead of displaying it — see PlozziOSAddSFTPShareView/PlozziOSAddFTPShareView/UnifiedAddShareModel.
         let rootBase = try normalizeRoot(root)
         let trimmedRelative = relative.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -43,7 +34,6 @@ public enum FTPPathPolicy {
         return rootBase + "/" + components.joined(separator: "/")
     }
 
-    /// Joins a parent transport-relative path with a child name from a listing.
     public static func childRelativePath(parent: String, name: String) throws -> String {  // l10n:content — throw-reason text is a developer diagnostic. Onboarding-probe callers (SFTPOnboardingProbe/FTPOnboardingProbe.classify) now log the raw reason via PlozzLog and show generic translated copy instead of displaying it — see PlozziOSAddSFTPShareView/PlozziOSAddFTPShareView/UnifiedAddShareModel.
         guard !name.isEmpty, name != ".", name != "..",
               !name.contains("/"), !name.contains("\0"),

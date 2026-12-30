@@ -9,7 +9,6 @@ import SharedRendering
 import SwiftUI
 
 extension MacViewer {
-    // MusicLyricsPreference controls online lookups for every profile on this Mac.
     private var lyricsPanelKey: String {
         SettingsKey.scoped("com.plozz.mac.musicLyricsPanel", namespace: namespace)
     }
@@ -250,7 +249,6 @@ private struct MacMusicBackdrop: View {
 
     var body: some View {
         if style == .artwork {
-            // Use the same decoded bitmap as the cover, including during a track change.
             MacArtwork(candidates: track.artworkURL.map { [.remote($0)] } ?? [],
                        maxPixels: 560, retainWhileLoading: true) { image, _, _ in
                 let sample = Self.palettes.sample(for: image)
@@ -259,7 +257,6 @@ private struct MacMusicBackdrop: View {
                     animate: settled && phase == .active && !lowPower && !opaque,
                     paletteCrossfade: reduceMotion ? 0 : 0.22
                 )
-                // Keep white lyrics readable even when the cover is almost entirely white.
                 .overlay(.black.opacity(0.38))
                 .task(id: sample.map(ObjectIdentifier.init)) { await sample?.resolve() }
             }
@@ -337,7 +334,6 @@ private struct MacLyricsPanel: View {
         }
         .onChange(of: allowsOnlineLyrics) { _, _ in retry += 1 }
         .task(id: session.musicPanel == .lyrics ? retry : nil) {
-            // The closing animation can reverse before this view unmounts.
             guard session.musicPanel == .lyrics else { return }
             state = .loading
             guard let owner = session.library?.source(track.sourceAccountID),

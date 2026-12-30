@@ -3,8 +3,6 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// Callback pacing, not a count of frames the compositor presented. Keep per-frame
-/// work local to the link and publish one aggregate per second to SwiftUI.
 struct MacHomePacing {
     struct Sample: Equatable {
         let fps: Double

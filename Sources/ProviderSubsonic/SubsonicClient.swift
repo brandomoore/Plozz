@@ -152,7 +152,6 @@ struct SubsonicNode: Decodable, Sendable {
     var played: String?
     var song: [SubsonicNode]?
     var entry: [SubsonicNode]?
-    // Artist albums share the JSON "album" key with a song's album title.
     var albums: [SubsonicNode]?
 
     enum CodingKeys: String, CodingKey {

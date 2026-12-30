@@ -22,8 +22,6 @@ public enum MediaWatchIndicatorStyle {
     package static let badgeSize: CGFloat = 42
     package static let flagSize: CGFloat = 56
 
-    /// The badge and flag fill. Fixed sRGB values rather than system colours so
-    /// the mark looks the same in every theme and appearance.
     public static func fill(_ color: WatchIndicatorColor) -> Color {
         switch color {
         case .white: .white
@@ -37,7 +35,6 @@ public enum MediaWatchIndicatorStyle {
         }
     }
 
-    /// The check glyph over `fill(_:)`: dark on the light fills, white otherwise.
     public static func foreground(_ color: WatchIndicatorColor) -> Color {
         switch color {
         case .white, .yellow, .orange, .green: Color(white: 0.13)
@@ -137,7 +134,6 @@ package struct MediaEpisodeCountBadge: View {
                 .opacity(nativeIndicatorLayer == .background ? 0 : 1)
                 .padding(.horizontal, 12 * scale)
                 .frame(maxWidth: width, minHeight: height, maxHeight: height)
-                // Only the inner corner is rounded; the artwork clips the outer corner and shadow.
                 .background {
                     if nativeIndicatorLayer != .foreground {
                         UnevenRoundedRectangle(
@@ -156,17 +152,12 @@ package struct MediaEpisodeCountBadge: View {
     }
 }
 
-/// The playback and request facts a card's indicators draw from — scalars lifted out
-/// of `MediaItem` so a card's comparison surface is bounded by what it shows.
-/// See ``MediaCardPlaybackIndicators``'s stored property for the measurements.
 public struct MediaPlaybackIndicatorState: Equatable, Sendable {
     public let kind: MediaItemKind
     public let isPlayed: Bool
     public let playedPercentage: Double?
     public let unwatchedEpisodeCount: Int?
     public let resumePosition: Double?
-    /// Ownership and request availability are separate: a pending request is
-    /// still unowned, but must invalidate the snapshot to replace the plus.
     public let isNotInLibrary: Bool
     private let availability: MediaAvailabilityStatus?
 
@@ -177,9 +168,6 @@ public struct MediaPlaybackIndicatorState: Equatable, Sendable {
         playedPercentage = showsPlaybackProgress ? item.playedPercentage ?? item.resumeProgressFraction : nil
         unwatchedEpisodeCount = item.unwatchedEpisodeCount
         resumePosition = showsPlaybackProgress ? item.resumePosition : nil
-        // Same shared classifier the corner mark and the detail page use, so a card
-        // and its page can't disagree. Cards judge the item alone (no index work in
-        // a card path), which is exactly `identitySources: []`.
         isNotInLibrary = TitleClassifier.isNotOwnedForBadge(item)
         availability = item.availability
     }
@@ -199,8 +187,6 @@ public struct MediaPlaybackIndicatorState: Equatable, Sendable {
         }
     }
 
-    /// The corner mark this card should wear, if any. Shares
-    /// ``MediaLibraryMark/mark(for:seerConnected:)`` without needing the full item.
     package func libraryMark(seerConnected: Bool) -> MediaLibraryMark? {
         MediaLibraryMark.mark(
             isNotInLibrary: isNotInLibrary,
@@ -247,23 +233,14 @@ package enum MediaPlaybackIndicatorPresentation {
         return count
     }
 
-    /// Whether this card should wear a progress bar.
-    ///
-    /// The snapshot already suppresses positions below the shared display
-    /// threshold. An admitted position can still be less than one percent of a
-    /// long title, so a separate percentage floor must not hide that progress.
-    ///
-    /// The upper bound stays: something watched through has no resume point of its
-    /// own and reports a full percentage, and it should wear the watched mark
-    /// rather than a bar pinned at the end.
+    /// A valid resume point can be below 1% on a long title, even after the snapshot applies
+    /// the minimum playback time.
     package static func showsProgress(for item: MediaPlaybackIndicatorState) -> Bool {
         guard showsWatchStatus(for: item.kind),
               let percentage = item.playedPercentage,
               percentage < 0.99
         else { return false }
         if let resume = item.resumePosition, resume > 0 { return true }
-        // No resume point: a container reporting the fraction of its episodes
-        // watched. Keep a floor there, since zero progress is not progress.
         return percentage > 0.01
     }
 

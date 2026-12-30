@@ -9,7 +9,6 @@ extension EnvironmentValues {
 }
 #endif
 
-/// Shared navigation arrangement. Hiding a shortcut never disables its content.
 public struct NavigationLibrariesDetailView: View {
     let scope: ProfileLibrariesScope
     let navigation: NavigationStyleSettingsModel
@@ -211,7 +210,6 @@ public struct NavigationLibrariesDetailView: View {
         #endif
     }
 
-    /// Content glyphs match navigation; provider and server share the subtitle.
     static func rowsByKey(
         visible: [AggregatedLibrary], editLibrary: ((String) -> Void)? = nil
     ) -> [String: LiftableReorderList<String>.Row] {

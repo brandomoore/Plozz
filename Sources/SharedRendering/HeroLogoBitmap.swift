@@ -5,7 +5,6 @@ import CoreNetworking
 private typealias ShowcaseLogoContrast = ShowcaseLogoVariant<CGImage>
 #endif
 
-/// Strip solid plates, trim transparent margins and measure surviving ink off the main actor.
 package struct HeroLogoBitmap: Sendable {
     package let image: CGImage
     package let tone: ResolvedLogoTone
@@ -36,21 +35,11 @@ package struct HeroLogoBitmap: Sendable {
         }
         guard success else { return nil }
 
-        // Identify an opaque background plate (a deliberate solid title-card box)
-        // from the border ring; `nil` means the logo is genuinely transparent and
-        // nothing is stripped.
         let plate = Self.detectBackgroundPlate(data, width: width, height: height, bytesPerRow: bytesPerRow)
-        // Single fused pass: strip the plate (when present) *and* measure the
-        // content bounds + tone of what survives, so the full image is touched
-        // exactly once instead of in two separate O(width*height) passes.
         let stats = Self.stripPlateAndMeasure(
             &data, width: width, height: height, bytesPerRow: bytesPerRow, plate: plate
         )
 
-        // If background removal (or a fully transparent source) left essentially
-        // nothing visible — e.g. a logo whose colour matched its own plate — the
-        // logo is unusable. Return nil so the caller falls through to the next
-        // source and ultimately the clean styled title, never a blank or boxed logo.
         let ink = stats.ink
         guard let tone = ink.tone else { return nil }
         let weight = ink.weight
@@ -64,8 +53,6 @@ package struct HeroLogoBitmap: Sendable {
                data, width: width, height: height, bytesPerRow: bytesPerRow,
                bounds: (ink.minX, ink.minY, ink.maxX, ink.maxY)
            ) {
-            // A boxed logo can have transparent padding. Retain its pixels, but
-            // expose the box colour so channel plates can extend it seamlessly.
             originalPlate = insetPlate
         }
         let backgroundPlate = originalPlate.map {
@@ -121,9 +108,6 @@ package struct HeroLogoBitmap: Sendable {
         #endif
     }
 
-    /// Builds a CGImage from a premultiplied-RGBA byte buffer. Takes the buffer
-    /// `inout` so it can be read in place — `CGContext.makeImage()` copies the
-    /// pixels into the returned image, so no defensive copy of `data` is needed.
     private static func makeImage(_ data: inout [UInt8], width: Int, height: Int, bytesPerRow: Int) -> CGImage? {
         return data.withUnsafeMutableBytes { raw -> CGImage? in
             guard let ctx = CGContext(
@@ -139,15 +123,6 @@ package struct HeroLogoBitmap: Sendable {
         }
     }
 
-    /// Detects a logo shipped on a solid opaque plate (e.g. a black "title card"
-    /// box behind the title) and returns its straight (un-premultiplied) RGB, or
-    /// `nil` when there is no plate to strip.
-    ///
-    /// The colour is identified from the border ring; a plate is only reported
-    /// when that ring is opaque and near-uniform, the signature of a deliberate
-    /// box rather than real artwork — a genuinely transparent logo has a
-    /// transparent border, so this returns `nil` for it. Reads the buffer without
-    /// mutating it; the actual removal happens in `stripPlateAndMeasure`.
     private static func detectBackgroundPlate(
         _ data: [UInt8], width: Int, height: Int, bytesPerRow: Int,
         bounds: (minX: Int, minY: Int, maxX: Int, maxY: Int)? = nil
@@ -158,8 +133,6 @@ package struct HeroLogoBitmap: Sendable {
         let sampleWidth = maxX - minX + 1, sampleHeight = maxY - minY + 1
         guard sampleWidth > 2, sampleHeight > 2 else { return nil }
 
-        // Sample the border ring to estimate the background colour and confirm it
-        // is opaque + uniform enough to be a deliberate plate rather than artwork.
         var rSum = 0, gSum = 0, bSum = 0, aSum = 0, count = 0
         func sample(_ x: Int, _ y: Int) {
             let i = y * bytesPerRow + x * bpp
@@ -177,16 +150,12 @@ package struct HeroLogoBitmap: Sendable {
         guard count > 0 else { return nil }
 
         let avgA = aSum / count
-        // A transparent or semi-transparent border means there is no solid plate.
         guard avgA > 250 else { return nil }
         let avgAf = Double(avgA) / 255.0
-        // Un-premultiply the averaged border colour to its true RGB.
         let bgR = Double(rSum) / Double(count) / avgAf
         let bgG = Double(gSum) / Double(count) / avgAf
         let bgB = Double(bSum) / Double(count) / avgAf
 
-        // Reject non-uniform borders (real artwork) by checking spread against the
-        // mean: if any sampled border pixel is far from the average, bail out.
         var maxDev = 0.0
         var outliers = 0
         func dev(_ x: Int, _ y: Int) {
@@ -206,38 +175,18 @@ package struct HeroLogoBitmap: Sendable {
         for y in stride(from: minY, through: maxY, by: max(1, sampleHeight / 64)) {
             dev(minX, y); dev(maxX, y)
         }
-        // Tolerance for "the border is one flat colour". Loose enough to absorb
-        // JPEG noise, tight enough to spare gradient/photographic backgrounds.
-        // A few compression artifacts on an otherwise flat brand-colour edge
-        // should not leave a smaller coloured box inside the channel plate.
         let chromatic = max(bgR, bgG, bgB) - min(bgR, bgG, bgB) > 48
         guard maxDev <= 26 || (maxDev.isFinite && maxDev < 100 && chromatic && outliers * 50 <= count) else { return nil }
 
         return PlateColor(red: bgR, green: bgG, blue: bgB)
     }
 
-    /// Single fused full-image pass that both strips an opaque background `plate`
-    /// (when one was detected) *and* measures the surviving content's bounding
-    /// box, alpha-weighted luminance and mean colour. Folding removal and
-    /// measurement into one loop halves the per-pixel work versus running them
-    /// separately, while producing byte-for-byte identical output.
-    ///
-    /// Removal is a *global* soft chroma-key, not a border flood-fill: every pixel
-    /// near the plate colour is cleared, with a graded edge so anti-aliased
-    /// borders feather cleanly. Going global is what clears the colour trapped
-    /// *inside* enclosed letter shapes (the counters of B, O, D, P, R…), which a
-    /// border-connected flood-fill leaves behind as ugly solid blobs. It is safe
-    /// because the plate colour and the logo's bright/coloured letters are far
-    /// apart in colour space, so the letters survive intact. Measurement reads the
-    /// post-removal alpha so stripped pixels and transparent margins are excluded
-    /// from the tone. Operates in place on a premultiplied RGBA buffer.
+    /// A flood fill from the border misses the background trapped inside closed letters such as
+    /// O and B.
     private static func stripPlateAndMeasure(
         _ data: inout [UInt8], width: Int, height: Int, bytesPerRow: Int, plate: PlateColor?
     ) -> LogoStats {
         let bpp = 4
-        // `innerTol` is the squared colour distance from the plate colour treated
-        // as pure background (fully transparent); `outerTol` is where a pixel
-        // becomes fully opaque logo. Between them the alpha is graded.
         let innerTol = 45.0 * 45.0
         let outerTol = 120.0 * 120.0
 
@@ -247,31 +196,24 @@ package struct HeroLogoBitmap: Sendable {
             for x in 0..<width {
                 let i = rowStart + x * bpp
 
-                // Strip the plate first (if any) so the measurement below reads the
-                // post-removal alpha.
                 if let plate {
                     let oldA = Double(data[i + 3]) / 255.0
                     if oldA > 0 {
-                        // Un-premultiply to straight RGB to compare against the plate.
                         let r = Double(data[i]) / 255.0 / oldA * 255.0
                         let g = Double(data[i + 1]) / 255.0 / oldA * 255.0
                         let b = Double(data[i + 2]) / 255.0 / oldA * 255.0
                         let dr = r - plate.red, dg = g - plate.green, db = b - plate.blue
                         let distSq = dr * dr + dg * dg + db * db
                         if distSq <= innerTol {
-                            // Pure background: fully transparent.
                             data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; data[i + 3] = 0
                         } else if distSq <= outerTol {
-                            // Anti-aliased edge: feather alpha toward 0.
                             let t = (distSq - innerTol) / (outerTol - innerTol)
                             let outA = max(0.0, min(1.0, t)) * oldA
-                            // Re-premultiply the original straight RGB by the new alpha.
                             data[i] = UInt8(max(0, min(255, r / 255.0 * outA * 255.0)))
                             data[i + 1] = UInt8(max(0, min(255, g / 255.0 * outA * 255.0)))
                             data[i + 2] = UInt8(max(0, min(255, b / 255.0 * outA * 255.0)))
                             data[i + 3] = UInt8(max(0, min(255, outA * 255.0)))
                         }
-                        // else: logo body, leave untouched.
                     }
                 }
 
@@ -290,17 +232,12 @@ package struct HeroLogoBitmap: Sendable {
     }
 }
 
-/// Straight (un-premultiplied) RGB of a detected solid background plate, 0…255
-/// per channel.
 private struct PlateColor {
     let red: Double
     let green: Double
     let blue: Double
 }
 
-/// Accumulated content bounds + alpha-weighted tone produced by the fused
-/// strip/measure pass. `weight` is the summed alpha of measured pixels (the
-/// alpha-weighted opaque area).
 private struct LogoStats {
     var ink = LogoInk()
     #if os(tvOS)

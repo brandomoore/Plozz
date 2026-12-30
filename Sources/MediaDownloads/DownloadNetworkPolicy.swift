@@ -1,12 +1,8 @@
 import Foundation
 
-/// Observed network conditions the download gate reasons about.
 public struct DownloadNetworkConditions: Sendable, Equatable {
-    /// A usable path exists at all.
     public var isSatisfied: Bool
-    /// The path is expensive (cellular, personal hotspot) — `NWPath.isExpensive`.
     public var isExpensive: Bool
-    /// The path is in Low Data / constrained mode — `NWPath.isConstrained`.
     public var isConstrained: Bool
 
     public init(isSatisfied: Bool, isExpensive: Bool, isConstrained: Bool) {
@@ -15,7 +11,6 @@ public struct DownloadNetworkConditions: Sendable, Equatable {
         self.isConstrained = isConstrained
     }
 
-    /// Optimistic default used before the first real observation.
     public static let unknownSatisfied = DownloadNetworkConditions(
         isSatisfied: true, isExpensive: false, isConstrained: false
     )
@@ -24,24 +19,13 @@ public struct DownloadNetworkConditions: Sendable, Equatable {
     )
 }
 
-/// Per-profile network, storage and quality preferences for new downloads.
 public struct DownloadNetworkPolicy: Sendable, Equatable, Codable {
-    /// Allow downloading over cellular/expensive paths. Default `false` = the
-    /// familiar "Download over Wi‑Fi only" behavior.
     public var allowsExpensiveNetwork: Bool
-    /// Pause when the path is constrained (iOS Low Data Mode). Default `true`.
     public var pausesOnConstrainedNetwork: Bool
-    /// Preferred rendition. `.dataSaver` requests a smaller transcoded copy from
-    /// managed providers (ignored for direct shares, which have only the original).
     public var quality: DownloadQuality
-    /// Soft storage budget in bytes; when exceeded, NEW downloads are blocked
-    /// (completed/pinned media is never auto-evicted). `nil` = unlimited.
     public var storageBudgetBytes: Int64?
-    /// Max downloads running at once.
     public var maxConcurrentDownloads: Int
-    /// Aggregate offline-download cap in bytes/sec. `nil` means unlimited.
     public var maximumBytesPerSecond: Int64?
-    /// What capped managed downloads do when iOS suspends the app.
     public var cappedBackgroundBehavior: CappedDownloadBackgroundBehavior
 
     public init(
@@ -66,7 +50,6 @@ public struct DownloadNetworkPolicy: Sendable, Equatable, Codable {
 
     public static let `default` = DownloadNetworkPolicy()
 
-    /// Whether downloading may proceed under the given conditions.
     public func allows(_ conditions: DownloadNetworkConditions) -> Bool {
         guard conditions.isSatisfied else { return false }
         if conditions.isExpensive, !allowsExpensiveNetwork { return false }
@@ -124,8 +107,6 @@ public enum CappedDownloadBackgroundBehavior: String, Codable, Sendable, Hashabl
     case continueAtFullSpeed
 }
 
-/// Seam for observing current network conditions, so the queue and tests can be
-/// driven deterministically.
 public protocol DownloadNetworkObserving: Sendable {
     func currentConditions() async -> DownloadNetworkConditions
     func updates() -> AsyncStream<DownloadNetworkConditions>
@@ -137,7 +118,6 @@ public extension DownloadNetworkObserving {
     }
 }
 
-/// A fixed-conditions observer for tests/previews.
 public struct StaticDownloadNetworkObserver: DownloadNetworkObserving {
     private let conditions: DownloadNetworkConditions
     public init(_ conditions: DownloadNetworkConditions = .unknownSatisfied) {

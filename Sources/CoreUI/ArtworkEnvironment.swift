@@ -79,8 +79,6 @@ private struct LandscapeTitleLogoKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// False while a detail's native/discovery source is still being established.
-    /// Only artwork waits; navigation, text and playback retain their own readiness.
     var plozzArtworkSourceReady: Bool {
         get { self[ArtworkSourceReadyKey.self] }
         set { self[ArtworkSourceReadyKey.self] = newValue }

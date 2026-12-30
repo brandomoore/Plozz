@@ -161,7 +161,6 @@ enum PlaybackAction: String, AppEnum {
     #endif
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Playback Action"
-    // App Intents extraction requires a literal, exhaustive dictionary.
     #if os(iOS) && !DEBUG && !PLOZZ_MUSIC_INTENTS
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
         .pause: "Pause", .resume: "Resume", .stop: "Stop", .next: "Next Episode", .previous: "Previous Episode",

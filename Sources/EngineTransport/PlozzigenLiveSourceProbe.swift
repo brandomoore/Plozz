@@ -4,8 +4,6 @@ import AetherEngine
 import Foundation
 import os
 
-/// Opaque IPTV addresses describe a resource, not its container. Inspect a small
-/// prefix before choosing AVPlayer's HLS bypass or the engine's demuxer.
 package final class PlozzigenLiveSourceProbe: Sendable {
     package enum Format: Equatable, Sendable {
         case hls, transportStream, other
@@ -97,8 +95,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
 
     private func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
         let id = UUID()
-        // Like IPTVHTTP, hold admission across asynchronous native task creation.
-        // Creating a task after URLSession invalidation raises an Obj-C exception.
         let task = try lifecycle.withLock { state in
             guard !state.closed else { throw CancellationError() }
             let task = RequestTask { [session, requestBytes] in
@@ -137,8 +133,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         try await inspect(url: url, headers: headers, forLocalRewind: false).format
     }
 
-    /// A short file can fit inside the decoder's entire opening range. A small
-    /// request distinguishes a real range from a server sending the whole file.
     package func requiresSequentialArchive(url: URL, headers: [String: String]) async throws -> Bool {
         guard LiveTVPlaylistSource.isSupportedURL(url), url.pathExtension.lowercased() != "m3u8" else { return false }
         try IPTVCredential.validate(headers: headers)
@@ -151,7 +145,7 @@ package final class PlozzigenLiveSourceProbe: Sendable {
             let (bytes, response) = try await bytes(for: request)
             defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
-            // Some origins reject bounded ranges but can play with the decoder's normal open.
+            // Some origins reject bounded ranges but accept the decoder's normal open.
             if [400, 405, 416].contains(http.statusCode) { return false }
             try Self.validate(http)
             guard http.statusCode == 200,
@@ -186,8 +180,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         guard case let .variant(variant, advertisesVideo) = route else {
             return Inspection(format: format, localHLS: route == .local)
         }
-        // Inspect only the rendition Aether's ingest selects. A failed optional classification
-        // must not prevent the native player from negotiating the master itself.
         let sameOrigin = IPTVCredential.sameOrigin(url, variant)
         let childHeaders = sameOrigin ? headers : [:]
         let relayRendition = sameOrigin && headers.isEmpty
@@ -217,21 +209,17 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         }
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         if root || relayRendition, url.host == "127.0.0.1" {
-            // Signals the local IPTVPlaybackProxy to hand off this already-open upstream
-            // connection (or rewritten manifest) to the immediately following engine load
-            // instead of tearing down and reconnecting a second upstream stream.
+            // The local IPTV proxy uses this header to hand the open connection or
+            // rewritten manifest to the next engine load instead of opening a second
+            // stream.
             request.setValue("1", forHTTPHeaderField: "X-Plozz-Format-Probe")
         }
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        // A live origin may legitimately ignore Range. No seek support is needed
-        // to identify a prefix, and an endless response must never be downloaded.
         return try await withTaskCancellationHandler {
             let (bytes, response) = try await bytes(for: request)
             defer { bytes.task.cancel() }
             guard let response = response as? HTTPURLResponse else { throw AppError.invalidResponse }
             try Self.validate(response)
-            // A cold probe can reach the relay before preconnect finishes. The relay publishes
-            // the rewritten playlist before sending headers, so don't iterate its body again.
             if root, headers.isEmpty, response.statusCode == 200, response.url == url,
                response.mimeType == "application/vnd.apple.mpegurl",
                let cached = await Self.relayPlaylistRoute(url, forLocalRewind: readPlaylist) {
@@ -245,7 +233,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
                 for try await byte in bytes {
                     try Task.checkCancellation()
                     prefix.append(byte)
-                    // A playlist signature ends at a newline; a TS signature ends at its third sync byte.
                     if !hls, byte == 10 || byte == 13 || byte == 0x47, let format = Self.recognizedFormat(prefix) {
                         guard readPlaylist, format == .hls else { return (format, .native) }
                         hls = true
@@ -253,8 +240,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
                     if hls {
                         if prefix.count > PlaybackDeliveryFailure.maximumLivePlaylistProbeBytes { return (.hls, .native) }
                     } else if prefix.count == 2 * 204 + 1 {
-                        // All supported packet strides and the 256-byte playlist prefix are now ruled out.
-                        // Hand off to the demuxer without waiting for another network chunk.
                         break
                     }
                 }
@@ -263,8 +248,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
                     return (.hls, Self.playlistRoute(text, base: response.url ?? url))
                 }
                 guard !prefix.isEmpty else { throw AppError.invalidResponse }
-                // Unknown non-playlist data belongs to the real container probe,
-                // not a guess that an extensionless address must be HLS.
                 return (.other, .native)
             } onCancel: {
                 bytes.task.cancel()
@@ -274,8 +257,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         }
     }
 
-    /// Preserve a provider that already covers the requested history; the UI scrubber's
-    /// minimum is independent. Unknown carriage and protected media stay with AVPlayer.
     package static func playlistRoute(_ text: String, base: URL) -> PlaylistRoute {
         let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         guard lines.first?.trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}")) == "#EXTM3U",
@@ -295,7 +276,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         for line in lines {
             if line.hasPrefix("#EXT-X-MEDIA:"), attribute("TYPE", in: line) == "AUDIO",
                attribute("URI", in: line) != nil {
-                // The companion playlist can require native delivery even when video is TS.
                 return .native
             } else if line.hasPrefix("#EXT-X-STREAM-INF:") {
                 guard let value = attribute("BANDWIDTH", in: line).flatMap(Int.init)
@@ -342,7 +322,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         return rewindableHistory < LiveChannelRewindPolicy.maximumLocalSeconds ? .local : .native
     }
 
-    /// A tag attribute, quoted or not (`URI="…"`, `METHOD=AES-128`).
     package static func attribute(_ name: String, in line: String) -> String? {
         guard let colon = line.firstIndex(of: ":") else { return nil }
         var rest = line[line.index(after: colon)...]
@@ -417,8 +396,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         if IPTVCredential.sameOrigin(previous, next), IPTVCredential.sameOrigin(original, next) {
             return request
         }
-        // Match IPTV delivery: follow provider-issued destinations, but never
-        // forward the original account's headers to a different origin.
         var clean = URLRequest(url: next)
         clean.timeoutInterval = request.timeoutInterval
         clean.httpMethod = "GET"

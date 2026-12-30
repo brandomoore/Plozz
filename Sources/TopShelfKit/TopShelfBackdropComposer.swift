@@ -42,7 +42,6 @@ enum TopShelfBackdropComposer {
             guard let image, image.size.width > 0, image.size.height > 0 else { return }
             let widthScale = size.width / image.size.width
             let heightScale = size.height / image.size.height
-            // A poster fallback stays intact instead of being cropped into a giant face.
             let scale = image.size.width > image.size.height
                 ? max(widthScale, heightScale) : min(widthScale, heightScale) * 0.85
             let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)

@@ -14,8 +14,6 @@ extension MacLibrary {
     }
 }
 
-/// The editor and the sidebar resolve the same live inventory. Music and Live TV
-/// each have one layout preference, but keep a distinct route for each source.
 @MainActor
 struct MacNavigationPlan {
     typealias Destination = MacBrowser.Destination
@@ -100,15 +98,13 @@ struct MacNavigationPlan {
             add(entry.key, name(entry), entry.library.navigationSymbolName, [row(entry)])
         }
 
-        // Keep the Mac's existing Watchlist, Live TV and trailing music libraries.
-        // Library shortcuts opt in just like iPad; Settings stays in the footer.
         var keys = NavigationDestinationDefaults.iOS(visibleLibraries: video).filter { items[$0] != nil }
         if !music.isEmpty { keys.append(Key.musicKey) }
         let hidden = NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(available: keys)
             .subtracting([Key.watchlistKey, Key.liveTVKey])
         var sections = navigation.librarySections(available: keys, automaticallyHiddenKeys: hidden)
-        // A synced arrangement can contain only destinations unavailable on this Mac.
-        // Don't write that temporary fallback into the profile.
+        // A synced layout may enable only destinations unavailable on this Mac. Saving the
+        // local fallback would overwrite the viewer's choices.
         if sections.enabled.isEmpty, let first = keys.first {
             sections = OrderedVisibilityList.enabling(first, in: sections)
         }
@@ -119,7 +115,6 @@ struct MacNavigationPlan {
         automaticallyHidden = hidden
         self.sections = sections
         var visible = sections.enabled.compactMap { items[$0] }
-        // A Home tile or a music link can open content without pinning its shortcut.
         if let explicit, let item = sections.disabled.compactMap({ items[$0] }).first(where: {
             $0.rows.contains { $0.id == explicit }
         }) {

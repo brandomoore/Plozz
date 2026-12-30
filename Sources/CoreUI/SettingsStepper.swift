@@ -1,24 +1,12 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// A compact − / value / + stepper for dialing a value through an ordered set of
-/// presets (e.g. skip intervals, playback speed).
-///
-/// A labeled TV stepper makes its entire row one native focus target. Left/Right
-/// adjusts, Select increments, and Up/Down leaves. Other platforms retain their
-/// labeled row and separate decrement/increment buttons.
 public struct SettingsStepper<Value: Hashable>: View {
     public let options: [Value]
     @Binding public var selection: Value
     public let title: (Value) -> Text
-    /// Compact spacing for tight surfaces. TV always uses the shared Settings font.
     public let compact: Bool
-    /// When true the value wraps from the last option back to the first (and vice
-    /// versa) and the − / + buttons never dim — for cyclic ranges like a clock
-    /// time. When false (the default) the value clamps at the ends of the preset
-    /// list and the end arrow dims.
     public let wraps: Bool
-    /// Reports focus entering/leaving the whole control, including live previews.
     public let onFocusChange: ((Bool) -> Void)?
     private let label: LocalizedStringResource?
     private let subtitle: LocalizedStringResource?
@@ -65,9 +53,6 @@ public struct SettingsStepper<Value: Hashable>: View {
                   textTitle: { Text(title($0)) })
     }
 
-    /// A stepper whose values are formatted CONTENT rather than copy — playback
-    /// speeds, times, sizes. Spelled separately so content cannot drift into the
-    /// catalog by accident.
     public init(
         options: [Value],
         selection: Binding<Value>,
@@ -119,7 +104,6 @@ public struct SettingsStepper<Value: Hashable>: View {
 
     private var index: Int { options.firstIndex(of: selection) ?? 0 }
 
-    /// Opt in to custom TV hold behavior without installing a second input scope.
     public func onDirectionalAdjustment(
         _ action: @escaping (_ forward: Bool, _ repeating: Bool) -> Void,
         onEditingEnded: @escaping (_ cancelled: Bool) -> Void
@@ -130,21 +114,18 @@ public struct SettingsStepper<Value: Hashable>: View {
         return result
     }
 
-    /// Numeric ranges can reserve their widest values without laying out every step.
     public func reservingValueWidth(for values: [Value]) -> Self {
         var result = self
         result.sizingOptions = values
         return result
     }
 
-    /// Opt in to distance-based TV swipes without changing taps or held arrows.
     public func swipeToAdjust(onEditingBegan: @escaping () -> Void = {}) -> Self {
         var result = self
         result.swipeEditingBegan = onEditingBegan
         return result
     }
 
-    /// Change the request to hand TV focus to the button inside the adjustment host.
     public func focusOnRequest(_ request: Int) -> Self {
         var result = self
         result.focusRequest = request
@@ -238,8 +219,6 @@ public struct SettingsStepper<Value: Hashable>: View {
             }
         }
         .fixedSize()
-        // Report focus entering/leaving the stepper as a whole (either button) so
-        // a caller can drive a live preview while the value is being dialed.
         .onChange(of: focusedButton) { _, focused in
             onFocusChange?(focused != nil)
         }
@@ -261,7 +240,6 @@ public struct SettingsStepper<Value: Hashable>: View {
         let next = wraps
             ? (target % options.count + options.count) % options.count
             : min(options.count - 1, max(0, target))
-        // Keep the gesture's index current even before SwiftUI renders the new binding.
         swipeIndex = next
         if next != current { selection = options[next] }
     }
@@ -367,7 +345,6 @@ public struct SettingsStepper<Value: Hashable>: View {
                     .environment(\.layoutDirection, layoutDirection)
                 adjustmentGlyph("plus", enabled: canIncrement)
             }
-            // Keep the physical arrows consistent while the enclosing row follows RTL.
             .environment(\.layoutDirection, .leftToRight)
         }
     }
@@ -384,7 +361,6 @@ public struct SettingsStepper<Value: Hashable>: View {
     private var value: some View {
         let sizingOptions = sizingOptions ?? options
         return ZStack {
-            // Reserve the widest option without exposing hidden sizing labels to VoiceOver.
             ForEach(sizingOptions.indices, id: \.self) { i in
                 valueLabel(title(sizingOptions[i])).hidden().accessibilityHidden(true)
             }
@@ -410,8 +386,6 @@ public struct SettingsStepper<Value: Hashable>: View {
             Image(systemName: symbol)
                 .font(.system(size: glyphSize, weight: .semibold))
                 .frame(width: buttonSize, height: buttonSize)
-                // Dim the glyph at the ends, but keep the button focusable so the
-                // left-exit point stays consistent (always the − button).
                 .opacity(dimmed ? 0.35 : 1)
         }
         .buttonStyle(StepperButtonStyle())
@@ -419,10 +393,6 @@ public struct SettingsStepper<Value: Hashable>: View {
     }
 }
 
-/// Round step button mirroring the segmented picker's theme-aware focus thumb:
-/// a subtle neutral chip at rest, the bright inverted thumb (white-on-dark /
-/// black-on-light) when focused. Public so compact ± steppers built outside this
-/// component (e.g. the in-player subtitle-sync control) share the exact look.
 public struct StepperButtonStyle: ButtonStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {

@@ -63,7 +63,6 @@ enum PlozziOSDownloadArtwork {
         try Task.checkCancellation()
         if role == .logo {
             var subject = item
-            // Some libraries advertise a custom wordmark only on the show's own record.
             if item.kind == .episode || item.kind == .season,
                references(for: item, policy: policy, role: .logo).isEmpty,
                let account = item.sourceAccountID, let id = item.seriesID,

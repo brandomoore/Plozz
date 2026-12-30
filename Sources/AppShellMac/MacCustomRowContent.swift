@@ -5,7 +5,6 @@ import Foundation
 import MDBListService
 import TrackerRuntime
 
-/// Layout and name changes redraw existing results without restarting a traversal.
 struct MacCustomRowRequest: Hashable {
     let owner: ObjectIdentifier
     let revision: UUID
@@ -136,8 +135,6 @@ extension MacLibrary {
     }
 }
 
-/// A single preview or See All traversal. The shared pager owns source cursors,
-/// interleaving and deduplication; pages returned to the grid are cumulative.
 @MainActor
 final class MacCustomRowPager {
     private let scope: Scope
@@ -193,7 +190,6 @@ final class MacCustomRowPager {
             }
             return (result.items, !continuing.isEmpty, scope.sources.count != scope.section.sources.count || canRetry)
         }
-        // Sorts and filters need complete membership, never a sorted prefix.
         let items: [MediaItem]
         if let sorted {
             items = sorted
@@ -283,7 +279,6 @@ final class MacCustomRowPager {
                 items = library.recent
                 failure = library.feeds.rowFailures[.recentlyAdded]
             case .continueWatching:
-                // An unsaved draft can reference feeds that Home isn't loading.
                 let result = try await library.feeds.snapshot(.continueWatching, in: library, visibility: visibility)
                 items = result.value
                 failure = result.failures.values.first

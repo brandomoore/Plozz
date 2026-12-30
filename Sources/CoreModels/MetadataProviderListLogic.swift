@@ -1,7 +1,5 @@
 import Foundation
 
-/// Resolves sparse household overrides against the build's known sources.
-/// Providers above the divider are enabled in priority order; those below are disabled.
 public enum MetadataProviderListLogic {
     public typealias Sections = OrderedVisibilityList.Sections<MetadataSource>
     public typealias ListItem = OrderedVisibilityList.ListItem<MetadataSource>
@@ -18,8 +16,6 @@ public enum MetadataProviderListLogic {
         OrderedVisibilityList.moving(fromOffsets: offsets, toOffset: destination, in: sections)
     }
 
-    /// Keep each known provider exactly once, including sources added after the user
-    /// saved a custom order. Explicitly disabled sources win conflicting entries.
     public static func sections(
         settings: MetadataProviderSettings,
         baselineOrder: [MetadataSource],

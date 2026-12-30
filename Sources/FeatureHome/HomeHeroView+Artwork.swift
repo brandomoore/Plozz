@@ -10,8 +10,6 @@ import MetadataKit
 extension HomeHeroView {
     // MARK: - Backdrop
 
-    /// Remote candidates for warming. The renderer independently applies the
-    /// source preference before first paint, including online-first lookups.
     func primaryBackdropURLs(for item: MediaItem) -> [URL] {
         primaryBackdropReferences(for: item).compactMap {
             if case .remote(let url) = $0 { return url }
@@ -19,8 +17,8 @@ extension HomeHeroView {
         }
     }
 
-    /// Never promote a warmed external URL into library candidates: the renderer
-    /// must ask the router again under the current provider policy before selection.
+    /// A warmed external URL must pass the current provider policy again; treating it as
+    /// library artwork bypasses that check.
     func primaryBackdropReferences(for item: MediaItem) -> [ArtworkReference] {
         let source = HomeCarouselArtworkSource(item: item, policy: artworkPolicy.heroPolicy)
         HeroArtDiagnostics.emitOnce(
@@ -35,18 +33,10 @@ extension HomeHeroView {
 
     // MARK: - Artwork routing / preload
 
-    /// Resolves the fronted slide and warms a bounded two-slide window in each
-    /// direction. Five decoded hero images fit comfortably inside the shared cache
-    /// while giving sequential remote presses room to stay cache-hot regardless of
-    /// whether the carousel contains five slides or twenty.
     func resolveArtwork(around idx: Int) async {
         let targetIndices = HeroArtworkWindow.indices(count: items.count, centeredAt: idx)
         guard !targetIndices.isEmpty else { return }
 
-        // Resolve the visible slide immediately. Full-resolution neighbor warming
-        // is speculative and much heavier than the all-slide preview pass, so wait
-        // for a real dwell. Rapid presses cancel during this sleep; the small previews
-        // get the background lanes first instead of waiting behind four 2000px decodes.
         _ = await HomePerfDiagnostics.measureArtwork {
             await resolveArtworkURL(for: items[targetIndices[0]])
         }
@@ -80,13 +70,6 @@ extension HomeHeroView {
         }
     }
 
-    /// Warms one lightweight progressive frame for the full curated hero set.
-    /// Existing full-resolution or landscape-card decodes already satisfy the
-    /// instant path and are not duplicated. Work starts immediately and proceeds
-    /// in likely paging order (current, next, previous, then expanding outward), so
-    /// the first remote presses become cache-hot before distant slides. Small
-    /// bounded batches avoid creating a long, cancellation-insensitive limiter
-    /// queue when a curated set is replaced.
     func warmHeroPreviews() async {
         var targets: [HeroPreviewWarmTarget] = []
         let prefersOnlineArtwork = artworkPolicy.heroPolicy.prefersOnlineArtwork
@@ -147,8 +130,6 @@ extension HomeHeroView {
             batchStart = batchEnd
         }
 
-        // Missing/failed library candidates reach this phase. Resolve their router
-        // fallbacks without holding an artwork-network permit.
         batchStart = 0
         while batchStart < fallbackTargets.count {
             guard !Task.isCancelled else { return }
@@ -195,11 +176,6 @@ extension HomeHeroView {
         #endif
     }
 
-    /// Prepares provider-supplied logos in the same current/next/previous order as
-    /// backdrop previews. Two-at-a-time warming stays lightweight and avoids
-    /// launching external metadata searches for slides that have no provider logo;
-    /// those retain the immediate text title and resolve their optional fallback on
-    /// demand without ever becoming visually blank.
     func warmHeroLogos() async {
         try? await Task.sleep(nanoseconds: 350_000_000)
         guard !Task.isCancelled else { return }
@@ -227,8 +203,6 @@ extension HomeHeroView {
         }
     }
 
-    /// Warms a policy-selected URL without retaining it as a first-paint candidate.
-    /// Router and decoded-image caches own reuse; both preserve source policy.
     @MainActor
     func resolveArtworkURL(for item: MediaItem) async -> URL? {
         await HomeCarouselArtworkSource(item: item, policy: artworkPolicy.heroPolicy).warmURL()

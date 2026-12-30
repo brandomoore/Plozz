@@ -27,8 +27,6 @@ extension JellyfinProvider: StreamingSessionReleasing, VideoPlaybackSessionRelea
     }
 
     func releaseStreamingEncoding(_ id: String, origin: String = #function) async {
-        // Cleanup must reach the server even when the negotiation's caller was
-        // cancelled. Await the independently cancellable task; do not fire-and-forget.
         await Task { [client, kind] in
             do {
                 try await client.stopActiveEncoding(playSessionID: id, origin: origin)
@@ -120,8 +118,8 @@ extension MediaSourceInfo {
         guard let value = query.first(where: { $0.name.caseInsensitiveCompare("VideoBitrate") == .orderedSame })?.value,
               let requested = Int(value), requested >= Int(Int32.max) else { return }
 
-        // Emby carries the unlimited negotiation ceiling into its encoder target,
-        // saturating at Int32.max. Bound only that sentinel, not real server limits.
+        // Emby can use the unlimited negotiation ceiling as its encoder target, saturating
+        // at Int32.max. Bound only that sentinel.
         let videoBitrate = MediaStreams?.first { $0.Type == "Video" }?.BitRate
             .flatMap { $0 > 0 ? $0 : nil }
         let sourceBitrate = videoBitrate ?? Bitrate.flatMap { $0 > 0 ? $0 : nil }
@@ -165,8 +163,8 @@ extension MediaSourceInfo {
             .value?.lowercased() != "false"
         let sourceCodec = MediaStreams?.first { $0.Type == "Video" }?.Codec?.lowercased()
         let requiresCodecChange = sourceCodec.map { !codecs.contains($0) && !codecs.contains("copy") } ?? false
-        // A TranscodingUrl can also copy the video while converting audio or its
-        // container. Do not turn that lossless path into an SDR video encode.
+        // A TranscodingUrl can copy the video while converting only audio or the container.
+        // Forcing an SDR encode would discard HDR.
         guard forceVideoTranscode || !allowsCopy || requiresCodecChange else { return }
 
         let name = provider == .emby ? "h264-videorange" : "h264-rangetype"
@@ -193,7 +191,6 @@ extension MediaSourceInfo {
         return quality.permitsOriginal(bitrate: Bitrate, width: video?.Width, height: video?.Height)
     }
 
-    /// Accept a server-issued HLS offer only when both selected streams can be copied.
     func copyOnlyHLSURL(original: MediaSourceInfo, audio: MediaTrack?) throws(CopyOfferRejection) -> String {
         guard let TranscodingUrl else { throw .missingURL }
         guard var url = URLComponents(string: TranscodingUrl) else { throw .invalidURL }
@@ -216,8 +213,6 @@ extension MediaSourceInfo {
         guard !values("AllowVideoStreamCopy").contains("false") else { throw .videoCopyDisabled }
         guard !values("AllowAudioStreamCopy").contains("false") else { throw .audioCopyDisabled }
         guard !values("Static").contains("true") else { throw .staticFile }
-        // The repair path excludes selected bitmap subtitles. Jellyfin can still
-        // return its default Encode method even after we requested external text.
         Self.useExternalSubtitles(in: &query)
         query.removeAll { $0.name.caseInsensitiveCompare("alwaysBurnInSubtitleWhenTranscoding") == .orderedSame }
         query.removeAll { ["videocodec", "audiocodec"].contains($0.name.lowercased()) }
@@ -234,7 +229,6 @@ extension MediaSourceInfo {
         if hadIndexes { query.append(.init(name: "SubtitleStreamIndexes", value: "-1")) }
     }
 
-    /// Apply bounds to the server-issued rendition, never to an original-file URL.
     func boundedTranscodingURL(
         _ options: StreamingPlaybackOptions, supportsHEVC: Bool, forceVideoTranscode: Bool = false,
         provider: ProviderKind = .jellyfin
@@ -275,8 +269,8 @@ extension MediaSourceInfo {
             }
             set("SubtitleMethod", "Encode")
         } else {
-            // Emby can still burn its default track when the index is -1 but
-            // the delivery method is omitted. Explicitly keep subtitles out of HLS.
+            // Emby can burn in the default subtitle track even at index -1 unless the
+            // delivery method is explicit.
             Self.useExternalSubtitles(in: &query)
         }
         let videoCodec = query.first { $0.name.caseInsensitiveCompare("VideoCodec") == .orderedSame }?.value
@@ -289,8 +283,6 @@ extension MediaSourceInfo {
         if permitsVideoCopy, let sourceCodec,
            (sourceCodec == "h264" || (sourceCodec == "hevc" && supportsHEVC)),
            offeredCodecs.contains(sourceCodec) || offeredCodecs.contains("copy") {
-            // A codec preference describes an encode, not a reason to encode
-            // an already compatible bitstream during container/audio conversion.
             set("VideoCodec", sourceCodec)
         } else if options.codec == .preferHEVC, supportsHEVC {
             guard offeredCodecs.contains("hevc") else {
@@ -322,8 +314,8 @@ extension MediaSourceInfo {
         if requiresConversion {
             set("AudioCodec", "aac")
         }
-        // Emby can reset fMP4 timestamps after a far seek. TS keeps H.264/AAC
-        // continuous without changing the server's encode or stream-copy decision.
+        // Emby can reset fMP4 timestamps after a long seek. TS keeps H.264 and AAC
+        // timestamps continuous.
         if provider == .emby, selectedCodec == "h264", url.path.lowercased().hasSuffix(".m3u8"),
            query.contains(where: { $0.name.lowercased() == "audiocodec" && $0.value?.lowercased() == "aac" }),
            query.contains(where: { $0.name.lowercased() == "segmentcontainer" && $0.value?.lowercased() == "mp4" }) {

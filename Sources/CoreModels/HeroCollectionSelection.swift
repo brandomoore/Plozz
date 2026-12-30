@@ -1,6 +1,5 @@
 import Foundation
 
-/// A provider-local collection, qualified by the profile's account and server viewer.
 public struct HeroCollectionSelection: Codable, Hashable, Sendable, Identifiable {
     public struct ID: Hashable, Sendable {
         public let accountID: String
@@ -10,7 +9,6 @@ public struct HeroCollectionSelection: Codable, Hashable, Sendable, Identifiable
     }
 
     public let accountID: String
-    /// Nil for a personal collection spanning the viewer's accessible libraries.
     public let libraryID: String?
     public let collectionID: String
     public let serverUserID: String?

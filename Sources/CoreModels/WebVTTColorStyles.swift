@@ -1,7 +1,5 @@
 import Foundation
 
-/// The foreground-color subset of WebVTT CSS. Unsupported selectors/properties
-/// stay unsupported; they must not accidentally become global color rules.
 struct WebVTTColorStyles {
     private struct Selector {
         let isRoot: Bool
@@ -90,7 +88,6 @@ struct WebVTTColorStyles {
                     continue
                 }
             } else if character == ";", depth == 0 {
-                // In particular, never load an external @import stylesheet.
                 selector = ""
                 continue
             }
@@ -149,7 +146,6 @@ struct WebVTTColorStyles {
     }
 
     func color(element: String? = nil, classes: [String] = [], inherited: SubtitleColor? = nil) -> SubtitleColor? {
-        // Keep legacy class aliases separate from literal CSS/HTML color names.
         var result = classes.lazy.compactMap {
             $0 == "green" ? SubtitleColor.green : SubtitleColor(markup: $0)
         }.first ?? inherited

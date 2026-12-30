@@ -34,8 +34,6 @@ extension MacLibrary {
                   session.unlockRequest == nil, self.home.visibility.disabledKeys == disabled else { return false }
             return ids.allSatisfy { self.source($0)?.authorized == true }
         }
-        // The grid's view task is suspended behind Details. Its route still
-        // owns the model, so keep a weak subscription on each contributing owner.
         for id in ids { source(id)?.rowBrowsers.add(model) }
         return model
     }

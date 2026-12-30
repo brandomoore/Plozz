@@ -25,7 +25,6 @@ public enum LandscapeTitleLogo: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// Content and presentation are independent of the page's order and visibility.
 public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
     public enum CardStyle: String, Codable, CaseIterable, Sendable {
         case poster, landscape, featured
@@ -129,8 +128,6 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
     public var collectionSources: [HeroCollectionSelection] { sources.compactMap(\.collection) }
     public var usesWatchlistDates: Bool { sources.count == 1 && sources.first?.home == .watchlist }
 
-    /// A new Upcoming-only row has release cards. Existing saved media rows
-    /// retain their query and layout even when reduced to a single source.
     public func createsUpcomingRow(isNew: Bool) -> Bool {
         isNew && sources.count == 1 && sources.first?.home == .upcoming
     }
@@ -146,8 +143,6 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
         sources.filter { $0.isAvailable(accounts: accounts, visibility: visibility) }
     }
 
-    /// Keep all selected sources in the editor and store. Only the copy handed
-    /// to loading, title resolution and browsing has a single eligible feed.
     public func presented(accounts: [ResolvedAccount], visibility: HomeLibraryVisibility) -> Self {
         guard rotatesDaily, sources.count > 1 else { return self }
         let eligible = availableSources(accounts: accounts, visibility: visibility)

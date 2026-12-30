@@ -1,7 +1,5 @@
 import Foundation
 
-/// Explicit per-profile discovery decisions. A removed source must not return
-/// merely because its still-signed-in server reports Live TV again.
 public final class LiveTVServerEnrollmentSuppressionStore: @unchecked Sendable {
     private struct Document: Codable {
         var version = 1
@@ -81,8 +79,8 @@ public final class LiveTVServerEnrollmentSuppressionStore: @unchecked Sendable {
         )
     }
 
-    /// Restrictions precede the write. A failed source save may keep a server
-    /// suppressed, but cannot unexpectedly enroll it.
+    /// Apply restrictions before saving and relax them only after success so a failed save
+    /// cannot enroll a server.
     public func prepareChange(
         previous: LiveTVSourcesConfiguration, updated: LiveTVSourcesConfiguration, fromSync: Bool = false
     ) throws {
@@ -96,7 +94,6 @@ public final class LiveTVServerEnrollmentSuppressionStore: @unchecked Sendable {
         }
     }
 
-    /// Only a successful explicit addition/re-enable relaxes an earlier removal.
     public func completeChange(
         previous: LiveTVSourcesConfiguration, updated: LiveTVSourcesConfiguration
     ) throws {

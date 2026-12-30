@@ -1,7 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Gives the description the facts row's natural width without a measurement/state feedback loop.
 public struct HeroDescriptionFactsLayout: Layout {
     public static let minimumWidth: CGFloat = 800
     public static let maximumWidth: CGFloat = 1200

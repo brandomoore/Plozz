@@ -5,9 +5,6 @@ import CoreNetworking
 
 // MARK: - Landing
 
-/// Loads the Music tab landing content — a sample of albums, artists and
-/// playlists merged across every music-capable account — plus drives navigation
-/// to the full paged grids.
 @MainActor
 @Observable
 public final class MusicLandingViewModel {
@@ -77,7 +74,6 @@ public final class MusicLandingViewModel {
         await load(retryDelays: [.seconds(2), .seconds(8)])
     }
 
-    /// Let the server index the listen. A newer report cancels the pending refresh.
     package func refreshAfterPlay() async {
         do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
         await load()
@@ -91,9 +87,6 @@ public final class MusicLandingViewModel {
             if revision == loadRevision, state.isLoading { state = .idle }
         }
         let key = context.landingCacheKey
-        // Stale-while-revalidate: paint the last merged snapshot instantly (no
-        // spinner) if we have one, otherwise show the loading state, then refresh
-        // from the network below.
         if !isLoaded {
             let snapshot = await cache.snapshot(for: key)
             guard !Task.isCancelled, revision == loadRevision else { return }
@@ -113,8 +106,6 @@ public final class MusicLandingViewModel {
                 await cache.store(result.content.snapshot, for: key)
                 return
             }
-            // A partial/failed fetch cannot prove that the user's library is empty.
-            // Keep useful cached content, but surface failure on a cold landing.
             if let error = result.errors.first(where: { !Self.canRetry($0) }) ?? result.errors.first {
                 if Self.canRetry(error), let delay = retries.next() {
                     do { try await Task.sleep(for: delay) } catch { return }
@@ -131,9 +122,6 @@ public final class MusicLandingViewModel {
         }
     }
 
-    /// Warms the disk cache in the background (no `state` mutation) so the page is
-    /// ready before the user ever opens the tab. Called as soon as music is
-    /// detected.
     public func prefetch() async {
         let revision = loadRevision
         let result = await fetchContent()
@@ -145,15 +133,8 @@ public final class MusicLandingViewModel {
         }
     }
 
-    // A cache-only presentation with no provider requests cannot confirm deletion.
     private var canConfirmEmpty: Bool { sampleSize > 0 && !context.musicAccounts.isEmpty }
 
-    /// Fetches every (account × kind) request — plus each account's recently
-    /// played albums — concurrently, then collapses cross-server duplicates
-    /// through the single identity/merge seam. Previously these ran strictly
-    /// serially, so the landing screen waited on the sum of every request. One
-    /// task group collapses that to roughly a single round-trip and scales to
-    /// ~10 libraries without summing latencies.
     private func fetchContent() async -> (content: Content, errors: [AppError]) {
         let accounts = context.musicAccounts
         let sampleSize = self.sampleSize
@@ -193,9 +174,6 @@ public final class MusicLandingViewModel {
             return results
         }
 
-        // Reassemble in stable account order so the merged rails stay deterministic
-        // regardless of which network response landed first, tagging each item with
-        // its source account before the de-dup merge so provenance is preserved.
         var albums: [MusicAlbum] = []
         var artists: [MusicArtist] = []
         var playlists: [MusicPlaylist] = []
@@ -224,10 +202,6 @@ public final class MusicLandingViewModel {
             }
         }
 
-        // Collapse cross-server duplicates through the single identity/merge seam.
-        // The Recently Played rail interleaves recently-played songs, albums *and*
-        // playlists ordered by real play recency, so Plex + Jellyfin read as one
-        // combined, de-duplicated library.
         let content = Content(
             recentlyPlayed: MusicMerge.recentlyPlayedItems(albums: recents, tracks: recentTracks, playlists: recentPlaylists, limit: sampleSize),
             albums: Array(MusicMerge.albums(albums).prefix(sampleSize)),
@@ -265,7 +239,6 @@ public final class MusicLandingViewModel {
         }
     }
 
-    /// One account's partial landing result, carried out of the parallel fetch.
     private enum Partial: Sendable {
         case items(account: Int, kind: MusicItemKind, page: MusicPage)
         case recent(account: Int, albums: [MusicAlbum])
@@ -275,16 +248,8 @@ public final class MusicLandingViewModel {
     }
 }
 
-/// Warms the persistent landing cache in the background the moment music is
-/// detected, so the page paints instantly the first time the user opens the tab
-/// (not just on a revisit). Fire-and-forget; failures are harmless (the tab just
-/// falls back to a normal fetch).
 @MainActor
 public enum MusicLandingPrefetch {
-    /// Warms the persistent landing cache. Runs the fetch **inline** (awaited) so
-    /// it inherits the caller's task priority — callers invoke this from a
-    /// deferred, low-priority launch task so the heavy multi-account landing
-    /// fetch never competes with the Home page's movies/TV loads.
     public static func warm(accounts: [ResolvedAccount], visibleLibraryIDs: [String: [String]], profileID: String) async {
         guard !accounts.isEmpty else { return }
         let context = MusicContext(
@@ -299,9 +264,6 @@ public enum MusicLandingPrefetch {
 
 // MARK: - Paged grid
 
-/// A paged, multi-account grid of one music kind (artists / albums / playlists /
-/// genres). Pages each account independently and merges the results, sorted by
-/// display name, so large libraries don't over-fetch.
 @MainActor
 @Observable
 public final class MusicGridViewModel {
@@ -367,7 +329,6 @@ public final class MusicGridViewModel {
         if isEmpty { state = .loading }
         defer { isLoadingMore = false }
 
-        // Commit the cursors and content together, even when a source ignores cancellation.
         var next = pagers
         var pages: [(MusicPage, String)] = []
         for i in pagers.indices where !pagers[i].finished && (pagers[i].error != nil) == retry {
@@ -411,12 +372,7 @@ public final class MusicGridViewModel {
     }
 
     private func sortAll() {
-        // De-duplicate the accumulated pages through the one shared identity/merge
-        // seam (idempotent across page loads), then sort by display name, so the
-        // grid reads as one combined library across servers.
         artists = MusicMerge.artists(artists)
-        // Preserve a single library's sort keys (e.g. “The” filed under the next word).
-        // Re-sorting by display name can insert the next page above the focused artist.
         if pagers.count > 1 || (pagers.first?.account.libraryIDs?.count ?? 0) > 1 {
             artists.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
@@ -452,9 +408,6 @@ public final class ArtistDetailViewModel {
         state = .loading
         let artistID = artist.id
         let tag = accountID ?? ""
-        // Fetch the artist's refreshed metadata and album list concurrently —
-        // they're independent, so there's no reason to wait for one before the
-        // other.
         async let detailTask = try? await provider.artist(id: artistID)
         async let albumsTask = try? await provider.musicItems(
             in: artistID, kind: .album, page: PageRequest(startIndex: 0, limit: 100)
@@ -494,9 +447,6 @@ public final class AlbumDetailViewModel {
         state = .loading
         let albumID = album.id
         let tag = accountID ?? ""
-        // The album's refreshed metadata and its track list are independent —
-        // fetch them concurrently so the screen fills in as fast as the slower
-        // of the two, not their sum.
         async let detailTask = try? await provider.album(id: albumID)
         async let tracksTask = try? await provider.tracks(in: albumID)
         let detail = await detailTask
@@ -546,7 +496,6 @@ public final class PlaylistDetailViewModel {
 // MARK: - Formatting helpers
 
 public enum MusicFormat {
-    /// Formats a duration like `3:07` or `1:02:33`.
     public static func duration(_ seconds: TimeInterval?) -> String {
         guard let seconds, seconds.isFinite, seconds >= 0 else { return "--:--" }
         let total = Int(seconds.rounded())

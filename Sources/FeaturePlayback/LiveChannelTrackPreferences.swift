@@ -3,7 +3,6 @@ import CoreModels
 import Foundation
 import Observation
 
-/// Shared by retained panes, not by channel IDs or provider-specific stream IDs.
 @MainActor
 @Observable
 public final class LiveChannelTrackPreferences {
@@ -41,7 +40,6 @@ public final class LiveChannelTrackPreferences {
         }
     }
 
-    /// Playback and Settings edit the same profile-scoped Live TV override.
     public func setSubtitleStyle(_ style: SubtitleStyle) {
         subtitleStyle = style
         guard let styleStore else { return }

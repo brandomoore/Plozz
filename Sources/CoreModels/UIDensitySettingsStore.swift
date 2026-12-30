@@ -1,11 +1,6 @@
 import Foundation
 import Observation
 
-/// Persists the selected `UIDensity` across launches in standard `UserDefaults`.
-///
-/// Mirrors `ThemeSettingsStore` exactly. The density is stored **per profile**
-/// (key `com.plozz.uiDensity`, scoped by namespace); the primary profile keeps
-/// the legacy un-suffixed key so existing installs upgrade cleanly.
 public protocol UIDensitySettingsStoring: Sendable {
     func load() -> UIDensity
     func save(_ density: UIDensity)
@@ -15,9 +10,7 @@ public final class UIDensitySettingsStore: UIDensitySettingsStoring, @unchecked 
     private let defaults: UserDefaults
     private let key: String
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the legacy un-suffixed key; other profiles pass their
-    ///   `Profile.id`.
+    /// The primary profile needs a nil namespace to read the original unsuffixed density key.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.key = SettingsKey.scoped("com.plozz.uiDensity", namespace: namespace)
@@ -36,9 +29,6 @@ public final class UIDensitySettingsStore: UIDensitySettingsStoring, @unchecked 
     }
 }
 
-/// Observable wrapper so SwiftUI settings screens can two-way bind and have the
-/// chosen density persisted + broadcast to the view tree. Mirrors
-/// `ThemeSettingsModel`.
 @MainActor
 @Observable
 public final class UIDensitySettingsModel {

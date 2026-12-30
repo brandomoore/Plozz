@@ -4,13 +4,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Orchestrates the WebDAV/HTTP requests this module proves out — capability
-/// probing, bounded directory listing, and validated ranged reads — always
-/// through a ``TransportSessionRegistry``-managed ephemeral session, and
-/// always preflighted through ``CredentialPreflight`` before a request is
-/// built.
-///
-/// Used by the WebDAV media transport for browsing and file delivery.
 public struct WebDAVClient: Sendable {
     private let registry: TransportSessionRegistry
 
@@ -18,8 +11,6 @@ public struct WebDAVClient: Sendable {
         self.registry = registry
     }
 
-    /// Proves that the configured root is a WebDAV collection, rather than
-    /// relying on OPTIONS headers that proxies may omit or block.
     public func validateCollection(
         root: WebDAVRoot,
         sessionKey: TransportSessionKey,
@@ -33,9 +24,6 @@ public struct WebDAVClient: Sendable {
         try PropfindXMLParser.validateCollection(data: response.data, root: root, requestPath: response.path)
     }
 
-    /// `OPTIONS` capability probe. Returns the normalized (lower-cased-key)
-    /// response headers so a caller can inspect `DAV`/`Allow` without this
-    /// module hard-coding an opinion about what capabilities matter.
     public func capabilities(
         url: URL,
         sessionKey: TransportSessionKey,
@@ -60,8 +48,6 @@ public struct WebDAVClient: Sendable {
         return HTTPHeaderUtilities.normalizedHeaders(from: response.allHeaderFields)
     }
 
-    /// Bounded `PROPFIND` + parse. `path` is the already-normalized,
-    /// root-relative path being listed (must be at/under `root.path`).
     public func listChildren(
         root: WebDAVRoot,
         path: String,
@@ -118,12 +104,6 @@ public struct WebDAVClient: Sendable {
         return (data, finalPath)
     }
 
-    /// Establishes a GET validator and size with a bounded probe, optionally
-    /// retaining the first playback window instead of discarding two bytes.
-    /// Same-origin hops remain root-bound; external HTTPS media hops use an
-    /// isolated anonymous session. Its final URL lives only in the source lease.
-    /// Opt-in delivery connection failures let the owner revalidate DAV identity
-    /// before a bounded fresh opening; this client never retries the request.
     public func probeRange(
         root: WebDAVRoot,
         url: URL,
@@ -146,10 +126,8 @@ public struct WebDAVClient: Sendable {
         )
         let (data, response) = (result.data, result.response)
         try validateAuthenticationStatus(response)
-        // Surface a transient/error status as a classifiable protocol error
-        // *before* range validation, which would otherwise mislabel a 500/503/
-        // 408 as a terminal "range unsupported". 412 (precondition) is left for
-        // RangeProbe to interpret as a source change.
+        // Range validation would classify transient HTTP failures as terminal range errors.
+        // Leave 412 for the validator because it signals a changed source.
         guard response.statusCode < 400 || response.statusCode == 412 else {
             throw TransportError.protocolError(status: response.statusCode, detail: "unexpected status during range probe")
         }
@@ -186,10 +164,6 @@ public struct WebDAVClient: Sendable {
         }
     }
 
-    /// A single bounded read gated on the validator `probeRange` returned.
-    /// Never rebinds an active source to a new delivery URL/representation.
-    /// Throws ``TransportError/sourceChanged(reason:)``
-    /// if the resource changed since the probe.
     public func readRange(
         url: URL,
         start: Int64,
@@ -251,10 +225,6 @@ public struct WebDAVClient: Sendable {
             )
         }
         try validateAuthenticationStatus(response)
-        // A transient/error status (500/503/408/504/…) must be classifiable as
-        // such, not funneled through range validation into a terminal
-        // `.rangeValidationFailed`. 412 (If-Match precondition failed) is left
-        // for RangeProbe to map to `.sourceChanged`.
         guard response.statusCode < 400 || response.statusCode == 412 else {
             throw TransportError.protocolError(status: response.statusCode, detail: "unexpected status during ranged read")
         }
@@ -295,9 +265,6 @@ public struct WebDAVClient: Sendable {
         }
     }
 
-    /// Verifies independent access to the exact already-probed representation,
-    /// including same-origin delivery grants. No account session, cookies,
-    /// credentials, redirects or trust overrides participate in this read.
     public func validateAnonymousAccess(
         to representation: RangeProbeResult, sessionKey: TransportSessionKey
     ) async throws {
@@ -314,10 +281,6 @@ public struct WebDAVClient: Sendable {
         )
     }
 
-    /// Bounded `PROPFIND` `Depth: 0` + parse for a **single** resource
-    /// (`stat`). Unlike ``listChildren(root:path:depth:…)`` this keeps the
-    /// self-entry (a Depth:0 response's only entry) and returns exactly it,
-    /// failing closed if the server returns no usable entry or more than one.
     public func properties(
         root: WebDAVRoot,
         path: String,
@@ -337,10 +300,6 @@ public struct WebDAVClient: Sendable {
             limits: limits,
             includeSelfEntry: true
         )
-        // A Depth:0 PROPFIND describes exactly the queried resource. Select the
-        // self-entry explicitly rather than trusting the server returned only
-        // it — a misbehaving server that echoes a sibling/child (or several)
-        // must not cause us to return the wrong resource's metadata.
         let selfEntries = entries.filter {
             WebDAVPathPolicy.isSelfEntry(resolvedPath: $0.resolvedPath, requestPath: finalPath)
         }
@@ -369,11 +328,6 @@ public struct WebDAVClient: Sendable {
         return entry
     }
 
-    /// A single unconditional bounded whole-file `GET`, capped at `maxBytes`.
-    /// A body that exceeds the cap is a hard ``TransportError/responseTooLarge``
-    /// (never a silent truncation), so a caller can't mistake a partial read of
-    /// a large file for a complete small one. Intended for small sidecar/
-    /// metadata files, not media byte-ranges (use ``readRange`` for those).
     public func getBounded(
         root: WebDAVRoot,
         url: URL,
@@ -407,8 +361,6 @@ public struct WebDAVClient: Sendable {
 
     // MARK: - Shared execution path
 
-    /// Downloads a validator-free delivery grant as one response, never ranges.
-    /// The caller discards every incomplete attempt instead of reusing its bytes.
     public func streamWholeDelivery(
         representation: RangeProbeResult,
         sessionKey: TransportSessionKey,
@@ -458,8 +410,6 @@ public struct WebDAVClient: Sendable {
                 try Task.checkCancellation()
             } catch {
                 stream.cancel()
-                // Join admitted writes before the caller discards its partial file.
-                // Preserve consumer failures (e.g. disk full) over URL cancellation.
                 do { try await stream.finish() } catch is CancellationError {
                 } catch {
                     throw error
@@ -540,7 +490,8 @@ public struct WebDAVClient: Sendable {
         guard let url = request.url, let origin = TransportOrigin(url: url), origin.isSecure else {
             throw TransportError.invalidOrigin(reason: "invalid anonymous media origin")
         }
-        // Build afresh; never copy auth, cookies, Referer or account headers.
+        // Copying the original request can expose account headers, cookies or the Referer
+        // to a delivery host.
         var clean = URLRequest(url: url)
         clean.httpMethod = "GET"
         clean.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
@@ -563,8 +514,6 @@ public struct WebDAVClient: Sendable {
         guard let origin = TransportOrigin(url: url), origin == sessionKey.origin else {
             throw TransportError.invalidOrigin(reason: "request URL does not match the session key's origin")
         }
-        // Reject any reusable credential over cleartext *before* touching
-        // the network or even constructing the authenticated request.
         if let rejection = CredentialPreflight.validate(credential: credential, origin: origin) {
             throw rejection
         }
@@ -586,11 +535,6 @@ public struct WebDAVClient: Sendable {
     }
 
     private func validateAuthenticationStatus(_ response: HTTPURLResponse) throws {
-        // Only 401 (Unauthorized) is a credential-authentication failure. 403
-        // (Forbidden) is authenticated-but-not-permitted: it is left to flow to
-        // each method's status guard as a `protocolError(status: 403)` so it can
-        // map to `.permissionDenied` (a distinct, terminal error) rather than
-        // being conflated with an auth failure.
         if response.statusCode == 401 {
             throw TransportError.authenticationFailed(reason: "server rejected the request")
         }

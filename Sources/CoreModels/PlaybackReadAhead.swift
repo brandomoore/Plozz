@@ -21,7 +21,6 @@ public enum PlaybackReadAhead: String, CaseIterable, Sendable {
     }
 }
 
-/// A device storage/network preference, deliberately outside profile transfer and sync.
 public struct PlaybackReadAheadStore {
     public static let storageKey = "com.plozz.playbackReadAhead"
     private static let logger = Logger(subsystem: "com.plozz.app", category: "settings")

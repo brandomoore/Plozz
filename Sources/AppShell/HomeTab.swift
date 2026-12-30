@@ -22,22 +22,11 @@ import MALService
 import LastFmService
 import TopShelfKit
 
-/// What a ``HomeTab`` stack is rooted at.
-///
-/// The rail promotes libraries to **top-level destinations**, so a library grid has
-/// to be a stack root (chrome visible, nothing to go Back to) rather than a page
-/// pushed on top of Home. Rather than duplicate the ~500 lines of detail/person/
-/// episode destinations, `HomeTab` takes its root as data: everything below the
-/// root — navigation, playback, deep links, the cross-server picker — is shared
-/// verbatim, so a library opened from Home and one opened from the rail can never
-/// drift apart.
 enum HomeTabRoot {
     case home
     case watchlist
     case upcoming
-    /// One library's grid.
     case library(MediaLibrary)
-    /// The combined grid over every browsable library the profile can see.
     case allLibraries([AggregatedLibrary])
 }
 
@@ -90,17 +79,11 @@ private struct PlaylistDetailRoute: Hashable {
     let origin: VideoPlaylistPlaybackOrigin
 }
 
-/// Home tab with its own navigation stack: Home → Library (paged) → Detail and
-/// full-screen player presentation. Every destination resolves its provider from
-/// the tapped item/library's `sourceAccountID`.
 struct HomeTab: View {
     private var navigationTitles = NavigationTitles()
     @State private var trailerOpening = YouTubeTrailerOpening()
     @State private var externalOpening = ExternalMediaOpening()
     @Environment(ProfilesModel.self) private var profilesModel: ProfilesModel?
-    /// The app's effective language, injected by `AppLanguageScope`. Read here
-    /// only to hand to the Top Shelf publisher: that snapshot crosses into
-    /// another process, so its titles have to be resolved on this side.
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.detailPlaybackPreparationAllowed) private var playbackPreparationAllowed
@@ -108,49 +91,29 @@ struct HomeTab: View {
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.mediaItemActionHandler) private var mediaItemActionHandler
-    /// Custom navigation observes this stack's depth to step aside on pushed pages.
     @Environment(NavigationChromeModel.self) private var navigationChrome: NavigationChromeModel?
-    /// What this stack is rooted at: `.home` for the Home destination, a library
-    /// for one of the rail's library slots.
     var root: HomeTabRoot = .home
     let accounts: [ResolvedAccount]
     var upcomingAccounts: @MainActor () -> [ResolvedAccount] = { [] }
     var upcomingWatchlist: @MainActor () -> [MediaItem] = { [] }
     var refreshWatchlist: @MainActor () async -> Void = {}
     var isProfileAuthorized: @MainActor () -> Bool = { false }
-    /// Every server added to the device, regardless of what this profile has
-    /// switched on. Home needs it to tell "no servers yet" from "all off".
     let configuredServerCount: Int
     var libraryPreferencesNamespace: String? = nil
-    /// Detail-snapshot cache scoped to the active content identity, threaded from
-    /// `MainTabView` so revisit paints never cross a profile/account/credential.
     let detailSnapshotCache: DetailSnapshotCache
     let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
-    /// Seerr discovery service backing the hero's featured content seam.
     let seer: SeerService
-    /// The active profile's complete Seerr request identity. A server-bound user
-    /// stays distinct from both admin and a legacy/mismatched mapping.
     let activeSeerrIdentity: SeerRequestIdentity
-    /// Display name of the active profile's linked Seerr user, for the pre-press
-    /// "Request as <name>" label. `nil` when requesting as admin.
     let activeSeerrUserName: String?
-    /// Whether an unmapped (admin) request should confirm first — true in a
-    /// multi-profile household.
     let confirmAdminRequest: Bool
     let homeVisibility: HomeLibraryVisibilityModel
     let homeLayoutStore: HomeLayoutStoring
-    /// Per-profile Home snapshot store (stable-row paint + fresh volatile rows).
-    /// Same lifecycle as `homeLayoutStore`.
     let homeContentStore: HomeContentStoring
-    /// Per-profile hero carousel settings driving the Home featured section.
     let heroSettings: HeroSettingsModel
     let heroBackground: HeroBackgroundSettingsModel
     let heroTrailerController: HeroTrailerController
-    /// Lets Home poke the media shares while the viewer sits on it.
     let onPollShares: () -> Void
     let heroRuntime: HomeHeroRuntimeState
-    /// App-wide navigation style, so the carousel's left-edge focus behaviour
-    /// (escape to sidebar vs. wrap) matches the surrounding chrome.
     let navigationStyle: NavigationStyle
 
     private var requestActingName: String? {
@@ -168,7 +131,6 @@ struct HomeTab: View {
     let seriesTrackStore: any SeriesTrackPreferenceStoring
     let spoilerSettings: SpoilerSettings
     let showDiagnostics: Bool
-    /// Whether the on-device Home performance HUD is shown (Settings ▸ Diagnostics).
     let homePerfOverlayEnabled: Bool
     let themePalette: ThemePalette
     let ratingsProvider: any ExternalRatingsProviding
@@ -176,49 +138,15 @@ struct HomeTab: View {
     let enqueueWatchMutation: (WatchMutation) -> Void
     let watchBridge: WatchOutboxBridge
     let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
-    /// The identity index's publish counter, handed to the cross-server browse so a
-    /// running merge re-folds when the index grows. Defaulted so previews/tests can
-    /// omit it.
     var identityRevision: @Sendable () -> Int = { 0 }
-    /// Snapshot of the durable outbox's not-yet-confirmed plays, folded into the
-    /// Continue Watching row so a reload reflects in-app plays the servers haven't
-    /// recorded yet (r8-cw-outbox-patch).
     let pendingWatchMutations: @Sendable () async -> [WatchMutation]
-    /// Recently-applied in-progress resume writes, folded into the Continue Watching
-    /// row so a server's drain-time timestamp inflation can't re-float a stale play
-    /// (h2-cw-clamp).
     let appliedWatchRecency: @Sendable () async -> [String: AppliedResumeRecord]
-    /// Persist an in-player subtitle-appearance edit to the profile store.
     let onSubtitleStyleChanged: (SubtitleStyle) -> Void
-    /// The video player is hosted on the root `TabView` (see `MainTabView`), not
-    /// inside this tab's navigation stack — a `fullScreenCover` attached inside a
-    /// stack presents unreliably (it only appears after a stray Back press, which
-    /// is why "play from a media-share folder" only fired once you backed out to
-    /// Home). These bindings drive that root-level host.
     @Binding var playRequest: PlayRequest?
     @Binding var resumePrompt: PlaybackResumeIntent?
     @Binding var pendingPlaylistOrigin: VideoPlaylistPlaybackOrigin?
-    /// A person page raised by the in-player Cast card, to push once the player
-    /// has closed. Non-nil only while THIS tab is the one on screen, so the two
-    /// tabs that observe it can never both push the same page.
     @Binding var pendingPersonRoute: PersonRoute?
-    /// A title raised by the in-player Cast card, pushed once the player has
-    /// closed. Non-nil only while THIS tab is on screen — see the person route.
     @Binding var pendingTitleRoute: MediaItem?
-    /// Whether this tab is the one on screen.
-    ///
-    /// Replaces a tab-gated `Binding(get:set:)` that used to be synthesised per
-    /// evaluation. That binding was non-comparable — SwiftUI cannot prove two
-    /// closure-backed bindings equal — so it could never skip this view's body,
-    /// and a device capture showed exactly that: `_pendingPersonRoute,
-    /// _pendingTitleRoute changed` reported 1,399 times with no `@self`, i.e. the
-    /// view value was never rebuilt yet the body re-ran anyway, dragging Home and
-    /// any pushed detail page with it at display refresh rate.
-    ///
-    /// A `Bool` and a plain `@State` binding are both comparable, so an unchanged
-    /// pass is now genuinely skippable. The tab gate moves into the handlers,
-    /// which is where it was always doing its real work: only the visible tab may
-    /// consume a pending route, so the hidden one never pushes the same page.
     let isActiveTab: Bool
     @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
 
@@ -226,24 +154,11 @@ struct HomeTab: View {
     @State private var heroRequestFailure: SeerRequestFailure?
     @State private var linkedPlaybackError: AppError?
     @State private var heroRequestConfirmation: LocalizedStringResource?
-    /// Handles owned above the tab so tab re-hosting cannot destroy them.
     let runtime: HomeTabRuntime
-    /// Detail view models, kept across `navigationDestination` re-evaluations.
-    /// Those closures re-run on every render pass while their page is on the
-    /// stack, and `ItemDetailView` keeps only the first value in `@State` — so
-    /// building one inline meant constructing and discarding a view model (and
-    /// re-resolving the item's cross-server sources) several times per push.
     @State private var detailViewModels = KeyedViewStateCache<DetailViewModelCacheKey, ItemDetailViewModel>()
-    /// Person view models, cached for the same reason as `detailViewModels`: the
-    /// destination closure re-runs on every render pass, so building one inline
-    /// constructs and discards a model (and re-issues its credits fetch) on each.
     @State private var personViewModels = KeyedViewStateCache<String, PersonDetailViewModel>()
-    /// Lets a detail page tell whether a child page is pushed on top of it.
-    /// See `DetailStackDepth`.
     @State private var detailStackDepth = DetailStackDepth()
 
-    /// Resolves only a FAST hero trailer: a real local/server extra from any
-    /// cross-server copy. Online YouTube ids are deliberately rejected on Home.
     private func makeHeroTrailerResolver() -> HeroTrailerResolving {
         { item in
             await FastHeroTrailerResolver.resolve(
@@ -269,9 +184,6 @@ struct HomeTab: View {
             } == true
     }
 
-    /// The stack's root screen, chosen by ``root``. Home, Watchlist, one library's
-    /// grid, or the combined grid over every library all sit under the same set of
-    /// pushed destinations below.
     @ViewBuilder
     private var rootContent: some View {
         switch root {
@@ -297,7 +209,6 @@ struct HomeTab: View {
         )
     }
 
-    /// A change in watchlist interests should restart the feed, not rebuild the navigation stack.
     private struct UpcomingRefreshObserver: View {
         let home: HomeViewModel
         let scope: String
@@ -439,14 +350,6 @@ struct HomeTab: View {
                 },
                 navigationStyle: navigationStyle,
                 onSelectItem: { selection in
-                    // "More Info" opens the detail for the item the user selected —
-                    // NOT a play-time best-source retarget. Retargeting here can hop
-                    // to a bad cross-server twin (a mis-indexed same-kind source that
-                    // survives the kind filter because the episode split-guard is
-                    // inactive), opening an unrelated title. The detail page owns its
-                    // own multi-server source resolution (crossServerSourceResolver +
-                    // server picker), so best-source selection still happens there and
-                    // at play time (requestPlay).
                     let item = selection.item
                     let trailerItemID = selection.initialEpisode?.id ?? item.id
                     if heroBackground.settings.detailTrailerEnabled,
@@ -474,8 +377,6 @@ struct HomeTab: View {
                             await heroTrailerController.captureHandoffFrame()
                         }
                     }
-                    // Frame capture must not delay navigation. The shared router
-                    // suppresses native motion only for an opted-in zoom.
                     selection.open(in: $path) { navigate($0) }
                 },
                 onPlayItem: { requestPlay($0) },
@@ -531,9 +432,6 @@ struct HomeTab: View {
         .task { await refreshWatchlist() }
     }
 
-    /// One library's paged grid. Shared by the pushed `MediaLibrary` destination
-    /// and by the stack root, so a library looks and behaves the
-    /// same however it was opened.
     @ViewBuilder
     private func libraryBrowse(for library: MediaLibrary, isNavigationRoot: Bool = false) -> some View {
         if let browse = try? resolveLibraryBrowse(
@@ -572,9 +470,6 @@ struct HomeTab: View {
         }
     }
 
-    /// The combined "All Libraries" grid. Falls back to an unavailable state if no
-    /// source resolves (every account signed out mid-flight), which is the only way
-    /// the aggregate can end up with nothing to page.
     @ViewBuilder
     private func allLibrariesBrowse(_ libraries: [AggregatedLibrary]) -> some View {
         if let provider = resolveAllLibrariesBrowse(
@@ -586,9 +481,6 @@ struct HomeTab: View {
             LibraryBrowseView(
                 viewModel: LibraryBrowseViewModel(
                     provider: provider,
-                    // The aggregate ignores the container id (each source carries its
-                    // own), but the kind still keys the remembered sort — so this grid
-                    // gets its own key rather than sharing one with real libraries.
                     containerID: AllLibrariesBrowse.containerID,
                     containerKind: .unknown,
                     sortKeySuffix: AllLibrariesBrowse.sortKeySuffix,
@@ -641,8 +533,6 @@ struct HomeTab: View {
                 libraryBrowse(for: library)
             }
             .navigationDestination(for: MediaItem.self) { item in
-                // Home/Search rows: cross-server-merged, so the detail picker
-                // defaults to the smart best version (no library origin).
                 itemDetail(for: item, libraryOrigin: nil)
             }
             .onChange(of: pendingTitleRoute) { _, _ in consumePendingTitleRoute() }
@@ -662,10 +552,6 @@ struct HomeTab: View {
             }
             .onChange(of: isActiveTab, initial: true) { _, _ in consumePendingTitleRoute() }
             .onChange(of: pendingPersonRoute) { _, route in
-                // Raised by the in-player Cast card and pushed once the player
-                // has gone. Cleared immediately so the same person can be
-                // opened again later — and so the other tab, which watches the
-                // same value, never sees it.
                 guard isActiveTab, let route else { return }
                 pendingPersonRoute = nil
                 path.append(route)
@@ -678,49 +564,18 @@ struct HomeTab: View {
                     ) {
                         PersonDetailViewModel(
                             person: route.person,
-                            // The person's own source, never the cross-server
-                            // aggregate: credits are answered with that server's
-                            // own person id, and a bare id isn't unique across
-                            // servers.
-                            // `resolveOptionalProvider`, never
-                            // `resolveProvider`: the latter falls back to the
-                            // primary account, which sent Jellyfin and share
-                            // person ids to Plex and got nothing back. No
-                            // account means no credits, not wrong credits.
+                            // Person IDs are server-local. Falling back
+                            // to the primary account can request
+                            // another person's credits.
                             provider: route.sourceAccountID.flatMap {
                                 resolveOptionalProvider($0, in: accounts)
                             },
-                            // Every OTHER signed-in server, asked by name because
-                            // person ids don't cross servers. Empty for the
-                            // single-server case, where this stays one request.
                             otherProviders: accounts
                                 .filter { $0.account.id != route.sourceAccountID }
                                 .map(\.provider),
-                            // Only reached when no server stored a biography.
-                            // Wikipedia needs no key or account, so this rung
-                            // works for every user out of the box.
                             biographyProviders: [WikipediaPersonBiographyProvider()],
-                            // The same ladder the in-player Cast card uses, and
-                            // for the same reason: without it this page can only
-                            // answer with what the viewer already owns, which is
-                            // not what "known for" means.
-                            //
-                            // TMDb leads where a key is available — it alone
-                            // knows how prominent a person was in a title rather
-                            // than only how famous the title is. Wikidata and
-                            // TVmaze are keyless and carry the rest.
                             creditsProviders: PlayerCastCredits.providers,
-                            // Artwork only, applied after ranking. Never a
-                            // ranking input: letting the source with the best
-                            // artwork reach further down the row was measured
-                            // making the order worse.
                             artworkResolver: PlayerCastCredits.artworkResolver,
-                            // So a credit the viewer owns isn't marked absent:
-                            // a server's person query only returns titles whose
-                            // own People list names the person, and a series
-                            // records its main cast rather than a guest voice
-                            // part — so owned shows arrive from TMDb flagged
-                            // `.unknown` with nothing else able to tell.
                             librarySources: identitySources
                         )
                     },
@@ -728,8 +583,6 @@ struct HomeTab: View {
                 )
             }
             .navigationDestination(for: LibraryDetailRoute.self) { route in
-                // Opened from a library tile: default detail + playback to THAT
-                // library's server (the picker still lets the user switch).
                 if let scope = route.mediaLinkScope {
                     if runtime.pendingPlay.scope(for: runtime.scopeKey) == scope {
                         titleDetail(for: route.item, libraryOrigin: route.originAccountID, mediaLinkScope: scope)
@@ -836,10 +689,8 @@ struct HomeTab: View {
                     MediaSourceUnavailableView()
                 }
             }
-            // Installed *inside* the stack, after the destinations, so pushed
-            // pages inherit it too. Applied outside the `NavigationStack` it only
-            // reaches the root content — "Episode Info" worked on Continue
-            // Watching and was silently dropped in every pushed detail page.
+            // Outside the NavigationStack this navigator reaches only the root, leaving
+            // pushed pages unable to open Episode Info.
             .mediaItemNavigator { navigate($0, asOwnSubject: $0.kind == .episode) }
             .environment(\.detailPlaybackPreparationAllowed, playbackPreparationAllowed && isActiveTab)
         }
@@ -847,15 +698,7 @@ struct HomeTab: View {
         .onChange(of: path) { _, _ in externalOpening.cancel() }
         .onChange(of: accounts.map(\.account.id)) { _, _ in externalOpening.cancel() }
         .onChange(of: isActiveTab) { _, active in if !active { externalOpening.cancel() } }
-        // All pushed pages, including Home row browsers, share this path so
-        // custom chrome and Back agree about whether Home is still the root.
         .reportsNavigationDepth(path.count, to: navigationChrome)
-        // The deep-link watcher lives in its own leaf view. Reading the pending
-        // id in *this* body subscribed the whole tab to it, and every publish
-        // re-ran `HomeTab.body` — 1,619 times in 50s on device while the id
-        // never left `nil` — rebuilding the navigation stack and every pushed
-        // destination's view model each pass, until the watchdog killed the app.
-        // The leaf reads it and renders nothing, so the invalidation is free.
         .background {
             DeepLinkPlayRouter(
                 pendingPlay: runtime.pendingPlay,
@@ -891,13 +734,6 @@ struct HomeTab: View {
                         presentPlay(playback, linkAuthorization: { queue.allowsPresentation(request, scope: key) })
                     }
                 },
-                // Open the title's page, then start it. Playing straight from the
-                // shelf left the viewer on Home the moment they backed out — the
-                // title they had just been watching nowhere in sight, and no way
-                // to reach its episodes or its description without finding it
-                // again. Pushing first means Back lands somewhere that makes
-                // sense, and costs nothing on the way in: the player is presented
-                // over the stack, so the page is simply already there underneath.
                 onResolved: { item, action in
                     if action == .details {
                         navigate(item, libraryOrigin: item.sourceAccountID)
@@ -907,9 +743,8 @@ struct HomeTab: View {
                     DetailTransitionNavigation.suppressNextEntranceForPlayback()
                     #endif
                     navigate(item)
-                    // Next runloop turn, so the push is committed before the
-                    // player is presented over it. Presenting into a navigation
-                    // change that is still settling drops the cover on tvOS.
+                    // tvOS can drop a cover presented while the navigation push
+                    // underneath it is still settling.
                     Task { @MainActor in
                         await Task.yield()
                         requestPlay(item)
@@ -921,23 +756,11 @@ struct HomeTab: View {
                 accounts: accounts,
                 isActive: isActiveTab,
                 onHome: {
-                    // The player is presented over the stack, not pushed onto
-                    // it, so emptying the path leaves it up — and every request
-                    // after a `play` then photographs the still-running video.
                     playRequest = nil
                     resumePrompt = nil
                     path = NavigationPath()
                 },
                 onPush: { path.append($0) },
-                // Straight to the player, NOT through `requestPlay`: an item
-                // with progress can raise the Resume/Start Over prompt, and a
-                // capture of the player is then a capture of that alert.
-                //
-                // A series still has to be resolved to an episode first. Series
-                // and seasons are containers with no media of their own, so
-                // handing one to the player answers "Can't play this right now"
-                // — which is exactly what a shot of a show's player looked like
-                // until this went through the same next-up resolver Play uses.
                 onPlay: { item, seconds in
                     let target = bestSourcePlayItem(
                         item, accounts: accounts, identitySources: identitySources
@@ -962,15 +785,6 @@ struct HomeTab: View {
         }
     }
 
-    /// Performs the capture rig's screen requests. A leaf for the same reason as
-    /// ``DeepLinkPlayRouter``: reading the request in `HomeTab.body` would
-    /// subscribe the whole tab to it, so every request would rebuild the
-    /// navigation stack and every pushed page.
-    ///
-    /// Each request is resolved by *searching the real library* for the named
-    /// title and pushing the value a tap would have pushed, so the resulting
-    /// screen is the same one a person would reach — only reached by name
-    /// instead of by counting remote presses.
     private struct ScreenshotRouter: View {
         let director: ScreenshotDirector
         let accounts: [ResolvedAccount]
@@ -983,8 +797,6 @@ struct HomeTab: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                // Active state is part of identity so a request that arrived while
-                // this tab was hidden runs when the tab becomes visible.
                 .task(id: RouteRequest(
                     request: director.request,
                     isActive: isActive
@@ -999,17 +811,12 @@ struct HomeTab: View {
         private func perform() async {
             guard isActive else { return }
             guard let request = director.request else { return }
-            // Clearing the task's identity before awaiting cancels network-backed lookups.
             let outcome = await reach(request)
             guard !Task.isCancelled, director.request == request else { return }
             director.finish(outcome)
             director.request = nil
         }
 
-        /// Reaches the requested screen and answers with what the capture script
-        /// should see in the ack. Returns text rather than an enum so a probe can
-        /// answer with the titles it found; every other request answers `ok` or
-        /// `notFound`.
         private func reach(_ request: ScreenshotDirector.Request) async -> String {
             switch request {
             case .home:
@@ -1024,9 +831,6 @@ struct HomeTab: View {
                 guard let item = await find(title) else { return notFound }
                 await popToRoot()
                 onPush(route(for: item))
-                // The cast list belongs to the *detail* page's fetch, so read
-                // the person off the item's own credits rather than waiting on
-                // the page to render one.
                 guard let person = await person(named: name, in: item) else { return notFound }
                 await settlePush()
                 onPush(PersonRoute(person: person, sourceAccountID: item.sourceAccountID))
@@ -1040,21 +844,12 @@ struct HomeTab: View {
             case let .play(title, seconds, panel, pause, subtitles):
                 guard let item = await find(title) else { return notFound }
                 await popToRoot()
-                // Set before the play so the player finds it already waiting;
-                // the player is built by the request below.
                 PlayerScreenshotHook.pendingPanel =
                     panel.flatMap(PlayerScreenshotHook.Panel.init(rawValue:))
                 ScreenshotSeed.pausesPlayback = pause
                 ScreenshotSeed.pendingPlayerSeek = pause ? seconds : nil
-                // The subtitle track is picked while the player loads, so the
-                // mode has to be settled *and observed* before the request goes
-                // out — hence the settle. Setting it in the same turn as
-                // `onPlay` handed the player the previous shot's value.
                 ScreenshotSeed.setSubtitleMode?(subtitles ? .all : .off)
                 await settlePush()
-                // Starting partway in is what puts real progress in the scrubber
-                // and real artwork behind the overlay — a shot taken at 0:00 is a
-                // black frame under a full-width empty bar.
                 onPlay(item, seconds)
 
             case let .probe(title):
@@ -1071,12 +866,6 @@ struct HomeTab: View {
 
         private var notFound: String { ScreenshotDirector.Outcome.notFound.rawValue }
 
-        /// Points the library grid at a named ``SortField`` before it opens.
-        ///
-        /// The browse view model reads its sort from `UserDefaults` when it is
-        /// built, so setting the key here takes effect on the push that follows.
-        /// Left alone when no sort is asked for, so a run never quietly
-        /// rearranges a library that was opened by hand.
         private func applySort(_ field: String?) {
             guard let field, let sortField = SortField(rawValue: field) else { return }
             let descriptor = SortDescriptor(
@@ -1089,15 +878,8 @@ struct HomeTab: View {
             }
         }
 
-        /// Empties the stack and lets the pop finish.
-        ///
-        /// Resetting the path and appending to it in the same runloop turn nets
-        /// out to no change at all as far as `NavigationStack` is concerned: the
-        /// second capture run photographed the *first* title four times over,
-        /// because every later request popped and pushed within one turn and the
-        /// stack never noticed it had been asked to go anywhere. Separating them
-        /// by a turn — and giving the pop transition time to land — is what makes
-        /// each request actually move the stack.
+        /// NavigationStack can coalesce a pop and push in one run loop turn into no change,
+        /// leaving the previous capture on screen.
         private func popToRoot() async {
             onHome()
             await settlePush()
@@ -1107,8 +889,6 @@ struct HomeTab: View {
             try? await Task.sleep(for: .milliseconds(700))
         }
 
-        /// The value `navigate` would append for `item` — kept in step with it
-        /// so a captured page is the page a tap opens, not a near neighbour.
         private func route(for item: MediaItem) -> any Hashable {
             if item.kind == .episode, item.seriesID != nil {
                 return EpisodeContextRoute(episode: item, originAccountID: nil)
@@ -1119,19 +899,6 @@ struct HomeTab: View {
             return item
         }
 
-        /// The best match for `title` across every signed-in account.
-        ///
-        /// Searched by shortening rather than by the full title, because a full
-        /// title is often the one query that fails. Asking the share catalog for
-        /// "The Lord of the Rings: The Fellowship of the Ring" returns nothing,
-        /// while "Lord of the Rings" returns all four films — long queries with
-        /// punctuation fall through whatever tokenisation it does. So the query
-        /// is shortened a word at a time until something comes back, and the
-        /// *full* requested title is then matched against those results.
-        ///
-        /// That ordering matters: shortening only widens what is searched, and
-        /// the exact match still decides, so "Mario" cannot come back as a
-        /// documentary about Mario Puzo when the requested film exists.
         private func find(_ title: String) async -> MediaItem? {  // l10n:content — a media title from the server
             var fallback: MediaItem?
             for query in Self.queries(for: title) {
@@ -1151,14 +918,6 @@ struct HomeTab: View {
             return fallback
         }
 
-        /// The full title, then progressively shorter leading phrases, down to
-        /// one word.
-        ///
-        /// Every level is tried even after one of them returns results, because
-        /// returning *something* is not the same as returning the right thing:
-        /// stopping at the first non-empty level answered "Dune: Part Two" with
-        /// whatever the two-word query "Dune: Part" happened to surface. Only an
-        /// exact title match short-circuits.
         private static func queries(for title: String) -> [String] {  // l10n:content — a media title from the server
             let words = title.split(separator: " ").map(String.init)
             guard words.count > 1 else { return [title] }
@@ -1166,9 +925,6 @@ struct HomeTab: View {
             return (1...words.count)
                 .reversed()
                 .map { words.prefix($0).joined(separator: " ") }
-                // Trailing punctuation has to go or the shortening does nothing
-                // useful: "Dune: Part Two" shortens to "Dune:", and the catalog
-                // answers that with nothing while the bare "Dune" finds it.
                 .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " :-,.")) }
                 .filter { !$0.isEmpty && seen.insert($0).inserted }
         }
@@ -1198,11 +954,6 @@ struct HomeTab: View {
         }
     }
 
-    /// Resolves a Top Shelf action against its owning account, then consumes it
-    /// once. Unscoped links from older builds retain their provider search.
-    ///
-    /// Lives on ``DeepLinkPlayRouter`` rather than on the tab so that watching
-    /// the pending id cannot invalidate the tab's body.
     struct DeepLinkPlayRouter: View {
         let pendingPlay: PendingPlayRequest
         let accounts: [ResolvedAccount]
@@ -1236,11 +987,9 @@ struct HomeTab: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                // Keyed on the accounts as well as the id. A launch straight from a
-                // Top Shelf card delivers the link before any provider exists, so a
-                // task watching only the id runs once, against nothing, and never
-                // again — the app opens and sits there, which is exactly what the
-                // shelf looked like from the sofa.
+                // A cold Top Shelf launch can deliver the link before providers
+                // exist, so the task must retry when accounts arrive even if the
+                // link is unchanged.
                 .task(id: RouteRequest(
                     request: pendingPlay.request,
                     accountIDs: accounts.map(\.account.id),
@@ -1276,7 +1025,6 @@ struct HomeTab: View {
                 }
         }
 
-        /// What a routing attempt depends on. Any change re-runs it.
         private struct RouteRequest: Equatable {
             let request: PendingPlayRequest.Request?
             let accountIDs: [String]
@@ -1287,9 +1035,6 @@ struct HomeTab: View {
 
         private func route() async {
             guard isActive, let request = pendingPlay.request else { return }
-            // Nothing to ask yet. Deliberately keeps the request pending: accounts
-            // arriving is a change this task is watching, so it will run again with
-            // something to resolve against.
             guard !accounts.isEmpty else { return }
 
             choice = nil
@@ -1371,24 +1116,6 @@ struct HomeTab: View {
         HomeBrowseDestination.row(browser).push(onto: $path, chrome: navigationChrome)
     }
 
-    /// Pushes a detail page for any item — movies get a Movie Details page (with a
-    /// Play button); series/seasons get their children list. A tapped episode is
-    /// redirected to its *series* page so the user never
-    /// lands on a single-episode page unless that is the requested destination.
-    /// Playback remains available through the detail page and the optional
-    /// Continue Watching Play action.
-    ///
-    /// `libraryOrigin` carries the owning `Account.id` when the navigation springs
-    /// from a single-server library tile, so the pushed detail (and any movie/
-    /// collection children it spawns) defaults its cross-server picker to that
-    /// server. `nil` for Home/Search rows, which keep the smart best-version
-    /// default. Episode/season routes carry the same origin because their series
-    /// page can discover alternate servers after opening.
-    /// Routes a navigation to `item`.
-    ///
-    /// `asOwnSubject` distinguishes the two ways an episode can be navigated to.
-    /// A menu's "Go to Episode" opens the episode's own page. Ordinary browsing,
-    /// including Continue Watching, lets the series page resolve its current resume target.
     private func navigate(
         _ item: MediaItem,
         libraryOrigin: String? = nil,
@@ -1421,15 +1148,7 @@ struct HomeTab: View {
         withCinematicDetailNavigation(for: item) { path.append(item) }
     }
 
-    /// Builds the item-detail page, threading the optional `libraryOrigin` into the
-    /// view model (so the picker defaults origin-aware) and forwarding it to child
-    /// navigation so a movie/collection opened deeper inside a library stays
-    /// pinned to its library's server.
     @ViewBuilder
-    /// The shared detail-open environment built from this tab's app model. Every
-    /// detail-open destination constructs its view model through this one factory
-    /// (see ``DetailOpenEnvironment``) instead of hand-rolling
-    /// `ItemDetailViewModel(...)`, so the item→viewModel glue can't drift.
     private var detailEnvironment: DetailOpenEnvironment {
         let accounts = self.accounts
         let identitySources = self.identitySources
@@ -1530,12 +1249,6 @@ struct HomeTab: View {
         initialEpisode: MediaItem? = nil,
         playlistOrigin: VideoPlaylistPlaybackOrigin? = nil, mediaLinkScope: PendingPlayRequest.Scope? = nil
     ) -> some View {
-        // A discovery (Seerr) title that isn't in the library — e.g. a "More Info"
-        // tap on a *not-owned* featured hero slide — routes to the request-focused
-        // discovery detail page instead of a doomed library fetch. Owned featured
-        // titles (available/partiallyAvailable) are NOT discovery: they resolve to
-        // a real library copy via the identity index, so they keep the normal
-        // playable detail page.
         let detailSeed = if mediaLinkScope != nil, item.kind == .season, let seriesID = item.seriesID {
             SeriesEpisodeEntry.seriesSeed(from: item, seriesID: seriesID, sourceAccountID: item.sourceAccountID)
         } else { item }
@@ -1605,7 +1318,6 @@ struct HomeTab: View {
         }
     }
 
-    /// In-progress items resume directly unless the profile asks for a choice.
     private func requestPlay(
         _ item: MediaItem, playlistOrigin: VideoPlaylistPlaybackOrigin? = nil
     ) {
@@ -1621,11 +1333,6 @@ struct HomeTab: View {
         let target = origin == nil
             ? bestSourcePlayItem(item, accounts: accounts, identitySources: identitySources)
             : item
-        // A series OR season can't be direct-played (the container has no media,
-        // so `playbackInfo` for its ratingKey returns notFound). Resolve the
-        // next-up / resume EPISODE and play that — matching Apple TV's hero Play.
-        // If we can't resolve an episode (e.g. the show isn't really in the library
-        // or the fetch fails), fall back to opening the detail page.
         if target.kind.needsPlaybackTargetResolution {
             Task { @MainActor in
                 if let episode = await resolveSeriesNextUpEpisode(target) {
@@ -1645,8 +1352,6 @@ struct HomeTab: View {
         presentPlay(target, playlistOrigin: origin)
     }
 
-    /// Presents the player for an already-resolved, directly-playable `target`
-    /// (movie or episode), honoring the profile's resume confirmation preference.
     private func presentPlay(
         _ target: MediaItem, playlistOrigin: VideoPlaylistPlaybackOrigin? = nil,
         linkAuthorization: (@MainActor () -> Bool)? = nil
@@ -1688,9 +1393,6 @@ struct HomeTab: View {
         }
     }
 
-    /// Resolves a series to the episode Play should start, via the shared
-    /// resolver both shells use, so tvOS and iOS front the same episode and a
-    /// series can never reach the player on either platform.
     private func resolveSeriesNextUpEpisode(_ series: MediaItem) async -> MediaItem? {
         guard let provider = try? resolveProvider(series.sourceAccountID, in: accounts) else { return nil }
         return await HeroPlayTargetResolver.playbackTarget(

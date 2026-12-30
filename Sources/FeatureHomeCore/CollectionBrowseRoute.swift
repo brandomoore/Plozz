@@ -1,6 +1,5 @@
 import CoreModels
 
-/// A concrete server collection or video playlist's members.
 public struct CollectionBrowseRoute: Hashable, Sendable {
     public let collectionID: String
     public let title: String // l10n:content — collection name from the server

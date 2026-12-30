@@ -1,31 +1,10 @@
 import Foundation
 
-/// A presentation-ready rendering of an ``EpisodeReleaseState`` — the strings a view
-/// shows for a series' "Next episode" line and per-episode badges. Pure (no SwiftUI)
-/// so the wording, spoiler handling, and locale/timezone formatting are all unit
-/// tested in one place.
-///
-/// Rules honored:
-/// - **Spoilers:** when enabled, the upcoming episode *title* is hidden but its
-///   season/episode (or absolute) number and air date are kept.
-/// - **Precision:** an exact timestamp is localized to the device locale/timezone
-///   (date + time); a date-only schedule shows just the date with **no invented time**.
-/// - **Expected, not guaranteed:** schedule-derived states are flagged so the UI can
-///   mark them as an estimate rather than a promise.
 public struct EpisodeReleaseDisplay: Equatable, Sendable {
-    /// A short status badge ("Airing soon", "Requested", ...), or `nil` for a
-    /// present episode (ordinary content, no badge). Pure copy — always our own
-    /// wording, never server content.
     public var badge: LocalizedStringResource?
-    /// The numbering label, e.g. `"S1 E2"` or `"Ep 1075"`; `nil` when unknown.
     public var numberLabel: String?  // l10n:content — formatted numbering scheme, not prose copy
-    /// The formatted air date (date, or date + time for exact schedules); `nil` for a
-    /// present episode.
     public var dateLabel: String?  // l10n:content — DateFormatter output, already locale-aware
-    /// The episode title to show, already spoiler-filtered (`nil` when hidden/absent).
     public var title: String?  // l10n:content — server-provided episode title
-    /// Whether this reading is a schedule estimate the UI should mark as
-    /// "expected, not guaranteed".
     public var isExpectedNotGuaranteed: Bool
 
     public init(
@@ -42,19 +21,10 @@ public struct EpisodeReleaseDisplay: Equatable, Sendable {
         self.isExpectedNotGuaranteed = isExpectedNotGuaranteed
     }
 
-    /// The parts of the "Next episode" summary line, in display order, excluding
-    /// the (separately shown) title. Kept as separate values — one localized
-    /// resource plus two already-formatted content strings — rather than a
-    /// pre-joined `String`, since joining a `LocalizedStringResource` with
-    /// content via string interpolation would produce a catalog key with no
-    /// words in it. The view composes them, e.g.
-    /// `[Text(badge), Text(verbatim: numberLabel), Text(verbatim: dateLabel)]`
-    /// joined with " · ".
     public var summaryLineParts: (badge: LocalizedStringResource?, numberLabel: String?, dateLabel: String?) {
         (badge, numberLabel, dateLabel)
     }
 
-    /// Builds the display for a release `state`.
     public static func make(
         for state: EpisodeReleaseState,
         spoilersEnabled: Bool,
@@ -63,7 +33,6 @@ public struct EpisodeReleaseDisplay: Equatable, Sendable {
         now: Date = Date()
     ) -> EpisodeReleaseDisplay {
         guard let upcoming = state.upcomingEpisode else {
-            // Present: ordinary content, no schedule badge.
             return EpisodeReleaseDisplay()
         }
         let number = numberLabel(for: upcoming)
@@ -112,7 +81,6 @@ public struct EpisodeReleaseDisplay: Equatable, Sendable {
         }
     }
 
-    /// `"S1 E2"` for a per-season schedule, `"Ep 1075"` for an absolute one, else `nil`.
     static func numberLabel(for upcoming: UpcomingEpisode) -> String? {  // l10n:content — formatted numbering scheme, not prose copy
         if let season = upcoming.seasonNumber, let episode = upcoming.episodeNumber {
             return "S\(season) E\(episode)"

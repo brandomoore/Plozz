@@ -4,7 +4,6 @@ import MediaPlayer
 import SwiftUI
 import UIKit
 
-/// Owns device adjustments for one playback presentation, never an arbitrary key window.
 @MainActor
 final class PlayerTouchLevelControl {
     enum Failure: Error { case unavailable }
@@ -37,8 +36,8 @@ final class PlayerTouchLevelControl {
         case .brightness:
             return Double(readBrightness(screen))
         case .volume:
-            // iOS has no direct system-volume setter. Drive the native volume control
-            // only during a user swipe; removing it restores the hardware-button HUD.
+            // iOS has no direct system-volume setter. Remove the native volume control
+            // after the swipe to restore the hardware-button HUD.
             view.addSubview(volumeView)
             volumeView.layoutIfNeeded()
             guard volumeSlider != nil else {
@@ -83,7 +82,6 @@ final class PlayerTouchLevelControl {
         restoreBrightness()
     }
 
-    // Dimming temporarily covers a gesture adjustment, which still belongs to the player.
     func dim(_ screen: UIScreen) {
         guard dimmedScreen !== screen else { return }
         restoreAfterDimming()
@@ -142,7 +140,6 @@ private struct PlayerTouchLevelSession: ViewModifier {
 }
 
 public extension View {
-    /// Keep brightness through episode/engine handoffs, restoring it when playback leaves the screen.
     func playerTouchLevelSession(isActive: Bool = true) -> some View {
         modifier(PlayerTouchLevelSession(isActive: isActive))
     }

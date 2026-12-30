@@ -3,14 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// A compact, **non-interactive** heads-up panel that overlays the player with
-/// live stream diagnostics, organized into logical sections.
-///
-/// Tuned for the living room: monospaced digits for stable columns, a Liquid
-/// Glass surface (with a faint theme-aware scrim) for legibility over any frame,
-/// and type sized to read from the couch. `allowsHitTesting(false)` is applied
-/// by the host (`PlayerView`) so it never steals focus from the transport
-/// controls.
 struct PlaybackDiagnosticsOverlay: View {
     enum Presentation { case television, mobile }
     let diagnostics: PlaybackDiagnostics?
@@ -44,7 +36,6 @@ struct PlaybackDiagnosticsOverlay: View {
     func televisionPanel(width: CGFloat) -> some View {
         let columnWidth = max(0, (width - 96) / 3)
         return VStack(alignment: .leading, spacing: 0) {
-            // Header with provider logo
             header
 
             if let diagnostics {
@@ -149,17 +140,8 @@ struct PlaybackDiagnosticsOverlay: View {
 
     // MARK: - Sections
 
-    /// Builds one section behind a call that is never inlined and returns it
-    /// type-erased, so the grid's value and type hold a box where they held the
-    /// section's rows.
-    ///
-    /// With every section inline, the television panel was one 23 KB value and
-    /// the closures that build it reserved more than 100 KB of stack each. On an
-    /// Apple TV 4K (tvOS 26.6), switching Playback Info on then overflowed the
-    /// main thread's 1 MB stack and the app closed (#524). `AnyView` is here for
-    /// its storage, not to hide a type. Box only a section that always draws its
-    /// heading: the box is then exactly one view in its column, as the section
-    /// was. A section that can be empty stays inline.
+    /// Inlining every section can overflow the tvOS main thread's stack. Keep sections boxed
+    /// behind a non-inlined call, but leave potentially empty sections inline.
     @inline(never)
     private func boxed(@ViewBuilder _ content: () -> some View) -> AnyView {
         AnyView(content())
@@ -299,8 +281,6 @@ struct PlaybackDiagnosticsOverlay: View {
         }
     }
 
-    /// The live channel's HLS session: route, delay behind the playlist's
-    /// newest segment, rewind window, start-up cost and segment delivery.
     @ViewBuilder
     private func liveSection(_ live: PlaybackDiagnostics.LiveStreamFacts) -> some View {
         section(LocalizedStringResource("LIVE", comment: "Playback diagnostics section heading for live TV stream tracking.")) {
@@ -322,7 +302,6 @@ struct PlaybackDiagnosticsOverlay: View {
 
     @ViewBuilder
     private func playbackSection(_ d: PlaybackDiagnostics) -> some View {
-        // Transport measurements stay separate from source video/audio facts.
         section("PLAYBACK") {
             optionalRow(d.mode == .plozzigen
                 ? .init("AVPlayer time", comment: "Playback diagnostics label for the internal AVPlayer playback position. Keep AVPlayer unchanged.")
@@ -485,10 +464,6 @@ struct PlaybackDiagnosticsOverlay: View {
         row(Text(label), Text(verbatim: value))
     }
 
-    /// Row overload for CoreModels-supplied copy resources (e.g. `PlaybackMode`,
-    /// `ThermalLevel`, `audioOutputDescription`) — kept distinct from the
-    /// `String` overload above so these values go through SwiftUI's catalog
-    /// lookup instead of being rendered verbatim.
     private func row(_ label: LocalizedStringResource, _ value: LocalizedStringResource) -> some View {
         row(Text(label), Text(value))
     }
@@ -549,9 +524,6 @@ struct PlaybackDiagnosticsOverlay: View {
         }
     }
 
-    /// Composes the stream transport row from CoreModels facts: `hostAndPort`/
-    /// `container`/`scheme` are content, "App-local" is our own copy word
-    /// prefixed only when the facts say the delivery is local.
     private func streamTransportText(_ facts: PlaybackDiagnostics.StreamTransportFacts?) -> Text? {
         guard let facts else { return nil }
         let tag = facts.container ?? facts.scheme
@@ -565,9 +537,6 @@ struct PlaybackDiagnosticsOverlay: View {
         return text
     }
 
-    /// Composes the seekable-window row from CoreModels facts: `window`/
-    /// `totalDuration` are content, "full timeline" / "server window …" are our
-    /// own copy words.
     private func seekWindowText(_ facts: PlaybackDiagnostics.SeekWindowFacts?) -> Text? {
         guard let facts else { return nil }
         var text = Text(verbatim: facts.window)
@@ -584,17 +553,12 @@ struct PlaybackDiagnosticsOverlay: View {
         return text
     }
 
-    /// Composes the buffer-health row from CoreModels facts: `status` is our own
-    /// copy word ("Buffering"/"Low"/"Healthy"), `secondsAhead` is content; the
-    /// "… ahead" qualifier is our own copy word too.
     private func bufferStatusText(_ facts: PlaybackDiagnostics.BufferStatusFacts) -> Text {
         let base = facts.status.map { Text($0) } ?? Text(verbatim: PlaybackDiagnostics.placeholder)
         guard let secondsAhead = facts.secondsAhead else { return base }
         return base + Text(verbatim: " · ") + Text(verbatim: secondsAhead) + Text(" ahead")
     }
 
-    /// Composes the disk-space row from CoreModels facts: both figures are
-    /// content, "… free" is our own copy word.
     private func diskSpaceText(_ facts: PlaybackDiagnostics.DiskSpaceFacts?) -> Text? {
         guard let facts else { return nil }
         var text = Text(verbatim: facts.freeText) + Text(" free")
@@ -647,17 +611,11 @@ struct PlaybackDiagnosticsOverlay: View {
         return text
     }
 
-    /// Leading numeric token of a formatted value ("24 fps" → "24",
-    /// "11.9 Mbps" → "11.9"), or `nil` for the placeholder. Lets a live/observed
-    /// value be folded next to its nominal counterpart without repeating the unit.
     private func numericToken(_ text: String) -> String? {
         guard text != PlaybackDiagnostics.placeholder else { return nil }
         return text.split(separator: " ").first.map(String.init)
     }
 
-    /// A nominal value with its live counterpart folded in as "nominal · N live"
-    /// (unit shown once). Falls back to the live value alone when there's no
-    /// nominal, or the placeholder when neither exists.
     private func withLive(nominal: String, live: String) -> String {   // l10n:content — diagnostic value
         if nominal != PlaybackDiagnostics.placeholder {
             guard let n = numericToken(live) else { return nominal }
@@ -666,7 +624,6 @@ struct PlaybackDiagnosticsOverlay: View {
         return live
     }
 
-    /// Nominal frame rate with the live observed FPS folded in.
     private func frameRateCombined(_ d: PlaybackDiagnostics) -> String {
         withLive(nominal: d.frameRateText, live: d.observedFpsText)
     }

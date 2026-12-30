@@ -4,12 +4,7 @@ import Foundation
 import Observation
 import ShazamKit
 
-/// Song identification in the player's Info card (#351).
-/// Listens to the audio Plozz is already playing (the engine's decoded-audio
-/// tap, not the microphone) and matches it against Apple's Shazam catalog.
-
-/// One chunk of decoded playback audio: mono Float32 48 kHz PCM, stamped on
-/// the source timeline.
+/// The tap supplies mono Float32 PCM at 48 kHz with timestamps on the source timeline.
 public struct SongTapChunk: @unchecked Sendable {
     public let buffer: AVAudioPCMBuffer
     public let sourceTime: Double
@@ -98,8 +93,6 @@ public final class SongRecognitionModel {
     }
 }
 
-/// Pulls continuous audio within 50 ms of the rendered source clock.
-/// The upstream queue stays bounded; cancellation never stalls the player.
 struct SongAudioPacer {
     private(set) var playhead = -Double.infinity
 
@@ -124,13 +117,8 @@ enum SongRecognizer {
         case ended, failed, discontinuity
     }
 
-    /// A song stays on the card this long after Shazam last heard it.
     static let linger: TimeInterval = 25
 
-    /// Listens to everything the tap delivers until the stream ends (reload,
-    /// stop) or the task is cancelled, reporting confirmed and renewed matches.
-    /// Presentation owns expiry across matcher restarts.
-    /// A seek restarts the watch, so one watch only hears continuous audio.
     static func watch(
         _ stream: AsyncStream<SongTapChunk>,
         makeSession: @Sendable () -> SHSession = { SHSession() },
@@ -227,12 +215,8 @@ enum SongRecognizer {
         return reason
     }
 
-    /// How long the matcher rests after an error (offline, service refused).
     static let errorRest: TimeInterval = 30
 
-    /// Shazam also knows sound-effect and ambience albums, which match rain and
-    /// room tone in quiet scenes, and untagged uploads (no genre) that sample a
-    /// film's score. Neither is a song worth showing.
     static func isSong(title: String, genres: [String]) -> Bool { // l10n:content - Shazam-provided metadata.
         guard !genres.isEmpty else { return false }
         if genres.contains(where: { $0.localizedCaseInsensitiveContains("sound effect") }) { return false }
@@ -242,15 +226,8 @@ enum SongRecognizer {
     }
 }
 
-/// A first hearing waits for a second one that agrees: the same song, with its
-/// position moved on by the time that passed. Score cues and remixes of a
-/// film's theme match once or jump around; a song playing in the scene keeps
-/// tracking. Other matches can land in between, so each song keeps its own
-/// last sighting.
 struct SongConfirmation {
-    /// Sightings older than this are forgotten.
     static let window: TimeInterval = 45
-    /// How far the song's position may drift from the clock between sightings.
     static let tolerance: TimeInterval = 4
 
     private var sightings: [String: (offset: TimeInterval, at: TimeInterval)] = [:]

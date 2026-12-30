@@ -4,12 +4,6 @@ import CoreModels
 import CoreNetworking
 import MediaTransportCore
 
-/// Owns share file-access policy for playback: resolving a credential-free
-/// `NetworkFileLocator` (with a stable representation identity), discovering text
-/// sidecar subtitles next to a video, and the opt-in on-device stream-probe
-/// measurement. It depends only on the live file-tree `ShareLibraryStore` and the
-/// engine prober — never on the catalog — so it is a clean, independently testable
-/// boundary. `ShareProvider` delegates here and keeps only playback orchestration.
 struct SharePlaybackSourceService: Sendable {
     private let store: ShareLibraryStore
     private let streamProber: NetworkFileStreamProbing?
@@ -196,8 +190,6 @@ struct SharePlaybackSourceService: Sendable {
         } else if matchingEntries.count == 1, let entry = matchingEntries.first,
            entry.kind == .file, entry.size != nil,
            entry.strongETag != nil || entry.modifiedAt != nil {
-            // This listing is fresh for this Play request, not a browsing cache.
-            // Opening/claiming the source still revalidates its identity and size.
             opening = try checked(entry)
         } else {
             HandoffDiagnostics.emit(
@@ -222,8 +214,8 @@ struct SharePlaybackSourceService: Sendable {
         }
     }
 
-    /// Path, size and mtime can all survive an in-place replacement. Only use
-    /// a transport revision (strong DAV ETag or e.g. NFS's file/change token).
+    /// An in-place replacement can preserve path, size and modification time. Only a transport
+    /// revision distinguishes those files.
     private func fileRevision(for path: String, entry: RemoteFileEntry) -> String? {
         guard entry.relativePath == path, entry.kind == .file, let size = entry.size else { return nil }
         let validator: String
@@ -245,10 +237,6 @@ struct SharePlaybackSourceService: Sendable {
                 reason: "network file lacks a stable size"
             )
         }
-        // Prefer a strong ETag as the representation identity when the transport
-        // provides one (WebDAV): it lets the byte source revalidate every read
-        // with If-Match. Fall back to modification time (SMB, which has no
-        // ETag). A file with neither has no way to detect mid-playback change.
         let identity: RemoteFileIdentity
         if let strongETag = entry.strongETag {
             identity = try RemoteFileIdentity(kind: .strongETag, value: strongETag)
@@ -318,13 +306,6 @@ struct SharePlaybackSourceService: Sendable {
         }
     }
 
-    /// Finds text sidecar subtitles for a video by listing its directory (and a
-    /// sibling `Subs`/`Subtitles` folder) and matching files by stem, then
-    /// materialises each to a local `file://` temp so the player's overlay — which
-    /// fetches over HTTP/`file://`, never `smb://` — can read them. Reads are
-    /// serial (the SMB session is single-connection) and lazy-small (sidecars are
-    /// tiny). Cleans up its temp dir on player teardown is handled by the OS temp
-    /// reaper; files are namespaced per item so replays reuse them within a run.
     func discoverSidecarSubtitles(
         forVideoRelPath relPath: String,
         exactStemOnly: Bool = false,
@@ -346,13 +327,8 @@ struct SharePlaybackSourceService: Sendable {
         let dir = (relPath as NSString).deletingLastPathComponent
         let videoStem = ShareMediaParser.videoStem((relPath as NSString).lastPathComponent)
 
-        // Gather candidate (directory, entry, isDedicatedSubsFolder) triples from the
-        // video's own folder and any sibling Subs/Subtitles folder. On a
-        // case-insensitive share, casing aliases must not duplicate tracks.
         var candidates: [(dir: String, name: String, dedicated: Bool)] = []
         var seenCandidateKeys = Set<String>()
-        // Use the real directory names rather than four speculative network
-        // requests. Keep the legacy probes when the parent cannot be listed.
         let subFolderNames = ownEntries.map { entries in
             Set(entries.filter {
                 $0.kind != .file && ["subs", "subtitles"].contains($0.name.lowercased())
@@ -480,7 +456,6 @@ struct SharePlaybackSourceService: Sendable {
                 if requiresCompleteResult { throw AppError.invalidResponse }
                 continue
             }
-            // `.magnitude` (not `abs`) so `Int.min` can't trap; hex keeps it short.
             let stableKey = String("\(accountID)|\(credentialRevision)|\(relSidecar)".hashValue.magnitude, radix: 16)
             let localURL = tempDir.appendingPathComponent("\(stableKey)-\(name)")
             do {
@@ -534,14 +509,6 @@ struct SharePlaybackSourceService: Sendable {
         }
     }
 
-    /// Whether a sidecar's parsed stem belongs to the video with `videoStem`.
-    ///
-    /// In the video's **own** directory we require an *exact* stem match — a
-    /// prefix relaxation there cross-attaches sibling episodes with non-zero-padded
-    /// numbering (`Show.S01E1.srt` would prefix-match `Show.S01E10.mkv`) and movie
-    /// siblings (`Batman` vs `Batman Begins`). In a **dedicated** `Subs/Subtitles`
-    /// folder — conventionally holding a single title's subs — we allow a prefix
-    /// match, but only at a separator boundary so `E1` still can't match `E10`.
     static func sidecarMatchesVideo(sidecarStem: String, videoStem: String, dedicatedFolder: Bool) -> Bool {
         if sidecarStem.caseInsensitiveCompare(videoStem) == .orderedSame { return true }
         guard dedicatedFolder else { return false }
@@ -549,8 +516,6 @@ struct SharePlaybackSourceService: Sendable {
             || isPrefixAtBoundary(videoStem, of: sidecarStem)
     }
 
-    /// Whether `prefix` is a prefix of `whole` ending at a separator boundary
-    /// (the next character is `.`, space, `-`, `_`), so `E1` can't prefix `E10`.
     private static func isPrefixAtBoundary(_ prefix: String, of whole: String) -> Bool {
         guard prefix.count < whole.count, whole.hasPrefix(prefix) else { return false }
         let nextIndex = whole.index(whole.startIndex, offsetBy: prefix.count)
@@ -558,18 +523,10 @@ struct SharePlaybackSourceService: Sendable {
         return next == "." || next == " " || next == "-" || next == "_"
     }
 
-    /// Opt-in on-device timing measurement (env `PLZXPROBE=1`): probe this item's
-    /// file headers over SMB and log elapsed time + facts, so we can validate the
-    /// probe is fast enough for the browse-time metadata feature before building the
-    /// full pipeline. Fire-and-forget; never blocks item resolution.
     func measureStreamProbeIfEnabled(itemID: String) {
         guard ProcessInfo.processInfo.environment["PLZXPROBE"] == "1",
               let prober = streamProber else { return }
         Task.detached(priority: .utility) {
-            // Record the browse, let the user settle, then probe ONLY if still idle —
-            // so probing never competes with active navigation. One in-flight at a
-            // time, spaced apart, capped per launch. (A naive fire-per-item version
-            // stormed the NAS and, because the probe blocks a thread, froze the UI.)
             await ProbeMeasurementGate.shared.noteActivity()
             try? await Task.sleep(for: .seconds(4))
             guard await ProbeMeasurementGate.shared.tryStartIfIdle(idleFor: 4) else { return }
@@ -592,11 +549,8 @@ struct SharePlaybackSourceService: Sendable {
     }
 }
 
-/// Serializes the opt-in stream-probe MEASUREMENT to ONE probe at a time and caps the
-/// total per launch. A naive fire-per-item version stormed the NAS and — because the
-/// probe blocks a thread — exhausted the Swift concurrency pool, stalling artwork and
-/// enrichment. This gate makes the measurement safe: browsing a whole folder still
-/// runs at most one probe at a time, and never more than `maxTotal` overall.
+/// Each probe blocks a thread, so concurrent probes during browsing can exhaust Swift's cooperative
+/// thread pool.
 private actor ProbeMeasurementGate {
     static let shared = ProbeMeasurementGate()
     private var inFlight = false
@@ -604,15 +558,10 @@ private actor ProbeMeasurementGate {
     private var lastStart = Date.distantPast
     private var lastActivity = Date.distantPast
     private let maxTotal = 12
-    /// Minimum gap between probe STARTS.
     private let minInterval: TimeInterval = 6
 
-    /// Record that the user just did something (opened/browsed an item), so probing
-    /// can hold off until they've paused.
     func noteActivity() { lastActivity = Date() }
 
-    /// Only start a probe when the user has been IDLE for `idleFor` seconds (no
-    /// browsing), so probing never competes with active navigation.
     func tryStartIfIdle(idleFor: TimeInterval) -> Bool {
         let now = Date()
         guard !inFlight, completed < maxTotal,

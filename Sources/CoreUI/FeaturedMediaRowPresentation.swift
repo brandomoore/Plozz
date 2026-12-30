@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// Featured library tiles keep library artwork and navigation; they are not playable titles.
 public struct HomeFeaturedLibraryArtwork: View {
     let library: AggregatedLibrary
     let source: LibraryArtworkSource?
@@ -39,7 +38,6 @@ public struct HomeFeaturedLibraryArtwork: View {
     }
 }
 
-/// Shared featured-row chrome; playback and selection remain with the caller.
 public struct FeaturedMediaRowPresentation<Cards: View>: View {
     private let title: Text
     private let isEmpty: Bool

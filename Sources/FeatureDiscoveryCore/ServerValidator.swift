@@ -2,9 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Validates a manually-entered server URL by hitting Jellyfin's public
-/// system-info endpoint. Provider-light on purpose: it depends only on
-/// `CoreNetworking` so the discovery feature doesn't pull in a provider.
 public struct ServerValidator: Sendable {
     private let http: HTTPClient
     private let manualHTTP: HTTPClient
@@ -40,8 +37,8 @@ public struct ServerValidator: Sendable {
         let state: String
     }
 
-    /// Neither an advertisement nor a conventional port identifies a server.
-    /// Some Emby releases omit ProductName; their public ping identifies them.
+    /// Some Emby versions omit ProductName, so check their public ping rather than inferring
+    /// server identity from the port or advertisement.
     func validateDiscoveredServer(_ baseURL: URL) async throws -> MediaServer {
         var endpoint = Endpoint(path: "/System/Info/Public", redirectPolicy: .doNotFollow)
         endpoint.maximumResponseBytes = 32 * 1024
@@ -72,11 +69,6 @@ public struct ServerValidator: Sendable {
         return MediaServer(id: id, name: name, baseURL: baseURL, provider: .emby, version: info.Version)
     }
 
-    /// Normalises `rawURL`, confirms a Jellyfin server answers, and returns a
-    /// fully-identified `MediaServer`.
-    ///
-    /// Throws `.serverUnreachable` / `.invalidResponse` on failure so the UI can
-    /// show a friendly message.
     public func validate(rawURL: String) async throws -> MediaServer {
         guard provider == .jellyfin || provider == .emby else {
             return try await validate(rawURL: rawURL, http: http, reportsServerTrustFailures: false)
@@ -89,9 +81,6 @@ public struct ServerValidator: Sendable {
         }
     }
 
-    /// Resolves a new manual entry before credentials are requested. At most
-    /// three public probes use the short discovery timeout; saved routes and
-    /// UDP announcements continue to use exact-address validation.
     public func resolveManualAddress(_ rawURL: String) async throws -> MediaServer {
         guard provider == .jellyfin || provider == .emby else {
             return try await validate(rawURL: rawURL)
@@ -128,8 +117,6 @@ public struct ServerValidator: Sendable {
                     case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
                          .timedOut, .networkConnectionLost, .notConnectedToInternet,
                          .secureConnectionFailed:
-                        // An HTTPS probe of an HTTP-only port can fail negotiation
-                        // without rejecting a certificate. Only discovery may retry.
                         failure = .serverUnreachable
                     default:
                         throw error
@@ -182,7 +169,6 @@ public struct ServerValidator: Sendable {
         let resolvedURL = try ServerURLNormalizer.resolvedBaseURL(
             requested: baseURL, responseURL: response.url, endpointPath: endpoint.path
         )
-        // Guard against non-Jellyfin endpoints answering with arbitrary JSON.
         guard info.Id != nil || info.ServerName != nil || info.ProductName != nil else {
             throw AppError.invalidResponse
         }
@@ -195,12 +181,6 @@ public struct ServerValidator: Sendable {
         )
     }
 
-    /// Lightweight reachability check for an already-known server: returns
-    /// `true` if the server answers its public system-info endpoint right now.
-    ///
-    /// Used to tell the user whether a saved server is actually online, even
-    /// when UDP broadcast discovery turns up nothing (blocked broadcasts,
-    /// different subnet, lossy Wi-Fi, etc.).
     public func isReachable(_ baseURL: URL) async -> Bool {
         if provider == .silo {
             return (try? await validate(rawURL: baseURL.absoluteString)) != nil

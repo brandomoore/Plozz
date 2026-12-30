@@ -8,10 +8,6 @@ public enum HTTPMethod: String, Sendable {
     case delete = "DELETE"
 }
 
-/// A description of a single HTTP request, independent of how it's executed.
-///
-/// Providers build `Endpoint`s and hand them to `HTTPClient`, which keeps the
-/// transport (URLSession), header redaction, and error mapping in one place.
 public struct Endpoint: Sendable {
     public enum RedirectPolicy: Hashable, Sendable {
         case follow
@@ -20,26 +16,20 @@ public struct Endpoint: Sendable {
     }
 
     public var method: HTTPMethod
-    /// Path relative to the server base URL, e.g. `/QuickConnect/Initiate`.
     public var path: String
     public var queryItems: [URLQueryItem]
     public var headers: [String: String]
     public var body: Data?
     public var redirectPolicy: RedirectPolicy
-    /// A GET that can initiate server work must not be replayed on another address.
+    /// Some GETs start server work, so replaying them at a second address can run that work
+    /// twice.
     public var allowsAutomaticAddressRetry: Bool
-    /// Opt in only at a known-safe read definition. Stateful or unreviewed GETs
-    /// (including authentication exchanges) need their own transfer.
     public var allowsRequestCoalescing: Bool
-    /// Preserve proof that a one-time mutation never reached HTTP transmission.
     public var reportsUndeliveredRequests: Bool = false
-    /// Personal tracker routes can contain viewing identities even after token redaction.
+    /// Tracker URL paths can identify what someone watched even after credentials are redacted.
     public var redactsURLForLogging: Bool = false
-    /// Stop receiving before an untrusted response exceeds this byte budget.
     public var maximumResponseBytes: Int?
-    /// Manual scheme discovery must distinguish rejected trust from an offline port.
     public var reportsServerTrustFailures: Bool = false
-    /// Server-side source resolution can outlast an interactive metadata request.
     public var usesPlaybackTimeout = false
 
     public init(
@@ -62,7 +52,6 @@ public struct Endpoint: Sendable {
         self.allowsRequestCoalescing = allowsRequestCoalescing
     }
 
-    /// Convenience for a JSON `POST`/`GET` carrying an `Encodable` body.
     public func jsonBody<T: Encodable>(_ value: T, encoder: JSONEncoder = JSONEncoder()) throws -> Endpoint {
         var copy = self
         copy.body = try encoder.encode(value)

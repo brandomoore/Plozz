@@ -4,8 +4,8 @@ import CoreNetworking
 import SwiftUI
 import UIKit
 
-/// tvOS stops sending repeats when the view that received pressesBegan
-/// disappears. Retain just that card, even across multiple window shifts.
+/// tvOS stops repeating a held press if the card that received `pressesBegan` disappears during a
+/// window shift.
 struct MediaRowFocusWindow {
     let indices: [Int]
     let leading: Int
@@ -92,8 +92,6 @@ struct MediaRowPressOrigin: UIViewRepresentable {
     }
 }
 
-/// One layout participant in the existing horizontal ScrollView. The next
-/// shelf needs real focusable posters before their artwork has arrived.
 struct ShowcasePosterStrip: UIViewRepresentable {
     let items: [MediaItem]
     let slotWidth: CGFloat
@@ -139,8 +137,8 @@ struct ShowcasePosterStrip: UIViewRepresentable {
         }
 
         func update(_ row: ShowcasePosterStrip, environment: EnvironmentValues) {
-            // Shell updates carry new action closures even when no poster changed.
-            // Refresh routing unconditionally, but don't restart layout or image work.
+            // The shell can supply new action closures without changing any posters, so
+            // refresh routing even when appearance is unchanged.
             let next = Appearance(
                 chrome: .init(item: nil, spoilerSettings: row.spoilers, environment: environment),
                 artwork: environment.plozzArtworkPolicy, ready: environment.plozzArtworkSourceReady,
@@ -368,8 +366,6 @@ struct ShowcasePosterStrip: UIViewRepresentable {
                 ) {
                     guard !Task.isCancelled else { return }
                     self?.display(preview.image)
-                    // The selected source is already visible. Avoid a second
-                    // decode and full-size composition for each passing shelf.
                     do { try await shelf?.waitForUpgrade() }
                     catch is CancellationError { return }
                     catch { PlozzLog.app.error("Unable to schedule poster upgrade"); return }

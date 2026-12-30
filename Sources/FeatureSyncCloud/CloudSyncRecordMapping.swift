@@ -3,16 +3,6 @@ import CloudKit
 import CoreModels
 
 // MARK: - CloudKit schema + SyncLedger <-> CKRecord mapping
-//
-// One CKRecord per synced entity in a single custom zone. The record NAME is the
-// ledger's `SyncRecordID` (e.g. "profile:<id>", "setting:<pid>:<key>"), so CloudKit's
-// own record identity IS the sync key — no separate id field to drift. Fields are
-// flat: the entity kind, canonical value blob, and mutation-boundary edit clock.
-// Config values are non-secret. Credential schemas put their value only in
-// encryptedValues; plaintext kind/clock fields never contain credentials.
-//
-// Config V3 keeps its original type, zone, and fields. Additional descriptors use
-// disjoint zones/types while sharing this mapping and service implementation.
 
 public struct CloudSyncSchemaDescriptor: Sendable, Equatable {
     public enum KindDerivation: Sendable, Equatable {
@@ -21,8 +11,6 @@ public struct CloudSyncSchemaDescriptor: Sendable, Equatable {
     }
 
     public let recordType: String
-    /// Encrypt the payload before upload using CloudKit's encrypted fields.
-    /// Exclusive owner access to encryption keys requires Advanced Data Protection.
     public let encryptsValue: Bool
     public let zoneName: String
     public let fieldKind: String
@@ -61,9 +49,6 @@ public struct CloudSyncSchemaDescriptor: Sendable, Equatable {
         kindDerivation: .syncRecordKey
     )
 
-    /// Tracker sign-ins. Its own zone so the payload can be encrypted without
-    /// changing how the existing plaintext channels are read or written, and so
-    /// dropping the channel never touches config or watch state.
     public static let trackerTokensV1 = CloudSyncSchemaDescriptor(
         recordType: "PlozzTrackerTokensV1Record",
         encryptsValue: true,
@@ -78,8 +63,6 @@ public struct CloudSyncSchemaDescriptor: Sendable, Equatable {
         maximumPayloadBytes: 512 * 1_024
     )
 
-    // Reuse the deployed encrypted field, but keep older server-credential
-    // decoders from ever seeing a Seerr payload.
     public static let seerCredentialsV1 = CloudSyncSchemaDescriptor(
         recordType: providerCredentialsV1.recordType,
         encryptsValue: true,
@@ -124,8 +107,8 @@ public struct CloudSyncSchemaDescriptor: Sendable, Equatable {
         record.recordType == recordType && contains(record.recordID)
     }
 
-    /// Older builds still own their cloud copy. Ignoring it, rather than
-    /// synthesizing a deletion, preserves those devices' saved preferences.
+    /// Ignore retired settings rather than deleting them from iCloud because older clients
+    /// still use those preferences.
     func isRetiredProfileSetting(_ name: String) -> Bool {
         guard kindDerivation == .syncRecordKey, name.hasPrefix("setting:"),
               let key = SyncRecordKey.parse(name) else { return false }
@@ -150,14 +133,11 @@ public struct CloudSyncSchemaDescriptor: Sendable, Equatable {
         return "\(base).\(zoneName).\(recordType)"
     }
 
-    /// Bridge an integer field back regardless of how CloudKit boxed it (Int / Int64 /
-    /// NSNumber), so a valid record is never silently dropped on fetch.
     public func int64(_ value: Any?) -> Int64? {
         (value as? Int64) ?? (value as? Int).map(Int64.init) ?? (value as? NSNumber)?.int64Value
     }
 }
 
-/// Compatibility aliases for the original config V3 schema.
 enum CloudSyncSchema {
     private static let descriptor = CloudSyncSchemaDescriptor.configV3
 
@@ -180,8 +160,6 @@ enum CloudSyncSchema {
 }
 
 extension SyncUpload {
-    /// Populate a CKRecord (fresh, or one carrying cached server system fields) from
-    /// this upload.
     public func populate(
         _ record: CKRecord,
         schema: CloudSyncSchemaDescriptor
@@ -201,9 +179,6 @@ extension SyncUpload {
 }
 
 extension SyncRemoteRecord {
-    /// Decode a fetched CKRecord into a `SyncRemoteRecord`, or nil if it isn't a valid
-    /// schema record (wrong type/zone, or malformed — the caller logs those, never drops
-    /// silently).
     public init?(
         ckRecord record: CKRecord,
         schema: CloudSyncSchemaDescriptor
@@ -229,9 +204,6 @@ extension SyncRemoteRecord {
 // MARK: - CKRecord system-field archiving (change-tag persistence)
 
 enum CloudSyncSystemFields {
-    /// Archive ONLY the system fields (record id + change tag), so a later save carries
-    /// the correct tag for conflict detection. MUST use encodeSystemFields (not the
-    /// whole record) and decode via CKRecord(coder:).
     static func archive(_ record: CKRecord) -> Data {
         let coder = NSKeyedArchiver(requiringSecureCoding: true)
         record.encodeSystemFields(with: coder)
@@ -239,7 +211,6 @@ enum CloudSyncSystemFields {
         return coder.encodedData
     }
 
-    /// Rebuild a bare CKRecord carrying the cached change tag, or nil.
     static func record(from data: Data?) -> CKRecord? {
         guard let data else { return nil }
         guard let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }

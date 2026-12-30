@@ -1,6 +1,5 @@
 import Foundation
 
-/// Shared instrumental fallback when no library theme is available.
 enum ThemeMusicPreviewSample {
     static func data() -> Data {
         let sampleRate = 22_050

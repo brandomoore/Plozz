@@ -2,67 +2,24 @@ import CryptoKit
 import Foundation
 
 // MARK: - SyncLedger — the V3 sync core (pure, CloudKit-free)
-//
-// Replaces the V2 `CloudSyncMirror`. V2 inferred "the user edited this" from a
-// reconstructed byte snapshot; any non-idempotent adapter, default insertion, or
-// ordering change looked like a genuine edit, got a fresh timestamp, and clobbered
-// peers (proven on-device). V3 removes that entire class of bug and — after two
-// independent expert reviews — hardens the delete, resync, in-flight, and
-// stale-delivery paths that silently corrupt config.
-//
-// Model:
-//   • The app's real stores remain the source of truth for VALUES. The ledger tracks
-//     per-record SYNC METADATA: the last value known on the server (`syncedValue`,
-//     nil = never confirmed), the server change tag (`systemFields`), our current
-//     local value + a mutation-boundary edit clock (`editedAt`), a `dirty` flag
-//     (needs upsert), and a `pendingDelete` tombstone (locally removed, awaiting the
-//     server's confirmation — so a delete is never lost to a crash/rebuild/partial
-//     failure and can never be resurrected by a late fetch).
-//   • A genuine local edit is a CANONICAL value change vs the server baseline; only
-//     then is `editedAt` bumped — never on a remote apply — so after `applyFetched`
-//     sets `syncedValue == localValue` a re-capture is a no-op (kills the V2
-//     receiver-clobber loop). Invariant: canonicalCapture(exactApply(rec)) == rec.
-//   • Conflicts are DETECTED by change tags on send (`serverRecordChanged`) and
-//     RESOLVED by `editedAt` last-writer-wins (deterministic byte tie-break). Stale /
-//     out-of-order deliveries can neither revert a newer clean value nor regress its
-//     `editedAt`.
-//   • Deletions are authoritative and durable. A full-resync lifecycle
-//     (`beginFullResync`/`endFullResync`) makes a token-reset redownload finalize
-//     records that a complete server snapshot no longer contains as deletions — so a
-//     peer's delete is never resurrected after `CKErrorChangeTokenExpired`.
-//   • `reconcileLocal` refuses to synthesize a mass deletion from a partial/empty
-//     capture (a hydrating-store foot-gun that would wipe every peer).
-//
-// Credential channels must protect both their transport and persisted ledgers.
 
 public typealias SyncRecordID = String
 
-/// EXACT local changes the app must apply to its stores after a fetch/merge/resync.
-/// `nil` value = delete that entity locally. Applying exactly these keeps
-/// `capture(apply) == record`.
+/// A present key with a nil value means delete locally. An absent key leaves the record untouched.
 public typealias SyncLocalChanges = [SyncRecordID: Data?]
 
 // MARK: - Ledger entry
 
 public struct SyncLedgerEntry: Codable, Hashable, Sendable {
-    /// The canonical value last known on the server. `nil` = not confirmed there yet.
     public var syncedValue: Data?
     public var syncedEditedAt: Int64
-    /// Archived CKRecord system fields (change tag) for a conflict-safe save.
     public var systemFields: Data?
-    /// This device's current canonical value.
     public var localValue: Data
-    /// Last locally reconciled intent, retained when a remote value wins.
     public var localCaptureDigest: Data?
-    /// Mutation-boundary edit clock. Bumped ONLY on a genuine local edit.
     public var editedAt: Int64
-    /// Local value differs from the server and must be uploaded.
     public var dirty: Bool
-    /// Locally deleted; awaiting the server's confirmation of the delete.
     public var pendingDelete: Bool
-    /// Transient (full-resync only): had a server baseline when the resync began.
     public var wasSynced: Bool
-    /// Transient (full-resync only): delivered during the current full resync.
     public var resyncSeen: Bool
 
     public init(
@@ -86,7 +43,6 @@ public struct SyncLedgerEntry: Codable, Hashable, Sendable {
 
 // MARK: - Plans
 
-/// A record to upload: canonical value + edit clock + the change tag to save against.
 public struct SyncUpload: Equatable, Sendable {
     public let recordName: SyncRecordID
     public let value: Data
@@ -101,8 +57,6 @@ public struct SyncUpload: Equatable, Sendable {
 public struct SyncPushPlan: Equatable, Sendable {
     public var uploads: [SyncUpload]
     public var deletes: [SyncRecordID]
-    /// Deletions REFUSED because the capture looked partial/empty (a safety stop). The
-    /// service should log this and NOT treat it as "nothing to do".
     public var refusedDeletions: [SyncRecordID]
     public var isEmpty: Bool { uploads.isEmpty && deletes.isEmpty }
     public init(uploads: [SyncUpload] = [], deletes: [SyncRecordID] = [], refusedDeletions: [SyncRecordID] = []) {
@@ -110,7 +64,6 @@ public struct SyncPushPlan: Equatable, Sendable {
     }
 }
 
-/// A fetched/conflicted server record.
 public struct SyncRemoteRecord: Equatable, Sendable {
     public let recordName: SyncRecordID
     public let value: Data
@@ -126,24 +79,14 @@ public struct SyncRemoteRecord: Equatable, Sendable {
 
 public struct SyncLedger: Codable, Hashable, Sendable {
     public private(set) var entries: [SyncRecordID: SyncLedgerEntry]
-    /// Monotonic edit clock (a hybrid logical clock) that advances ONLY on genuine
-    /// local edits and observed remote edits — never on a byte-diff of a rebuilt
-    /// snapshot.
     private var clock: Int64
-    /// True between `beginFullResync` and `endFullResync`.
     private var resyncing: Bool
-    /// Transient, monotonically-bumped counter of REMOTE-driven mutations (fetched
-    /// applies, send-conflict server-wins, remote deletions, resync finalize). The
-    /// service reads it around the `await captureRecords()` suspension: if it changed
-    /// while capture was in flight, the captured snapshot is stale relative to the
-    /// server baseline and MUST be re-captured before reconciling — otherwise a stale
-    /// local value would be re-stamped and clobber the peer edit that just arrived.
-    /// Not persisted (only meaningful within a process's actor lifetime).
+    /// If the revision changes while capture is suspended, recapture before reconciling or
+    /// stale local bytes can overwrite a peer's edit.
     public private(set) var remoteRevision: Int = 0
 
     public init() { self.entries = [:]; self.clock = 0; self.resyncing = false }
 
-    /// A small atomic index can reference separately sealed entry files.
     public struct Checkpoint: Codable, Sendable {
         fileprivate let clock: Int64
     }
@@ -171,27 +114,18 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         try c.encode(clock, forKey: .clock)
     }
 
-    /// Compares the exact durable fields without encoding payloads or considering
-    /// process-local resync and capture-fence counters.
     public func hasSamePersistedState(as other: SyncLedger) -> Bool {
         clock == other.clock && entries == other.entries
     }
 
-    /// Records currently mirrored (excludes pending-delete tombstones) — the
-    /// "N items in iCloud" count.
     public var count: Int { entries.values.filter { !$0.pendingDelete }.count }
 
-    /// True if any entry carries a confirmed server baseline — i.e. this ledger has
-    /// really synced with the server at least once. The service uses this to decide
-    /// whether a publish after a FAILED fetch is safe: with a baseline, reconcile
-    /// compares against known server state (safe); without one (fresh device / lost
-    /// state file), publishing would stamp fresh edits that could clobber peers.
+    /// Without a confirmed baseline, publishing after a failed fetch can stamp local values as
+    /// new edits and overwrite peers.
     public var hasServerBaseline: Bool {
         entries.values.contains { $0.syncedValue != nil }
     }
 
-    /// Inventory absence is only a candidate. Never use unsent local intent as
-    /// evidence of a missed remote deletion.
     public func inventoryDeletionCandidates(
         serverNames: Set<SyncRecordID>
     ) -> [SyncRecordID: SyncLedgerEntry] {
@@ -202,8 +136,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         }
     }
 
-    /// Call after refreshing local capture. Only explicit per-record server
-    /// deletions whose baseline and intent stayed unchanged may repair the mirror.
     public mutating func applyInventoryDeletions(
         confirmedDeleted: Set<SyncRecordID>,
         candidates: [SyncRecordID: SyncLedgerEntry],
@@ -214,7 +146,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
             guard let current = entries[name], var original = candidates[name],
                   !current.dirty, !current.pendingDelete,
                   current.syncedValue != nil, current.syncedValue == current.localValue else { return false }
-            // A first unchanged capture can add a receipt without changing intent.
             original.localCaptureDigest = current.localCaptureDigest
             return current == original
         }
@@ -222,12 +153,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         return applyFetched(saved: [], deleted: deleted.sorted(), now: now)
     }
 
-    /// The last-known canonical bytes per record — server baseline where we have one,
-    /// otherwise the pending local value. The app's `captureRecords` uses this as a
-    /// FALLBACK for records it can't currently express locally (e.g. a setting whose
-    /// profile arrived in a later fetch batch, or a not-signed-in server descriptor),
-    /// so an out-of-order or partial capture never omits a record and triggers a
-    /// spurious deletion. Excludes pending-delete tombstones.
     public func syncedValues() -> [SyncRecordID: Data] {
         var out: [SyncRecordID: Data] = [:]
         for (name, entry) in entries where !entry.pendingDelete {
@@ -239,8 +164,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
     private mutating func tick(_ now: Int64) -> Int64 { clock = max(now, clock + 1); return clock }
     private mutating func observe(_ remote: Int64) { clock = max(clock, remote) }
 
-    /// A returning participant adopts confirmed server values, never pending
-    /// local uploads or deletes. No remote deletion is synthesized here.
     public mutating func discardPendingEdits(excluding participates: (SyncRecordID) -> Bool) {
         for (name, var entry) in entries where (entry.dirty || entry.pendingDelete) && !participates(name) {
             if let value = entry.syncedValue {
@@ -257,8 +180,8 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         }
     }
 
-    /// A joining category has no local authority. Install the verified current
-    /// server version even if an older client assigned it a lower logical clock.
+    /// A category joining sync has no local authority, so the verified server state wins even
+    /// with a lower edit clock.
     public mutating func adoptVerifiedBaseline(saved: [SyncRemoteRecord], deleted: Set<SyncRecordID>, now: Int64) {
         for record in saved { entries[record.recordName] = nil }
         _ = applyFetched(saved: saved, deleted: Array(deleted), now: now)
@@ -266,18 +189,8 @@ public struct SyncLedger: Codable, Hashable, Sendable {
 
     // MARK: Local reconcile
 
-    /// Diff the freshly-captured canonical local state against the ledger and produce
-    /// the minimal upload/delete plan. `desired` maps every LOCAL record to its
-    /// canonical value. A record whose canonical value differs from `syncedValue` is a
-    /// genuine edit (fresh `editedAt`, queued to upload). Records present in the ledger
-    /// but ABSENT from `desired` are local deletions — routed through durable
-    /// `pendingDelete` tombstones so a crash/rebuild/partial-failure can't lose them.
-    ///
-    /// SAFETY: a partial/empty capture must never be mistaken for mass removal. When
-    /// `synthesizeDeletions` is false, or `desired` is empty while server-backed
-    /// records exist, absent records are reported as `refusedDeletions` and NOT
-    /// deleted. The service passes `synthesizeDeletions: true` only for a trusted,
-    /// fully-hydrated snapshot.
+    /// Only a fully hydrated snapshot can authorize inferred deletions. Missing entries during
+    /// loading can otherwise erase records on every device.
     public mutating func reconcileLocal(
         desired: [SyncRecordID: Data], now: Int64, synthesizeDeletions: Bool = true,
         participates: (SyncRecordID) -> Bool = { _ in true }
@@ -288,8 +201,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
             if var entry = entries[name] {
                 entry.localCaptureDigest = Data(SHA256.hash(data: value))
                 if entry.pendingDelete {
-                    // The entity reappeared locally after we queued its delete → revive
-                    // as a genuine edit.
                     entry.pendingDelete = false
                     entry.localValue = value
                     entry.editedAt = tick(now)
@@ -297,15 +208,12 @@ public struct SyncLedger: Codable, Hashable, Sendable {
                     plan.uploads.append(SyncUpload(recordName: name, value: value,
                                                    editedAt: entry.editedAt, systemFields: entry.systemFields))
                 } else if entry.syncedValue != value {
-                    // Genuine change vs the SERVER baseline (detects edits made while a
-                    // previous upload was in flight).
                     if entry.localValue != value { entry.editedAt = tick(now) }
                     entry.localValue = value
                     entry.dirty = true
                     plan.uploads.append(SyncUpload(recordName: name, value: value,
                                                    editedAt: entry.editedAt, systemFields: entry.systemFields))
                 } else if entry.localValue != value || entry.dirty {
-                    // Server already has this value; heal stale local bookkeeping.
                     entry.localValue = value; entry.dirty = false
                 }
                 entries[name] = entry
@@ -319,8 +227,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
             }
         }
 
-        // Deletions (present in ledger, gone locally). Never inferred from a suspicious
-        // capture.
         let serverBacked = entries.values.contains { $0.syncedValue != nil && !$0.pendingDelete }
         let deletionsSafe = synthesizeDeletions && !(desired.isEmpty && serverBacked)
         for (name, var entry) in entries where desired[name] == nil && !entry.pendingDelete && participates(name) {
@@ -329,7 +235,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
                 continue
             }
             if entry.syncedValue == nil && !entry.dirty {
-                // Never reached the server → just forget it, no tombstone needed.
                 entries[name] = nil
             } else {
                 entry.pendingDelete = true
@@ -368,8 +273,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
             if resyncing { entry.resyncSeen = true }
 
             if entry.pendingDelete {
-                // We intend to delete this; the server still has it. Keep deleting —
-                // never resurrect. (Re-issuing the delete is the service's job.)
                 entry.systemFields = remote.systemFields
                 entries[remote.recordName] = entry
                 continue
@@ -377,11 +280,9 @@ public struct SyncLedger: Codable, Hashable, Sendable {
 
             entry.systemFields = remote.systemFields
             if !entry.dirty {
-                // Clean locally → accept the server's value ONLY if it isn't stale.
                 if entry.syncedValue != nil,
                    entry.localValue != remote.value,
                    !Self.remoteWins(local: entry, remoteEditedAt: remote.editedAt, remoteValue: remote.value) {
-                    // Older-than-local delivery → ignore (no value revert, no editedAt regression).
                     entries[remote.recordName] = entry
                     continue
                 }
@@ -390,13 +291,11 @@ public struct SyncLedger: Codable, Hashable, Sendable {
                 entry.localValue = remote.value; entry.editedAt = remote.editedAt
                 entries[remote.recordName] = entry
             } else if Self.remoteWins(local: entry, remoteEditedAt: remote.editedAt, remoteValue: remote.value) {
-                // Concurrent edit; server newer → server wins, drop our edit.
                 if entry.localValue != remote.value { changes.updateValue(remote.value, forKey: remote.recordName) }
                 entry.syncedValue = remote.value; entry.syncedEditedAt = remote.editedAt
                 entry.localValue = remote.value; entry.editedAt = remote.editedAt; entry.dirty = false
                 entries[remote.recordName] = entry
             } else {
-                // Our edit is newer → keep it; update baseline+tag so our upload lands.
                 entry.syncedValue = remote.value; entry.syncedEditedAt = remote.editedAt
                 entries[remote.recordName] = entry
             }
@@ -404,7 +303,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
 
         for name in deleted {
             guard entries[name] != nil else { continue }
-            // Deletions are authoritative — remove locally even if dirty; never resurrect.
             entries[name] = nil
             changes.updateValue(nil, forKey: name)
         }
@@ -414,10 +312,8 @@ public struct SyncLedger: Codable, Hashable, Sendable {
 
     // MARK: Send outcomes
 
-    /// A save succeeded. Update the server baseline to what we actually sent, and clear
-    /// `dirty` only if the local value still matches — a newer edit (INCLUDING a revert
-    /// to the old baseline) made while the save was in flight must stay dirty so it
-    /// re-uploads over the value the server now holds.
+    /// A revert to the old baseline during an in-flight save is itself a pending edit once the
+    /// server accepts the sent value.
     public mutating func applySendSuccess(
         recordName: SyncRecordID, savedValue: Data, savedEditedAt: Int64, systemFields: Data
     ) {
@@ -429,9 +325,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         entries[recordName] = entry
     }
 
-    /// A `serverRecordChanged` conflict on send. Returns the local change if the server
-    /// won (else nil, and the caller retries the save with the fresh tag). Never
-    /// resurrects a record we've stopped tracking (matches `applySendSuccess`).
     public mutating func applySendConflict(_ server: SyncRemoteRecord, now: Int64) -> (SyncRecordID, Data?)? {
         observe(server.editedAt)
         bumpRemoteRevision()
@@ -451,15 +344,10 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         }
     }
 
-    /// A delete we requested was confirmed by the server (or the record was already
-    /// gone) — drop the tombstone.
     public mutating func applyDeleteSuccess(_ recordName: SyncRecordID) {
         if entries[recordName]?.pendingDelete == true { entries[recordName] = nil }
     }
 
-    /// The server reports a record we hold a tag for was DELETED by a peer. Deletion is
-    /// authoritative: drop it and delete locally, even against a dirty edit. Returns
-    /// whether a local delete is needed (false if we were already deleting it).
     @discardableResult
     public mutating func applyRemoteDeletion(_ recordName: SyncRecordID) -> Bool {
         guard let entry = entries[recordName] else { return false }
@@ -467,17 +355,12 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         return !entry.pendingDelete
     }
 
-    /// A save hit `unknownItem` (the server has no such record). Drop the stale tag so
-    /// the next reconcile re-creates it as needed. (Config policy: re-upload rather than
-    /// delete; `unknownItem` here means the record genuinely never persisted.)
     public mutating func clearServerRecord(_ recordName: SyncRecordID) {
         guard var entry = entries[recordName] else { return }
         entry.systemFields = nil; entry.syncedValue = nil; entry.syncedEditedAt = 0
         entries[recordName] = entry
     }
 
-    /// Uploads to (re)send for every dirty record — to requeue pending work after an
-    /// engine rebuild without re-stamping anything.
     public func pendingUploads() -> [SyncUpload] {
         entries
             .filter { $0.value.dirty && !$0.value.pendingDelete }
@@ -486,19 +369,12 @@ public struct SyncLedger: Codable, Hashable, Sendable {
             .sorted { $0.recordName < $1.recordName }
     }
 
-    /// Record names with an unconfirmed local deletion — to requeue deletes after a
-    /// rebuild so a delete is never lost.
     public func pendingDeletes() -> [SyncRecordID] {
         entries.filter { $0.value.pendingDelete }.map(\.key).sorted()
     }
 
     // MARK: Full-resync lifecycle (token reset / redownload)
 
-    /// Begin a full resync: forget every server baseline/tag (forcing re-fetch) but
-    /// KEEP local values, dirty edits, and pending deletes. Records confirmed present
-    /// by the resync are re-baselined; those a COMPLETE resync never delivers are
-    /// finalized as deletions in `endFullResync` — so a peer's delete can't be
-    /// resurrected after a tombstoneless (`CKErrorChangeTokenExpired`) resync.
     public mutating func beginFullResync() {
         resyncing = true
         bumpRemoteRevision()
@@ -512,12 +388,8 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         }
     }
 
-    /// Records a full resync did NOT re-deliver even though they had a server
-    /// baseline. These are only *candidates* for deletion — absence from a fetch is
-    /// NOT proof of deletion, because CloudKit reads are eventually consistent and a
-    /// record a peer wrote moments earlier can legitimately be omitted. The caller
-    /// must confirm each is genuinely gone (an explicit per-record existence check)
-    /// before handing it to `endFullResync(confirmedDeleted:)`.
+    /// CloudKit can omit recent writes from a full fetch. Confirm each missing record
+    /// individually before treating it as deleted.
     public func resyncDeletionCandidates() -> [SyncRecordID] {
         entries.compactMap { name, entry in
             (entry.wasSynced && !entry.resyncSeen && !entry.dirty && !entry.pendingDelete)
@@ -525,18 +397,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         }
     }
 
-    /// Finish a full resync. A record that had a server baseline and was not
-    /// re-delivered is deleted locally ONLY when the caller has CONFIRMED the server
-    /// no longer has it. Dirty/never-synced local records survive and re-upload.
-    /// Returns the exact local deletions to apply.
-    ///
-    /// An unseen record that was NOT confirmed deleted is re-asserted (marked dirty)
-    /// rather than dropped — the same safety choice `abortFullResync` makes. Inferring
-    /// deletion from absence silently destroyed records here: a resync run shortly
-    /// after another device saved a setting would not be shown that record, delete it
-    /// locally, and — because the resync also installs a fresh change token — never
-    /// re-fetch it. The divergence was permanent and invisible, and "Re-download From
-    /// iCloud" (the button meant to REPAIR divergence) was what caused it.
     public mutating func endFullResync(confirmedDeleted: Set<SyncRecordID> = []) -> SyncLocalChanges {
         var changes: SyncLocalChanges = [:]
         bumpRemoteRevision()
@@ -547,8 +407,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
                     changes.updateValue(nil, forKey: name)
                     continue
                 }
-                // Unconfirmed absence: keep the record and re-upload our known-good
-                // value, restoring what we couldn't confirm.
                 entry.dirty = true
                 entry.wasSynced = false; entry.resyncSeen = false
                 entries[name] = entry
@@ -561,18 +419,10 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         return changes
     }
 
-    /// Abort a full resync that FAILED or fetched incompletely — the opposite safety
-    /// choice to `endFullResync`. A partial/failed fetch must NEVER be finalized as a
-    /// complete snapshot (that would delete records the fetch simply didn't reach).
-    /// So a record that HAD a server baseline but wasn't re-delivered is NOT deleted;
-    /// instead it is marked dirty so it re-uploads its known-good local value,
-    /// restoring the record we couldn't confirm. A later successful fetch/resync
-    /// re-establishes the true baseline. No deletions are ever produced.
     public mutating func abortFullResync() {
         bumpRemoteRevision()
         for (name, var entry) in entries {
             if entry.wasSynced && !entry.resyncSeen && !entry.pendingDelete {
-                // Couldn't confirm this previously-synced record — re-assert it.
                 entry.dirty = true
             }
             entry.wasSynced = false
@@ -584,8 +434,6 @@ public struct SyncLedger: Codable, Hashable, Sendable {
 
     // MARK: Conflict rule
 
-    /// Later real edit wins; exact `editedAt` tie broken deterministically by value
-    /// bytes so every device resolves a tie identically.
     private static func remoteWins(local: SyncLedgerEntry, remoteEditedAt: Int64, remoteValue: Data) -> Bool {
         if remoteEditedAt != local.editedAt { return remoteEditedAt > local.editedAt }
         return lexicographicallyGreater(remoteValue, local.localValue)

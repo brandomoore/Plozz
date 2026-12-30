@@ -5,8 +5,6 @@ import CoreNetworking
 import FoundationNetworking
 #endif
 
-/// Silo has no native server broadcast protocol. Probe only its public v2
-/// identity on the standard port, never credentials or a compatibility API.
 public struct SiloServerDiscovery: ServerDiscovering {
     private let discovery: LocalHTTPDiscovery
 
@@ -29,7 +27,6 @@ public struct SiloServerDiscovery: ServerDiscovering {
     }
 }
 
-/// Credential-free public identity checks on a service's documented ports.
 struct LocalHTTPDiscovery: ServerDiscovering {
     static let maximumConcurrentProbes = 32
     static let maximumCandidates = 512
@@ -95,7 +92,6 @@ struct LocalHTTPDiscovery: ServerDiscovering {
                     do {
                         return try await validate(url)
                     } catch {
-                        // Most LAN hosts do not run this service.
                         return []
                     }
                 }

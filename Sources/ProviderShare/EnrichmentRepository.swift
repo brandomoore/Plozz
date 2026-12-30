@@ -2,42 +2,12 @@ import Foundation
 import SQLite3
 import CoreModels
 
-/// Synchronous, transaction-free external/local enrichment persistence SQL mechanics
-/// for one share catalog, running over the store-owned, actor-confined
-/// `CatalogConnection`. It owns the *leaf* enrichment-domain persistence — writes and
-/// reads over `enrichment` / `metadata_values` / `metadata_enrichment_state`, the
-/// legacy-metadata migration, the scan-time pending-enrichment backlog queries, and
-/// the explicit/local provider-id reads — that depend only on the connection (plus
-/// module-level pure types: `EnrichmentRecord`, `PendingEnrichment`, `ShareCatalogID`,
-/// `ShareLocalMetadataFieldCandidate`, and `CatalogJSON`), never on `ShareCatalogStore`
-/// lifecycle state.
-///
-/// It holds no `BEGIN`/`COMMIT`: `ShareCatalogStore` remains the sole transaction
-/// coordinator. Single-statement writes here auto-commit through the open connection;
-/// the multi-statement writes (`writeMetadataValues`, `replaceLocalNFOMetadataValues`)
-/// are transaction-free and their store callers own the ambient transaction
-/// (`saveEnrichment`'s `BEGIN IMMEDIATE`, `finalizeCleanScan`, or
-/// `replaceLocalNFOMetadata`'s wrapper). `deleteOrphanMetadataInTransaction` likewise
-/// assumes the store's clean-scan transaction.
-///
-/// Read-*composition* that overlays enrichment onto `MediaItem` (`withEnrichment`,
-/// `enrichmentRow`/`hydratedEnrichmentRecords`, `pendingEnrichment(forItemID:)`) and
-/// the lifecycle-guarded local winner *materialization/repair* orchestration stay in
-/// the store: they read store lifecycle state (`normalizedMetadataReady`,
-/// `hasAnyLocalMetadataCache`) and the shared movie-group asset read helpers. Those
-/// move under the post-B16 read-composition review (B17) rather than being split here.
 struct EnrichmentRepository {
     let connection: CatalogConnection
     private var db: OpaquePointer? { connection.db }
 
-    /// How many enrichment passes a miss is retried before it's settled as a genuine
-    /// miss (bounded, not retried forever). Gives a transient rate-limit/timeout a
-    /// few chances across scans to recover before the item is left blank.
     static let maxEnrichAttempts = 3
 
-    /// v19 changed name matching, not the contents of a successful v18 record.
-    /// The scanner invalidates changed identities in the asset write transaction.
-    /// Other generation bumps still require a fresh resolution.
     static func compatibleVersions(for version: Int) -> ClosedRange<Int> {
         (version == 19 ? 18 : version)...version
     }
@@ -46,41 +16,16 @@ struct EnrichmentRepository {
         "enrich_version BETWEEN \(compatibleVersions(for: version).lowerBound) AND ?"
     }
 
-    /// Sentinel-free retry model: an unusable (empty) enrichment row is stored at
-    /// the current `version` like any other, but this predicate (over a
-    /// `LEFT JOIN enrichment e`) keeps it *pending* — retried up to
-    /// `maxEnrichAttempts` — until it either resolves to something usable or is
-    /// settled as a genuine miss. Matches a row with no ids, overview, or artwork.
     static let unusableEnrichmentPredicate = unusableEnrichmentPredicate(alias: "e")
 
-    /// The same predicate over an arbitrary table alias, so the single-row
-    /// fast-track probe below can't drift from the backlog queries above.
     static func unusableEnrichmentPredicate(alias: String) -> String {
         ["provider_ids_json", "overview", "poster_url", "backdrop_url", "logo_url"]
             .map { "\(alias).\($0) IS NULL" }
             .joined(separator: " AND ")
     }
 
-    /// How long the fast-track path waits before asking the providers the same
-    /// question again about an item whose last attempt produced nothing usable.
-    ///
-    /// The background budget (``maxEnrichAttempts``) only bounds the *backlog*.
-    /// The fast-track path deliberately ignores it — an item the user opened is
-    /// worth another look even after background retries settled it as a miss —
-    /// but "the user opened it" is inferred from `ShareProvider.item(id:)`, which
-    /// also fires while merely browsing. Without a cooldown, every render of an
-    /// unmatched item bought another provider lookup and incremented `attempts`,
-    /// so the bounded-retry contract was only nominal: catalogs in the field
-    /// showed 55–72 attempts against a cap of 3. A day is long enough that
-    /// browsing costs nothing and short enough that fixing a provider's
-    /// configuration heals the library without touching every item by hand.
-    /// The explicit Refresh control bypasses it entirely.
     static let fastTrackRetryCooldown: TimeInterval = 24 * 60 * 60
 
-    /// Whether `itemID` was last attempted within ``fastTrackRetryCooldown`` and
-    /// produced nothing usable. Only rows written by the *current* resolver
-    /// generation count: a `version` bump means different logic, which deserves an
-    /// immediate retry rather than serving out an old generation's cooldown.
     func unusableAttemptIsRecent(itemID: String, version: Int, now: Date) -> Bool {
         guard db != nil else { return false }
         var recent = false
@@ -143,12 +88,6 @@ struct EnrichmentRepository {
     ) -> Bool {
         if replaceExisting {
             var delete: OpaquePointer?
-            // Scoped to non-local sources ONLY: an external (re-)save must never
-            // clobber a `localNFO`/`filename` candidate a separate, independently
-            // versioned local worker wrote (see the local-vs-external write
-            // isolation invariant — Step 3). Local writes go through
-            // `replaceLocalNFOMetadata`/`repairFilenameProviderIDs`, each scoped
-            // to its own source the mirror-opposite way.
             guard sqlite3_prepare_v2(
                 db,
                 "DELETE FROM metadata_values WHERE item_id=? AND source NOT IN ('localNFO','filename','localArtwork');",
@@ -229,9 +168,6 @@ struct EnrichmentRepository {
         return sqlite3_step(stmt) == SQLITE_DONE
     }
 
-    /// Merge a freshly-resolved record onto the existing one: prefer a new non-empty
-    /// value for each field, keep the existing otherwise, and UNION provider ids
-    /// (so a sparse pass can never drop ids another pass found).
     static func merged(existing: EnrichmentRecord?, new: EnrichmentRecord) -> EnrichmentRecord {
         guard let existing else { return new }
         var out = existing
@@ -279,9 +215,6 @@ struct EnrichmentRepository {
         return out
     }
 
-    /// The stored `(enrich_version, attempts)` for `itemID`, or `nil` when no row
-    /// exists. Lets `saveEnrichment` give each enrichment version its own retry
-    /// budget (attempts accrue within a version, reset across a version bump).
     func enrichmentVersionAndAttempts(itemID: String) -> (version: Int, attempts: Int)? {
         guard db != nil else { return nil }
         var out: (Int, Int)?
@@ -291,12 +224,6 @@ struct EnrichmentRepository {
         return out
     }
 
-    /// Whether `itemID` already has a **usable** enrichment row (any id / overview /
-    /// artwork) at `version`. An unusable miss row does NOT count — so the fast-track
-    /// path still re-attempts an item a user opens even after background retries
-    /// settled it as a miss. That re-attempt is rate-limited by
-    /// ``fastTrackRetryCooldown``; this predicate alone would let every render buy
-    /// another provider lookup.
     func hasUsableEnrichment(itemID: String, version: Int) -> Bool {
         guard db != nil else { return false }
         var stmt: OpaquePointer?
@@ -313,11 +240,6 @@ struct EnrichmentRepository {
 
     // MARK: - Local enrichment state (independent of external state)
 
-    /// Local scheduling state — read/written ONLY by the local worker, entirely
-    /// independent of `external_version`/`external_attempts` (see
-    /// `writeEnrichmentState` for the external side). A local write NEVER touches
-    /// the external columns, so it can't make an already-current external state
-    /// pending, and vice versa.
     @discardableResult
     func writeLocalEnrichmentState(itemID: String, version: Int, attempts: Int) -> Bool {
         guard db != nil else { return false }
@@ -346,11 +268,8 @@ struct EnrichmentRepository {
         return out
     }
 
-    /// The delete+insert core of `replaceLocalNFOMetadata` — replaces the whole
-    /// `localNFO` lane for one item. Transaction-free: the store caller owns the
-    /// ambient transaction (`replaceLocalNFOMetadata`'s `BEGIN IMMEDIATE` or the
-    /// clean-scan transaction) and the `hasAnyLocalMetadataCache` invalidation.
-    /// Returns false without committing on any SQLite failure; the caller owns rollback.
+    /// The caller must wrap deletion and insertion in one transaction so a failed replacement
+    /// cannot erase the existing NFO values.
     @discardableResult
     func replaceLocalNFOMetadataValues(
         itemID: String,
@@ -403,8 +322,6 @@ struct EnrichmentRepository {
 
     // MARK: - Provider ids (explicit path + persisted local)
 
-    /// Persisted explicit filename/folder provider ids for an asset (populated by
-    /// the scanner from pure path parsing — see `CatalogAsset.explicitProviderIDs`).
     func explicitProviderIDs(relPath: String) -> [String: String] {
         guard db != nil else { return [:] }
         var json: String?
@@ -413,10 +330,6 @@ struct EnrichmentRepository {
         return decodeJSON([String: String].self, json) ?? [:]
     }
 
-    /// Already-persisted local (NFO/filename) provider ids for `itemID`, seeded
-    /// into the external resolver request so it can skip fuzzy title-based
-    /// discovery where the provider supports exact-id resolution (see
-    /// `ShareEnrichRequest.knownProviderIDs`).
     func localProviderIDs(forItemID itemID: String) -> [String: String] {
         guard db != nil else { return [:] }
         var out: [String: String] = [:]
@@ -436,8 +349,6 @@ struct EnrichmentRepository {
 
     // MARK: - Pending-enrichment backlog queries
 
-    /// Logical items (movies + series) with no enrichment row at `version` yet,
-    /// oldest-discovered first so a fresh library fills in a sensible order.
     func pendingEnrichment(
         version: Int,
         limit: Int,
@@ -447,9 +358,6 @@ struct EnrichmentRepository {
         var out: [PendingEnrichment] = []
         let cutoff = (passStartedAt ?? .distantFuture).timeIntervalSince1970
 
-        // Movies: a movie asset is pending when it has no current-version enrichment
-        // row, OR its row is an unusable miss still under the retry cap that wasn't
-        // already attempted during this logical pass.
         query("""
         SELECT a.rel_path, a.title, a.year, a.first_seen_at FROM assets a
         LEFT JOIN enrichment e ON e.item_id = 'f:' || a.rel_path AND \(Self.versionPredicate(for: version))
@@ -477,7 +385,6 @@ struct EnrichmentRepository {
             ))
         }
 
-        // Series: one row per distinct series pending under the same rule.
         let remaining = max(0, limit - out.count)
         if remaining > 0 {
             query("""
@@ -510,9 +417,6 @@ struct EnrichmentRepository {
         return out
     }
 
-    /// Total logical movies + series currently eligible for enrichment. Used only
-    /// when a sliced pass begins so progress can retain one stable total across
-    /// several short scheduler slices without loading the whole backlog into memory.
     func pendingEnrichmentCount(
         version: Int,
         discoveredBefore: Date? = nil
@@ -569,8 +473,6 @@ struct EnrichmentRepository {
         return true
     }
 
-    /// Backfill source-addressable rows from the flat projection without changing the
-    /// projection or making any item newly eligible for enrichment.
     func migrateLegacyEnrichmentMetadata() -> Bool {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, """

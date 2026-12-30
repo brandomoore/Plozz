@@ -44,28 +44,13 @@ private struct ExpandableMoreSizeKey: PreferenceKey {
     }
 }
 
-/// A block of prose capped to a few lines, with an inline **MORE** that opens the
-/// full text in a centred card.
-///
-/// The behaviour is the detail page's About card, lifted so other surfaces can
-/// use it without inheriting that view's height negotiation with the ratings
-/// column beside it. Metrics — the MORE label, the fade that clears the glyphs
-/// behind it, and the card's size and chrome — are deliberately identical, so
-/// the two read as one pattern rather than two implementations of a similar idea.
-///
-/// Truncation is *measured*, never guessed: the same text is laid out twice, once
-/// line-limited and once unconstrained, and MORE appears only when the second is
-/// genuinely taller. A character-count heuristic gets this wrong at both ends —
-/// it offers MORE for text that already fits, and hides it for text that doesn't.
 public struct ExpandableOverviewText: View {
-    /// Cards keep the existing biography treatment; inline previews add no padding or surface.
     public enum Style: Sendable {
         case card
         case inline
     }
 
     private let text: String
-    /// Heading for the expanded card, e.g. the person's or title's name.
     private let title: String  // l10n:content — a person or media title from the provider, never copy
     private let lineLimit: Int
     private let font: Font
@@ -102,7 +87,6 @@ public struct ExpandableOverviewText: View {
 
     public var body: some View {
         preview
-            // Avoid the tvOS sheet-relayout watchdog on pages containing media rails.
             #if os(tvOS)
             .plozzSheet(isPresented: $isExpanded, style: .floatingCard) { expandedCard }
             #else
@@ -124,7 +108,6 @@ public struct ExpandableOverviewText: View {
             }
         } else if isTruncated {
             Button { isExpanded = true } label: {
-                // Card styling supplies the surface; the label owns its inset.
                 clipped.padding(Self.cardPadding)
             }
             .plozzCardButton(
@@ -151,7 +134,6 @@ public struct ExpandableOverviewText: View {
                         Rectangle().fill(.white)
                     }
                 }
-                // Measure the visible (line-limited) height…
                 .background {
                     GeometryReader { limited in
                         Color.clear.preference(
@@ -160,7 +142,6 @@ public struct ExpandableOverviewText: View {
                         )
                     }
                 }
-                // …and the height the same text wants unconstrained.
                 .background(alignment: .top) {
                     overviewText
                         .font(font)
@@ -236,22 +217,10 @@ public struct ExpandableOverviewText: View {
             }
             .scrollIndicators(.automatic)
             .scrollBounceBehavior(.basedOnSize)
-            // An explicit height between a floor and a cap. `fixedSize` plus a
-            // maxHeight is the wrong pairing here: it forces the scroll view to
-            // its full content height and the cap then clips it, slicing the
-            // heading off the top.
             .frame(width: Self.expandedWidth, height: min(max(cardHeight, 220), 860))
-            // Measured from a SEPARATE, hidden copy — never from the content
-            // inside the scroll view.
-            //
-            // Measuring in there fed the scroll view's own height back into the
-            // frame that sizes it, and the two never settled: each pass changed
-            // whether the content scrolled, which changed what was measured,
-            // which resized the frame. On device that ran the attribute graph at
-            // 88% CPU for over 100 seconds and locked the UI (a `cpu_resource`
-            // report caught it mid-loop). The hidden copy is pinned to the same
-            // width and left unconstrained vertically, so its height is a pure
-            // function of the text and cannot depend on the frame it computes.
+            // Measuring inside the scroll view feeds its height back into its own frame
+            // and can cause endless relayout. Measure an unconstrained copy at the same
+            // width.
             .background {
                 cardBody
                     .frame(width: Self.expandedWidth)
@@ -270,8 +239,6 @@ public struct ExpandableOverviewText: View {
             .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
             .plozzSurface(.overlay, cornerRadius: 32)
         }
-        // Menu closes the card. Without it the only way out was the system's own
-        // sheet dismissal, which cannot fire while the focus engine is stuck.
         .onExitCommand { isExpanded = false }
         #else
         NavigationStack {
@@ -300,24 +267,14 @@ public struct ExpandableOverviewText: View {
         #endif
     }
 
-    /// The expanded card's content, shared by the real one and the hidden copy
-    /// that measures it — so the measurement can never drift from the thing it
-    /// describes.
     private var cardBody: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(verbatim: title)
                 .font(.system(size: 38, weight: .semibold))
                 .foregroundStyle(palette.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            // One focusable block PER PARAGRAPH, rather than one Text.
-            //
-            // tvOS scrolls by moving focus between things — there is no
-            // free-panning scroll view. A single Text, focusable or not, gives
-            // the engine nowhere to travel, so a card taller than the screen
-            // simply could not be read past its first screenful. Paragraphs are
-            // the natural stops: focus steps down them and the scroll view
-            // follows, and with the focus effect suppressed the page still reads
-            // as continuous prose rather than a list of buttons.
+            // tvOS scrolls by moving focus between elements. A single text block can
+            // leave everything below the first screen unreachable.
             ForEach(Array(Self.paragraphs(of: text).enumerated()), id: \.offset) { _, paragraph in
                 (style == .inline ? Text(paragraph.overviewWithoutLinks) : Text(verbatim: paragraph))
                     .font(.system(size: 29))
@@ -332,12 +289,6 @@ public struct ExpandableOverviewText: View {
         .padding(48)
     }
 
-    /// Splits prose into focusable blocks.
-    ///
-    /// Real paragraph breaks where the text has them. A single long paragraph —
-    /// common in a biography — is split further at sentence ends, so it still has
-    /// somewhere for focus to stop; without that, one unbroken wall of text would
-    /// be unscrollable however tall it grew.
     static func paragraphs(of text: String) -> [String] {
         let byBreak = text
             .components(separatedBy: "\n")
@@ -364,13 +315,10 @@ public struct ExpandableOverviewText: View {
         }
     }
 
-    /// Roughly a screenful of this type, so focus never has to leap further than
-    /// the viewer can follow.
     private static let maximumBlockLength = 420
 
     private static let expandedWidth: CGFloat = 900
 
-    /// Matched to the About card so the two are the same control.
     private static var cardPadding: CGFloat {
         #if os(tvOS)
         22

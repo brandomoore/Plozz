@@ -5,13 +5,6 @@ import CoreModels
 import CoreUI
 import ProviderShare
 
-/// The one unified "Add a Media Share" screen for every transport, replacing the
-/// SMB-only `AddShareView` and the separate `AddWebDAVShareView`. Presents:
-/// a box-grouped, multi-transport "Detected automatically" list + "Enter an
-/// address"; the single Connect form (Protocol → Address+Port → credentials); a
-/// generic Verify screen; and the location picker. All logic is in
-/// `UnifiedAddShareModel`; SMB, WebDAV, NFS, SFTP and FTP/FTPS use real backends.
-/// The coming-soon state is reserved for future unimplemented transports.
 struct UnifiedAddShareView: View {
     let isPageReady: Bool
     let onBack: () -> Void
@@ -248,10 +241,6 @@ struct UnifiedAddShareView: View {
         }
     }
 
-    /// The Sign-in card — its own section because it's the dynamic part of the
-    /// form (NFS shows nothing, WebDAV adds a username/token method toggle, the
-    /// rest are username/password). The method toggle spans the full card width;
-    /// the credential fields use the same left-label rows as the rest of the form.
     @ViewBuilder
     private var credentialPanel: some View {
         let kind = viewModel.selectedTransport
@@ -320,8 +309,6 @@ struct UnifiedAddShareView: View {
 
     private func protocolLabel(_ kind: MediaShareTransportKind) -> Text {
         let detected = viewModel.detectedDoors.contains { $0.transport == kind }
-        // The protocol name is a technical identifier; only the "(detected)"
-        // suffix is copy, so it is interpolated into a translatable sentence.
         return detected ? Text("\(kind.badgeLabel) (detected)") : Text(verbatim: kind.badgeLabel)
     }
 
@@ -469,10 +456,6 @@ struct UnifiedAddShareView: View {
                 } label: { Label("Up one level", systemImage: "arrow.up.backward") }
                 .buttonStyle(.bordered)
             }
-            // Primary action pinned ABOVE the (bounded, scrollable) list, so
-            // confirming the folder you're looking inside never requires scrolling
-            // past its contents. The path gets its own full-width line and wraps
-            // rather than truncating — a deep path stays fully readable.
             Panel(title: Text("Folder")) {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(viewModel.currentPath)
@@ -588,9 +571,7 @@ struct UnifiedAddShareView: View {
     }
 }
 
-/// A titled `.ultraThinMaterial` card matching the onboarding style.
 private struct Panel<Content: View, Accessory: View>: View {
-    /// `nil` renders no header (previously spelled as an empty string).
     var title: Text?
     var accessory: () -> Accessory
     var content: () -> Content
@@ -624,10 +605,6 @@ private struct Panel<Content: View, Accessory: View>: View {
     }
 }
 
-/// A compact form row: a fixed-width label on the left and its control filling the
-/// rest of the width. Keeps the connect form short (label + control share a line)
-/// while the control still stretches to the container's right edge, so tvOS
-/// up-focus from the first control can still reach the header's Back button.
 private struct LabeledFormRow<Control: View>: View {
     let label: LocalizedStringResource
     let control: () -> Control
@@ -639,10 +616,6 @@ private struct LabeledFormRow<Control: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 20) {
-            // The width is fixed so every row's control lines up, so a longer
-            // translation has to degrade INSIDE it rather than reflow the column.
-            // Without these it wrapped a word into a stack of syllables, which is
-            // what Spanish did to the settings switch's "Activado".
             Text(label)
                 .plozzForeground(.secondary)
                 .lineLimit(2)

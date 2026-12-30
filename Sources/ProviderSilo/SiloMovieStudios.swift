@@ -31,13 +31,11 @@ extension SiloProvider: LibraryStudioProviding {
                 .init(name: "facet", value: "studio"), .init(name: "q", value: term),
                 .init(name: "limit", value: "100")
             ])
-            // Older native servers return scoped prefix matches without ranked counts.
             let names = facet.values?.filter { $0.count > 0 }.map(\.value) ?? facet.matches
             var seen = Set<String>()
             return names.compactMap { name in
                 let display = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !display.isEmpty, seen.insert(name).inserted else { return nil }
-                // Exact server value, not the normalized display label, is the rule operand.
                 return LibraryStudio(id: name, name: display)
             }
         } catch AppError.notFound {

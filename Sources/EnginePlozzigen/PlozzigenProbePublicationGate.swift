@@ -2,7 +2,6 @@ import Foundation
 
 import CoreModels
 
-/// Fences AetherEngine probe publications to the active adapter load.
 struct PlozzigenProbePublicationGate {
     private(set) var currentGeneration: UInt = 0
     private(set) var currentRange: SourceDynamicRange?
@@ -34,8 +33,8 @@ struct PlozzigenProbePublicationGate {
         isActive && generation == currentGeneration
     }
 
-    /// Load completion may arrive after Aether has already advanced the adapter
-    /// from loading to ready. Only generation validity and engine failure matter.
+    /// Aether can reach ready before load completion arrives, so requiring the loading state
+    /// would reject a valid completion.
     func acceptsLoadCompletion(
         _ generation: UInt,
         engineHasError: Bool

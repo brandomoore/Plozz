@@ -1,14 +1,10 @@
 import Foundation
 import Network
 
-/// Opens `RPCConnection`s over TCP. Abstracted so the NFS client can be driven
-/// entirely by canned connections in tests (mirroring SMB's `backendFactory` and
-/// WebDAV's injected `registryFactory`).
 protocol RPCConnectionFactory: Sendable {
     func connect(host: String, port: UInt16, timeout: Duration) async throws -> any RPCConnection
 }
 
-/// Default factory: one `NWConnection` per RPC endpoint (portmap, mountd, nfsd).
 struct NWRPCConnectionFactory: RPCConnectionFactory {
     func connect(host: String, port: UInt16, timeout: Duration) async throws -> any RPCConnection {
         let connection = NWRPCConnection(host: host, port: port, timeout: timeout)
@@ -17,13 +13,6 @@ struct NWRPCConnectionFactory: RPCConnectionFactory {
     }
 }
 
-/// `RPCConnection` over a single TCP `NWConnection`.
-///
-/// tvOS can only issue outbound connections from ephemeral (non-privileged)
-/// source ports, so this reaches NFS servers whose exports accept any source
-/// port (`insecure`); a server that requires a reserved source port refuses the
-/// connection, which surfaces as `.connectionFailed`. Reads reassemble ONC-RPC
-/// record-marking fragments (RFC 5531 §11) into a single reply message.
 final class NWRPCConnection: RPCConnection, @unchecked Sendable {
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "com.plozz.nfs.rpc")
@@ -31,19 +20,10 @@ final class NWRPCConnection: RPCConnection, @unchecked Sendable {
     private let host: String
     private let port: UInt16
 
-    /// Guards `pending` so a late callback after a timeout can't double-resume,
-    /// and serializes `exchange`es (see `exchangeBusy`).
     private let lock = NSLock()
     private var isClosed = false
-    /// Serializes RPC exchanges so at most one request/reply is in flight per
-    /// connection — ONC-RPC over a stream is single-outstanding, and two
-    /// concurrent exchanges would interleave `send`/`receive` and desync the
-    /// record stream. Callers that need parallelism use separate connections.
     private var exchangeBusy = false
     private var exchangeWaiters: [CheckedContinuation<Void, Never>] = []
-    /// Last `.waiting` reason seen during connect, so a subsequent cancel/timeout
-    /// can name the underlying `NWError` instead of a bare "connection failed".
-    /// Written and read only on `queue` (the connection's callback queue).
     private var lastWaitingReason: String?
 
     init(host: String, port: UInt16, timeout: Duration) {
@@ -75,9 +55,6 @@ final class NWRPCConnection: RPCConnection, @unchecked Sendable {
                                 + (self.lastWaitingReason.map { " lastWaiting=\($0)" } ?? "")
                         ))
                     case .waiting(let error):
-                        // A NAT/firewall path that never becomes ready; the
-                        // outer deadline turns this into a timeout. Record why so
-                        // the eventual failure names the cause.
                         self.lastWaitingReason = "\(error)"
                     default:
                         break
@@ -150,7 +127,6 @@ final class NWRPCConnection: RPCConnection, @unchecked Sendable {
         }
     }
 
-    /// Reassembles one complete record-marked message (one or more fragments).
     private func receiveRecord() async throws -> Data {
         var message = Data()
         while true {
@@ -163,9 +139,6 @@ final class NWRPCConnection: RPCConnection, @unchecked Sendable {
             guard length >= 0, length <= 64 * 1024 * 1024 else {
                 throw NFSError.malformedResponse
             }
-            // Bound the cumulative message BEFORE allocating the next fragment,
-            // so a stream of large fragments (incl. the final one) can't blow
-            // past the cap.
             guard message.count + length <= 128 * 1024 * 1024 else {
                 throw NFSError.malformedResponse
             }
@@ -177,8 +150,6 @@ final class NWRPCConnection: RPCConnection, @unchecked Sendable {
         return message
     }
 
-    /// Receives exactly `count` bytes, looping over partial `NWConnection`
-    /// deliveries.
     private func receiveExactly(_ count: Int) async throws -> Data {
         var buffer = Data()
         buffer.reserveCapacity(count)
@@ -210,7 +181,6 @@ final class NWRPCConnection: RPCConnection, @unchecked Sendable {
                     ))
                     return
                 }
-                // No data, no error, not complete: an empty keep-alive delivery.
                 box.resume(throwing: NFSError.connectionFailed(
                     detail: "receive \(self.host):\(self.port) empty delivery"
                 ))
@@ -228,9 +198,6 @@ final class NWRPCConnection: RPCConnection, @unchecked Sendable {
     }
 }
 
-/// Single-shot continuation wrapper: the first `resume` wins so a callback that
-/// races the deadline (or a duplicate `NWConnection` state transition) can't
-/// resume a continuation twice.
 private final class ContinuationBox<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<T, Error>?
@@ -256,14 +223,10 @@ private final class ContinuationBox<T>: @unchecked Sendable {
     }
 }
 
-/// Single-winner election shared between an operation, its timeout, and external
-/// cancellation, so the socket-teardown side effect (`onTimeout`) runs at most
-/// once and never after the operation already succeeded.
 private final class DeadlineFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var resolved = false
 
-    /// Returns true exactly once, for the first caller to claim.
     func claim() -> Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -273,10 +236,6 @@ private final class DeadlineFlag: @unchecked Sendable {
     }
 }
 
-/// Runs `operation` with a wall-clock deadline. On expiry OR external
-/// cancellation it tears down the underlying socket (`onTimeout`) so the
-/// abandoned in-flight continuation resumes (rather than hanging), and it never
-/// tears down a connection whose operation already completed successfully.
 func withDeadline<T: Sendable>(
     _ timeout: Duration,
     operation: @escaping @Sendable () async throws -> T,
@@ -287,8 +246,6 @@ func withDeadline<T: Sendable>(
         try await withThrowingTaskGroup(of: T.self) { group in
             group.addTask {
                 let result = try await operation()
-                // Operation won: block any later timeout/cancel from closing the
-                // socket out from under a successful exchange.
                 _ = flag.claim()
                 return result
             }
@@ -304,10 +261,8 @@ func withDeadline<T: Sendable>(
             return result
         }
     } onCancel: {
-        // External cancellation: the NWConnection continuation ignores task
-        // cancellation, so force the socket closed to make its callback fire and
-        // unstick the awaiting operation (otherwise the task group would hang
-        // waiting for a child that never resumes).
+        // Cancelling a task does not resume an NWConnection continuation. Close the socket
+        // to trigger its callback or the task group can hang.
         if flag.claim() { onTimeout() }
     }
 }

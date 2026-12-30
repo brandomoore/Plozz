@@ -1,13 +1,11 @@
 import Foundation
 import os
 
-/// A server-authored chapter on the playback timeline, independent of skip markers.
 public struct MediaChapter: Hashable, Sendable, Identifiable {
     public let start: TimeInterval
     public let title: String?
     public let imageURL: URL?
 
-    /// Chapter starts are unique within a normalized playback request.
     public var id: TimeInterval { start }
 
     public init(start: TimeInterval, title: String? = nil, imageURL: URL? = nil) {
@@ -32,8 +30,6 @@ public struct MediaChapter: Hashable, Sendable, Identifiable {
         return result
     }
 
-    /// The next chapter starts the next interval; no chapter is invented before
-    /// the first supplied start, or after the end of the video.
     public static func currentID(
         in chapters: [Self], at seconds: TimeInterval, duration: TimeInterval
     ) -> ID? {

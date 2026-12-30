@@ -4,8 +4,6 @@ import SwiftUI
 import TVUIKit
 import UIKit
 
-/// UICollectionView owns focus and delivers the real configuration state.
-/// Only the image participates in TVUIKit's projection; captions remain outside.
 public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFocusRequesting {
     public private(set) var item: MediaItem?
     public var onRequestFocus: (() -> Bool)?
@@ -31,7 +29,6 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     private var compositedArtwork: NativePosterImageView?
     private var compositeKey: NativeLibraryPosterBitmap.Key?
     private weak var compositeSource: UIImage?
-    /// The item whose composite the image view shows, so another item never inherits it.
     private var compositeItem: String?
     private enum ArtworkPresentation { case empty, placeholder, image }
     private var displayedArtwork: ArtworkPresentation = .empty
@@ -52,7 +49,6 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         backgroundConfiguration = .clear()
         addSubview(plate)
         sendSubviewToBack(plate)
-        // UIKit owns contentView's full-cell size; artwork excludes the caption.
         addSubview(nativeArtwork)
         addSubview(caption)
         addSubview(marker)
@@ -171,13 +167,12 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
             artworkDisplayIdentity = displayIdentity
             imageTask?.cancel()
             artworkReferences = references
-            // Adopt only the first candidate synchronously. A cached fallback must
-            // never overtake a preferred image that has not finished loading.
             if prefersPrimaryReference || !(policy.prefersOnlineArtwork && fallback != nil),
                let reference = references.first, case .remote(let url) = reference {
                 artwork = ArtworkImageCache.shared.cachedImage(for: url, variant: variant)
             } else {
-                // Network-file cache reads must pass the resolver's access gate.
+                // Even cached artwork from network files must pass the resolver's
+                // access check.
                 artwork = nil
             }
             if let artwork, artwork.size.height <= 0
@@ -247,7 +242,6 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         let inset = framed ? metrics.cardInset : metrics.borderlessCardSideMargin
         let width = max(1, bounds.width - inset * 2)
         let scale = traitCollection.displayScale
-        // Keep native artwork and overlay projection on the same pixel-aligned surface.
         let aspectHeight = style == .poster ? 1.5 : 9.0 / 16.0
         let size = usesCompositedArtwork
             ? CGSize(width: ceil(width * scale) / scale, height: ceil(width * aspectHeight * scale) / scale)
@@ -276,16 +270,11 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                         compositedArtwork.setArtwork(cached)
                         compositeItem = itemKey
                     } else {
-                        // Drawing a full-size poster takes several milliseconds; keep it off the
-                        // main thread. Meanwhile the decoded artwork alone stands in, so fast
-                        // scrolling does not flash rows of blank tiles. Without artwork the same
-                        // item keeps its previous composite, and any other item shows the tile.
                         let needsRoundedPreview = LegacyTVFocusShape.needsExplicitCorners
                             && (isFocused || compositedArtwork.adjustsImageWhenAncestorFocused)
                         if !needsRoundedPreview,
                            let artwork, compositeItem != itemKey || displayedArtwork != .image,
                            abs(artwork.size.width / artwork.size.height - size.width / size.height) < 0.03 {
-                            // Only when it already has the poster's shape: the image view scales to fill.
                             willDisplayArtwork(artwork, in: compositedArtwork)
                             compositedArtwork.setArtwork(artwork)
                             compositeItem = itemKey
@@ -333,8 +322,6 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
 
     public override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        // A decoded preview has no rounded alpha. Lifting it before the composite
-        // arrives can leave UIKit zoomed into the replacement for the entire focus.
         if isFocused, LegacyTVFocusShape.needsExplicitCorners, let compositedArtwork,
            let compositeSource, compositedArtwork.image === compositeSource {
             compositedArtwork.setArtwork(NativePosterArtworkBitmap.placeholder)
@@ -415,14 +402,12 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         stopArtworkFade()
         imageTask?.cancel()
         imageTask = nil
-        // An off-screen cell stops drawing too; a redisplay composites again.
         if compositeTask != nil {
             compositeTask?.cancel()
             compositeTask = nil
             compositeKey = nil
         }
 
-        // A redisplayed cell must resume a cancelled image request.
         if artwork == nil {
             artworkReferences = []
             artworkDisplayIdentity = nil
@@ -430,7 +415,6 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     }
 
     private func willDisplayArtwork(_ image: UIImage?, in view: UIView) {
-        // A prefetched image can still replace a visible tile when a library page arrives.
         let previous = displayedArtwork
         displayedArtwork = image == nil ? .placeholder : .image
         guard previous == .placeholder, displayedArtwork == .image else { return }
@@ -532,8 +516,6 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         $0.fill(CGRect(x: 0, y: 0, width: 2, height: 3))
     }
 
-    // Reserve breathing room before TVUIKit materializes its focused guide.
-    // Measuring an off-window content view returns zero on its first layout.
     private static let focusClearance = PlozzTheme.Spacing.large
 }
 

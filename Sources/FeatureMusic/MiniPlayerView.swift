@@ -3,10 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// An action that opens the full-screen Now Playing screen, plumbed down the
-/// Music tab's view tree so the scrolling `NowPlayingCard` (which now lives
-/// inside each page's header, not as a fixed overlay) can trigger it from deep
-/// in the navigation stack without threading a closure through every screen.
 private struct OpenNowPlayingKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
@@ -18,10 +14,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Whether the Now Playing card is currently focused, injected by its button
-/// style so the card's inner content (title, subtitle, equalizer) can flip its
-/// colors to match the contrast-inverted focused fill. Mirrors the Settings
-/// rows' `settingsRowIsFocused` pattern.
 private struct NowPlayingCardFocusedKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
@@ -33,29 +25,14 @@ extension EnvironmentValues {
     }
 }
 
-/// The compact, focusable "Now Playing" affordance shown while audio is loaded.
-/// Selecting it opens the full Now Playing screen.
-///
-/// Unlike the old fixed top-trailing pill, this card lives **inside each page's
-/// header and scrolls with the page**. It self-hides when nothing is playing, so
-/// it can be dropped into any header and a placement with no active playback
-/// simply renders nothing. The open action comes from `\.openNowPlaying` in the
-/// environment, injected once at the Music tab root.
 struct NowPlayingCard: View {
     var controller: AudioPlaybackController
     @Environment(\.openNowPlaying) private var openNowPlaying
 
-    /// The card's fixed rendered height: the 64pt artwork plus its 16pt top and
-    /// bottom padding (see `NowPlayingCardContent`). Exposed so sibling controls
-    /// — the Browse category buttons — can match the card's height exactly.
     static let nominalHeight: CGFloat = 64 + 16 * 2
 
-    /// Maximum width for the title/subtitle column. Wider than the old pill so
-    /// the average song title + "Artist · Album" line fits without truncation.
     var textWidth: CGFloat = 320
 
-    /// When true the card stretches to fill its container's width (equalizer
-    /// pinned to the trailing edge) so it can line up with sibling controls.
     var fillWidth: Bool = false
 
     var body: some View {
@@ -68,19 +45,14 @@ struct NowPlayingCard: View {
                     fillWidth: fillWidth
                 )
             }
-            // A fully custom ButtonStyle (rather than `.plain`) so tvOS doesn't
-            // draw its own focus plate over our inverted fill — `.plain` keeps a
-            // system hover plate that `.focusEffectDisabled()` doesn't fully
-            // remove, which read as a grey overlay covering the contrast flip.
+            // On tvOS the plain button style can still draw a plate over the focus fill
+            // even with the focus effect disabled.
             .buttonStyle(NowPlayingCardButtonStyle())
             .focusEffectDisabled()
         }
     }
 }
 
-/// The Now Playing card's inner content. Reads `\.nowPlayingCardFocused`
-/// (injected by `NowPlayingCardButtonStyle`) so its text and equalizer flip to
-/// the inverted foreground when the card is focused.
 private struct NowPlayingCardContent: View {
     let track: MusicTrack
     let isPlaying: Bool
@@ -91,16 +63,8 @@ private struct NowPlayingCardContent: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.plozzMetrics) private var metrics
 
-    // Idle: liquid glass with normal theme content colors.
-    // Focused: solid contrast-flip fill, so content inverts to stay legible.
-    //   Light theme focus → black card, white content.
-    //   Dark / Pure Black focus → white card, black content.
     private var focusForeground: Color { colorScheme == .dark ? .black : .white }
 
-    /// The artwork's corner radius, kept concentric with the card's outer radius:
-    /// the artwork is inset by a uniform 16pt ring (see the paddings below), so
-    /// `inner = outer − ring` puts the two rounded corners on the same centre, the
-    /// same "outer = inner + inset" rule the media cards use.
     private var artworkCornerRadius: CGFloat {
         max(metrics.landscapeCardCornerRadius - artworkRingInset, 6)
     }
@@ -140,8 +104,6 @@ private struct NowPlayingCardContent: View {
 
             Group {
                 if isPlaying {
-                    // Flip the equalizer bars to the inverted foreground on focus
-                    // so they stay legible on the solid contrast fill.
                     NowPlayingEqualizer(isAnimating: true, tint: isFocused ? focusForeground : nil)
                         .frame(width: 22)
                 } else {
@@ -158,10 +120,6 @@ private struct NowPlayingCardContent: View {
     }
 }
 
-/// Theme-aware focus treatment for the Now Playing card: the whole card flips
-/// contrast on focus (light theme → black fill, dark and Pure Black → white fill), an
-/// opaque fill fading in over the idle material, plus a lift + shadow. Injects
-/// `\.nowPlayingCardFocused` so the card's content flips its colors to match.
 private struct NowPlayingCardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         StyleBody(configuration: configuration)
@@ -173,24 +131,16 @@ private struct NowPlayingCardButtonStyle: ButtonStyle {
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.plozzMetrics) private var metrics
 
-        // Match the media cards (e.g. Recently Played): the app's shared
-        // `landscapeCardCornerRadius` (inner media radius + `cardInset`), so the
-        // Now Playing card's outline is geometrically identical to the cards below.
         private var shape: RoundedRectangle {
             RoundedRectangle(cornerRadius: metrics.landscapeCardCornerRadius, style: .continuous)
         }
 
-        // Focused fill is the contrast flip: black card on a light theme, white
-        // card on a dark and Pure Black theme. Idle uses liquid glass instead.
         private var focusFill: Color { colorScheme == .dark ? .white : .black }
 
         var body: some View {
             configuration.label
                 .environment(\.nowPlayingCardFocused, isFocused)
                 .contentShape(shape)
-                // Idle = the same Liquid Glass surface as the cards below; on focus
-                // a solid contrast fill cross-fades in so the playing item flips to
-                // a high-contrast block.
                 .background {
                     Color.clear
                         .plozzGlassCard(
@@ -209,7 +159,6 @@ private struct NowPlayingCardButtonStyle: ButtonStyle {
 }
 
 extension AudioPlaybackController {
-    /// 0...1 progress of the current track, safe when duration is unknown.
     var progressFraction: Double {
         guard duration > 0 else { return 0 }
         return min(1, max(0, currentTime / duration))

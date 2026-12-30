@@ -1,37 +1,15 @@
 import CoreModels
 import Foundation
 
-/// One title a destination's own watchlist held the last time it was read.
-///
-/// Evidence, not intent. It records what a server said, and nothing about what
-/// the viewer wants — which is why it lives here rather than in the durable
-/// ledger, and why nothing in this file is ever published to CloudKit.
 public struct NativeWatchlistEntry: Codable, Hashable, Sendable {
     public let aliasID: MediaAliasID
     public let kind: MediaItemKind
     public let presentation: MediaAliasPresentation?
     public let presentationAccountID: String?
     public let attribution: MetadataAttribution?
-    /// Position in the destination's own list, preserved so the union can order
-    /// entries the way the server does rather than by hash order.
     public let index: Int
     public let addedAt: Date?
-    /// The item in the viewer's OWN library this entry is, as answered by the
-    /// server that holds the list.
-    ///
-    /// Recorded here so deciding "do I own this?" doesn't depend on a
-    /// client-side catalogue index being complete, current and published first.
-    /// `nil` means the server was asked and said no, or hasn't been asked yet —
-    /// both of which correctly present as not-in-library rather than as a
-    /// library title with nothing to play.
     public let ownedSource: MediaSourceRef?
-    /// Presentation supplied by that owned library copy.
-    ///
-    /// Separate from `presentation`, which is what the watchlist destination
-    /// itself supplied (Plex Discover, Trakt, and so on). Overloading that field
-    /// would make a v1 cache ambiguous: an entry with `ownedSource != nil` may
-    /// still carry Discover artwork because older builds persisted only the source
-    /// ref. Optional so those files decode and self-upgrade on the next refresh.
     public let ownedPresentation: MediaAliasPresentation?
 
     public init?(
@@ -57,11 +35,6 @@ public struct NativeWatchlistEntry: Codable, Hashable, Sendable {
         self.ownedPresentation = ownedPresentation?.sanitizedForSync()
     }
 
-    /// Last-known owned copy, including the presentation the library supplied.
-    ///
-    /// Kept as a computed value so call sites cannot accidentally separate the
-    /// two halves. Older v1 files decode `ownedPresentation` as nil and the
-    /// runtime re-asks the server once to fill it.
     public var ownedCopy: WatchlistLibraryCopy? {
         ownedSource.map {
             WatchlistLibraryCopy(source: $0, presentation: ownedPresentation)
@@ -129,13 +102,10 @@ public struct NativeWatchlistEntry: Codable, Hashable, Sendable {
     }
 }
 
-/// What one destination last told us, plus whether we could ask.
 public struct NativeWatchlistBucket: Codable, Hashable, Sendable {
     public var entries: [NativeWatchlistEntry]
     public var lastSuccessfulReadAt: Date?
     public var identityScope: String?
-    /// True when the most recent read FAILED and these entries are being kept
-    /// only so a briefly-unreachable server doesn't blank the watchlist.
     public var isStale: Bool
 
     public init(
@@ -154,26 +124,13 @@ public struct NativeWatchlistBucket: Codable, Hashable, Sendable {
     }
 }
 
-/// Every enabled destination's last-known native watchlist, for one profile.
-///
-/// Deliberately separate from `WatchlistIntentStoreState`: keeping evidence in
-/// the same record as intent is what made an imported title unretractable, and
-/// a separate type in a separate file behind a separate store is what makes it
-/// structurally impossible for this to reach `captureSyncRecords`.
 public struct NativeWatchlistView: Codable, Hashable, Sendable {
     public static let currentVersion = 1
 
     public var version: Int
     public var bucketsByDestinationID: [String: NativeWatchlistBucket]
-    /// Who these entries were read AS.
-    ///
-    /// A Plex destination is identified by its account, not by the Home user the
-    /// profile plays as — the id is `plex.<accountID>` either way. So switching
-    /// "watching as" leaves the previous person's entries sitting under the same
-    /// key, and because a failed read deliberately keeps what it has, a switch
-    /// followed by an unreachable server would go on showing one child their
-    /// sibling's watchlist indefinitely. Stamping the identity makes that
-    /// detectable: entries read as somebody else are dropped, not kept.
+    /// Plex destination IDs identify accounts, not Home users. Discard entries from another
+    /// user even if the new user's refresh fails.
     public var identityScope: String?
 
     public init(
@@ -186,11 +143,6 @@ public struct NativeWatchlistView: Codable, Hashable, Sendable {
         self.identityScope = identityScope
     }
 
-    /// Keeps the cached entries only if they were read as the CURRENT identity.
-    ///
-    /// Returns an empty view stamped with `scope` otherwise. Losing the cache is
-    /// the right trade: it costs one refresh, where the alternative is showing
-    /// somebody else's watchlist.
     public func scoped(to scope: String) -> Self {
         guard identityScope == scope else {
             return NativeWatchlistView(identityScope: scope)
@@ -236,13 +188,6 @@ public struct NativeWatchlistView: Codable, Hashable, Sendable {
         bucketsByDestinationID[destinationID.rawValue]
     }
 
-    /// Records a successful read, replacing what the destination held before —
-    /// **including with nothing**.
-    ///
-    /// An empty successful read is an answer, not a blip: the viewer cleared
-    /// that server's watchlist. Home learned the same lesson the expensive way
-    /// (see `HomeViewModel`, where treating a deliberate empty as a transient
-    /// failure kept a switched-off server's library on screen across relaunches).
     public mutating func applySuccess(
         destinationID: WatchlistDestinationID,
         entries: [NativeWatchlistEntry],
@@ -257,12 +202,6 @@ public struct NativeWatchlistView: Codable, Hashable, Sendable {
         )
     }
 
-    /// Records a failed read: keep the last-known entries, but say so.
-    ///
-    /// The union is what the viewer sees, so a server that is down for a moment
-    /// must not empty their watchlist. Nothing is written for a destination that
-    /// has never been read successfully — inventing an empty bucket would claim
-    /// knowledge we don't have.
     public mutating func applyFailure(
         destinationID: WatchlistDestinationID,
         identityScope: String? = nil
@@ -291,11 +230,6 @@ public struct NativeWatchlistView: Codable, Hashable, Sendable {
         bucketsByDestinationID[destinationID.rawValue] = nil
     }
 
-    /// Drops everything the given destinations contributed.
-    ///
-    /// This is the whole point of the read-time view: switching a server off for
-    /// a profile retracts its contribution for free, with nothing to undo in the
-    /// durable ledger.
     public mutating func retainOnly(
         destinationIDs: Set<WatchlistDestinationID>
     ) {
@@ -340,12 +274,6 @@ public final class InMemoryNativeWatchlistViewStore:
     }
 }
 
-/// Atomic, profile-scoped file store for the native view.
-///
-/// Corruption is not fatal here and is treated as such: unlike the intent store,
-/// which blocks writes after a failed decode so a user's own removals can never
-/// be silently replaced, this holds a cache of what servers said. The worst a
-/// discarded file costs is one refresh.
 public final class AtomicNativeWatchlistViewStore:
     NativeWatchlistViewStoring, @unchecked Sendable {
     private let fileManager: FileManager
@@ -387,10 +315,8 @@ public final class AtomicNativeWatchlistViewStore:
             try fileManager.removeItem(at: fileURL)
             return .empty
         }
-        // Decoding sanitizes every presentation URL, including credentials nested
-        // inside Plex's transcoder `url=` parameter. Rewrite once when an older
-        // cache differs so the secret is removed from disk immediately rather
-        // than waiting for a successful network refresh to happen to save later.
+        // Older Plex artwork URLs can hide credentials inside a nested transcoder URL.
+        // Rewrite sanitized bytes immediately rather than waiting for a successful refresh.
         if let cleaned = CanonicalJSON.encode(value), cleaned != data {
             do {
                 try fileManager.createDirectory(

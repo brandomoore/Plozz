@@ -6,7 +6,7 @@ public enum SpokenMusicAction: Sendable {
     package var queues: Bool { self == .next || self == .last }
 }
 
-/// The identifier is a lookup hint, never a playback locator or authorization.
+/// A spoken selection ID is only a lookup hint, not a playback locator or proof of authorization.
 public struct SpokenMusicSelection: Sendable {
     public let id: String
     public let title: String

@@ -8,14 +8,15 @@ import HomeWidgetRuntime
 import SwiftUI
 
 extension PlozziOSAppModel {
-    /// Admission covers pending profile and parental challenges. External surfaces must also
-    /// exclude the admitted viewer's own PIN-protected history.
+    /// Unlocking a profile in the app does not authorize exposing its PIN-protected history in
+    /// widgets.
     var homeWidgetScope: String? {
         guard homeWidgets.store != nil, allowsHomeContentAccess, !isOfflineMode,
               accountsProviders.hasResolvedAccounts, !accountsProviders.profileShowsPINLock(profiles.activeProfile),
               plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil
         else { return nil }
-        // Effective Plex credentials are not observable themselves.
+        // Plex credentials are not observable, so read the identity generation to track
+        // changes.
         _ = plexHomeUsers.plexIdentityGeneration
         let accounts = accountsProviders.resolvedActiveAccounts
         guard !accounts.isEmpty, Set(accounts.map(\.account.id)) ==
@@ -43,8 +44,6 @@ extension HomeWidgetPublisher {
     }
 }
 
-/// Keep widget observation out of the tab shell's body. Read only the bounded projection
-/// and use SwiftUI task cancellation to supersede in-flight artwork when either feed changes.
 struct PlozziOSWidgetPublication: View {
     let appModel: PlozziOSAppModel
     let home: HomeViewModel

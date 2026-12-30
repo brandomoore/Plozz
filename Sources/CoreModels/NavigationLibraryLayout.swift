@@ -1,23 +1,6 @@
 import Foundation
 
-/// A profile's navigation list: which built-in and library destinations appear
-/// in the app shell, and in what order.
-///
-/// Deliberately separate from ``HomeLibraryVisibility``: that answers "is this
-/// library available at all / does it appear on Home", which is a *content*
-/// decision the whole app honours. This answers "does this destination get a slot
-/// in the navigation chrome", which is a *layout* decision — a household may well
-/// want a rarely-used library still browsable from Home while keeping navigation
-/// short. A library that is disabled outright never reaches navigation regardless,
-/// because the shell is fed the already-visible library set.
-///
-/// Per the "build for flexibility" mandate, layout is DATA: an explicit order plus
-/// a hidden set, persisted per profile, resolved against the live library list via
-/// the shared ``OrderedVisibilityList``. Newly discovered keys are appended;
-/// each shell supplies their default visibility without persisting that default.
 public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
-    /// Reserved keys for first-class destinations. Keeping these in the existing
-    /// order/hidden payload preserves the on-disk format and profile scoping.
     public static let homeKey = "plozz.navigation.home"
     public static let searchKey = "plozz.navigation.search"
     public static let watchlistKey = "plozz.navigation.watchlist"
@@ -28,23 +11,12 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
     public static let downloadsKey = "plozz.navigation.downloads"
     public static let settingsKey = "plozz.navigation.settings"
 
-    /// The reserved key of the synthetic **All Libraries** entry — a single
-    /// combined browse over every visible library on every signed-in server. Not a
-    /// real `AggregatedLibrary.key` (which is always `"accountID:libraryID"`, so
-    /// the reserved form can never collide) but it participates in ordering and
-    /// hiding exactly like one.
     public static let allLibrariesKey = "plozz.navigation.allLibraries"
 
-    /// Navigation entry keys in the viewer's explicit order. Advisory: keys no
-    /// longer present are ignored, and live keys missing from it are appended.
     public var order: [String]
 
-    /// Stored layout intent. Each shell applies its required destinations while
-    /// resolving, without erasing another platform's hidden-tab preferences.
     public var hiddenKeys: Set<String>
 
-    /// Explicit Show choices, distinct from destinations that happen to be
-    /// useful today. Automatic visibility is never persisted in this set.
     public var shownKeys: Set<String>
     public private(set) var customNames: [String: String] = [:]
 
@@ -57,7 +29,6 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         customNames[key] = trimmed.isEmpty ? nil : trimmed
     }
-    /// Only Settings has a fixed trailing position in horizontal navigation.
     public private(set) var settingsWasMoved: Bool
 
     public init(
@@ -78,8 +49,6 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         order = try values.decode([String].self, forKey: .order)
         hiddenKeys = try values.decode(Set<String>.self, forKey: .hiddenKeys)
-        // A legacy whole-navigation arrangement is an explicit saved layout.
-        // An untouched/default payload or library-only order is not.
         shownKeys = try values.decodeIfPresent(Set<String>.self, forKey: .shownKeys)
             ?? Set(order.filter { Self.destinationKeys.contains($0) })
         shownKeys.subtract(hiddenKeys)
@@ -105,16 +74,12 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         return visibleOrder.contains(Self.settingsKey) && visibleOrder.last != Self.settingsKey
     }
 
-    /// No manual visibility choices. Shells supply content-aware visibility and
-    /// their platform-specific order when resolving this empty layout.
     public static let `default` = NavigationLibraryLayout()
 
-    /// Whether an entry is shown in navigation.
     public func isVisible(_ key: String) -> Bool {
         key == Self.settingsKey || !hiddenKeys.contains(key)
     }
 
-    /// Shows/hides one navigation entry.
     public mutating func setVisible(_ visible: Bool, for key: String) {
         guard key != Self.settingsKey else {
             hiddenKeys.remove(key)
@@ -129,7 +94,6 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         }
     }
 
-    /// A paint-only layout; automatic decisions never replace stored intent.
     public func resolvingAutomaticVisibility(
         hidden automaticHiddenKeys: Set<String>,
         retainingWatchlist: Bool = false
@@ -142,11 +106,6 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         return resolved
     }
 
-    /// Resolves the persisted order + hidden set against the live entry keys.
-    ///
-    /// `available` must already be filtered to entries that exist right now (the
-    /// All Libraries key plus every visible library key). The result's `enabled`
-    /// section is exactly what the rail renders, top to bottom.
     public func sections(
         available: [String], requiredEnabled: Set<String> = [Self.settingsKey]
     ) -> OrderedVisibilityList.Sections<String> {
@@ -161,10 +120,6 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
                 hidden: hidden
             )
         } else {
-            // Before built-in destinations became arrangeable, `order` contained
-            // only All Libraries and real library keys. Preserve that library
-            // arrangement while letting each navigation style keep its historical
-            // built-in default order.
             let libraryKeys = available.filter { !Self.destinationKeys.contains($0) }
             let orderedLibraries = OrderedVisibilityList.resolving(
                 available: libraryKeys,
@@ -193,14 +148,12 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         )
     }
 
-    /// The visible entries under the default TV-safe policy, in order.
     public func visibleKeys(available: [String]) -> [String] {
         sections(available: available).enabled
     }
 
-    /// Replaces the layout from an edited pair of sections (the reorder control's
-    /// output). Keys absent from `available` keep their persisted position/hidden
-    /// state so a temporarily-offline server doesn't lose the viewer's arrangement.
+    /// Missing keys can belong to an offline server, so edits must preserve their saved
+    /// positions and visibility.
     public mutating func apply(
         _ sections: OrderedVisibilityList.Sections<String>,
         available: [String],
@@ -233,15 +186,12 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         }
     }
 
-    /// Removes impossible persisted state while preserving every unknown key for
-    /// future/offline restoration.
     public mutating func enforceRequiredVisibility() {
         hiddenKeys.remove(Self.settingsKey)
     }
 
-    /// Built-ins whose presence in `order` proves the profile has used the newer
-    /// whole-navigation arranger. All Libraries is intentionally excluded because
-    /// it was already persisted by the legacy library-only arranger.
+    /// All Libraries also appears in library-only layouts, so it cannot identify a saved
+    /// whole-navigation arrangement.
     private static var destinationKeys: Set<String> {
         var keys: Set<String> = [
             homeKey,
@@ -267,7 +217,6 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
     }
 }
 
-/// Persists ``NavigationLibraryLayout`` across launches, scoped per profile.
 public protocol NavigationLibraryLayoutStoring: Sendable {
     func load() -> NavigationLibraryLayout
     func save(_ layout: NavigationLibraryLayout)
@@ -278,9 +227,6 @@ public final class NavigationLibraryLayoutStore: NavigationLibraryLayoutStoring,
     private let key: String
     private let defaultLayout: NavigationLibraryLayout
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the un-suffixed key; other profiles pass their `Profile.id`
-    ///   so each profile arranges its own navigation.
     public init(
         defaults: UserDefaults = .standard,
         namespace: String? = nil,

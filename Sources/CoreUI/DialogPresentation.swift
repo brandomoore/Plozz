@@ -43,7 +43,6 @@ struct PlozzDialogBackgroundStyle: ShapeStyle {
     }
 }
 
-/// One opaque surface for the entire dialog, including native presentation insets.
 struct PlozzDialogBackground: View {
     var body: some View {
         Rectangle()
@@ -115,12 +114,10 @@ private struct PlozzDialogContent<Content: View>: View {
 
 public enum PlozzSheetStyle {
     case standard
-    /// Content supplies its own dimming and a shared `.overlay` card surface.
     case floatingCard
 }
 
 public extension View {
-    /// The existing sheet surface when several flows share one native presenter.
     func plozzDialogSurface(style: PlozzSheetStyle = .standard) -> some View {
         PlozzDialogContent(content: self, style: style)
     }
@@ -160,7 +157,6 @@ public extension View {
     }
 
     #if os(iOS) || os(tvOS)
-    /// Full-screen flows own their own page background, even when opened from a sheet.
     func plozzFullScreenCover<CoverContent: View>(
         isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> CoverContent

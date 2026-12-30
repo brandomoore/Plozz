@@ -5,21 +5,8 @@ import UIKit
 #endif
 import SwiftUI
 
-/// Pulls the handful of most *prominent, vibrant* colors out of a piece of
-/// artwork so the Now Playing screen can paint an Apple Music–style morphing
-/// liquid background tinted to the current album.
-///
-/// The image is drawn into a tiny RGBA bitmap and every pixel is dropped into a
-/// quantized color histogram. Buckets are then scored by how much of the image
-/// they cover *and* how vivid they are — muddy near-greys and the near-black /
-/// near-white extremes are pushed down so the result reads as colorful rather
-/// than washed out. Finally we greedily pick buckets that are far enough apart
-/// in RGB space, so the palette has genuine variety instead of five shades of
-/// the same hue.
 public enum ArtworkColorExtractor {
     #if canImport(UIKit)
-    /// The ordered (most prominent first) prominent colors of `image`, at most
-    /// `maxColors`. Returns an empty array if the image can't be read.
     public static func palette(from image: UIImage, maxColors: Int = 5) -> [Color] {
         guard let bitmap = image.cgImage else { return [] }
         return palette(from: bitmap, maxColors: maxColors)
@@ -38,8 +25,6 @@ public enum ArtworkColorExtractor {
         var b: Double
     }
 
-    /// Sampling grid. 48×48 ≈ 2.3k pixels — plenty to characterize an album
-    /// cover, cheap enough to run synchronously off the main thread.
     private static let sampleSize = 48
 
     private static func rawPalette(from cgImage: CGImage, maxColors: Int) -> [RGB] {
@@ -82,7 +67,6 @@ public enum ArtworkColorExtractor {
                 let r = pixels[index]
                 let g = pixels[index + 1]
                 let b = pixels[index + 2]
-                // Quantize to 5 bits/channel (32 levels) so similar colors merge.
                 let key = (Int(r) >> 3) << 10 | (Int(g) >> 3) << 5 | (Int(b) >> 3)
                 var bucket = buckets[key] ?? Bucket()
                 bucket.count += 1
@@ -96,9 +80,6 @@ public enum ArtworkColorExtractor {
 
         guard !buckets.isEmpty else { return [] }
 
-        // Average each bucket back to a real color and score it by coverage and
-        // vibrancy. Saturation is rewarded; the very dark and very bright
-        // extremes (where hue barely registers) are damped.
         let scored: [(color: RGB, score: Double)] = buckets.values.map { bucket in
             let n = Double(bucket.count)
             let color = RGB(r: bucket.r / n, g: bucket.g / n, b: bucket.b / n)
@@ -106,7 +87,6 @@ public enum ArtworkColorExtractor {
             let minC = min(color.r, color.g, color.b)
             let saturation = maxC <= 0 ? 0 : (maxC - minC) / maxC
             let luminance = 0.299 * color.r + 0.587 * color.g + 0.114 * color.b
-            // Bell-ish weight peaking at mid luminance so pure black/white lose out.
             let luminanceWeight = 1.0 - pow(abs(luminance - 0.5) * 2.0, 1.5)
             let vibrancy = 0.35 + saturation * 1.4
             let coverage = pow(n, 0.65)
@@ -115,8 +95,6 @@ public enum ArtworkColorExtractor {
         }
         .sorted { $0.score > $1.score }
 
-        // Greedily accept colors that are sufficiently distinct from those
-        // already chosen so the palette spans the artwork rather than clustering.
         var chosen: [RGB] = []
         let minDistance = 0.22
         for candidate in scored {
@@ -126,8 +104,6 @@ public enum ArtworkColorExtractor {
             }
         }
 
-        // Monochrome / low-variety art may not yield enough distinct colors;
-        // backfill from the top-scored buckets so callers always get something.
         if chosen.isEmpty {
             chosen = scored.prefix(maxColors).map(\.color)
         }

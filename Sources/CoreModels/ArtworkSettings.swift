@@ -175,7 +175,6 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
             preferringLibrarySelection: preservesLibrarySelection
         )
         guard area == .details, placement == .detailBackdrop else { return references }
-        // Older library snapshots also nominated titled landscape cards as alternate backdrops.
         let landscape = item.artworkSelections.first { $0.placement == .landscapeCard }
         let cards = Set((landscape?.references ?? []).filter { if case .remote = $0 { true } else { false } })
         let backdrops = references.filter { !cards.contains($0) }
@@ -186,7 +185,6 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
               selection.references.contains(where: { $0 != home && backdrops.contains($0) }) else {
             return backdrops + fallback
         }
-        // Vary actual selections, not two resolutions of the same library image.
         return backdrops.filter { $0 != home } + backdrops.filter { $0 == home } + fallback
     }
 
@@ -234,7 +232,6 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
             return (area, preference)
         })
         if try values.decodeIfPresent(Int.self, forKey: .scopeVersion) == nil {
-            // Split existing choices once; future edits to the new scopes are independent.
             for area in [ArtworkArea.homeRows, .recommendedHero, .recommended] {
                 if overrides[area] == nil { overrides[area] = overrides[.home] }
             }

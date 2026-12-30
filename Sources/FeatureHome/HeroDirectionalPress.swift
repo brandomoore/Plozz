@@ -2,18 +2,6 @@
 import SwiftUI
 import UIKit
 
-// Input-timing layer for the hero's directional navigation, relocated verbatim
-// from HomeHeroView. It does NOT make the focus/paging decisions (those remain in
-// HomeHeroView) — it only records physical arrow begin/end phases and gates early
-// key-repeat. The navigation behavior itself is unchanged here; this file exists
-// purely to shrink the view. (The paging still has known double-navigation/edge
-// quirks we've been unable to improve without regressing it — deliberately left
-// exactly as-is.)
-
-/// Distinguishes a physical arrow's first focus move from early key-repeat moves
-/// emitted while that same press is held. Repeats resume after the standard
-/// deliberate-hold delay; with no active physical press, every move is an
-/// indirect-touch swipe and remains unrestricted.
 @MainActor
 final class HeroDirectionalPressGate {
     private let repeatDelay: TimeInterval
@@ -81,19 +69,11 @@ final class HeroDirectionalPressGate {
     }
 }
 
-/// Installs a passive press-lifecycle observer on the window without replacing or
-/// wrapping the hero's SwiftUI focus leaf. The recognizer never succeeds, never
-/// cancels/delays delivery, and cannot compete with other recognizers; it only
-/// records arrow begin/end phases for ``HeroDirectionalPressGate``.
 struct HeroDirectionalPressMonitor: UIViewRepresentable {
     var capturesLeft: Bool
     let gate: HeroDirectionalPressGate
-    /// Fired when a physical **Select** click completes while the caller deems the
-    /// hero focused. Routes Select through this reliable window-level observer
-    /// instead of relying solely on the SwiftUI `.onTapGesture`, which the focus
-    /// engine can silently swallow when the hero's `@FocusState` desyncs from the
-    /// real focus during rapid paging (the "all hero buttons go dead" bug). The
-    /// caller gates on hero focus and de-dupes against the tap path.
+    /// Rapid paging can leave SwiftUI focus out of sync with UIKit and swallow Select taps.
+    /// Gate window events on hero focus and deduplicate them against taps.
     var onSelect: (() -> Void)?
 
     func makeUIView(context: Context) -> InstallerView {
@@ -130,7 +110,6 @@ struct HeroDirectionalPressMonitor: UIViewRepresentable {
     final class PressLifecycleRecognizer: UIGestureRecognizer {
         var capturesLeft = true
         weak var gate: HeroDirectionalPressGate?
-        /// Invoked on a completed Select click (see `HeroDirectionalPressMonitor`).
         var onSelect: (() -> Void)?
 
         override init(target: Any?, action: Selector?) {
@@ -207,9 +186,6 @@ struct HeroDirectionalPressMonitor: UIViewRepresentable {
                     HeroFocusDiagnostics.emit("ended physical Right")
                     gate?.ended(.right)
                 case .select:
-                    // A completed Select click. The caller's closure gates on hero
-                    // focus and de-dupes against the SwiftUI tap path, so this is a
-                    // no-op unless the tap was swallowed (the desync dead state).
                     onSelect?()
                 default:
                     break
@@ -219,7 +195,6 @@ struct HeroDirectionalPressMonitor: UIViewRepresentable {
     }
 }
 
-/// A barely visible, mode-aware edge that separates solid hero text from artwork.
 struct HeroTextLegibilityShadow: ViewModifier {
     let colorScheme: ColorScheme
 

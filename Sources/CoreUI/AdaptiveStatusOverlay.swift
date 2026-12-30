@@ -125,7 +125,8 @@ private struct StatusControlsReader: UIViewControllerRepresentable {
         func scheduleMeasurement() {
             guard isActive, !measurementScheduled else { return }
             measurementScheduled = true
-            // UIKit finishes laying out its bars after the SwiftUI content pass.
+            // UIKit finishes laying out its bars after SwiftUI's content pass, so defer
+            // the measurement.
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.measurementScheduled = false
@@ -135,7 +136,6 @@ private struct StatusControlsReader: UIViewControllerRepresentable {
 
         private func measure() {
             guard isActive, let window = view.window, !view.bounds.isEmpty else { return }
-            // Each toast belongs to its own presentation, not a sheet covering its presenter.
             var surface: UIViewController = self
             while let parent = surface.parent { surface = parent }
             observeNavigationLayouts(in: surface)
@@ -163,7 +163,6 @@ private struct StatusControlsReader: UIViewControllerRepresentable {
         }
 
         private func observeNavigationLayouts(in surface: UIViewController) {
-            // Navigation pages can reattach their search chrome without relaying layout to the outer overlay.
             func contentViews(in controller: UIViewController) -> [UIView] {
                 if let navigation = controller as? UINavigationController {
                     return navigation.viewControllers.compactMap(\.viewIfLoaded)
@@ -196,7 +195,6 @@ private struct StatusControlsReader: UIViewControllerRepresentable {
                 }
             }
             if #available(iOS 26.0, *), let tabs = controller as? UITabBarController {
-                // The native guide covers sidebars on either side, including overlapping layouts.
                 let content = tabs.view.convert(tabs.contentLayoutGuide.layoutFrame, to: window)
                 if !content.isEmpty {
                     let left = max(area.minX, content.minX)

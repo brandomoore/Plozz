@@ -3,7 +3,6 @@ import Observation
 import UIKit
 import CoreUI
 
-/// Keeps the live renderer above a dismissing controller until its next host is laid out.
 final class VideoPresentationHandoff: UIView {
     private weak var output: UIView?
     private weak var originalHost: UIView?
@@ -103,7 +102,6 @@ final class VideoPresentationHandoff: UIView {
                 complete()
                 return
             }
-            // Keep the native cover on screen until the renderer has a presented window host.
             guard layer.presentation()?.superlayer?.model() === window.layer else { return }
             if output.superview !== self {
                 let center = convert(output.center, from: output.superview)
@@ -122,7 +120,6 @@ final class VideoPresentationHandoff: UIView {
            let window, receiver.window === window,
            let presented = receiver.layer.presentation(), !presented.bounds.isEmpty,
            retainedViewportSize.width > 0, retainedViewportSize.height > 0 {
-            // Follow the receiving controller's geometry until it is fully visible.
             let target = presented.convert(presented.bounds, to: window.layer.presentation() ?? window.layer)
             let scaleX = target.width / retainedViewportSize.width
             let scaleY = target.height / retainedViewportSize.height
@@ -144,7 +141,6 @@ final class VideoPresentationHandoff: UIView {
         displayLink = nil
         receiver = nil
         removeFromSuperview()
-        // The receiving UIView has laid out; leave SwiftUI's update before changing its state.
         Task { @MainActor [weak self] in
             let completion = self?.completion
             self?.completion = nil
@@ -175,8 +171,6 @@ final class VideoPresentationHandoff: UIView {
     }
 }
 
-/// Crops only the engine's surface. AVKit's external/PiP presentation keeps
-/// owning its own sizing. Light preview colors use a separately bounded sampler.
 final class VideoPresentationView: UIView {
     private var engine: (any VideoEngine)?
     private var surface: UIView?
@@ -229,7 +223,6 @@ final class VideoPresentationView: UIView {
         isUserInteractionEnabled = false
         var lifecycle = [(UIApplication.willResignActiveNotification, true), (UIApplication.didBecomeActiveNotification, false)]
         #if os(tvOS)
-        // An already-inactive scene can lose focus or background without resigning again.
         lifecycle += [(SceneForeground.cameToFrontUnannounced, false), (SceneForeground.lostUnannouncedFocus, true),
                       (UIApplication.didEnterBackgroundNotification, true)]
         #endif
@@ -287,7 +280,6 @@ final class VideoPresentationView: UIView {
         #if os(iOS)
         for observer in activationObservers { NotificationCenter.default.removeObserver(observer) }
         #endif
-        // Avoid isolated-deinit back deployment without releasing another view's analysis.
         let cleanup: @MainActor @Sendable () -> Void = {
             [engine, pictureToken, activePicture, weak subtitleViewport] in
             if let engine, Self.pictureOwners[ObjectIdentifier(engine)]?.token == pictureToken {
@@ -316,12 +308,10 @@ final class VideoPresentationView: UIView {
         updateColorSampling()
         #endif
         guard output.superview !== surfaceHost else { return }
-        // Native card styles can prepare an offscreen label while the previous
-        // label is still presenting this same live output.
         if deferringOffscreenAttachment, output.window != nil {
             guard window != nil else { return }
-            // An outgoing label can still receive updates during its removal
-            // animation. It must not reclaim a renderer its replacement owns.
+            // SwiftUI can update an outgoing label during its removal animation, after
+            // its replacement takes ownership of the renderer.
             if !changesEngine, surface === output { return }
         }
         attachOutput(output)
@@ -408,8 +398,6 @@ final class VideoPresentationView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        // Another offscreen label may have claimed the output before this host
-        // entered the window, even if its initial attachment was not deferred.
         if window != nil, defersOffscreenAttachment, let engine {
             attachOutput(engine.makeVideoOutputView())
         }
@@ -485,7 +473,6 @@ final class VideoPresentationView: UIView {
     private func samplePicture(token: UUID) async -> Bool {
         guard shouldSamplePicture, let engine else { stopPictureSampling(); return false }
         updatePicturePresentation()
-        // Keep the host and framing alive without sampling transitional seek/buffer output.
         guard engine.isPlaybackPositionReady else { return true }
         let sourceID = engine.activePictureSourceID
         let result = await engine.sampleActivePicture()
@@ -571,14 +558,12 @@ final class VideoPresentationView: UIView {
         else { return nil }
         var safe = bounds.inset(by: safeAreaInsets)
         if let window {
-            // SwiftUI's ignoresSafeArea can zero the view's insets; the current
-            // window still describes the physical cutout and home-indicator area.
+            // SwiftUI can zero the view's safe-area insets with ignoresSafeArea, but
+            // the window still reports the physical cutout.
             let windowSafe = convert(window.bounds.inset(by: window.safeAreaInsets), from: window)
             safe = safe.intersection(windowSafe)
         }
         if bounds.width > bounds.height {
-            // Landscape video can extend behind the home indicator; only the
-            // horizontal cutout insets should constrain the fitted picture.
             safe = CGRect(x: safe.minX, y: bounds.minY, width: safe.width, height: bounds.height)
         }
         return safe
@@ -651,7 +636,6 @@ final class VideoPresentationView: UIView {
     }
 
     #if os(iOS)
-    /// Inline previews replicate the compositor surface. Tabletop uses a small, untinted mirror.
     final class VideoPreviewReflectionView: UIView {
         var tabletop = false {
             didSet { if oldValue != tabletop { setNeedsLayout() } }
@@ -826,7 +810,6 @@ final class VideoPresentationView: UIView {
             let mirrors = showsMirror
             let reflects = insets != .zero || mirrors
             let decorates = reflects || previewCornerRadius > 0
-            // During the fold, use only the letterbox below both the hinge and the live picture.
             var visiblePicture = decorates && !mirrors ? picture : source.bounds
             if mirrors, let horizontalFoldY {
                 visiblePicture.size.height = min(videoSize.height, max(horizontalFoldY, picture.maxY))
@@ -873,13 +856,11 @@ final class VideoPresentationView: UIView {
             surroundingVisibility.frame = reflectionVisibility.bounds
             pictureVisibility.frame = reflectionVisibility.bounds
             pictureVisibility.path = UIBezierPath(roundedRect: translatedPicture, cornerRadius: radius).cgPath
-            // Feather only the reflection. The separate picture mask stays fully opaque.
             if mirrors {
                 let angle = min(CGFloat.pi, max(0, hingeAngle ?? .pi / 2))
                 let projection = angle >= .pi ? 0 : sin(max(.pi / 2, angle))
                 let closing = max(0, 1 - angle / (.pi / 2))
                 let depth = 0.28 + 0.72 * projection
-                // Once the mirror fills the pane, shorten only its trailing feather.
                 let tail = 0.7 - 0.15 * projection - 0.23 * closing
                 tabletopFade.locations = [0, 0.025, 0.065, 0.11, 0.16, 0.2, 1 - tail,
                                            1 - tail * 0.8, 1 - tail * 0.6, 1 - tail * 0.4, 1 - tail * 0.16, 1]
@@ -897,7 +878,6 @@ final class VideoPresentationView: UIView {
             layer.mask = reflects ? fade : nil
         }
 
-        // Diffuse both ends of the mirror without washing out motion in the middle.
         private func layoutMirror(height: CGFloat, openness: CGFloat, sample: CGRect) {
             if mirror.superlayer == nil { layer.addSublayer(mirror) }
             mirror.frame = CGRect(x: sample.minX, y: tabletopFade.frame.minY, width: sample.width, height: height)
@@ -923,7 +903,6 @@ final class VideoPresentationView: UIView {
         ) {
             view.replicaLayer.instanceCount = enabled && extent > 0 ? 2 : 1
             view.replicaLayer.instanceAlphaOffset = 0
-            // Stretch only the reflected tile when a narrow picture has wider gutters.
             let scale = max(1, extent / max(1, pictureLength))
             let anchor = (horizontal ? videoSize.width : videoSize.height) / 2
             let translation = (1 + scale) * (edge - anchor)
@@ -968,8 +947,6 @@ final class VideoPresentationView: UIView {
     var sourceAspectRatio: Double? { aspectRatio }
 }
 
-/// Shares the rendered picture with a separately laid-out subtitle overlay,
-/// without moving ordinary captions or assuming both views have the same origin.
 @MainActor
 @Observable
 final class VideoSubtitleViewport {
@@ -992,8 +969,6 @@ final class VideoSubtitleViewport {
     func scheduleUpdate() {
         guard !updateScheduled else { return }
         updateScheduled = true
-        // Representable updates/layout must not synchronously publish into
-        // the SwiftUI graph that is currently placing these views.
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.updateScheduled = false

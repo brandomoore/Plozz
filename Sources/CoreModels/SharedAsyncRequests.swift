@@ -1,6 +1,5 @@
 import Foundation
 
-/// Shares overlapping work, never completed values, with independently cancellable readers.
 public actor SharedAsyncRequests<Key: Hashable & Sendable, Value: Sendable> {
     private final class Cancellation: @unchecked Sendable {
         private let lock = NSLock()

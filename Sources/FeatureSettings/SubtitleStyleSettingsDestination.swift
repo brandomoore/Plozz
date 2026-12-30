@@ -3,7 +3,6 @@ import CoreModels
 import Observation
 import SwiftUI
 
-/// The app supplies the shared playback editor without making Settings depend on playback.
 @MainActor
 @Observable
 public final class SubtitleStyleSettingsDestination {

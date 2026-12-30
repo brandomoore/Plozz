@@ -23,7 +23,8 @@ struct MDBListScrobbleBody: Encodable, Sendable {
 extension MDBListClient {
     func sendScrobble(_ action: String, target: MDBListHistoryExportTarget, percent: Double) async throws {
         struct Response: Decodable, Sendable { let action: String }
-        // Even start and pause can create a play. Only the outbox owns completion.
+        // At 90% or above, even a start or pause can record a play. Only the outbox should
+        // submit completions.
         guard percent.isFinite, (0..<90).contains(percent) else { throw AppError.invalidResponse }
         let response: Response = try await post(
             "/scrobble/\(action)", query: [.init(name: "min_progress", value: "90")],

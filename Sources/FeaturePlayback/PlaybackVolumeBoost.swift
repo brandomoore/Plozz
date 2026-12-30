@@ -3,8 +3,6 @@ import CoreModels
 import CoreNetworking
 import Observation
 
-/// Profile preference and spatial consent are shared by both players. The output, not the
-/// requested level, determines the checkmark: a native output may still be prerolling.
 @MainActor @Observable
 public final class PlaybackVolumeBoost {
     public enum Route: Equatable {
@@ -123,7 +121,6 @@ public enum NativeGainAssetSource {
     case repairedPlaylist(AVURLAsset, origin: URL, playlist: Data, initializationURL: URL, initialization: Data)
 }
 
-/// One binding per playing item, including audio-only players with no video surface.
 @MainActor
 public final class NativePlaybackGainSession {
     private weak var player: AVPlayer?
@@ -169,8 +166,6 @@ public final class NativePlaybackGainSession {
                     .filter { $0.mediaType == .audio }.map { Int($0.trackID) }
                 if isHLS {
                     if !selectionChanged, let output = self.output, active == [output.trackID] { return }
-                    // Suspend the old rendition immediately; a following tracks notification may
-                    // cancel the read, but must not cancel the suspension across an HLS seek.
                     self.suspendOutput()
                     changed()
                 }
@@ -187,7 +182,9 @@ public final class NativePlaybackGainSession {
                         }
                         if !isHLS {
                             let selected = track.map { [Int($0.trackID)] } ?? active
-                            // Installing a progressive mix notifies selection without changing it.
+                            // Installing a progressive audio mix can
+                            // trigger a selection notification without
+                            // changing the selected track.
                             if let output = self.output, selected == [output.trackID] { return }
                             self.suspendOutput()
                             changed()

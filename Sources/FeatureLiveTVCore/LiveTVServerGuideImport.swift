@@ -12,7 +12,6 @@ extension LiveTVPrototypeImportModel {
         Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 1_800) * 1_800)
     }
 
-    /// Fills only the requested native channel/window coverage. Set force for an explicit refresh.
     public func reloadServerGuides(
         channelIDs: [String], from: Date, to: Date, into model: LiveTVPrototypeModel, force: Bool = false
     ) async {
@@ -180,8 +179,6 @@ extension LiveTVPrototypeImportModel {
               var catalog = cachedServerCatalogs[source.id] else { throw CancellationError() }
         var requested = Set(window.channelIDs)
         if mode == .preview {
-            // Fill blank channels only. A preview must not erase existing listings
-            // or mark the in-flight window (including omitted channels) complete.
             for row in catalog.programs where row.end > window.from && row.start < window.to {
                 requested.remove(row.channelID)
             }
@@ -213,7 +210,6 @@ extension LiveTVPrototypeImportModel {
         return programs.count
     }
 
-    /// Loaded empty coverage is distinct from a channel/window which has never been requested.
     public func serverGuideState(channelID: String, from: Date, to: Date) -> LiveTVGuideGapState {
         guard from.timeIntervalSince1970.isFinite, to.timeIntervalSince1970.isFinite, from < to else {
             return .failed

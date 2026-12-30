@@ -14,8 +14,6 @@ public final class SubtitleControlsLayout {
     }
     private var regions: [Entry: CGRect] = [:]
     public var frames: [CGRect] { Array(regions.values) }
-    /// Convenience for a single transport surface and aggregate inspection.
-    /// Collision layout uses `frames`, not this bounding rectangle.
     public var frame: CGRect? {
         get {
             let bounds = frames.reduce(CGRect.null) { $0.union($1) }
@@ -48,7 +46,6 @@ public extension View {
         modifier(SubtitleControlsRegionReader(layout: layout, region: region, isVisible: isVisible))
     }
 
-    /// Measure the visible control content before any full-player frame or spacer.
     func reportSubtitleControlsFrame(
         isVisible: Bool = true,
         onChange: @escaping @MainActor (CGRect?) -> Void

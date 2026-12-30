@@ -1,7 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// A shared, layout-visible lift driven by the caller's animation transaction.
 public struct HomeVerticalMotion: ViewModifier {
     private let y: CGFloat
 

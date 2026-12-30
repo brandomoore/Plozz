@@ -5,9 +5,6 @@ struct ShareSidecarFingerprintEvaluation: Sendable, Equatable {
     var scanGenerationBound: Bool
 }
 
-/// Chooses the strongest transport-neutral identity available for one sidecar.
-/// Weak transports still get a diagnostic mtime/size fingerprint, but are
-/// explicitly generation-bound so a successful scan rereleases them once.
 enum ShareSidecarFingerprintPolicy {
     static func evaluate(
         strongETag: String?,

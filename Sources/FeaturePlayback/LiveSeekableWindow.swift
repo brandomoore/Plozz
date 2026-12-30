@@ -1,9 +1,5 @@
 import Foundation
 
-/// The real seekable window advertised by the live engine.
-///
-/// Kept independent of AVFoundation so the range normalization and live-edge
-/// decisions can be covered without constructing a player item.
 public struct LiveSeekableWindow: Equatable {
     public let lowerBound: TimeInterval
     public let upperBound: TimeInterval
@@ -20,8 +16,6 @@ public struct LiveSeekableWindow: Equatable {
             return (range.start, end)
         }
 
-        // A live playlist can briefly expose disjoint ranges while refreshing.
-        // The range with the newest endpoint is the only one that owns "live".
         guard let liveRange = validRanges.max(by: { $0.1 < $1.1 }) else {
             return nil
         }
@@ -34,7 +28,6 @@ public struct LiveSeekableWindow: Equatable {
         upperBound - lowerBound
     }
 
-    /// A tiny range can be a transient playlist update rather than useful DVR.
     var supportsTimeShift: Bool {
         duration >= 3
     }

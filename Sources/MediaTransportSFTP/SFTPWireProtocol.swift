@@ -2,26 +2,12 @@ import Foundation
 import MediaTransportCore
 import NIOCore
 
-/// The subset of the SFTP protocol (draft-ietf-secsh-filexfer-02, "version 3" —
-/// the dialect OpenSSH speaks) that a read-only media browser needs. Only the
-/// request/response packets Plozz issues are modeled: INIT/VERSION, REALPATH,
-/// OPENDIR/READDIR, OPEN(read)/READ/CLOSE, and (L/F)STAT. Write, mkdir, rename,
-/// symlink, and the rest are deliberately absent — the transport never mutates
-/// the remote share.
-///
-/// Everything here is pure ByteBuffer framing with no I/O, so the packet
-/// encoders/decoders are unit-testable without a live SSH connection.
 enum SFTP {
-    /// Protocol version Plozz negotiates. Version 3 is universally supported and
-    /// carries the 32-bit `atime`/`mtime` attribute shape this code parses.
     static let protocolVersion: UInt32 = 3
 
-    /// A conservative per-`READ` chunk. Effectively every SFTP server accepts a
-    /// 32 KiB read; larger reads risk `SSH_FX_BAD_MESSAGE` on stricter servers.
-    /// Higher-level reads loop over this to satisfy an arbitrary request length.
+    /// Some SFTP servers reject reads larger than 32 KiB with SSH_FX_BAD_MESSAGE.
     static let maxReadChunk = 32_768
 
-    /// Packet type identifiers (`SSH_FXP_*`).
     enum PacketType: UInt8 {
         case initialize = 1   // SSH_FXP_INIT
         case version = 2      // SSH_FXP_VERSION
@@ -41,7 +27,6 @@ enum SFTP {
         case attrs = 105      // SSH_FXP_ATTRS
     }
 
-    /// `SSH_FX_*` status codes returned in an `SSH_FXP_STATUS` packet.
     enum StatusCode: UInt32, Sendable {
         case ok = 0
         case eof = 1
@@ -55,20 +40,16 @@ enum SFTP {
         case unknown = 0xFFFF_FFFF
     }
 
-    /// `SSH_FXF_*` open flags. Read-only, so only `READ` is ever set.
     static let openRead: UInt32 = 0x0000_0001
 
     // MARK: - File attributes (`ATTRS`)
 
-    /// `SSH_FILEXFER_ATTR_*` presence flags.
     private static let attrSize: UInt32 = 0x0000_0001
     private static let attrUIDGID: UInt32 = 0x0000_0002
     private static let attrPermissions: UInt32 = 0x0000_0004
     private static let attrACModTime: UInt32 = 0x0000_0008
     private static let attrExtended: UInt32 = 0x8000_0000
 
-    /// POSIX `S_IFMT` mask + directory/regular/symlink type bits, used to derive
-    /// the entry kind from the `permissions` attribute.
     private static let sIFMT: UInt32 = 0o170000
     private static let sIFDIR: UInt32 = 0o040000
     private static let sIFREG: UInt32 = 0o100000
@@ -90,14 +71,11 @@ enum SFTP {
         }
     }
 
-    /// One entry of an `SSH_FXP_NAME` response.
     struct NameEntry: Equatable, Sendable {
         var filename: String
         var attributes: FileAttributes
     }
 
-    /// A decoded response body (everything after the packet's leading
-    /// request-id, which the transport layer strips to route the reply).
     enum ResponseBody: Sendable {
         case status(StatusCode, message: String)
         case handle(ByteBuffer)
@@ -110,8 +88,6 @@ enum SFTP {
 // MARK: - ByteBuffer SSH-string helpers
 
 extension ByteBuffer {
-    /// Writes an SSH `string`: a `uint32` length prefix followed by the raw
-    /// bytes (RFC 4251 §5).
     mutating func writeSSHString(_ bytes: [UInt8]) {
         writeInteger(UInt32(bytes.count))
         writeBytes(bytes)
@@ -127,7 +103,6 @@ extension ByteBuffer {
         writeBuffer(&copy)
     }
 
-    /// Reads an SSH `string` as a raw slice, advancing the reader index.
     mutating func readSSHStringSlice() -> ByteBuffer? {
         guard let length: UInt32 = readInteger(),
               let slice = readSlice(length: Int(length)) else {
@@ -145,8 +120,6 @@ extension ByteBuffer {
 // MARK: - Request encoding
 
 extension SFTP {
-    /// Frames a request body into a complete on-the-wire SFTP packet:
-    /// `uint32 length | byte type | body`. The `length` counts `type` + `body`.
     static func frame(type: PacketType, body: ByteBuffer, allocator: ByteBufferAllocator) -> ByteBuffer {
         var packet = allocator.buffer(capacity: body.readableBytes + 5)
         packet.writeInteger(UInt32(body.readableBytes + 1))
@@ -156,7 +129,6 @@ extension SFTP {
         return packet
     }
 
-    /// `SSH_FXP_INIT` carries only the protocol version and no request id.
     static func encodeInit(allocator: ByteBufferAllocator) -> ByteBuffer {
         var body = allocator.buffer(capacity: 4)
         body.writeInteger(protocolVersion)
@@ -240,23 +212,16 @@ extension SFTP {
 // MARK: - Response decoding
 
 extension SFTP {
-    /// A framed packet split into its `type` and the payload following the
-    /// leading `uint32 length | byte type`.
     struct RawPacket {
         var type: UInt8
         var payload: ByteBuffer
     }
 
-    /// Attempts to peel one complete packet off the front of `buffer`. Returns
-    /// `nil` (leaving `buffer` untouched) when fewer than a full packet's bytes
-    /// have arrived, so the caller can wait for more data.
     static func nextPacket(from buffer: inout ByteBuffer) throws -> RawPacket? {
         guard let length: UInt32 = buffer.getInteger(at: buffer.readerIndex) else {
             return nil
         }
         guard length >= 1, length <= 0x0010_0000 else {
-            // A zero-length or absurdly large frame means the stream is
-            // desynchronized; fail closed rather than trying to resync.
             throw MediaTransportError.protocolViolation(reason: "invalid SFTP frame length")
         }
         let total = Int(length) + 4
@@ -269,7 +234,6 @@ extension SFTP {
         return RawPacket(type: type, payload: payload)
     }
 
-    /// Parses the negotiated version out of an `SSH_FXP_VERSION` packet.
     static func parseVersion(_ payload: inout ByteBuffer) throws -> UInt32 {
         guard let version: UInt32 = payload.readInteger() else {
             throw MediaTransportError.protocolViolation(reason: "malformed SFTP VERSION")
@@ -277,7 +241,6 @@ extension SFTP {
         return version
     }
 
-    /// Parses a response body (request-id already consumed by the caller).
     static func parseBody(type: UInt8, payload: inout ByteBuffer) throws -> ResponseBody {
         guard let packetType = PacketType(rawValue: type) else {
             throw MediaTransportError.protocolViolation(reason: "unknown SFTP packet type")

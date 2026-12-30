@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// The sample is drawn inside the card; moving focus never opens an actual channel.
 public struct LiveTVPreviewStylePicker: View {
     let selection: LiveTVPreviewStyle?
     let isIntroduction: Bool
@@ -87,7 +86,6 @@ struct LiveTVPreviewIllustration: View {
             context.fill(Path(screen), with: .color(Color(white: 0.12)))
             if style != .off {
                 let frame = style == .behindGuide ? screen : CGRect(x: 99, y: 6, width: 55, height: 31)
-                // Open with the cable car clear of the title; it can still cross the entire frame.
                 let phase = (0.55 + elapsed / 8).truncatingRemainder(dividingBy: 1)
                 drawBroadcast(in: frame, phase: phase, context: context)
             }

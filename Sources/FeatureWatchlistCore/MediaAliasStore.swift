@@ -88,14 +88,6 @@ public final class InMemoryMediaAliasStore: MediaAliasStoring, @unchecked Sendab
     }
 }
 
-/// Atomic Application Support file storage for the long-lived alias identity
-/// ledger. Alias payloads are non-secret and do not belong in Keychain. One
-/// canonical file per profile avoids Keychain item-size and item-count ceilings;
-/// `.atomic` writes publish a complete replacement or leave the prior file intact.
-/// Mutations still encode and replace the identity ledger in O(record count);
-/// feature payloads must remain in separate keyed stores, and ``MediaAliasStoring``
-/// is the migration seam for a transactional database if alias churn outgrows this
-/// measured representation.
 public final class AtomicFileMediaAliasStore: MediaAliasStoring, @unchecked Sendable {
     private struct FileEnvelope: Codable {
         let version: Int
@@ -355,11 +347,6 @@ public final class AtomicFileMediaAliasStore: MediaAliasStoring, @unchecked Send
     }
 }
 
-/// Compatibility store for alias data written through
-/// ``DurableLocalStateStore``. New production wiring uses
-/// ``AtomicFileMediaAliasStore``. Keychain chunking has practical item-size,
-/// item-count, and rewrite-cost ceilings, so it is retained only as a migration
-/// source rather than the long-term ledger.
 public final class DurableMediaAliasStore: MediaAliasStoring, @unchecked Sendable {
     private struct Manifest: DurableLocalStateValue {
         static let durableLocalStateSchemaID = "com.plozz.media-alias-manifest.v1"

@@ -4,13 +4,6 @@ import CoreModels
 import OSLog
 #endif
 
-/// Centralised, secret-safe logging.
-///
-/// Plozz must **never** log tokens, Quick Connect secrets, or full
-/// `Authorization` headers. Use these helpers everywhere instead of `print`.
-///
-/// Backed by `OSLog` where available (Apple platforms) and a no-op elsewhere,
-/// so non-Apple hosts (CI tooling, Linux) can still compile the logic modules.
 public struct PlozzLogger: Sendable {
     private let category: String
 
@@ -55,11 +48,6 @@ public enum PlozzLog {
     public static let app = PlozzLogger(category: "app")
     public static let sync = PlozzLogger(category: "sync")
 
-    /// Temporary startup-flow telemetry. Emits via `os_log` (category `app`) AND,
-    /// when the process is launched with `PLZBOOT_STDOUT=1`, mirrors each line to
-    /// stdout so `devicectl device process launch --console` can stream it live off
-    /// the Apple TV (the unified log can't be streamed remotely on this toolchain).
-    /// Tagged `PLZBOOT` for easy filtering.
     private static let bootMirrorsStdout: Bool =
         ProcessInfo.processInfo.environment["PLZBOOT_STDOUT"] == "1"
 
@@ -70,7 +58,6 @@ public enum PlozzLog {
         }
     }
 
-    /// Header names whose values must never be printed.
     static let sensitiveHeaders: Set<String> = [
         "authorization",
         "x-emby-authorization",
@@ -81,7 +68,6 @@ public enum PlozzLog {
         "x-profile-token"
     ]
 
-    /// Returns a copy of `headers` with sensitive values replaced by `<redacted>`.
     public static func redact(headers: [String: String]) -> [String: String] {
         headers.reduce(into: [String: String]()) { result, pair in
             if sensitiveHeaders.contains(pair.key.lowercased()) {
@@ -92,7 +78,6 @@ public enum PlozzLog {
         }
     }
 
-    /// Strips query items that commonly carry secrets (e.g. `?secret=`, `?api_key=`).
     public static func redact(url: URL) -> String {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return "<private>"
@@ -114,13 +99,10 @@ public enum PlozzLog {
 
     // MARK: - Recent-log ring buffer
 
-    /// Severity of a captured log line.
     public enum Level: String, Codable, Sendable {
         case debug, info, error
     }
 
-    /// A local developer message, not a privacy-safe export. Call sites must
-    /// protect secrets; server and content details may still be present.
     public struct LogEntry: Sendable, Identifiable {
         public let id: UUID
         public let date: Date
@@ -129,10 +111,6 @@ public enum PlozzLog {
         public let message: String  // l10n:content — developer-facing captured log line, never localized
     }
 
-    /// Fixed-capacity, lock-guarded ring of the most recent log lines. Lets the
-    /// app attach a short window of recent activity to a user bug report without
-    /// a backend. `OSLogStore` can't read this back reliably on tvOS (current
-    /// process only), so we keep our own copy. Capped so memory stays bounded.
     private final class RingBuffer: @unchecked Sendable {
         private let lock = NSLock()
         private var entries: [LogEntry] = []
@@ -169,14 +147,14 @@ public enum PlozzLog {
         )
     }
 
-    /// The most recent captured log entries, oldest→newest, capped to `limit`.
     public static func recentEntries(limit: Int = 200) -> [LogEntry] {
         let all = ring.snapshot()
         guard limit < all.count else { return all }
         return Array(all.suffix(limit))
     }
 
-    /// Local developer text. Outbound reports must use `activityExport` instead.
+    /// Local logs can contain server and media details. Use activityExport for outbound
+    /// reports.
     public static func recentLogText(limit: Int = 100) -> String {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
@@ -214,7 +192,6 @@ public enum PlozzLog {
         let level: Level
     }
 
-    /// Arbitrary message text remains local, regardless of call-site redaction.
     public static func activityExport(
         entries: [LogEntry]? = nil, scope: DiagnosticExportScope = DiagnosticExportScope()
     ) -> ActivityExport {

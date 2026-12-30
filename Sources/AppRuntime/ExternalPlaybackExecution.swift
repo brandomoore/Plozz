@@ -31,8 +31,6 @@ enum ExternalPlaybackExecution {
     }
 }
 
-/// Admission is not submission: never leave Plozz until the OS actually starts
-/// the work. Late grants after timeout/cancellation are completed immediately.
 @MainActor
 final class ExternalPlaybackAdmission {
     private var result: Result<any ExternalPlaybackExecutionLease, Error>?

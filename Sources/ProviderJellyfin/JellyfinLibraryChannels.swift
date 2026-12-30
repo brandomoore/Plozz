@@ -3,8 +3,6 @@ import Foundation
 
 extension JellyfinProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackProviding {
     public var libraryChannelPaging: (limit: Int, concurrency: Int) {
-        // Jellyfin materializes credits and file details per row. Large parallel
-        // pages can exceed the request timeout even on a local server.
         kind == .emby ? (400, 6) : (100, 4)
     }
 
@@ -36,7 +34,6 @@ extension JellyfinProvider: LibraryChannelCatalogProviding, LibraryChannelPlayba
                       let id = person.Id, let name = person.Name, !name.isEmpty else { return nil }
                 return MediaPerson(id: id, name: name, kind: person.Type)
             }
-            // Do not build artwork URLs, stream badges and cast photos for every scheduled episode.
             return MediaItem(
                 id: dto.Id, title: dto.Name ?? "Untitled", kind: itemKind,
                 parentTitle: dto.SeriesName ?? dto.SeasonName,
@@ -59,12 +56,6 @@ extension JellyfinProvider: LibraryChannelCatalogProviding, LibraryChannelPlayba
     public func libraryChannelPlayback(for item: LibraryChannelItem) async throws -> PlaybackRequest {
         guard item.library.accountID == accountID, item.serverID == session.server.id,
               item.userID == session.userID else { throw LibraryChannelError.authorizationChanged }
-        // VideosController.GetVideoStream returns original static files, except
-        // disc/infinite sources. SessionManager.OnPlaybackProgress/Stopped mutate
-        // user data; Emby's Playback-Check-ins docs specify the same check-ins.
-        // https://github.com/jellyfin/jellyfin/blob/master/Jellyfin.Api/Controllers/VideosController.cs
-        // https://github.com/jellyfin/jellyfin/blob/master/Emby.Server.Implementations/Session/SessionManager.cs
-        // https://github.com/MediaBrowser/Emby/wiki/Playback-Check-ins
         let detail = try await client.item(userID: session.userID, id: item.itemID)
         let sources = detail.MediaSources ?? []
         let source = item.mediaSourceID.flatMap { id in sources.first { $0.Id == id } }

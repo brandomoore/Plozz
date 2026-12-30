@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Optimistic history is scoped to exact server targets, never a title match.
 package struct HomePendingHistory: Sendable {
     private let newest: [String: WatchMutation]
 

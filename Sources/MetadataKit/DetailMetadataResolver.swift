@@ -2,7 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Gap-only enrichment after a provider's full detail response, shared by both shells.
 public actor DetailMetadataResolver {
     private let providerConfig: @Sendable () -> MetadataProviderConfig
     private let settingsStore: any MetadataProviderSettingsStoring
@@ -84,8 +83,6 @@ public actor DetailMetadataResolver {
         }
     }
 
-    /// Fetch only the visible season, by exact parent identity. Never send filenames
-    /// or use a show-level overview when a provider lacks a numbered episode.
     public func seasonOverviews(
         for series: MediaItem, season: Int, missing: Set<Int>, language: String
     ) async -> [Int: SourcedValue<String>] {
@@ -161,8 +158,6 @@ public actor DetailMetadataResolver {
         return missing
     }
 
-    /// Catalog enrichment is not server/NFO curation. Refresh its display copy
-    /// for the current locale without changing the shared catalog or identity.
     public static func refreshableTextFields(in item: MediaItem, isDiscoverySeed: Bool = false) -> Set<MetadataField> {
         let external: Set<MetadataSource> = [.tvdb, .tmdb, .tvmaze, .wikipedia, .wikidata, .anilist, .kitsu, .mal, .omdb, .trakt, .wetrakr]
         var fields: [MetadataField] = [.overview, .genres, .taglines]

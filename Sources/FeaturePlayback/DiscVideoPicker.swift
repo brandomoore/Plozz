@@ -121,7 +121,6 @@ extension View {
         #endif
     }
 
-    /// Keep the TV playback owner mounted, as with the shared version-choice dialog.
     func discPlaybackSheet<Content: View>(
         isPresented: Binding<Bool>, onDismiss: @escaping () -> Void = {},
         @ViewBuilder content: @escaping () -> Content

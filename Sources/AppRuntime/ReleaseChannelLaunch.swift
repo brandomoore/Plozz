@@ -3,7 +3,6 @@ import CoreNetworking
 import Observation
 import StoreKit
 
-/// Both app roots wait for the same answer before constructing channel-dependent models.
 @MainActor @Observable
 public final class ReleaseChannelLaunch {
     public static let shared = ReleaseChannelLaunch()
@@ -31,8 +30,6 @@ public final class ReleaseChannelLaunch {
             finish(channel)
         }
         deadline = Task {
-            // StoreKit can need the network. A late reply must not change the
-            // channel underneath an already running app.
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
             finish(nil)

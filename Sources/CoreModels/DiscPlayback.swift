@@ -97,8 +97,6 @@ public enum DiscMenuInspection {
         #endif
     }
 
-    /// Reads the top-menu declaration only. Malformed or unfamiliar metadata
-    /// remains attemptable; a valid HDMV declaration is not a compatibility guarantee.
     public static func availability(index: Data) -> DiscMenuAvailability {
         guard index.count >= 40, index.count <= 2 * 1_024 * 1_024 else { return .unknown }
         let bytes = [UInt8](index)

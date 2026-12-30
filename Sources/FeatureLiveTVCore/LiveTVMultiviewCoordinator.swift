@@ -31,7 +31,6 @@ public final class LiveTVMultiviewPane: Identifiable {
     }
 }
 
-/// Pane identity, prepared streams and audible selection survive every layout change.
 @MainActor
 @Observable
 public final class LiveTVMultiviewCoordinator {
@@ -142,7 +141,6 @@ public final class LiveTVMultiviewCoordinator {
         let retained = panes[0]
         let retainedChannelID = retained.preparation.current?.channel.id
         let retainedIndex = resolved.firstIndex { $0.id == retainedChannelID } ?? 0
-        // Reuse the current renderer even when it belongs in the saved side column.
         panes = resolved.enumerated().map { index, channel in
             let pane = index == retainedIndex ? retained : LiveTVMultiviewPane(preparation: makePreparation())
             pane.requestedChannel = channel
@@ -238,7 +236,6 @@ public final class LiveTVMultiviewCoordinator {
         retire(pane)
     }
 
-    /// The caller adopts this preparation, keeping its existing renderer and tuner lease.
     public func exit() -> LiveTVPlaybackPreparation? {
         let survivor = audiblePane.flatMap { $0.preparation.current == nil ? nil : $0 }
             ?? panes.first { $0.preparation.current != nil }

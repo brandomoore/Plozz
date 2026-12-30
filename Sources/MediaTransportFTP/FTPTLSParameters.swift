@@ -3,11 +3,6 @@ import Foundation
 import Network
 import Security
 
-/// Builds `NWParameters` for an FTP connection, applying the security policy
-/// (plaintext vs TLS-from-connect) and the trust policy (system vs pinned
-/// leaf). Leaf pinning mirrors the WebDAV adapter: a self-signed FTPS server is
-/// trusted iff its leaf certificate's SHA-256 matches the pinned value —
-/// independent of system trust — so pinning a self-signed cert works.
 enum FTPTLSParameters {
     private static let verifyQueue = DispatchQueue(label: "com.plozz.ftp.tls-verify")
 

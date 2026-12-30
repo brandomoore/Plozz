@@ -55,8 +55,6 @@ public struct WatchlistRetryPolicy: Sendable {
             case .accessRestricted:
                 return .init(classification: .permanent, retryDelay: nil)
             case .rateLimited(let retryAfter):
-                // Honour what the server asked for; falling through to the
-                // generic backoff would keep pushing on a throttled service.
                 return .init(
                     classification: .transient,
                     retryDelay: retryAfter

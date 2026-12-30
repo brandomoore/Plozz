@@ -2,7 +2,6 @@ import CoreModels
 import Foundation
 import Observation
 
-/// Actions address the advertised movie, never the player item or an inferred parent.
 @MainActor @Observable
 package final class CinemaPreviewActionModel {
     package struct RequestScope: Equatable {
@@ -133,7 +132,6 @@ package final class CinemaPreviewActionModel {
         setInteracting(false)
     }
 
-    /// The service owns destination, server and quality choices, plus permission checks.
     package func submit(_ scope: RequestScope) async -> LocalizedStringResource? {
         guard submission == scope else { return nil }
         defer { if submission == scope, failure == nil { dismiss() } }
@@ -144,7 +142,6 @@ package final class CinemaPreviewActionModel {
         }
         guard !Task.isCancelled, submission == scope, isCurrent(),
               scope.authorization == seer.requestAuthorizationGeneration else { return nil }
-        // Remembering another destination can change the browsing connection.
         if case let .successElsewhere(message) = outcome { return message }
         guard scope == requestScope else { return nil }
         switch outcome {

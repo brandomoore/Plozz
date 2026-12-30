@@ -16,21 +16,8 @@ public struct WatchlistIntentMetadata: Codable, Hashable, Sendable {
     public var sourceDestinationIDs: [String]
     public var lastExplicitRemovalAt: Date?
     public var lastReconciledAt: Date?
-    /// When a native list added this title back AFTER the reconciler confirmed
-    /// the explicit removal had been applied there.
-    ///
-    /// A tombstone must outlive a server that still lists the title, or removing
-    /// something that lives on Plex would reappear on the next read. But a
-    /// genuine later re-add on the server is a new statement, not the old one
-    /// echoing back, and the viewer expects it to show up. This marks the
-    /// removal as answered rather than resurrecting the record as `.present`:
-    /// presence then comes from the native view, so disabling that server still
-    /// takes it away again.
-    ///
-    /// Deleting the tombstone instead was rejected. Deletion propagates, and a
-    /// peer that re-delivered the old `.absent` record would restore the
-    /// suppression with no absence boundary left to clear it — hiding the title
-    /// permanently, on one device only.
+    /// Keep the tombstone after a confirmed native re-add. Otherwise a peer can replay the old
+    /// removal and hide the title indefinitely.
     public var removalSupersededAt: Date?
 
     public init(
@@ -49,12 +36,6 @@ public struct WatchlistIntentMetadata: Codable, Hashable, Sendable {
         self.removalSupersededAt = removalSupersededAt
     }
 
-    /// Whether this metadata's removal still hides the title.
-    ///
-    /// Only meaningful on an `.absent` intent. A removal with no recorded
-    /// timestamp (older records, and tombstones that arrived over sync) counts
-    /// as live, because the alternative — treating an unknown removal as
-    /// already answered — un-hides titles the viewer deleted.
     public var suppressesNativePresence: Bool {
         guard let removalSupersededAt else { return true }
         guard let lastExplicitRemovalAt else { return false }
@@ -62,17 +43,12 @@ public struct WatchlistIntentMetadata: Codable, Hashable, Sendable {
     }
 }
 
-/// Durable, profile-owned user intent. `.absent` values are semantic tombstones
-/// and are intentionally retained rather than represented by record deletion.
 public struct WatchlistIntent: Codable, Hashable, Identifiable, Sendable {
     public var id: MediaAliasID { aliasID }
     public let aliasID: MediaAliasID
     public let kind: MediaItemKind
     public var desiredState: WatchlistDesiredState
     public var rank: UInt64
-    /// Signed presentation order. Older records omit this and retain their
-    /// original ascending `rank`; explicit user adds allocate below the current
-    /// minimum while native imports allocate above the maximum.
     public var orderingRank: Int64?
     public var origin: WatchlistIntentOrigin
     public var changedAt: Date
@@ -194,16 +170,7 @@ public struct WatchlistIntent: Codable, Hashable, Identifiable, Sendable {
 
 public struct WatchlistMigrationMetadata: Codable, Hashable, Sendable {
     public var legacyHomeSeedCompletedAt: Date?
-    /// One-time scrub of artwork copied into alias/intent presentation by builds
-    /// predating credential-safe artwork persistence.
     public var legacyPresentationArtworkScrubbedAt: Date?
-    /// When this profile's imported native entries were retired from the ledger.
-    ///
-    /// The import used to write every native entry as a durable `.present`
-    /// intent, which made it unretractable: disabling the server left everything
-    /// it had contributed behind forever. Native lists are now a read-time view,
-    /// so those records are dropped once — a still-enabled server re-supplies
-    /// them through the union, and a disabled one correctly stops.
     public var nativeImportRetiredAt: Date?
 
     public init(

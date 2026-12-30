@@ -3,12 +3,7 @@ import CoreNetworking
 import FeatureHomeCore
 import Foundation
 
-/// Carries discovery's verified-source boundary across provider play-target
-/// resolution. The caller must resolve `resolved` using `selected` and its
-/// provider; a sparse episode may rely on that children-request context.
 public enum HeroDiscoveryPlaybackTarget {
-    /// Keeps the provider hydration hop inside the same verification boundary as
-    /// selection and final projection, before any container children are queried.
     public static func resolve(
         original: MediaItem,
         selected: MediaItem,
@@ -119,8 +114,6 @@ public enum HeroDiscoveryPlaybackTarget {
         target.hasRequestDownloadActivity = nil
         target.libraryID = resolved.libraryID ?? verifiedSource?.libraryID
             ?? (isOriginalCopy ? original.libraryID : nil)
-        // Even a retained version can synthesize a foreign physical source during
-        // playback. Only intrinsic versions or exact self-backed versions survive.
         target.versions = resolved.versions.filter {
             ($0.sourceAccountID == nil || $0.sourceAccountID == accountID)
                 && ($0.sourceItemID == nil || $0.sourceItemID == resolved.id)
@@ -166,8 +159,6 @@ public enum HeroDiscoveryPlaybackTarget {
         guard resolved.kind == .episode, resolved.id != selected.id else { return false }
         switch selected.kind {
         case .series:
-            // Episode-level catalog IDs need not equal the show's IDs. Physical
-            // parent IDs, when supplied, must agree with the verified request.
             return agreesIfPresent(selected.id, resolved.seriesID)
                 && !hasConflictingParentIdentity(selected, episode: resolved)
                 && !hasConflictingParentIdentity(original, episode: resolved)
@@ -198,9 +189,6 @@ public enum HeroDiscoveryPlaybackTarget {
            expected != actual { return true }
         if let expected = first.episodeNumber, let actual = second.episodeNumber,
            expected != actual { return true }
-        // Physical/request proof already ties these records to one episode.
-        // Compare catalog IDs even when a sparse payload omits its slot; the
-        // temporary common scope never supplies numbering to the returned item.
         var lhs = first
         var rhs = second
         let season = first.seasonNumber ?? second.seasonNumber ?? 0

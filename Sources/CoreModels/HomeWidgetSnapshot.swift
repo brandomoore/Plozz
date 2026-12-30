@@ -4,7 +4,6 @@ import OSLog
 import Security
 #endif
 
-/// The extension reads display-ready data only. It never opens a provider or the account store.
 public struct HomeWidgetCard: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let title: String
@@ -76,7 +75,6 @@ public struct HomeWidgetStore: Sendable {
     private static let maximumBytes = 4 * 1_024 * 1_024
     private static let log = Logger(subsystem: "com.plozz.app", category: "home-widgets")
     #if os(macOS)
-    // Each Mac distribution and Designed for iPad may have a different active viewer.
     static func macGroup(bundleID: String?, groups: [String]) -> String? {
         let appID: String
         switch bundleID {
@@ -126,7 +124,7 @@ public struct HomeWidgetStore: Sendable {
         } catch CocoaError.fileReadNoSuchFile { return nil }
     }
 
-    /// Only the containing app changes this grant. Revoke before replacing any cards.
+    /// Only the containing app can change the widget grant. Revoke it before replacing cards.
     @discardableResult public func authorize(_ scope: String?) throws -> Bool {
         guard try readGrant() != scope else { return false }
         for file in [grant, snapshot] {
@@ -159,7 +157,6 @@ public struct HomeWidgetStore: Sendable {
         }
     }
 
-    /// Prepare bytes off the main actor; the host checks live authorization again before installation.
     public func stage(_ value: HomeWidgetSnapshot) throws -> URL {
         guard value.watching.count <= Self.cardLimit, value.upcoming.count <= Self.cardLimit else {
             throw CocoaError(.coderInvalidValue)
@@ -168,7 +165,8 @@ public struct HomeWidgetStore: Sendable {
         encoder.outputFormat = .binary
         let data = try encoder.encode(value)
         guard data.count <= Self.maximumBytes else { throw CocoaError(.coderInvalidValue) }
-        // An interrupted export must not leave an ungranted private image in the shared container.
+        // Stage outside the shared container so an interrupted export cannot leave a
+        // private image there without a grant.
         let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try data.write(to: staged, options: [.atomic, .completeFileProtection])
         return staged

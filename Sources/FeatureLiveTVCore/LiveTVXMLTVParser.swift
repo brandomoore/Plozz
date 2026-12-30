@@ -109,7 +109,6 @@ public struct LiveTVXMLTVParser: Sendable {
         )
     }
 
-    /// No-store account responses use the same station selection as the saved reader.
     func accountPrograms(
         data: Data, channels: [LiveTVPrototypeChannel], range: DateInterval, trustsGuideIDs: Bool
     ) throws -> [LiveTVPrototypeProgram] {
@@ -228,8 +227,6 @@ public struct LiveTVXMLTVParser: Sendable {
             : matcher.matching(channels: channels, guideChannels: guideChannels, overrides: overrides)
         var channelsByGuideID = matching.channelsByGuideID
         if indexGuideStations {
-            // Matching depends on the requested batch. Retain potential stations,
-            // then apply the unchanged matcher to that exact batch at query time.
             let ids = Set(channels.compactMap(\.guideID))
             let foldedIDs = Set(ids.map(LiveTVGuideMatcher.foldedGuideID))
             let names = Set(channels.map { matcher.normalizedDisplayName($0.guideName ?? $0.name) })
@@ -389,7 +386,6 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
         case .cacheFailed: category = "storage"
         default: category = (reason ?? failureReason).rawValue
         }
-        // XMLParser's error description can contain feed content and credentialed URLs.
         let code = parseErrorCode ?? parser.parserError.map { ($0 as NSError).code }
         PlozzLog.networking.error(
             "XMLTV_PARSE pass=\(pass.rawValue) outcome=failed reason=\(category)"
@@ -583,9 +579,6 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
                 }
                 if var previous = missingEndPrograms.removeValue(forKey: guideChannelID) {
                     missingEndTextBytes -= previous.textBytes
-                    // Missing stops are inferred only from the next valid start for the
-                    // same XMLTV channel, strictly increasing and at most six hours.
-                    // Out-of-order, final and discontinuous entries remain unscheduled.
                     if start > previous.start, start.timeIntervalSince(previous.start) <= 6 * 3_600 {
                         previous.end = start
                         previous.details.endWasInferred = true
@@ -661,7 +654,6 @@ private final class XMLTVDelegate: NSObject, XMLParserDelegate {
             if string.utf8.count > remaining {
                 truncatedDescription = true
                 truncatedDescriptions += 1
-                // Optional prose must not invalidate an otherwise usable schedule.
                 for scalar in string.unicodeScalars {
                     let size = String(scalar).utf8.count
                     guard size <= remaining else { break }
@@ -1001,8 +993,6 @@ extension LiveTVXMLTVParser {
 
 extension XMLTVDelegate {
     private func normalizedText(_ text: String) -> String? {
-        // Avoid allocating a substring per word for already-spaced ASCII prose.
-        // Non-ASCII and irregular whitespace retain Character's exact semantics.
         var storage = text
         let normalized: String? = storage.withUTF8 { bytes in
             var start = 0, end = bytes.count
@@ -1080,8 +1070,8 @@ public enum XMLTVDateParser {
             }
         }
         let year = integer(0, 4)
-        // XMLTV permits truncated timestamps; use the start of the specified
-        // period in its explicit offset (UTC when omitted), never device time.
+        // XMLTV allows partial timestamps and defaults to UTC, not device time. Missing
+        // fields start at the beginning of the specified period.
         let month = digits.count >= 6 ? integer(4, 2) : 1
         let day = digits.count >= 8 ? integer(6, 2) : 1
         let hour = digits.count >= 10 ? integer(8, 2) : 0
@@ -1323,14 +1313,11 @@ private final class EntityRejectingXMLInputStream: InputStream {
             failure = .cancelled
             return -1
         }
-        // Check cancellation between bounded reads, including long XML prologs.
         let count = source.read(buffer, maxLength: min(len, 64 * 1_024))
         guard count > 0 else { return count }
-        // Declarations are legal only in the prolog. Once XMLParser reports
-        // the real root, it rejects any later declaration as malformed XML.
         guard inspectDeclarations else { return count }
-        // XMLParser can silently skip external declarations on tvOS. Reject
-        // them before parsing, including UTF-16/32's zero-padded ASCII tokens.
+        // On tvOS, XMLParser can silently skip external declarations. Check before parsing
+        // and account for zero padding in UTF-16 and UTF-32.
         for byte in UnsafeBufferPointer(start: buffer, count: count) where byte != 0 {
             switch state {
             case .text:

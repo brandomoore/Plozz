@@ -3,7 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// The request-only season manager shared by Home and detail heroes.
 struct PlozziOSSeasonRequestSheet: View {
     @Environment(\.dismiss) private var dismiss
     let series: MediaItem

@@ -47,8 +47,6 @@ enum SearchSpelling {
                     words[index] = replacement
                     let title = words.joined(separator: " ")
                     guard typo.accepts(title) else { continue }
-                    // A swapped pair or a missed/doubled letter is stronger evidence
-                    // than replacing an arbitrary letter ("hallowen" vs "hallowed").
                     let common = zip(word, replacement).prefix(while: ==).count
                     let (long, short) = word.count > replacement.count ? (word, replacement) : (replacement, word)
                     let repeated = long.count != short.count && long.prefix(common).last == long.dropFirst(common).first
@@ -58,7 +56,7 @@ enum SearchSpelling {
                 return options
             }
             var options = alternatives(for: word)
-            // Some proper names exist only in the title-case system dictionary.
+            // The system dictionary recognizes some proper names only in title case.
             if options.isEmpty { options = alternatives(for: word.capitalized(with: locale)) }
             guard let best = options.values.min() else { return nil }
             let bestTitles = options.filter { $0.value == best }

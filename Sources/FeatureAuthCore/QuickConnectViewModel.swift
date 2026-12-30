@@ -2,11 +2,6 @@ import Foundation
 import Observation
 import CoreModels
 
-/// View model for the Quick Connect screen.
-///
-/// Owns the challenge lifecycle and exposes a simple `phase` the view renders.
-/// On success it hands back a `UserSession` via `onAuthenticated` so the parent
-/// coordinator can persist it and advance the session state machine.
 @MainActor
 @Observable
 public final class QuickConnectViewModel {
@@ -20,7 +15,6 @@ public final class QuickConnectViewModel {
 
     public private(set) var phase: Phase = .idle
 
-    /// How long each issued code stays valid; drives the on-screen countdown.
     public var codeLifetime: TimeInterval { service.timeout }
 
     private let service: QuickConnectService
@@ -35,10 +29,6 @@ public final class QuickConnectViewModel {
         self.onAuthenticated = onAuthenticated
     }
 
-    /// Starts (or restarts) the whole Quick Connect flow.
-    ///
-    /// Keeps a live code on screen indefinitely: as soon as one lapses without
-    /// approval it requests a fresh one, so the user never has to hit "retry".
     public func start() {
         flow?.cancel()
         phase = .requesting
@@ -63,7 +53,6 @@ public final class QuickConnectViewModel {
                     }
                 }
             } catch is CancellationError {
-                // Cancelled by the user; leave phase as-is (view is dismissing).
             } catch let error as AppError {
                 if Task.isCancelled || error == .cancelled { return }
                 self.phase = .error(error.userMessage)
@@ -79,9 +68,6 @@ public final class QuickConnectViewModel {
         case expired
     }
 
-    /// Races the approval poll against a wall-clock expiry watchdog. The
-    /// watchdog guarantees we regenerate at the deadline even if a poll request
-    /// stalls, so the screen can never get stranded on an expired code.
     private static func awaitApprovalOrExpiry(
         service: QuickConnectService,
         challenge: QuickConnectChallenge,
@@ -108,7 +94,6 @@ public final class QuickConnectViewModel {
         }
     }
 
-    /// Cancels any in-flight polling (Cancel button / view disappears).
     public func cancel() {
         flow?.cancel()
         flow = nil

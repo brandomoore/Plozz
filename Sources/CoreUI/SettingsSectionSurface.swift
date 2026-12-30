@@ -4,7 +4,6 @@ import SwiftUI
 
 extension ContainerValues {
     @Entry var settingsContentOwnsInsets = false
-    // The group inserts the padded row, not the content inside it.
     @Entry package var settingsRowTransition: AnyTransition = .opacity
 }
 
@@ -35,8 +34,6 @@ public enum MobileSettingsMetrics {
     public static let previewContentCornerRadius = CardGeometry.contentRadius
 }
 
-// A control's own inset can be nested inside a label or a described row.
-// The guide propagates through those wrappers to the group's layout.
 private enum SettingsControlPadding: AlignmentID {
     static func defaultValue(in dimensions: ViewDimensions) -> CGFloat { dimensions[.top] }
     static let alignment = VerticalAlignment(Self.self)
@@ -58,8 +55,8 @@ private enum MobileSettingsRowLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let row = subviews[0].dimensions(in: ProposedViewSize(width: proposal.width, height: nil))
-        // A centered chevron or selection number can sit a few points off
-        // the title's baseline. Only count a gap large enough for another line.
+        // A centered chevron or number can shift the baseline a few points even on a
+        // single-line row.
         let multiline = row[.lastTextBaseline] - row[.firstTextBaseline] >= 8
             && row[explicit: SettingsControlPadding.alignment] == nil
         let inset: CGFloat = switch self {
@@ -100,7 +97,6 @@ private struct SettingsRowSeparator: View {
                 .frame(height: 1 / displayScale)
                 .padding(.leading, max(MobileSettingsMetrics.rowInset, inset))
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                // Keep the hairline inside the row at fractional layout boundaries.
                 .offset(y: (floor(geometry.frame(in: .global).maxY * displayScale) / displayScale)
                     - geometry.frame(in: .global).maxY)
         }
@@ -125,7 +121,6 @@ private struct SettingsActionRowStyle: ButtonStyle {
 #endif
 
 public extension View {
-    /// Simple credential forms keep native placeholders and persistent accessible names.
     @ViewBuilder func settingsSignInFields() -> some View {
         #if os(iOS)
         textFieldStyle(SettingsSignInTextFieldStyle())
@@ -134,7 +129,6 @@ public extension View {
         #endif
     }
 
-    /// A single action owns its padded hit area; the containing group adds no second inset.
     @ViewBuilder func settingsActionRow() -> some View {
         #if os(iOS)
         buttonStyle(SettingsActionRowStyle())
@@ -152,8 +146,6 @@ public extension View {
         #endif
     }
 
-    /// Illustrations and stacked controls need the full text gutter above them,
-    /// rather than the compact vertical inset of a single-line native control.
     @ViewBuilder func settingsIllustratedRow() -> some View {
         #if os(iOS)
         settingsRowInsets(horizontal: MobileSettingsMetrics.rowInset, vertical: MobileSettingsMetrics.rowInset)
@@ -163,7 +155,6 @@ public extension View {
     }
 
     #if os(iOS)
-    /// Replaces the group's default insets for a row that lays out its own content.
     func settingsRowInsets(horizontal: CGFloat, vertical: CGFloat) -> some View {
         padding(.horizontal, horizontal)
             .padding(.vertical, vertical)
@@ -171,7 +162,6 @@ public extension View {
     }
     #endif
 
-    /// Use inside a control's label when it shares a row with other controls.
     @ViewBuilder func settingsControlTarget() -> some View {
         #if os(iOS)
         frame(minWidth: 44, minHeight: 44)
@@ -183,8 +173,6 @@ public extension View {
 }
 
 #if os(iOS)
-/// Only the value participates in the system menu transition. Forward taps
-/// elsewhere in this row to the same native control, not to the List cell.
 private struct SettingsMenuActivation: UIViewRepresentable {
     let valueFrame: CGRect
 
@@ -237,7 +225,6 @@ private struct SettingsMenuContentStyle: LabeledContentStyle {
 private extension View {
     func settingsMenuTarget() -> some View {
         labeledContentStyle(SettingsMenuContentStyle())
-            // Stacked accessibility layouts otherwise shrink to the wider of the two texts.
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlayPreferenceValue(MenuValueBounds.self) { anchor in
                 if let anchor {
@@ -314,7 +301,6 @@ public struct SettingsControlMenu<Content: View>: View {
 #endif
 
 public extension View {
-    /// Use `inset: false` inside composite rows that already supply their own margins.
     @ViewBuilder func settingsMenuPicker(inset: Bool = true) -> some View {
         #if os(iOS)
         pickerStyle(.menu)
@@ -345,7 +331,6 @@ public struct SettingsMenuValue: View {
     }
 }
 
-/// A native settings input with a persistent accessible name and optional save status.
 public struct SettingsInputRow<Input: View>: View {
     private let title: LocalizedStringResource
     private let status: Text?
@@ -415,7 +400,6 @@ public struct SettingsMenuLabel: View {
     }
 }
 
-/// A drill-in label inside a settings group; the group owns its content insets.
 public struct SettingsDisclosureLabel<Title: View, Value: View>: View {
     private let title: Title
     private let value: Value
@@ -443,9 +427,8 @@ public struct SettingsDisclosureLabel<Title: View, Value: View>: View {
     }
 }
 
-/// A group occupies one native List cell. On iOS, navigation beside other
-/// controls must use a Button and navigationDestination: a NavigationLink can
-/// claim the cell's primary action, including taps on a sibling picker's label.
+/// The group shares one iOS List cell, so a NavigationLink can intercept taps on a sibling picker's
+/// label. Use a Button with navigationDestination instead.
 public struct SettingsSectionGroup<Content: View, Footer: View>: View {
     @Environment(\.themePalette) private var palette
     private var isFirstCard = true
@@ -462,14 +445,8 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
     private let title: Text?
     private let content: Content
     private let footer: Footer
-    /// Optional control shown at the trailing edge of the header row.
-    ///
-    /// Type-erased so adding one doesn't change this type's generic signature,
-    /// which would touch every call site in the app. A header accessory is a
-    /// single small control, so the cost is irrelevant here.
     private let accessory: AnyView?
 
-    /// Section header that is app COPY — the common case, so literals still work.
     public init(
         _ title: LocalizedStringResource? = nil,
         @ViewBuilder content: () -> Content,
@@ -481,11 +458,6 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
         self.accessory = nil
     }
 
-    /// A section whose header carries an action — "Manage", "Edit", "See All".
-    ///
-    /// Sitting the control ON the header keeps it next to the rows it acts on.
-    /// The same button in the navigation bar is easy to miss, especially on iPad
-    /// where it ends up an entire pane away from its list.
     public init<Accessory: View>(
         _ title: LocalizedStringResource? = nil,
         @ViewBuilder accessory: () -> Accessory,
@@ -498,8 +470,6 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
         self.accessory = AnyView(accessory())
     }
 
-    /// Section header that is verbatim CONTENT — e.g. the legal/trademark
-    /// attribution sections, whose wording is deliberately not translated.
     public init(
         verbatim title: String,   // l10n:content — deliberately verbatim (legal/attribution headings)
         @ViewBuilder content: () -> Content,
@@ -595,7 +565,6 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
                 }
             }
             #if os(iOS)
-            // Subviews resolve their environment before the per-row modifiers are applied.
             .environment(\.settingsSearchRowOwnsHighlight, true)
             #endif
             .labelStyle(SettingsIconLabelStyle())
@@ -606,8 +575,6 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
             #else
             .buttonStyle(SettingsSectionButtonStyle())
             .toggleStyle(SettingsSwitchToggleStyle())
-            // A group is one List cell. Automatic pickers can claim the whole
-            // cell's primary action, stealing taps from sibling controls.
             .pickerStyle(.menu)
             #endif
             .settingsGroupSurface(cornerRadii: cardRadii)
@@ -652,7 +619,6 @@ public extension SettingsSectionGroup where Footer == EmptyView {
         self.init(verbatim: title, content: content, footer: { EmptyView() })
     }
 
-    /// Header-accessory variant for a section with no footer.
     init<Accessory: View>(
         _ title: LocalizedStringResource? = nil,
         @ViewBuilder accessory: () -> Accessory,

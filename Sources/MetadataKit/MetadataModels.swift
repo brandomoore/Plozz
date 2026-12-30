@@ -1,27 +1,16 @@
 import Foundation
 import CoreModels
 
-/// The visual role of a piece of artwork. Drives both which provider capability is
-/// queried and which CDN image size is requested.
 public enum ArtworkKind: String, Sendable, Hashable, CaseIterable {
-    /// Full-bleed wide background behind the detail hero (16:9 / banner).
     case hero
-    /// Vertical key art / poster (~2:3).
     case poster
-    /// A single 16:9 still for one episode (the real "episode thumbnail").
     case thumbnail
-    /// Transparent title/clear-logo PNG.
     case logo
 }
 
-/// A provider-agnostic, `Sendable` snapshot of everything a metadata provider
-/// needs to resolve artwork and descriptive metadata, normalized away from the backend shape.
-///
-/// Built once from a ``MediaItem`` so providers never re-derive the same fields
-/// (series-vs-episode title, season/episode numbers, the relevant external ids).
 public struct MetadataQuery: Sendable, Hashable {
-    /// Calendar reads have their own cache identity; they must never replace a
-    /// detail page's next-episode answer with an already-aired episode.
+    /// Calendar results can include past episodes, so they must not share the detail page's
+    /// next-episode cache key.
     public private(set) var scheduleStartDate: Date?
 
     public func forScheduleStarting(at date: Date) -> Self {
@@ -30,11 +19,10 @@ public struct MetadataQuery: Sendable, Hashable {
         return copy
     }
 
-    /// Keep the language tag until the provider is known: TVDB distinguishes
-    /// regions and scripts that TMDb's ISO 639-1 image tags cannot express.
+    /// Keep the full locale until provider selection. TVDB distinguishes regions and scripts
+    /// that TMDb image tags cannot express.
     public private(set) var artworkLocale: String
     public var artworkLanguage: String { Self.normalizedArtworkLanguage(artworkLocale) }
-    /// External text only; native server/NFO metadata is never translated.
     public private(set) var metadataLanguage: String
 
     public func forMetadataLanguage(_ identifier: String) -> Self {
@@ -55,23 +43,14 @@ public struct MetadataQuery: Sendable, Hashable {
 
     public let contentType: ContentType
     public let kind: MediaItemKind
-    /// The title to search by. For an episode/season this is the *series* title
-    /// (providers resolve show-level art, never an episode name).
     public let title: String  // l10n:content — media title used as an external-provider lookup key
     public let alternateTitle: String?
     public let year: Int?
     public let seasonNumber: Int?
     public let episodeNumber: Int?
     public let animeIDs: AnimeIDs
-    /// The full provider-id bag (TMDb/IMDb/TVDB/SeriesTmdb/…) for direct lookups.
     public let providerIDs: [String: String]
-    /// On-disk episode titles, when the caller scanned files itself. Lets a provider
-    /// settle a same-name collision by content — the only evidence available for a
-    /// show whose folder and filenames don't identify a premiere year. Empty for
-    /// a server-backed item, which already resolved its own identity.
     public let episodeHints: [SeriesEpisodeHint]
-    /// Extra, usually more specific titles to try before ``title`` (a generic folder
-    /// "Avatar" alongside the filenames' "Avatar The Last Airbender").
     public let titleAlternates: [String]
 
     public init(
@@ -106,10 +85,6 @@ public struct MetadataQuery: Sendable, Hashable {
         self.titleAlternates = titleAlternates
     }
 
-    /// Identity deliberately excludes ``episodeHints`` and ``titleAlternates``: they
-    /// describe how to break a tie, not what is being asked for. Two queries for the
-    /// same show are the same query whether or not the caller could offer help, so
-    /// gathering more hints must never split a cache entry or a dedupe key.
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.artworkLocale == rhs.artworkLocale
             && lhs.scheduleStartDate == rhs.scheduleStartDate
@@ -135,16 +110,6 @@ public struct MetadataQuery: Sendable, Hashable {
         hasher.combine(providerIDs)
     }
 
-    /// The same query asked about the **show** rather than one of its episodes.
-    ///
-    /// A Continue Watching slide is an episode, but "when is the next one" is a
-    /// property of the series. Left as-is, the episode's season/episode numbers land
-    /// in the cache key (`…|s2e10`), so it would neither reuse the schedule the
-    /// series detail page already fetched nor store anything the show could use —
-    /// one cache entry per episode, all of them answering the same question.
-    ///
-    /// Series-scoped ids are promoted over the episode's own, which identify the
-    /// episode and would resolve to the wrong record entirely.
     public var seriesScoped: Self {
         guard kind == .season || kind == .episode else { return self }
         var ids = providerIDs
@@ -172,14 +137,12 @@ public struct MetadataQuery: Sendable, Hashable {
         )
     }
 
-    /// Series-scoped id namespaces and the show-level namespace each supplies.
     private static let seriesIDPromotions: [(ProviderIDNamespace, ProviderIDNamespace)] = [
         (.seriesImdb, .imdb), (.seriesTmdb, .tmdb), (.seriesTvdb, .tvdb),
         (.seriesTvmaze, .tvmaze), (.seriesAniList, .aniList),
         (.seriesMal, .myAnimeList), (.seriesAniDB, .aniDB),
     ]
 
-    /// Only IDs explicitly attributed to the parent; the child's own IDs identify a different work.
     public static func parentSeriesIDs(in childIDs: [String: String]) -> [String: String] {
         var result: [String: String] = [:]
         for (series, base) in seriesIDPromotions {
@@ -188,8 +151,6 @@ public struct MetadataQuery: Sendable, Hashable {
         return result
     }
 
-    /// An episode-derived show may carry both SeriesTmdb and its promoted Tmdb.
-    /// The server's full show record needs only one copy to confirm that identity.
     public var logoSubjectIDs: [String: String] {
         guard kind == .series, !providerIDs.isEmpty else { return providerIDs.normalizedProviderIDs }
         var ids = providerIDs
@@ -201,7 +162,6 @@ public struct MetadataQuery: Sendable, Hashable {
         return ids.normalizedProviderIDs
     }
 
-    /// A copy carrying on-disk disambiguation evidence a file-scanning caller holds.
     public func offering(
         episodeHints: [SeriesEpisodeHint] = [],
         titleAlternates: [String] = []
@@ -224,8 +184,6 @@ public struct MetadataQuery: Sendable, Hashable {
         )
     }
 
-    /// Normalizes a ``MediaItem`` into a query: classifies its content type and
-    /// picks the show-level title for season/episode items.
     public init(_ item: MediaItem) {
         let type = ContentClassifier.classify(item)
         let showTitle: String
@@ -240,12 +198,8 @@ public struct MetadataQuery: Sendable, Hashable {
                 showTitle = item.title
             }
         } else {
-            // Keep explicit ids available for exact lookups, but make every
-            // provider's existing empty-title guard reject fuzzy matching.
             showTitle = ""
         }
-        // A series' premiere year distinguishes namesakes; a season or episode's
-        // production year says nothing about when its parent show premiered.
         let searchYear = [.movie, .video, .series].contains(item.kind) ? item.productionYear : nil
         self.init(
             contentType: type,
@@ -260,8 +214,6 @@ public struct MetadataQuery: Sendable, Hashable {
         )
     }
 
-    /// Whether the query is for the `tv` namespace (series/season/episode) rather
-    /// than `movie`.
     public var isTV: Bool {
         switch kind {
         case .movie, .video: return false
@@ -269,9 +221,6 @@ public struct MetadataQuery: Sendable, Hashable {
         }
     }
 
-    /// A stable cache identity for this query at a given ``ArtworkKind``: prefers a
-    /// concrete external id so two items for the same show share one cached lookup,
-    /// falling back to a normalized title (+year, +SxE for thumbnails).
     public func cacheKey(for kind: ArtworkKind) -> String {
         var parts: [String] = [contentType.rawValue, kind.rawValue]
         if let anilist = animeIDs.anilist { parts.append("anilist:\(anilist)") }
@@ -282,36 +231,16 @@ public struct MetadataQuery: Sendable, Hashable {
         if kind == .thumbnail, let s = seasonNumber, let e = episodeNumber {
             parts.append("s\(s)e\(e)")
         }
-        // Earlier logo selections could fall back to an unrelated language.
         if kind == .logo { parts.append("language-v2:\(artworkLanguage)") }
         return parts.joined(separator: "|")
     }
 }
 
-/// One source of artwork for a content type. Implementations are free, keyless,
-/// per-IP APIs wherever possible (so they scale to any number of users), with the
-/// optional TMDb tier behind a self-hostable proxy.
 public protocol ArtworkProvider: Sendable {
-    /// A short stable identifier, for logging/cache scoping.
     var id: String { get }
-    /// Returns a URL for `kind` art matching `query`, or `nil` if this provider
-    /// can't serve it. Must never throw — enrichment is always best-effort.
     func artworkURL(_ kind: ArtworkKind, for query: MetadataQuery) async -> URL?
-    /// Hero-only selection from the provider's usual artwork response, without
-    /// additional lookups: neutral portrait, neutral backdrop, then usable art.
     func portraitHeroURL(for query: MetadataQuery) async -> URL?
-    /// Existing title-bearing wide artwork, not a clean hero background or a composed logo.
     func landscapeCardURL(for query: MetadataQuery) async -> URL?
-    /// Ordered candidates for `kind`, best first, up to `limit`.
-    ///
-    /// A hero draws the show's logo over its backdrop, and the Home hero and the
-    /// detail page want *different* pictures — so a provider that holds several
-    /// needs a way to offer them. One answer per provider made that impossible:
-    /// both screens asked for `.hero`, got the same single URL, and the four
-    /// textless backdrops TMDb had already fetched were discarded one layer up.
-    ///
-    /// Defaults to the single answer ``artworkURL(_:for:)`` gives, so a provider
-    /// with only one picture needs no change and costs no extra request.
     func artworkURLs(_ kind: ArtworkKind, for query: MetadataQuery, limit: Int) async -> [URL]
 }
 

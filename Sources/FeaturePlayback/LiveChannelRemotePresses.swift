@@ -2,13 +2,6 @@
 import SwiftUI
 import UIKit
 
-/// The remote's dedicated Channel Up / Channel Down buttons.
-///
-/// tvOS delivers them as `.pageUp` / `.pageDown` presses — the Siri Remote has
-/// none, but TV remotes driving the Apple TV over HDMI-CEC and IR remotes do.
-/// SwiftUI has no command for them, so this watches the window the player is
-/// in, the same way `TVFocusActivityObserver` does, without consuming or
-/// redirecting any other press.
 struct LiveChannelRemotePresses: UIViewRepresentable {
     let isEnabled: Bool
     let channelUp: () -> Void

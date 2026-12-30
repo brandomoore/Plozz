@@ -9,7 +9,6 @@ import UIKit
 import AVKit
 #endif
 
-/// One retained decoder for both server streams and scheduled library programmes.
 @MainActor
 public final class LibraryLiveChannelEngine: LiveChannelEngine {
     public typealias LibrarySessionFactory =
@@ -99,8 +98,6 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     public var onSubtitleCues: (@MainActor ([SubtitleCue]) -> Void)?
     public var onSecondarySubtitleCues: (@MainActor ([SubtitleCue]) -> Void)?
     public var onLiveSourceReset: (@MainActor () -> Void)?
-    /// Invalidates programme-local tracks, subtitle cues and presentation timing.
-    /// Unlike onLiveSourceReset, this must not request a channel retune.
     public var onProgrammeChanged: (@MainActor () -> Void)?
     #if os(iOS)
     public var onPresentationLayerChanged: (() -> Void)? {
@@ -231,9 +228,6 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         return await finishOperation(next, stamp: stamp, id: id)
     }
 
-    /// Initial typed loads return their original error without a generic callback
-    /// preempting the caller's typed catch. Legacy Void APIs and later failures
-    /// publish once through status/onFailure; cancellation and gaps are nonfatal.
     private func finishOperation(
         _ next: Task<Void, Error>, stamp: UUID, id: UUID
     ) async -> Result<Void, Error> {
@@ -275,8 +269,6 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         }
     }
 
-    /// Every source waits for the preceding load AND teardown, including loads
-    /// whose provider ignores cancellation. No old task can stop a newer pane.
     @discardableResult
     private func invalidateSource(preserveDisplayMode: Bool) -> Task<Void, Never>? {
         generation = UUID()
@@ -386,7 +378,6 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         }
     }
 
-    // Library schedules own their cursor; a VOD seek is not a broadcast DVR.
     public func seek(to seconds: TimeInterval) async {
         guard hasSource, librarySession == nil else { return }
         _ = await operateOnCurrentSource { [self] in
@@ -599,7 +590,6 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         guard librarySession == nil else { return nil }
         return await underlyingEngine.liveScrubThumbnail(secondsIntoWindow: seconds, maxWidth: maxWidth)
     }
-    /// Playback Info reads the stream's variant, tracks and HLS logs off this.
     public var nowPlayingPlayer: AVPlayer? { underlyingEngine.nowPlayingPlayer }
     #if os(iOS)
     public func setLivePresentationContinuation(_ enabled: Bool) {

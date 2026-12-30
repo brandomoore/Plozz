@@ -6,39 +6,18 @@ import Observation
 import CoreModels
 import os
 
-/// Samples live playback metrics off the active `AVPlayer`/`AVPlayerItem` and
-/// publishes a `PlaybackDiagnostics` snapshot for the overlay.
-///
-/// Design notes:
-///  * **Never blocks the main actor.** Static, one-shot track info (codec, HDR,
-///    frame rate, natural size) is read with the async `load(_:)` APIs, which
-///    suspend rather than block. Per-tick reads (`presentationSize`,
-///    `loadedTimeRanges`) stay on the actor; potentially blocking log getters
-///    run in one coalesced background read, never in the UI's sampling tick.
-///  * Dynamic values are re-sampled ~1s. Original-file facts are loaded once;
-///    converted tracks are re-read asynchronously for late/changed formats.
-///  * The pure classification/formatting lives in `PlaybackDiagnostics`
-///    (CoreModels) so it can be unit-tested without a player.
 @MainActor
 @Observable
 public final class PlaybackDiagnosticsSampler {
-    /// The most recent snapshot, or `nil` before the first sample lands.
     public private(set) var latest: PlaybackDiagnostics?
 
     private weak var player: AVPlayer?
     private var playerProvider: (@MainActor () -> AVPlayer?)?
     private weak var stallItem: AVPlayerItem?
-    /// Original-playback baseline and immutable session/device facts.
     private var staticDiagnostics = PlaybackDiagnostics()
-    /// Live engine telemetry source (dropped frames / FPS / bitrate). Used to fill
-    /// the per-tick metrics on engines with no `AVPlayer` access log (Plozzigen).
     private var engineTelemetry: (@MainActor () -> EngineLiveTelemetry?)?
-    /// Live channels: the engine's view of the live session, completed here
-    /// from the item's access and error logs.
     @ObservationIgnored private var liveStream: (@MainActor () -> PlaybackDiagnostics.LiveStreamFacts?)?
     @ObservationIgnored private var liveRoute: (@MainActor () -> LiveChannelEngineRoute)?
-    /// Codec facts from the live item's current tracks, re-read every few
-    /// seconds because a variant switch can change them.
     @ObservationIgnored private var liveTracks = MediaSourceMetadata()
     @ObservationIgnored private var liveTracksTask: Task<Void, Never>?
     @ObservationIgnored private var liveTracksReadAt: Date?
@@ -46,8 +25,6 @@ public final class PlaybackDiagnosticsSampler {
     @ObservationIgnored private var logReader: @Sendable (AVPlayerItem) -> PlaybackLogSnapshot = PlaybackLogSnapshot.read
     @ObservationIgnored private var logReadTask: Task<Void, Never>?
     @ObservationIgnored private var logSnapshot: PlaybackLogSnapshot?
-    /// Engine-probed input facts, not a measurement of the display/HDMI output.
-    /// The probed range corrects provider hints for original-source playback.
     private var probedFacts: (@MainActor () -> EngineProbedSourceFacts?)?
     private var timerTask: Task<Void, Never>?
     private var staticInfoTask: Task<Void, Never>?
@@ -61,15 +38,9 @@ public final class PlaybackDiagnosticsSampler {
     @ObservationIgnored private var audioOutputReader: @MainActor () -> PlaybackDiagnostics.AudioOutput? =
         PlaybackAudioOutputReader.read
 
-    /// Last AVPlayer access-log stall count we logged, so a `remux-stall:` marker
-    /// is emitted once per NEW stall (the direct stutter signal correlated, in the
-    /// coordinator's --console capture, with the `remux-av:`/`remux-tput:` lines).
     private var lastLoggedStallCount = 0
     private static let playbackLog = Logger(subsystem: "com.thatcube.Plozz", category: "Playback")
 
-    /// `REMUX_STDOUT=1` mirrors the `remux-stall:` marker to stdout (prefixed
-    /// `PLZREMUX `) so `devicectl --console` captures it — os_log alone isn't
-    /// readable off a network-paired Apple TV on this toolchain.
     private static let mirrorsStandardOut: Bool =
         ProcessInfo.processInfo.environment["REMUX_STDOUT"] == "1"
 
@@ -95,22 +66,6 @@ public final class PlaybackDiagnosticsSampler {
         self.logReader = logReader
     }
 
-    /// Begins sampling `player`. Idempotent — restarts cleanly if called again.
-    ///
-    /// - Parameters:
-    ///   - player: the active player to sample.
-    ///   - mode: how the server delivers the stream (direct play / remux /
-    ///     transcode), shown verbatim in the overlay's Source row.
-    ///   - metadata: provider source facts (codec/HDR/channels/…). These are the
-    ///     baseline, corrected by engine-probed source range when available.
-    ///     For transcodes these live only in `originalSource`; primary video and
-    ///     audio fields come from the active rendition.
-    ///   - engineName: the engine decoding the stream (e.g. `AVPlayer`, `AetherEngine v7.44.0`),
-    ///     shown in the overlay so the user can see which engine is active.
-    ///
-    /// `playerProvider` follows engines that create or replace their internal
-    /// AVPlayer later. Software-only paths can still supply engine telemetry
-    /// without fabricating AVFoundation measurements.
     public func start(
         player: AVPlayer?,
         playerProvider: (@MainActor () -> AVPlayer?)? = nil,
@@ -158,7 +113,6 @@ public final class PlaybackDiagnosticsSampler {
         staticDiagnostics = base
         latest = staticDiagnostics
 
-        // Keep sampling even before a player exists and on software-only paths.
         if let item = player?.currentItem, mode != .transcode, liveStream == nil {
             let generation = generation
             staticInfoTask = Task { await loadStaticInfo(item: item, generation: generation) }
@@ -216,11 +170,6 @@ public final class PlaybackDiagnosticsSampler {
 
     // MARK: Dynamic (per-tick) sampling
 
-    /// Emits a `remux-stall:` os_log marker once per NEW AVPlayer stall recorded
-    /// in the access log, with the live throughput context (observed vs indicated
-    /// bitrate, buffered-ahead, position). A growing stall count alongside a low
-    /// observed bitrate is the throughput-starvation fingerprint; stalls with
-    /// healthy throughput point instead at a timeline-drift bug.
     private func logNewStalls(event: PlaybackLogSnapshot, item: AVPlayerItem) {
         guard let stalls = event.stalls else { return }
         guard stalls > lastLoggedStallCount else { return }
@@ -263,7 +212,6 @@ public final class PlaybackDiagnosticsSampler {
             streamMetadata = .init()
         }
 
-        // Per-tick AVFoundation metrics from whichever engine owns this item.
         if let item = player?.currentItem {
             if stallItem !== item {
                 stallItem = item
@@ -285,8 +233,6 @@ public final class PlaybackDiagnosticsSampler {
                 diagnostics.audioSampleRate = stream.audioSampleRate
                 diagnostics.audioBitrate = stream.audioBitrate
             }
-            // Source metadata resolution wins; only fall back to the rendered
-            // presentation size when the provider didn't report dimensions.
             if diagnostics.mode != .transcode, diagnostics.resolution == nil {
                 let size = item.presentationSize
                 if size.width > 0, size.height > 0 {
@@ -296,7 +242,6 @@ public final class PlaybackDiagnosticsSampler {
 
             updateLogs(item: item)
             if let event = logSnapshot {
-                // Plozzigen's loopback rate is not the media server's network rate.
                 if diagnostics.mode != .plozzigen, route == nil || route == .nativeHLS {
                     if let bitrate = event.indicatedBitrate, bitrate > 0 { diagnostics.indicatedBitrate = bitrate }
                     if let bitrate = event.observedBitrate, bitrate > 0 { diagnostics.observedBitrate = bitrate }
@@ -311,9 +256,6 @@ public final class PlaybackDiagnosticsSampler {
 
             diagnostics.bufferedSecondsAhead = bufferedSecondsAhead(in: item)
 
-            // Timeline + seek window: the key seek diagnostic. A throttled server
-            // HLS stream reports a small trailing seekable window; an app-owned
-            // stream reports the whole duration as seekable.
             let duration = item.duration.seconds
             if duration.isFinite, duration > 0 { diagnostics.durationSeconds = duration }
             let position = item.currentTime().seconds
@@ -331,8 +273,6 @@ public final class PlaybackDiagnosticsSampler {
                 logSnapshot?.apply(to: &live)
                 updateLiveTracks(item: item)
                 Self.applyLiveTracks(from: liveTracks, into: &diagnostics)
-                // HLS moves between variants, so the picture size is read
-                // every tick rather than kept from the first sample.
                 let size = item.presentationSize
                 if size.width > 0, size.height > 0 {
                     live.variantWidth = Int(size.width.rounded())
@@ -342,7 +282,6 @@ public final class PlaybackDiagnosticsSampler {
                 diagnostics.liveStream = live
             }
 
-            // Fall back to the live asset URL if the transport wasn't seeded at start.
             if diagnostics.streamTransport == nil, let urlAsset = item.asset as? AVURLAsset {
                 diagnostics.streamTransport = PlaybackDiagnostics.streamTransportFacts(url: urlAsset.url)
             }
@@ -352,8 +291,6 @@ public final class PlaybackDiagnosticsSampler {
             diagnostics.liveStream = live
         }
 
-        // Software decoders supply their own render metrics. An engine's encoded
-        // bitrate is deliberately not used as a network-throughput fallback.
         if let t = engineTelemetry?() {
             if diagnostics.mode == .plozzigen {
                 diagnostics.audioPipelineDescription = t.audioPipelineDescription
@@ -362,7 +299,6 @@ public final class PlaybackDiagnosticsSampler {
                 diagnostics.engineStatistics = t.statistics
             }
             diagnostics.audioDelivery = t.audioDelivery
-            // The engine retains session totals across internal AVPlayer item replacements.
             if let drops = t.droppedFrameCount, drops >= 0 {
                 diagnostics.droppedVideoFrames = drops
             }
@@ -378,8 +314,6 @@ public final class PlaybackDiagnosticsSampler {
             }
         }
 
-        // Original-source probes are not evidence of a converted rendition.
-        // Neither input range tells us the display's actual output mode.
         if diagnostics.mode != .transcode, liveStream == nil || player?.currentItem == nil, let f = probedFacts?() {
             if let range = f.range {
                 Self.applySourceRange(range, to: &diagnostics)
@@ -408,8 +342,6 @@ public final class PlaybackDiagnosticsSampler {
             }
         }
 
-        // System metrics refresh on every engine so a leak is visible on the
-        // Plozzigen (HDR/DoVi) path too.
         if includesSystemMetrics {
             Self.fillSystemMetrics(into: &diagnostics)
             if isSampling { diagnostics.audioOutput = audioOutputReader() }
@@ -420,8 +352,6 @@ public final class PlaybackDiagnosticsSampler {
         }
     }
 
-    /// A live item gains a new track at every seek and discontinuity, so the
-    /// newest enabled video and audio tracks are the ones playing.
     private func updateLiveTracks(item: AVPlayerItem) {
         guard liveTracksTask == nil,
               liveTracksReadAt.map({ Date().timeIntervalSince($0) >= 3 }) ?? true else { return }
@@ -529,9 +459,6 @@ public final class PlaybackDiagnosticsSampler {
         }
     }
 
-    /// Live process memory, thermal pressure, and leak-counter snapshot. These
-    /// distinguish a leak (memory / live counts climb, thermal flat) from
-    /// thermal throttling (thermal rises toward critical, memory flat).
     private static func fillSystemMetrics(into diagnostics: inout PlaybackDiagnostics) {
         diagnostics.memoryFootprintBytes = PlaybackInstrumentation.memoryFootprintBytes()
         diagnostics.thermalState = currentThermalLevel()
@@ -551,8 +478,6 @@ public final class PlaybackDiagnosticsSampler {
 
     private static func applySourceRange(_ range: SourceDynamicRange, to diagnostics: inout PlaybackDiagnostics) {
         diagnostics.hdr = hdrFormat(for: range)
-        // Keep richer matching tokens (e.g. DOVIWithHDR10) and explicit P7
-        // details; replace a conflicting token instead of publishing two ranges.
         if SourceDynamicRange.classify(videoRangeType: diagnostics.videoRangeType) != range {
             diagnostics.videoRangeType = rangeToken(for: range)
         }
@@ -567,8 +492,6 @@ public final class PlaybackDiagnosticsSampler {
         }
     }
 
-    /// Provider-agnostic range token, matching the `videoRangeType` strings the
-    /// rest of the pipeline uses (Jellyfin's vocabulary).
     private static func rangeToken(for range: SourceDynamicRange) -> String {
         switch range {
         case .sdr: return "SDR"
@@ -589,9 +512,6 @@ public final class PlaybackDiagnosticsSampler {
         }
     }
 
-    /// Live player state, combining the item's load status with the player's
-    /// time-control status so a black-screen failure or a buffering stall is
-    /// visible in the overlay.
     private static func playbackStateText(item: AVPlayerItem, player: AVPlayer?) -> String {   // l10n:content — playback diagnostic
         switch item.status {
         case .failed:
@@ -616,7 +536,6 @@ public final class PlaybackDiagnosticsSampler {
         }
     }
 
-    /// Seconds of contiguous media buffered ahead of the current position.
     private func bufferedSecondsAhead(in item: AVPlayerItem) -> Double? {
         let current = item.currentTime().seconds
         guard current.isFinite else { return nil }
@@ -650,13 +569,9 @@ public final class PlaybackDiagnosticsSampler {
                     desc,
                     extensionKey: kCMFormatDescriptionExtension_TransferFunction
                 ) as? String
-                // Provider source facts are authoritative; only fill from the
-                // (possibly transcoded) asset when the provider gave us nothing.
                 if info.videoCodec == nil {
                     info.videoCodec = PlaybackDiagnostics.friendlyCodecName(codec)
                 }
-                // A transcoded asset cannot establish the original source range.
-                // Codec/PQ alone also cannot distinguish HDR10 from HDR10+.
                 if info.mode != .transcode, info.hdr == .unknown {
                     info.hdr = PlaybackDiagnostics.classifyHDR(videoCodec: codec, transferFunction: transfer)
                 }
@@ -672,9 +587,6 @@ public final class PlaybackDiagnosticsSampler {
 
         if let audioTrack = try? await asset.loadTracks(withMediaType: .audio).first,
            let descriptions = try? await audioTrack.load(.formatDescriptions), let desc = descriptions.first {
-            // Provider source facts are authoritative; only fill from the played
-            // (possibly transcoded) asset when the provider gave us nothing, so
-            // the overlay still surfaces the active audio format / channel layout.
             if info.audioCodec == nil {
                 let codec = Self.fourCCString(CMFormatDescriptionGetMediaSubType(desc))
                 info.audioCodec = PlaybackDiagnostics.friendlyCodecName(codec)
@@ -695,7 +607,6 @@ public final class PlaybackDiagnosticsSampler {
 
     // MARK: Device / disk facts (queried once)
 
-    /// Populates the device model, physical memory, and free/total disk space.
     private static func fillDeviceInfo(into diagnostics: inout PlaybackDiagnostics) {
         diagnostics.deviceModel = deviceModelName()
         diagnostics.deviceMemoryBytes = Int64(ProcessInfo.processInfo.physicalMemory)
@@ -716,8 +627,6 @@ public final class PlaybackDiagnosticsSampler {
         }
     }
 
-    /// Friendly Apple TV model name from the hardware identifier (e.g.
-    /// `AppleTV14,1` → `Apple TV 4K (3rd gen)`).
     private static func deviceModelName() -> String {   // l10n:content — hardware model identifier
         var systemInfo = utsname()
         uname(&systemInfo)
@@ -731,12 +640,10 @@ public final class PlaybackDiagnosticsSampler {
         case "AppleTV11,1": return "Apple TV 4K (2nd gen)"
         case "AppleTV14,1": return "Apple TV 4K (3rd gen)"
         default:
-            // Simulators report e.g. "arm64"/"x86_64"; show something sensible.
             return identifier.isEmpty || identifier.contains("64") ? "Apple TV" : identifier
         }
     }
 
-    /// Renders a CoreMedia FourCC code as its ASCII tag (e.g. `hvc1`).
     private static func fourCCString(_ code: FourCharCode) -> String {
         let bytes: [UInt8] = [
             UInt8((code >> 24) & 0xFF),

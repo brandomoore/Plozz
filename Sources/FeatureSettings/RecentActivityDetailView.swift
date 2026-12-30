@@ -4,17 +4,8 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 
-/// Full-page, scrollable view of the recent-activity log.
-///
-/// Previously this lived as one giant panel inside the Help & Diagnostics page.
-/// On tvOS that panel was a single focus target: the user could land on it but
-/// not scroll *within* it, so anything past the first screenful was unreadable,
-/// and the fixed panel height forced the text small. Here every line is its own
-/// focusable row, so pressing down walks the log and the `ScrollView` follows —
-/// giving a proper, readable console. Newest entries are shown first.
-///
-/// Local messages may contain configuration or content details. Submitted reports
-/// use a separate allowlisted representation, never these displayed messages.
+/// Local messages can contain configuration or content details. Submit only the separate
+/// allowlisted report fields.
 struct RecentActivityDetailView: View {
     @Bindable var crashReporting: CrashReportingSettingsModel
     let crashReportingConfigured: Bool
@@ -22,12 +13,10 @@ struct RecentActivityDetailView: View {
     private let entries = PlozzLog.recentEntries(limit: 500)
     @State private var selectedCategory: String? = nil
 
-    /// Distinct categories present in the log, for the filter chips.
     private var categories: [String] {
         Array(Set(entries.map(\.category))).sorted()
     }
 
-    /// Newest-first entries after applying the category filter.
     private var filtered: [PlozzLog.LogEntry] {
         entries.reversed().filter { selectedCategory == nil || $0.category == selectedCategory }
     }
@@ -59,8 +48,6 @@ struct RecentActivityDetailView: View {
         .scrollClipDisabled()
     }
 
-    /// Focusable filter chips (All + one per category) so the log can be narrowed
-    /// to just "sync" or "networking" on the TV.
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 12) {
@@ -87,7 +74,6 @@ struct RecentActivityDetailView: View {
         }
     }
 
-    /// Submit filtered technical evidence, not the displayed free-form messages.
     private var sendSection: some View {
         SendDiagnosticsCard(
             sharingEnabled: $crashReporting.isEnabled,
@@ -96,10 +82,6 @@ struct RecentActivityDetailView: View {
     }
 }
 
-/// One log line, rendered as a focusable console row so the page scrolls on
-/// tvOS. Uses the same soft, theme-tinted outline focus look as the rest of
-/// Settings (avatars / cast tiles / focusable panels) rather than inverting
-/// contrast, and shows the full message (wrapping, never truncated).
 private struct RecentActivityRow: View {
     let entry: PlozzLog.LogEntry
 
@@ -158,7 +140,6 @@ private struct RecentActivityRow: View {
     }
 }
 
-/// A focusable filter chip for the tvOS Recent Activity log.
 private struct RecentActivityFilterChip: View {
     let title: String   // l10n:content — log category identifier
     let isSelected: Bool

@@ -2,8 +2,6 @@ import Foundation
 import os
 import zlib
 
-/// A packed journal record must save at least half its payload. Charging that
-/// half even when the file is smaller also bounds the work to reopen the journal.
 enum LiveTVJournalPayload {
     static let journalLimit = 128 * 1_024 * 1_024
     static let unpackedLimit = journalLimit * 2
@@ -48,7 +46,6 @@ enum LiveTVJournalPayload {
     }
 }
 
-/// Worker-written backing, immutable after publication; never an authoritative sync store.
 final class LiveTVPortableRecordStorage: @unchecked Sendable {
     static let maximumResidentBytes = 4 * 1_024 * 1_024
     static let maximumStoredBytes = LiveTVJournalPayload.unpackedLimit

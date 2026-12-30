@@ -1,12 +1,8 @@
 import Foundation
 
-/// Marker for non-secret values that may be persisted in durable local state.
-///
-/// Credentials, private keys, authorization headers, and signed URLs must use
-/// their dedicated credential stores instead of conforming to this protocol.
+/// This store is for non-secret state only, even when backed by Keychain. Credentials, private
+/// keys, authorization headers and signed URLs belong in credential stores.
 public protocol DurableLocalStateValue: Codable, Sendable {
-    /// Stable, developer-owned schema identity. Never derive this from a Swift
-    /// type name, which can change after a module or symbol rename.
     static var durableLocalStateSchemaID: String { get }
 }
 
@@ -88,8 +84,8 @@ public struct DurableLocalStateKey: Hashable, Sendable {
         let components = [collection.rawValue, scope.kind]
             + scope.identifiers.map(Self.encodedComponent)
             + [Self.encodedComponent(recordID)]
-        // This address format is permanent. Payload schema evolution belongs in
-        // the versioned envelope, not in the Keychain lookup key.
+        // Changing the Keychain address strands existing records. Version the payload
+        // envelope instead.
         return "com.plozz.local-state." + components.joined(separator: ".")
     }
 
@@ -121,12 +117,6 @@ extension DurableLocalStateKey: CustomStringConvertible, CustomDebugStringConver
     public var debugDescription: String { description }
 }
 
-/// Bounded, versioned storage for non-recreatable local state.
-///
-/// Production injects a user-independent `KeychainStore` configured with
-/// `keychainService`, keeping this non-secret state physically separate from
-/// credentials. Missing records return `nil`; corrupt or unsupported records
-/// throw so callers cannot silently replace durable state with an empty value.
 public final class DurableLocalStateStore: @unchecked Sendable {
     public static let keychainService = "com.plozz.app.local-state"
     public static let defaultMaximumPayloadBytes = 256 * 1024

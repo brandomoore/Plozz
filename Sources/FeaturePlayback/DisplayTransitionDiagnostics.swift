@@ -6,8 +6,6 @@ import SwiftUI
 import AVKit
 #endif
 
-/// Opt-in `PLZXHAND DISPLAY` lines that time display-mode switches and the black
-/// veils covering them. Silent unless hand-off diagnostics are enabled.
 enum DisplayTransitionDiagnostics {
     static func emit(_ event: @autoclosure () -> String) {
         guard HandoffDiagnostics.isEnabled else { return }
@@ -26,8 +24,6 @@ enum DisplayTransitionDiagnostics {
 }
 
 public extension View {
-    /// Records every display-mode switch for the app's lifetime, including the
-    /// switch back after the player has been dismissed.
     func displayModeSwitchDiagnostics() -> some View {
         #if os(tvOS)
         self

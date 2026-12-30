@@ -2,13 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Keeps every connected tracker's Dropped list in step with the active
-/// profile's dropped shows.
-///
-/// A pass runs when the watchlist prepares or refreshes (launch, profile
-/// switch, returning to the app) and shortly after the viewer drops or undrops
-/// something here or on another device. Changes that came from a tracker don't
-/// start another pass.
 @MainActor
 public final class DroppedShowTrackerRuntime {
     public static let shared = DroppedShowTrackerRuntime()
@@ -29,8 +22,6 @@ public final class DroppedShowTrackerRuntime {
         engine = DroppedShowTrackerSync(model: model, defaults: defaults)
     }
 
-    /// Points the runtime at a shell's trackers. `isReady` is false while the
-    /// trackers still hold another profile's credentials or the profile is locked.
     public func attach(
         destinations: @escaping @MainActor () -> [any DroppedShowDestination],
         isReady: @escaping @MainActor () -> Bool,
@@ -51,7 +42,6 @@ public final class DroppedShowTrackerRuntime {
         }
     }
 
-    /// Runs a pass after `delay`, replacing any pass already waiting.
     public func requestSync(after delay: Duration = .zero) {
         scheduled?.cancel()
         scheduled = Task { [weak self] in
@@ -110,7 +100,6 @@ public final class DroppedShowTrackerRuntime {
 }
 
 package extension TrackerServices {
-    /// Trackers with a Dropped list Plozz can read and change.
     var droppedShowDestinations: [any DroppedShowDestination] {
         let peers: [(any DroppedShowDestination)?] = [
             trakt.watchlistDestination, simkl.watchlistDestination,

@@ -14,7 +14,6 @@ public struct LiveTVGuideSlot: Identifiable, Equatable, Sendable {
 }
 
 public enum LiveTVGuideTimeline {
-    /// Clip overlaps and retain empty intervals so every row shares the same clock.
     public static func slots(
         programs: [LiveTVPrototypeProgram],
         from start: Date,

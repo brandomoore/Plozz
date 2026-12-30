@@ -2,7 +2,6 @@ import CoreModels
 import Foundation
 import Observation
 
-/// View-scoped metadata state, separate from playable episodes and their cache.
 @Observable
 @MainActor
 final class SeasonEpisodeRosterModel {

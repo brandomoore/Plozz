@@ -4,10 +4,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Weekly trends and recent popular releases, plus verified currently airing TV.
-/// Application authentication only: no TMDb account or watch-history upload.
-/// API: https://developer.themoviedb.org/reference/discover-movie
-/// and https://developer.themoviedb.org/reference/discover-tv.
 public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
     public let source: HeroDiscoverySource = .tmdb
     public let usesTitleSeeds = false
@@ -24,8 +20,6 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
 
     public var isEnabled: Bool { access.isEnabled }
 
-    /// Only for a server promotion carrying the advertised movie's title and
-    /// release year. Never use a trailer filename or the first search hit.
     public func promotedMovie(title: String, year: Int) async throws -> MediaItem? {
         let key = MediaItemIdentity.normalizedTitle(title)
         guard isEnabled, !key.isEmpty, (1888...9999).contains(year) else { return nil }
@@ -99,7 +93,6 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
         return Self.interleaved(recent, limit: request.limit)
     }
 
-    /// Dedicated browse feeds do not apply Home's recent-release cutoff.
     public func browse(
         _ feed: DiscoverFeed, page: Int = 1, language: String = "en",
         region: String? = Locale.current.region?.identifier, now: Date = Date()
@@ -235,8 +228,6 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
             }
             feeds.append(Feed(path: "3/discover/\(movie ? "movie" : "tv")", kind: kind, query: query))
         }
-        // This endpoint verifies episodes airing in the next seven days; a show's
-        // original premiere remains unchanged even when an older series qualifies.
         feeds.append(Feed(
             path: "3/tv/on_the_air", kind: .series,
             query: common + [URLQueryItem(name: "timezone", value: "UTC")],

@@ -290,7 +290,6 @@ struct LiveTVHiddenChannelManagementView: View {
             LiveTVOrganizationFailure(model: model)
             SettingsSectionGroup {
                 TextField("Find a hidden channel", text: $query).autocorrectionDisabled()
-                // Keep the group's full-row sizing outside the native button's accessibility bounds.
                 HStack {
                     Button("Reset category and region visibility") {
                         guard canMutate() else { return }

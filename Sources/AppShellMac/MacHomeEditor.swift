@@ -65,8 +65,6 @@ final class MacHomeEditor {
     }
 }
 
-/// Home may omit empty rows and shuffle the rest. Only the manual order
-/// participates in a move, including when discovery finishes during a drag.
 @MainActor
 struct MacHomeArrangement {
     let editor: MacHomeEditor
@@ -138,7 +136,6 @@ struct MacHomeArrangement {
             editor.library.hero.settings.isEnabled = visible
             return
         }
-        // Another card can finish collapsing first. Apply this ID to the latest order.
         let sections = currentSections
         guard let change = OrderedVisibilityList.applying(visible ? .show : .hide, to: choice.id, in: sections) else { return }
         if !visible, let index = sections.enabled.firstIndex(of: choice.id) {
@@ -177,8 +174,6 @@ extension View {
     }
 }
 
-/// The card margins replace the paging-arrow gutter, keeping the same
-/// available width for the live posters and the trailing peek.
 struct MacHomeEditCard<Content: View>: View {
     let arrangement: MacHomeArrangement?
     let choice: HomeRowChoice?
@@ -241,7 +236,6 @@ struct MacHomeEditCard<Content: View>: View {
         .scaleEffect(removing ? 0.94 : 1)
         .opacity(removing ? 0 : 1)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: removing)
-        // Shrink the document with the gap so AppKit doesn't snap to a new bottom.
         .padding(.bottom, removing ? -height : MacPageLayout.sectionSpacing)
         .allowsHitTesting(!removing)
         .accessibilityHidden(removing)

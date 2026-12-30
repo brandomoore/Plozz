@@ -114,7 +114,6 @@ struct MacBrowseLinks<Route: Hashable, Content: View>: View {
     private var returnID: String? {
         guard let origin else { return nil }
         guard let itemIDs, let index = origin.index, !itemIDs.contains(origin.id) else { return origin.id }
-        // A watch filter may remove the selected title while Details is open.
         return itemIDs.isEmpty ? nil : itemIDs[min(index, itemIDs.count - 1)]
     }
 
@@ -133,7 +132,6 @@ struct MacBrowseLinks<Route: Hashable, Content: View>: View {
                 focused = returnID
             }
             .onChange(of: focused) { previous, id in
-                // The native stack can give the first visible card focus after the pop.
                 guard let origin, path?.wrappedValue.count == origin.depth, id != nil else { return }
                 if previous == nil { focused = returnID }
                 self.origin = nil

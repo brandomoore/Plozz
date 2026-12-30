@@ -18,7 +18,8 @@ public enum LiveTVSourcesStoreError: Error, Equatable, Sendable, LocalizedError 
     }
 }
 
-/// Playlist and guide addresses may include query credentials. Never persist them in UserDefaults.
+/// Playlist and guide URLs can carry credentials in their query strings and must stay out of
+/// UserDefaults.
 public final class LiveTVSourcesStore: LiveTVSourcesStoring, @unchecked Sendable {
     public static let baseKey = "com.plozz.liveTV.sources"
     private let secureStore: any SecureStoring
@@ -67,7 +68,6 @@ public final class LiveTVSourcesStore: LiveTVSourcesStoring, @unchecked Sendable
         }
         lock.lock()
         defer { lock.unlock() }
-        // Refuse a write even when a caller skipped load or the secure store became unreadable.
         _ = try loadLocked()
         do {
             try secureStore.setString(value, for: key)

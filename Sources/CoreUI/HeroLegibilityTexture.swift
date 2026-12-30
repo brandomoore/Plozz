@@ -1,8 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Pre-rendered alpha for the shared Home/detail legibility treatment. Only the image
-/// shading is baked; the theme's opaque black/white tone stays live.
 public struct HeroLegibilityTexture: View {
     private let tone: Color
     private let extendsLeadingFade: Bool

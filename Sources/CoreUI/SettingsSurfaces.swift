@@ -70,7 +70,6 @@ public extension EnvironmentValues {
         set { self[SettingsWorkspaceKey.self] = newValue }
     }
 
-    /// The navigation owner supplies its focus-aware Back control; the page hosts it inside its scroll content.
     var settingsPageBackButton: AnyView? {
         get { self[SettingsPageBackButtonKey.self] }
         set { self[SettingsPageBackButtonKey.self] = newValue }
@@ -120,7 +119,6 @@ public struct PlozzDialogBackdrop: View {
     @Environment(\.themePalette) private var palette
     private let minimumOpacity: Double
 
-    /// Preserve a dialog's existing stronger backdrop when adopting the shared theme.
     public init(minimumOpacity: Double = 0) {
         self.minimumOpacity = minimumOpacity
     }
@@ -132,15 +130,6 @@ public struct PlozzDialogBackdrop: View {
     }
 }
 
-/// A hairline separator that uses the palette's shared ``ThemePalette/separator``
-/// token instead of SwiftUI's default `Divider()` (whose OS separator colour is
-/// brighter than the app's surface hairlines, so it clashes with card edges —
-/// especially in OLED). Use this for dividers *inside* elevated surfaces.
-///
-/// Thickness is a fixed **1pt**, matching the `lineWidth: 1` used on the surface
-/// borders. A true `1/displayScale` hairline would antialias to a sub-point line
-/// that reads noticeably *dimmer* than the 1pt card edge even at the same colour,
-/// so the two are pinned to the same weight to look like one family.
 public struct PlozzDivider: View {
     @Environment(\.themePalette) private var palette
 
@@ -153,10 +142,6 @@ public struct PlozzDivider: View {
     }
 }
 
-/// Renders a surface at a given elevation rung using the palette's shared
-/// ``SurfaceStyle`` table — a fill, an optional hairline border (OLED), and an
-/// optional drop shadow (light / dark overlays). Shared by app-owned settings
-/// groups, detail cards and dialogs so both platforms resolve the same theme.
 private struct PlozzSurfaceModifier<SurfaceShape: InsettableShape>: ViewModifier {
     @Environment(\.themePalette) private var palette
     #if os(iOS)
@@ -198,10 +183,6 @@ private struct PlozzSurfaceModifier<SurfaceShape: InsettableShape>: ViewModifier
     }
 }
 
-/// Applies the surface's drop shadow only when one is defined, so borderless
-/// dark/OLED raised surfaces don't pay for an invisible shadow layer. Shared so
-/// both the `plozzSurface` modifier and the focusable-card path render shadows
-/// identically.
 struct OptionalSurfaceShadow: ViewModifier {
     let shadow: SurfaceShadow?
 
@@ -238,7 +219,6 @@ private struct SettingsGroupSurface<SurfaceShape: InsettableShape>: ViewModifier
 }
 
 #if os(iOS)
-/// Reuse one texture of the page's artwork gradient for solid, movable cards.
 package struct HomeEditCardSurfaces: ViewModifier {
     @Environment(\.ambientBackdropModel) private var ambient
     @Environment(\.artworkGradientTintSaturation) private var saturation
@@ -280,13 +260,10 @@ package extension View {
 #endif
 
 public extension View {
-    /// Shares the Settings backdrop with native cards' page-aligned surface.
     func settingsPageBackground(paintsDialogBackground: Bool = false) -> some View {
         modifier(SettingsPageBackgroundModifier(paintsDialogBackground: paintsDialogBackground))
     }
 
-    /// Paints an elevated surface behind this view at the given rung, using the
-    /// palette's shared elevation table.
     func plozzSurface(_ level: SurfaceLevel, cornerRadius: CGFloat) -> some View {
         modifier(PlozzSurfaceModifier(
             level: level, shape: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)

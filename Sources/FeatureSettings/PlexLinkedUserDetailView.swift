@@ -3,12 +3,8 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Settings → Plex User picker.
-///
-/// Lists the Plex Home users reachable from each signed-in Plex account, with
-/// the user's real Plex avatar, so the user can change which Plex Home user
-/// the active profile plays as. The runtime authenticates the requested user
-/// before saving the mapping, including when the target is the account owner.
+/// Authenticate the target Plex Home user before saving the mapping, even when switching to the
+/// account owner.
 struct PlexLinkedUserDetailView: View {
     let scope: ProfileLibrariesScope
     let accountID: String
@@ -25,13 +21,6 @@ struct PlexLinkedUserDetailView: View {
         canManage() ? plexAccounts.first { $0.id == accountID } : nil
     }
 
-    /// Signing in a SECOND Plex account on this server.
-    ///
-    /// Different from the Home users above, which all belong to the one account
-    /// listed. Someone whose Plex login isn't in that Home — a housemate with
-    /// their own Plex account and their own watchlist — has to sign in, and this
-    /// is where they'd come looking. Mirrors the Jellyfin/Emby page so both
-    /// providers answer "who am I here?" the same way.
     @ViewBuilder
     private func addAccountPanel(_ account: Account) -> some View {
         SettingsPanel {
@@ -60,8 +49,6 @@ struct PlexLinkedUserDetailView: View {
                         title: "On \(account.server.name)",
                         footer: "PIN-protected users must unlock when their Plozz profile becomes active."
                     ) {
-                        // Rows separated by a gap rather than flush dividers so
-                        // the focus lift doesn't paint over a divider line.
                         VStack(spacing: 14) {
                             ownerRow(admin: admin, account: account)
                             if loading && users.isEmpty {
@@ -118,7 +105,6 @@ struct PlexLinkedUserDetailView: View {
             scope.onSelectPlexHomeUser(account.id, admin)
         } label: {
             if let admin {
-                // Same shared row as the managed users, flagged as the owner.
                 PlexHomeUserRow(
                     user: admin, account: account,
                     showsOwnerBadge: true,

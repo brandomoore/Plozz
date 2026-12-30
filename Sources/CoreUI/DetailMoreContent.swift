@@ -27,7 +27,6 @@ private struct DetailReaderHeightKey: PreferenceKey {
     }
 }
 
-/// The existing About reader surface, shared by every detail expansion.
 struct DetailReaderCard<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var contentHeight: CGFloat = 0

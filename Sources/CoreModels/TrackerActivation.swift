@@ -7,7 +7,6 @@ public protocol TrackerActivationControlling: AnyObject {
     func setTrackerEnabled(_ enabled: Bool) throws
 }
 
-/// Opaque identity for capturing playback to the currently enabled grant.
 public protocol TrackerPlaybackAdmitting: Sendable {
     var playbackAdmissionID: String? { get }
 }
@@ -27,13 +26,9 @@ package enum TrackerPlaybackAdmissions {
     }
 }
 
-/// Playback adapters are also created independently of Settings, sometimes before
-/// the profile is connected. Consult the persisted grant at capture and dispatch,
-/// rather than copying a switch value into a player or an outbox at construction.
 @Observable
 package final class TrackerActivationStore: @unchecked Sendable {
     @TaskLocal package static var capturedAdmissions: [String: String]?
-    /// External playback may report an earlier stop after returning to Plozz.
     @TaskLocal package static var eventDate: Date?
     private let tracker: String
     private let defaults: UserDefaults
@@ -63,8 +58,6 @@ package final class TrackerActivationStore: @unchecked Sendable {
         lock.withLock { TrackerActivationStore(tracker, namespace: namespace, defaults: defaults, defaultEnabled: defaultEnabled) }
     }
 
-    /// The legacy grant is enabled without a migration. Each re-enable mints a
-    /// different admission, invalidating undelivered work from before the pause.
     package func admission(for identity: @autoclosure () -> String?) -> String? {
         lock.withLock { identity().flatMap(currentAdmission) }
     }
@@ -103,8 +96,8 @@ package final class TrackerActivationStore: @unchecked Sendable {
         write(enabled, identity: identity)
     }
 
-    /// Status/credential refresh must not call this. A successful explicit pairing
-    /// starts a fresh interval, even if the provider returned the same account.
+    /// Only explicit pairing starts a new admission interval, even for the same account.
+    /// Credential and status refreshes must leave pending work valid.
     @MainActor package func didConnect(_ identity: String) {
         write(true, identity: identity)
     }

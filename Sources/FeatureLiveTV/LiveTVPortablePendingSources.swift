@@ -2,9 +2,8 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Sources-page section for peer descriptors that cannot be transferred safely.
-/// Entering the address locally keeps the portable source ID, so its saved
-/// channel preferences are not detached by a second, newly minted source.
+/// Saved channel preferences refer to the portable source ID, so assigning a new ID during local
+/// setup detaches them.
 public struct LiveTVPortablePendingSources: View {
     private let directory: URL
     private let sourceStore: any LiveTVSourcesStoring
@@ -192,8 +191,6 @@ private struct LiveTVPortablePlaylistSetup: View {
                     guideLookbackDays: descriptor.guideLookbackDays ?? 1,
                     guideLookaheadDays: descriptor.guideLookaheadDays ?? 7
                 ))
-                // Explicit setup preserves paused state and never manufactures a
-                // parental approval. The source-level approval action remains visible.
                 try sourceStore.save(configuration)
                 onChange()
             }

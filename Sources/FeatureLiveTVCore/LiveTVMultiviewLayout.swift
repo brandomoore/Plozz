@@ -2,7 +2,6 @@ import CoreModels
 import Foundation
 
 extension LiveTVMultiviewLayout {
-    /// Slots are in display order, with the main picture first.
     package func slot(index: Int, count: Int, in area: CGRect, corner: LiveTVMultiviewCorner,
                       insetSize: LiveTVMultiviewInsetSize) -> CGRect {
         guard count > 1 else { return area }

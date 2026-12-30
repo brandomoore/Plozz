@@ -45,7 +45,6 @@ public struct PlaybackControlsDelayControl: View {
                 }
                 .frame(minHeight: 44)
                 .background(alignment: .bottom) {
-                    // Native ticks attract the thumb even between steps. These are guides only.
                     HStack(spacing: 0) {
                         ForEach(0...Int(PlaybackControlsDelay.range.upperBound), id: \.self) { second in
                             if second > 0 { Spacer(minLength: 0) }

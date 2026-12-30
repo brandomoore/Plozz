@@ -203,8 +203,6 @@ public actor MDBListWatchlistDestination: WatchlistBatchApplying {
                 try await client.writeWatchlist(included, items: Array(Set(items)))
                 return items.map { _ in .success(()) }
             } catch MDBListCatalogError.unconfirmedWrite {
-                // The API gives counts, not per-title failures. A retry after an
-                // interrupted removal can also report zero changes.
                 let entries = try await fetch()
                 return items.map { item in
                     entries.contains(where: item.matches) == included ? .success(()) : .failure(.unsupportedIdentity)

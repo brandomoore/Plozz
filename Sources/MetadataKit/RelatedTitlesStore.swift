@@ -1,16 +1,7 @@
 import CoreModels
 import Foundation
 
-/// One cached answer to "what is related to this title".
 public struct RelatedTitlesRecord: Codable, Sendable, Equatable {
-    /// Bump when the shape or the provider chain changes meaningfully: a record
-    /// written earlier still satisfies its TTL, so it would be served — stale —
-    /// until that expired days later.
-    ///
-    /// v2: every provider is now merged rather than the chain stopping at the first
-    /// to fill the row. A v1 record for an anime holds AniList-only results, which
-    /// no Shoko/Jellyfin library can verify by id, and would have kept that row
-    /// empty for a week after the fix.
     public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
@@ -42,11 +33,6 @@ public struct RelatedTitlesRecord: Codable, Sendable, Equatable {
         schemaVersion = (try? c.decode(Int.self, forKey: .schemaVersion)) ?? 0
     }
 
-    /// Related titles barely move, so this is cached hard — a week for an answer,
-    /// a day for an empty one (a title too obscure today may be covered later).
-    ///
-    /// An older schema is always due, so a chain change takes effect on the next
-    /// open rather than a week later.
     public func isRefreshDue(now: Date) -> Bool {
         guard schemaVersion >= Self.currentSchemaVersion else { return true }
         let ttl: TimeInterval = titles.isEmpty ? 86_400 : 604_800
@@ -54,11 +40,8 @@ public struct RelatedTitlesRecord: Codable, Sendable, Equatable {
     }
 }
 
-/// Disk-backed cache of related titles, one record per seed.
-///
-/// Mirrors ``SeriesScheduleStore``: a small in-memory map persisted atomically.
-/// Revisits skip public recommendation requests; native library verification
-/// remains profile-scoped and is not stored here.
+/// Only public recommendations belong in this shared store. Library matches are specific to the
+/// viewer's profile.
 public actor RelatedTitlesStore {
     public static let shared = RelatedTitlesStore()
 
@@ -110,8 +93,6 @@ public actor RelatedTitlesStore {
         if loaded { return }
         loaded = true
         guard let directory, let fileURL else { return }
-        // A version bump orphans its predecessors; sweep them so they don't sit in
-        // Caches forever.
         if let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
             for file in files where file.lastPathComponent != Self.fileName
                 && file.lastPathComponent.hasPrefix(Self.filePrefix)

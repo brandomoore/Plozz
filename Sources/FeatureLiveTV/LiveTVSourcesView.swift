@@ -48,8 +48,6 @@ public struct LiveTVSourcesView: View {
     private var playlistRecovery: LiveTVPlaylistAccountRecovery?
     private var isProfileAuthorized: @MainActor () -> Bool = { true }
 
-    /// Inject a retained importer and refresh callback to expose the same catalog
-    /// tools in Settings and the Live TV toolbar without constructing another transport.
     public init(
         store: any LiveTVSourcesStoring,
         imports: LiveTVPrototypeImportModel? = nil,
@@ -228,8 +226,6 @@ public struct LiveTVSourcesView: View {
         .toggleStyle(SettingsSwitchToggleStyle(flushLeading: false))
         #elseif os(iOS)
         .toggleStyle(SettingsSwitchToggleStyle())
-        // The embedded pane is one List row; its child groups cannot clear
-        // that row's system background or its extra insets.
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
@@ -312,8 +308,6 @@ public struct LiveTVSourcesView: View {
     private var showsCatalogStatus: Bool {
         guard presentation.isProfileSection else { return true }
         guard let issue = catalog?.issue else { return false }
-        // Enrollment prepares every IPTV account. A different account's failure
-        // is not a failure of this editor; its probe and source errors are scoped.
         if case .enrollment = issue { return false }
         return true
     }
@@ -1263,7 +1257,6 @@ private struct LiveTVSourceErrors: View {
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
                 retryFailed = true
             }
-            // Keep even an immediate refusal visible as an attempted refresh.
             try? await Task.sleep(until: feedbackDeadline, clock: .continuous)
         }
     }

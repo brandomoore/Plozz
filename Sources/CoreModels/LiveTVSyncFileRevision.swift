@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// Detects replacement, eviction and in-place edits without reading large sync payloads.
 public struct LiveTVSyncFileRevision: Equatable, Sendable {
     private let device: Int32
     private let inode: UInt64

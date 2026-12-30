@@ -1,10 +1,7 @@
 import Foundation
 
-/// Optional, read-only rating metadata for an item already authorized by this provider.
-/// Required item and playback requests must not call this presentation-only seam.
 public protocol ServerRatingsProviding: Sendable {
     func serverRatings(for item: MediaItem) async throws -> [ExternalRating]?
-    /// Memory-only read: this must never start a request or wait for an in-flight fetch.
     func cachedServerRatings(for item: MediaItem) async -> [ExternalRating]?
 }
 

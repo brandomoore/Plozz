@@ -3,16 +3,6 @@ import Observation
 import CoreModels
 
 // MARK: - Pairing view model (drives both roles)
-//
-// The @Observable state machine the pairing UI binds to. Link factories are
-// injected (real Bonjour in apps, in-memory in tests) so the flow is unit-testable.
-//
-// Target role (e.g. Apple TV): `startReceiving()` mints a code + QR invite (shown
-// on screen), advertises, awaits the sealed setup, then applies it.
-//
-// Source role (e.g. phone/tablet/computer): `send(inviteString:)` decodes a scanned
-// QR, or `send(code:)` uses a typed short code, connects, verifies, and sends this
-// device's config + credentials.
 
 @MainActor
 @Observable
@@ -34,14 +24,11 @@ public final class SyncSetupPairingModel {
     }
 
     public private(set) var phase: Phase = .idle
-    /// Nearby devices currently waiting to be set up (for tap-to-pair, no code).
     public private(set) var nearbyDevices: [DiscoveredPairingDevice] = []
     public private(set) var discoveryDenied = false
     public private(set) var sourceInvite: SyncSetupSourceInvite?
     public private(set) var sourceInviteExpired = false
     public private(set) var sourceReceiver: DiscoveredPairingDevice?
-    /// When this device is the RECEIVER on a non-QR pairing, the 6-digit SAS to
-    /// display for the user to compare against the sending device. nil otherwise.
     public private(set) var hostSASCode: String?
 
     private let service: SyncSetupService
@@ -63,16 +50,10 @@ public final class SyncSetupPairingModel {
     private var isReceiving = false
     private var currentHost: (any PairingLinkHosting)?
     private var receivingLink: (any PairingLink)?
-    /// Monotonic token identifying the active receive run, so a stale run's cleanup
-    /// can't null out a newer run's host (the listener-orphan bug).
     private var receiveGeneration = 0
-    /// Continuation the sender awaits while the user confirms the SAS match.
     private var sasContinuation: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var sasTimeoutTask: Task<Void, Never>?
     @ObservationIgnored private var sasTimedOut = false
-    /// When receiving for a SINGLE server (from the per-server "set up with other
-    /// device" entry), the account id + name to advertise so the source transfers only
-    /// that server and names it in its confirm prompt. nil = whole-device request.
     private var requestedAccountID: String?
     private var requestedServerName: String?
 
@@ -101,10 +82,6 @@ public final class SyncSetupPairingModel {
         self.makeBrowser = makeBrowser
     }
 
-    /// Target role: show a code + QR, advertise, receive + apply the config.
-    ///
-    /// One explicit attempt. Failures remain visible until retry or dismissal;
-    /// a failed listener must not silently spin and replace the displayed code.
     public func startReceiving(
         requestedAccountID: String? = nil,
         requestedServerName: String? = nil,
@@ -128,18 +105,11 @@ public final class SyncSetupPairingModel {
                 return
             }
             hostSASCode = nil
-            // Generous TTL so the code never silently expires while the screen is
-            // shown. The host's ephemeral key only lives as long as this ceremony,
-            // so a long window here doesn't weaken the security model.
             let pairing = service.makeHostPairing(
                 ttlSeconds: sourceInvite == nil ? 24 * 60 * 60 : Int(SyncSetupSourceInvite.lifetime),
                 sourceRequestID: sourceInvite?.requestID
             )
             phase = .waitingForPeer(code: pairing.code, invite: pairing.invite)
-            // Publish a same-Apple-ID rendezvous so the user's OTHER device can set
-            // this one up with no scanned QR / typed code (the credential auto-skip).
-            // Carry the requested server (if any) so the source transfers just that one
-            // and names it in its confirm prompt.
             if sourceInvite == nil {
                 service.publishRendezvous(
                     for: pairing,
@@ -213,8 +183,6 @@ public final class SyncSetupPairingModel {
         }
     }
 
-    /// Stop advertising / awaiting a setup (call when the receive screen closes) so
-    /// the device stops appearing in other devices' "set up another device" lists.
     public func stopReceiving() {
         if isReceiving { receiveAttempt?.record(.cancelled, reason: .cancelled) }
         isReceiving = false
@@ -243,16 +211,8 @@ public final class SyncSetupPairingModel {
 
     // MARK: Source-side auto-discovery (tap-to-pair, no code)
 
-    /// Source role: if a same-Apple-ID device is currently offering to be set up (it
-    /// published a rendezvous to iCloud, e.g. an Apple TV the user just tapped "add my
-    /// servers" on), connect and push this device's config + credentials with NO typing
-    /// and NO SAS — the offer's ephemeral public key is authenticated out-of-band by
-    /// iCloud account membership and pinned, exactly like a scanned QR. Returns true if
-    /// an offer was found and a send was attempted.
-    ///
-    /// NOTE: because this transfers CREDENTIALS, the app should confirm with the user
-    /// first (a single tap — see `adopt(_:)`), so a shared/stale Apple ID can't silently
-    /// harvest tokens. This convenience is kept for tests / config-only flows.
+    /// Do not auto-adopt for credential transfers. A shared Apple ID can authenticate the
+    /// recipient's key without establishing the sender's consent.
     @discardableResult
     public func autoAdoptOfferedRendezvous() async -> Bool {
         guard case .idle = phase else { return false }   // don't interrupt an active flow
@@ -261,9 +221,6 @@ public final class SyncSetupPairingModel {
         return true
     }
 
-    /// Source role: push this device's config + credentials to a SPECIFIC offer the
-    /// user has confirmed. Pins the offer's public key ⇒ no SAS, no typing. If the
-    /// offer requested a single server, only that account is transferred.
     public func adopt(_ rendezvous: SyncPairingRendezvous) async {
         guard rendezvous.isUsable() else {
             failValidation(route: .automatic, reason: .expired)
@@ -279,7 +236,6 @@ public final class SyncSetupPairingModel {
         )
     }
 
-    /// Begin listing nearby devices waiting to be set up.
     public func startDiscovery(offeringSetup: Bool = false) {
         stopDiscovery()
         let generation = discoveryGeneration
@@ -326,8 +282,6 @@ public final class SyncSetupPairingModel {
         nearbyDevices = []
     }
 
-    /// A source QR identifies the request, not the receiver's public key.
-    /// Always compare SAS, even when these devices share an iCloud account.
     public func sendToSourceReceiver(_ device: DiscoveredPairingDevice) async {
         guard let invite = sourceInvite, invite.isUsable(),
               device.sourceRequestID == invite.requestID else {
@@ -339,19 +293,12 @@ public final class SyncSetupPairingModel {
         await send(serviceName: device.serviceName, expectedPublicKey: nil, route: .sourceQR)
     }
 
-    /// Pair with a discovered device. If that device published a rendezvous to THIS
-    /// iCloud account (same-Apple-ID), pin its authenticated public key so the transfer
-    /// skips the numeric SAS — just like the automatic offer path. Otherwise fall back
-    /// to SAS (a different Apple ID has no shared trust anchor).
     public func pair(with device: DiscoveredPairingDevice) async {
         stopDiscovery()
         let key = service.rendezvousPublicKey(forServiceName: device.serviceName)
         await send(serviceName: device.serviceName, expectedPublicKey: key, route: .nearby)
     }
 
-    /// Source role: send using a scanned QR invite string. The in-app camera scan
-    /// authenticates the recipient out-of-band, so the host key is pinned and the
-    /// numeric SAS check is skipped for a zero-friction transfer.
     public func send(inviteString: String) async {
         guard let invite = SyncPairingInvite.decode(inviteString) else {
             failValidation(route: .qr, reason: .invalidInvite)
@@ -361,10 +308,8 @@ public final class SyncSetupPairingModel {
         await send(serviceName: invite.serviceName, expectedPublicKey: invite.publicKeyData, route: .qr)
     }
 
-    /// Source role: send from a universal-link invite (`https://plozz.app/pair#…`).
-    /// Unlike an in-app camera scan, a link can be delivered remotely (e.g. texted),
-    /// so it is NOT trusted as in-person proof: we reuse the service name to connect
-    /// but force the numeric SAS confirmation, exactly like a typed code.
+    /// A deep link can arrive remotely, so its key is not proof of an in-person scan. Require
+    /// numeric confirmation.
     public func send(deepLink invite: String) async {
         guard let decoded = SyncPairingInvite.decode(invite) else {
             failValidation(route: .link, reason: .invalidInvite)
@@ -374,10 +319,6 @@ public final class SyncSetupPairingModel {
         await send(serviceName: decoded.serviceName, expectedPublicKey: nil, route: .link)
     }
 
-    /// Source role: send using a typed short code. If a same-Apple-ID device published
-    /// a rendezvous for this code, pin its authenticated key and skip the numeric SAS
-    /// (the user read the code off their own device — in-person proof, like a QR).
-    /// Otherwise (different Apple ID) fall back to SAS.
     public func send(code: String) async {
         let normalized = SyncPairingCode.normalize(code)
         guard normalized.count >= 4 else {
@@ -488,12 +429,8 @@ public final class SyncSetupPairingModel {
         phase = .failed("Setup didn't complete. Please try again.")
     }
 
-    /// Transition to the SAS-confirmation phase and suspend until the user taps
-    /// "Matches" / "Doesn't match" (`confirmSASMatch`). Called from the send task
-    /// on the non-QR path only.
     private func awaitSASConfirmation(code: String, generation: Int) async -> Bool {
         guard generation == sendGeneration, !Task.isCancelled, isAuthorized() else { return false }
-        // Resolve any prior dangling continuation defensively.
         sasContinuation?.resume(returning: false)
         sasContinuation = nil
         sasTimedOut = false
@@ -516,7 +453,6 @@ public final class SyncSetupPairingModel {
         return confirmed
     }
 
-    /// The UI calls this when the user confirms whether the two devices' codes match.
     public func confirmSASMatch(_ matches: Bool) {
         guard let cont = sasContinuation else { return }
         sasContinuation = nil

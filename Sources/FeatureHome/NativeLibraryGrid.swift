@@ -24,7 +24,6 @@ final class NativeLibraryScrollTarget {
     }
 }
 
-// The controls stay mounted through query replacements, but move with the native scroll viewport.
 struct NativeLibraryScrollingHeader<Content: View>: UIViewControllerRepresentable {
     let scrollTarget: NativeLibraryScrollTarget
     let content: Content
@@ -39,7 +38,6 @@ struct NativeLibraryScrollingHeader<Content: View>: UIViewControllerRepresentabl
 
     func updateUIViewController(_ controller: NativeLibraryHeaderController, context: Context) {
         let source = context.environment
-        // Another hosting tree's private accessibility state can keep restored controls hidden.
         controller.host.rootView = AnyView(content.transformEnvironment(\.self) { [isEnabled] target in
             target.colorScheme = source.colorScheme
             target.locale = source.locale
@@ -95,7 +93,6 @@ final class NativeLibraryHeaderController: UIViewController {
 struct NativeLibraryFocusHost<Content: View>: UIViewControllerRepresentable {
     let scrollTarget: NativeLibraryScrollTarget
     let content: Content
-    // Forwarding the whole environment does not subscribe to focus-gate changes.
     @Environment(\.isEnabled) private var isEnabled
 
     func makeUIViewController(context: Context) -> NativeLibraryFocusHostController {
@@ -145,7 +142,6 @@ final class NativeLibraryFocusHostController: UIViewController {
     }
 
     func requestFocus(to environment: any UIFocusEnvironment, using system: UIFocusSystem) {
-        // Header and grid are siblings; their common owner must request the handoff.
         requestedFocusEnvironment = environment
         defer { requestedFocusEnvironment = nil }
         system.requestFocusUpdate(to: self)
@@ -313,8 +309,8 @@ final class NativeLibraryGridController: UIViewController {
             bottom: frame.maxY - view.bounds.maxY, right: 0)
         guard collection.frame != frame || collection.contentInset != insets else { return }
         let offset = collection.contentOffset.y + collection.contentInset.top
-        // UIKit culls artwork at the viewport edge even with clipping disabled.
-        // Use the full presentation bounds; insets retain the header's initial space.
+        // UIKit culls cells at the viewport edge even when clipping is disabled, so reserve
+        // header space with insets rather than shrinking the collection view.
         collection.frame = frame
         collection.contentInset = insets
         collection.contentOffset = CGPoint(x: collection.contentOffset.x, y: offset - insets.top)
@@ -329,7 +325,6 @@ final class NativeLibraryGridController: UIViewController {
         guard viewportReport == nil, viewIfLoaded?.window != nil else { return }
         let generation = generation
         viewportReport = Task { @MainActor [weak self] in
-            // Publish outside UIKit/SwiftUI's layout update, coalescing a scroll frame.
             await Task.yield()
             guard !Task.isCancelled, let self else { return }
             self.viewportReport = nil

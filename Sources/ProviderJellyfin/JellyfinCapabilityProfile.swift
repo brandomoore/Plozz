@@ -1,19 +1,6 @@
 import Foundation
 import CoreModels
 
-/// The Jellyfin **DeviceProfile** Plozz sends in the body of
-/// `POST /Items/{id}/PlaybackInfo` so the server can decide, per media source,
-/// whether the linked playback engine can direct play a file or whether the
-/// server must produce a compatible stream.
-///
-/// This is distinct from `JellyfinDeviceProfile`, which is only the device
-/// *identity* carried in the `Authorization` header. This type describes
-/// **codec/container capabilities**. Aether-enabled hosts advertise the linked
-/// decoder families; native-only hosts retain their AVFoundation profile.
-///
-/// Direct play is always preferred (best quality, no server CPU); transcoding is
-/// the last-resort fallback. The HLS transcoding profile uses fMP4 segments with
-/// `BreakOnNonKeyFrames`, which makes far-seeking reliable in `AVPlayer`.
 public struct JellyfinCapabilityProfile: Encodable, Sendable, Equatable {
     public var maxStreamingBitrate: Int?
     public var maxStaticBitrate: Int?
@@ -35,8 +22,8 @@ public struct JellyfinCapabilityProfile: Encodable, Sendable, Equatable {
 
     public func encode(to encoder: any Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
-        // Jellyfin restores 8 Mbps defaults for missing keys; null means unlimited.
-        // JellyfinClient replaces Original's nulls with Emby's numeric protocol ceiling.
+        // Jellyfin treats missing bitrate keys as 8 Mbps and explicit nulls as unlimited.
+        // Emby needs a numeric ceiling instead.
         try values.encode(maxStreamingBitrate, forKey: .maxStreamingBitrate)
         try values.encode(maxStaticBitrate, forKey: .maxStaticBitrate)
         try values.encode(musicStreamingTranscodingBitrate, forKey: .musicStreamingTranscodingBitrate)
@@ -50,13 +37,8 @@ public struct JellyfinCapabilityProfile: Encodable, Sendable, Equatable {
 // MARK: - Builders
 
 extension JellyfinCapabilityProfile {
-    /// Legacy Live TV/music default. On-demand requests replace this with the
-    /// selected quality's limit, or the provider's unlimited representation for Original.
     public static let defaultMaxBitrate = 120_000_000
 
-    /// Advertise the linked engine's input formats when available. Native-only
-    /// hosts retain the device capability profile; server conversions retain
-    /// their independently negotiated output limits.
     public static func appleTV(
         capabilities: MediaCapabilities = .default,
         hybridEngineEnabled: Bool = false,
@@ -73,9 +55,6 @@ extension JellyfinCapabilityProfile {
         )
     }
 
-    /// Probes the real hardware/audio route via
-    /// ``CoreModels/MediaCapabilities/detected()`` where available, otherwise
-    /// falls back to ``CoreModels/MediaCapabilities/default``.
     public static func detected(
         hybridEngineEnabled: Bool = false,
         maxBitrate: Int = defaultMaxBitrate
@@ -110,7 +89,6 @@ extension JellyfinCapabilityProfile {
         var tsVideo = ["h264"]
         if supportsHEVC { tsVideo.append("hevc") }
 
-        // Native-only profile; Aether's audio input support is independent.
         let passthrough = caps.allowedPassthroughAudioCodecs
         let canBitstreamDTS = passthrough.contains(.dts) || passthrough.contains(.dtsHD)
         let dtsTokens = canBitstreamDTS ? ["dts", "dca"] : []
@@ -149,7 +127,6 @@ extension JellyfinCapabilityProfile {
             DirectPlayProfile(type: "Audio", container: "flac", audioCodec: "flac")
         ]
 
-        // Native path: keep transport streams conservative for AVPlayer.
         profiles.append(
             DirectPlayProfile(
                 type: "Video",
@@ -184,8 +161,6 @@ extension JellyfinCapabilityProfile {
     }
 
     private static func codec(_ caps: MediaCapabilities, hybrid: Bool) -> [CodecProfile] {
-        // Aether probes format/profile and handles display conversion itself.
-        // Native-only restrictions would unnecessarily force server conversion.
         if hybrid { return [] }
         let allowed = caps.allowedDirectPlayVideoCodecs
         var profiles: [CodecProfile] = [
@@ -200,10 +175,6 @@ extension JellyfinCapabilityProfile {
         )
 
         if allowed.contains(.hevc) {
-            // VideoRangeType comes straight from the shared HDR policy: SDR plus
-            // any supported HLG/HDR10 (including HDR10+'s compatible base), and
-            // (only when DoVi is supported) the Profile 5 / Profile 8 tokens.
-            // Preserve HDR10+ in direct play instead of forcing a video transcode.
             let ranges = caps.allowedHDRRanges.map(\.rawValue).joined(separator: "|")
             var conditions: [ProfileCondition] = [
                 ProfileCondition(condition: "NotEquals", property: "IsAnamorphic", value: "true", isRequired: false),
@@ -233,38 +204,18 @@ extension JellyfinCapabilityProfile {
     }
 
     private static func subtitles(hybrid: Bool = false) -> [SubtitleProfile] {
-        // Image-based (bitmap) and styled subtitles. AVPlayer can render neither,
-        // so the native-only profile asks the server to **burn them in**
-        // (`Encode`) — but that forces a full **video transcode** even when the
-        // video/audio/container would otherwise direct-play. A 4K HDR remux that
-        // ships a *default* PGS track is the common victim: the burn-in transcode
-        // (a) wastes the server and (b) on these servers produces an HDR10 stream
-        // the device can't play, surfacing as "this file can't be played".
-        //
-        // When the on-device Plozzigen engine is wired in it renders bitmap subs (PGS/
-        // VOBSUB/…) and styled ASS/SSA itself (libass), so we advertise those as
-        // `Embed` instead. The server then leaves them in the **direct-played**
-        // container; Aether owns playback and the subtitle rendering path.
+        // Encode forces a video transcode. Aether can render embedded bitmap and styled
+        // subtitles itself, but AVPlayer needs them burned in.
         let imageAndStyledMethod = hybrid ? "Embed" : "Encode"
         return [
             SubtitleProfile(format: "vtt", method: "Hls"),
-            // "External" sidecar subtitles: the server returns a separate text file
-            // that the player fetches and injects into the native picker. Our
-            // SubtitleInjectingResourceLoader normalises SRT → WebVTT transparently.
             SubtitleProfile(format: "vtt", method: "External"),
             SubtitleProfile(format: "srt", method: "External"),
             SubtitleProfile(format: "subrip", method: "External"),
             SubtitleProfile(format: "cc_dec", method: "Embed"),
             SubtitleProfile(format: "ttml", method: "Embed"),
-            // ASS/SSA carry complex font/colour/positioning metadata the native
-            // text renderer can't reproduce — so AVPlayer needs them burned in
-            // (`Encode`). Plozzigen renders them faithfully, so the hybrid
-            // build embeds them instead and avoids the transcode.
             SubtitleProfile(format: "ass", method: imageAndStyledMethod),
             SubtitleProfile(format: "ssa", method: imageAndStyledMethod),
-            // Image-based subtitles: AVPlayer can't draw them at all → burn-in on
-            // the native-only build; Plozzigen draws them, so the hybrid build embeds
-            // them and keeps the source direct-playing.
             SubtitleProfile(format: "dvbsub", method: imageAndStyledMethod),
             SubtitleProfile(format: "dvdsub", method: imageAndStyledMethod),
             SubtitleProfile(format: "pgssub", method: imageAndStyledMethod),
@@ -305,7 +256,6 @@ public struct TranscodingProfile: Encodable, Sendable, Equatable {
     public var audioCodec: String
     public var breakOnNonKeyFrames: Bool
     public var enableSubtitlesInManifest: Bool
-    /// Emby's equivalent of Jellyfin's `EnableSubtitlesInManifest`.
     public var manifestSubtitles: String? = "vtt"
     public var minSegments: Int
     public var maxAudioChannels: String
@@ -328,9 +278,6 @@ public struct TranscodingProfile: Encodable, Sendable, Equatable {
 public struct CodecProfile: Encodable, Sendable, Equatable {
     public var type: String
     public var codec: String
-    /// Optional comma-separated container scope (e.g. `mkv,webm`). When set, the
-    /// profile's conditions apply only to that codec **inside** those containers,
-    /// independently of the global codec profile. Omitted from JSON when nil.
     public var container: String?
     public var conditions: [ProfileCondition]
 

@@ -6,8 +6,6 @@ struct PlexStreamingDecisionResponse: Decodable {
 }
 
 struct PlexStreamingDecision: Decodable {
-    // Decision responses are not library-metadata responses: unrelated fields
-    // such as librarySectionID may use different scalar types.
     struct Item: Decodable {
         let Media: [Output]?
     }

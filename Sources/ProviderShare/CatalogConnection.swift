@@ -3,13 +3,6 @@ import SQLite3
 import CoreModels
 import CoreNetworking
 
-/// The actor-confined SQLite handle for one share catalog: it owns `open`, `close`,
-/// pragmas, schema-migration execution, and the low-level prepare/bind/step
-/// helpers. It is created and held privately by `ShareCatalogStore` (the single
-/// serialization boundary) and is **never** exposed outside it or used
-/// concurrently — every call is made under the store actor's isolation. Extracting
-/// it keeps the raw SQLite mechanics out of `ShareCatalogStore`'s query/orchestration
-/// responsibilities without introducing a second connection or actor.
 final class CatalogConnection {
     enum ImmediateTransactionResult: Sendable, Equatable {
         case committed
@@ -30,8 +23,6 @@ final class CatalogConnection {
     private var schemaReadyForLifetime = false
     private(set) var schemaMigrationAttemptCount = 0
 
-    /// SQLite wants a destructor sentinel for transient (copied) bound text; not
-    /// exported into Swift, so reconstruct it.
     static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     static let searchMovieID = "COALESCE('movie:' || COALESCE(movie_group_key, movie_key), 'f:' || rel_path)"
 
@@ -41,8 +32,6 @@ final class CatalogConnection {
 
     deinit {
         if let handle {
-            // No owner remains to retry a busy close. SQLite releases the handle
-            // when the last caller-owned statement is finalized.
             let result = sqlite3_close_v2(handle)
             if result != SQLITE_OK {
                 PlozzLog.boot(
@@ -54,20 +43,10 @@ final class CatalogConnection {
 
     // MARK: - Open / schema
 
-    /// Idempotently opens the database and migrates its schema to `user_version = 4`
-    /// inside one `BEGIN IMMEDIATE` transaction. `legacyMetadataMigration` runs
-    /// inside that same transaction at the exact point the original monolithic
-    /// `ensureOpen` ran it (after the v1 enrichment schema, before the Step-3 v2
-    /// sidecar schema); returning `false` aborts and rolls back. Returns `true`
-    /// **only** on the single call where the schema was just committed ready, so the
-    /// owning store can run its one-time post-open projection repairs exactly once.
-    /// Already-cancelled callers leave unopened catalogs and existing handles untouched.
     func ensureOpen(legacyMetadataMigration: (CatalogConnection) -> Bool) -> Bool {
         guard !Task.isCancelled, !accessSuspended else { return false }
         if needsClose, !closeIfIdle() { return false }
         guard handle == nil else { return false }
-        // Stage the one handle locally. A failed attempt must never become the
-        // store's live connection, even if a migration statement outlives it.
         let pending = CatalogConnection(url: url)
         guard pending.open(flags: SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX) else {
             return false
@@ -84,8 +63,6 @@ final class CatalogConnection {
         adopt(pending)
         guard result == .committed else {
             PlozzLog.boot("share.catalog MIGRATION FAILED result=\(String(describing: result))")
-            // A rolled-back schema change can still serve the legacy flat
-            // projection. Contention, interruption and failed commits must retry.
             if result != .rolledBack || isInTransaction {
                 needsClose = true
                 _ = closeIfIdle()
@@ -132,18 +109,7 @@ final class CatalogConnection {
         apply("CREATE INDEX IF NOT EXISTS idx_assets_lib ON assets(library, kind);")
         apply("CREATE INDEX IF NOT EXISTS idx_assets_series ON assets(series_key, season, episode);")
         apply("CREATE INDEX IF NOT EXISTS idx_assets_added ON assets(first_seen_at DESC);")
-        // Covers the Movies grid query (WHERE library, kind ORDER BY sort_title) so
-        // the sort is index-provided instead of a per-page temp B-tree sort.
         apply("CREATE INDEX IF NOT EXISTS idx_assets_movies_sort ON assets(library, kind, sort_title);")
-        // Per-directory state for INCREMENTAL scans. A directory's mtime changes
-        // when its DIRECT children are added/removed/renamed, so a folder whose
-        // mtime matches the stored one needs no network listing — by far the
-        // expensive part of a walk (an SMB/NFS round trip each, vs a local row
-        // read). We still descend into its known subdirectories, because a
-        // directory's mtime says nothing about changes DEEPER in the tree.
-        //
-        // `last_scan` mirrors the other scan-scoped tables so a directory that
-        // disappears is pruned by the same rule.
         apply("""
         CREATE TABLE IF NOT EXISTS dir_state(
             rel_path    TEXT PRIMARY KEY,
@@ -153,10 +119,6 @@ final class CatalogConnection {
         """)
         apply("CREATE INDEX IF NOT EXISTS idx_dir_state_scan ON dir_state(last_scan);")
         apply("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);")
-        // Per-logical-item enrichment (resolved at scan time by ShareEnricher and
-        // persisted): external ids for merge/ratings/Trakt, plus overview + artwork
-        // URLs so detail/cards are rich without a live lookup. Keyed by the item's
-        // catalog id ("f:<relpath>" for movies, "series:<key>" for series).
         apply("""
         CREATE TABLE IF NOT EXISTS enrichment(
             item_id     TEXT PRIMARY KEY,
@@ -174,28 +136,15 @@ final class CatalogConnection {
             cast_json TEXT
         );
         """)
-        // Migration: bounded-retry attempt counter (added after first ship). Guarded
-        // so it runs at most once; `exec` ignores the "duplicate column" error too.
         if !hasColumn(table: "enrichment", column: "attempts") {
             apply("ALTER TABLE enrichment ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;")
         }
-        // Migration: cast. A server-backed item arrives with its people attached;
-        // a share has only files, so everything else about the title is resolved
-        // externally — and cast was simply missing from that list, leaving share
-        // detail pages with no cast at all where a Jellyfin/Plex copy of the same
-        // show had a full one.
         if !hasColumn(table: "enrichment", column: "cast_json") {
             apply("ALTER TABLE enrichment ADD COLUMN cast_json TEXT;")
         }
-        // Migration: the resolved canonical title (e.g. "Avatar: The Last Airbender"),
-        // applied over a generic folder-derived display title at READ time — durable
-        // across re-scans (which overwrite `assets.series_title`), unlike a direct
-        // assets mutation.
         if !hasColumn(table: "enrichment", column: "title") {
             apply("ALTER TABLE enrichment ADD COLUMN title TEXT;")
         }
-        // Source-addressable metadata lives beside the unchanged flat winning
-        // projection. The old table stays readable through this schema transition.
         apply("""
         CREATE TABLE IF NOT EXISTS metadata_values(
             item_id TEXT NOT NULL,
@@ -223,10 +172,6 @@ final class CatalogConnection {
             external_attempts INTEGER NOT NULL DEFAULT 0
         );
         """)
-        // Migration: movie grouping key (added with within-share version dedup). NULL
-        // for rows indexed before it existed; a classifier-version reparse backfills
-        // it, and grouped queries `COALESCE(movie_key, rel_path)` so pre-reparse rows
-        // each stand alone rather than collapsing into one NULL bucket.
         if !hasColumn(table: "assets", column: "movie_key") {
             apply("ALTER TABLE assets ADD COLUMN movie_key TEXT;")
         }
@@ -240,19 +185,8 @@ final class CatalogConnection {
         apply("CREATE INDEX IF NOT EXISTS idx_assets_movie_group ON assets(library, kind, movie_group_key);")
         apply("CREATE INDEX IF NOT EXISTS idx_assets_movie_key_direct ON assets(movie_key);")
         apply("CREATE INDEX IF NOT EXISTS idx_assets_movie_group_direct ON assets(movie_group_key);")
-        // `movieEnrichmentKey` — run once per rendered movie card — resolves a
-        // group's representative file with
-        //   WHERE COALESCE(movie_group_key, movie_key)=? AND library=? AND kind=?
-        // Applying COALESCE to the columns makes every plain column index above
-        // unusable, so that lookup fell back to (library, kind), which for a movie
-        // library selects EVERY row. A 60-card page therefore scanned the whole
-        // catalog 60 times: measured at 15k files, 69.7ms of the page's ~200ms went
-        // here versus 7ms in the grid query itself. This EXPRESSION index makes it
-        // 0.26ms.
-        //
-        // It must stay spelled EXACTLY as the query spells it — SQLite matches an
-        // expression index by comparing the expression text, so reordering the
-        // COALESCE arguments silently stops it being used.
+        // SQLite only uses this expression index when the query spells the COALESCE
+        // expression with the same arguments in the same order.
         apply("""
         CREATE INDEX IF NOT EXISTS idx_assets_movie_group_resolved
         ON assets(COALESCE(movie_group_key, movie_key));
@@ -268,10 +202,6 @@ final class CatalogConnection {
         );
         """)
         apply("CREATE INDEX IF NOT EXISTS idx_movie_alias_group ON movie_alias(group_key);")
-        // Durable series reconciliation: maps a redundant series key (e.g. a typo'd
-        // folder "peaky-blinder") to a canonical one ("peaky-blinders") once BOTH
-        // were proven the same show by a shared authoritative external id. Applied at
-        // upsert so a re-scan can't undo the merge.
         apply("""
         CREATE TABLE IF NOT EXISTS series_merge(
             alias_key     TEXT PRIMARY KEY,
@@ -287,9 +217,6 @@ final class CatalogConnection {
           sort_title
         );
         """)
-        // Disjoint partial indexes: one entry per searchable file, no second
-        // catalog. Keep library first so SQLite chooses the title range over
-        // the existing grid index even on a freshly imported, unanalyzed DB.
         apply("""
         CREATE INDEX IF NOT EXISTS idx_assets_search_movies
         ON assets(library, title COLLATE NOCASE, \(Self.searchMovieID), year)
@@ -305,11 +232,6 @@ final class CatalogConnection {
         }
 
         // MARK: Step 3 — NFO / explicit-id schema (v2)
-        //
-        // Transport-neutral sidecar + explicit-id inventory. Only listing facts —
-        // no parsed field data lives here; `local_metadata_file_values` below holds
-        // the per-sidecar parse CACHE. All additive/nullable so an existing v1
-        // catalog upgrades in place without discarding anything.
         apply("""
         CREATE TABLE IF NOT EXISTS local_metadata_files(
             rel_path TEXT PRIMARY KEY,
@@ -336,9 +258,6 @@ final class CatalogConnection {
         apply("CREATE INDEX IF NOT EXISTS idx_local_metadata_files_status ON local_metadata_files(status);")
         apply("CREATE INDEX IF NOT EXISTS idx_local_metadata_files_parent ON local_metadata_files(parent_dir);")
         apply("CREATE INDEX IF NOT EXISTS idx_local_metadata_files_item ON local_metadata_files(associated_item_id);")
-        // Per-sidecar parsed-value CACHE, keyed by sidecar path + field. Lets an
-        // association recompute (e.g. after a SIBLING sidecar is deleted) reuse an
-        // unchanged file's already-parsed values without rereading it.
         apply("""
         CREATE TABLE IF NOT EXISTS local_metadata_file_values(
             rel_path TEXT NOT NULL,
@@ -355,10 +274,6 @@ final class CatalogConnection {
             apply("ALTER TABLE assets ADD COLUMN explicit_ids_json TEXT;")
         }
         // MARK: Step 4 — local artwork inventory / associations (v3)
-        //
-        // This remains additive: v2 catalog content and external enrichment lanes
-        // are intentionally untouched. Probe state is present for the later bounded
-        // ImageIO worker, but listing-only scans leave every row pending.
         apply("""
         CREATE TABLE IF NOT EXISTS local_artwork_files(
             rel_path TEXT PRIMARY KEY,
@@ -411,10 +326,6 @@ final class CatalogConnection {
         """)
         apply("CREATE INDEX IF NOT EXISTS idx_local_artwork_associations_item ON local_artwork_associations(item_id, placement, selected_order);")
         apply("CREATE INDEX IF NOT EXISTS idx_local_artwork_associations_path ON local_artwork_associations(artwork_rel_path);")
-        // Network-share extras are deliberately separate from `assets`: catalog,
-        // Search, Recently Added, and Home queries never see these rows. Owner
-        // columns stay nullable while an interrupted scan is incomplete; the next
-        // clean finalization resolves or removes every uncertain candidate.
         apply("""
         CREATE TABLE IF NOT EXISTS extras(
             canonical_path TEXT PRIMARY KEY,
@@ -438,10 +349,6 @@ final class CatalogConnection {
         apply("CREATE INDEX IF NOT EXISTS idx_extras_owner ON extras(owner_id, kind);")
         apply("CREATE INDEX IF NOT EXISTS idx_extras_parent ON extras(parent_dir);")
         apply("CREATE INDEX IF NOT EXISTS idx_extras_scan ON extras(last_scan);")
-        // Complete inventory of every playable file observed by the scanner,
-        // including files intentionally excluded from `assets` classification.
-        // Folder projection uses this to prove no indexed entity would hide an
-        // unrelated playable descendant.
         apply("""
         CREATE TABLE IF NOT EXISTS playable_inventory(
             rel_path TEXT PRIMARY KEY,
@@ -450,16 +357,13 @@ final class CatalogConnection {
         );
         """)
         apply("CREATE INDEX IF NOT EXISTS idx_playable_inventory_parent ON playable_inventory(parent_dir);")
-        // Folder safety checks need both keys; scan-only lookup rereads the
-        // entire inventory for every folder in a browse listing.
         apply("""
         CREATE INDEX IF NOT EXISTS idx_playable_inventory_scan_path
         ON playable_inventory(last_scan,rel_path);
         """)
         apply("DROP INDEX IF EXISTS idx_playable_inventory_scan;")
-        // Only a scanner upsert writes title. Mtime stamping, movie regrouping and
-        // authoritative series merges must not invalidate metadata. Use OLD so an
-        // undated series left behind by a split loses its ambiguous match too.
+        // Use the old identity so a series left behind by a split also loses its ambiguous
+        // match.
         let oldItem = "(CASE OLD.kind WHEN 'movie' THEN 'f:' || OLD.rel_path ELSE 'series:' || OLD.series_key END)"
         apply("DROP TRIGGER IF EXISTS invalidate_reclassified_match;")
         apply("""
@@ -474,7 +378,6 @@ final class CatalogConnection {
         END;
         """)
         apply("PRAGMA user_version=4;")
-        // Incremental scans skip unchanged directories, so repair their stored keys locally.
         if !hasMetaFlag("leading_sort_apostrophes_v1") {
             guard runUpdate("""
                 UPDATE assets SET sort_title=ltrim(sort_title, ?1)
@@ -483,17 +386,6 @@ final class CatalogConnection {
             else { return false }
             apply("INSERT INTO meta(key, value) VALUES('leading_sort_apostrophes_v1', '1');")
         }
-        // One-shot repair: `attempts` was inflated by a bug, not by real background
-        // retries. The fast-track path (an item the user opened) intentionally
-        // ignores the retry cap, but it was reached through `ShareProvider.item(id:)`
-        // — which also fires while merely browsing — and every pass through it
-        // incremented the counter. Catalogs in the field reached 55-72 attempts
-        // against a cap of 3, which permanently excluded those items from the
-        // backlog query (`e.attempts < maxEnrichAttempts`) and left a 2,185-title
-        // library stuck at a few hundred posters. The counter now records only
-        // background attempts, so these historic values are simply wrong; clearing
-        // them returns the affected items to the backlog with their real budget.
-        // Only unusable rows are touched — a successful enrichment already reads 0.
         if !hasMetaFlag("enrichment_attempts_repaired_v1") {
             apply("""
             UPDATE enrichment SET attempts = 0
@@ -512,10 +404,6 @@ final class CatalogConnection {
 
     // MARK: - Small SQLite helpers
 
-    /// A cache file may be evicted or replaced while its connection is closed.
-    /// Revalidate the database that was actually reopened before taking the
-    /// lifetime fast path; `user_version` alone is insufficient for a malformed
-    /// replacement that merely copied the version number.
     private func schemaIsCurrent() -> Bool {
         var userVersion: Int32?
         query("PRAGMA user_version;") {
@@ -586,9 +474,6 @@ final class CatalogConnection {
         return sqlite3_get_autocommit(handle) == 0
     }
 
-    /// Runs one synchronous write transaction and guarantees that every exit other
-    /// than a successful commit rolls back. Callers remain actor-confined by the
-    /// owning `ShareCatalogStore`, so the body cannot interleave with another writer.
     @discardableResult
     func withImmediateTransaction(_ body: () -> Bool) -> Bool {
         let result = immediateTransaction(body)
@@ -619,7 +504,6 @@ final class CatalogConnection {
             }
             if !committed, !exec("ROLLBACK;") {
                 let code = db.map { sqlite3_errcode($0) } ?? SQLITE_MISUSE
-                // An interrupted transaction may already have auto-rolled back.
                 let activeTransaction = isInTransaction ? 1 : 0
                 PlozzLog.boot(
                     "share.catalog ROLLBACK FAILED code=\(code) activeTransaction=\(activeTransaction)"
@@ -635,9 +519,6 @@ final class CatalogConnection {
         return Task.isCancelled ? .cancelled : .commitFailed
     }
 
-    /// Closes only a truly idle handle. Statements belong to their preparing caller:
-    /// this method never finalizes or resets them and never rolls back a transaction
-    /// it did not begin. A busy result is actionable lifecycle failure, not success.
     @discardableResult
     func closeForSuspension() -> Bool {
         closeIfIdle()
@@ -653,8 +534,8 @@ final class CatalogConnection {
             )
             return false
         }
-        // Unlike deferred teardown, suspension and retry require a definite close.
-        // sqlite3_close itself returns SQLITE_BUSY for outstanding statements.
+        // Suspension requires a definite close. `sqlite3_close` reports outstanding
+        // statements as busy instead of deferring teardown.
         let result = sqlite3_close(handle)
         guard result == SQLITE_OK else {
             PlozzLog.boot(
@@ -673,9 +554,6 @@ final class CatalogConnection {
         return sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK
     }
 
-    /// Whether `table` already has `column` — drives one-shot column migrations.
-    /// `table`/`column` are compile-time literals at every call site, so the
-    /// interpolation into the PRAGMA carries no injection risk.
     func hasColumn(table: String, column: String) -> Bool {
         var found = false
         query("PRAGMA table_info(\(table));") { stmt in
@@ -684,9 +562,6 @@ final class CatalogConnection {
         return found
     }
 
-    /// Whether a one-shot data repair has already run against this catalog.
-    /// Schema migrations can guard on schema shape; a data correction cannot, so
-    /// it leaves a marker in `meta` instead.
     func hasMetaFlag(_ key: String) -> Bool {
         var found = false
         query("SELECT 1 FROM meta WHERE key=? LIMIT 1;", bind: { stmt in
@@ -704,8 +579,6 @@ final class CatalogConnection {
         while sqlite3_step(stmt) == SQLITE_ROW { row(stmt) }
     }
 
-    /// False on interruption or SQL failure; a caller that has enough rows can
-    /// end the read successfully before SQLite scans the rest of the range.
     func cancellableRead(
         _ sql: String, bind: (OpaquePointer) -> Void, continueAfterRow: (OpaquePointer) -> Bool
     ) -> Bool {
@@ -737,7 +610,6 @@ final class CatalogConnection {
         return false
     }
 
-    /// Run a parameterized write statement with a binder; finalizes cleanly.
     func runUpdate(_ sql: String, bind: (OpaquePointer) -> Void) -> Bool {
         guard let db else { return false }
         var stmt: OpaquePointer?

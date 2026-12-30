@@ -1,17 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// A compact settings row: a minimum-width title column on the leading
-/// edge and an arbitrary control (pills, a stepper, a menu, a toggle…) trailing
-/// it. Stacking a header label *above* every control eats a lot of vertical
-/// space in the 10-foot UI; laying the label beside the control instead lets a
-/// whole settings panel breathe on one screen.
-///
-/// TV rows stack when the label and control cannot fit side by side.
-/// The title column has a shared minimum width so controls line up down the panel. Pass an
-/// optional `subtitle` for a secondary line of helper text under the title.
-/// Pair the trailing slot with ``SettingsOptionPicker`` for the common
-/// "label + pills" row.
 public struct LabeledSettingRow<Trailing: View>: View {
     private let title: LocalizedStringResource
     private let subtitle: LocalizedStringResource?
@@ -19,15 +8,6 @@ public struct LabeledSettingRow<Trailing: View>: View {
     private let trailingAlignment: Alignment
     private let trailing: Trailing
 
-    /// - Parameters:
-    ///   - title: The leading label.
-    ///   - subtitle: Optional helper text shown under the title.
-    ///   - labelWidth: Width of the fixed title column so rows align. Defaults to
-    ///     a value tuned for the Settings panels.
-    ///   - trailingAlignment: How the trailing control sits in its column.
-    ///     Defaults to `.leading` (hugs the label). Pass `.trailing` for dropdown
-    ///     "button menus" so they align to the right edge of the row.
-    ///   - trailing: The control shown to the right of the label.
     public init(
         _ title: LocalizedStringResource,
         subtitle: LocalizedStringResource? = nil,

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Pairing telemetry contains only fixed categories and bounded elapsed time.
 public struct DeviceSetupDiagnostic: Codable, Equatable, Sendable {
     public enum Role: String, Codable, Sendable { case sender, receiver }
     public enum Route: String, Codable, Sendable { case automatic, qr, code, nearby, sourceQR, link, receive }
@@ -40,8 +39,7 @@ public struct DeviceSetupDiagnostic: Codable, Equatable, Sendable {
     public var failureKey: String { "\(role.rawValue):\(route.rawValue):\(stage.rawValue):\(reason.rawValue)" }
 }
 
-/// An attempt captures its consent generation. Opting out invalidates even retained
-/// callbacks, and a later opt-in cannot upload work from the previous session.
+/// Opting out invalidates pending callbacks even if the viewer opts back in before they run.
 public final class DeviceSetupDiagnostics: @unchecked Sendable {
     public typealias Sink = @Sendable (DeviceSetupDiagnostic) -> Void
     public static let shared = DeviceSetupDiagnostics()

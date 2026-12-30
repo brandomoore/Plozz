@@ -19,7 +19,6 @@ public struct OfflineSubtitleAsset: Sendable {
     }
 }
 
-/// Sidecars share the video's version/profile folder and replacement/deletion lifecycle.
 public enum OfflineSubtitleStore {
     public static let maximumFileBytes = 16 * 1_024 * 1_024
     public static let maximumTotalBytes = 64 * 1_024 * 1_024

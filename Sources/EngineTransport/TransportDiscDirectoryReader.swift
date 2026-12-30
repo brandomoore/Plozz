@@ -6,8 +6,6 @@ import Foundation
 import MediaTransportCore
 import os
 
-/// Disc recognition opens files synchronously on the engine's I/O worker. Only
-/// those requested files acquire transport cursors; Stop can interrupt an open.
 public final class TransportDiscDirectoryReader: DiscDirectoryReader, @unchecked Sendable {
     private let locator: NetworkDiscLocator
     private let scope: DiscTransportScope

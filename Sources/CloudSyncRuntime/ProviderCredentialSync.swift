@@ -8,7 +8,6 @@ import FeatureAuthCore
 import FeatureSyncCloud
 import ProviderSilo
 
-/// This value belongs only in encrypted CloudKit fields or the local Keychain.
 struct ProviderCredentialRecord: Codable, Sendable, Equatable {
     let version: Int
     let sourceDeviceID: String
@@ -36,8 +35,8 @@ struct ProviderCredentialRecord: Codable, Sendable, Equatable {
     }
 }
 
-/// Shared automatic server setup. Cloud descriptors never authorize an endpoint:
-/// requests use the account and URLs inside the encrypted credential record.
+/// Cloud descriptors cannot authorize an endpoint. Send credentials only to URLs from the encrypted
+/// credential record.
 @MainActor
 @Observable
 public final class ProviderCredentialSync {
@@ -295,8 +294,8 @@ public final class ProviderCredentialSync {
             if let cloudAccountID {
                 try setOwner(cloudAccountID, for: accountID)
             } else {
-                // A sign-in without a verified cloud identity is not permission
-                // to export into whichever Apple Account appears later.
+                // A local sign-in with no verified cloud owner does not authorize
+                // exporting credentials to an Apple Account that appears later.
                 try ownership.removeValue(for: Self.ownershipKey(accountID))
                 PlozzLog.sync.info("Local sign-in has no verified iCloud publication owner")
             }
@@ -324,7 +323,6 @@ public final class ProviderCredentialSync {
         updatePublicationPermission(result)
     }
 
-    /// Household playback access is independent of permission to export a sign-in.
     public func mayPublish(accountID: String, credential: String? = nil) -> Bool {
         guard enabled(), cloudAccountID != nil,
               let account = accounts.loadAccounts().first(where: { $0.id == accountID }) else { return false }
@@ -389,8 +387,6 @@ public final class ProviderCredentialSync {
         let unowned = result.unowned
         let digests = result.digests
         guard !unowned.isEmpty else { serverPermission = nil; return }
-        // Discovery can refresh names and routes while the native alert still
-        // holds its original request. Keep that request for unchanged sign-ins.
         if let pending = serverPermission, pending.matchesSignIns(unowned),
            pending.cloudAccountID == cloudAccountID, pending.authority == authority.value,
            pending.credentialDigests == digests { return }
@@ -516,8 +512,6 @@ public final class ProviderCredentialSync {
         }
     }
 
-    // A household has a record per device and account. Exclude local accounts once,
-    // off the UI thread. This snapshot can skip work, never authorize a restoration.
     @concurrent private static func restorationCandidates(
         accounts: any AccountPersisting, storage: any SecureStoring,
         pending: PendingSyncedServersStore, removed: RemovedAccountsStore
@@ -640,7 +634,6 @@ public final class ProviderCredentialSync {
         var digests: [String: Data] = [:]
     }
 
-    /// Short-lived read results, never an ownership or credential cache.
     private struct PublicationReader: Sendable {
         let accounts: any AccountPersisting
         let storage: any SecureStoring
@@ -675,7 +668,6 @@ public final class ProviderCredentialSync {
                     if case .generatedKey = credential.authentication { portable = false }
                     else { portable = true }
                 } else {
-                    // Unavailable credentials are not a household sign-out.
                     guard let token = accounts.token(for: account.id) else { continue }
                     raw = token
                     portable = try account.server.provider != .iptv || IPTVCredential.decode(token).mode != .file
@@ -709,7 +701,6 @@ public final class ProviderCredentialSync {
                     }
                     result.records[record.recordName] = try encoder.encode(record)
                 }
-                // Storage can change independently while securityd is blocked.
                 guard try publicationOwner(account.id) == owner,
                       try currentDigest(account) == digest else { throw CancellationError() }
             }
@@ -736,7 +727,8 @@ public final class ProviderCredentialSync {
     }
 
     nonisolated private static func digest(_ raw: String, provider: ProviderKind) throws -> Data {
-        // Refresh rotates Silo tokens within the same authenticated login.
+        // Silo rotates tokens during refresh without changing the login ID, so token
+        // changes alone do not identify a new sign-in.
         let value = provider == .silo ? try SiloCredential.decode(raw).loginID.uuidString : raw
         return Data(SHA256.hash(data: Data(value.utf8)))
     }

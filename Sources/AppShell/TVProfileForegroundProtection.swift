@@ -68,7 +68,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Lifetime follows the mounted player host, not onDisappear (also fired by a cover).
 struct TVProfilePlaybackPresence: UIViewRepresentable {
     let isActive: Bool
     @Environment(\.tvProfileForegroundState) private var state
@@ -96,7 +95,6 @@ struct TVProfilePlaybackPresence: UIViewRepresentable {
     }
 }
 
-/// A scene-owned window covers already-presented sheets without dismantling their navigation.
 @MainActor
 final class TVProfileForegroundWindow<Content: View> {
     private(set) var window: UIWindow?
@@ -175,7 +173,8 @@ struct TVProfileForegroundShield<Content: View>: UIViewRepresentable {
         }
 
         func attach(to source: UIWindow?) {
-            // Full-screen covers detach the root anchor without ending its lifetime.
+            // A full-screen cover can detach the root anchor without ending its
+            // lifetime, so a missing source must not clear the window.
             if let source { sourceWindow = source }
             updatePresentation()
         }
@@ -183,7 +182,8 @@ struct TVProfileForegroundShield<Content: View>: UIViewRepresentable {
         private func armObservation() {
             observationGeneration &+= 1
             let generation = observationGeneration
-            // A covered SwiftUI root can stop updating, including on later departures.
+            // A covered SwiftUI root can stop updating, so foreground protection must
+            // observe the lock independently on subsequent departures.
             withObservationTracking {
                 _ = flow?.isForegroundLocked
             } onChange: { [weak self] in

@@ -1,28 +1,6 @@
 import Foundation
 
-/// Pure, testable resolution of which audio **language(s)** to request when a
-/// title loads. The result is an ordered list handed to the engine's initial
-/// audio-track resolver (AetherEngine `LoadOptions.preferredAudioLanguages`,
-/// which picks the first matching demuxed track with **no reload**). Keeping the
-/// decision here — strings in, strings out — means the renderer/engine never
-/// learn about profiles, series memory, or content types.
-///
-/// Precedence (highest first):
-/// 1. **Remembered per-series** language (the viewer switched audio on some
-///    episode and per-series memory is on).
-/// 2. The profile's resolved **`AudioLanguagePreference`** for this content type
-///    (design: per-content-type audio). `.original` → the item's original
-///    language (e.g. anime → `ja`), `.device` → the viewer's device language
-///    (dub-friendly), `.language(code)` → an explicit language.
-///
-/// An **empty** result means "express no preference" — the engine then plays the
-/// container's default track, which is itself the best available proxy for the
-/// original-language audio. So `.original` with an *unknown* original language
-/// still leans original by deferring to the container default rather than forcing
-/// the device language.
 public enum AudioLanguagePolicy {
-    /// Keep the supplied region or script. ISO aliases differ across providers;
-    /// an explicit Cantonese or Mandarin tag is not interchangeable with `zh`.
     public static func tag(_ raw: String?) -> String? {
         guard let raw = raw?.trimmedNonEmpty else { return nil }
         var parts = raw.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" })
@@ -71,8 +49,6 @@ public enum AudioLanguagePolicy {
         }?.0
     }
 
-    /// Leave ordinary language ties to the engine's mix/quality policy. Supply
-    /// an index only when source metadata distinguishes competing variants.
     public static func regionalTrack(_ languages: [String], in tracks: [MediaTrack]) -> MediaTrack? {
         for language in languages {
             let ranks = Set(tracks.compactMap { rank($0, for: language) })
@@ -85,7 +61,6 @@ public enum AudioLanguagePolicy {
         return nil
     }
 
-    /// Only join independent inventories when metadata identifies one row in both directions.
     public static func counterpart(_ index: Int, in rows: [MediaTrack], other: [MediaTrack]) -> Int? {
         func codec(_ value: String?) -> String? {
             let token = value?.lowercased()
@@ -133,8 +108,6 @@ public enum AudioLanguagePolicy {
             if let original = originalLanguage?.trimmedNonEmpty {
                 return [original]
             }
-            // Original language unknown: defer to the container default (≈ original)
-            // by expressing no preference, rather than pushing the device language.
             return []
         case .language(let code):
             if let explicit = code.trimmedNonEmpty {
@@ -149,17 +122,8 @@ public enum AudioLanguagePolicy {
         }
     }
 
-    /// Explicit provider track to use when language matching is impossible.
-    ///
-    /// AetherEngine resolves a requested language from container tags and falls
-    /// back to FFmpeg's best/default stream when none match. Some real files have
-    /// no language tags on any audio stream; The Fast and the Furious had seven
-    /// such tracks, so requesting `en` could not distinguish them and FFmpeg
-    /// picked track 6 even though Plex marked track 1 as default/original.
-    ///
-    /// Keep language matching authoritative whenever at least one track matches.
-    /// Only when the resolved preference matches nothing do we supply the
-    /// provider's default stream id as the deterministic original-language proxy.
+    /// When no language matches, FFmpeg can choose a different stream from the provider’s
+    /// default, especially on files without language tags.
     public static func fallbackTrackID(
         preferredLanguages: [String],
         tracks: [MediaTrack]
@@ -175,7 +139,6 @@ public enum AudioLanguagePolicy {
 }
 
 private extension String {
-    /// The trimmed string, or nil when it is empty/whitespace-only.
     var trimmedNonEmpty: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed

@@ -69,7 +69,7 @@ public final class HomeWidgetPublisher {
                     visibility: HomeLibraryVisibility = .default) {
             let allowed: (MediaItem) -> Bool = { item in
                 guard !visibility.disabledKeys.isEmpty else { return true }
-                // Unknown provenance can't rule out membership in a hidden library.
+                // An item with no library keys may belong to a hidden library.
                 let keys = item.homeVisibilityLibraryKeys
                 return !keys.isEmpty && keys.isDisjoint(with: visibility.disabledKeys)
             }
@@ -91,8 +91,6 @@ public final class HomeWidgetPublisher {
         guard isCurrent() else { return }
         do {
             var existing = previous?.scope == input.scope ? previous : nil
-            // The picker needs cards before the first widget is installed. Publish text and
-            // warm art first so a slow poster request can't keep the first timeline blank.
             if existing == nil {
                 let warm = await makeCards(false)
                 guard isCurrent(), let saved = try await save(warm, replacing: nil) else { return }
@@ -126,7 +124,6 @@ public final class HomeWidgetPublisher {
                 }
             }
             guard isCurrent() else { return nil }
-            // Caches, including the grant, can be reclaimed while the process remains alive.
             try store.authorize(input.scope)
             guard try store.install(staged, scope: input.scope) else { return nil }
             refreshWidgets()

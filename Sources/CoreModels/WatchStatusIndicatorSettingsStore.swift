@@ -1,12 +1,6 @@
 import Foundation
 import Observation
 
-/// Persists the selected `WatchStatusIndicator` across launches in standard
-/// `UserDefaults`.
-///
-/// Mirrors `CardStyleSettingsStore` exactly. The choice is stored **per profile**
-/// (key `com.plozz.watchStatusIndicator`, scoped by namespace); the primary
-/// profile keeps the legacy un-suffixed key so existing installs upgrade cleanly.
 public protocol WatchStatusIndicatorSettingsStoring: Sendable {
     func load() -> WatchStatusIndicator
     func save(_ indicator: WatchStatusIndicator)
@@ -34,9 +28,8 @@ public final class WatchStatusIndicatorSettingsStore: WatchStatusIndicatorSettin
     public static let defaultShowsUnwatchedEpisodeCount = true
     public static let defaultShowsProgressBars = true
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the legacy un-suffixed key; other profiles pass their
-    ///   `Profile.id`.
+    /// The primary profile needs a nil namespace to read the original unsuffixed watch
+    /// indicator key.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.key = SettingsKey.scoped("com.plozz.watchStatusIndicator", namespace: namespace)
@@ -71,7 +64,6 @@ public final class WatchStatusIndicatorSettingsStore: WatchStatusIndicatorSettin
             return EpisodeCountBadgeStyle(rawValue: raw) ?? .default
         }
 
-        // Preserve the old appearance once, then keep it independent of watch marks.
         let migrated: EpisodeCountBadgeStyle = load() == .watched ? .floating : .attached
         saveEpisodeCountStyle(migrated)
         return migrated
@@ -98,9 +90,6 @@ public final class WatchStatusIndicatorSettingsStore: WatchStatusIndicatorSettin
     }
 }
 
-/// Observable wrapper so SwiftUI settings screens can two-way bind and have the
-/// chosen indicator persisted + broadcast to the view tree. Mirrors
-/// `CardStyleSettingsModel`.
 @MainActor
 @Observable
 public final class WatchStatusIndicatorSettingsModel {

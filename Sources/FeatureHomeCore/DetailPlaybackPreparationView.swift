@@ -118,8 +118,6 @@ public extension View {
         ))
     }
 
-    /// Asks the server for the versions behind a settled hero slide's Play button.
-    /// Pass nil while Play isn't available or the slide shouldn't cost a lookup.
     func heroPlaybackPreparation(for item: MediaItem?) -> some View {
         modifier(HeroPlaybackPreparationModifier(item: item, unavailableMovie: nil))
     }

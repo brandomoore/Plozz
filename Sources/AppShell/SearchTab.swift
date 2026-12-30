@@ -21,17 +21,12 @@ import AniListService
 import MALService
 import LastFmService
 
-/// Search tab with its own navigation stack: Search → Detail and full-screen
-/// player presentation, mirroring `HomeTab`'s wiring. Search is aggregated
-/// across every active account; results route to their owning provider.
 struct SearchTab: View {
     @Environment(\.locale) private var locale
     @State private var trailerOpening = YouTubeTrailerOpening()
     @Environment(HeroBackgroundSettingsModel.self) private var heroBackground
     @State private var externalOpening = ExternalMediaOpening()
     @Environment(ProfilesModel.self) private var profilesModel: ProfilesModel?
-    /// The rail's chrome model, present only under ``NavigationStyle/rail``. This
-    /// stack reports its depth so the rail steps aside on a detail page.
     @Environment(NavigationChromeModel.self) private var navigationChrome: NavigationChromeModel?
     @Environment(\.detailPlaybackPreparationAllowed) private var playbackPreparationAllowed
     let accounts: [ResolvedAccount]
@@ -44,19 +39,11 @@ struct SearchTab: View {
     let libraryPreferencesNamespace: String?
     let upcomingAccounts: @MainActor () -> [ResolvedAccount]
     let pendingWatchMutations: @Sendable () async -> [WatchMutation]
-    /// Detail-snapshot cache scoped to the active content identity, threaded from
-    /// `MainTabView` so revisit paints never cross a profile/account/credential.
     let detailSnapshotCache: DetailSnapshotCache
     let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
-    /// Seerr discovery service, backing the "Not in Your Library" search section
-    /// and the discovery detail page's one-tap Request.
     let seer: SeerService
-    /// The active profile's complete Seerr request identity.
     let activeSeerrIdentity: SeerRequestIdentity
-    /// Display name of the active profile's linked Seerr user, for "Request as
-    /// <name>". `nil` when requesting as admin.
     let activeSeerrUserName: String?
-    /// Whether an unmapped (admin) request should confirm first (multi-profile).
     let confirmAdminRequest: Bool
     let homeVisibility: HomeLibraryVisibilityModel
 
@@ -83,41 +70,18 @@ struct SearchTab: View {
     let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
     var searchTitleIndex: IdentityIndexSnapshotStore?
     let continueWatchingSnapshot: @MainActor () -> [MediaItem]
-    /// Persist an in-player subtitle-appearance edit to the profile store.
     let onSubtitleStyleChanged: (SubtitleStyle) -> Void
-    /// Hosted on the root `TabView` (see `MainTabView`) for reliable presentation,
-    /// exactly like `HomeTab` — see the note there.
     @Binding var playRequest: PlayRequest?
     @Binding var resumePrompt: PlaybackResumeIntent?
-    /// A person page raised by the in-player Cast card, to push once the player
-    /// has closed. Non-nil only while THIS tab is the one on screen, so the two
-    /// tabs that observe it can never both push the same page.
     @Binding var pendingPersonRoute: PersonRoute?
-    /// A title raised by the in-player Cast card, pushed once the player has
-    /// closed. Non-nil only while THIS tab is on screen — see the person route.
     @Binding var pendingTitleRoute: MediaItem?
-    /// Whether this tab is the one on screen.
-    ///
-    /// Replaces a tab-gated `Binding(get:set:)` that used to be synthesised per
-    /// evaluation. That binding was non-comparable — SwiftUI cannot prove two
-    /// closure-backed bindings equal — so it could never skip this view's body,
-    /// and a device capture showed exactly that: `_pendingPersonRoute,
-    /// _pendingTitleRoute changed` reported 1,399 times with no `@self`, i.e. the
-    /// view value was never rebuilt yet the body re-ran anyway, dragging Home and
-    /// any pushed detail page with it at display refresh rate.
-    ///
-    /// A `Bool` and a plain `@State` binding are both comparable, so an unchanged
-    /// pass is now genuinely skippable. The tab gate moves into the handlers,
-    /// which is where it was always doing its real work: only the visible tab may
-    /// consume a pending route, so the hidden one never pushes the same page.
+    /// SwiftUI cannot compare closure-backed bindings across updates. Gate shared routes in the
+    /// handlers so only the visible tab pushes without forcing repeated body updates.
     let isActiveTab: Bool
     @Binding var dictatedTerm: String?
 
     @State private var path = NavigationPath()
     @State private var tabIsPresented = false
-    /// Lets a detail page tell whether a child page is pushed on top of it, so
-    /// focus and hero state survive a push/pop. Per-stack, so this tab needs its
-    /// own — see `DetailStackDepth`.
     @State private var detailStackDepth = DetailStackDepth()
 
     private func makeHeroTrailerResolver() -> HeroTrailerResolving {
@@ -270,7 +234,6 @@ struct SearchTab: View {
                     )
                 } else if let model = try? detailEnvironment.makeViewModel(for: item, libraryOrigin: nil),
                           !model.isDiscoveryItem || allowsDiscovery {
-                    // Discovery titles keep their request-focused detail page.
                     ItemDetailView(
                         viewModel: model,
                         spoilerSettings: spoilerSettings,
@@ -302,10 +265,6 @@ struct SearchTab: View {
                 withCinematicDetailNavigation(for: item) { path.append(item) }
             }
             .onChange(of: pendingPersonRoute) { _, route in
-                // Raised by the in-player Cast card and pushed once the player
-                // has gone. Cleared immediately so the same person can be
-                // opened again later — and so the other tab, which watches the
-                // same value, never sees it.
                 guard isActiveTab, let route else { return }
                 pendingPersonRoute = nil
                 path.append(route)
@@ -317,38 +276,17 @@ struct SearchTab: View {
                     person: route.person,
                     viewModel: PersonDetailViewModel(
                         person: route.person,
-                        // Never the primary-account fallback — see HomeTab.
                         owningSource: accounts.first { $0.account.id == route.sourceAccountID }.map { .init($0, scope: scope) },
-                        // Every other signed-in server — see HomeTab.
                         otherSources: accounts
                             .filter { $0.account.id != route.sourceAccountID }
                             .map { .init($0, scope: scope) },
                         searchSources: route.searchSources,
-                        // Only reached when no server stored a biography.
-                        // Wikipedia needs no key or account, so this rung
-                        // works for every user out of the box.
                         biographyProviders: allowsExternalCredits ? [WikipediaPersonBiographyProvider()] : [],
-                        // The same ladder the in-player Cast card uses, and
-                        // for the same reason: without it this page can only
-                        // answer with what the viewer already owns, which is
-                        // not what "known for" means.
-                        //
-                        // TMDb leads where a key is available — it alone
-                        // knows how prominent a person was in a title rather
-                        // than only how famous the title is. Wikidata and
-                        // TVmaze are keyless and carry the rest.
                         creditsProviders: allowsExternalCredits ? PlayerCastCredits.providers : [],
-                        // Artwork only, applied after ranking. Never a
-                        // ranking input: letting the source with the best
-                        // artwork reach further down the row was measured
-                        // making the order worse.
                         artworkResolver: allowsExternalCredits ? PlayerCastCredits.artworkResolver : nil,
-                        // So a credit the viewer owns isn't marked absent:
-                        // a server's person query only returns titles whose
-                        // own People list names the person, and a series
-                        // records its main cast rather than a guest voice
-                        // part — so owned shows arrive from TMDb flagged
-                        // `.unknown` with nothing else able to tell.
+                        // Server person queries can omit owned shows that
+                        // list only the main cast, so guest credits need a
+                        // separate library lookup.
                         librarySources: scope.scopedIndex(identitySources)
                     ),
                     onSelectItem: { navigateToItem($0) }
@@ -421,8 +359,6 @@ struct SearchTab: View {
                     MediaSourceUnavailableView()
                 }
             }
-            // Inside the stack, after the destinations — see HomeTab. Outside it,
-            // pushed pages never see the router.
             .mediaItemNavigator { navigateToItem($0) }
             .environment(\.detailPlaybackPreparationAllowed, playbackPreparationAllowed && isActiveTab)
         }
@@ -440,14 +376,9 @@ struct SearchTab: View {
         .onChange(of: allowsDiscovery) { _, allowed in
             if !allowed, !path.isEmpty { path = NavigationPath() }
         }
-        // See HomeTab: reports detail-page depth so the custom rail steps aside.
         .reportsNavigationDepth(path.count, to: navigationChrome)
     }
 
-    /// Routes a context-menu navigation action to this tab's stack. An episode
-    /// arriving through the *menu* is "Episode Info", which wants the episode's
-    /// own page; "Go to Season" hands over a season, so the two are
-    /// distinguishable by kind.
     private func navigateToItem(_ item: MediaItem) {
         withCinematicDetailNavigation(for: item) {
             if item.kind == .season, item.seriesID != nil {
@@ -458,12 +389,6 @@ struct SearchTab: View {
         }
     }
 
-    /// Selecting a search result always opens its detail page rather than
-    /// playing immediately; episodes/seasons route through their series context
-    /// so the detail page has the surrounding show, mirroring `mediaItemNavigator`.
-    /// The shared detail-open environment built from this tab's app model, so
-    /// every detail destination constructs its view model through the one factory
-    /// (see ``DetailOpenEnvironment``) rather than hand-rolling it.
     private var detailEnvironment: DetailOpenEnvironment {
         let accounts = self.accounts
         let identitySources = self.identitySources
@@ -536,7 +461,6 @@ struct SearchTab: View {
         }
     }
 
-    /// In-progress items resume directly unless the profile asks for a choice.
     private func requestPlay(_ item: MediaItem) {
         guard !item.isTrailer || heroBackground.settings.trailerSources.allows(item) else {
             PlozzLog.app.info("Trailer action suppressed by profile settings")

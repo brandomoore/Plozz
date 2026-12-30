@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// A playback-only, account-owned sparse view of a server playlist. A grid
-/// selection seeds its known item; remaining entries are fetched only when
-/// visible in the player or needed for advancement.
 @MainActor
 @Observable
 public final class VideoPlaylistPlaybackContext {

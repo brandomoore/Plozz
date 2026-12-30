@@ -3,13 +3,6 @@ import CoreModels
 import CoreNetworking
 import ProviderJellyfin
 
-/// Signs a user in with a Jellyfin/Emby username + password and builds a
-/// `UserSession`.
-///
-/// This is intentionally the *lower-priority* alternative to Quick Connect: it
-/// exists for people who'd rather type credentials, and for servers that have
-/// Quick Connect turned off entirely. The resulting `UserSession` is identical
-/// to the one Quick Connect produces, so everything downstream is unchanged.
 public struct PasswordSignInService: Sendable {
     private let server: MediaServer
     private let deviceID: String
@@ -37,8 +30,6 @@ public struct PasswordSignInService: Sendable {
         )
     }
 
-    /// Authenticates against the server. Throws `.invalidCredentials` when the
-    /// username/password is rejected, or any transport error otherwise.
     public func signIn(username: String, password: String) async throws -> UserSession {
         try await diagnostics.capture(provider: server.provider, stage: .passwordSignIn, baseURL: server.baseURL) {
             try await authenticate(username: username, password: password)
@@ -48,9 +39,6 @@ public struct PasswordSignInService: Sendable {
     private func authenticate(username: String, password: String) async throws -> UserSession {
         let client = self.client
         let auth = try await client.authenticate(username: username, password: password)
-        // Fetch the server's real identity/name (no auth required) — otherwise the
-        // account keeps the placeholder provider name ("Jellyfin") from the add screen
-        // instead of the server's actual name / host.
         let info: MediaServer?
         do {
             info = try await client.publicSystemInfo()

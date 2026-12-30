@@ -1,7 +1,5 @@
 import Foundation
 
-/// Volatile, opt-in operation timings. No logging, tasks, timers or event emission.
-/// Durations measure elapsed uptime, not main-thread CPU time or presented-frame hitches.
 public final class PerformanceDiagnostics: @unchecked Sendable {
     public static let shared = PerformanceDiagnostics()
     @TaskLocal public static var provider: ProviderKind?
@@ -65,7 +63,6 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
     public static let homeDelayThresholdMilliseconds = 50
     public static let slowMilliseconds = 250
     public static let maximumCount = 1_000_000_000_000
-    /// All elapsed/relative times saturate after 30 days; no wall-clock timestamp is collected.
     public static let maximumMilliseconds = 2_592_000_000
 
     public struct Record: Encodable, Sendable {
@@ -74,9 +71,7 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
         public let startedMilliseconds: Int
         public let elapsedMilliseconds: Int
         public let startedOnMain: Bool
-        /// Admitted spans, including this one; dropped spans are not counted as tracked overlap.
         public let activeAtStart: Int
-        /// Nil means still active at snapshot time, not an inferred success.
         public let outcome: Outcome?
         public let metrics: Metrics
         public let httpStatus: Int?
@@ -87,11 +82,9 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
         public let schema: Int
         public let elapsedMilliseconds: Int
         public let maxActive: Int
-        /// Admission failures plus overwritten completed records, saturating at maximumCount.
         public let dropped: Int
         public let active: [Record]
         public let recent: [Record]
-        /// Reserved for slow completions so a fast flood cannot displace all slow evidence.
         public let slow: [Record]
         public let homeRecent: [Record]
         public let homeSlow: [Record]
@@ -106,7 +99,6 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
         }
     }
 
-    /// Sampled main-actor wake-up delay, not frame timing or CPU attribution.
     public struct HomeUIMetrics: Codable, Equatable, Sendable {
         public var samples = 0
         public var delayedSamples = 0
@@ -135,7 +127,6 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
         public let metrics: HomeUIMetrics
     }
 
-    /// One visible Home owner. Replacement, stop and consent changes invalidate late samples.
     public final class HomeObservation: Sendable {
         private let owner: PerformanceDiagnostics
         private let generation: UUID
@@ -151,7 +142,6 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
             owner.lock.withLock { owner.generation == generation && owner.homeObservationID == id }
         }
 
-        /// False means the owner ended or the bounded measurements were rejected.
         @discardableResult
         public func record(_ metrics: HomeUIMetrics) -> Bool {
             owner.lock.withLock {
@@ -190,7 +180,6 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
             self.id = id
         }
 
-        /// The first finish wins, even across concurrent callers. Missing metrics preserve start values.
         public func finish(
             _ outcome: Outcome, metrics: Metrics = .init(), httpStatus: Int? = nil, networkCode: Int? = nil
         ) {
@@ -260,7 +249,8 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
 
     public convenience init() { self.init(uptime: { DispatchTime.now().uptimeNanoseconds }) }
 
-    /// Clock injection is internal and only used for deterministic tests; it must not reenter the recorder.
+    /// The recorder calls the injected clock while holding its lock, so the clock must not
+    /// reenter it.
     init(
         uptime: @escaping @Sendable () -> UInt64,
         wallClock: @escaping @Sendable () -> Date = { Date() }
@@ -303,7 +293,6 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
         _ operation: Operation, provider: ProviderKind? = nil, metrics: Metrics = .init()
     ) -> Span? {
         let admission: (UUID, UInt64)? = lock.withLock {
-            // Disabled calls do not read the clock/thread/task local, allocate a span, or collect metrics.
             guard let generation else { return nil }
             let limit = operation.isHomePresentation ? Self.maximumActive : Self.maximumActive - Self.reservedHomeActive
             guard active.count < limit else {
@@ -357,9 +346,8 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
         }
     }
 
-    /// Event timestamps must belong to the current consent session. Wall-clock
-    /// boundaries are local attribution checks only and are never serialized.
-    /// Takes a bounded value copy under the lock; encoding happens outside it.
+    /// Only events from the current consent session qualify for a snapshot. Keep the wall-clock
+    /// boundaries local.
     public func snapshot(forEventAt eventDate: Date? = nil) -> Snapshot? {
         let captured = lock.withLock { () -> (
             UUID, UInt64, UInt64, Int, Int, [UInt64: Entry], Ring<Entry>, Ring<Entry>,
@@ -395,7 +383,6 @@ public final class PerformanceDiagnostics: @unchecked Sendable {
         )
     }
 
-    /// Event adapters recheck after serialization so an intervening opt-out/restart discards the old copy.
     public func isCurrent(_ snapshot: Snapshot) -> Bool {
         lock.withLock { generation == snapshot.generation }
     }

@@ -106,7 +106,6 @@ extension JellyfinProvider: ServerLiveTVProviding {
                 path: "/LiveTv/Programs",
                 query: [
                     URLQueryItem(name: "ChannelIds", value: batch.joined(separator: ",")),
-                    // Overlap, rather than start-within, preserves in-progress airings.
                     URLQueryItem(name: "MinEndDate", value: formatter.string(from: from)),
                     URLQueryItem(name: "MaxStartDate", value: formatter.string(from: to)),
                     URLQueryItem(name: "SortBy", value: "StartDate"),
@@ -134,8 +133,8 @@ extension JellyfinProvider: ServerLiveTVProviding {
         try Task.checkCancellation()
         guard await !liveTVLeases.isRetired else { throw CancellationError() }
 
-        // A non-cancelled request must observe even a late successful response:
-        // cancelling URLSession mid-open can otherwise lose the allocated tuner ID.
+        // Cancelling the HTTP request can lose a late tuner ID after the server has
+        // allocated the tuner.
         let openingClient = client
         let userID = session.userID
         let negotiationData = try await Task.detached {
@@ -175,8 +174,8 @@ extension JellyfinProvider: ServerLiveTVProviding {
                         playSessionID: playSessionID
                     )
                 }.value
-                // Capture cleanup identity before decoding other fields, which
-                // could fail after the server has successfully opened the tuner.
+                // Capture the tuner ID before decoding the rest of the response so
+                // a malformed field cannot prevent cleanup.
                 let opened = (try? JSONSerialization.jsonObject(with: openedData)) as? [String: Any]
                 let rawSource = opened?["MediaSource"] as? [String: Any]
                 await resources.adopt(liveStreamID: rawSource?["LiveStreamId"] as? String)
@@ -194,9 +193,6 @@ extension JellyfinProvider: ServerLiveTVProviding {
             )
             try Task.checkCancellation()
             guard source.LiveStreamId?.nilIfLiveTVEmpty != nil || source.isStatelessHTTPChannel else {
-                // "Direct" describes delivery, not the absence of tuner ownership.
-                // Never trigger an implicit tune for which we cannot later close
-                // a server-issued handle.
                 throw ServerLiveTVError.unsupportedPlaybackMode
             }
             let playbackSource = try liveTVPlaybackSource(

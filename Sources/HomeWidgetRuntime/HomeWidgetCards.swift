@@ -102,7 +102,8 @@ public enum HomeWidgetCards {
     private static func displayText(_ raw: String?) -> String? {
         guard let raw, raw.utf8.count <= 4_096 else { return nil }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A provider can return a stream locator in place of a missing display name.
+        // Providers can put a stream URL or file path in the display name when a title is
+        // missing.
         guard !text.isEmpty, !text.contains("://"), !text.hasPrefix("/"), !text.contains("\\"),
               !text.lowercased().hasPrefix("file:"), text.rangeOfCharacter(from: .controlCharacters) == nil,
               text.range(of: #"(?:^|[?&\s])[\w.-]+="#, options: .regularExpression) == nil else { return nil }
@@ -120,7 +121,8 @@ public enum HomeWidgetCards {
     }
 
     private static func references(for item: MediaItem, watching: Bool, lead: Bool, context: Context) -> [ArtworkReference] {
-        // The widget cannot blur an episode frame safely: never export its bytes in either protection mode.
+        // The widget cannot safely blur episode frames, so neither spoiler protection mode
+        // may export the frame bytes.
         let protected = context.spoilers.shouldHideThumbnail(for: item)
         let seriesOnly = protected || (item.kind == .episode && watching && context.visibility.continueWatchingUsesSeriesArtwork)
         let area: ArtworkArea = watching ? .continueWatching : .homeRows

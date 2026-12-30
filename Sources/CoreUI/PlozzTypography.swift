@@ -2,9 +2,7 @@
 import CoreModels
 import SwiftUI
 
-/// Semantic text metrics shared by SwiftUI, UIKit, placeholders, and previews.
 public enum PlozzTypography {
-    /// Sized interface text keeps the native typeface; callers own layout and scaling.
     public static func font(size: CGFloat, weight: Font.Weight) -> Font {
         .system(size: size, weight: weight)
     }
@@ -43,14 +41,11 @@ public enum PlozzTypography {
     }
     public static let detailDescriptionLines = 4
 
-    /// Compose once at a surface boundary; children receive the resolved scale.
     public static func scale(local: Double, app: CGFloat = 1) -> CGFloat {
         precondition(local.isFinite && local > 0 && app.isFinite && app > 0)
         return CGFloat(local) * app
     }
 
-    /// Preserve the system curve. Above the profile default, secondary facts
-    /// take a quarter of the extra boost given to titles and reading text.
     public static func heroMetadataScale(local: Double, app: CGFloat = 1) -> CGFloat {
         #if os(tvOS)
         return scale(local: local > 1 ? 1 + (local - 1) / 4 : local, app: app)
@@ -60,7 +55,6 @@ public enum PlozzTypography {
     }
 
     public static func heroScrimScale(textScale: CGFloat, logoSize: HeroLogoSize, lines: Int) -> Double {
-        // Existing scrims were authored around three 22pt lines with 2pt spacing.
         let originalHeight: CGFloat = 22 * 3 + 2 * 2
         let style = heroDescription.scaled(by: textScale)
         let textHeight = style.height(lineHeight: style.pointSize, lines: lines)
@@ -73,8 +67,6 @@ private struct AppTextScaleKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// Heroes share the native TV metadata curve. The surface adds its own
-    /// profile adjustment; badges must not apply Dynamic Type a second time.
     var plozzHeroBaseTextScale: CGFloat {
         #if os(tvOS)
         plozzAppTextScale * MetadataBadgeSpacing.textScale(for: dynamicTypeSize)
@@ -83,7 +75,6 @@ public extension EnvironmentValues {
         #endif
     }
 
-    /// Extension point for app-wide sizing. No global preference is exposed yet.
     var plozzAppTextScale: CGFloat {
         get { self[AppTextScaleKey.self] }
         set { self[AppTextScaleKey.self] = newValue }

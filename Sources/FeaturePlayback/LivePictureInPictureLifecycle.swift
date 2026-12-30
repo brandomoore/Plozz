@@ -1,7 +1,5 @@
 import Foundation
 
-/// The gap before AVKit's will-start callback, shared by live and on-demand video.
-/// Only a transient loss of AVKit availability may reuse an inactive candidate.
 @MainActor
 public final class AutomaticPictureInPictureHandoff {
     public enum Readiness: Equatable {
@@ -26,8 +24,8 @@ public final class AutomaticPictureInPictureHandoff {
 
     func waitForStart(onTimeout: @escaping @MainActor () -> Void) {
         guard timeout == nil else { return }
-        // The system automatic-start preference is not readable. AVKit may
-        // decline silently, or deliver will-start after background entry.
+        // The automatic PiP preference is unreadable, and AVKit can decline silently or
+        // send its start callback after backgrounding.
         timeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
             guard !Task.isCancelled, let self else { return }
@@ -44,7 +42,6 @@ public final class AutomaticPictureInPictureHandoff {
     }
 }
 
-/// AVKit callback ordering is asynchronous; keep pending starts and stops owned.
 public struct LivePictureInPictureLifecycle: Equatable, Sendable {
     public enum State: Equatable, Sendable {
         case idle, starting, active, stopping

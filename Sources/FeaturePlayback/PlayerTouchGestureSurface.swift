@@ -4,23 +4,17 @@ import UIKit
 import CoreNetworking
 import CoreUI
 
-/// Lives behind the native controls, so their touches never become playback shortcuts.
 public struct PlayerTouchGestureSurface: UIViewRepresentable {
     @Environment(\.playerTouchLevelControl) private var sharedLevelControl
     let state: PlayerTouchGestureState
     let shortcutsEnabled: Bool
     let levelsEnabled: Bool
-    // Playback lifetime only: temporary gesture suppression must not restore brightness.
     let isActive: Bool
     let hidesPointer: Bool
     let dimsDevice: Bool
     let canSeek: Bool
     let canBoost: Bool
     let canZoom: Bool
-    /// A native control's frame, in this surface's coordinate space. Taps that
-    /// land inside it belong to that control, so they never count as a shortcut
-    /// touch or pair into a double-tap. Playback shortcuts stay live everywhere
-    /// else — a double-tap next to a visible Skip Intro button still skips.
     let shortcutExclusion: CGRect?
     let onTap: () -> Void
     let onSkip: (PlayerTouchSkipDirection) -> Void
@@ -223,9 +217,6 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
             let location = gesture.location(in: view)
             if let exclusion = owner.shortcutExclusion, !exclusion.isEmpty,
                exclusion.insetBy(dx: -6, dy: -6).contains(location) {
-                // Owned by a native control on top of the surface. Drop any tap
-                // awaiting a partner so it can't become a double-tap, and leave
-                // the control's own action untouched.
                 cancelPendingTap()
                 return
             }
@@ -430,7 +421,6 @@ public struct PlayerTouchGestureSurface: UIViewRepresentable {
                 return canAdjustIndicator(at: touch.location(in: window))
             }
             let point = touch.location(in: view)
-            // Leave edge-origin system navigation and the home indicator alone.
             let edges = view.safeAreaInsets
             return point.x > max(16, edges.left) && point.x < view.bounds.width - max(16, edges.right)
                 && point.y > max(12, edges.top) && point.y < view.bounds.height - max(12, edges.bottom)
@@ -445,7 +435,6 @@ public struct PlayerTouchGestureFeedbackView: View {
     public init(state: PlayerTouchGestureState) { self.state = state }
 
     public var body: some View {
-        // Keep the meter's layout while idle so its exit doesn't jump inwards.
         let meterLayout = state.skip == nil && state.boostRate == nil
             && (state.level == nil || state.level?.value != nil)
         PlayerTouchGestureFeedbackContent(state: state, reduceMotion: reduceMotion)

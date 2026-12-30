@@ -185,7 +185,6 @@ final class SubtitleHDRPreview {
     }
 
     private func applyTransport() {
-        // A paused preview still needs its first decoded frame.
         if wantsAnimation || surface?.playerLayer.isReadyForDisplay != true {
             player?.play()
         } else {

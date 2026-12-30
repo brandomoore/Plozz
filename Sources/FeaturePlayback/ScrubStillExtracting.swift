@@ -1,37 +1,15 @@
 import CoreGraphics
 import Foundation
 
-/// Decodes scrubbing-preview stills on the device, straight from the playing
-/// item's original file.
-///
-/// This is the fallback for titles whose server has no pre-generated previews
-/// (no Plex BIF index, no Jellyfin trickplay), so a server can leave preview
-/// generation off and save the disk space. Each still is keyframe-snapped and
-/// costs a small ranged read of the source, so it is only used when the server
-/// offers nothing better. Implementations live with the on-device decoder
-/// (Plozzigen) and are injected through `EngineFactory`.
 @MainActor
 public protocol ScrubStillExtracting: AnyObject {
-    /// A still near `seconds`, at most `maxWidth` pixels wide, or `nil` when the
-    /// source can't produce one right now (not loaded yet, playback starved, or a
-    /// decode failure). A `nil` leaves the previous preview in place.
     func thumbnail(atSeconds seconds: TimeInterval, maxWidth: Int) async -> CGImage?
 }
 
 #if canImport(UIKit)
-/// Adapts a `ScrubStillExtracting` source to the player's scrub-preview loader
-/// contract.
-///
-/// Positions are snapped to a fixed grid so dragging across one cell reuses the
-/// same frame instead of issuing a new ranged read per pan sample, and decoded
-/// frames are kept in a small FIFO for the synchronous fast path.
 @MainActor
 final class GeneratedScrubThumbnailLoader: ScrubThumbnailProviding {
-    /// Matches Plex's default BIF interval, so generated previews feel the same
-    /// as server-generated ones.
     static let gridSeconds: TimeInterval = 2
-    /// Sized for the tvOS preview card (483pt); decode cost is dominated by the
-    /// keyframe itself, not the output size.
     static let maxWidth = 480
 
     private let extractor: any ScrubStillExtracting
@@ -55,8 +33,8 @@ final class GeneratedScrubThumbnailLoader: ScrubThumbnailProviding {
             pending.task.cancel()
             _ = await pending.task.value
             if self.pending?.id == pending.id { self.pending = nil }
-            // A cancelled decoder can finish asynchronously. Do not start
-            // another until it has actually released its extraction work.
+            // Cancellation can return before the decoder releases its extraction work.
+            // Wait for that work to finish before starting another decode.
             return await thumbnail(forSeconds: seconds)
         }
         let id = UUID()
@@ -99,10 +77,7 @@ final class GeneratedScrubThumbnailLoader: ScrubThumbnailProviding {
     }
 }
 
-/// Uses server-generated previews until they prove permanently unavailable,
-/// then hands over to a fallback for the rest of the session. Plex keeps
-/// listing a part's BIF `indexes` after the preview files are deleted, so
-/// "advertised" is not proof the previews exist.
+/// Plex can still advertise BIF indexes after the preview files are deleted.
 @MainActor
 final class FallbackScrubThumbnailLoader: ScrubThumbnailProviding {
     private let primary: any ScrubThumbnailProviding
@@ -134,8 +109,6 @@ final class FallbackScrubThumbnailLoader: ScrubThumbnailProviding {
     }
 
     func prefetch() {
-        // Only the primary warms ahead of time; a missing BIF is discovered here
-        // so the first scrub already goes straight to the fallback.
         primary.prefetch()
     }
 

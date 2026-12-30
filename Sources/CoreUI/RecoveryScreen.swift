@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Shared recovery layout; hosts supply identity, explanation, actions and presentation policy.
 public struct RecoveryScreen<Heading: View, Actions: View>: View {
     private let heading: Heading
     private let actions: (Axis) -> Actions

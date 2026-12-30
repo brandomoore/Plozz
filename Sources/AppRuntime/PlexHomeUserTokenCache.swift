@@ -1,17 +1,8 @@
 import Foundation
 import FeatureAuthCore
 
-/// Legacy storage for credentials previously cached for unprotected Plex users.
-/// Retained so upgraded builds can remove those entries. Historical protection
-/// metadata cannot authorize a new activation: the user may have added a PIN
-/// since it was checked. Only the device-only `AutomaticSignInStore` restores
-/// an authenticated session, and only through the startup entry point.
-///
-/// ## Storage
-/// Entries are keyed by `accountID` + `homeUserID` and live in a dedicated
-/// Keychain service. A small JSON index (account → home-user ids) is kept
-/// alongside them so an account removal / full sign-out can purge every cached
-/// token for an account without a Keychain enumeration API.
+/// Keep this cache for credential removal only. A Plex Home user can add a PIN after the protection
+/// check, so cached tokens cannot authorize a new session.
 public struct PlexHomeUserTokenCache {
     private let secureStore: SecureStore
     private static let indexKey = "__index__"
@@ -20,7 +11,6 @@ public struct PlexHomeUserTokenCache {
         self.secureStore = store
     }
 
-    /// Default Keychain-backed cache, household-shared to match account scope.
     public static func makeDefault() -> PlexHomeUserTokenCache {
         #if canImport(Security)
         return PlexHomeUserTokenCache(store: KeychainStore(service: "com.plozz.app.plexhomeuser"))
@@ -33,19 +23,10 @@ public struct PlexHomeUserTokenCache {
         "\(account)\u{1F}\(homeUser)"
     }
 
-    /// The cached server-scoped token for an unprotected Home user, if any.
     func token(account: String, homeUser: String) -> String? {
         secureStore.string(for: entryKey(account: account, homeUser: homeUser))
     }
 
-    /// The cached ACCOUNT-LEVEL plex.tv token for an unprotected Home user.
-    ///
-    /// A second credential, not a duplicate: the one above authorizes the media
-    /// server, this one authorizes plex.tv Discover (the watchlist), and they are
-    /// not interchangeable. Cached alongside so the synchronous launch path can
-    /// restore the full identity — without it, a warm start restores the server
-    /// token, skips the network switch entirely, and the watchlist is left with
-    /// no Discover credential at all.
     func discoverToken(account: String, homeUser: String) -> String? {
         secureStore.string(for: discoverKey(account: account, homeUser: homeUser))
     }
@@ -59,7 +40,6 @@ public struct PlexHomeUserTokenCache {
         entryKey(account: account, homeUser: homeUser) + "\u{1F}discover"
     }
 
-    /// Persists (upserts) a resolved token and records it in the index.
     func store(token: String, account: String, homeUser: String) {
         try? secureStore.setString(token, for: entryKey(account: account, homeUser: homeUser))
         recordEntry(account: account, homeUser: homeUser)
@@ -71,8 +51,6 @@ public struct PlexHomeUserTokenCache {
         saveIndex(index)
     }
 
-    /// Removes a single account/home-user entry (e.g. a binding became
-    /// PIN-protected, so its token must no longer sit at rest).
     func remove(account: String, homeUser: String) {
         try? secureStore.removeValue(for: entryKey(account: account, homeUser: homeUser))
         try? secureStore.removeValue(for: discoverKey(account: account, homeUser: homeUser))
@@ -84,7 +62,6 @@ public struct PlexHomeUserTokenCache {
         }
     }
 
-    /// Removes every cached token for an account (account removed / signed out).
     func removeAll(account: String) {
         var index = loadIndex()
         for homeUser in index[account] ?? [] {
@@ -95,7 +72,6 @@ public struct PlexHomeUserTokenCache {
         saveIndex(index)
     }
 
-    /// Removes every cached token across all accounts (full reset).
     func removeAll() {
         let index = loadIndex()
         for (account, users) in index {

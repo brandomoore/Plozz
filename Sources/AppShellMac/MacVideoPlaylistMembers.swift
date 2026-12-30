@@ -21,7 +21,6 @@ struct MacVideoPlaylistMembers: View {
                 if current { MacPageHeader(Text(verbatim: playlist.title), count: total) }
                 if current, let total {
                     MacMediaGrid {
-                        // Two appearances of one video are different playback destinations.
                         ForEach(items.indices, id: \.self) { index in
                             let item = items[index]
                             MacPoster(item: item, source: item.seasonEpisodeLabel,

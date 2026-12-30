@@ -1,7 +1,5 @@
 import Foundation
 
-/// Content facts, not visibility preferences. In particular an IPTV login alone
-/// says nothing about whether its catalogue contains movies or shows.
 public struct NavigationContentAvailability: Equatable, Sendable {
     public let hasHomeContent: Bool
     public let hasSearchContent: Bool
@@ -26,8 +24,6 @@ public struct NavigationContentAvailability: Equatable, Sendable {
                 && !disabledLibraryKeys.contains($0.key)
                 && !$0.library.isMusic
         }
-        // Keep established media navigation while an uncached server is loading
-        // or unreachable. Live-only IPTV must not invent a video library.
         let hasUnresolvedMediaServer = accounts.contains {
             $0.server.provider != .iptv && $0.server.provider != .subsonic
                 && !discoveredAccountIDs.contains($0.id)
@@ -42,7 +38,6 @@ public struct NavigationContentAvailability: Equatable, Sendable {
         }
         hasUpcomingContent = hasReleaseLibrary || hasUnresolvedMediaServer
             || hasWatchlistTitles || hasDiscoverySearch
-        // Discovery can keep Home useful without making it the landing page for a live-only playlist.
         prefersLiveTV = (!hasHomeContent && !hasMusicOnlyAccount)
             || (!accounts.isEmpty && accounts.allSatisfy { $0.server.provider == .iptv } && !hasLibraries)
     }
@@ -58,7 +53,6 @@ public struct NavigationContentAvailability: Equatable, Sendable {
 
     public var prefersMusic: Bool { !hasHomeContent && hasMusicOnlyAccount }
 
-    /// Only a successful answer can remove an account's remembered libraries.
     public static func reconcileLibraries(
         discovered: [AggregatedLibrary],
         unreachableAccountIDs: Set<String>,

@@ -97,9 +97,6 @@ public actor MediaAliasLedger: MediaAliasResolving {
         return resolved
     }
 
-    /// Resolves one provider publication with one durable write and one snapshot
-    /// rebuild. Newly created or enriched records are reconciled together, so
-    /// entries in the same page can still collapse onto one canonical alias.
     public func resolveOrCreate(
         _ requests: [MediaAliasResolutionRequest]
     ) throws -> [MediaAliasID] {
@@ -164,9 +161,6 @@ public actor MediaAliasLedger: MediaAliasResolving {
         return resolvedIDs
     }
 
-    /// Recover only missing legacy Home-seed records from their retained row
-    /// identity. Existing kind/title/year ambiguity rules still own reconciliation;
-    /// no external identifiers or provider bindings are invented here.
     @discardableResult
     public func restoreMissingLegacyAliases(from intents: [WatchlistIntent]) throws -> Int {
         var candidate = records
@@ -201,7 +195,6 @@ public actor MediaAliasLedger: MediaAliasResolving {
         ])
     }
 
-    /// Applies an identity-evidence wave in memory and persists/publishes once.
     @discardableResult
     public func enrich(_ enrichments: [MediaAliasEnrichment]) throws -> Int {
         var candidate = records
@@ -252,8 +245,6 @@ public actor MediaAliasLedger: MediaAliasResolving {
             .map(MediaAliasSyncDTO.init(record:))
     }
 
-    /// Removes presentation art attached by the retired Home-watchlist seed.
-    /// Identity/title/year remain; current Home/native sources supply fresh art.
     @discardableResult
     public func clearPresentationArtwork(
         aliasIDs: Set<MediaAliasID>

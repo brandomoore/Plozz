@@ -1,6 +1,5 @@
 import Foundation
 
-/// Keeps show-level prose attached to its server identity without replacing episode text.
 public struct MediaSeriesSynopsis: Codable, Hashable, Sendable {
     public let seriesID: String
     public let sourceAccountID: String?

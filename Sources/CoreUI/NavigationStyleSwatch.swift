@@ -2,34 +2,17 @@
 import SwiftUI
 import CoreModels
 
-/// Fixed, theme-independent colours for the navigation-style preview swatch. A
-/// *picture* of the chrome, so it never adapts to the applied theme.
 private enum NavigationPreviewColors {
     static let bgTop = Color(red: 0.17, green: 0.17, blue: 0.19)
     static let bgBottom = Color(red: 0.10, green: 0.10, blue: 0.12)
-    /// The tab bar / sidebar chrome surface + its hairline border.
     static let chrome = Color(red: 0.28, green: 0.28, blue: 0.32)
     static let chromeBorder = Color.white.opacity(0.16)
-    /// Idle tab items; the active one is painted in the fixed brand blue.
     static let itemIdle = Color.white.opacity(0.34)
-    /// Deliberately neutral (grey) placeholder posters so the tab chrome — the
-    /// actual subject of this picker — is what stands out, not the page content.
     static let tileTop = Color(white: 0.30)
     static let tileBottom = Color(white: 0.22)
     static let tileBorder = Color.white.opacity(0.10)
 }
 
-/// A tiny mock app window painted with fixed colours, illustrating one
-/// `NavigationStyle`:
-/// - `.rail` ("Pinned Sidebar"): Plozz's full-height leading rail of collapsed
-///   icon dots, with Settings pinned to the bottom.
-/// - `.tabBar` ("Top Bar"): a centred pill of tabs above the page content.
-/// - `.sidebar` ("Sidebar"): a compact column of tabs beside the page content.
-///
-/// The page content uses the same neutral posters in every variant, so the
-/// choices read as the same app wearing different chrome.
-/// Fills whatever frame the caller gives it and stays
-/// proportionate at the compact and full sizes.
 private struct NavigationStyleMini: View {
     let style: NavigationStyle
 
@@ -62,17 +45,12 @@ private struct NavigationStyleMini: View {
     }
 
     // MARK: Shared tab-item metrics
-    //
-    // Derived from the content height so a tab pill is the SAME size whether it
-    // sits in the top bar or the sidebar — only the arrangement differs.
 
     private func tabThickness(_ availH: CGFloat) -> CGFloat { max(4, availH * 0.055) }
     private func tabLengthIdle(_ availH: CGFloat) -> CGFloat { availH * 0.15 }
     private func tabLengthActive(_ availH: CGFloat) -> CGFloat { availH * 0.22 }
     private func tabGap(_ availH: CGFloat) -> CGFloat { tabThickness(availH) * 1.2 }
 
-    /// One tab pill. `active` paints it brand-blue and gives it the longer
-    /// "selected" length; idle pills are shorter and muted.
     private func tabPill(availH: CGFloat, active: Bool) -> some View {
         let thick = tabThickness(availH)
         return Capsule(style: .continuous)
@@ -129,11 +107,6 @@ private struct NavigationStyleMini: View {
 
     // MARK: Library rail
 
-    /// Plozz's own chrome: a slim FULL-HEIGHT rail of round icon dots down the
-    /// leading edge (collapsed, which is how it sits until focus enters it), with a
-    /// profile dot at the top and a settings dot pinned to the bottom. The rail
-    /// running the whole height — and the gap it leaves at the bottom — is what
-    /// distinguishes it from the native sidebar's short top-left cluster.
     private func rail(availW: CGFloat, availH: CGFloat) -> some View {
         let dot = tabThickness(availH) * 2.2
         let railWidth = dot * 1.9
@@ -147,7 +120,6 @@ private struct NavigationStyleMini: View {
                 railDot(size: dot, active: false)
                     .padding(.top, tabGap(availH))
                 Spacer(minLength: 0)
-                // Pinned to the bottom, exactly like the real rail's Settings slot.
                 railDot(size: dot, active: false)
             }
             .padding(.vertical, dot * 0.5)
@@ -173,27 +145,17 @@ private struct NavigationStyleMini: View {
 
     // MARK: Shared page content
 
-    /// The rendered height of the top tab bar (pill thickness + its vertical
-    /// padding). The sidebar rail doesn't eat vertical space, so the top bar is the
-    /// height-limiting variant — its leftover content height sets the poster size
-    /// used by BOTH variants, so the mock cards are identical whichever chrome is
-    /// shown (the choice is *navigation*, not card size).
     private func barHeight(_ availH: CGFloat) -> CGFloat {
         let thick = tabThickness(availH)
         return thick + thick * 0.75 * 2
     }
 
-    /// The single poster tile size shared by both variants: a 2:3 tile sized to the
-    /// (shorter) top-bar content height, with a little breathing room.
     private func posterTileSize(availH: CGFloat) -> CGSize {
         let contentH = max(0, availH - barHeight(availH) - availH * 0.09)
         let h = contentH * 0.85
         return CGSize(width: h * (2.0 / 3.0), height: h)
     }
 
-    /// A centred row of exactly three neutral mock poster tiles at the shared size,
-    /// so the page reads as balanced and — crucially — the cards look identical in
-    /// both variants.
     private func posterRow(availH: CGFloat) -> some View {
         let size = posterTileSize(availH: availH)
         let gap = size.width * 0.22
@@ -220,9 +182,6 @@ private struct NavigationStyleMini: View {
     }
 }
 
-/// The per-option preview graphic for the navigation-style picker: a mock app
-/// window shown with a top tab bar or a left sidebar. Scales the complete drawing
-/// to fit both full and compact cards, like `HomeLayoutSwatch`.
 public struct NavigationStyleSwatch: View {
     private let style: NavigationStyle
     private let cornerRadius: CGFloat

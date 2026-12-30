@@ -64,7 +64,6 @@ public struct SearchView: View {
         #endif
         ZStack {
             if hasBrowse {
-                // Keep the actual scroll views mounted, not a reconstruction of their offsets.
                 browse(showsBrowser && isActive)
                 .disabled(!showsBrowser || !isActive)
                 .allowsHitTesting(showsBrowser && isActive)
@@ -189,7 +188,6 @@ private struct SearchCategoryTags: View {
                         .buttonStyle(PlozzSeasonTabStyle(isSelected: kind == selected))
                         .focusEffectDisabled()
                         .focused(focus, equals: kind)
-                        // Enter on the active filter, not the tag nearest the keyboard key or poster.
                         .disabled(enteringWithRemote && kind != selected)
                         .accessibilityAddTraits(kind == selected ? .isSelected : [])
                         .accessibilityIdentifier("search-scope-\(kind.rawValue)")
@@ -212,7 +210,6 @@ private struct SearchCategoryTags: View {
                 proxy.scrollTo(selected, anchor: selected == .topResults ? .leading : nil)
             }
             .onChange(of: selected) { _, kind in
-                // Focus reveals its own tag; a new query can reset the selection from the keyboard.
                 if focus.wrappedValue != kind { proxy.scrollTo(kind, anchor: kind == .topResults ? .leading : nil) }
             }
         }

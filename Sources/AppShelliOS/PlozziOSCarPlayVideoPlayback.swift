@@ -5,9 +5,6 @@ import CoreModels
 import FeaturePlayback
 import Observation
 
-/// One owner per connected template scene. The scene stops it on disconnect, loss of video
-/// capability, or an authorization change. It never mounts a video surface: CarPlay chooses
-/// whether to present the AVPlayer registered by the shared Now Playing session.
 @MainActor
 final class PlozziOSCarPlayVideoPlayback {
     private var generation = UUID()
@@ -72,7 +69,6 @@ final class PlozziOSCarPlayVideoPlayback {
             await previous?.value
             await handoff.waitForCleanup()
             guard let self, !Task.isCancelled, authorized() else { return }
-            // A download must never silently become a network stream if its local file disappears.
             let provider: any MediaProvider
             if downloadOnly {
                 guard let local = app.downloads.offlineProvider(account: owner.account, libraries: [], authorize: {
@@ -83,8 +79,6 @@ final class PlozziOSCarPlayVideoPlayback {
                 provider = owner.provider
             }
             var item = selection.pinningMediaLinkSource(accountID)
-            // A merged result can carry other accounts' editions. The visible row grants
-            // access to this physical item, not an unrestricted cross-account fallback.
             item.versions = item.versions.filter {
                 $0.sourceAccountID.map { $0 == accountID } != false && $0.sourceItemID.map { $0 == item.id } != false
             }
@@ -114,8 +108,9 @@ final class PlozziOSCarPlayVideoPlayback {
             await player.load()
             guard self.generation == id, !Task.isCancelled else { return }
             guard authorized() else { self.stop(); return }
-            // load() may return while a compatibility retry is replacing the AVPlayer.
-            // PlayerViewModel checks systemVideoAdmission before publishing .ready.
+            // A compatibility retry can still be replacing the AVPlayer when load
+            // returns. Wait for the view model's ready state to confirm system video
+            // admission.
             self.monitor(player, id: id, isCurrent: authorized, failure: failure)
         }
     }

@@ -117,7 +117,6 @@ public extension PublicMetaDBClient {
         )
     }
 
-    /// Title browsers paginate a complete local snapshot, never a server-filtered page.
     func history(
         content: PublicMetaDB.Content, page: Int = 1, perPage: Int = 100
     ) async throws -> PublicMetaDB.Page<PublicMetaDB.Record<PublicMetaDB.Watch>> {
@@ -144,7 +143,8 @@ public extension PublicMetaDBClient {
         _ content: PublicMetaDB.Content, at date: PublicMetaDB.WatchDate
     ) async throws -> PublicMetaDB.Record<PublicMetaDB.Watch> {
         guard content.isPlayable else { throw PublicMetaDB.Failure.invalidInput }
-        // dedupe=true suppresses genuine rewatches. Coordination must reconcile uncertain deliveries.
+        // The service's dedupe option also suppresses genuine rewatches, so reconcile
+        // uncertain deliveries separately.
         let result = try await create(
             PublicMetaDB.Record<PublicMetaDB.Watch>.self, path: "/watched",
             body: WatchBody(content: content, date: date)
@@ -155,8 +155,6 @@ public extension PublicMetaDBClient {
         return result
     }
 
-    /// A library watched flag is not evidence of a new play. Unlike playback
-    /// reporting, backfill also asks the server to suppress concurrent duplicates.
     func backfillWatch(
         _ content: PublicMetaDB.Content, at date: PublicMetaDB.WatchDate
     ) async throws -> PublicMetaDB.Record<PublicMetaDB.Watch> {
@@ -184,7 +182,6 @@ public extension PublicMetaDBClient {
         try await acknowledge(path: "/watched/\(Self.component(id))")
     }
 
-    /// Destructive, explicit scope only. Never called to reconcile missing observations.
     func deleteWatches(matching content: PublicMetaDB.Content) async throws {
         try await acknowledge(path: "/watched", query: content.query)
     }
@@ -212,7 +209,6 @@ public extension PublicMetaDBClient {
     func completeHistory(
         content: PublicMetaDB.Content? = nil, maximumPages: Int = 100
     ) async throws -> [PublicMetaDB.Record<PublicMetaDB.Watch>] {
-        // The watched endpoint ignores title filters. Verify every page before selecting exact content.
         let records = try await completePages(maximumPages: maximumPages) { try await history(page: $0, perPage: 500) }
         guard let content else { return records }
         return records.filter { $0.value.content == content }

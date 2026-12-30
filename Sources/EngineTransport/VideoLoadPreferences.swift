@@ -4,7 +4,6 @@ import Foundation
 
 package extension LoadOptions {
     mutating func applyReadAhead(_ preference: PlaybackReadAhead) {
-        // Explicit presets use four-second segments. The engine enforces its free-space budget.
         switch preference {
         case .automatic: forwardBufferSegments = nil
         case .oneMinute: forwardBufferSegments = 15
@@ -25,14 +24,11 @@ package extension LoadOptions {
               let video = metadata.video, let codec = DecoderTracks.videoCodec(video.codec),
               codec == .h264 || codec == .hevc else { return }
 
-        // Long HEVC keyframe intervals can outlast the startup watchdog even with shorter cuts.
         if codec == .hevc { progressiveSegmentDelivery = true }
         guard !isLive, !sequentialOrigin, request.sourceProvider != .iptv, !request.usesUnidentifiedDiscTimeline,
               !request.item.isTrailer, !request.item.isYouTubeTrailer else { return }
 
-        // Aether bounds only a resumed open, not subsequent range requests.
         boundsResumedHeadFetch = true
-        // Only Automatic scales its segment count to preserve the buffer duration.
         let hasLargeSegments = if let bitrate = video.bitrate {
             bitrate >= 16_000_000
         } else {
@@ -43,8 +39,6 @@ package extension LoadOptions {
         }
     }
 
-    /// Stands in for a missing video bitrate. The average includes audio, and
-    /// shorter cuts slowed a 28 Mbps file slightly, so it needs a higher bar.
     private static func averagesHighBitrate(bytes: Int64?, runtime: TimeInterval?) -> Bool {
         guard let bytes, let runtime, runtime.isFinite, runtime > 0 else { return false }
         return Double(bytes) * 8 / runtime >= 40_000_000

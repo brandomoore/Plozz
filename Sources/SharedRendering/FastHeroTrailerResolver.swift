@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Shared fast-path trailer lookup for rotating heroes. It intentionally accepts
-/// only provider-local/server extras and never invokes online YouTube extraction.
 @MainActor
 public enum FastHeroTrailerResolver {
     public static func resolve(
@@ -63,7 +61,6 @@ public enum FastHeroTrailerResolver {
                 if provider.kind.playbackInfoIsIdempotent {
                     request = try await provider.playbackInfo(for: local.id)
                 } else if let streaming {
-                    // Negotiate a watch-neutral release contract, not just a reporting ID.
                     var options = StreamingPlaybackOptions(quality: .original)
                     options.subtitlesOff = true
                     request = try await streaming.playbackInfo(

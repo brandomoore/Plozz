@@ -3,8 +3,6 @@ import AetherEngine
 import Foundation
 import Libass
 
-/// One libass session per registration; only the decode callback enters it.
-/// Retain the current overlaps and artwork, never a table of future frames.
 final class FrameASSArtwork: @unchecked Sendable {
     private let lock = NSLock()
     private var generation: UInt64?

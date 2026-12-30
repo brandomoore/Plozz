@@ -10,8 +10,8 @@ import Metal
 @MainActor
 package enum ThemeMesh {
     #if os(macOS)
-    // On Sequoia a virtual GPU can exist without a usable Metal shader target.
-    // RenderBox aborts instead of reporting a failed draw on those devices.
+    // On macOS Sequoia a virtual GPU can lack a usable Metal shader target, causing RenderBox
+    // to abort rather than fail the draw.
     package static let supportsMesh: Bool = {
         if #available(macOS 26, *) { return true }
         return MTLCreateSystemDefaultDevice()?.supportsFamily(.mac2) == true

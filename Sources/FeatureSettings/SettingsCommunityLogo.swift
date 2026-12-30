@@ -28,7 +28,6 @@ public struct SettingsCommunityLogo: View {
     }
 
     private var logoHeight: CGFloat {
-        // Discord's denser, wider artwork needs 75% height to match GitHub's visible ink area.
         height * (brand == .discord ? 0.75 : 1)
     }
 

@@ -3,66 +3,25 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// The things you can do to a profile: change how it looks, lock it, restrict
-/// it, delete it.
-///
-/// Shared by the picker's Edit sheet and individual profile settings.
-///
-/// Settings pages own separate action, automatic-sign-in and deletion sections.
-/// Dialogs keep their ungrouped, native-focus rows.
-///
-/// Management rows open a destination or confirmation. Kids Profile is
-/// deliberately not an inline switch: it has a real consequence and an honest
-/// caveat (library content still follows the server user's access), and a switch you can nudge past
-/// while scrolling is the wrong affordance for that.
-///
-/// Notably there is no intermediate "Profile Lock" page. Selecting the lock row
-/// does the thing: unlocked, it goes straight to choosing a PIN; locked, it asks
-/// change-or-remove.
 public struct ProfileActionsList: View {
     private let profile: Profile
-    /// Whether the lock will reach the user's other devices. Drives the caveat.
     private let syncEnabled: Bool
-    /// Whether this profile plays as a PIN-protected Plex Home user, so one PIN
-    /// can satisfy both.
     private let offersPlexPINReuse: Bool
-    /// Whether any *other* profile carries a lock — a Kids Profile only contains
-    /// anyone if there's something locked to keep them out of.
     private let hasParentalPIN: Bool
-    /// Whether this profile's escalation-capable actions are sealed behind the
-    /// household Parental PIN.
-    ///
-    /// The caller decides, because only it knows whether the PIN has already been
-    /// entered on this screen. When sealed, only Appearance is offered: the Kids
-    /// flag, the profile's own lock and Delete are all ways a child could undo
-    /// their own restrictions from inside.
+    /// Changing the Kids flag, changing the profile lock and deleting the profile can all let a
+    /// child undo restrictions from inside the profile.
     private let restrictedActionsSealed: Bool
     private let groupsActions: Bool
     private let automaticSignIn: AutomaticSignInSettings?
     private let onEditAppearance: () -> Void
-    /// Asks the host to show the Profile Lock PIN setup.
-    ///
-    /// Presentation belongs to the host, exactly like `onEditAppearance`, because
-    /// the right mechanism differs by where this list is shown: the profile
-    /// picker can present a cover, but Settings has to PUSH — modals asked for
-    /// from inside the Settings tab are silently dropped when `RootView`'s
-    /// stacked covers contest the slot. Owning the presentation here would mean
-    /// picking one and being wrong half the time.
     private let onEditLock: () -> Void
-    /// Asks the host to show the household Parental PIN setup. Same reasoning.
     private let onCreateParentalPIN: () -> Void
     private let onSetLock: (ProfileLock?) -> Void
     private let onSetKids: (Bool) -> Void
-    /// Sets the household's Parental PIN, offered from the Kids row when none
-    /// exists yet.
     private let onSetParentalPIN: (ParentalPIN?) -> Void
     private let validatePlexPIN: (String) async -> PlexPINValidationResult
-    /// `nil` for a profile that can't be deleted (the household default).
     private let onDelete: (() -> Void)?
-    /// Whether this profile's PIN has already been proved during this app run.
     private let isUnlocked: Bool
-    /// Called when the PIN is entered correctly here, so the host can remember it
-    /// for the rest of the run.
     private let onUnlock: () -> Void
 
     public init(
@@ -111,17 +70,12 @@ public struct ProfileActionsList: View {
     @State private var showingLockOptions = false
     @State private var showingKidsOptions = false
     @State private var confirmDelete = false
-    /// Immediate sheet-local unlock result. The app-level unlocked-id set is
-    /// deliberately non-observable, so the Bool passed when this sheet opened
-    /// cannot update until the sheet is recreated. Keep the successful verdict
-    /// here too so this presentation unlocks in place.
+    /// The app's unlocked-ID set is not observable, so the sheet's initial unlock flag stays
+    /// stale until the sheet is recreated.
     @State private var didUnlockHere = false
 
-    /// A locked profile is sealed until its own PIN is entered — every route in,
-    /// not just the picker. Editing includes *removing the lock*, so anyone who
-    /// can't open the profile must not be able to unlock it from the outside; a
-    /// gate on one entry point would just move the hole. Kids Profiles are no
-    /// exception: they can carry a PIN too.
+    /// Editing can remove the profile lock, so every entry point must verify the profile's own
+    /// PIN, including for Kids Profiles.
     private var isSealed: Bool {
         profile.isLocked && !isUnlocked && !didUnlockHere
     }
@@ -129,22 +83,14 @@ public struct ProfileActionsList: View {
     public var body: some View {
         Group {
             if unlocking {
-                // Rendered IN PLACE, not presented. Every host of this list is
-                // already inside a presentation — the picker's actions cover, the
-                // iOS Settings sheet, a tvOS navigation stack under RootView's
-                // stacked covers — and a modal asked for from a covered view is
-                // silently dropped, which would leave the unlock button dead.
+                // A host already presenting a cover can silently drop another
+                // modal, so keep PIN entry inline.
                 ProfileActionSection(grouped: groupsActions) {
                     PINEntryScaffold(
                         title: ProfileLockCopy.unlockToEdit,
                         name: Text(verbatim: profile.name),
                         errorMessage: unlockError,
-                        // Rendered inline in a settings card / actions dialog, never
-                        // full screen — see the note on `isCompact`.
                         isCompact: true,
-                        // The dialog hosting this already shows the avatar and name
-                        // in its header, so the scaffold's own identity row put the
-                        // same name on screen twice.
                         showsIdentity: false,
                         onSubmit: submitUnlock,
                         onCancel: {
@@ -162,7 +108,6 @@ public struct ProfileActionsList: View {
         }
     }
 
-    /// What a locked profile shows instead of its settings: one way in.
     @ViewBuilder
     private var sealedContent: some View {
         ProfileActionSection(grouped: groupsActions) {
@@ -206,10 +151,6 @@ public struct ProfileActionsList: View {
                             ? "lock.fill"
                             : "lock.open",
                         title: ProfileLockCopy.title,
-                        // A profile bound to a PIN-protected Plex user already asks for a
-                        // code, so a bare "Off" here reads as a bug. Say which lock is
-                        // which instead: Plex guards playing AS that user, a Profile Lock
-                        // guards the whole profile.
                         subtitle: (!profile.isLocked && offersPlexPINReuse) ? ProfileLockCopy.plexAlreadyAsks : nil,
                         value: profile.isLocked
                             ? ProfileLockCopy.on
@@ -217,7 +158,6 @@ public struct ProfileActionsList: View {
                                 ? ProfileLockCopy.plexPIN
                                 : ProfileLockCopy.off)
                     ) {
-                        // Straight to the thing. No summary page in between.
                         if profile.isLocked {
                             showingLockOptions = true
                         } else {
@@ -237,10 +177,6 @@ public struct ProfileActionsList: View {
                     .accessibilityIdentifier("profile.kids")
                     .settingsSearchAnchor("profile-kids")
 
-                    // Without a household Parental PIN, settings and profile switching remain open —
-                    // say so here rather than let the "On" above imply otherwise. This
-                    // replaced a nudge to lock your own profile, which was the
-                    // workaround for not having a Parental PIN.
                     if profile.isKids, !hasParentalPIN {
                         Label {
                             Text(KidsProfileCopy.kidsNeedsParentalPIN)
@@ -297,9 +233,6 @@ public struct ProfileActionsList: View {
             isPresented: $showingKidsOptions,
             titleVisibility: .visible
         ) {
-            // Offered here rather than pointed at from a warning: a Kids Profile
-            // hides the household section, so "go to Everyone" is an instruction
-            // this profile can't follow.
             if !hasParentalPIN {
                 Button {
                     onCreateParentalPIN()
@@ -374,15 +307,6 @@ public struct ProfileActionsList: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A row in the app's standard settings shape: icon, title, optional second
-    /// line, then a value and a chevron. The chevron is the point — every one of
-    /// these opens a screen or a choice, and none changes state in place.
-    ///
-    /// Deliberately sets **no** foreground of its own. `SettingsFocusButtonStyle`
-    /// inverts the whole card on focus and publishes the matching foreground down
-    /// the environment, which `.settingsRowSecondary()` and `.settingsRowIcon()`
-    /// read; hard-coding a colour here would pin the row to one theme and leave
-    /// the text unreadable against the inverted focus card.
     @ViewBuilder
     private func actionRow(
         icon: String,

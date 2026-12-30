@@ -30,8 +30,6 @@ public struct LiveTVWatchFailure: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Serializes playback intent, not player presentation. Preview and Watch share
-/// one preparation owner; only deliberate Watch can expand the persistent player.
 @MainActor
 @Observable
 public final class LiveTVPlaybackCoordinator {
@@ -100,7 +98,6 @@ public final class LiveTVPlaybackCoordinator {
         self.guideOnly = isGuideOnly
     }
 
-    /// The view owns the cancellable 600 ms focus-settling delay.
     @discardableResult
     public func preparePreview(_ request: LiveTVPreviewRequest) async -> Bool {
         guard canAutoPreview, !Task.isCancelled,
@@ -169,7 +166,6 @@ public final class LiveTVPlaybackCoordinator {
         ))
     }
 
-    /// Expands the retained preview without entering another preparation state.
     @discardableResult
     public func expandPreview(presentationID: UUID, preparedID: UUID) -> Bool {
         guard isInteractionActive, ownsPlayerPresentation(presentationID),
@@ -186,7 +182,6 @@ public final class LiveTVPlaybackCoordinator {
         return preview.isExpanded
     }
 
-    /// Explicit recovery only. A stale alert never stops a replacement stream.
     @discardableResult
     public func stopCurrentAndRetry(_ failure: LiveTVWatchFailure) -> Task<Bool, Never> {
         guard failure.id == failedWatchID, failure.error == .tunerUnavailable,
@@ -215,8 +210,6 @@ public final class LiveTVPlaybackCoordinator {
         failedWatchID = nil
     }
 
-    /// Only a different channel is fresh focus. Losing focus or moving between
-    /// programmes on the same channel cannot resurrect a cancelled request.
     public func focus(_ channelID: String?) {
         if let channelID, channelID != focusedChannelID {
             focusedChannelID = channelID
@@ -225,8 +218,6 @@ public final class LiveTVPlaybackCoordinator {
         preview.focus(channelID)
     }
 
-    /// Temporary inactivity cancels interaction, not the retained playing lease.
-    /// Current authority/reporting intentionally does not depend on this gate.
     public func setInteractionActive(_ active: Bool) {
         guard isInteractionActive != active else { return }
         isInteractionActive = active
@@ -245,8 +236,6 @@ public final class LiveTVPlaybackCoordinator {
         if !active { stop() }
     }
 
-    /// On a guide return, keep the focus destination but do not restart the
-    /// stopped channel as a preview until focus moves to another channel.
     public func stop(returningToGuideFrom channelID: String? = nil) {
         lifecycle = UUID()
         suppressPreview(of: channelID ?? pendingWatchChannelID ?? previewTaskChannelID)
@@ -257,7 +246,6 @@ public final class LiveTVPlaybackCoordinator {
         retirePresentation()
     }
 
-    /// Multiview promotes an already playing owner; no stream is reopened.
     @discardableResult
     public func adoptPreparation(_ replacement: LiveTVPlaybackPreparation) -> Bool {
         guard isActive else { return false }
@@ -303,8 +291,6 @@ public final class LiveTVPlaybackCoordinator {
         synchronizePlayerState()
     }
 
-    /// Enqueue synchronously on MainActor before crossing any async boundary.
-    /// Every queued callback rechecks local ownership, never a server handle.
     @discardableResult
     public func report(_ update: LiveTVPlaybackUpdate, for id: UUID) -> Task<Void, Never> {
         guard isActive, preparation.current?.id == id else { return Task {} }
@@ -348,20 +334,15 @@ public final class LiveTVPlaybackCoordinator {
             hasPlayerPresentation = true
             return
         }
-        // Observing an already-stopped player is not another playback end.
-        // Its guide may still be restoring focus with no video behind it.
         if !hasPlayerPresentation, model.playingChannelID == nil, preview.isRestoringGuideFocus,
            preview.watchOrigin != nil { return }
         if hasPlayerPresentation { retirePresentation() }
         model.stop()
-        // A terminal old player callback must not cancel a different candidate.
         if watchID == nil && !preparation.isPreparing && preview.pendingRequest == nil {
             preview.playbackEnded()
         }
     }
 
-    /// Native fullscreen may retain its presentation-time dismissal callback.
-    /// Normal channel changes keep this identity; retiring the host invalidates it.
     public func ownsPlayerPresentation(_ id: UUID) -> Bool {
         isActive && presentationID == id && (preparation.current != nil || preparation.retainedForReplacement != nil)
     }
@@ -448,8 +429,6 @@ public final class LiveTVPlaybackCoordinator {
         }
         let task: Task<Bool, Never>
         if #available(iOS 26.0, tvOS 26.0, macOS 26.0, *) {
-            // Start opening the channel immediately on @MainActor before SwiftUI flushes its
-            // runloop observers so listener creation and proxy cleanup don't wait behind a view pass.
             task = Task.immediate(priority: .userInitiated) { @MainActor in
                 await runWatch()
             }
@@ -465,8 +444,6 @@ public final class LiveTVPlaybackCoordinator {
     private func stopCurrentAndWait(currentID: UUID, accountID: String) async -> Bool {
         cleanupCount += 1
         defer { cleanupCount -= 1 }
-        // This scope outlives cancelWatch: cancellation must not reopen preview
-        // while the server's consented cleanup is still draining.
         return await preparation.stopAndWait(currentID: currentID, accountID: accountID)
     }
 
@@ -502,8 +479,6 @@ public final class LiveTVPlaybackCoordinator {
     }
 }
 
-/// Playback authority comes from the entire live catalog and source membership,
-/// not search, Favorites, hidden-channel, or guide-row visibility.
 @MainActor
 public enum LiveTVPlaybackCatalogAuthorization {
     public static func allows(

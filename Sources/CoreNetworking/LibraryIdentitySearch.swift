@@ -36,7 +36,6 @@ package func searchWithDeadline(
             return full
         }
     }
-    // Dispatch keeps the deadline responsive even when cooperative tasks are saturated.
     let timeout = DispatchWorkItem { searchTask.cancel() }
     DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds, execute: timeout)
     defer { timeout.cancel() }
@@ -67,7 +66,6 @@ package func pooledLibrarySearch(
                 }
             }
             var pooled: [MediaItem] = []
-            // Raw item IDs are local to an account, not unique across servers.
             var seen = Set<String>()
             for await hits in group {
                 for hit in hits {

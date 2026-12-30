@@ -31,8 +31,6 @@ struct PrototypeBrowseToolbar: View {
                 .accessibilityValue(model.query)
                 .accessibilityIdentifier("live-tv-search")
                 #if os(iOS)
-                // Touch picks a category in one step; the rest of the filters
-                // stay one item away rather than fronting every choice.
                 Menu {
                     Picker("Category", selection: $model.category) {
                         Text("All categories").tag(String?.none)
@@ -115,7 +113,6 @@ struct PrototypeBrowseToolbar: View {
         #endif
     }
 
-    // Touch controls are a size down from the TV's: the guide wants the room.
     #if os(iOS)
     static let controlHeight: CGFloat = 32
     private static let labelPadding: CGFloat = 12
@@ -385,8 +382,8 @@ final class PrototypeToolbarBottomController: UIViewController {
             updatePending = false
             guard let bar = navigationController?.navigationBar,
                   let window = view.window else { return }
-            // Native toolbar buttons discard SwiftUI background geometry readers.
-            // Read their public accessibility bounds in the shared window instead.
+            // Native toolbar buttons discard SwiftUI background geometry readers, so
+            // measure their accessibility bounds in the shared window.
             func bottoms(in container: UIView) -> [CGFloat] {
                 guard !container.isHidden, container.alpha > 0 else { return [] }
                 if container is UIControl, container.isAccessibilityElement {

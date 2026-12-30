@@ -1,20 +1,9 @@
 import Foundation
 
-/// Configuration for the Last.fm music-scrobbling integration.
-///
-/// Unlike the MAL/AniList relay integrations, Last.fm auth + scrobble signing run
-/// **on-device** (matching Trakt/Simkl, whose secrets already ship in the app's
-/// Info.plist). Last.fm signs every call with an `api_sig` (MD5 of the sorted
-/// params + the shared secret), so the app needs BOTH the API key and the shared
-/// secret. Both are read from Info.plist (`LastFmAPIKey` / `LastFmSharedSecret`,
-/// substituted from the gitignored `Config/Secrets.local.xcconfig`), falling back
-/// to the process environment.
 public struct LastFmConfig: Sendable, Equatable {
     public var apiKey: String?
     public var sharedSecret: String?
-    /// Root of the Last.fm web-services API (calls hit `/2.0/`).
     public var apiBaseURL: URL
-    /// The desktop-auth approval page the user visits to grant access.
     public var authPageURL: URL
 
     public init(
@@ -29,7 +18,6 @@ public struct LastFmConfig: Sendable, Equatable {
         self.authPageURL = authPageURL
     }
 
-    /// Signing requires both the API key and the shared secret.
     public var isConfigured: Bool {
         apiKey != nil && sharedSecret != nil
     }

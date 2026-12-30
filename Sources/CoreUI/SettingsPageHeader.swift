@@ -1,9 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Place this heading inside ordinary pages' scrollable content. Full-screen
-/// editors may keep it outside their independently scrolling tool pane.
-/// Add a subtitle only when the title cannot communicate the scope of the page.
 public struct SettingsPageHeader<Trailing: View>: View {
     private let title: Text
     private let subtitle: Text?
@@ -123,7 +120,6 @@ public struct SettingsBackButton: View {
 #if os(tvOS)
 import UIKit
 
-/// Keep the native button enabled visually while excluding its subtree from entry focus.
 private struct SettingsBackEntryPlaceholder<Content: View>: UIViewControllerRepresentable {
     @ViewBuilder var content: () -> Content
     @Environment(\.self) private var environment

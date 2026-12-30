@@ -398,7 +398,6 @@ struct CardLabelScopePreview: View {
     }
 }
 
-/// No title inventory is required to preview an empty, live, or library row.
 struct HomeRowLayoutDiagram: View {
     let title: Text
     let style: CollectionSection.CardStyle

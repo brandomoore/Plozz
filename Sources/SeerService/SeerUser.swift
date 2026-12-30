@@ -1,22 +1,13 @@
 import Foundation
 import CoreModels
 
-/// A Seerr (Overseerr / Jellyseerr) user, provider-agnostic, as surfaced to the
-/// app so a household profile can be mapped to "request as this person". Built
-/// from the internal ``SeerUserDTO`` with a resolved avatar URL.
 public struct SeerUser: Identifiable, Equatable, Sendable {
     public let id: Int
-    /// Best available display name (Overseerr's `displayName`, falling back
-    /// through usernames / email / "User <id>").
     public let name: String
-    /// A secondary line for disambiguation in the picker (email or username),
-    /// when it differs from `name`.
     public let subtitle: String?  // l10n:content — server-supplied email/username, not app copy
-    /// Fully-resolved avatar URL (relative Overseerr paths are resolved against
-    /// the server base URL; absolute URLs like Gravatar pass through).
     public let avatarURL: URL?
-    /// Canonical endpoint whose server-local `id` belongs to. `nil` marks a
-    /// legacy/unverified value that must not be used for requests.
+    /// User IDs are server-local. A missing server identity means the mapping is unverified and
+    /// cannot authorize a request.
     public let serverIdentity: SeerServerIdentity?
 
     public init(
@@ -35,9 +26,6 @@ public struct SeerUser: Identifiable, Equatable, Sendable {
 }
 
 extension SeerUser {
-    /// Maps an internal DTO to the public model, resolving the avatar against the
-    /// Seerr `baseURL` (Overseerr often returns a relative `/avatarproxy/…` path;
-    /// Gravatar returns an absolute URL).
     static func from(
         _ dto: SeerUserDTO,
         baseURL: URL?,
@@ -47,7 +35,6 @@ extension SeerUser {
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first(where: { !$0.isEmpty }) ?? "User \(dto.id)"
 
-        // A subtitle only when it adds information beyond the name.
         let subtitleCandidate = [dto.email, dto.username]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first(where: { !$0.isEmpty && $0 != name })
@@ -75,58 +62,26 @@ extension SeerUser {
 
 // MARK: - Request outcome
 
-/// The result of a one-tap Seerr request. Unlike the old optional
-/// `MediaAvailabilityStatus?`, a failure carries a **specific, user-facing
-/// reason** so the UI can explain what happened (no keyboard needed on tvOS) and
-/// offer a real recovery action.
 public enum SeerRequestOutcome: Equatable, Sendable {
-    /// Successful work at another destination must not change the browsing server's availability.
     case successElsewhere(LocalizedStringResource)
-    /// The request was accepted. The carried status is the title's resulting
-    /// availability — note `.pending` here means "created, awaiting approval",
-    /// which is a **success**, not a failure.
     case success(MediaAvailabilityStatus)
-    /// The request could not be created; the reason is user-facing.
     case failure(SeerRequestFailure)
 }
 
-/// Why a Seerr request failed, mapped from the HTTP status + Overseerr's error
-/// message body. ⚠️ The message-string matching is best-effort and must be
-/// verified against a real instance before relying on the fine distinctions
-/// (e.g. quota vs. no-defaults, which Overseerr can both surface via 403/500).
 public enum SeerRequestFailure: Error, Equatable, Sendable {
     case cancelled
     case signInRequired
-    /// The acting Seerr user has no default server / quality profile set, so
-    /// Overseerr couldn't resolve where to send the request. Recovery: set
-    /// defaults in the Seerr web UI.
     case noDefaults
     case unavailableSelection
     case preferenceSaveFailed
-    /// The acting user lacks permission to request (or to auto-request).
     case noPermission
-    /// The acting user is over their request quota.
     case quotaExceeded
-    /// The title was already requested (globally). Not really an error — the UI
-    /// can reflect "Already requested".
     case alreadyRequested
-    /// The `X-API-User` didn't resolve to a real Seerr user (stale/deleted
-    /// mapping). Recovery: re-link the profile in Settings.
     case invalidActingUser
-    /// The profile's server-local user ID is legacy/unverified or belongs to a
-    /// different Seerr endpoint. It must be explicitly relinked.
     case mappingNeedsRelink
-    /// The server couldn't be reached (transport failure / timeout).
     case unreachable
-    /// Something else went wrong; carries the server message when present.
     case unknown(String?)
 
-    /// Classifies a failed request from its HTTP status and decoded error message.
-    /// Classifies a failed request from its HTTP status and decoded error message.
-    /// `message` is Overseerr's `{ "message": … }` body when present.
-    /// `actingUserSent` indicates whether the request carried an `X-API-User`
-    /// header — a 401 is only an *invalid acting user* when one was actually sent;
-    /// on the admin path (no header) a 401 means a bad/expired admin API key.
     static func classify(status: Int, message: String?, actingUserSent: Bool) -> SeerRequestFailure {  // l10n:content — `message` is Overseerr's raw diagnostic text, used only for case-classification pattern matching
         let lowered = message?.lowercased() ?? ""
         func mentions(_ needles: String...) -> Bool { needles.contains { lowered.contains($0) } }
@@ -152,9 +107,6 @@ public enum SeerRequestFailure: Error, Equatable, Sendable {
         }
     }
 
-    /// A user-facing explanation for the failure, shared by every request
-    /// surface (detail hero, Home hero, season menu) so the copy stays
-    /// consistent.
     public var userMessage: LocalizedStringResource {
         switch self {
         case .cancelled:

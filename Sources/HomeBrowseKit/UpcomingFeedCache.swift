@@ -3,7 +3,6 @@ import CoreNetworking
 import CryptoKit
 import Foundation
 
-/// One bounded, credential-free snapshot per profile; scope changes cannot reuse it.
 public actor UpcomingFeedCache {
     public static let shared = UpcomingFeedCache(
         directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?

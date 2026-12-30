@@ -3,7 +3,6 @@ import AVFoundation
 import CoreImage
 import UIKit
 
-/// Shares the existing decoder. Only the moving tabletop mirror needs more than 2 Hz.
 @MainActor
 final class VideoPreviewColorSampler {
     private weak var engine: (any VideoEngine)?
@@ -93,7 +92,6 @@ final class VideoPreviewColorSampler {
             sourceID = currentID
             sourceGeneration = frameGeneration
             if let currentItem {
-                // Keep the native pixel format: do not request a full-size BGRA conversion on every frame.
                 let newOutput = AVPlayerItemVideoOutput(outputSettings: nil)
                 newOutput.suppressesPlayerRendering = false
                 currentItem.add(newOutput)
@@ -164,7 +162,6 @@ actor VideoPreviewColorWorker {
         let small = image.transformed(by: CGAffineTransform(
             scaleX: size.width / image.extent.width, y: size.height / image.extent.height
         )).clampedToExtent()
-        // Clamp before filtering so the frame edges don't mix with transparent black.
         func blurred(_ radius: Double) -> CGImage? {
             context.createCGImage(small.applyingGaussianBlur(sigma: radius), from: bounds,
                                   format: .RGBA8, colorSpace: colorSpace)
@@ -187,7 +184,6 @@ actor VideoPreviewColorWorker {
         return Self.palette(pixels)
     }
 
-    /// Normalize chromatic pixels before averaging so dim hues do not become a gray shadow.
     nonisolated static func palette(_ pixels: [UInt8]) -> [SIMD4<Float>] {
         precondition(pixels.count == width * height * 4)
         return (0..<3).map { zone in

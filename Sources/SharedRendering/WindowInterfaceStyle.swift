@@ -71,7 +71,6 @@ private struct WindowInterfaceStyleApplier: NSViewRepresentable {
 #endif
 
 public extension View {
-    /// Pass the selected theme's preference, never the resolved device scheme.
     func syncsWindowInterfaceStyle(_ colorScheme: ColorScheme?) -> some View {
         #if os(iOS)
         background(WindowInterfaceStyleApplier(style: colorScheme.map {

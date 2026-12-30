@@ -5,8 +5,6 @@ import Foundation
 import Observation
 
 extension MusicTrack {
-    /// A playlist row can omit the metadata needed for lyrics and album links.
-    /// Never replace its occurrence or its curated fields with playback metadata.
     func fillingMusicDetails(from details: MusicTrack) -> MusicTrack {
         guard id == details.id, sourceAccountID == nil || details.sourceAccountID == nil ||
                 sourceAccountID == details.sourceAccountID else { return self }
@@ -53,8 +51,6 @@ struct MacMusicScope {
     }
 }
 
-/// Keep browsable pages only while searching this library so refining a
-/// partial query doesn't fetch them again. Voice uses exact lookup instead.
 @MainActor @Observable
 final class MacMusicCatalog {
     private var items = MusicPage()
@@ -93,8 +89,6 @@ final class MacMusicCatalog {
         await withTaskGroup(of: Void.self) { group in
             for kind in Self.searchKinds where hasMore(kind) {
                 group.addTask {
-                    // Some music servers enumerate individual albums to page songs.
-                    // Bound each pass and resume at the provider's cursor on demand.
                     for _ in 0..<5 {
                         guard await self.loadPage(kind, scope: scope, session: session) else { break }
                     }

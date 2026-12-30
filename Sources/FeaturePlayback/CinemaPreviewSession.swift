@@ -3,7 +3,6 @@ import CoreModels
 import CoreNetworking
 import SwiftUI
 
-/// The visible controls and the compact player menu share one clip's authorization and request state.
 @MainActor
 public protocol CinemaPreviewActions: AnyObject {
     func controls(showButtons: Bool) -> AnyView
@@ -14,8 +13,6 @@ public protocol CinemaPreviewActions: AnyObject {
     func beginRequest()
 }
 
-/// Owns just the pre-show. The feature's player, watch session and episode queue
-/// don't exist until `run` returns successfully.
 @MainActor @Observable
 public final class CinemaPreviewSession {
     public typealias Actions = @MainActor (MediaItem, @escaping @MainActor (Bool) -> Void) -> (any CinemaPreviewActions)?
@@ -135,7 +132,6 @@ public final class CinemaPreviewSession {
                 (model.videoEngine.currentTime, model.phase == .ready, model.controls.intendsPause || model.controls.isScrubbing)
             }
             #if os(tvOS)
-            // Each clip replaces the entire player. Capture intent before the outgoing controls lose focus.
             cinemaFocus = model.controls.controlBarVisible && model.controls.controlsVisible
                 ? model.controls.controlBar.cinemaFocus : nil
             #endif

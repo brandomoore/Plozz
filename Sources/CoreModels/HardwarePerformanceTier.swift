@@ -1,20 +1,13 @@
 import Foundation
 
-/// Performance tier for Apple TV hardware, separate from accessibility / user
-/// Reduce Transparency preferences (`plozzReduceTransparency` never reads this).
-///
-/// Legacy Apple TV models (`AppleTV5,3` / A8 and `AppleTV6,2` / A10X) replace
-/// expensive full-screen offscreen compositing passes with flat equivalents.
-/// Memory is not the proxy: the A12 model shares the A10X's 3 GB and composites
-/// these passes in time.
+/// Memory alone cannot distinguish the A10X and A12 Apple TVs. Both have 3 GB, but only the A12
+/// handles these full-screen compositing passes in time.
 public enum HardwarePerformanceTier: String, Sendable, Equatable, CaseIterable {
     case standard
     case legacy            // AppleTV5,3 (A8), AppleTV6,2 (A10X)
 
     public static let legacyModels: Set<String> = ["AppleTV5,3", "AppleTV6,2"]
 
-    /// `-PlozzHardwareTier legacy|standard` launch argument or
-    /// `PLOZZ_HARDWARE_TIER` env; nil otherwise. Read once, cached.
     public static let launchOverride: HardwarePerformanceTier? = parseOverride(
         arguments: ProcessInfo.processInfo.arguments,
         environment: ProcessInfo.processInfo.environment

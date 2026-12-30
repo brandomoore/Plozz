@@ -33,7 +33,6 @@ struct ShareLocationList: View {
 
         func body(content: Content) -> some View {
             let value = viewport.value
-            // Viewport feedback updates only the container, not every hosted row.
             content
                 .frame(height: value.height > 0 ? value.height : 620)
                 .padding(.horizontal, -32)

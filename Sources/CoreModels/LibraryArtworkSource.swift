@@ -1,6 +1,5 @@
 import Foundation
 
-/// A library-scoped, bounded source for a missing library cover.
 public struct LibraryArtworkSource: Sendable {
     public struct Candidate: Sendable {
         public let item: MediaItem
@@ -25,8 +24,6 @@ public struct LibraryArtworkSource: Sendable {
         ].map { "\($0.utf8.count):\($0)" }.joined()
     }
 
-    /// Library-only compatibility view; renderers need `artworkCandidates` to
-    /// retain each external candidate's lookup identity and provenance.
     public func candidates() async throws -> [[ArtworkReference]] {
         try await artworkCandidates().map(\.references).filter { !$0.isEmpty }
     }
@@ -37,8 +34,6 @@ public struct LibraryArtworkSource: Sendable {
         let items: [MediaItem]
         if let files = provider as? any MediaFileBrowsing,
            library.id == files.fileBrowserLibrary.id {
-            // The raw root contains folders, not posters. Use this same
-            // provider's indexed media without recursively browsing the share.
             items = try await provider.latest(limit: 18)
         } else {
             items = try await provider.items(

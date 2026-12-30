@@ -1,7 +1,6 @@
 import SwiftUI
 
 public extension View {
-    /// Fetches ahead only for a visible horizontal rail near its trailing edge.
     func loadingMoreOnScroll(
         _ loadMore: (@MainActor () async -> Void)?,
         trailingPlaceholderWidth: CGFloat = 0
@@ -29,9 +28,9 @@ private struct MediaRowPagination: ViewModifier {
                     self.boundary = boundary
                 }
                 .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
-                // Skeletons must not cancel/restart the request that displayed them.
-                // Loaded content width changes only after the new page has been laid out.
-                // A page-number trigger can fetch again against stale geometry.
+                // Key requests to laid-out content width, excluding skeletons. A
+                // page number can advance before layout, and skeletons can restart
+                // the request that creates them.
                 .task(id: isVisible ? boundary : nil) {
                     if isVisible, boundary != nil { await loadMore() }
                 }

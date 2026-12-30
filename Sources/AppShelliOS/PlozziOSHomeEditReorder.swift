@@ -4,8 +4,6 @@ import CoreUI
 import SwiftUI
 import UIKit
 
-/// The system List drag fades a snapshot over a second, dimmed copy of the row.
-/// Keep a single card above the scroll view and move an empty slot underneath it.
 struct HomeEditReorderScroll<Header: View, Card: View>: View {
     let rows: [HomeRowChoice]
     let viewport: PlozziOSHomeEditViewport
@@ -24,7 +22,6 @@ struct HomeEditReorderScroll<Header: View, Card: View>: View {
     @State private var lift: HomeEditLift?
     @State private var target = 0
 
-    // Scrolling should not invalidate the entire editor to update hit testing.
     private final class Geometry {
         var frames: [HomeRowID: CGRect] = [:]
         var scroll: ScrollGeometry?
@@ -41,7 +38,6 @@ struct HomeEditReorderScroll<Header: View, Card: View>: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                // Keep the header's height while the lazy rows move back to Home.
                 header()
                 LazyVStack(spacing: 0) {
                     ForEach(displayedRows) { row in
@@ -111,7 +107,6 @@ struct HomeEditReorderScroll<Header: View, Card: View>: View {
         lift.fingerY = fingerY
         let center = fingerY + lift.grabOffset
         var next = target
-        // Count insertion slots in the original order with the lifted row removed.
         for (original, id) in lift.order.enumerated() where original != lift.source {
             guard let frame = geometry.frames[id] else { continue }
             let index = original - (original > lift.source ? 1 : 0)
@@ -194,7 +189,6 @@ private struct HomeEditHold: UIGestureRecognizerRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool {
-            // A button can begin tracking the touch, but a scroll and a lift are exclusive.
             !(other.view is UIScrollView)
         }
     }

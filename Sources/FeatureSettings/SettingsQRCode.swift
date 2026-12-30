@@ -5,14 +5,6 @@ import CoreUI
 import UIKit
 #endif
 
-/// Renders a QR code for an arbitrary string using CoreImage. tvOS has no
-/// browser, so a scannable code is how Plozz hands a URL off to a phone (used
-/// by both the About community links and the Report a Problem flow).
-///
-/// The generated image is nearest-neighbour scaled so the code stays crisp at
-/// display size. `correctionLevel` trades error-resilience for density: use
-/// `.high` for short URLs (About community links) and `.medium` for longer pre-filled URLs
-/// (the GitHub issue link) so the code stays scannable on a TV at ~10 feet.
 struct SettingsQRCode: View {
     let string: String
     var correctionLevel: QRCodeCorrectionLevel = .high

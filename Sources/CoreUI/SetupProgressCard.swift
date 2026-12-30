@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A non-interactive setup status, with measured counts rather than estimated completion.
 public struct SetupProgressCard: View {
     public let title: LocalizedStringResource
     public let detail: LocalizedStringResource

@@ -6,9 +6,6 @@ import CoreUI
 import SwiftUI
 import UIKit
 
-/// Plozz's regular transport UI over an already-playing ambient trailer.
-/// The caller retains the player, item and video surface; no provider session,
-/// display-mode switch or watch-progress reporting is started here.
 public final class BorrowedTrailerPlayer: UIViewController {
     let engine: BorrowedTrailerEngine
     private let input: PlayerInputViewController

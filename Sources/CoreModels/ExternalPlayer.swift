@@ -1,7 +1,5 @@
 import Foundation
 
-/// Providers negotiate independent delivery by default. Local file fallback
-/// requires explicit runtime opt-in and must preserve streaming limits.
 public protocol ExternalPlaybackProviding: MediaProvider {
     func externalPlaybackInfo(
         for itemID: String, mediaSourceID: String?, player: ExternalPlayer,
@@ -127,7 +125,7 @@ public enum ExternalPlayerError: Error, Equatable, Sendable {
     }
 }
 
-/// App links contain authenticated media URLs. Never persist or log the result.
+/// Player links embed authenticated media URLs. Never log or persist them.
 public enum ExternalPlayerURL {
     public static func isSupportedMediaURL(
         _ url: URL, player: ExternalPlayer = .infuse, allowPassword: Bool = false
@@ -135,14 +133,12 @@ public enum ExternalPlayerURL {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               player.supportsDirectMediaScheme(components.scheme),
               let host = components.host, !host.isEmpty else { return false }
-        // FTP uses the same explicit share-provider opt-in as password URLs.
         if components.scheme?.lowercased() == "ftp", !allowPassword { return false }
         if components.user != nil || components.password != nil {
             guard allowPassword, player.supportsHTTPPasswordAuthentication,
                   let user = components.user, !user.isEmpty, !user.contains(":"),
                   components.password != nil else { return false }
-            // Infuse and Native Player reject escaped passwords in tested playback
-            // links. Refuse before opening rather than send a login they cannot use.
+            // Infuse and Native Player reject escaped passwords in playback links.
             if player != .vlc,
                components.percentEncodedPassword != components.password || components.password?.contains(":") == true {
                 return false

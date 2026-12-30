@@ -14,8 +14,6 @@ struct PlozziOSHomeEditSession {
     var isEntering: Bool { entrance != nil }
 }
 
-/// Settings pauses Home loading. Render the same editor against its current
-/// snapshot without mounting another feed or replacing the active tab's stack.
 struct PlozziOSSettingsHomeEditor: View {
     let appModel: PlozziOSAppModel
     let parentalAccess: Bool
@@ -61,8 +59,6 @@ struct PlozziOSSettingsHomeEditor: View {
     }
 }
 
-/// The live feed can omit empty rows and can be shuffled. Edits always address
-/// the complete manual arrangement, including choices discovered by Add row.
 struct PlozziOSHomeEditRows {
     let choices: [HomeRowChoice]
     let sections: OrderedVisibilityList.Sections<HomeRowID>
@@ -75,8 +71,6 @@ struct PlozziOSHomeEditRows {
         var seen = Set<HomeRowID>()
         var available = (home.availableChoices(in: visibility) + inventory.availableChoices(in: visibility))
             .filter { seen.insert($0.id).inserted }
-        // The live feed stops fetching an unselected recommendation. Keep its
-        // identity for Undo even if that was its only entry in the catalog.
         if let removedChoice, removedChoice.id.libraryKind == .hubs,
            let key = removedChoice.id.libraryKey, visibility.isEnabled(key), !seen.contains(removedChoice.id) {
             available.append(removedChoice)
@@ -171,7 +165,6 @@ struct PlozziOSHomeEditor: View {
             libraries: libraries, accounts: accounts, visibility: visibility
         )
         GeometryReader { proxy in
-            // Resolve both endpoints before the first matched row is drawn.
             positionedEditor(rows)
                 .homeRailViewport(
                     width: proxy.size.width, toolbarInset: usesVerticalToolbar ? proxy.safeAreaInsets.trailing : 0, editing: true
@@ -204,8 +197,6 @@ struct PlozziOSHomeEditor: View {
             ToolbarItem(placement: .topBarLeading) {
                 let hasExisting = !rows.sections.disabled.isEmpty || session.isEntering || inventory.isLoading
                     || !inventory.libraryFailures.isEmpty || !inventory.serverFailures.isEmpty
-                // A horizontal Add button creates a second toolbar on Duo. Its
-                // top inset vanishes before the rows can animate back to Home.
                 let addLabel = Group {
                     if usesVerticalToolbar {
                         Label("Add row", systemImage: "plus").labelStyle(.iconOnly)
@@ -300,7 +291,6 @@ struct PlozziOSHomeEditor: View {
         let target = revealRow.flatMap { rows.sections.enabled.contains($0) ? $0 : nil }
         return ScrollViewReader { scroll in
             editor(rows, onContentHeightChange: {
-                // The lazy stack replaces estimated heights as distant rows mount.
                 if let target, target == addedRow { scroll.scrollTo(target, anchor: .center) }
             })
                 .onChange(of: visibleLanding) { _, id in
@@ -466,7 +456,6 @@ struct PlozziOSHomeEditor: View {
     }
 
     private func emptyMessage(for id: HomeRowID) -> Text? {
-        // A reorder refreshes Home without invalidating its last live result.
         guard id == .global(.continueWatching), viewModel.hasLiveContinueWatching,
               viewModel.rowFailures[.continueWatching] == nil, content.continueWatching.isEmpty else { return nil }
         return Text("Nothing to resume right now.")

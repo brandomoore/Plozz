@@ -60,9 +60,6 @@ actor ShareTransportBrowser {
         }
     }
 
-    /// Reads only an initial source range. This intentionally opens a byte source
-    /// instead of using `readSmallFile`: artwork commonly exceeds the header budget
-    /// even though its first few KiB are sufficient for ImageIO inspection.
     func readSourcePrefix(
         _ locator: NetworkFileLocator,
         maximumBytes: Int
@@ -155,9 +152,6 @@ actor ShareTransportBrowser {
     }
 
     private func shouldReconnect(after error: Swift.Error) -> Bool {
-        // Never reconnect/retry a cancellation: a raw CancellationError (or a
-        // cancelled task) is a deliberate stop, not a recoverable transport fault,
-        // even if a current/future adapter fails to map it to a MediaTransportError.
         if error is CancellationError || Task.isCancelled {
             return false
         }

@@ -10,9 +10,6 @@ public enum MediaDownloadError: Error, Sendable, Equatable {
     case invalidChunk(expectedMaximum: Int, actual: Int)
 }
 
-/// A random-access byte reader for one open download source. Abstracts the
-/// transport cursor so the engine can be unit-tested with a fake and stays
-/// decoupled from the concrete (internally-constructed) transport resolved source.
 public protocol DownloadByteReader: Sendable {
     var byteSize: Int64 { get }
     func read(at offset: Int64, length: Int) async throws -> Data
@@ -24,20 +21,11 @@ public protocol WholeFileDownloadByteReader: DownloadByteReader {
     func readWholeFile(consume: @escaping @Sendable (Data) async throws -> Void) async throws
 }
 
-/// Opens a ``DownloadByteReader`` for a direct-share source. The production
-/// implementation composes the transport resolver; tests inject a fake.
 public protocol DownloadByteSourceOpening: Sendable {
     func open(_ source: DirectShareDownloadSource) async throws -> any DownloadByteReader
 }
 
-/// Fetches the bytes for one download to a local file, resuming from a byte
-/// offset and honoring cancellation. Engines never touch the registry/queue — the
-/// queue owns state and calls the engine to move bytes.
 public protocol MediaDownloadEngine: Sendable {
-    /// Downloads `record` to `destination`, resuming from the bytes already on
-    /// disk. Calls `onProgress(bytesOnDisk, totalBytes)` as it advances and returns
-    /// the final total byte count on success. Throws `CancellationError` when
-    /// cancelled (leaving a valid partial file to resume from later).
     func download(
         record: DownloadedMediaRecord,
         to destination: URL,
@@ -45,8 +33,6 @@ public protocol MediaDownloadEngine: Sendable {
     ) async throws -> Int64
 }
 
-/// Optional capability for engines that must push policy into the underlying
-/// transfer system (for example URLSession's cellular/Low Data request flags).
 public protocol DownloadPolicyApplying: Sendable {
     func applyDownloadPolicy(_ policy: DownloadNetworkPolicy)
 }
@@ -55,7 +41,6 @@ public protocol DownloadPersistentWorkCancelling: Sendable {
     func discardPersistentWork(identityKey: String) async
 }
 
-/// Routes durable records to the transport-specific byte mover.
 public struct RoutingMediaDownloadEngine:
     MediaDownloadEngine,
     DownloadPolicyApplying,
@@ -104,10 +89,6 @@ public struct RoutingMediaDownloadEngine:
     }
 }
 
-/// Production opener: resolves a direct-share locator through the shared transport
-/// registry and hands back a cursor-backed reader. This is the ONLY place the
-/// engine touches the (SMB/NFS/WebDAV/SFTP/FTP) transport stack — the same
-/// `read(at:length:)` path playback uses.
 public struct MediaTransportByteSourceOpener: DownloadByteSourceOpening {
     private let resolver: any MediaTransportNetworkFileResolving
 
@@ -130,8 +111,6 @@ public struct MediaTransportByteSourceOpener: DownloadByteSourceOpening {
     }
 }
 
-/// Cursor-backed reader that keeps the resolved transport source alive until the
-/// download closes it.
 final class TransportCursorByteReader: WholeFileDownloadByteReader, @unchecked Sendable {
     private let resolved: MediaTransportResolvedSource
     private let cursor: MediaTransportSourceCursor
@@ -158,10 +137,6 @@ final class TransportCursorByteReader: WholeFileDownloadByteReader, @unchecked S
     }
 }
 
-/// Downloads direct-share files (SMB/NFS/WebDAV/SFTP/FTP) via the transport cursor
-/// byte API — the uniform `read(at:length:)` path that works identically across
-/// every share transport. Resumes by byte offset and requires foreground or an
-/// owned system execution lease; the OS cannot transfer these sockets while suspended.
 public struct TransportCursorDownloadEngine:
     MediaDownloadEngine,
     DownloadPolicyApplying,
@@ -184,7 +159,6 @@ public struct TransportCursorDownloadEngine:
         self.rateLimiter = rateLimiter
     }
 
-    /// Convenience: build the engine directly from a transport resolver.
     public init(
         resolver: any MediaTransportNetworkFileResolving,
         chunkSize: Int = 4 * 1_024 * 1_024,
@@ -262,8 +236,6 @@ public struct TransportCursorDownloadEngine:
             try Task.checkCancellation()
             return try await writer.finish()
         } catch {
-            // The transport joins its consumer before throwing, so no late
-            // write can race this discard or a subsequent retry.
             try await writer.discard()
             await onProgress(0, reader.byteSize)
             throw error
@@ -321,7 +293,6 @@ public struct TransportCursorDownloadEngine:
         onProgress: @Sendable (Int64, Int64) async -> Void
     ) async throws -> Int64 {
         let total = reader.byteSize
-        // A resume offset past EOF (file shrank/changed) means start over.
         var offset = max(0, startOffset)
         if offset > total {
             offset = 0
@@ -375,9 +346,6 @@ public struct TransportCursorDownloadEngine:
         }
     }
 
-    /// Shared leaky-bucket scheduler used by every foreground byte mover. Waiting
-    /// happens before each source read, so the configured value limits aggregate
-    /// download traffic rather than disk writes.
     public actor DownloadRateLimiter {
         private let clock = ContinuousClock()
         private var maximumBytesPerSecond: Int64?
@@ -416,8 +384,6 @@ public struct TransportCursorDownloadEngine:
         }
     }
 
-    /// Returns the byte offset to resume from: the size of any existing partial
-    /// file, or 0 (creating an empty file) when none exists.
     private func prepareResume(destination: URL) throws -> Int64 {
         if fileManager.fileExists(atPath: destination.path) {
             let attrs = try fileManager.attributesOfItem(atPath: destination.path)

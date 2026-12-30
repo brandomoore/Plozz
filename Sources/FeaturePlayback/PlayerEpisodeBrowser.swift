@@ -24,8 +24,6 @@ public struct PlayerEpisodeEntry: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Browses episodes across seasons without fetching an entire long-running show.
-/// The loaded range remains contiguous and expands only when its edges are seen.
 @MainActor
 @Observable
 public final class PlayerEpisodeBrowser {
@@ -81,8 +79,8 @@ public final class PlayerEpisodeBrowser {
         for task in loads.values { task.cancel() }
     }
 
-    /// A replacement view must wait for the cancelled request to drain, then
-    /// restart it. Returning merely because `isLoading` is true strands its tab.
+    /// A cancelled load can still hold `isLoading` when the replacement view appears. Returning
+    /// early leaves that tab without a request.
     private func runLoad(_ load: Load) async {
         while !Task.isCancelled, !isStopped {
             let task: Task<Void, Never>
@@ -116,7 +114,6 @@ public final class PlayerEpisodeBrowser {
         loadError = nil
         HandoffDiagnostics.emit("episodes LOAD_BEGIN")
         do {
-            // Source selection can retain another server's parent IDs on the opening card.
             let playing = try await provider.item(id: initialEpisodeID)
             try Task.checkCancellation()
             guard playing.id == initialEpisodeID, playing.kind == .episode else {

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Counts only. This contract cannot carry a source identity, address or playlist content.
 public struct LiveTVPlaylistLimitDiagnostic: Equatable, Sendable {
     public enum Limit: String, Sendable {
         case responseHeaderBytes, responseBodyBytes, inputBytes, decodedBytes, headerLineBytes, entries

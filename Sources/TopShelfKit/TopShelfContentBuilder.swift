@@ -1,7 +1,6 @@
 #if os(tvOS)
 import TVServices
 
-/// Shared by the extension and tests, without the app's model or artwork stack.
 public enum TopShelfContentBuilder {
     enum ReadStatus: String { case noContainer, noAuthorizedSnapshot, selectionChanged, empty, served }
 
@@ -30,8 +29,8 @@ public enum TopShelfContentBuilder {
     }
 
     public static func makeContent(from snapshot: TopShelfSnapshot) -> (any TVTopShelfContent)? {
-        // tvOS may retain native items between reloads. A new viewer must not
-        // reuse another viewer's card, even for the same server and item ID.
+        // tvOS can reuse native cards across reloads, so even the same server item needs a
+        // different identifier for each viewer.
         func identifier(for item: TopShelfSnapshot.Item) -> String {
             guard let authorization = snapshot.authorizationID else { return item.shelfIdentifier }
             return "\(authorization.uuidString)/\(item.shelfIdentifier)"
@@ -105,8 +104,8 @@ public enum TopShelfContentBuilder {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         var components = calendar.dateComponents([.year, .month, .day], from: date)
-        // Provider release dates are UTC calendar days; keep January 1 in its
-        // correct year when tvOS formats the date in the device's time zone.
+        // Provider dates are UTC calendar days. Use local noon so tvOS formatting cannot
+        // move January 1 into the previous year.
         components.hour = 12
         calendar.timeZone = timeZone
         return calendar.date(from: components)

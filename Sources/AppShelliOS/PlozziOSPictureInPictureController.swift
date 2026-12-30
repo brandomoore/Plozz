@@ -4,19 +4,6 @@ import Combine
 import FeaturePlayback
 import SwiftUI
 
-/// Picture in Picture for the custom player.
-///
-/// Built by hand rather than inherited from `AVPlayerViewController`. Letting
-/// AVKit own the player is the small-code route and it is what AetherPlayer
-/// does, but it also brings Apple's chrome to *normal* playback, which would
-/// replace the transport, scrub previews, subtitle styling and menus this app
-/// has. The PiP window itself is system-drawn either way, so nothing is lost by
-/// driving the controller directly.
-///
-/// Availability is a real question, not a formality: PiP presents from an
-/// `AVPlayerLayer`, and the engine only has one on its native path. A software
-/// -decoded source has no `AVPlayer`, so the button has to disappear rather than
-/// fail when pressed.
 @MainActor
 final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
     @Published private(set) var isAvailable = false
@@ -35,14 +22,6 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
     var usesNativeSubtitles = true {
         didSet { updateNativeSubtitles() }
     }
-    /// Whether leaving the app should move the video into a PiP window by itself.
-    ///
-    /// Off until the host says otherwise, and the host turns it on only while a
-    /// video is actually playing inline. AVKit takes the flag as a standing
-    /// instruction, so leaving it on for a paused player, a radio channel or a
-    /// disc menu would open a PiP window with nothing worth showing in it. The
-    /// system's own Settings > General > Picture in Picture switch still decides
-    /// on top of this.
     var allowsAutomaticStart = false {
         didSet { applyAutomaticStart() }
     }
@@ -54,8 +33,6 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
         }
     }
 
-    /// Called when the user restores from the PiP window, so the host can put the
-    /// player back on screen if it was dismissed while PiP was running.
     var onRestoreUI: (() async -> Void)?
 
     private var controller: AVPictureInPictureController?
@@ -71,8 +48,6 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
     private var restoreCompletion: ((Bool) -> Void)?
     private var reportedContinuation = false
     private let externalPlaybackPolicy = LiveChannelExternalPlaybackPolicy()
-    /// Set when the app goes to the background. Pulling down Control Center or
-    /// a notification only makes the app inactive, so it does not count.
     private var leftApp = false
     private var appObservations: [any NSObjectProtocol] = []
 
@@ -93,9 +68,6 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
         appObservations.forEach(NotificationCenter.default.removeObserver)
     }
 
-    /// Returning to the app brings a PiP window back into the player, whether
-    /// PiP started automatically on leaving or from the PiP button. A window
-    /// opened while staying in the app (to browse while it plays) stays put.
     private func returnToPlayerAfterAppReturn() {
         defer { leftApp = false }
         guard leftApp, let controller, controller.isPictureInPictureActive else { return }
@@ -103,28 +75,18 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
         controller.stopPictureInPicture()
     }
 
-    /// Binds to the engine's presenting layer. Safe to call repeatedly: the
-    /// engine republishes its player across audio-track reloads, and a controller
-    /// built against a stale layer stops working silently.
     func attach(engine: any PictureInPicturePresentingEngine) {
         if let current = self.engine, current !== engine {
             detach()
         }
         var engine = engine
         self.engine = engine
-        // Follow layer swaps rather than hoping some other state change happens
-        // to re-trigger an attach. Starting AirPlay reloads the source against
-        // the device's LAN address, which rebuilds the player and leaves this
-        // controller holding a layer that is no longer on screen: the PiP button
-        // silently disappeared until an unrelated phase change rebuilt it.
         engine.onPresentationLayerChanged = { [weak self] in
             self?.rebuild()
         }
         rebuild()
     }
 
-    /// Hiding the inline surface is not the end of an external presentation.
-    /// Only the session owner may request the default, final detach.
     func detach(preservingActivePresentation: Bool = false) {
         guard lifecycle.shouldDetach(
             preservingPresentation: preservingActivePresentation,
@@ -190,8 +152,6 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
             isAvailable = false
             return
         }
-        // Same layer as last time: keep the controller, otherwise starting PiP
-        // would present from a surface that is no longer on screen.
         if let existing = controller, existing.playerLayer === layer {
             isAvailable = existing.isPictureInPicturePossible
             isAirPlayActive = layer.player?.isExternalPlaybackActive == true
@@ -241,7 +201,8 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
                       self.controller === controller, self.permitsExternalPresentation,
                       self.engine?.pictureInPicturePlayerLayer() === layer else { return }
                 if layer.isReadyForDisplay {
-                    // AVKit permits an active source swap only once the new layer is ready.
+                    // AVKit allows a source swap during active Picture in
+                    // Picture only after the new layer is ready.
                     controller.contentSource = .init(playerLayer: layer)
                     self.pendingLayer = nil
                     self.layerReplacement = nil
@@ -278,8 +239,6 @@ final class PlozziOSPictureInPictureController: NSObject, ObservableObject {
             }
     }
 
-    /// Re-reads the engine's layer. Call when playback (re)starts: the layer does
-    /// not exist until the native path has loaded.
     func refresh() {
         rebuild()
     }
@@ -399,9 +358,8 @@ extension PlozziOSPictureInPictureController: @preconcurrency AVPictureInPicture
         finishPresentation()
     }
 
-    /// Fired when the user taps the PiP window's restore button. The completion
-    /// handler must be called or AVKit leaves the window in a half-restored
-    /// state, so it runs even when the host has nothing to put back.
+    /// Call the restore completion handler even when the host has nothing to restore, or AVKit
+    /// leaves the window partially restored.
     func pictureInPictureController(
         _ controller: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler
@@ -429,8 +387,8 @@ extension PlozziOSPictureInPictureController: @preconcurrency AVPictureInPicture
             }
             guard !Task.isCancelled else { return }
             guard restored else { self?.completeRestore(false); return }
-            // Tab selection and expanded-player state commit before UIKit has
-            // necessarily mounted the retained layer. Confirm the real surface.
+            // Tab and player state can commit before UIKit mounts the retained layer.
+            // Confirm the surface itself before completing restoration.
             for _ in 0..<30 {
                 guard !Task.isCancelled else { return }
                 if let self, controller === self.controller, self.hasVisibleInlineSurface {

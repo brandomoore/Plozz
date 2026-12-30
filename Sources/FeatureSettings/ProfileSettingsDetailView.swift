@@ -5,39 +5,17 @@ import CoreUI
 import FeatureProfiles
 import SwiftUI
 
-/// Settings → Everyone → Profiles → *one profile*.
-///
-/// Everything that is true *about* a profile as an entity, for any profile in
-/// the household rather than just the active one: how it looks, whether it needs
-/// a PIN to open, whether it's restricted, and whether it exists at all.
-///
-/// Managing every profile's lock from one screen — instead of each person
-/// locking their own from inside it — is what Netflix does, and it's the only
-/// arrangement that actually works here: a Kids Profile deliberately can't reach
-/// this section, so a grown-up has to be able to set the child's restrictions
-/// (and their own lock) from a profile the child isn't using.
-///
-/// Appearance stays behind a sheet in the cosmetic editor, which is deliberately
-/// cosmetics-only — "what the profile looks like" separated from "what it can
-/// do". A permission has no business in the avatar picker.
 struct ProfileSettingsDetailView: View {
     let context: SettingsContext
     let profileID: String
-    /// Whether these settings currently reach the user's other devices, so a lock
-    /// set here can say when it's device-only.
     let syncEnabled: Bool
 
     @SettingsPageDismiss private var dismiss
 
-    /// Read live from the context so the page reflects edits made on it (a lock
-    /// added, a rename) without needing its own copy to be invalidated.
     private var profile: Profile? {
         context.profiles.first(where: { $0.id == profileID })
     }
 
-    /// Any profile can go, as long as the household keeps one. Position in the
-    /// list no longer decides: it used to, because the un-namespaced settings
-    /// keys followed whoever sorted first.
     private var canDelete: Bool {
         context.profiles.count > 1
     }
@@ -68,45 +46,22 @@ struct ProfileSettingsDetailView: View {
             .padding(.vertical, 24)
         }
         .scrollClipDisabled()
-        // ONE destination for this level, not three booleans.
-        //
-        // Pushed rather than presented: modals requested from inside the Settings
-        // tab are unreliable — `RootView` stacks several `fullScreenCover`
-        // modifiers on one host and a contested slot is silently dropped (the
-        // header's Edit button did nothing for exactly this reason). Stacking
-        // three `navigationDestination(isPresented:)` on one view reintroduces
-        // the same class of bug at the navigation layer: Apple's rule is one
-        // destination per level, and with several attached the last one can win
-        // and the rest quietly become no-ops.
     }
 
     // MARK: Actions
 
-    /// The same list the picker's Edit sheet shows — one implementation of
-    /// "what can I do to this profile", reached from two places.
-    ///
-    /// Note there's no longer a Profile Lock *page*: selecting the lock row goes
-    /// straight to choosing a PIN (or asks change-or-remove when one is already
-    /// set). The page it replaced held a status line and a button that opened the
-    /// real screen, which was two presses of nothing.
     private func actionsPanel(_ profile: Profile) -> some View {
             ProfileActionsList(
             profile: profile,
             syncEnabled: syncEnabled,
             offersPlexPINReuse: profile.playsAsPINProtectedPlexUser,
             hasParentalPIN: context.hasParentalPIN,
-            // Sealed only when this profile is BOTH a Kids Profile and the
-            // one currently open: a grown-up editing a child's profile from
-            // their own is exactly who should be able to change it.
             restrictedActionsSealed: profile.isKids
                 && context.activeProfile.id == profileID
                 && context.hasParentalPIN
                 && !context.isParentalUnlocked,
             groupsActions: true,
             automaticSignIn: context.automaticSignIn,
-            // Pushed on the OUTER Settings stack. Declaring a second
-            // `navigationDestination` from a page that stack already pushed
-            // is what froze this screen — see `SettingsContext.pushRoute`.
             onEditAppearance: { context.pushRoute(.profileAppearance(profileID: profileID)) },
             onEditLock: { context.pushRoute(.profileLockSetup(profileID: profileID)) },
             onCreateParentalPIN: { context.pushRoute(.parentalPINSetup) },

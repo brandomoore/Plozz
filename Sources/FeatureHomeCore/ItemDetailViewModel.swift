@@ -14,45 +14,26 @@ public struct SeasonOverviewRequest: Equatable, Sendable {
     fileprivate let revision: UUID
 }
 
-/// How much a season's cached episode list can be trusted.
-///
-/// A failed fetch and a genuinely empty season both cache `[]` — deliberately, so
-/// neither re-requests on every focus change — but only one of them is an answer.
-/// Rendering can treat them alike; anything *deciding* from the emptiness cannot,
-/// or a single dropped request reads as "this season has no episodes" for as long
-/// as the page stays open.
+/// Failed requests and genuinely empty seasons both cache an empty array to avoid fetching on every
+/// focus change. Only a successful listing proves emptiness.
 public enum SeasonLoadState: Equatable, Sendable {
-    /// Never requested.
     case notLoaded
-    /// The server answered. An empty array here means the season really is empty.
     case loaded([MediaItem])
-    /// The request failed. The cached list is a placeholder, not an answer.
     case failed
 
-    /// The episodes when they are authoritative, else `nil`.
     public var authoritativeEpisodes: [MediaItem]? {
         if case let .loaded(episodes) = self { return episodes }
         return nil
     }
 }
 
-/// One season's episode list, observed on its own.
-///
-/// ``ItemDetailViewModel`` keeps one per season, `@ObservationIgnored`, so a
-/// view that reads the selected season through ``ItemDetailViewModel/episodes(for:)``
-/// or ``ItemDetailViewModel/seasonLoadState(for:)`` is not re-evaluated when a
-/// neighbouring season is prewarmed. Writes skip unchanged values for the same
-/// reason.
 @MainActor
 @Observable
 public final class SeasonEpisodesState {
     public let seasonID: String
-    /// The cached list: live, restored from the snapshot, or `[]` after a failure.
     public private(set) var episodes: [MediaItem]?
     fileprivate var catalogPreviews: [UpcomingEpisode] = []
-    /// The last fetch failed, so `episodes` is a placeholder, not an answer.
     public private(set) var loadFailed = false
-    /// `episodes` came from the on-disk snapshot and still awaits a live fetch.
     public private(set) var isFromSnapshot = false
 
     public init(seasonID: String) {
@@ -64,8 +45,6 @@ public final class SeasonEpisodesState {
         return episodes.map(SeasonLoadState.loaded) ?? .notLoaded
     }
 
-    /// Episodes from a live fetch only: never a bounded snapshot, never a
-    /// failure placeholder.
     public var liveEpisodes: [MediaItem]? {
         isFromSnapshot ? nil : loadState.authoritativeEpisodes
     }
@@ -89,33 +68,17 @@ private final class SeriesResumeResolution {
     var isResolving = false
 }
 
-/// Loads full detail for an item plus its children (episodes/seasons), and
-/// asynchronously enriches it with external ratings (IMDb/RT/Metacritic).
 @MainActor
 @Observable
 public final class ItemDetailViewModel {
     public struct Detail: Equatable, Sendable {
         public var item: MediaItem
         public var children: [MediaItem]
-        /// True once the children fetch has completed (so an empty `children` can
-        /// be distinguished from "still loading"). Leaf items — which never have
-        /// children — are considered loaded immediately.
         public var childrenLoaded: Bool = false
         public var childrenLoadFailed: Bool = false
-        /// Collection membership failures are not authoritative empty results.
         public var collectionMembersState: LoadState<Int>?
-        /// The series' cached upcoming-episode schedule, when one is known.
-        ///
-        /// Carried here rather than as its own observable property so it costs
-        /// nothing against this type's tracked-property budget: `state` already
-        /// invalidates readers, and the schedule only ever changes alongside a
-        /// re-publish of it.
         public var upcomingSchedule: SeriesScheduleRecord?
-        /// Regional release/watch facts for a synthetic external title. `nil` on
-        /// ordinary library details and when no provider could answer.
         public var externalAvailability: ExternalTitleAvailability?
-        /// Published with the detail so cached seasons and a later live resume
-        /// answer cannot become independent, inconsistently observed states.
         public var serverResumeEpisode: MediaItem?
     }
 
@@ -131,9 +94,6 @@ public final class ItemDetailViewModel {
             )
         }
     }
-    /// Publishes a settled detail only when it actually differs. Several load
-    /// paths assigned `.loaded` twice in the same millisecond (measured on device),
-    /// which re-rendered the whole hero for an identical value.
     private func publish(_ detail: Detail) {
         var detail = detail
         if let history = activeProvider?.trackerWatchHistory, history.enabled {
@@ -145,29 +105,17 @@ public final class ItemDetailViewModel {
         reconcileSeriesSelection()
     }
 
-    /// True while a cached detail page is being read back from disk. The read is
-    /// off-actor, so it always lands a turn or two after the first frame; surfaces
-    /// that gate on "no content yet" use this to hold instead of flashing a
-    /// skeleton (measured on device: the episode rail painted skeleton → cards on
-    /// every detail open).
-    ///
-    /// Not observed on purpose: it is read during rendering, and every transition
-    /// that matters already publishes `state`. Tracking it would add a property to an
-    /// `@Observable` type whose budget is a decreasing-only ratchet (arch-guard).
     @ObservationIgnored public private(set) var isRestoringSnapshot = false
     @ObservationIgnored private var collectionLoadGeneration: UInt64 = 0
 
-    // Keep Seerr links scoped to this detail, independent of cached metadata misses.
     private var discoveryTrailer: MediaItem?
 
-    // A seeded hero can render before the provider lookup starts.
     private var resolvedTrailers: LoadState<[MediaItem]> = .loading
     public var isTrailerLookupPending: Bool {
         guard resolvedTrailers.isLoading, state.value?.item.kind != .collection else { return false }
         return isDiscoveryItem ? trailerPolicy.allowsYouTube : trailerPolicy.allowsServerTrailers
     }
 
-    /// Playable trailers tagged with their owning account for playback.
     public private(set) var trailers: [MediaItem] {
         get {
             let items = resolvedTrailers.value ?? []
@@ -228,8 +176,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Local, playable extras for the active source. Loaded independently from
-    /// the detail so missing or unavailable bonus material never blocks the page.
     private var resolvedExtrasState: LoadState<[MediaExtra]> = .idle
     public private(set) var extrasState: LoadState<[MediaExtra]> {
         get {
@@ -240,12 +186,8 @@ public final class ItemDetailViewModel {
         set { resolvedExtrasState = newValue }
     }
 
-    /// Per-season episode state. Not observed itself: each ``SeasonEpisodesState``
-    /// is, so reading one season never observes another.
     @ObservationIgnored private var seasonStates: [String: SeasonEpisodesState] = [:]
 
-    /// The stable state object for `seasonID`, created on first use so a view
-    /// that reads a season before it loads observes the object its load fills.
     public func seasonState(for seasonID: String) -> SeasonEpisodesState {
         if let existing = seasonStates[seasonID] { return existing }
         let created = SeasonEpisodesState(seasonID: seasonID)
@@ -253,10 +195,6 @@ public final class ItemDetailViewModel {
         return created
     }
 
-    /// Episodes for each season of a series, loaded lazily the first time a
-    /// season is shown/focused and cached so re-focusing a tab is instant. Keyed
-    /// by season id. Reading this observes every season; views read one season
-    /// through ``episodes(for:)`` or ``seasonLoadState(for:)`` instead.
     public var seasonEpisodes: [String: [MediaItem]] {
         seasonStates.compactMapValues(\.episodes)
     }
@@ -279,31 +217,13 @@ public final class ItemDetailViewModel {
         var children: EpisodeRailDiagnostic.List = .unknown
     }
     private let listEvidence = EpisodeListEvidence()
-    /// Keep edits to this series' episodes authoritative over late season and resume reads.
     @ObservationIgnored private var seasonWatchMutations: [MediaItemMutation] = []
-    /// Local edits remain authoritative while this page is open and writes are
-    /// still converging. Metadata/snapshot responses must not undo them.
     @ObservationIgnored private var detailWatchMutations: [(mutation: MediaItemMutation, date: Date)] = []
-    /// The episode this series should resume at, as the **server** reports it.
-    ///
-    /// Season containers cannot be trusted to answer this. Measured on a real
-    /// library, every season of a part-watched show came back
-    /// `played=false started=false pct=nil last=nil` — no watch state whatsoever —
-    /// so anything inferred from them was working from blanks and fell through to
-    /// "the first season in the list". Jellyfin and Plex both count only
-    /// *completed* children, so a season someone is part-way through an episode of
-    /// reports nothing at all.
-    ///
-    /// The Continue Watching feed asks the server directly and gets it right —
-    /// it is the same data behind the Home rail. `nil` until known, or when the
-    /// server has no resume point. Observed through `state`: cached seasons can
-    /// render before this live answer without changing their ids when it arrives.
+    /// Plex and Jellyfin season counts reflect completed episodes and can miss partial
+    /// progress. Use the server's Continue Watching feed to choose the resume episode.
     public var serverResumeEpisode: MediaItem? { state.value?.serverResumeEpisode }
     private let resumeResolution = SeriesResumeResolution()
     public var isResolvingServerResume: Bool { resumeResolution.isResolving }
-    /// Page-scoped series selection authority (opening season, browsed season,
-    /// and resting Play target), independent of whether the lazy episode rail
-    /// has mounted.
     @ObservationIgnored public let seriesSelection = DetailSeriesSelection()
 
     private final class SeasonLoad: @unchecked Sendable {
@@ -380,20 +300,14 @@ public final class ItemDetailViewModel {
             pending.forEach { $0.resume(returning: result) }
         }
     }
-    /// One authoritative request per season. Every foreground/background caller
-    /// awaits the same task so a prewarm can never make a user selection return
-    /// before its episodes are available.
     private nonisolated(unsafe) var seasonLoads: [String: SeasonLoad] = [:]
-    /// Every invalidation advances the generation. A reload permits callers from
-    /// its generation to follow a replacement; suspend/source-switch invalidation
-    /// records a stop generation so older waiters can never retry after an ABA.
+    /// Waiters may follow a replacement load after reload, but not after suspension or a source
+    /// switch, even if the original source becomes active again.
     private var seasonLoadGeneration: UInt64 = 0
     private var lastNonRetrySeasonLoadGeneration: UInt64 = 0
     private var seasonLoadingSuspended = false
     private var seasonLoadingResumeSourceGeneration: UInt64?
     private let seasonEpisodeRosters = SeasonEpisodeRosterModel()
-    /// Full per-item episode facts used by the hero. Deliberately separate from
-    /// `seasonEpisodes`: enriching a focused hero must not replace the visible rail.
     private let episodeBadgeEnrichment = EpisodeBadgeEnrichmentModel()
     private let playbackInventoryState = DetailPlaybackInventoryState()
     public var playbackInventoryRetryError: LocalizedStringResource? {
@@ -427,7 +341,6 @@ public final class ItemDetailViewModel {
               activeProvider?.kind == .jellyfin, activeProvider?.playbackInventoryRequiresEnrichment == true,
               item.sourceAccountID == nil || item.sourceAccountID == activeSourceAccountID else { return nil }
         if hasNoPlaybackStreams(for: item) { return .unavailable }
-        // The search seed can arrive before the detail projection identifies a pointer.
         guard case .streamPointer = item.filePresentationEvidence else {
             return state.value?.childrenLoaded == false && item.versions.isEmpty
                 && item.mediaInfo == nil && item.filePresentationEvidence == nil ? .checking : nil
@@ -472,18 +385,10 @@ public final class ItemDetailViewModel {
             playbackInventoryRetryError = PlaybackVersionChoiceModel.reportFailure(error, stage: "inventory-retry")
         }
     }
-    /// When this detail is a series, context propagated onto its episodes so each
-    /// episode resolves fallback artwork/routing with full series metadata.
     private var seriesEpisodeContext: SeriesEpisodeContext?
 
-    /// When the requested item was a season, the id of that season. A season
-    /// never renders its own page — `load()` transparently redirects to the
-    /// parent series, and the series page uses this to pre-select the season the
-    /// user actually tapped. `nil` for non-season loads.
     public private(set) var preselectedSeasonID: String?
 
-    /// Stable identity for the active movie/series source. Includes the account so
-    /// switching servers re-resolves even when two backends use the same item id.
     public var themeMusicPlaybackID: String? {
         guard !isDiscoveryItem, let activeProvider,
               case let .loaded(detail) = state,
@@ -493,13 +398,10 @@ public final class ItemDetailViewModel {
         return "\(activeSourceAccountID ?? activeProvider.kind.rawValue):\(activeItemID)"
     }
 
-    /// A source-specific library browse is an intentional source choice. Playback
-    /// must remain on that server unless the viewer changes the source picker.
     public var isLibraryOriginPinned: Bool {
         originSourceAccountID != nil
     }
 
-    /// Resolves theme audio as a best-effort decorative enhancement.
     public func resolveThemeMusic() async -> ThemeMusic? {
         guard themeMusicPlaybackID != nil, let activeProvider else { return nil }
         do {
@@ -522,18 +424,10 @@ public final class ItemDetailViewModel {
     private let itemID: String
     private let ratingsProvider: any ExternalRatingsProviding
     @ObservationIgnored private var detailMetadataResolver: @Sendable (MediaItem, String) async -> MetadataEnrichment
-    /// External until a real library source is resolved. Both shells observe this
-    /// instead of freezing the index's ownership answer at navigation time.
     public private(set) var isDiscoveryItem: Bool
-    /// For a discovery item, fetches its current request/availability + download
-    /// progress from Seerr (by TMDB id). Called on every `load()` so reopening a
-    /// title requested in an earlier visit reflects the real "Requested"/
-    /// "Downloading" state instead of the stale "Request" seeded from the search
-    /// result. `nil` (or a `nil` result) leaves the seeded state untouched.
     private let discoveryStatusRefresh: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
-    /// Loads a season's complete canonical metadata roster. Kept separate from
-    /// ``seasonEpisodes`` because metadata-only rows are never playable library
-    /// items and must not enter snapshots or download flows.
+    /// The metadata roster can include missing or unaired episodes. Keep it out of playable
+    /// episode snapshots and downloads.
     private let seasonEpisodeRosterLoader:
         (@Sendable (MediaItem, Int) async -> SeasonEpisodeRosterResult)?
     private let seasonOverviewLoader: SeasonOverviewLoader?
@@ -542,14 +436,6 @@ public final class ItemDetailViewModel {
     private let availabilityRegionCode: String
     private let movieAvailabilityResolver: @Sendable (MediaItem, String) async -> ExternalTitleAvailability
 
-    /// The currently *active* source the page is showing. Defaults to the base
-    /// `provider`/`itemID`/`sourceAccountID` the page was opened with, but is
-    /// re-pointed by ``switchToSource(accountID:)`` so a **series** can switch to
-    /// another server's copy IN PLACE (reloading that server's seasons/episodes)
-    /// without pushing a new navigation entry. All loads/fetches/tagging/snapshot
-    /// keying go through these, never the immutable base, so an in-place switch
-    /// re-keys cleanly. The base lets are kept so the page's original identity is
-    /// recoverable and the documented immutability of the opened source holds.
     private var activeProvider: (any MediaProvider)? {
         didSet {
             if oldValue?.trackerWatchHistory !== activeProvider?.trackerWatchHistory { observeWatchHistory() }
@@ -559,87 +445,32 @@ public final class ItemDetailViewModel {
     private var activeSourceAccountID: String?
     private let editionOpeningSource: MediaItemSourceIdentity?
     private let openingEdition: String?
-    /// Invalidates every publication owned by an older active source, including
-    /// the initial load and its snapshot restore.
     private var sourceGeneration: UInt64 = 0
     @ObservationIgnored private var returnRefreshGeneration: UInt64 = 0
-    /// Resolves a metadata-supplied YouTube link, used only
-    /// when the provider surfaces no local or server trailer. Injectable so tests
-    /// can avoid the network.
     private let onlineTrailerResolver: OnlineTrailerResolving
-    /// Selects a valid external video id without probing YouTube playback.
     private let playableVideoIDResolver: PlayableTrailerResolving
-    /// Memo of trailer-resolution outcomes so a revisited detail page surfaces its
-    /// Trailer button instantly instead of repeating metadata requests. Injected
-    /// so tests can supply an isolated cache.
     private let trailerCache: TrailerResolutionCache
-    /// The account this item belongs to, propagated so the detail item and its
-    /// children stay tagged with their owning provider as the user drills down
-    /// (children come from the provider untagged). `nil` outside aggregated flows.
     private let sourceAccountID: String?
 
-    /// The **origin** server this detail was opened from, when that origin should
-    /// drive the default source.
-    ///
-    /// Set only when the detail was reached from a single specific server's
-    /// **library tile** (browse): the cross-server picker uses *this* account as a
-    /// **soft** tie-break — its copy wins only among otherwise-equal candidates,
-    /// never over a more-local or higher-quality copy (the user can still switch).
-    /// `nil` for titles opened from the cross-server-merged Home/Search rows, which
-    /// keep the smart best default. See
-    /// ``CrossSourceSelector/bestSelection(from:capabilities:preferring:)``.
     public let originSourceAccountID: String?
 
-    /// The cross-server sources of this (possibly merged) title, threaded in from
-    /// the merged card so the detail page can offer a **server picker** and play
-    /// from any server. Empty for a single-server item. The primary source's
-    /// versions/watch-state are seeded from the loaded detail; alternates are
-    /// enriched off the critical path (see ``enrichAlternateSources``).
     private var initialSources: [MediaSourceRef]
     @ObservationIgnored private var rejectedSourceIDs: Set<String>
-    /// Resolves an account id to its provider so alternate-server copies can be
-    /// fetched for their versions/watch-state. Returns `nil` for unknown accounts
-    /// (e.g. a server signed out since the merge).
     private let alternateProviderResolver: (String) -> (any MediaProvider)?
 
-    /// Discovers *other servers* that host this same title and returns the unified
-    /// cross-server source list (primary first), so a title surfaced from a single
-    /// server (e.g. a Home row that only one server put in "Recently Added") still
-    /// gets a server picker. Given the loaded primary item it searches the other
-    /// accounts, merges by ``MediaItemIdentity``, and returns every matching
-    /// server's ``MediaSourceRef``. Also resolves an external title's first library
-    /// copy when the index has no entry. Ordinary library details use it only for
-    /// off-critical-path picker enrichment.
     private let crossServerSourceResolver: (@Sendable (MediaItem) async -> CrossServerSourceResolution)?
     private let identitySources: (MediaItem) -> [MediaSourceRef]
 
-    /// The enriched per-server sources for this title, primary first. Drives the
-    /// detail server picker; each entry's `versions` fill in as alternate servers
-    /// resolve. Empty for a single-server title (no picker shown).
     public private(set) var sources: [MediaSourceRef] = []
 
-    /// Single-source pages have no picker entries, but playback still needs
-    /// their opening source stamped with the current detail, not the old card.
     public var playbackSources: [MediaSourceRef] {
         guard var item = state.value?.item else { return initialSources }
         item.sources = sources.isEmpty ? initialSources.map { stampedPrimarySource($0, from: item) } : sources
         return activeProvider?.projectingWatchHistory(item).sources ?? item.sources
     }
 
-    /// Accounts whose alternate-source enrichment fetch **failed** (server offline
-    /// / unreachable), so the server picker can grey them out as "Offline" and
-    /// block selecting a copy that can't load. Populated off the critical path as
-    /// alternate sources are probed; the active source is never listed here (it
-    /// loaded, so it's reachable).
     public private(set) var unreachableSourceAccountIDs: Set<String> = []
 
-    /// The current server described as a ``MediaSourceRef`` **for display**, built
-    /// from the active provider. Unlike ``sources`` (deliberately empty for a
-    /// single-server title so no picker shows), this is populated for library
-    /// details and nil for provider-free external details, so the
-    /// detail "Playback" card can show the server + connection even for the common
-    /// one-server case. Prefers the matching enriched source when the multi-server
-    /// picker is populated so its richer metadata (e.g. resolved locality) wins.
     public var currentSourceForDisplay: MediaSourceRef? {
         guard let activeProvider else { return nil }
         if let match = sources.first(where: { $0.accountID == activeSourceAccountID && $0.itemID == activeItemID })
@@ -656,9 +487,8 @@ public final class ItemDetailViewModel {
         )
     }
 
-    /// Numbered seasons owned across every currently-known server copy of this
-    /// series. Seerr may be connected to only one library server; reconciling all
-    /// Plozz sources prevents offering a season that is already playable elsewhere.
+    /// Seerr may see only one library server, so check every known copy before offering a
+    /// season request.
     public func ownedSeasonNumbersAcrossSources() async -> Set<Int> {
         var numbers = Set(state.value?.children.compactMap { child in
             (child.kind == .season || child.kind == .episode) && child.locallyValidatedPlayableSource
@@ -679,64 +509,27 @@ public final class ItemDetailViewModel {
         }
         return numbers
     }
-    /// In-flight enrichment pass for alternate sources. Kept cancellable so a
-    /// reload/navigation change can drop stale work promptly.
     // `nonisolated(unsafe)` so the nonisolated `deinit` can cancel these handles.
-    // Every mutation happens on the main actor (cancel-and-replace inside isolated
-    // methods); `deinit` only runs once the last reference is gone, so there is no
-    // concurrent access. `Task` is Sendable, so cancelling is safe from anywhere.
+    // All mutations occur on the main actor. Only deinit cancels off actor, after the last
+    // reference is gone.
     private nonisolated(unsafe) var alternateSourceEnrichmentTask: Task<Void, Never>?
-    /// In-flight cross-server discovery pass (search other accounts for this
-    /// title). Cancellable so a reload/navigation change drops stale work.
     private nonisolated(unsafe) var crossServerDiscoveryTask: Task<Void, Never>?
-    /// Off-critical-path restore of the persisted snapshot. Raced against the live
-    /// `provider.item(id:)` fetch so first paint is NEVER gated on a (possibly
-    /// disk-contended) snapshot read — it only paints/enriches if it wins and
-    /// never downgrades a fresher render. Cancelled on each new load.
     private nonisolated(unsafe) var snapshotRestoreTask: Task<Void, Never>?
     private nonisolated(unsafe) var serverRatingsTask: Task<Void, Never>?
     private nonisolated(unsafe) var relatedTitlesTask: Task<Void, Never>?
     @ObservationIgnored private var relatedTitlesItem: MediaItem?
-    /// Set once the live fetch publishes fresh detail, so a late snapshot restore
-    /// never clobbers a fresher hero.
     @ObservationIgnored private var hasPaintedFreshDetail = false
-    /// Coalesces snapshot writes to AT MOST one in flight per view model: a burst
-    /// of state changes (children arrive, episodes prewarm, cross-server discovery,
-    /// alternate-source updates) used to each fire a full-snapshot encode+write,
-    /// flooding the cache's I/O queue and starving the NEXT page's snapshot read
-    /// for many seconds. Cancel-and-replace + a short debounce collapses the burst
-    /// into a single write of the latest snapshot.
     private nonisolated(unsafe) var pendingSnapshotWrite: Task<Void, Never>?
-    /// Bound concurrent alternate-server detail fetches to keep Home-opened
-    /// details responsive and avoid saturating startup/network image traffic.
     private static let alternateSourceFanoutLimit = 3
 
-    /// True when running inside an XCTest host. The speculative-work dwell gates
-    /// below are wall-clock timers that exist purely to suppress work during
-    /// rapid on-device navigation churn; under tests they would only add (and
-    /// race) multi-second delays, so they collapse to zero and the enrichment
-    /// runs deterministically — exactly the behavior these suites assert.
     private static let isRunningUnderTests =
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
-    /// Dwell before any speculative discovery fan-out (cross-server discovery,
-    /// alternate-source fetch) fires. A page tapped through in under this window
-    /// pays zero speculative cost. Zero under tests.
     private static var enrichmentDwellNanos: UInt64 { isRunningUnderTests ? 0 : 800_000_000 }
-    /// Settle time before a bounded one-frame stream probe. This task is separate
-    /// from cross-server discovery so an explicit source switch restarts it for
-    /// the newly selected provider without rerunning unrelated fan-out.
     private static var streamProbeDwellNanos: UInt64 {
         isRunningUnderTests ? 0 : 2_300_000_000
     }
 
-    /// In-flight SPECULATIVE discovery (cross-server picker + alternate-source
-    /// watch-state), owned as a cancellable task that `load()` does NOT await.
-    /// Decoupling it from `load()` means a navigate-away (which cancels via
-    /// ``suspendEnrichment()``) stops the multi-server search fan-out from running
-    /// to completion on the next page's back — the cooperative-pool starvation
-    /// that left a freshly-opened detail's `provider.item` unscheduled for 15–20s
-    /// after tapping through several titles. Trailer lookup belongs to `load()`.
     private nonisolated(unsafe) var enrichmentTask: Task<Void, Never>?
     @ObservationIgnored private var detailMetadataTask: Task<Void, Never>?
     @ObservationIgnored private var episodePrefetchTask: Task<Void, Never>?
@@ -745,27 +538,15 @@ public final class ItemDetailViewModel {
         let itemID: String
         let accountID: String?
     }
-    /// Set only when `load()` ran to its end uncancelled for this source.
     @ObservationIgnored private var completedLoadSource: CompletedLoadSource?
-    /// `load()` awaits cast and metadata, but hiding the page cancels that fetch
-    /// without necessarily cancelling the load, so such a load is not finished.
+    /// Hiding a page can cancel its metadata fetch without cancelling load itself, so an
+    /// uncancelled load does not prove enrichment finished.
     @ObservationIgnored private var enrichmentSuspendedDuringLoad = false
-    /// Watch mutations can move the server's resume episode, which they cannot
-    /// recompute locally. A reveal with changes newer than the last server load or
-    /// return refresh fetches them; a failed or superseded refresh leaves them pending.
     @ObservationIgnored private var watchChangeCount: UInt64 = 0
     @ObservationIgnored private var refreshedWatchChangeCount: UInt64 = 0
-    /// Hiding the page cancels the opening-season prefetch; a kept page restarts it.
     @ObservationIgnored private var openingSeasonPrefetchID: String?
-    /// Season whose episodes the viewer most recently had on screen; the snapshot
-    /// persists that one so a revisit paints the rail immediately.
     @ObservationIgnored private var lastLoadedSeasonID: String?
-    /// The season a series page shows (see ``setActiveSeason(_:)``). Extras wait
-    /// for it, not for a neighbouring prewarm.
     @ObservationIgnored private var activeSeasonID: String?
-    /// True while a series' extras fan-out (`1 + seasons.count` requests) waits
-    /// for the active season's episodes to settle, so it doesn't compete with
-    /// them. `extrasState` stays `.idle` meanwhile: no spinner before episodes.
     @ObservationIgnored public private(set) var extrasDeferred = false
     private struct DeferredExtrasContext {
         let item: MediaItem
@@ -775,33 +556,14 @@ public final class ItemDetailViewModel {
     }
     @ObservationIgnored private var pendingExtrasContext: DeferredExtrasContext?
     private nonisolated(unsafe) var deferredExtrasTask: Task<Void, Never>?
-    /// A `.season` opened with its parent series already known: `load()` fetches
-    /// that series directly instead of first fetching the season to learn it.
     @ObservationIgnored private let initialSeasonRedirect: (seasonID: String, seriesID: String)?
     private let prefetchesOpeningSeason: Bool
     private nonisolated(unsafe) var streamProbeTask: Task<Void, Never>?
     @ObservationIgnored private var completedStreamProbeKey: String?
-    /// The fully-loaded item enrichment is keyed to, so a page returned to (popped
-    /// back onto) can resume the speculative discovery that was suspended on
-    /// disappear.
     private var enrichmentItem: MediaItem?
-    /// Set once speculative discovery (alternate sources + cross-server) has been
-    /// kicked off, so resuming on reappear doesn't restart already-running work.
     @ObservationIgnored private var enrichmentComplete = false
-    /// This page's ``EnrichmentScheduler`` generation token. Stamped when the page
-    /// becomes the active detail; the scheduler drops any background work tagged
-    /// with an older token before it hits the network, so tapping quickly through
-    /// titles collapses to just the page landed on instead of piling a dozen
-    /// cross-server search fan-outs onto the cooperative pool.
     private var enrichmentGeneration: UInt64 = 0
 
-    /// Persistent stale-while-revalidate store of this title's resolved detail
-    /// (item + children + episodes + cross-server sources). On a revisit `load()`
-    /// paints the last-known snapshot instantly, then refreshes it from the
-    /// network — so a show you've opened before never shows a cold spinner.
-    /// Resolves titles related to this one. `nil` in contexts that don't show the
-    /// row (previews, tests), which makes the whole feature inert rather than
-    /// conditional at every call site.
     public let relatedTitlesLoader: RelatedTitlesLoader?
     private let snapshotCache: DetailSnapshotCache
     @ObservationIgnored public private(set) var metadataLanguage: String
@@ -810,29 +572,15 @@ public final class ItemDetailViewModel {
     private let discoverySeed: MediaItem?
     private let usesDefaultExternalMetadataResolver: Bool
     @ObservationIgnored private var nativeDetailItem: MediaItem?
-    /// List seeds and restored snapshots do not establish the preferred artwork
-    /// source. Release only this visual gate when native/discovery identity settles.
     private let presentationReadiness = DetailPresentationReadiness()
     public private(set) var artworkSourceIsReady: Bool {
         get { presentationReadiness.artworkSourceIsReady }
         set { presentationReadiness.artworkSourceIsReady = newValue }
     }
-    /// A valid cached page is usable before the live artwork source is resolved.
     public var metadataIsReady: Bool { presentationReadiness.metadataIsReady }
     @ObservationIgnored private var interruptedLanguageSeasonIDs: Set<String> = []
-    /// Stable per-title key for ``snapshotCache``. Scoped by owning account so the
-    /// same id on two servers or in two languages caches independently. Routes to a series share a
-    /// key (they're all built with the series id as `itemID`).
-    /// How many of a restored season's episodes are hydrated into memory on a
-    /// revisit. Bounded so a long-running show cannot make page-open cost scale with
-    /// its whole episode list on the smallest supported device.
     static let maxRestoredEpisodesPerSeason = 80
 
-    /// The id this page was opened with, before `adoptLibraryItemIDForActiveAccountIfNeeded`
-    /// re-points `activeItemID` at the library copy. A snapshot written after that
-    /// adoption is stored under the library id, so a page reopened with the original id
-    /// (a discovery/watchlist entry — commonly an anime title) would miss its cache and
-    /// paint placeholders every time.
     private let navigationItemID: String
 
     private var snapshotKey: String {
@@ -883,9 +631,6 @@ public final class ItemDetailViewModel {
         openingResolver: (@MainActor () async throws -> DetailOpeningResolution)? = nil,
         localizedDetailMetadataResolver: (@Sendable (MediaItem, String) async -> MetadataEnrichment)? = nil,
         seasonOverviewLoader: SeasonOverviewLoader? = nil,
-        /// Opt-in: prefetch the season the page opens on. Off by default — the
-        /// rail loads when it is actually shown, matching upstream lazy loading;
-        /// eager prefetch competed with the page's first paint during the push.
         prefetchesOpeningSeason: Bool = false
     ) {
         self.relatedTitlesLoader = relatedTitlesLoader
@@ -907,11 +652,8 @@ public final class ItemDetailViewModel {
         }
         self.availabilityRegionCode = availabilityRegionCode
         self.movieAvailabilityResolver = movieAvailabilityResolver
-        // Fall back to the library-origin account when a direct source tag is
-        // absent, so a played item is always attributed to the account it was
-        // browsed from (a local media share persists resume/played state keyed by
-        // this id — dropping it silently routes the write to the primary server
-        // instead, which is why a share's resume never survived a relaunch).
+        // Local shares key resume and watched state by account. Losing the origin on an
+        // untagged item can route writes to the primary server instead.
         self.activeSourceAccountID = sourceAccountID ?? originSourceAccountID
         self.ratingsProvider = ratingsProvider
         self.detailMetadataResolver = localizedDetailMetadataResolver ?? { item, _ in
@@ -942,10 +684,6 @@ public final class ItemDetailViewModel {
         self.discoverySeed = isDiscoveryItem ? initialItem : nil
         self.usesDefaultExternalMetadataResolver = externalMetadataResolver == nil
 
-        // Seed the hero from the list item the user just tapped so the detail
-        // screen's first paint is INSTANT — before `provider.item(id:)` returns.
-        // `load()` then swaps in the fully-detailed item (and children/ratings)
-        // in place without ever dropping back to a loading/skeleton state.
         if let initialItem {
             var seeded = self.activeSourceAccountID.map(initialItem.taggingSource) ?? initialItem
             if seeded.kind == .season, let seriesID = seeded.seriesID {
@@ -967,10 +705,6 @@ public final class ItemDetailViewModel {
                 return episode
             }
             self.publish(Detail(item: seeded, children: [], serverResumeEpisode: resume))
-            // Begin the related-title metadata lookup while the view is being
-            // built, not after `load()` publishes full detail. The resolver chain
-            // (AniList/TMDb/Trakt) is the slowest part of the Related row and is
-            // independent of the primary item fetch.
             relatedTitlesLoader?.prepareRecommendations(for: seeded)
         }
         observeWatchHistory()
@@ -1009,19 +743,14 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Metadata-only trailer links. No scraping, extraction, or YouTube probes.
     public static let defaultOnlineTrailerResolver: OnlineTrailerResolving = { item in
         await OnlineTrailerSource.trailers(for: item)
     }
 
-    /// Playback availability belongs to YouTube after the external handoff.
     public static let defaultPlayableVideoIDResolver: PlayableTrailerResolving = { candidates in
         candidates.first { MediaItem.youTubeVideoID(fromURL: $0) == $0 }
     }
 
-    /// Env-gated (`SCRUB_DIAG=1`) stdout tracer for trailer-source resolution,
-    /// mirroring the `PLZSEEK` capture pattern so a network-paired Apple TV can be
-    /// watched via `devicectl --console`. Zero-cost when unset.
     private static let trailerDiagEnabled: Bool = {
         let env = ProcessInfo.processInfo.environment
         return env["SCRUB_DIAG"] == "1" || env["SEEK_DIAG"] == "1"
@@ -1031,14 +760,6 @@ public final class ItemDetailViewModel {
         FileHandle.standardOutput.write(Data(("PLZTRAIL " + message + "\n").utf8))
     }
 
-    /// Cancels every piece of owned background work so no detached/async task can
-    /// outlive the view model. The view's `onDisappear` already calls
-    /// ``suspendEnrichment()``, but a view model torn down without that hook
-    /// (navigation pop under memory pressure, a unit test that just lets the
-    /// instance fall out of scope) would otherwise leak its in-flight tasks —
-    /// they keep occupying the cooperative pool, fire state mutations after the
-    /// page is gone, and in tests outlive the case and trip the simulator
-    /// watchdog. `Task.cancel()` is safe to call from this non-isolated `deinit`.
     deinit {
         enrichmentTask?.cancel()
         streamProbeTask?.cancel()
@@ -1052,8 +773,6 @@ public final class ItemDetailViewModel {
         seasonLoads.values.forEach { $0.task?.cancel() }
     }
 
-    /// Keep the page and explicit selections mounted, but never reuse enriched
-    /// text as native input after changing language.
     public func updateMetadataLanguage(
         _ language: String,
         resolver: (@Sendable (MediaItem) async -> MetadataEnrichment)? = nil
@@ -1099,9 +818,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// The appearance load, rerun when a pushed page pops back. A page whose load
-    /// finished for this source is kept; after a watch change it runs the return
-    /// refresh instead of the full load.
     public func loadIfNeeded() async {
         let start = Date()
         var action = "keep"
@@ -1199,12 +915,8 @@ public final class ItemDetailViewModel {
         crossServerDiscoveryTask = nil
         hasPaintedFreshDetail = false
 
-        // A Plex watchlist / Discover open loads with a global Discover id even
-        // though the identity index resolved the real library copy into
-        // initialSources; adopt that library id up front so the fetches below run
-        // against the real library item, not the Discover id (which has no
-        // children). Handles the single-library-copy case that the multi-source
-        // locality retarget below doesn't.
+        // Plex Watchlist can supply a global Discover ID with no children even for an owned
+        // series. Fetch with the active server's library ID instead.
         adoptLibraryItemIDForActiveAccountIfNeeded()
         guard let loadProvider = activeProvider else {
             PlozzLog.app.error("Library detail has no active media source")
@@ -1234,17 +946,8 @@ public final class ItemDetailViewModel {
         }
         guard !Task.isCancelled, isCurrent() else { return }
 
-        // Stale-while-revalidate restore, RACED OFF THE CRITICAL PATH. The snapshot
-        // read used to be the FIRST await in load() — so a disk-contended read (the
-        // cache I/O queue saturated by other pages' snapshot writes) blocked the
-        // live `provider.item(id:)` fetch from even starting, leaving the page blank
-        // for as long as the read was starved. Now the read runs in its own task: it
-        // paints the cached hero/seasons/picker only if it arrives before fresh
-        // detail and never downgrades a fresher render, while the live fetch below
-        // proceeds immediately and drives first paint regardless of the cache.
         startSnapshotRestore()
 
-        // Cold open (no seeded hero) shows a spinner immediately instead of blank.
         if state.value == nil { state = .loading }
         if let seed = state.value?.item {
             relatedTitlesLoader?.prepareRecommendations(for: seed)
@@ -1267,22 +970,13 @@ public final class ItemDetailViewModel {
                 preselectedSeasonID = seasonID
             }
             captureSeriesContext(from: redirected.item)
-            // Immutable snapshot so the concurrent async-lets below capture a
-            // Sendable value (Swift 6 strict-concurrency forbids capturing
-            // mutated `var`s into concurrently-executing code).
             let item = Self.preservingConfirmedStreamFacts(
                 in: redirected.item,
                 from: state.value?.item
             )
             let taggedItem = tagged(item)
             nativeDetailItem = taggedItem
-            // The full item establishes the preferred artwork source.
             artworkSourceIsReady = true
-            // Cast and the rest of the external metadata are their own network round
-            // trip. Running them here — concurrent with the children fetch and the
-            // opening season's episode prefetch — means the page settles with cast in
-            // place. They used to start only after children, resume and ratings, which
-            // is why the cast row arrived visibly later than the rest of the page.
             startDetailMetadataEnrichment(for: item, sourceGeneration: loadSourceGeneration)
 
             if item.kind == .collection {
@@ -1296,16 +990,12 @@ public final class ItemDetailViewModel {
                 return
             }
 
-            // Container kinds (series/season/folder/collection) have children
-            // to list; leaf items (movies, episodes, videos) don't.
             let needsChildren: Bool
             switch item.kind {
             case .series, .season, .folder, .collection: needsChildren = true
             default: needsChildren = false
             }
 
-            // Publish the resolved hero before any child requests. Keep a seeded
-            // season list until the live one arrives; leaves have no children.
             if needsChildren {
                 publish(Detail(
                     item: taggedItem,
@@ -1325,8 +1015,6 @@ public final class ItemDetailViewModel {
             }
             hasPaintedFreshDetail = true
             seedSources(from: taggedItem)
-            // The selected source is authoritative now. Keep lookup a child of
-            // this open so Back cancels it even while seasons or resume are pending.
             async let trailer: Void = loadTrailers(
                 for: item, provider: loadProvider, sourceGeneration: loadSourceGeneration
             )
@@ -1340,9 +1028,6 @@ public final class ItemDetailViewModel {
 
             let fetchedChildren: [MediaItem]
             if needsChildren {
-                // Publish seasons and resume independently. Explicit episode/season
-                // entries can browse immediately; SeriesEpisodeEntry owns the
-                // resume gate for entries without an explicit selection.
                 async let resumeTask: Bool = publishServerResumeEpisode(
                     for: item, provider: loadProvider,
                     sourceGeneration: loadSourceGeneration
@@ -1359,15 +1044,6 @@ public final class ItemDetailViewModel {
                     upcomingSchedule: state.value?.upcomingSchedule,
                     serverResumeEpisode: serverResumeEpisode
                 ))
-                // Opening a series is three serial server round-trips: the item, its
-                // season list, then the chosen season's episodes. The third does not
-                // have to wait for the view to publish a season selection, so start it
-                // here for the season this page will open on (the resume season when
-                // the server reports one, otherwise the first season). The rail's own
-                // `loadEpisodes` then finds the episodes already in hand instead of
-                // starting a second request behind the first. Fire-and-forget: it must
-                // not hold up the publish above, and a superseded page cancels it via
-                // the generation checks inside `loadEpisodes`.
                 if prefetchesOpeningSeason,
                    let openingSeasonID = DetailOpeningSelection.openingSeasonID(
                     children: fetchedChildren,
@@ -1376,15 +1052,10 @@ public final class ItemDetailViewModel {
                     openingSeasonPrefetchID = openingSeasonID
                     startOpeningSeasonPrefetch(openingSeasonID)
                 }
-                // Deliberately after the state publish: the schedule is decoration,
-                // and must never hold up the page. Cache read first (instant), then
-                // a background refresh that repaints only if it finds something new.
                 loadUpcomingSchedule(for: taggedItem)
                 persistSnapshot()
                 let resumeLoaded = await resumeTask
                 guard !Task.isCancelled, isCurrent() else { return }
-                // A failed season list or resume lookup is published as empty; a
-                // later reveal retries it rather than keeping that page.
                 finishedLoad = listing != nil && resumeLoaded
             } else {
                 fetchedChildren = []
@@ -1396,9 +1067,6 @@ public final class ItemDetailViewModel {
             )
             await trailer
         } catch is CancellationError {
-            // Back-button during load: leave whatever state we already published
-            // (seeded hero, full hero, or .loading) — never flash a failure for a
-            // clean cancel.
             return
         } catch {
             guard !Task.isCancelled, isCurrent() else { return }
@@ -1414,8 +1082,6 @@ public final class ItemDetailViewModel {
                 || detail.item.kind == .season
                 || (detail.item.kind == .episode && detail.item.id != loadItemID)
             if isSeriesEntry, !detail.childrenLoaded {
-                // A show/episode seed without its season list is not a usable
-                // detail page: keeping it loaded leaves the browser spinning.
                 snapshotRestoreTask?.cancel()
                 state = .failed(failure)
             } else if detail.item.kind == .collection {
@@ -1442,8 +1108,6 @@ public final class ItemDetailViewModel {
     }
 
 
-    /// An index miss is not proof of absence: a cold or capped catalogue can miss
-    /// a title that a targeted server search finds immediately (issue #33).
     @discardableResult
     private func resolveDiscoveryLibrarySource() async -> Bool {
         guard let seed = state.value?.item,
@@ -1501,8 +1165,6 @@ public final class ItemDetailViewModel {
         return true
     }
 
-    /// Loads a synthetic external title without ever pretending its id belongs to
-    /// a media server.
     private func loadDiscoveryDetail() async -> Bool {
         guard let seed = state.value?.item else {
             if state.value == nil { state = .empty }
@@ -1519,8 +1181,6 @@ public final class ItemDetailViewModel {
         return await withTaskCancellationHandler {
             if await resolveDiscoveryLibrarySource() { return true }
             guard !Task.isCancelled, sourceGeneration == generation else { return false }
-            // A stamped TMDb ID is enough for the videos endpoint. Otherwise
-            // use the enriched identity after the second library check.
             async let status: Void = seed.requestTMDbID != nil ? refreshDiscoveryStatus() : ()
             async let trailer: Void = seed.providerID(.tmdb) != nil
                 ? loadDiscoveryTrailer(for: seed, sourceGeneration: generation) : ()
@@ -1560,14 +1220,8 @@ public final class ItemDetailViewModel {
         }
         guard !Task.isCancelled, sourceGeneration == generation else { return false }
         artworkSourceIsReady = true
-        // Discovery titles (AniList/Seerr/watchlist entries with no library item)
-        // take this path instead of `load()`, and this path never wrote a snapshot.
-        // TV and film pages therefore reopened from cache while an anime page
-        // painted placeholders on every visit. Persist here as well, and again after
-        // the optional ratings/trailer work below adds anything worth keeping.
         persistSnapshot()
 
-        // Request status cannot establish artwork ownership or hold its first paint.
         async let status: Void = seed.requestTMDbID == nil ? refreshDiscoveryStatus() : ()
         let enriched = detail.item
         if enriched.kind == .series {
@@ -1621,13 +1275,6 @@ public final class ItemDetailViewModel {
             copy.logoURL = logo.value
             copy.metadataProvenance.set(logo, for: .logoURL)
         }
-        // Only when the page has NO backdrop at all.
-        //
-        // The hero draws `heroBackdropURL ?? backdropURL`, so filling the hero slot
-        // on an item that already had a plain backdrop replaced an image the viewer
-        // was already looking at — the background visibly swapping a second after
-        // the page opened. Filling an empty slot is enrichment; outranking what is
-        // on screen is a contradiction, and this layer only does the former.
         if copy.heroBackdropURL == nil,
            copy.backdropURL == nil,
            let backdrop = enrichment.detailBackdrop {
@@ -1680,12 +1327,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Refreshes a discovery (Seerr) title's request/availability + download
-    /// progress from Seerr on (re)open, so a title requested in an earlier visit
-    /// shows "Requested"/"Downloading" rather than a stale "Request" seeded from
-    /// the search result. The seeded item is kept untouched on any failure, and the
-    /// state is only republished when something actually changed (no needless
-    /// re-render / focus churn).
     private func refreshDiscoveryStatus() async {
         guard let requestedItem = state.value?.item else {
             if state.value == nil { state = .empty }
@@ -1698,9 +1339,8 @@ public final class ItemDetailViewModel {
               isDiscoveryItem,
               sourceGeneration == generation
         else { return }
-        // Re-read after the await. Rich metadata, cast, ratings and release facts
-        // can land while Seerr is responding; rebuilding from the pre-await item
-        // would erase all of them.
+        // Cast, ratings and other metadata can arrive while Seerr responds. Applying the
+        // response to the pre-await item would discard those updates.
         guard case var .loaded(latest) = state, latest.item.id == requestedItem.id else { return }
         if discoveryTrailer?.youTubeTrailerVideoID != status.youTubeTrailerVideoID {
             discoveryTrailer = status.youTubeTrailerVideoID.map { externalTrailer(videoID: $0, for: latest.item) }
@@ -1716,17 +1356,11 @@ public final class ItemDetailViewModel {
         publish(latest)
     }
 
-    /// Public entry so the detail view can poll a discovery title's live Seerr
-    /// status (request/download state) while it's on screen — keeping the hero
-    /// CTA in sync as a request progresses, mirroring the Home hero's poll.
     public func refreshDiscoveryStatusNow() async {
         guard isDiscoveryItem else { return }
         await refreshDiscoveryStatus()
     }
 
-    /// Fetches `loadItemID` and redirects a season to its series. A season whose
-    /// parent is already known from `initialItem` loads the series directly,
-    /// skipping the serial `provider.item(id: seasonID)` round trip.
     private func fetchAndRedirectItem(
         id loadItemID: String,
         using provider: any MediaProvider
@@ -1738,7 +1372,6 @@ public final class ItemDetailViewModel {
             } catch let error where error is CancellationError || (error as? AppError) == .cancelled {
                 throw error
             } catch {
-                // The direct parent lookup failed; fall back to the season item.
             }
         }
         let fetched = try await provider.item(id: loadItemID)
@@ -1746,13 +1379,6 @@ public final class ItemDetailViewModel {
         return await redirectingSeasonToSeries(fetched, using: provider)
     }
 
-    /// A season must never render a page of its own. When the fetched item is a
-    /// season with a resolvable parent series, transparently swap it for that
-    /// series (remembering the season in `preselectedSeasonID` so the series page
-    /// opens on it). Returns the item unchanged for non-seasons, or when the
-    /// parent series can't be resolved. This guarantees that tapping a season
-    /// anywhere — Recently Added, Search, a deep link — lands on the rich series
-    /// page, never a standalone season page.
     private func redirectingSeasonToSeries(
         _ item: MediaItem,
         using provider: any MediaProvider
@@ -1765,7 +1391,6 @@ public final class ItemDetailViewModel {
         return (series, item.id)
     }
 
-    /// Already-loaded episodes for `seasonID`, or `nil` if not yet fetched.
     public func episodes(for seasonID: String) -> [MediaItem]? {
         seasonState(for: seasonID).episodes
     }
@@ -1782,15 +1407,11 @@ public final class ItemDetailViewModel {
         return schedule
     }
 
-    /// `seasonID`'s episodes from a live fetch, or `nil` while only a bounded
-    /// snapshot (or nothing, or a failure) is known. Automatic choices such as
-    /// the next episode to play must not act on a truncated snapshot.
+    /// Snapshots can truncate a season, so automatic episode selection needs a live listing.
     public func liveEpisodes(for seasonID: String) -> [MediaItem]? {
         seasonState(for: seasonID).liveEpisodes
     }
 
-    /// A virtual season is a folder, not a missing episode. Only promote it for
-    /// library actions when this source's episode listing proves it has media.
     public func seriesLibraryChildren(for detail: Detail, requiringPlayableEpisodes: Bool = false) -> [MediaItem] {
         guard !isDiscoveryItem, detail.item.kind == .series else { return [] }
         return detail.children.compactMap { child in
@@ -1818,37 +1439,16 @@ public final class ItemDetailViewModel {
         return seasonID == nil ? listEvidence.children : .unknown
     }
 
-    /// How much a season's episode list can be trusted.
-    ///
-    /// ``episodes(for:)`` returns the cached array either way, which is right for
-    /// rendering — an empty rail is an empty rail. But anything *deciding* from
-    /// that emptiness (which episode to resume, whether a show has been started)
-    /// must not act on a dropped request as though the season were genuinely
-    /// empty, or one bad moment on the network pins the wrong answer for as long
-    /// as the page stays open.
     public func seasonLoadState(for seasonID: String) -> SeasonLoadState {
         seasonState(for: seasonID).loadState
     }
 
-    /// The complete canonical metadata roster state for a numbered season.
-    ///
-    /// This is deliberately independent of ``seasonEpisodes``: roster entries can
-    /// describe missing or unaired episodes and are never playable library items.
     public func seasonEpisodeRosterState(
         for seasonNumber: Int
     ) -> SeasonEpisodeRosterLoadState {
         seasonEpisodeRosters.state(for: seasonNumber)
     }
 
-    /// Starts the SPECULATIVE off-critical-path enrichment for `item` as
-    /// cancellable work: cross-server server-picker discovery and alternate-source
-    /// watch-state. Crucially `load()` does NOT await this — so navigating away
-    /// (which cancels via ``suspendEnrichment()``) drops the multi-server search
-    /// fan-out the instant the user leaves, instead of letting it run to
-    /// completion and starve the next page's `provider.item` for the cooperative
-    /// thread pool.
-    ///
-    /// Trailer links and external ratings resolve separately on the awaited `load()` path.
     private func startSpeculativeEnrichment(for item: MediaItem) {
         enrichmentItem = item
         enrichmentComplete = false
@@ -1857,18 +1457,10 @@ public final class ItemDetailViewModel {
         alternateSourceEnrichmentTask?.cancel()
         let taggedItem = tagged(item)
         enrichmentTask = Task(priority: .utility) { [weak self] in
-            // A quick open and Back should not fan out searches to other servers.
             if Self.enrichmentDwellNanos > 0 {
                 try? await Task.sleep(nanoseconds: Self.enrichmentDwellNanos)
                 guard !Task.isCancelled else { return }
             }
-            // Bump the GLOBAL enrichment generation: opening this page makes every
-            // older page's still-in-flight discovery/alternate work stale, so the
-            // scheduler drops it BEFORE it touches the network. This is what stops
-            // rapid tap-through from piling a dozen cross-server search fan-outs
-            // onto the small cooperative pool and freezing it (timeouts and
-            // cancellation stop firing once the pool is saturated, so the flood
-            // must be prevented at the source, not bounded after the fact).
             let token = await EnrichmentScheduler.shared.bumpGeneration()
             guard let self, !Task.isCancelled else { return }
             self.enrichmentGeneration = token
@@ -1892,7 +1484,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Shared by explicit selection, retry and the visible movie pointer check.
     public func loadPlaybackVersions(for item: MediaItem) async throws -> [MediaVersion] {
         guard let provider = activeProvider,
               item.kind == .movie || item.kind == .episode,
@@ -1991,8 +1582,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Extras need the season list. Optional server ratings run independently
-    /// so a slow response cannot hold loading open.
     private func finishDetailEnrichment(
         for item: MediaItem,
         children: [MediaItem],
@@ -2004,8 +1593,6 @@ public final class ItemDetailViewModel {
             provider: provider,
             sourceGeneration: sourceGeneration
         )
-        // Cast/metadata already started at item resolution (see
-        // `startDetailMetadataEnrichment`); starting it here too would fetch it twice.
         let defersExtras = deferExtrasUntilActiveSeasonSettles(
             for: item, children: children, provider: provider, sourceGeneration: sourceGeneration
         )
@@ -2018,11 +1605,6 @@ public final class ItemDetailViewModel {
                 sourceGeneration: sourceGeneration
             )
         }()
-        // The early start is an overlap, not a detached fire-and-forget: the page
-        // still settles only when the metadata it was waiting for has been applied.
-        // Without awaiting it, `load()` returned before cast/studios arrived (so a
-        // caller saw a half-enriched item), and cancelling `load()` no longer
-        // cancelled the fetch, letting late crew publish onto a page that had gone.
         let metadata = detailMetadataTask
         await withTaskCancellationHandler {
             await metadata?.value
@@ -2033,9 +1615,6 @@ public final class ItemDetailViewModel {
         _ = await extrasDone
     }
 
-    /// Loads the active item's local extras. A series aggregates its own extras
-    /// with season-owned extras, preserving parent/season order without crawling
-    /// every episode. Episode-owned extras are requested only on Episode Info.
     private func loadExtras(
         for item: MediaItem,
         children: [MediaItem],
@@ -2124,15 +1703,11 @@ public final class ItemDetailViewModel {
         )
     }
 
-    /// Records the season a series page shows. Releases parked extras once that
-    /// season has settled.
     public func setActiveSeason(_ id: String) {
         if activeSeasonID != id { activeSeasonID = id }
         if hasSettledActiveSeason() { releaseDeferredExtrasIfReady() }
     }
 
-    /// Parks a series' extras until its active season's episodes settle.
-    /// Returns whether they were parked.
     private func deferExtrasUntilActiveSeasonSettles(
         for item: MediaItem,
         children: [MediaItem],
@@ -2149,8 +1724,6 @@ public final class ItemDetailViewModel {
         return true
     }
 
-    /// A live answer (episodes or a failure) for the active season, or for any
-    /// season before the page names one. A snapshot alone doesn't count.
     private func hasSettledActiveSeason() -> Bool {
         func settled(_ state: SeasonEpisodesState) -> Bool {
             state.loadFailed || state.liveEpisodes != nil
@@ -2194,18 +1767,9 @@ public final class ItemDetailViewModel {
         await deferredExtrasTask?.value
     }
 
-    /// Cancels ALL off-critical-path enrichment (trailers, ratings, cross-server
-    /// discovery, alternate-source fetches) for this page. Called from the detail
-    /// view's `onDisappear` — when the user navigates away the work must stop so
-    /// it cannot keep occupying the cooperative thread pool and starve the NEXT
-    /// page's `provider.item` (the multi-second blank-detail hang).
     public func suspendEnrichment() {
         enrichmentSuspendedDuringLoad = true
         enrichmentTask?.cancel(); enrichmentTask = nil
-        // The early metadata/cast fetch and the opening-season prefetch are page-local
-        // work. Leaving them running meant a page the viewer had already left kept a
-        // network round trip and its decodes alive while Home scrolled — measured as
-        // hitching on exit. Both are cancellable, so cancel them here with the rest.
         detailMetadataTask?.cancel(); detailMetadataTask = nil
         episodePrefetchTask?.cancel(); episodePrefetchTask = nil
         streamProbeTask?.cancel(); streamProbeTask = nil
@@ -2217,7 +1781,6 @@ public final class ItemDetailViewModel {
         if let deferredExtrasTask {
             deferredExtrasTask.cancel()
             self.deferredExtrasTask = nil
-            // Released but not finished: park it again so a return reruns it.
             extrasDeferred = pendingExtrasContext != nil
         }
         seasonLoadingSuspended = true
@@ -2226,10 +1789,6 @@ public final class ItemDetailViewModel {
         seasonEpisodeRosters.reset()
     }
 
-    /// Resumes enrichment for a page returned to (popped back onto) whose work was
-    /// suspended on disappear. No-op during the initial load (which `load()`
-    /// drives), for a page still loading, or once enrichment finished — so it
-    /// never double-starts or races `load()`.
     public func resumeEnrichmentIfNeeded() {
         if seasonLoadingResumeSourceGeneration == nil {
             seasonLoadingSuspended = false
@@ -2266,8 +1825,6 @@ public final class ItemDetailViewModel {
         startSpeculativeEnrichment(for: item)
     }
 
-    /// Prefer provider-owned files, including cross-server copies. Otherwise show
-    /// a server or TMDB YouTube link. Video availability is handled by YouTube.
     private func loadTrailers(
         for item: MediaItem,
         provider: any MediaProvider,
@@ -2288,7 +1845,6 @@ public final class ItemDetailViewModel {
         let ytCount = provided.count - localCount
         Self.trailerDiag("loadTrailers item=\(item.id) provider=\(provider.kind.rawValue) provided=\(provided.count) local=\(localCount) yt=\(ytCount)")
 
-        // 1) A real local trailer file wins outright — no network verification.
         if let local = provided.first(where: { !$0.isYouTubeTrailer }) {
             guard isStillLoaded(item, sourceGeneration: sourceGeneration) else { return }
             Self.trailerDiag("loadTrailers item=\(item.id) -> LOCAL trailer id=\(local.id)")
@@ -2296,11 +1852,6 @@ public final class ItemDetailViewModel {
             return
         }
 
-        // 1b) The active server has no local trailer, but this may be a
-        //     cross-server merged title whose OTHER copy (e.g. a Plex twin) does
-        //     have a local trailer file. Prefer any server's real local trailer
-        //     over the online (YouTube) fallback. The surfaced item is tagged with
-        //     the owning server's account so playback routes back to it.
         if let (crossLocal, ownerAccountID) = await firstCrossServerLocalTrailer(
             excluding: activeSourceAccountID,
             sourceGeneration: sourceGeneration,
@@ -2315,8 +1866,6 @@ public final class ItemDetailViewModel {
         guard isCurrent(), policy.allowsYouTube else { return }
         let serverIDs = orderedUnique(provided.compactMap(\.youTubeTrailerVideoID))
 
-        // 2) A cached decision applies instantly — the main reason a revisited page
-        //    no longer repeats the metadata lookup.
         if let cached = trailerCache.outcome(for: item.id) {
             guard isStillLoaded(item, sourceGeneration: sourceGeneration) else { return }
             switch cached {
@@ -2326,14 +1875,11 @@ public final class ItemDetailViewModel {
             return
         }
 
-        // 3) Optimistically show the button from the server's first trailer id
-        //    while verification runs, so it isn't gated on the network.
         if let optimistic = serverIDs.first {
             guard isStillLoaded(item, sourceGeneration: sourceGeneration) else { return }
             surfaceTrailer(videoID: optimistic, for: item)
         }
 
-        // Validate link syntax only. Do not scrape, probe, or extract YouTube media.
         var workingID = await playableVideoIDResolver(serverIDs)
         guard isCurrent() else { return }
         if workingID == nil {
@@ -2350,14 +1896,11 @@ public final class ItemDetailViewModel {
             surfaceTrailer(videoID: workingID, for: item)
             trailerCache.record(.working(workingID), for: item.id)
         } else {
-            // Neither the server nor metadata supplied a usable link.
             trailers = []
             trailerCache.record(.none, for: item.id)
         }
     }
 
-    /// Whether the loaded detail is still this `item` (guards against a stale
-    /// trailer resolution landing after the user navigated away / reloaded).
     private func isStillLoaded(_ item: MediaItem, sourceGeneration: UInt64) -> Bool {
         if self.sourceGeneration == sourceGeneration,
            case let .loaded(detail) = state,
@@ -2367,17 +1910,6 @@ public final class ItemDetailViewModel {
         return false
     }
 
-    /// Searches this title's OTHER cross-server copies for a real local trailer
-    /// file, returning the first one found with the account id that owns it (so
-    /// the caller can tag it for correct playback routing). `nil` when no alternate
-    /// source has a local trailer.
-    ///
-    /// This is what lets a title whose active server (e.g. a Jellyfin twin) only
-    /// exposes an online YouTube trailer still play the real local trailer sitting
-    /// on another server (e.g. its Plex twin) instead of the online fallback.
-    /// Alternate sources come from the merged card (`initialSources`) and any
-    /// cross-server discovery already completed (`sources`), deduped by account and
-    /// skipping the active source (already checked by the caller).
     private func firstCrossServerLocalTrailer(   // l10n:content — trailer search term
         excluding activeAccountID: String?,
         sourceGeneration: UInt64,
@@ -2401,7 +1933,6 @@ public final class ItemDetailViewModel {
         return nil
     }
 
-    /// Builds an external YouTube trailer action with the title's presentation context.
     private func surfaceTrailer(videoID: String, for item: MediaItem) {
         trailers = [externalTrailer(videoID: videoID, for: item)]
     }
@@ -2416,7 +1947,6 @@ public final class ItemDetailViewModel {
         return stampTrailerContext(trailer, from: item)
     }
 
-    /// De-duplicates `ids` preserving first-seen order and dropping empties.
     private func orderedUnique(_ ids: [String]) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
@@ -2427,8 +1957,6 @@ public final class ItemDetailViewModel {
         return out
     }
 
-    /// Keep external trailer metadata attached to the parent title. Local trailers
-    /// and already-populated fields remain untouched.
     private func stampTrailerContext(_ trailer: MediaItem, from item: MediaItem) -> MediaItem {
         guard trailer.isYouTubeTrailer else { return trailer }
         var copy = trailer
@@ -2437,12 +1965,6 @@ public final class ItemDetailViewModel {
         return copy
     }
 
-    /// Applies a watched-state or progress mutation to the loaded detail, its
-    /// children and any loaded season episodes **in place** — updating only the
-    /// fields the mutation carries (watched badge, resume position, progress). The
-    /// arrays keep their identity and order (no refetch, no momentary emptying), so
-    /// SwiftUI updates just the affected cards and the user's focus stays exactly
-    /// where it was.
     public func applyWatchedState(_ mutation: MediaItemMutation) {
         guard let mutation = mutation.allowed(by: activeProvider?.trackerWatchHistory) else { return }
         var matchingItem = state.value?.item
@@ -2451,8 +1973,6 @@ public final class ItemDetailViewModel {
         let changesWatchState = mutation.played != nil || mutation.resumePosition != nil
             || mutation.playedPercentage != nil || mutation.cascadesToSeasonEpisodes
         let pageItemID = state.value?.item.id
-        // Some actions post bare ids (Remove from Continue Watching), so on a series
-        // page an episode change with no item to rule it out counts too.
         let mayBelongToSeries = state.value?.item.kind == .series && mutation.item == nil
             && (mutation.kind == nil || mutation.kind == .episode || mutation.kind == .season)
         if changesWatchState, targetsDetail || mayBelongToSeries
@@ -2477,8 +1997,6 @@ public final class ItemDetailViewModel {
         }
         var seriesPlayedCascade: Bool?
         if case var .loaded(detail) = state {
-            // The provider detail has only its own identity; the picker knows
-            // the other physical copies. Match through that same source set.
             if !sources.isEmpty { detail.item.sources = sources }
             if detail.item.kind == .series, mutation.targets(detail.item) {
                 seriesPlayedCascade = mutation.played
@@ -2560,18 +2078,9 @@ public final class ItemDetailViewModel {
         return activeProvider?.projectingWatchHistory(updated) ?? updated
     }
 
-    /// Quietly re-fetches the detail, its children, and any season episode lists
-    /// already shown, **without** dropping to a full-screen loading state. Used
-    /// after a context-menu action (e.g. mark watched) so the hero, child rail
-    /// and watched badges reflect the new server state in place.
     public func reload() async {
         guard !isDiscoveryItem else { return }
         guard case .loaded = state else { await load(); return }
-        // Capture the active source identity for this reload. An in-place
-        // ``switchToSource(accountID:)`` can re-point active* (and start its own
-        // reload) while this one is still awaiting the network; re-checking the
-        // identity before publishing makes a superseded reload bail instead of
-        // painting the previous server's detail/children over the newer one.
         guard let provider = activeProvider else { await load(); return }
         let itemID = activeItemID
         let account = activeSourceAccountID
@@ -2640,7 +2149,6 @@ public final class ItemDetailViewModel {
             provider: provider,
             sourceGeneration: reloadSourceGeneration
         )
-        // Refresh the episode lists that were already loaded for visible seasons.
         var loadedSeasonIDs = Array(seasonEpisodes.keys)
         loadedSeasonIDs.append(contentsOf: seasonLoads.keys.filter { !loadedSeasonIDs.contains($0) })
         cancelSeasonLoads(retryWaiters: true)
@@ -2680,15 +2188,11 @@ public final class ItemDetailViewModel {
         _ = await extras
     }
 
-    /// Refreshes resume context without restarting unrelated metadata enrichment.
     public func refreshSeriesContextAfterReturn() async {
         guard state.value?.item.kind == .series else { return }
         await refreshAfterReturn()
     }
 
-    /// Refreshes only the loaded leaf item's watch state. Used on an episode
-    /// page after a return: the page must not rebuild children, change seasons,
-    /// or navigate. The parent series page refreshes when it is revealed again.
     public func refreshWatchStateOnly() async {
         switch state.value?.item.kind {
         case .episode, .movie, .video:
@@ -2702,10 +2206,6 @@ public final class ItemDetailViewModel {
         guard !isDiscoveryItem, !Task.isCancelled,
               case let .loaded(detail) = state, detail.childrenLoaded,
               let provider = activeProvider else { return }
-        // Return-path telemetry (PLZXFAN-gated; counts and kinds only). The detail
-        // half of the reported reflow has never been measurable, and the suspects are
-        // exactly here: this force-refreshes every season, which drives the inline
-        // rail's `displayedEpisodes == nil` skeleton gate.
         let diagnosticsOn = FanoutDiagnostics.isEnabled
         if diagnosticsOn {
             FanoutDiagnostics.emit(
@@ -2742,8 +2242,6 @@ public final class ItemDetailViewModel {
             }
         }
         do {
-            // A season route can display its parent series while activeItemID
-            // still identifies the originally requested season.
             let fetched = try await provider.item(id: detail.item.id)
             guard isCurrent() else { return }
             guard fetched.id == detail.item.id, fetched.kind == detail.item.kind,
@@ -2799,7 +2297,8 @@ public final class ItemDetailViewModel {
             }
         } catch {
             guard isCurrent(), !(error is CancellationError), (error as? AppError) != .cancelled else { return }
-            // Provider errors can contain credentialed URLs; log only the type.
+            // Provider errors can contain URLs with credentials. Log only the error
+            // type.
             PlozzLog.networking.error("Detail return refresh failed (\(String(reflecting: type(of: error))))")
         }
     }
@@ -2815,9 +2314,6 @@ public final class ItemDetailViewModel {
         return copy
     }
 
-    /// Whether the page can switch to `accountID`'s copy of this title in place —
-    /// i.e. that server is one of the known cross-server `sources`, an alternate
-    /// provider resolves for it, and it isn't already the active server.
     public func canSwitchToSource(accountID: String) -> Bool {
         guard accountID != activeSourceAccountID,
               sources.contains(where: { $0.accountID == accountID }),
@@ -2825,13 +2321,6 @@ public final class ItemDetailViewModel {
         return true
     }
 
-    /// When a title is opened from a Plex watchlist / Discover row it loads with a
-    /// global Discover id as `activeItemID`, but the identity index has already
-    /// resolved the real library copy (with its server ratingKey) into
-    /// `initialSources`. Adopt that library id for the active account up front so
-    /// `item(id:)` / `children(of:)` run against the real library item. No-op on
-    /// the normal library/Home path, where `activeItemID` already matches a known
-    /// library source for the active account.
     private func adoptLibraryItemIDForActiveAccountIfNeeded() {
         guard let account = activeSourceAccountID,
               !initialSources.contains(where: {
@@ -2844,26 +2333,12 @@ public final class ItemDetailViewModel {
         activeItemID = librarySource.itemID
     }
 
-    /// Switches the page to another server's copy of this title IN PLACE — without
-    /// pushing a navigation entry — and reloads that server's children/episodes.
-    ///
-    /// This brings a **series** server-switch to parity with how movies already
-    /// switch source via a state override: the cross-server picker still shows
-    /// every server, episode preservation (same S·E) and origin-aware version
-    /// defaulting still work, but pressing Back returns to the origin rather than
-    /// walking back through each previously-selected server. The per-server item
-    /// ids differ, so `activeProvider`/`activeItemID`/`activeSourceAccountID` are
-    /// re-pointed (re-keying snapshot + episode caches) and the children reload
-    /// from the new server; `sources` itself is left intact so the picker keeps
-    /// every server. No-op for an unknown/already-active account.
     public func switchToSource(accountID: String) async {
         guard accountID != activeSourceAccountID,
               let source = sources.first(where: { $0.accountID == accountID }),
               let provider = alternateProviderResolver(accountID) else { return }
 
         openingResolver = nil
-        // Stop the old server's speculative enrichment so it can't clobber the new
-        // server's source list after the switch.
         suspendEnrichment()
 
         if seriesSelection.isConfigured {
@@ -2891,29 +2366,19 @@ public final class ItemDetailViewModel {
         extrasState = .idle
         seasonLoadingResumeSourceGeneration = sourceGeneration
 
-        // Drop the old server's per-season episode caches so the rail reloads from
-        // the new server (its ids differ); the season list reloads via reload().
         clearSeasonEpisodes()
         seasonWatchMutations = []
         activeSeasonID = nil
         preselectedSeasonID = nil
 
-        // Reload the new server's detail + children in place over the existing
-        // hero (no spinner). reload() now reads activeProvider/activeItemID.
         let generation = sourceGeneration
         let previousLookup = trailerLoadGeneration
         await reload()
-        // A failed source fetch can leave the old hero visible without ever starting a lookup.
         if sourceGeneration == generation, trailerLoadGeneration == previousLookup {
             resolvedTrailers = .idle
         }
     }
 
-    /// Fetches a container's children (seasons/episodes) but never waits forever:
-    /// a server that is up but degraded (e.g. a Jellyfin returning no libraries, or
-    /// a stale cross-server id) can leave `children(of:)` hanging, which is what
-    /// stranded the episode browser on "loading… forever". If the fetch doesn't
-    /// finish within `timeout`, it's cancelled. Failure is not a successful empty listing.
     private func fetchChildren(
         _ provider: any MediaProvider,
         of itemID: String,
@@ -2927,16 +2392,12 @@ public final class ItemDetailViewModel {
             }
             defer { group.cancelAll() }
             for await result in group {
-                // First task to finish wins: the children fetch (even an empty
-                // list) → use it; the timeout or a failed fetch → no listing.
                 return result
             }
             return nil
         }
     }
 
-    /// Reads bounded pages without changing the existing collection detail/rail
-    /// presentation. A failed later page is never cached as an empty collection.
     public func retryCollectionMembers() async {
         guard case var .loaded(detail) = state, detail.item.kind == .collection,
               let provider = activeProvider else { return }
@@ -2993,7 +2454,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Library availability changed on a retained detail page.
     public func refreshRelatedLibraryScope() {
         guard let relatedTitlesItem else { return }
         relatedTitlesTask?.cancel()
@@ -3002,18 +2462,8 @@ public final class ItemDetailViewModel {
         loadRelatedTitles(for: relatedTitlesItem)
     }
 
-    /// Resolves the Related row, when a loader was supplied.
-    ///
-    /// Never delays detail content. Owned separately so leaving the page also
-    /// cancels indexed lookups and fallback searches.
     private func loadRelatedTitles(for item: MediaItem) {
         guard let relatedTitlesLoader else { return }
-        // Enrichment rewrites the item (ratings, overview, credits) and then calls
-        // this again. Restarting the fetch for the same subject cancelled the
-        // in-flight request and started a second one, so the row's arrival time
-        // depended on which pass finished last — the reported "related loads slower
-        // depending, inconsistent". Same subject while a fetch is running or done is
-        // a no-op; only a different item restarts it.
         if relatedTitlesItem?.id == item.id,
            relatedTitlesTask != nil || relatedTitlesLoader.hasResolved {
             return
@@ -3031,31 +2481,19 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Fills ``upcomingSchedule`` from cache, then refreshes it in the background.
-    ///
-    /// Series only — a movie has no schedule — and never awaited by the caller, so
-    /// neither the cache read nor the network refresh can delay the detail page.
     private func loadUpcomingSchedule(for item: MediaItem) {
         guard item.kind == .series else { return }
-        // Series-scoped so a share copy and a server copy of the same show resolve
-        // to one cache entry once ids land, instead of each holding its own.
         let query = MetadataQuery(item).seriesScoped
         Task { [weak self] in
             guard let self else { return }
             if let cached = await SeriesScheduleResolver.shared.cachedRecord(for: query) {
                 await MainActor.run { self.applyUpcomingSchedule(cached) }
             }
-            // Refresh regardless: a fresh record short-circuits inside the resolver
-            // with no network, and a stale one advances to the next episode once the
-            // current one airs.
-            // `foregroundFill`: the user is looking at this series right now, so it
-            // goes ahead of the passive backlog.
             let refreshed = await SeriesScheduleResolver.shared.refresh(query, tier: .foregroundFill)
             await MainActor.run { self.applyUpcomingSchedule(refreshed) }
         }
     }
 
-    /// Republishes `state` with the schedule attached, leaving everything else as-is.
     private func applyUpcomingSchedule(_ record: SeriesScheduleRecord) {
         guard var detail = state.value, detail.upcomingSchedule != record else { return }
         detail.upcomingSchedule = record
@@ -3063,7 +2501,6 @@ public final class ItemDetailViewModel {
         persistSnapshot()
     }
 
-    /// Returns whether the server answered; a failed lookup still publishes no resume.
     private func publishServerResumeEpisode(
         for item: MediaItem,
         provider: any MediaProvider,
@@ -3110,7 +2547,6 @@ public final class ItemDetailViewModel {
         } else if let scopedProvider = provider as? any SeriesResumeProviding {
             episode = try await scopedProvider.resumeEpisode(inSeries: item.id)
         } else {
-            // A preview-sized feed can miss a series farther down Continue Watching.
             let feed = try await provider.homeContinueWatching(limit: .max, inLibraries: nil, separateNextUp: false)
             episode = feed.first { $0.seriesID == item.id }
         }
@@ -3123,9 +2559,6 @@ public final class ItemDetailViewModel {
         return episode
     }
 
-    /// Speculative artwork waits outside the image limiter for the currently
-    /// selected list. Explicit selection and preloading share the same in-flight
-    /// fetch; a failed selected season is not retried by an artwork warmer.
     public func prepareForSpeculativeSeasonArtwork(
         selectedSeasonID: @MainActor () -> String?
     ) async -> Bool {
@@ -3146,10 +2579,6 @@ public final class ItemDetailViewModel {
         return false
     }
 
-    /// Loads episode children from a season or the active series container.
-    /// Concurrent calls coalesce onto one request and all await its result. Fetch
-    /// failures cache an empty list so a missing season does not retry on every
-    /// focus change.
     public func loadEpisodes(for seasonID: String, forceRefresh: Bool = false, rememberSeason: Bool = true) async {
         guard let provider = activeProvider else { return }
         if rememberSeason { lastLoadedSeasonID = seasonID }
@@ -3167,12 +2596,6 @@ public final class ItemDetailViewModel {
             if let existing = seasonLoads[seasonID], !needsForcedRefresh {
                 load = existing
             } else {
-                // A season whose fetch failed holds a placeholder `[]`, not an
-                // answer, so it stays eligible for another attempt: without this
-                // one dropped request would leave the season permanently empty
-                // for as long as the page is open. Retries are still bounded —
-                // the caller reaches here on discrete events (open, season
-                // change, refresh), not on every focus move.
                 if !needsForcedRefresh, seasonStates[seasonID]?.liveEpisodes != nil {
                     return
                 }
@@ -3188,9 +2611,6 @@ public final class ItemDetailViewModel {
                         }
                         load?.finish()
                     }
-                    // Distinguish "the server says this season is empty" from
-                    // "the request failed": both cache `[]` so neither retries on
-                    // every focus change, but only the first is an answer.
                     let listing = try? await EpisodeChildListing.fetch(
                         from: provider, containerID: seasonID, seriesID: isSeriesContainer ? nil : seriesID
                     )
@@ -3253,12 +2673,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Loads the complete canonical episode metadata for one season.
-    ///
-    /// Ordinary calls for the same season coalesce while a request is running.
-    /// `forceRefresh` supersedes an in-flight request so a changed metadata
-    /// connection cannot publish its old answer afterward. Successful, empty,
-    /// unavailable, and failed answers remain view-scoped terminal states.
     public func loadSeasonEpisodeRoster(
         for seasonNumber: Int,
         forceRefresh: Bool = false
@@ -3336,9 +2750,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Patches resolved stills into the latest cache instead of replacing an old
-    /// array snapshot, preserving badge/watch-state enrichment that may have
-    /// completed while artwork resolution was suspended.
     public func mergeResolvedEpisodePosterURLs(_ posterURLs: [String: URL], for seasonID: String) {
         guard !posterURLs.isEmpty, let state = seasonStates[seasonID], var episodes = state.episodes else { return }
         var changed = false
@@ -3372,8 +2783,6 @@ public final class ItemDetailViewModel {
         return "\(sourceGeneration):\(episode.id)"
     }
 
-    /// Overlay technical facts without replacing current progress, numbering or
-    /// ownership. A later sparse season/resume result must not erase hero badges.
     public func episodeWithEnrichedBadges(_ episode: MediaItem) -> MediaItem {
         if hasNoPlaybackStreams(for: episode) {
             var unavailable = episode
@@ -3395,8 +2804,6 @@ public final class ItemDetailViewModel {
         return enriched
     }
 
-    /// Fetches presentation metadata once per episode/source, without probing,
-    /// without rewriting the rail or replacing the series' editorial hero.
     public func enrichEpisodeBadgesIfNeeded(_ episode: MediaItem) async -> MediaItem? {
         guard let activeProvider, episode.kind == .episode,
               episode.sourceAccountID == nil || activeSourceAccountID == nil
@@ -3432,8 +2839,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Stamps an item with this detail's owning account (if any) so navigation
-    /// keeps routing to the right provider.
     private func tagged(_ item: MediaItem) -> MediaItem {
         var tagged = activeSourceAccountID.map { item.taggingSource($0) } ?? item
         if item.kind == state.value?.item.kind,
@@ -3510,8 +2915,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Captures the series-level context (TMDb id + anime ids/genre) used to stamp
-    /// episodes as they load. Cleared for non-series details.
     private func captureSeriesContext(from item: MediaItem) {
         guard item.kind == .series else {
             seriesEpisodeContext = nil
@@ -3520,18 +2923,11 @@ public final class ItemDetailViewModel {
         seriesEpisodeContext = SeriesEpisodeContext(series: item)
     }
 
-    /// Paints a restored ``DetailSnapshotCache`` snapshot so a revisited title
-    /// shows its hero, season list, schedule, and server picker instantly. Episode
-    /// rails deliberately wait for one live fetch from the already-selected server
-    /// so a stale cached rail can never be replaced underneath the viewer.
     private func applySnapshot(_ snapshot: DetailSnapshotCache.Snapshot) {
         listEvidence.children = .snapshot
         retainSourceRejections(snapshot.item.rejectedSourceIDs)
         let item = tagged(snapshot.item)
         captureSeriesContext(from: item)
-        // A snapshot's children are a COMPLETED fetch persisted from a prior visit,
-        // so mark them loaded — otherwise a revisited folder would flash its
-        // loading placeholder (and, worse, never distinguish empty-from-loading).
         publish(Detail(
             item: item,
             children: snapshot.children.map(tagged),
@@ -3539,17 +2935,6 @@ public final class ItemDetailViewModel {
             upcomingSchedule: snapshot.upcomingSchedule,
             serverResumeEpisode: serverResumeEpisode
         ))
-        // Restore the episodes for the season this page will actually open on — the
-        // snapshot already persists them, and ignoring them left the rail empty on
-        // every revisit, so a series reopened a second later still painted
-        // placeholders and fetched again.
-        //
-        // Deliberately bounded, because this is a low-RAM path (a 3 GB Apple TV is the
-        // smallest supported device): a snapshot can hold episodes for every season
-        // the viewer browsed, and mapping all of them into memory to paint one rail is
-        // pure waste. Only the opening season is restored, and only its first
-        // `maxRestoredEpisodesPerSeason` — the rail is lazy and the live fetch fills
-        // the rest on demand. Everything else stays on disk until a page needs it.
         if !snapshot.seasonEpisodes.isEmpty,
            let openingSeasonID = snapshotOpeningSeasonID(in: snapshot.children) {
             restoreSnapshotEpisodes(from: snapshot, for: openingSeasonID)
@@ -3563,11 +2948,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Applies a snapshot that lost the race to the live fetch. On a genuinely cold
-    /// open (no hero painted yet) it restores the full snapshot; otherwise it keeps
-    /// whatever hero is showing and only ADOPTS enrichments the current state still
-    /// lacks — so a revisit still gets its season picker, schedule, and server picker
-    /// instantly from disk without ever downgrading a fresher render.
     private func startSnapshotRestore() {
         snapshotRestoreTask?.cancel()
         let key = snapshotKey
@@ -3575,11 +2955,6 @@ public final class ItemDetailViewModel {
         let generation = sourceGeneration
         let itemID = activeItemID
         let accountID = activeSourceAccountID
-        // Publishes "a cached page is being restored" so surfaces that would
-        // otherwise paint a loading skeleton can hold instead. The restore reads from
-        // disk off-actor, so on a revisited title it always finishes a turn or two
-        // after the first frame — measured on device as the episode rail going
-        // skeleton → cards on every open.
         isRestoringSnapshot = true
         let alternateKey = snapshotKey(for: navigationItemID)
         snapshotRestoreTask = Task { [weak self] in
@@ -3599,7 +2974,7 @@ public final class ItemDetailViewModel {
         guard snapshot.item.id == activeItemID,
               snapshot.item.sourceAccountID == nil
                 || snapshot.item.sourceAccountID == activeSourceAccountID else { return }
-        // Older MediaBrowser snapshots can contain virtual episodes as loose children.
+        // Older MediaBrowser snapshots can include virtual episodes among loose children.
         var snapshot = snapshot
         if activeProvider?.kind.usesMediaBrowserAPI == true {
             snapshot.children.removeAll(where: \.isMetadataOnlyEpisode)
@@ -3612,9 +2987,6 @@ public final class ItemDetailViewModel {
         presentationReadiness.hasRestoredMetadata = state.value != nil
     }
 
-    /// Merges cached children/schedule/sources into the current state WITHOUT
-    /// downgrading anything the live fetch already produced (each merge is guarded
-    /// on the current value being empty/thinner).
     private func adoptSnapshotEnrichments(_ snapshot: DetailSnapshotCache.Snapshot) {
         retainSourceRejections(snapshot.item.rejectedSourceIDs)
         if case var .loaded(detail) = state {
@@ -3645,11 +3017,6 @@ public final class ItemDetailViewModel {
             detail.upcomingSchedule = upcomingSchedule
             publish(detail)
         }
-        // The live item can beat the disk read, in which case the restore takes the
-        // "adopt enrichments" path above and the rail stayed empty until the live
-        // season fetch landed — the placeholder pass a revisit should never show.
-        // Fill the opening season from the snapshot when the live load has not
-        // already produced one; bounded exactly like `applySnapshot`.
         if seasonEpisodes.isEmpty,
            let openingSeasonID = snapshotOpeningSeasonID(
                in: state.value?.children ?? snapshot.children
@@ -3698,22 +3065,8 @@ public final class ItemDetailViewModel {
         reconcileSeriesSelection()
     }
 
-    /// Writes the current resolved detail (item + children + schedule + sources) to
-    /// the persistent cache for instant restore next time. Coalesced to at most one
-    /// in-flight write per view model (cancel-and-replace + short debounce): a burst
-    /// of state changes during a single open would otherwise fire many full-snapshot
-    /// encodes, saturating the cache I/O queue and starving the next page's read.
-    /// Only persists once a full detail has been published so a half-loaded page
-    /// never overwrites a richer snapshot.
     private func persistSnapshot() {
         guard let detail = state.value, !detail.item.id.isEmpty, !detail.childrenLoadFailed else { return }
-        // Persist the episodes for the season this page shows, bounded.
-        //
-        // This used to be `[:]` — every snapshot was written without episodes — so the
-        // restore path had nothing to paint and a revisited series always fetched its
-        // rail again. Only one season is stored (the one just loaded, else the season
-        // the page opens on) and only its first `maxRestoredEpisodesPerSeason`, because
-        // this file is read back on the smallest supported device.
         let persistedSeasonID = lastLoadedSeasonID
             ?? DetailOpeningSelection.openingSeasonID(
                 children: detail.children,
@@ -3725,10 +3078,6 @@ public final class ItemDetailViewModel {
                 episodes.prefix(Self.maxRestoredEpisodesPerSeason)
             )
         }
-        // Build the snapshot inside the detached task, not on the caller. Constructing
-        // it here copied the item, its children and up to 80 episodes on the main
-        // actor every time a season loaded, which is exactly the enter/exit churn the
-        // viewer feels as a freeze when moving between seasons.
         let item = detail.item
         let children = detail.children
         let sourcesSnapshot = sources
@@ -3750,18 +3099,12 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Ensures every episode carries the parent series' TMDb id under `SeriesTmdb`,
-    /// plus the series' anime ids and an "Anime" genre when the show is anime. This
-    /// is required for robust anime thumbnail/logo fallback (episodes rarely carry
-    /// the show's anime ids/genre, so the series-banner fallback would otherwise
-    /// misclassify them as non-anime and show nothing). Done here once per fetch to
-    /// avoid per-focus remapping in the view layer.
     private func preparedSeasonEpisodes(_ episodes: [MediaItem]) -> [MediaItem] {
         let taggedEpisodes = episodes.map(tagged)
         let stamped = seriesEpisodeContext?.stamping(taggedEpisodes) ?? taggedEpisodes
         guard let history = activeProvider?.trackerWatchHistory, history.enabled else { return stamped }
-        // The provider may have projected these before the parent IDs were
-        // available. Trakt requires an exact episode and parent identity pair.
+        // Trakt requires an exact episode and parent identity pair, and the provider may
+        // project episodes before parent IDs are available.
         let series = state.value?.item
         return stamped.map { episode in
             var item = episode
@@ -3774,7 +3117,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Server metadata is independent of load completion and never delays Play.
     private func enrichRatings(
         for item: MediaItem, provider: any MediaProvider, sourceGeneration: UInt64
     ) async {
@@ -3838,10 +3180,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Starts the external metadata (cast, overview, ratings text) fetch early.
-    ///
-    /// Cancellable and generation-guarded like the other speculative work: navigating
-    /// away must not leave a fetch running against the next page's provider.
     private func startDetailMetadataEnrichment(for item: MediaItem, sourceGeneration: UInt64) {
         detailMetadataTask?.cancel()
         detailMetadataTask = Task { [weak self] in
@@ -3862,9 +3200,6 @@ public final class ItemDetailViewModel {
         publish(detail)
     }
 
-    /// Confirms missing source facts with a bounded background probe.
-    /// Initial detail rendering and playback never await this; a confirmed result
-    /// only upgrades the already-visible technical badges and persisted snapshot.
     private func enrichSupplementalStreamFacts(
         for item: MediaItem,
         provider: any MediaProvider,
@@ -3931,9 +3266,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Retains previously confirmed source facts only for the exact same
-    /// provider source revision; a replaced file automatically loses the cached
-    /// enrichment and is probed again.
     private static func preservingConfirmedStreamFacts(
         in fresh: MediaItem,
         from cached: MediaItem?
@@ -3966,42 +3298,19 @@ public final class ItemDetailViewModel {
         return result
     }
 
-    /// Seeds ``sources`` from the merged card's references, stamping the *primary*
-    /// source (the one this detail was loaded from) with the freshly-fetched
-    /// versions and watch-state so the server picker and version picker are
-    /// correct the instant the hero renders — before any alternate server is hit.
-    /// Leaves `sources` empty for a single-server title (no picker shown).
     private func seedSources(from primary: MediaItem) {
         guard initialSources.count > 1 else {
-            // Single-server card: nothing to seed from initialSources. But if a
-            // snapshot restore (or earlier discovery) already populated a richer
-            // sources list with same-account siblings or cross-server twins, do
-            // NOT clobber it back to empty — that's how the version picker
-            // disappeared on revisit until async discovery re-ran ~1s later.
             if sources.count <= 1 {
                 sources = []
             } else {
-                // Re-stamp just the primary entry with the freshly-fetched
-                // watch-state and versions so the kept-from-snapshot picker
-                // still reflects the latest from this server. Prune first so a
-                // server disabled since the snapshot was written drops out.
                 sources = prunedToActiveAccounts(sources)
                     .map { stampedPrimarySource($0, from: primary) }
                 applyUnifiedWatchState()
             }
             return
         }
-        // Prune any source whose owning account is no longer active (signed out
-        // or excluded from the active profile) BEFORE seeding, exactly as the
-        // cache-restore and single-server paths do — otherwise a merged card
-        // built while a server was enabled would seed a picker entry the app
-        // can't reach or switch to (`switchToSource`/enrichment already guard on
-        // the resolver, so it would sit there dead). The active/primary source is
-        // always retained by `prunedToActiveAccounts`.
         let activeSources = prunedToActiveAccounts(initialSources)
         guard activeSources.count > 1 else {
-            // Pruning collapsed us to a single reachable server: no picker, same
-            // contract as a single-server card above.
             sources = []
             return
         }
@@ -4009,9 +3318,6 @@ public final class ItemDetailViewModel {
             guard source.itemID == primary.id,
                   source.accountID == activeSourceAccountID else { return source }
             var seeded = source
-            // Single-file primary items report no intrinsic versions; synthesise
-            // one so the combined version picker (across same-account siblings)
-            // has a distinguishable entry for the primary's own file.
             seeded.versions = primary.versions.isEmpty
                 ? [MediaVersion.synthesized(from: primary)]
                 : primary.versions
@@ -4027,20 +3333,11 @@ public final class ItemDetailViewModel {
         applyUnifiedWatchState()
     }
 
-    /// Discovers other servers hosting this title (off the critical path) and folds
-    /// them into ``sources`` so a single-server card (e.g. a Home row only one
-    /// server surfaced) still gets a server picker. Idempotent: only updates when
-    /// it actually finds *more* servers than are already known, so it never
-    /// regresses a richer picker on an inconclusive lookup. Explicit rejections
-    /// remove stale sources even if no alternate survives.
     private func startCrossServerDiscovery(for primary: MediaItem) {
         guard let resolver = crossServerSourceResolver else { return }
         let token = enrichmentGeneration
         crossServerDiscoveryTask?.cancel()
         crossServerDiscoveryTask = Task(priority: .utility) { [weak self] in
-            // Gate the multi-server search fan-out behind the shared scheduler:
-            // skipped entirely if a newer page has superseded this one, and capped
-            // so at most a couple run app-wide.
             let discovered = await EnrichmentScheduler.shared.run(token: token) {
                 await resolver(primary)
             }
@@ -4054,14 +3351,6 @@ public final class ItemDetailViewModel {
         "\(source.accountID)#\(source.itemID)"
     }
 
-    /// Drops picker sources whose owning account is no longer active — signed
-    /// out, or excluded from the active profile via the "Use this server" toggle
-    /// (such an account resolves no provider through `alternateProviderResolver`).
-    /// The primary/active source is always retained so the page the user
-    /// navigated to never loses its own entry. This is what keeps a disabled
-    /// server from lingering in the picker when it's restored from a stale
-    /// on-disk snapshot persisted while the server was still enabled. Repairs
-    /// missing display labels using only each retained source's owning provider.
     private func prunedToActiveAccounts(_ candidate: [MediaSourceRef]) -> [MediaSourceRef] {
         candidate.compactMap { source in
             guard !rejectedSourceIDs.contains(source.id) else { return nil }
@@ -4091,8 +3380,6 @@ public final class ItemDetailViewModel {
         return result
     }
 
-    /// Stamps the primary source with the freshly-fetched detail so the picker and
-    /// version list are correct for the server the user is already looking at.
     private func stampedPrimarySource(
         _ source: MediaSourceRef, from primary: MediaItem, preservingWatchState: Bool = false
     ) -> MediaSourceRef {
@@ -4114,8 +3401,8 @@ public final class ItemDetailViewModel {
         return Self.preservingEditionMetadata(in: seeded, from: source)
     }
 
-    /// Sparse detail responses may omit editionTitle. Retain only metadata for
-    /// the same owner and file; source-level fallback must not label new files.
+    /// Sparse detail responses can omit the edition title. Carry it forward only for the same
+    /// account and file to avoid mislabeling a replacement.
     static func preservingEditionMetadata(
         in fresh: MediaSourceRef,
         from known: MediaSourceRef
@@ -4129,7 +3416,6 @@ public final class ItemDetailViewModel {
             return previous.first { candidate in
                 guard candidate.id == version.id else { return false }
                 if version.playbackMediaSourceID != nil { return true }
-                // Synthetic ids identify an item, not its replaceable lone file.
                 if let revision = version.sourceMetadata?.sourceRevision {
                     return revision == candidate.sourceMetadata?.sourceRevision
                 }
@@ -4191,15 +3477,9 @@ public final class ItemDetailViewModel {
         }
         var result: [MediaSourceRef]
         if retained.isEmpty {
-            // Single-server card: take the discovered cross-server set wholesale,
-            // stamping the primary with the detail we already fetched.
             result = discovered.map { stampedPrimarySource($0, from: primary) }
         } else {
-            // Already had a (seeded) picker: union in any newly-found servers,
-            // preserving existing order + already-enriched versions.
             result = retained
-            // Rediscovery can repair sparse labels or change locality without
-            // adding a source. Keep the live versions and per-account watch state.
             let discoveredByKey = Dictionary(
                 discovered.map { (sourceKey($0), $0) },
                 uniquingKeysWith: { first, next in
@@ -4219,14 +3499,11 @@ public final class ItemDetailViewModel {
                 result.append(source)
             }
         }
-        // Metadata-only repairs must also reach the picker and snapshot cache.
         if result != sources || !resolution.rejectedSourceIDs.isEmpty {
             sources = result
             applyUnifiedWatchState()
             persistSnapshot()
         }
-        // Discovery enriches the picker only. The visible page never changes server
-        // after arrival; only an explicit user selection may call switchToSource.
         startAlternateSourceEnrichment(primaryID: primary.id)
     }
 
@@ -4276,10 +3553,6 @@ public final class ItemDetailViewModel {
 
     // MARK: - Page-scoped series selection
 
-    /// Enables page-scoped series target resolution for callers (such as the
-    /// iOS/iPadOS detail page) whose episode browser lives inside a lazy scroll
-    /// stack. Idempotent for repeated calls with the same navigation hints so it
-    /// is safe at ViewModel creation and in `.task` lifecycles.
     public func configureSeriesSelection(
         initialSeasonID: String? = nil,
         initialEpisode: MediaItem? = nil
@@ -4300,8 +3573,6 @@ public final class ItemDetailViewModel {
         reconcileSeriesSelection()
     }
 
-    /// Selects a season tab to browse in the episode rail without changing the
-    /// resting hero Play target once resolved.
     public func selectSeriesSeason(_ seasonID: String) {
         seriesSelection.isConfigured = true
         if seriesSelection.initialSourceGeneration == nil {
@@ -4315,7 +3586,6 @@ public final class ItemDetailViewModel {
         reconcileSeriesSelection()
     }
 
-    /// Retries loading a season whose episode fetch failed.
     public func retrySeriesSeason(_ seasonID: String) {
         seriesSelection.isConfigured = true
         let retryKey = "\(sourceGeneration):\(seasonID)"
@@ -4329,8 +3599,6 @@ public final class ItemDetailViewModel {
         ensureSeriesSeasonLoaded(seasonID, forceRefresh: true)
     }
 
-    /// Reconciles ``seriesSelection`` with the latest loaded detail, resume
-    /// state, cached/live season episodes, and source generation.
     internal func reconcileSeriesSelection() {
         guard seriesSelection.isConfigured else { return }
 
@@ -4447,8 +3715,6 @@ public final class ItemDetailViewModel {
             hasExplicitSelection: effectiveInitialEpisode != nil || effectiveInitialSeasonID != nil
         )
         if heroWaitingForResume {
-            // Load an explicitly browsed season immediately without bypassing
-            // the hero's resume gate or fetching an unrelated default season.
             if let explicitBrowsedSeasonID {
                 seriesSelection.updateSelectedSeasonID(explicitBrowsedSeasonID)
                 reconcileBrowsedSeason(
@@ -4683,8 +3949,6 @@ public final class ItemDetailViewModel {
                     return .pending
                 }
 
-                // Authoritatively empty candidate season; continue sequentially to
-                // the next bounded candidate rather than suppressing series Play.
                 continue
 
             case .failed:
@@ -4758,10 +4022,6 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Returns a verified same-source episode seed for `heroSeasonID` when one
-    /// is already known (e.g. live server resume or navigation-provided initial
-    /// episode) so the Play button can appear immediately while the full season
-    /// list loads.
     private func immediateHeroSeed(
         for heroSeasonID: String,
         detail: Detail,
@@ -4808,8 +4068,6 @@ public final class ItemDetailViewModel {
         seriesSelection.activeLoadTasks[seasonID] = task
     }
 
-    /// Starts best-effort alternate-server enrichment off the critical path with a
-    /// bounded concurrent fan-out, then applies all resolved updates in one batch.
     private func startAlternateSourceEnrichment(primaryID: String) {
         guard sources.count > 1 else { return }
         let token = enrichmentGeneration
@@ -4826,8 +4084,6 @@ public final class ItemDetailViewModel {
         guard !requests.isEmpty else { return }
 
         alternateSourceEnrichmentTask = Task(priority: .utility) { [weak self] in
-            // Gate behind the shared scheduler so a superseded page's alternate
-            // fetches are skipped and total background concurrency stays bounded.
             let result = await EnrichmentScheduler.shared.run(token: token) {
                 await Self.fetchAlternateSourceUpdates(
                     requests,
@@ -4844,19 +4100,11 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// A batch of resolved alternate-source metadata plus the set of accounts whose
-    /// fetch failed (offline / unreachable).
     private struct AlternateSourceEnrichmentResult: Sendable {
         var updates: [AlternateSourceUpdate]
         var unreachableAccountIDs: Set<String>
     }
 
-    /// Fetches alternate-server copies concurrently (bounded), preserving
-    /// first-seen source order in the resulting updates. When an alternate item
-    /// has no intrinsic ``MediaItem/versions`` (a single-file item, which is the
-    /// common case for same-account duplicate movies), one is **synthesised**
-    /// from its `mediaInfo` so the version picker has a distinguishable entry
-    /// for it carrying the backing item id.
     private nonisolated static func fetchAlternateSourceUpdates(
         _ requests: [AlternateSourceRequest],
         maxConcurrent: Int
@@ -4910,8 +4158,6 @@ public final class ItemDetailViewModel {
                 if let update {
                     byIndex[index] = update
                 } else {
-                    // A nil result means item(id:) threw — that server is offline /
-                    // unreachable. Flag its account so the picker can grey it out.
                     unreachable.insert(requests[index].accountID)
                 }
                 if nextIndex < requests.count {
@@ -4927,18 +4173,12 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Applies alternate-source metadata updates in one publish to minimise
-    /// repeated main-actor churn while preserving unified watch-state behaviour.
-    /// Also records which alternate servers were unreachable so the picker greys
-    /// them out.
     private func applyAlternateSourceUpdates(
         _ updates: [AlternateSourceUpdate],
         unreachableAccountIDs: Set<String>,
         primaryID: String
     ) {
         guard case let .loaded(detail) = state, detail.item.id == primaryID else { return }
-        // A previously-offline server that now resolves drops out of the set; a
-        // newly-failed one is added. Never flag the active source (it loaded).
         var offline = unreachableSourceAccountIDs
         offline.subtract(updates.compactMap { update in
             sources.first(where: { $0.id == update.sourceID })?.accountID
@@ -4986,9 +4226,6 @@ public final class ItemDetailViewModel {
         persistSnapshot()
     }
 
-    /// Folds every known source's watch-state into one most-recent-wins state and
-    /// stamps it onto the loaded detail, so a merged title's hero shows unified
-    /// progress (e.g. 4 min watched on server A even when primary-backed by B).
     private func applyUnifiedWatchState() {
         sources = sources.map { applyingDetailWatchMutations(to: $0) }
         guard !sources.isEmpty, case var .loaded(detail) = state else { return }
@@ -5010,7 +4247,6 @@ public final class ItemDetailViewModel {
         publish(detail)
     }
 
-    /// Label for the primary action button, reflecting resume vs. play.
     public func playButtonTitle(for item: MediaItem) -> LocalizedStringResource {
         item.playActionTitle
     }

@@ -3,11 +3,6 @@ import Observation
 import CoreModels
 import ProviderPlex
 
-/// View model for the Plex PIN-link screen.
-///
-/// Owns the link lifecycle and exposes a simple `phase` the view renders. On
-/// success it hands back a `UserSession` via `onAuthenticated` so the parent
-/// coordinator can persist it and advance the session state machine.
 @MainActor
 @Observable
 public final class PlexAuthViewModel {
@@ -22,7 +17,6 @@ public final class PlexAuthViewModel {
 
     public private(set) var phase: Phase = .idle
 
-    /// How long an issued code stays valid; drives the on-screen countdown.
     public var codeLifetime: TimeInterval { service.timeout }
 
     private let service: PlexAuthService
@@ -44,11 +38,6 @@ public final class PlexAuthViewModel {
         self.onAuthenticatedMany = onAuthenticatedMany
     }
 
-    /// Starts (or restarts) the whole PIN-link flow.
-    ///
-    /// Keeps a live code (and QR) on screen indefinitely: as soon as one lapses
-    /// without being linked it requests a fresh one, so the user never has to
-    /// hit "retry" — mirroring the Jellyfin Quick Connect screen.
     public func start() {
         flow?.cancel()
         phase = .requesting
@@ -101,7 +90,6 @@ public final class PlexAuthViewModel {
                 }
 
             } catch is CancellationError {
-                // Cancelled by the user; leave phase as-is (view is dismissing).
             } catch let error as PlexPinError {
                 guard !Task.isCancelled else { return }
                 self.phase = .error(error.userMessage)
@@ -117,7 +105,6 @@ public final class PlexAuthViewModel {
         }
     }
 
-    /// Starts the flow when a host has not already begun preloading it.
     public func startIfNeeded() {
         guard flow == nil else { return }
         start()
@@ -128,9 +115,6 @@ public final class PlexAuthViewModel {
         case expired
     }
 
-    /// Races the link poll against a wall-clock expiry watchdog. The watchdog
-    /// guarantees we regenerate at the deadline even if a poll request stalls,
-    /// so the screen can never get stranded on an expired code.
     nonisolated static func awaitLinkOrExpiry(
         service: PlexAuthService,
         pins: [PlexPinChallenge],
@@ -163,14 +147,10 @@ public final class PlexAuthViewModel {
         }
     }
 
-    /// Completes sign-in for a server the user picked from the list.
     public func selectServer(_ candidate: PlexServerCandidate) {
         selectServers([candidate])
     }
 
-    /// Completes sign-in for every server the user checked, adding one account
-    /// per server. Hands them all back at once so onboarding continues a single
-    /// time after all accounts are persisted.
     public func selectServers(_ candidates: [PlexServerCandidate]) {
         guard reconnectingAccount == nil,
               let token = authToken, !candidates.isEmpty else { return }
@@ -191,7 +171,6 @@ public final class PlexAuthViewModel {
                     try self.onAuthenticatedMany(sessions)
                 }
             } catch is CancellationError {
-                // Dismissing.
             } catch let error as AppError {
                 if error == .conflict { HandoffDiagnostics.emit("plex.onboarding conflict=serverSelection") }
                 self.phase = .error(error.userMessage)
@@ -211,7 +190,6 @@ public final class PlexAuthViewModel {
         try onAuthenticated(session)
     }
 
-    /// Cancels any in-flight work (Cancel button / view disappears).
     public func cancel() {
         flow?.cancel()
         flow = nil

@@ -1,8 +1,6 @@
 #if DEBUG
 import Foundation
 
-/// Public-viewing test inputs, not a bundled channel service or a rights grant.
-/// The live app harness uses these instead of the synthetic layout fixtures.
 public enum LiveTVPrototypeCatalog {
     public static let channels: [LiveTVPrototypeChannel] = [
         channel(

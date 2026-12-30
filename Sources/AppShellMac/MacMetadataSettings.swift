@@ -7,8 +7,6 @@ import RatingsService
 import SharedRendering
 import SwiftUI
 
-/// One decoded-image budget across the active libraries. Lookups and invalidation
-/// stay local to each library, even for two accounts using identical URLs.
 @MainActor
 final class MacArtworkMemory {
     private final class Entry: NSObject {
@@ -24,7 +22,6 @@ final class MacArtworkMemory {
     }
 
     private let cache = NSCache<NSString, Entry>()
-    // The cache can evict under memory pressure. Never retain its contents for diagnostics.
     private let entries = NSHashTable<Entry>.weakObjects()
     var byteCount: Int {
         entries.allObjects.reduce(0) { total, entry in
@@ -38,7 +35,6 @@ final class MacArtworkMemory {
 
     func setLimit(_ limit: Int) {
         cache.totalCostLimit = limit
-        // Changing NSCache's limit doesn't guarantee eviction until the next insertion.
         if byteCount > limit { clear() }
     }
 
@@ -76,7 +72,6 @@ final class MacArtworkMemory {
     }
 }
 
-/// Household state belongs to the session, not the current profile or Settings window.
 @MainActor @Observable
 final class MacMetadataRuntime {
     let acceptsOnlineLookups: Bool
@@ -131,7 +126,6 @@ final class MacMetadataRuntime {
         artworkConfig = access
         shareComposition = ShareMetadataComposition(enrichmentConfig: config, providerConfig: active, providerRuntime: runtime)
         details = DetailMetadataResolver(providerConfig: active, settingsStore: store, runtime: runtime, baseline: baseline)
-        // The router checks the live enabled set and order on every lookup.
         artwork = ArtworkRouter(config: access(), cache: diskCache, enrichmentBaseline: baseline, settingsStore: store)
         let budgets = CacheBudgetSettingsModel(store: CacheBudgetSettingsStore(defaults: defaults))
         cacheBudget = budgets
@@ -202,7 +196,6 @@ final class MacMetadataRuntime {
         providers.settings.setLists(enabled: next.enabled, disabled: next.disabled)
     }
 
-    /// Drafts and verification results expire with the editor, not the household.
     func makeKeyEditor() -> TMDBUserKeyModel {
         TMDBUserKeyModel(store: keyStore, validator: validator) { [providerRuntime] previous in
             if let id = TMDbAccess.userToken(previous).credentialID {

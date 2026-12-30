@@ -2,18 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// The shared watch-state chip shown over an episode thumbnail on both iOS and
-/// tvOS detail pages. It renders the same three states everywhere so the
-/// resume affordance is consistent across platforms:
-///  - **in progress** → `▶ [progress bar] 12m` (reusing ``ResumeProgressCapsule``,
-///    the exact bar used inside the hero Play/Resume button),
-///  - **watched** → a checkmark,
-///  - **not started** → the plain runtime (e.g. `52m`).
-///
-/// The `showsRuntimeWhenIdle` / `showsWatched` flags let a platform opt out of
-/// the idle/watched forms: tvOS keeps its own corner watched badge and shows the
-/// chip only while an episode is in progress, whereas iOS uses the chip for all
-/// three states. When there's nothing to show the view renders empty (no chip).
 public struct EpisodeWatchStatePill: View {
     private let item: MediaItem
     private let showsRuntimeWhenIdle: Bool
@@ -32,13 +20,6 @@ public struct EpisodeWatchStatePill: View {
     @Environment(\.plozzChromeIsFocused) private var isFocused
     @Environment(\.plozzShowsProgressBars) private var showsProgressBars
 
-    /// - Parameters:
-    ///   - detailText: a short qualifier shown immediately before the duration
-    ///     (e.g. `S4 E1`), joined with `·`. Continue Watching uses it so a card
-    ///     whose artwork is the *show* still says which episode you are on.
-    ///   - showsPlayGlyphWhenIdle: draws the play glyph on the not-started form
-    ///     too. An unstarted episode has no progress to draw, so the bar is
-    ///     omitted and the glyph alone carries "this resumes".
     public init(
         item: MediaItem,
         showsRuntimeWhenIdle: Bool = true,
@@ -75,16 +56,7 @@ public struct EpisodeWatchStatePill: View {
 
     private enum State {
         case watched
-        /// `remaining` is optional: an item can be resumable without a known
-        /// runtime (some providers omit it, and a series-level entry has none), and
-        /// the glyph + bar are the useful part. Requiring the label meant those
-        /// items lost the whole chip and fell back to the plain full-width bar, so
-        /// Continue Watching showed two different treatments side by side.
         case inProgress(fraction: Double, remaining: String?)
-        /// Not started. The duration is optional so a provider that reports no
-        /// runtime can still show a `detailText`-only chip — without it a Continue
-        /// Watching card, which has no caption to fall back on, would say nothing
-        /// at all about which episode it is.
         case runtime(String?)
     }
 
@@ -109,9 +81,6 @@ public struct EpisodeWatchStatePill: View {
             content(for: state)
                 .foregroundStyle(PlozzMediaChrome.foreground(isFocused: isFocused))
                 .lineLimit(1)
-                // Flat. Legibility is the scrim's job (`MediaArtworkChromeScrim`);
-                // a shadow here made the chip read as a sticker on the artwork
-                // rather than part of it.
                 .modifier(
                     PillBackground(enabled: showsBackground)
                 )
@@ -139,9 +108,6 @@ public struct EpisodeWatchStatePill: View {
                     )
             )
         case let .runtime(text):
-            // Nothing has been watched, so there is no progress to draw. Omitting
-            // the bar rather than drawing an empty one keeps the chip honest — an
-            // unstarted episode showing a 0% bar reads as a stalled download.
             if let label = joined(text) {
                 playbackContent(fraction: nil, text: label, showsPlay: showsPlayGlyphWhenIdle, duration: text)
             }
@@ -168,12 +134,10 @@ public struct EpisodeWatchStatePill: View {
                 Text(verbatim: text)
                     .fixedSize(horizontal: true, vertical: true)
                 if keepsFittingTextOnOneLine {
-                    // The player's fixed-height posters prioritize time over the episode qualifier.
                     Text(verbatim: duration ?? text)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                 } else {
-                    // Decorations yield before text wraps or becomes smaller.
                     Text(verbatim: text)
                         .font(.system(size: fittingFontSize * 0.85, weight: .semibold))
                         .lineLimit(nil)
@@ -204,8 +168,6 @@ public struct EpisodeWatchStatePill: View {
         }
     }
 
-    /// `detailText` and a duration as one dotted run — "S4 E1 · 22m" — dropping
-    /// either side when it is absent.
     private func joined(_ duration: String?) -> String? {  // l10n:content — joins a hand-built S/E designation with a formatted duration
         let parts = [detailText, duration].compactMap { $0 }.filter { !$0.isEmpty }
         guard !parts.isEmpty else { return nil }
@@ -225,9 +187,6 @@ public struct EpisodeWatchStatePill: View {
     }
 }
 
-/// Wraps pill content in the optional dark capsule. When disabled the pill has
-/// no background at all — legibility comes from the host image's dark scrim plus
-/// the text shadow — matching the "no solid background behind text" rule.
 private struct PillBackground: ViewModifier {
     let enabled: Bool
 

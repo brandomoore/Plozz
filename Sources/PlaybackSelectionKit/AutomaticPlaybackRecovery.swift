@@ -2,7 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Retry only definitive file failures, before an engine or playback reporter owns the request.
 @MainActor
 public enum AutomaticPlaybackRecovery {
     private struct Failure: Hashable {

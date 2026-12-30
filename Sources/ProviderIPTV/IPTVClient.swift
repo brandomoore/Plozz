@@ -52,7 +52,6 @@ actor IPTVClient: ApplicationStorageParticipant {
     static let maximumEmptyGuideAnswers = 100_000
     private var batchGuideUnavailable = false
     private var emptyGuideAnswers: [String: Date] = [:]
-    /// Set while the provider is answering guide requests with an overload status.
     private var guideBackoff: (until: Date, failures: Int, error: any Error)?
     private var didReadGuideBackoff = false
     static let guideBackoffStateKey = "guide-backoff-v1"
@@ -261,10 +260,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         for waiter in waiters { waiter.resume(throwing: CancellationError()) }
     }
 
-    /// Probes all configured server origins in parallel using lightweight bare-origin `HEAD`
-    /// requests (0 stream slots, no credentials or custom headers sent, no redirects followed,
-    /// avoids API anti-flood rate limiting) on the pooled playback HTTP session to measure RTT,
-    /// select the most responsive healthy server, and leave its connection warm.
     func warmPortals(using pooledHTTP: IPTVHTTP, timeout: TimeInterval = 3.0) async {
         guard !isClosed, credential.mode != .file else { return }
         if credential.mode == .playlist, credential.alternateAddresses.isEmpty { return }
@@ -335,8 +330,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         let scope = credential.mode == .playlist ? Self.playlistCatalogScope : library
         while true {
             try Task.checkCancellation()
-            // Freshness controls revalidation, not availability of committed data.
-            // Missing or old-schema catalogues must still finish their first import.
             if !force, let committedAt = try catalogCommittedAt(scope) {
                 let needsGuideDiscovery = try credential.mode == .playlist
                     && !credential.automaticallyDiscoversGuides && credential.explicitGuideURLs.isEmpty
@@ -361,9 +354,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
     }
 
-    /// Downloads the account's live lineup again once the saved one is older than
-    /// `interval`. Returns when it next falls due; nil when no lineup has been saved, which
-    /// is never downloaded here for the first time.
     func refreshSavedLiveLineup(olderThan interval: TimeInterval) async throws -> Date? {
         guard credential.mode == .xtream, let committedAt = try catalogCommittedAt("live") else { return nil }
         guard Date().timeIntervalSince(committedAt) >= interval else {
@@ -450,7 +440,6 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     private func catalogCommittedAt(_ scope: String) throws -> Date? {
-        // v4 channels remain usable while the retired guide opt-out is refreshed in the background.
         var raw = try catalog.state(scope)
         if raw == nil, scope == Self.playlistCatalogScope { raw = try catalog.state("playlist-v4") }
         guard let raw, let time = TimeInterval(raw), time.isFinite else { return nil }
@@ -680,7 +669,6 @@ actor IPTVClient: ApplicationStorageParticipant {
             diagnostic?.record(skippedEntries: result.skippedEntryCount)
             try persist(parser.takeCatalogEntries())
             progress(IPTVImportProgress(stage: .playlist, entries: count))
-            // Addresses are kept in a sealed catalogue record, never plaintext state.
             let guides = credential.explicitGuideURLs.isEmpty
                 ? result.declaredGuideURLs : credential.explicitGuideURLs
             for (index, guide) in guides.prefix(32).enumerated() {
@@ -847,10 +835,8 @@ actor IPTVClient: ApplicationStorageParticipant {
         let dataVersion: Int64
     }
 
-    /// Immutable guide identities in catalogue order, and a lookup including unguided IDs.
     struct SavedGuideLineup: Sendable {
         fileprivate let stamp: LiveLineupStamp
-        /// Scoped to this client and observation, never a persisted projection digest.
         let revision: String?
         let ordered: [IPTVProvider.IPTVGuideChannel]
         let byID: [String: IPTVProvider.IPTVGuideChannel]
@@ -867,7 +853,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         return matches
     }
 
-    /// Nil until a lineup has been committed. Never starts a catalogue refresh.
     func savedGuideLineup() throws -> SavedGuideLineup? {
         let lineup: SavedGuideLineup? = try withLiveLineupSnapshot { stamp in
             if stamp.revision != nil, let cachedGuideLineup, cachedGuideLineup.stamp == stamp {
@@ -905,15 +890,12 @@ actor IPTVClient: ApplicationStorageParticipant {
         return lineup
     }
 
-    /// Guide addresses known without contacting the provider or refreshing the catalogue.
     func savedGuideURLs() throws -> [URL] {
         if !credential.explicitGuideURLs.isEmpty { return credential.explicitGuideURLs }
         if let url = try xtreamGuideURL() { return [url] }
         return try committedPlaylistGuideURLs()
     }
 
-    /// Channels whose own listing table came back empty are not asked again for a while:
-    /// the answer rarely changes, and asking costs the subscriber one request per channel.
     func hasEmptyGuideAnswer(_ channelID: String) -> Bool {
         guard let expires = emptyGuideAnswers[channelID] else { return false }
         if expires > Date() { return true }
@@ -930,9 +912,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         emptyGuideAnswers[channelID] = now.addingTimeInterval(Self.emptyGuideAnswerLifetime)
     }
 
-    /// How long guide requests should stay away after `error`; nil when it is not the
-    /// provider asking for fewer requests. `failures` counts consecutive refusals.
-    /// `retryAfter` belongs to the same refusal when its error carries only a status.
     static func guideBackoffDelay(
         after error: any Error, failures: Int, retryAfter: TimeInterval? = nil
     ) -> TimeInterval? {
@@ -947,7 +926,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         return max(own, min(stated, 86_400))
     }
 
-    // Read one indexed state row, never the lineup. Storage failures cannot deny a request.
     private func restoreGuideBackoffOnce() {
         guard !didReadGuideBackoff else { return }
         didReadGuideBackoff = true
@@ -986,7 +964,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
     }
 
-    /// Fails without a request while the provider's last overload answer still applies.
     private func checkGuideBackoff() throws {
         restoreGuideBackoffOnce()
         guard let backoff = guideBackoff else { return }
@@ -997,7 +974,6 @@ actor IPTVClient: ApplicationStorageParticipant {
 
     private func noteGuideOutcome(_ error: (any Error)?, retryAfter: TimeInterval? = nil) {
         guard let error else {
-            // Only a back-off that was set has saved state to remove.
             if guideBackoff != nil { try? catalog.removeState(Self.guideBackoffStateKey) }
             guideBackoff = nil
             return
@@ -1038,15 +1014,11 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
     }
 
-    /// The live lineup in catalogue order. Opening every sealed record costs seconds on a
-    /// large lineup, so it is done once per catalogue state and then served from the saved copy.
     private func liveLineup() throws -> [IPTVLineupEntry] {
         let (stamp, read) = try withLiveLineupSnapshot { stamp in
             (stamp, try readLiveLineup(stamp: stamp))
         }
         if let token = read.missingToken {
-            // Never write a copy from an older snapshot over a newer writer's lineup.
-            // The sealed records stay authoritative if this optional write fails.
             do {
                 try catalog.execute("BEGIN IMMEDIATE")
                 do {
@@ -1080,12 +1052,10 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     private func liveLineupStamp() throws -> LiveLineupStamp {
-        // The SELECT pins the SQLite snapshot before reading the connection's data_version.
         let revision = try catalog.state("live-revision")
         return LiveLineupStamp(revision: revision, dataVersion: try catalog.dataVersion())
     }
 
-    /// Access only inside the caller's snapshot. Unversioned catalogues validate from records.
     private func readLiveLineup(stamp: LiveLineupStamp) throws -> (entries: [IPTVLineupEntry], missingToken: String?) {
         if stamp.revision != nil, let cachedLineup, cachedLineup.stamp == stamp { return (cachedLineup.entries, nil) }
         let token = try stamp.revision.map { _ in try liveLineupToken() }
@@ -1099,15 +1069,12 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
     }
 
-    /// Identifies the committed catalogue a saved lineup was read from, so a copy left by
-    /// a build that does not maintain it is never mistaken for the current lineup.
     private func liveLineupToken() throws -> String {
         let scopes = ["live", Self.playlistCatalogScope, "playlist", "playlist-v4"]
         let committed = try scopes.map { try catalog.state($0) ?? "" }
         return (committed + [String(try catalog.count(where: "live = 1"))]).joined(separator: "|")
     }
 
-    /// Reads the lineup once after an import so the next Live TV open does not pay for it.
     private func prepareLiveLineup() {
         do { _ = try liveLineup() }
         catch { PlozzLog.networking.info("IPTV lineup copy was not prepared") }
@@ -1145,8 +1112,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
         guard backgroundAuthTask == nil, !isClosed else { return }
         if let retryAfter = backgroundAuthRetryAfter, retryAfter > Date() { return }
-        // Refresh Xtream account status in the background so live channel zaps do not stall on
-        // player_api.php, while revoking stale auth if credentials or subscription expired.
         let id = UUID()
         backgroundAuthID = id
         backgroundAuthTask = Task {
@@ -1218,8 +1183,6 @@ actor IPTVClient: ApplicationStorageParticipant {
                 .appendingPathComponent(formatter.string(from: interval.start))
                 .appendingPathComponent(nativeID + "." + suffix)
         }
-        // Only this in-memory delivery record is converted to a finite stream. No archive
-        // address is sent back through a locator or written to the catalog.
         record.streamURL = archive
         record.isLive = false
         return try await delivery(for: record)
@@ -1334,7 +1297,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         return try catalog.count(where: "kind = ?", values: [MediaItemKind.unknown.rawValue]) > 0
     }
 
-    /// The ID the provider files this channel's listings under; nil when it has none.
     func guideID(for channelID: String) async throws -> String? {
         let id = try await record(channelID).guideID?.trimmingCharacters(in: .whitespacesAndNewlines)
         return id?.isEmpty == false ? id : nil
@@ -1503,8 +1465,8 @@ actor IPTVClient: ApplicationStorageParticipant {
 
     func discardInvalidGuideData(from url: URL, failure: LiveTVSourceImportError) {
         guard failure == .invalidGuide || failure == .guideTooLarge else { return }
-        // Parser size failures can depend on the selected channels/window's
-        // retained rows. They must not reject another batch using the same URL.
+        // Guide size failures depend on the selected channels and time window, so they
+        // cannot disqualify the URL for other batches.
         if failure == .invalidGuide { currentGuideRefresh()?.rejectedURLs[url] = failure }
         guard cachedGuide?.url == url else { return }
         clearGuideCache()
@@ -1520,7 +1482,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
         let admission = try await acquireRefreshWork(.guide)
         defer { releaseRefreshWork(admission) }
-        // Another admitted reader may have populated the cache while this one waited.
         if retainsRawResponse, let cachedGuide, cachedGuide.url == url, cachedGuide.expires > Date() {
             IPTVGuideDiagnostics.request?.cacheHit(bytes: cachedGuide.data.count)
             return .document(XMLTVDownloadedDocument(data: cachedGuide.data, expiresAt: cachedGuide.expires, permitsPersistence: true))
@@ -1553,7 +1514,6 @@ actor IPTVClient: ApplicationStorageParticipant {
             return .notModified(metadata)
         }
         let progress = ServerLiveTVGuideProgress.report
-        // URLSession may decode Content-Encoding before yielding bytes.
         let encoding = response.value(forHTTPHeaderField: "Content-Encoding")?.lowercased()
         let total = (encoding == nil || encoding == "identity") && response.expectedContentLength > 0
             ? Int(exactly: response.expectedContentLength) : nil
@@ -1644,7 +1604,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
     }
 
-    /// Skip a known-unavailable batch endpoint until the next explicit refresh.
     func isBatchGuideUnavailable() throws -> Bool {
         if batchGuideUnavailable { return true }
         return try xtreamGuideURL() == nil
@@ -1663,8 +1622,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         http.cancel()
     }
 
-    /// Catalogue and guide transfers share one provider account. Keep a started
-    /// transfer intact; admit queued catalogues before the next guide transfer.
     private func acquireRefreshWork(_ kind: RefreshWork) async throws -> UUID {
         try Task.checkCancellation()
         try storageLifecycle.checkAccess()
@@ -1792,7 +1749,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             URLQueryItem(name: "username", value: credential.username),
             URLQueryItem(name: "password", value: credential.password)
         ] + (action.map { [URLQueryItem(name: "action", value: $0)] } ?? []) + extra
-        // Xtream's PHP query decoder treats a literal plus as a space.
+        // Xtream's PHP query decoder treats an unescaped plus as a space.
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let result = parts.url else { throw IPTVError.invalidAddress }
         return result

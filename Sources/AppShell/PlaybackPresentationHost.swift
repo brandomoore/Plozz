@@ -22,7 +22,6 @@ private struct PlaybackPresentationHost<Player: View>: ViewModifier {
     let onResume: (PlaybackResumeIntent, TimeInterval) -> Void
     let player: (PlayRequest) -> Player
     @State private var presentedRequest: PlayRequest?
-    // Retained until UIKit's dismissal completes, including interactive dismissal.
     @State private var presentedTraceID: UUID?
 
     private struct Intent: Equatable {
@@ -66,7 +65,6 @@ private struct PlaybackPresentationHost<Player: View>: ViewModifier {
 
     private func didDismiss() {
         HandoffDiagnostics.emit("presentation DISMISSED trace=\(presentedTraceID.map { String($0.uuidString.prefix(8)) } ?? "none")")
-        // A dismissed cover owns only its request, never a newer queued link.
         if playRequest?.traceID == presentedTraceID { playRequest = nil }
         presentedTraceID = nil
         reconcile()

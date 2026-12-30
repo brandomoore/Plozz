@@ -29,14 +29,10 @@ public final class MediaTransportResolverLease: @unchecked Sendable {
         release()
     }
 
-    /// Stops reusing this exact connection after an observed connection failure.
-    /// Existing leases, including this one, keep ownership until they release.
     public func reportConnectionFailure() async {
         await registry.retireForReuse(key: key, generation: generation)
     }
 
-    /// A preparation owns a lease but has not admitted playback. Unlike an
-    /// existing playback cursor, it may not cross a retirement boundary.
     func validateForPreparedPlayback() async throws {
         guard !lock.withLock({ isReleased }) else { throw MediaTransportError.cancelled }
         try await registry.validateForPreparedPlayback(key: key, generation: generation)
@@ -102,7 +98,6 @@ public actor MediaTransportResolverRegistry: MediaTransportResolving {
         adapters[identifier] = adapter
     }
 
-    /// Test/composition seam for an already-connected session.
     public func register(
         session: any MediaTransportSession,
         finalizer: MediaTransportSessionFinalizer? = nil
@@ -137,8 +132,6 @@ public actor MediaTransportResolverRegistry: MediaTransportResolving {
         if let record = records[key] {
             guard !record.retired else { throw MediaTransportError.cancelled }
 
-            // An eligible in-use session is reused without probing. Explicit
-            // failure reports remove it from reuse, not from existing consumers.
             if record.leaseCount > 0 {
                 var mutated = record
                 mutated.leaseCount += 1
@@ -148,14 +141,8 @@ public actor MediaTransportResolverRegistry: MediaTransportResolving {
                 )
             }
 
-            // Idle cached session: its underlying connection may have been dropped
-            // during a pause (server/NAT idle-timeout). Probe liveness before
-            // reuse; a dead one is evicted + reconnected rather than handed back.
             let healthy = await record.session.isHealthy()
 
-            // Reentrancy: the actor may have serviced other calls during the
-            // await above. Only act on the SAME session if it's still present,
-            // still idle, and not retired.
             if let current = records[key], !current.retired,
                current.leaseCount == 0, current.generation == record.generation {
                 if healthy {
@@ -166,13 +153,9 @@ public actor MediaTransportResolverRegistry: MediaTransportResolving {
                         key: key, session: mutated.session, generation: mutated.generation, registry: self
                     )
                 }
-                // Dead idle session: evict (release its socket/event-loop) and
-                // fall through to the reconnect path below.
                 records.removeValue(forKey: key)
                 await current.finalizer(current.session)
             } else if let current = records[key], !current.retired {
-                // Changed during the probe (now in use, or replaced by a fresh
-                // reconnect): reuse whatever is current.
                 var mutated = current
                 mutated.leaseCount += 1
                 records[key] = mutated
@@ -180,12 +163,8 @@ public actor MediaTransportResolverRegistry: MediaTransportResolving {
                     key: key, session: mutated.session, generation: mutated.generation, registry: self
                 )
             }
-            // Otherwise retired/removed during the probe → fall through to the
-            // reconnect path, which re-checks `retiredScopes`.
         }
 
-        // Re-check retirement: it may have been set during an `isHealthy()` or
-        // `finalizer` await above.
         guard !retiredScopes.contains(scope) else {
             throw MediaTransportError.cancelled
         }
@@ -219,8 +198,6 @@ public actor MediaTransportResolverRegistry: MediaTransportResolving {
         )
     }
 
-    /// A failed generation drains independently while the same key can reconnect.
-    /// Credential retirement remains authoritative and is never cleared here.
     fileprivate func retireForReuse(key: MediaTransportSessionKey, generation: UUID) async {
         guard var record = records[key], record.generation == generation else { return }
         records.removeValue(forKey: key)
@@ -247,8 +224,6 @@ public actor MediaTransportResolverRegistry: MediaTransportResolving {
         }
     }
 
-    /// Retires one immutable credential revision. New leases are rejected while
-    /// existing leases remain valid until their final release.
     public func retire(accountID: String, credentialRevision: CredentialRevision) async {
         let scope = RevisionScope(
             accountID: accountID,
@@ -270,11 +245,8 @@ public actor MediaTransportResolverRegistry: MediaTransportResolving {
         }
     }
 
-    /// Includes failed generations still retained by existing leases.
     public var liveSessionCount: Int { records.count + retiredRecordsByGeneration.count }
 
-    /// Test/diagnostic seam: active leases across current and draining generations.
-    /// Release is fire-and-forget; zero means all lease releases for the key landed.
     func activeLeaseCount(for key: MediaTransportSessionKey) -> Int {
         (records[key]?.leaseCount ?? 0) + retiredRecordsByGeneration.values.reduce(0) { count, record in
             count + (record.session.key == key ? record.leaseCount : 0)

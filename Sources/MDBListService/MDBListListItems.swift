@@ -17,7 +17,6 @@ extension MDBListClient {
     }
 }
 
-/// Owned by one authenticated client. Page tokens never cross connections or go to disk.
 actor MDBListListCache {
     private struct Key: Hashable {
         let id: Int
@@ -61,7 +60,6 @@ actor MDBListListCache {
         if let cursor {
             query.append(URLQueryItem(name: "cursor", value: cursor))
         } else if offset > 0 {
-            // A direct jump or evicted predecessor can only be addressed by offset.
             query.append(URLQueryItem(name: "offset", value: String(offset)))
         }
         let response: MDBListItemsResponse

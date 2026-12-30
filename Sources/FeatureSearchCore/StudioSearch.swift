@@ -8,8 +8,6 @@ enum StudioSearch {
         var offset = 0
     }
 
-    /// Use the ordinary per-account search budget, sharing it between matching
-    /// library credits rather than exhausting the first studio's filmography.
     static func movies(query: LibrarySearchQuery, accountID: String, provider: any LibraryStudioProviding,
                        scope: LibraryMatchScope, limit: Int,
                        current: @MainActor @Sendable () -> Bool) async throws -> [MediaItem] {
@@ -42,8 +40,6 @@ enum StudioSearch {
         }
         var items: [MediaItem] = []
         var seen = Set<String>()
-        // Bound both returned movies and requests, even for overlapping studios
-        // or servers that supply one item per page.
         var routes = SearchViewModel.interleave(libraryRoutes)
         var requestsLeft = limit
         while !routes.isEmpty, items.count < limit, requestsLeft > 0 {

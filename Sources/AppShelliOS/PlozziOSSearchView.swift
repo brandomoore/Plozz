@@ -36,7 +36,6 @@ struct PlozziOSSearchView: View {
     }
 }
 
-/// Search models capture providers and library permissions; never reuse one across viewers or grants.
 struct PlozziOSSearchAudience: Hashable {
     let libraryScope: String
     let disabledLibraryKeys: Set<String>
@@ -145,7 +144,6 @@ private struct PlozziOSSearchPage: View {
         let isEditing = isSearchPresented || hasQuery
         let showsRecents = isEditing && !hasQuery
         let isActive = isFrontmost && isVisible && scenePhase == .active && !appModel.isSettingsPresented
-        // Lay out the first rail with the heading. Only its network work needs onAppear.
         let browse = audience.allowsDiscovery && isFrontmost && !isEditing && !appModel.isSettingsPresented
             ? browseState.value(forKey: locale.identifier) {
                 audience.makeBrowseModel(appModel: appModel, language: locale.identifier)
@@ -209,7 +207,6 @@ private struct PlozziOSSearchPage: View {
                             $0.opacity(showsRecents ? 1 : 0)
                         }
                     }
-                    // Field, Clear and rows travel together; only the history's opacity is delayed.
                     .geometryGroup()
                     .offset(y: isEditing ? 0 : max(0, heading.maxY))
                     .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: isEditing)
@@ -241,7 +238,6 @@ private struct PlozziOSSearchPage: View {
         .environment(\.plozzCardCaptionView, .search)
         .onChange(of: isSearchFocused) { _, focused in
             if focused {
-                // Start docking after the keyboard's focus transaction so the field doesn't snap.
                 loadRecents()
                 isSearchPresented = true
             }
@@ -427,8 +423,6 @@ private struct SearchNavigationChrome: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *), compact {
-            // Keep the system bar as the scroll-edge owner, but don't add an empty
-            // toolbar-height gap between the status bar and Search's own controls.
             GeometryReader { proxy in
                 let top = proxy.frame(in: .global).minY
                 content.padding(.top, -max(0, top - (windowTop ?? top)))

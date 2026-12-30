@@ -5,7 +5,6 @@ import MetadataKit
 import SharedRendering
 import UIKit
 
-/// One decoded artwork identity selected before first paint.
 public struct FirstPaintArtwork: @unchecked Sendable {
     public let image: UIImage
     public let reference: ArtworkReference
@@ -24,14 +23,7 @@ public struct FirstPaintArtwork: @unchecked Sendable {
     }
 }
 
-/// Resolves the preferred source before falling back, without publishing a
-/// provisional image. Queueing or downloading slowly is not a missing image;
-/// the underlying network and image-cache deadlines bound failed requests.
-/// Landscape heroes defer portrait/square results until both sources have been
-/// checked, while retaining the configured source order within each shape.
 public enum ArtworkFirstPaintResolver {
-    /// Prepares the exact policy-qualified result FallbackAsyncImage can adopt
-    /// synchronously, including an online winner absent from its library URLs.
     @MainActor
     public static func prepare(
         references: [ArtworkReference],

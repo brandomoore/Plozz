@@ -1,7 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Nested previews keep the same corner center as the card around them.
 package enum CardGeometry {
     package static let touchMediaCornerRadius: CGFloat = 12
 
@@ -9,7 +8,6 @@ package enum CardGeometry {
         (posterWidth * 0.8).rounded()
     }
 
-    /// Scale the standard iPad search mask down for compact desktop rows.
     package static func compactSearchRadius(width: CGFloat) -> CGFloat {
         let referenceWidth = searchPosterWidth(for: MediaWatchIndicatorStyle.posterWidth / 2)
         return touchMediaCornerRadius * min(1, width / referenceWidth)

@@ -4,12 +4,10 @@ public enum TrackerHistoryError: Error, Equatable, Sendable {
     case invalidObservation, incompleteSnapshot, invalidSelection, scopeChanged, stalePreview
 }
 
-/// List membership is protection evidence, not an individual watch or playback position.
 public enum TrackerHistoryListState: String, Codable, CaseIterable, Hashable, Sendable {
     case planning, watching, waiting, paused, dropped, completed
 }
 
-/// Read evidence, not an authoritative history store or a request to change a server.
 public struct TrackerHistoryObservation: Equatable, Sendable {
     public enum Fact: Encodable, Equatable, Hashable, Sendable {
         case watched(at: Date?)
@@ -44,7 +42,6 @@ public struct TrackerHistoryObservation: Equatable, Sendable {
     public let episode: Int?
     public let episodeOrdering: EpisodeOrdering?
     public let requiresExactEpisodeIdentity: Bool
-    /// Matching evidence only; enriching an identity is not a new tracker event.
     public let verifiedEpisodeIdentities: [MediaIdentity]?
     public let fact: Fact
 
@@ -139,8 +136,8 @@ public struct TrackerHistoryObservation: Equatable, Sendable {
         guard kind == .episode else { return true }
         if requiresExactEpisodeIdentity {
             guard hasUnambiguousEpisodeIDs(item) else { return false }
-            // Both sides must distinguish the episode ID from the same parent's ID.
-            // A server's inherited show IDs are not episode identity evidence.
+            // Servers can copy a show's IDs onto its episodes. An ID must differ from
+            // the parent's on both sides to identify an episode.
             return identities.contains { identity in
                 guard case .external(let source, let value) = identity,
                       !source.hasPrefix("series-"), serverIDs.contains(identity) else { return false }
@@ -184,20 +181,16 @@ public struct TrackerHistoryObservation: Equatable, Sendable {
 public struct TrackerHistorySnapshot: Sendable {
     public enum Completeness: Sendable {
         case apiCount(Int)
-        /// Only for endpoints documented to return their whole, unpaginated response.
         case completeResponse
-        /// For an adapter that validated every page through the API's explicit
-        /// end marker when that API does not provide a reliable total.
         case exhaustedPagination
     }
     public let trackerID: String
     public let connectionID: String
     public let observations: [TrackerHistoryObservation]
-    /// A provider revision can prove a complete read is still current without downloading it again.
     let isStillCurrent: (@Sendable () async throws -> Bool)?
 
-    /// The adapter calls this only after all required pages/categories finish.
-    /// Expected counts are API counts, never the number of successfully decoded rows.
+    /// Use the API's expected count after fetching every required page and category. Counting
+    /// decoded rows would hide missing records.
     public init(
         trackerID: String, connectionID: String, observations: [TrackerHistoryObservation], expectedCount: Int
     ) throws {
@@ -435,7 +428,6 @@ public struct TrackerHistoryImportPlan: Sendable {
     }
 }
 
-/// Ephemeral approval: never decoded as a grant after relaunch.
 public struct TrackerHistoryImportApproval: Sendable {
     public let planID: UUID
     public let trackerID: String
@@ -451,8 +443,6 @@ public struct TrackerHistoryImportApproval: Sendable {
         self.rows = rows
     }
 
-    /// Reuse the guarded watch outbox. Imports neither expand their target set
-    /// nor construct tracker scrobbles, even when cross-server sync is enabled.
     public func mutations<Owner: AnyObject & Sendable>(
         currentScope: WatchMutationServerScope, currentTrackerID: String, currentConnectionID: String,
         capturedAt: Date = Date(), owner: Owner,

@@ -4,14 +4,12 @@ import CryptoKit
 import Foundation
 import Network
 
-/// AVFoundation forwards custom headers to every HLS host. Keep credentials
-/// behind a per-playback, loopback-only endpoint and authorize each upstream
-/// request against the original stream origin instead.
+/// AVFoundation forwards custom headers to every HLS host. The loopback proxy limits upstream
+/// credentials to the original stream origin.
 actor IPTVPlaybackProxy {
     private static let formatProbeMaxBytes = 1_024
-    /// Minimum initial TS/M2TS bytes so AetherEngine's `AVIOReader.bodyBeginsWithMPEGTS`
-    /// can verify aligned sync markers (377 B for 188-byte TS, 389 B for 192-byte M2TS)
-    /// on the first loopback chunk instead of falling back to `av_probe_input_buffer2`.
+    /// AetherEngine needs 377 bytes for aligned TS sync markers or 389 for M2TS in the first
+    /// chunk to avoid a larger probe.
     private static let minimumTransportPrefixBytes = 389
     private static let handoffTTLSeconds: TimeInterval = 5
     private static let renditionHandoffTTLSeconds: TimeInterval = 1
@@ -39,10 +37,8 @@ actor IPTVPlaybackProxy {
     private let uptime: @Sendable () -> TimeInterval
     private let diagnostic: PlaybackFailureAttempt?
     private let key = SymmetricKey(size: .bits256)
-    /// Derives each address's nonce from its URL, so a segment keeps one
-    /// loopback address across playlist refreshes. A random nonce gave every
-    /// refresh new URLs for the same MEDIA-SEQUENCE, which AVPlayer rejects
-    /// (CoreMedia -12312) and stops following the live playlist.
+    /// AVPlayer stops following a live playlist if a segment's loopback URL changes across
+    /// refreshes for the same media sequence.
     private let nonceKey = SymmetricKey(size: .bits256)
     private let token = UUID().uuidString
     private var port: UInt16?
@@ -173,8 +169,6 @@ actor IPTVPlaybackProxy {
         discardHandoffs()
     }
 
-    /// Starts the single upstream connection for a committed live channel (MPEG-TS, HLS, or
-    /// extensionless) in parallel with player mount so network TTFB overlaps SwiftUI/engine setup.
     func preconnectDirectLive() {
         guard isLive, !stopped,
               liveRootRequest == nil, heldStreamHandoff == nil, cachedManifestHandoff == nil,
@@ -402,8 +396,6 @@ actor IPTVPlaybackProxy {
         return url
     }
 
-    /// Deterministic per URL: reveals only that two addresses name the same
-    /// upstream URL, which the playlist already says.
     static func nonce(for url: URL, key: SymmetricKey) throws -> AES.GCM.Nonce {
         let code = HMAC<SHA256>.authenticationCode(for: Data(url.absoluteString.utf8), using: key)
         return try AES.GCM.Nonce(data: Data(code).prefix(12))
@@ -429,7 +421,6 @@ actor IPTVPlaybackProxy {
 
     private func mediaSuffix(for url: URL) -> String {
         let suffix = url.pathExtension.lowercased()
-        // Some playlists declare output=ts but omit the extension from every channel URL.
         if suffix.isEmpty, url == origin, let container = formatHint.container,
            ["ts", "m3u8"].contains(container) {
             return "." + container
@@ -465,8 +456,6 @@ actor IPTVPlaybackProxy {
             let request = line.split(separator: " ")
             guard request.count == 3, request[0] == "GET" || request[0] == "HEAD" else { throw IPTVError.unsupported }
             let url = try upstream(for: String(request[1]))
-            // No request body/pipelining is supported. Observe EOF while the
-            // upstream is stalled, rather than waiting for our next socket write.
             connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, _, _ in
                 Task { await self?.cancelRequest(id) }
             }
@@ -496,9 +485,6 @@ actor IPTVPlaybackProxy {
             )
             let canReuseHandoff = isLiveRootGet && !isFormatProbe && startsAtByteZero
             let canSharePreconnect = isLiveRootGet && startsAtByteZero
-            // Wait for any in-flight preconnect before inspecting handoffs so both format probes
-            // and direct player opens adopt the single preconnected upstream response, while HEAD
-            // or non-zero-range root requests cancel and drain it before opening their own request.
             if canSharePreconnect, let pendingPreconnect = preconnectTask {
                 preconnectTask = nil
                 await withTaskCancellationHandler {
@@ -525,8 +511,6 @@ actor IPTVPlaybackProxy {
                     return
                 }
             }
-            // Fast path 1: serve a preconnected/probed rewritten manifest. A format probe leaves
-            // the cache intact for the immediately following player open; the player consumes it.
             var manifestHandoff: Data?
             if canSharePreconnect, let cached = cachedManifestHandoff {
                 if uptime() < cached.expiresAt {
@@ -552,8 +536,6 @@ actor IPTVPlaybackProxy {
                 try await Self.send(connection, data: data)
                 return
             }
-            // Fast path 2: a format probe on an already-preconnected binary stream answers from
-            // the buffered prefix while keeping the held stream open for the player load.
             if isLiveRootGet, isFormatProbe, startsAtByteZero, let held = heldStreamHandoff {
                 let probeSlice = held.prefix.prefix(Self.formatProbeMaxBytes)
                 try await Self.send(connection, data: Data(
@@ -604,7 +586,6 @@ actor IPTVPlaybackProxy {
                         receivedBytes += chunk.count
                     }
                     activeEvidence.received(receivedBytes)
-                    // Keys, encrypted segments and byte ranges are opaque bytes, not documents.
                     if isLive, url == origin, !outgoing.keys.contains(where: { $0.lowercased() == "range" }),
                        response.statusCode != 206, response.value(forHTTPHeaderField: "Content-Range") == nil,
                        let format = Self.nonVideoBodyFormat(prefix) {
@@ -648,8 +629,9 @@ actor IPTVPlaybackProxy {
                     let rewritten = try rewrite(text, baseURL: response.url ?? url)
                     try Task.checkCancellation()
                     if isLive, url == origin, hasManifestHeader {
-                        // Reopening an Xtream entrypoint can mint new session URLs
-                        // for the same HLS media sequence. Refresh its delivery URL.
+                        // Reopening the Xtream entrypoint can assign new
+                        // session URLs to the same HLS media sequence.
+                        // Refresh the resolved delivery URL instead.
                         livePlaylistURL = response.url
                     }
                     let data = Data(rewritten.utf8)
@@ -665,7 +647,6 @@ actor IPTVPlaybackProxy {
                               facts.hasHeader, !facts.isMaster, facts.segments > 0,
                               !facts.hasMap, !facts.hasEncryption, !facts.hasEndList,
                               data.count <= PlaybackDeliveryFailure.maximumLivePlaylistProbeBytes {
-                        // Only the immediate decoder GET of this exact rendition may consume the probe.
                         probedRendition = (url, data, uptime() + Self.renditionHandoffTTLSeconds)
                     }
                     try await Self.send(connection, data: Data(
@@ -702,8 +683,6 @@ actor IPTVPlaybackProxy {
                 } else {
                     if isLive, url == origin, adoptedHandoff == nil,
                        Self.looksLikeTransportStreamStart(prefix) {
-                        // Deliver aligned TS/M2TS sync bytes in the first chunk so AetherEngine's
-                        // live MPEG-TS prefix fast path does not fall back to a multi-KiB probe.
                         while prefix.count < Self.minimumTransportPrefixBytes,
                               !Self.hasTransportStreamSync(prefix),
                               let chunk = try await stream.nextChunk() {
@@ -712,8 +691,6 @@ actor IPTVPlaybackProxy {
                             receivedBytes += chunk.count
                         }
                     }
-                    // URLSession can expand an encoded response. Only relay the upstream length
-                    // for identity-encoded, finite children; live roots still stream to EOF.
                     let encoding = response.value(forHTTPHeaderField: "Content-Encoding")?.lowercased()
                     let length = response.expectedContentLength
                     let fixedLength = isLive && !isLiveRoot && (encoding == nil || encoding == "identity")
@@ -828,7 +805,6 @@ actor IPTVPlaybackProxy {
             if refusal == nil || refusal.map({ [429, 509].contains($0.status) }) == true {
                 var expiresAt = retryAfter.map { uptime() + $0 }.flatMap { $0.isFinite ? $0 : nil }
                 if let previous = refusal, [429, 509].contains(status) {
-                    // Overlapping HLS requests may extend, but never shorten, a cooldown.
                     expiresAt = previous.expiresAt.flatMap { previousExpiry in
                         expiresAt.map { max(previousExpiry, $0) }
                     }
@@ -875,8 +851,6 @@ actor IPTVPlaybackProxy {
             )
         }
         let redirectedEdgeRetryStatuses: Set<Int> = [401, 403, 404, 407, 410]
-        /// On a redirect chain, HTTP 407 from a resolved edge server indicates that edge lease
-        /// failed or was intercepted rather than proxy authentication against the origin.
         func fetchResolvingEdge407(
             _ target: URL, timeout: TimeInterval? = nil, allowRedirected407Retry: Bool
         ) async throws -> (IPTVHTTPChunkStream, HTTPURLResponse) {
@@ -971,8 +945,6 @@ actor IPTVPlaybackProxy {
             guard target != url, !Task.isCancelled, !(error is CancellationError),
                   let status = evidence.snapshot.status, redirectedEdgeRetryStatuses.contains(status) else { throw error }
             evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
-            // Renew only an expired redirected session, once. A refusal from
-            // the original entrypoint still follows the terminal failure path.
             livePlaylistURL = nil
             evidence.reset()
             PlozzLog.playback.debug("Renewing expired IPTV live delivery")
@@ -1043,7 +1015,6 @@ actor IPTVPlaybackProxy {
         func playlist(_ value: PlaybackDeliveryEvidence.Playlist) { update { $0.playlist = value } }
         func finish(outcome: PlaybackDeliveryEvidence.Outcome, receivedBytes: Int, networkCode: Int? = nil) {
             update {
-                // A failed loopback write cannot undo a completely received upstream response.
                 if $0.outcome != .complete { $0.outcome = outcome }
                 $0.receivedBytes = min(9_007_199_254_740_991, receivedBytes)
                 $0.networkCode = networkCode
@@ -1124,7 +1095,6 @@ actor IPTVPlaybackProxy {
             if line.hasPrefix("#EXT-X-BYTERANGE:") { value.hasByteRanges = true }
             if line.hasPrefix("#EXT-X-MAP:") { value.hasMap = true }
             if line.hasPrefix("#EXT-X-KEY:") {
-                // Quoted URI text is not an encryption-method attribute.
                 let method = line.dropFirst(11).split(separator: "\"", omittingEmptySubsequences: false)
                     .enumerated().filter { $0.offset.isMultiple(of: 2) }
                     .flatMap { $0.element.split(separator: ",") }

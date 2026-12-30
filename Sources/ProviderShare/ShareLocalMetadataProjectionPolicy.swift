@@ -16,7 +16,6 @@ struct ShareLocalMetadataSidecarValues: Sendable, Equatable {
     var values: [MetadataField: String]
 }
 
-/// Pure per-field winner selection for cached NFO values.
 enum ShareLocalMetadataWinnerResolver {
     static func resolve(
         _ sidecars: [ShareLocalMetadataSidecarValues]
@@ -63,8 +62,6 @@ struct ShareLocalMetadataStoredValue: Sendable, Equatable {
     var sourceRevision: String?
 }
 
-/// Identifies only projections that can be inconsistent after a crash or policy
-/// version change, avoiding a full startup rematerialization.
 enum ShareLocalMetadataRepairPlanner {
     static func itemIDsToRepair(
         parsedSidecars: [ShareLocalMetadataParsedSidecar],

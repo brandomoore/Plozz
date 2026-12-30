@@ -174,7 +174,6 @@ public struct FeaturedMediaRow: View {
     }
 }
 
-/// Scroll position ranks eligible mobile previews; it is not an input to card layout.
 private struct FeaturedTrailerNomination: View {
     let rowID: UUID
     let item: MediaItem

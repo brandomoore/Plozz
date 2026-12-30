@@ -1,8 +1,6 @@
 import Foundation
 import CoreModels
 
-/// Serializes blocking Keychain work without blocking the caller. The state lock
-/// protects admission only; it is never held while reading or writing credentials.
 public final class SerializedCredentialPublisher: @unchecked Sendable {
     public enum Operation: String, Sendable {
         case publish, remove, removeAll
@@ -60,8 +58,6 @@ public final class SerializedCredentialPublisher: @unchecked Sendable {
         lock.withLock { generation &+= 1 }
     }
 
-    /// A queued deletion also hides the old item from synchronous auto-connect
-    /// checks until the deletion is confirmed, including when a prior write stalls.
     public func mayRead(_ key: String) -> Bool {
         lock.withLock { removalOfAll == nil && removals[key] == nil }
     }

@@ -1,8 +1,6 @@
 import CoreModels
 import SwiftUI
 
-/// Drop Show or Undrop Show for the show a card belongs to. Shows nothing for
-/// a movie or when the surface has no dropped-shows model.
 package struct DropShowMenuButton: View {
     let item: MediaItem
     let model: DroppedShowsModel?

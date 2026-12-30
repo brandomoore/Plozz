@@ -2,8 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// Uses only active rendition facts. The selected quality limit is a separate
-/// control; absent measurements must not be filled with that limit or file data.
 public struct CurrentStreamDetailsSection: View {
     public let details: PlaybackStreamDetails
 

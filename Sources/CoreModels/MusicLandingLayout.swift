@@ -1,10 +1,6 @@
 import Foundation
 import Observation
 
-/// One section of the Music landing page. The page is composed from an ordered,
-/// toggleable list of these rather than a hardcoded `body`, so the layout can be
-/// reordered, hidden/shown, or made user-customizable later as a *value* change
-/// instead of a view rewrite.
 public enum MusicLandingSection: String, Codable, Hashable, CaseIterable, Sendable {
     case recentlyPlayed
     case browse
@@ -23,8 +19,6 @@ public enum MusicLandingSection: String, Codable, Hashable, CaseIterable, Sendab
     }
 }
 
-/// The Music landing page composition: an ordered list of sections, each with a
-/// visibility flag. Presentation only — it is **not** part of any data cache key.
 public struct MusicLandingLayout: Codable, Equatable, Sendable {
     public struct Item: Codable, Equatable, Sendable {
         public var section: MusicLandingSection
@@ -42,7 +36,6 @@ public struct MusicLandingLayout: Codable, Equatable, Sendable {
         self.items = items
     }
 
-    /// Shipped default order: Browse → Recently Played → Playlists → Albums → Artists.
     public static let `default` = MusicLandingLayout(items: [
         Item(section: .browse),
         Item(section: .recentlyPlayed),
@@ -51,9 +44,6 @@ public struct MusicLandingLayout: Codable, Equatable, Sendable {
         Item(section: .artists)
     ])
 
-    /// The sections to render, in order, filtered to the visible ones. Any
-    /// section type absent from a persisted (older) layout is appended in its
-    /// default position so introducing a new section stays forward-compatible.
     public var visibleSections: [MusicLandingSection] {
         let known = Set(items.map(\.section))
         let appended = MusicLandingLayout.default.items.filter { !known.contains($0.section) }
@@ -61,7 +51,6 @@ public struct MusicLandingLayout: Codable, Equatable, Sendable {
     }
 }
 
-/// Persists `MusicLandingLayout` per-profile.
 public protocol MusicLandingLayoutStoring: Sendable {
     func load() -> MusicLandingLayout
     func save(_ layout: MusicLandingLayout)
@@ -91,7 +80,6 @@ public final class MusicLandingLayoutStore: MusicLandingLayoutStoring, @unchecke
     }
 }
 
-/// A no-op store for tests/previews that must not touch `UserDefaults`.
 public final class EphemeralMusicLandingLayoutStore: MusicLandingLayoutStoring, @unchecked Sendable {
     private var layout: MusicLandingLayout
     public init(layout: MusicLandingLayout = .default) { self.layout = layout }
@@ -99,9 +87,6 @@ public final class EphemeralMusicLandingLayoutStore: MusicLandingLayoutStoring, 
     public func save(_ layout: MusicLandingLayout) { self.layout = layout }
 }
 
-/// Observable wrapper so a future Settings surface can two-way bind section
-/// order/visibility and have the choice persisted. No customization UI ships
-/// this pass — the model exists so the layout is data, not a hardcoded view.
 @MainActor
 @Observable
 public final class MusicLandingLayoutModel {

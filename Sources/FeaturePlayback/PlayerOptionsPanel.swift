@@ -3,15 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// The transport's floating options panel — Audio, Subtitles (with its Style,
-/// Sync and Download screens), Playback and Version — as one component
-/// every player hosts, so a live channel's menus are the VOD player's menus.
-///
-/// The host decides which menu is open, where the panel sits and where focus
-/// returns when it closes; the panel owns everything inside it: its header, its
-/// measured height morph, its Subtitles sub-screens and the focus they take.
-/// Hosts give each opened menu its own identity (`.id(category)`), so a fresh
-/// open starts from the menu's remembered height rather than the last one's.
 struct PlayerOptionsPanel: View {
     typealias Category = PlayerControls.Category
     typealias FocusSlot = PlayerControls.FocusSlot
@@ -25,34 +16,22 @@ struct PlayerOptionsPanel: View {
     let model: PlayerControlsModel
     let palette: ThemePalette
     let actions: PlayerOptionsActions
-    /// Which Subtitles screen shows. The host owns it: it resets it on open and
-    /// reads it to know when the Style editor is up.
     @Binding var subtitleScreen: SubtitleScreen
     @Binding var playbackScreen: PlaybackScreen
     @Binding var audioScreen: AudioScreen
     let videoZoom: PlayerVideoZoomModel
     let additionalPlaybackRows: [PlayerOptionsRowSpec]
-    /// Each menu's last measured height, remembered across opens so a reopen
-    /// lays out at its settled size from the first frame (see `bodyHeight`).
     @Binding var heightCache: [Category: CGFloat]
     @FocusState.Binding var focus: FocusSlot?
-    /// Closes the panel: a picked version plays straight away.
     let close: () -> Void
-    /// Bumped by the host's Menu handling to return from a submenu.
     let backRequest: Int
-    /// Whether the host can show a second subtitle line (a live channel can't).
     let offersDualSubtitles: Bool
-    /// Space for the entire panel, after the host removes its top/bottom insets.
-    /// Measured from that player's viewport, never the device's screen bounds.
     let maximumHeight: CGFloat
 
     @Environment(\.locale) private var locale
 
-    /// The panel body's measured natural height, driving the glass box's height.
     @State private var bodyHeight: CGFloat
     @State private var headerHeight: CGFloat = 0
-    /// Which menu `bodyHeight` was last measured for: a first measurement snaps,
-    /// a later one within the same menu (tracks ↔ Style) animates.
     @State private var measuredFor: Category?
     @State private var syncControlHasReceivedFocus = false
     @State private var returningToCircadianLocationRow = false
@@ -83,11 +62,6 @@ struct PlayerOptionsPanel: View {
         self.backRequest = backRequest
         self.offersDualSubtitles = offersDualSubtitles
         self.maximumHeight = maximumHeight
-        // Seed the box height from the last time this menu was open so it renders
-        // in the measured (ScrollView) branch immediately — no pre-measure→measured
-        // structural swap that would rebuild the rows and knock initial focus to
-        // the top. A miss (first open) falls back to 0 → pre-measure branch, and
-        // leaves it unmeasured so the first measurement snaps.
         let seeded = heightCache.wrappedValue[category] ?? 0
         _bodyHeight = State(initialValue: seeded)
         _measuredFor = State(initialValue: seeded > 0 ? category : nil)
@@ -155,16 +129,11 @@ struct PlayerOptionsPanel: View {
                 }
             }
             .onChange(of: model.subtitleDownload.state) { _, state in
-                // When search results land (async) while the Download screen is open,
-                // move focus onto the first result so it's immediately actionable —
-                // instead of leaving it parked on Back. Deferred for the same reason
-                // as panel-open focus: let tvOS's own pass run first, then land ours.
                 guard category == .subtitles, subtitleScreen == .download else { return }
                 if case .results = state { restoreFocus(.row(0)) }
             }
     }
 
-    /// True while the Style editor (or one of its detail screens) is up.
     private var styleEditing: Bool {
         category == .subtitles && subtitleScreen.isStyleFamily
     }
@@ -175,7 +144,6 @@ struct PlayerOptionsPanel: View {
             && !syncControlHasReceivedFocus
     }
 
-    /// Where focus lands in this menu as it opens or changes screen.
     var preferredFocus: FocusSlot? {
         Self.preferredFocus(
             for: category, subtitleScreen: subtitleScreen, model: model,
@@ -184,9 +152,6 @@ struct PlayerOptionsPanel: View {
         )
     }
 
-    /// The focus target a freshly-opened menu should land on: the active/selected
-    /// row for the track lists, the first available delay row for Sync, and the
-    /// right control for each Subtitles screen. Card tabs land on their tab.
     static func preferredFocus(
         for panel: Category, subtitleScreen: SubtitleScreen, model: PlayerControlsModel,
         offersDualSubtitles: Bool = true,
@@ -200,18 +165,12 @@ struct PlayerOptionsPanel: View {
         )
         switch panel {
         case .info, .cast, .chapters, .episodes, .playlist, .continueWatching:
-            // The tab, not the card: the row above the card behaves like a
-            // segmented control, so opening lands there and a further Down press
-            // steps into the card's actions.
             return .button(panel)
         case .subtitles:
             switch subtitleScreen {
             case .tracks:
                 return model.subtitleTrackListFocus
             case .download:
-                // Land on the first result when we have them; while still searching
-                // (no rows yet) rest on Back. An async results arrival is handled by
-                // an onChange that moves focus onto the first row.
                 if case .results = model.subtitleDownload.state { return .row(0) }
                 return .subBack
             case .sync:
@@ -268,16 +227,11 @@ struct PlayerOptionsPanel: View {
         }
     }
 
-    /// Move focus after the current view update settles. Opening a menu or
-    /// swapping its screen makes tvOS run its own default focus pass in the same
-    /// update; a single deferred write lands after it rather than racing it.
     private func restoreFocus(_ slot: FocusSlot?) {
         guard let slot else { return }
         DispatchQueue.main.async { focus = slot }
     }
 
-    /// Playback keeps its parent width in submenus so the Back control and localized
-    /// title fit without wrapping or moving the menu's horizontal anchor.
     func panelWidth(for category: Category) -> CGFloat {
         Self.width(for: category == .playback && playbackScreen == .version ? .version : category, subtitleScreen: subtitleScreen)
     }
@@ -285,9 +239,6 @@ struct PlayerOptionsPanel: View {
     static func width(for category: Category, subtitleScreen: SubtitleScreen) -> CGFloat {
         switch category {
         case .version: return 860
-        // The Download screen lists scene-release filenames; it's wider than the
-        // other menus, and the title marquee-scrolls the rest on focus, so it needs
-        // room to be readable without being absurdly wide.
         case .subtitles where subtitleScreen == .download: return 860
         case .subtitles: return SubtitleStylePanel.panelWidth
         #if os(tvOS)
@@ -297,8 +248,6 @@ struct PlayerOptionsPanel: View {
         }
     }
 
-    /// The tallest a scrollable list (track list / Audio / Speed / Sync) may grow
-    /// before it clamps + scrolls. Style screens use the remaining host viewport.
     private static let panelBodyMaxHeight: CGFloat = 440
 
     static func bodyHeightLimit(maximumHeight: CGFloat, headerHeight: CGFloat, styleFamily: Bool) -> CGFloat {
@@ -311,31 +260,7 @@ struct PlayerOptionsPanel: View {
         Self.bodyHeightLimit(maximumHeight: maximumHeight, headerHeight: headerHeight, styleFamily: styleEditing)
     }
 
-    /// The floating options panel for every non-info category. A *single*
-    /// measured-height container (no per-screen swap), so navigating between screens
-    /// — the track list, the Style editor, and its sub-screens — animates ONLY the
-    /// glass box's height while the rows stay put:
-    ///
-    /// - The body is laid out inside a `ScrollView` and its natural height measured
-    ///   via `PanelBodyHeightKey`; that value drives the box height, animated in
-    ///   `onPreferenceChange` (a plain `.animation(_, value:)` doesn't reliably fire
-    ///   for preference-driven state — it settles a frame after layout).
-    /// - Style screens are top-pinned and scroll at the host's viewport limit. The
-    ///   track / Audio / Speed / Sync lists clamp to `panelBodyMaxHeight` and scroll.
-    /// - Because the track list and the Style editor share this one container, tapping
-    ///   Edit *morphs* the box height from the track-list height up to the Style
-    ///   height instead of swapping one panel for another (which read as a jump).
-    /// A separator matched to the surface it is drawn on.
-    ///
-    /// Replaces `Divider().background(...)`, which draws TWO things: the
-    /// system divider and a white wash behind it. Over glass the refraction hid
-    /// the doubling; over frost, which is lighter and flat, it read as a
-    /// brighter, thicker line than the panel's own edge — the same idea at two
-    /// different weights on one surface.
     private var frostAwareDivider: some View {
-        // HDR-compensated like the borders, and for the same reason: this sits
-        // inside the panel whose edge it has to match, and both are drawn into a
-        // signal that maps SDR white brighter than SDR mode does.
         PlayerOptionsDivider()
     }
 
@@ -347,72 +272,32 @@ struct PlayerOptionsPanel: View {
             frostAwareDivider
             morphingBody(category: category) { panelBodyContent(for: category) }
         }
-        // Hard-swap the panel chrome + content on the tracks↔Style flip instead of
-        // cross-fading it. `styleEditing` toggles ONLY on tracks→Style, and the
-        // ambient `.animation(.easeInOut, value: styleEditing)` up in `body` would
-        // otherwise capture this content-identity change and dissolve the track list
-        // into the Style editor: the header title ("Subtitles"→"Subtitle Style") and
-        // the rows ghost over each other, and the taller editor spills past the
-        // still-growing box. Nil-ing animation for styleEditing-driven changes on the
-        // whole panel makes header + rows swap instantly — exactly how the Style
-        // *sub-screen* morphs already behave (they don't flip styleEditing, so they
-        // never cross-fade). Only the box height then animates, via the explicit
-        // `withAnimation` in `onPreferenceChange`: "animate the container, not what's
-        // inside." The Spacer/transport layout flip keeps its animation (that modifier
-        // lives on `body`, above this override).
         .animation(nil, value: styleEditing)
-        // Content swaps INSTANTLY on a subtitle sub-screen change (track list ↔
-        // Download ↔ Style): only the glass container should animate, never the rows
-        // ghosting into each other. The container's width/height animate via the
-        // explicit `withAnimation` in `openSubtitleScreen` + the height morph in
-        // `onPreferenceChange` — both of which sit OUTSIDE this nil scope.
         .animation(nil, value: subtitleScreen)
         .animation(nil, value: playbackScreen)
         .animation(nil, value: audioScreen)
         .frame(width: panelWidth(for: category), alignment: .leading)
-        // Stay inside the host even before the header's first measurement. Keep
-        // short menus content-sized instead of stretching them to this ceiling.
         .frame(maxHeight: max(0, maximumHeight), alignment: .top)
         .fixedSize(horizontal: false, vertical: true)
         .modifier(PanelGlassBackground())
         .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-        // Drive the height change explicitly (see note above). The first
-        // measurement for a given panel snaps in (no grow-from-zero / no
-        // shrink-from-stale); later changes *within the same panel* (the
-        // tracks↔Style morph) animate.
         .onPreferenceChange(PanelBodyHeightKey.self) { heights in
-            // Only ever read the currently-open panel's own height. A closing panel
-            // keeps reporting its (tall) height through its 0.2s exit transition; by
-            // keying on category we ignore it entirely instead of letting it size the
-            // panel that's replacing it.
             let panel = category
             guard let newHeight = heights[panel],
                   newHeight > 0,
                   newHeight != bodyHeight
             else { return }
-            // Remember this panel's natural height so the next open can seed it and skip
-            // the pre-measure→measured swap (see heightCache). For Subtitles only
-            // cache the tracks-list height — a fresh open always starts on the track list,
-            // so we must not seed it with the taller Style-editor height.
             if (panel != .subtitles || subtitleScreen == .tracks)
                 && (panel != .playback || playbackScreen == .options)
                 && (panel != .audio || audioScreen == .options) {
                 heightCache[panel] = newHeight
             }
             if measuredFor != panel {
-                // First measurement for THIS panel → snap to its natural size.
-                // This write runs *inside* the ambient `.animation(value: openPanel)` of
-                // the host
-                // transaction that opening the panel started, so without explicitly
-                // disabling animations the height correction would be interpolated and
-                // the box would visibly resize on open. Disable animation for the snap
-                // only; the tracks↔Style morph below keeps its explicit animation.
                 measuredFor = panel
                 var snap = Transaction()
                 snap.disablesAnimations = true
                 withTransaction(snap) { bodyHeight = newHeight }
             } else {
-                // Same panel, content morphed (tracks↔Style) → animate the box.
                 withAnimation(.easeInOut(duration: 0.28)) { bodyHeight = newHeight }
             }
         }
@@ -427,9 +312,6 @@ struct PlayerOptionsPanel: View {
         let body = VStack(alignment: .leading, spacing: 0) {
             content()
         }
-        // Equal top/bottom gutter so the first/last row's focus card sits the same
-        // distance from the panel edge as its left/right gutter (18) — see the row
-        // style's concentric card inset.
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(
@@ -451,26 +333,9 @@ struct PlayerOptionsPanel: View {
                 height: min(bodyHeight, maximumBodyHeight),
                 alignment: .top
             )
-            // A scrolled city list or schedule must not carry its offset into
-            // the shorter parent menu when Back restores the entry row.
             .id(category == .playback && (playbackScreen == .circadian || playbackScreen == .circadianLocation)
                 ? playbackScreen : nil)
         } else {
-            // Pre-measurement (first frame of a fresh open — always the track list,
-            // as the Style editor is only reached from it). Render the body as a plain
-            // VStack clamped to the cap.
-            //
-            // CRITICAL: a flexible `.frame(maxHeight:)` is GREEDY — given a tall
-            // proposal (the bottom cluster proposes far more than the cap) it fills to
-            // the cap regardless of content, so a 2-row Audio menu would paint at 440
-            // and then shrink to its real ~166 once measured. Wrapping it in an outer
-            // `.fixedSize(vertical:)` feeds the frame a nil proposal, so it falls back
-            // to the child's ideal height clamped to the cap = min(content, cap). Now
-            // the first painted frame equals the settled measured height for BOTH a
-            // short list (→ its natural height) and a long 30-track list (→ the cap),
-            // leaving zero height delta to animate on open.
-            // The GeometryReader still reports the true content height for the handoff
-            // to the scrolling branch, which enables scrolling for over-cap lists.
             body
                 .frame(maxHeight: maximumBodyHeight, alignment: .top)
                 .fixedSize(horizontal: false, vertical: true)
@@ -501,20 +366,13 @@ struct PlayerOptionsPanel: View {
                 returningToLocation: returningToCircadianLocationRow,
                 openScreen: openPlaybackScreen
             )
-        // Card tabs render in the bottom card, never in the floating menu.
         case .info, .cast, .chapters, .episodes, .playlist, .continueWatching: EmptyView()
         }
     }
 
-    /// Header of the floating panel: the screen title, plus — on the Subtitles
-    /// track list — a trailing ✎ Edit (appearance) button, and — on a Subtitles
-    /// sub-screen — a leading Back chevron.
     @ViewBuilder
     private func panelHeader(for category: Category) -> some View {
         HStack(spacing: 14) {
-            // On a Subtitles sub-screen (Style / Download), the Back control lives
-            // in the header — leading the title — so it mirrors the other menus
-            // rather than floating inside the scrollable content.
             if (category == .subtitles && subtitleScreen != .tracks)
                 || (category == .playback && playbackScreen != .options)
                 || (category == .audio && audioScreen != .options) {
@@ -534,8 +392,6 @@ struct PlayerOptionsPanel: View {
                 .focused($focus, equals: .subBack)
                 .accessibilityIdentifier("player-options-back")
                 .disabled(awaitingSyncControlFocus || returningToCircadianLocationRow)
-                // Pull the chip past the header gutter so it hugs the panel's
-                // leading edge, concentric with the rounded corner.
                 .padding(.leading, -10)
             }
             Text(Self.headerTitle(
@@ -554,10 +410,6 @@ struct PlayerOptionsPanel: View {
                 .focused($focus, equals: .subSync)
             }
             if category == .subtitles && subtitleScreen == .tracks {
-                // Timing (Sync) chip — only when the app's overlay owns the active
-                // subtitle, so the app-side offset can actually shift it. Sits left
-                // of Style; opens a compact delay screen. Icon-only (clock) so the
-                // header fits the title plus both chips.
                 if model.subtitleDelayAdjustable {
                     Button {
                         openSubtitleScreen(.sync)
@@ -595,9 +447,6 @@ struct PlayerOptionsPanel: View {
         .padding(.horizontal, 28)
         .padding(.top, 18)
         .padding(.bottom, 18)
-        // Group the header as a focus section so directional focus can reach it
-        // from anywhere below — e.g. pressing Up from the right (+) chip of the
-        // sync stepper lands on Back even though nothing is geometrically above it.
         .plozzFocusSection()
     }
 
@@ -641,19 +490,11 @@ struct PlayerOptionsPanel: View {
         }
     }
 
-    /// The Subtitles panel is a small master flow: the track list (default), a
-    /// Download screen (from the trailing row) and a Style screen (from ✎ Edit).
     @ViewBuilder
     private var subtitleBody: some View {
         switch subtitleScreen {
         case .tracks: subtitlePane
         case .download:
-            // Pin the Download screen to the panel's max body height so it opens to a
-            // stable size and stays put across its states (searching → results →
-            // downloading → added). Without this floor the short "searching"/"added"
-            // states would collapse the box and the results list would then grow it
-            // back — a visible shrink-then-expand. A tall results list still scrolls
-            // (the enclosing morphingBody caps + scrolls at this same height).
             SubtitleDownloadScreen(model: model, actions: actions, focus: $focus)
                 .frame(minHeight: maximumBodyHeight, alignment: .top)
         case .sync:
@@ -675,9 +516,6 @@ struct PlayerOptionsPanel: View {
         }
     }
 
-    /// The Subtitles track list: one full-width column of selectable tracks
-    /// (incl. "Off"), then a trailing "Search for subtitles…" row. Full width so
-    /// a rich label ("Spanish (SDH, PGS)") never truncates.
     @ViewBuilder
     private var subtitlePane: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -691,8 +529,6 @@ struct PlayerOptionsPanel: View {
                 PlayerMenuRowStack(rows: rows, palette: palette, focus: $focus)
                 #endif
             }
-            // The divider sets the download row apart; with nothing to download
-            // it would only be a line under the last track.
             if model.subtitleDownload.canSearch {
                 frostAwareDivider
                     .padding(.horizontal, 16)
@@ -703,14 +539,9 @@ struct PlayerOptionsPanel: View {
         .padding(.horizontal, 14)
     }
 
-    /// "Looked through them all, found nothing → get more." Kept at the END of
-    /// the list so it surfaces exactly when it's needed (few / no tracks) and
-    /// stays out of the way when there are many.
     private var downloadEntryRow: some View {
         Button {
             openSubtitleScreen(.download)
-            // Kick off a search on entry (idempotent: while results already show,
-            // re-opening won't wipe them — the VM only re-searches on demand).
             if case .results = model.subtitleDownload.state {} else {
                 actions.searchRemoteSubtitles(nil)
             }
@@ -736,8 +567,6 @@ struct PlayerOptionsPanel: View {
 
     private func openPlaybackScreen(_ screen: PlaybackScreen) {
         let previous = playbackScreen
-        // The city list has its own scroll host. Keep competing rows out of
-        // the return handoff until native focus lands on Location in the new host.
         returningToCircadianLocationRow = screen == .circadian && previous == .circadianLocation
             && enabledCircadianSchedule == .solar
         withAnimation(.easeInOut(duration: 0.28)) {
@@ -761,8 +590,6 @@ struct PlayerOptionsPanel: View {
     private func openAudioScreen(_ screen: AudioScreen) {
         syncControlHasReceivedFocus = false
         withAnimation(.easeInOut(duration: 0.28)) { audioScreen = screen }
-        // The stepper owns a native hosting boundary, not the panel's FocusState.
-        // Keep competing controls ineligible until it reports actual entry.
         if screen == .sync { return }
         #if os(tvOS)
         if screen == .options, model.systemAudio.values[.enhanceDialogue] != nil {
@@ -847,17 +674,6 @@ struct PlayerOptionsPanel: View {
             screen, model: model, offersDualSubtitles: offersDualSubtitles
         )
         syncControlHasReceivedFocus = false
-        // Entering the Style editor from the (non-style) track list flips the body
-        // from the compact list cap to the larger Style viewport. At this point
-        // `bodyHeight` still holds the track list's full measured content height,
-        // which for a film with ~60 language tracks is ~2000pt — far past the cap it
-        // was actually displayed at. Changing limits without clamping would snap the box to
-        // that stale height and then shrink it down to the ~700pt editor: a violent
-        // overshoot (invisible on short lists, where the stale height already ≈ the
-        // editor height). Clamp the morph baseline to the height the list was really
-        // showing so the box grows cleanly from the cap up to the editor instead of
-        // collapsing into it from far above. The snap is un-animated; the subsequent
-        // grow to the editor's true height animates via `onPreferenceChange`.
         if !subtitleScreen.isStyleFamily && screen.isStyleFamily {
             var snap = Transaction()
             snap.disablesAnimations = true
@@ -865,22 +681,10 @@ struct PlayerOptionsPanel: View {
                 bodyHeight = min(bodyHeight, maximumBodyHeight)
             }
         }
-        // Animate the CONTAINER as the screen changes: setting `subtitleScreen`
-        // inside an explicit animation animates the frame width (e.g. 520→720 for
-        // the wider Download screen) and, via onPreferenceChange, the height. The
-        // content is held instant by `.animation(nil, value: subtitleScreen)` on the
-        // panel, so only the glass box glides; the rows swap without ghosting.
         withAnimation(.easeInOut(duration: 0.28)) {
             subtitleScreen = screen
         }
         if screen == .sync { return }
-        // Defer the focus write to the next runloop tick (same mechanism as
-        // panel-open, via `restoreFocus`). Swapping the header chips + rows for the
-        // new sub-screen makes tvOS's focus engine run its own default pass in this
-        // same update; a synchronous @FocusState write races it and the engine wins —
-        // landing on the header Back chip instead of the intended row (e.g. Font at
-        // the top of the Style editor). `preferredFocus` already encodes the
-        // correct target for every sub-screen, so reuse it.
         restoreFocus(preferredFocus)
     }
 
@@ -892,9 +696,6 @@ struct PlayerOptionsPanel: View {
             .padding(.vertical, 16)
     }
 
-    /// Subtitle menu rows (one full-width column, including "Off"). Indexed from
-    /// 0 in their own focus-slot space — safe because only one panel is open at a
-    /// time, so audio and subtitle `.row` ids never coexist.
     static func subtitleRows(model: PlayerControlsModel, actions: PlayerOptionsActions) -> [TrackRow] {
         guard model.hasSelectableSubtitles else { return [] }
         return model.subtitleOptions.enumerated().map { index, option in
@@ -911,8 +712,6 @@ struct PlayerOptionsPanel: View {
         }
     }
 
-    /// A single track is metadata, not an action. System controls remain separate
-    /// from any engine-local effect and use stable IDs across track-list changes.
     static func audioRows(
         model: PlayerControlsModel, actions: PlayerOptionsActions, openDialogue: @escaping () -> Void = {}
     ) -> [TrackRow] {
@@ -1026,7 +825,6 @@ struct PlayerOptionsPanel: View {
         case .version:
             return model.versions.options.firstIndex(where: \.isSelected) ?? 0
         case .subtitles:
-            // Open focused on the active subtitle (incl. "Off"), else the top row.
             return subtitleRows(model: model, actions: actions).first(where: { $0.isSelected })?.id ?? 0
         case .audio:
             let rows = audioRows(model: model, actions: actions)

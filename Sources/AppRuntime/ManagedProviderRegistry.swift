@@ -13,20 +13,8 @@ import FeatureLiveTVCore
 import Foundation
 
 public enum ManagedProviderRegistry {
-    /// Whether this build links the on-device decode engine (Plozzigen).
-    ///
-    /// This is what a provider tells its server about the client's real
-    /// capabilities. Jellyfin and Emby pick direct-play versus transcode from
-    /// the device profile we send, so leaving it at the conservative default
-    /// tells the server we cannot demux Matroska — and it re-encodes an entire
-    /// 4K HEVC remux that the device could have played untouched. Plex is less
-    /// visibly affected because its decision leans on its own container rules,
-    /// which is exactly why this stayed hidden: the same file direct-played from
-    /// Plex and transcoded from Jellyfin on the same device.
-    ///
-    /// Defined here, next to the registry, so both app shells read one value.
-    /// The iOS shell built this registry without the flag while the tvOS shell
-    /// passed it, so iPhone and iPad silently advertised a weaker client.
+    /// Jellyfin and Emby use the advertised device profile to choose transcoding, so omitting
+    /// Matroska support can force a full re-encode even when the local engine can play it.
     public static var hybridEngineEnabled: Bool {
         #if canImport(UIKit)
         return true

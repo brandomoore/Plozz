@@ -59,7 +59,6 @@ private struct PublicMetaDBReadRequest<ID: Hashable>: Hashable {
 }
 
 extension View {
-    // Apply to the page, not its lazy rows: row appearance must never restart a read.
     func publicMetaDBRead<Value: Sendable, ID: Hashable>(
         _ operation: PublicMetaDBReadOperation<Value>, service: PublicMetaDBService,
         id: ID = 0, enabled: Bool = true,

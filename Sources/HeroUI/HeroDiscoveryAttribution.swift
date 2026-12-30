@@ -3,7 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Credits the feeds that contributed the displayed title, not the enabled feeds.
 public struct HeroDiscoveryAttribution: View {
     @Environment(\.locale) private var locale
     private let sources: [HeroDiscoverySource]

@@ -1,25 +1,9 @@
 import Foundation
 
 // MARK: - Lyrics (additive, non-breaking)
-//
-// A provider-agnostic representation of a track's lyrics. Supported servers map to
-// this single shape so the Now Playing UI never has to know whether the words
-// came from Jellyfin/Emby's JSON `LyricDto` or a Plex `.lrc` sidecar stream:
-//
-//  * Jellyfin returns timestamped lines (ticks) or plain text via
-//    `GET /Audio/{id}/Lyrics`.
-//  * Plex exposes a `streamType == 4` lyrics stream whose key fetches an `.lrc`
-//    (or plain text) file.
-//
-// `start == nil` on every line means "unsynced" (plain text); any line with a
-// timestamp marks the whole set as synced, enabling karaoke-style highlighting.
 
-/// A single line of a song's lyrics, optionally timestamped.
 public struct LyricLine: Codable, Hashable, Sendable {
-    /// The text of the line. May be empty for an intentional blank/spacer line.
     public var text: String
-    /// When this line begins, in seconds from the start of the track. `nil` for
-    /// unsynced (plain-text) lyrics.
     public var start: TimeInterval?
 
     public init(text: String, start: TimeInterval? = nil) {
@@ -28,16 +12,12 @@ public struct LyricLine: Codable, Hashable, Sendable {
     }
 }
 
-/// Where a track's lyrics came from, surfaced as a small attribution badge on
-/// the Now Playing lyrics panel. Jellyfin, Emby and Plex supply server lyrics;
-/// `lrclib` is the keyless public fallback used when the server has none.
 public enum LyricsSource: String, Codable, Hashable, Sendable {
     case jellyfin
     case emby
     case plex
     case lrclib
 
-    /// Human-facing name shown next to the source logo.
     public var displayName: String {
         switch self {
         case .jellyfin: return "Jellyfin"
@@ -48,11 +28,8 @@ public enum LyricsSource: String, Codable, Hashable, Sendable {
     }
 }
 
-/// A track's lyrics: an ordered list of lines, synced or plain.
 public struct Lyrics: Codable, Hashable, Sendable {
     public var lines: [LyricLine]
-    /// Where these lyrics were sourced from, for the attribution badge. `nil`
-    /// when unknown.
     public var source: LyricsSource?
 
     public init(lines: [LyricLine], source: LyricsSource? = nil) {
@@ -60,10 +37,8 @@ public struct Lyrics: Codable, Hashable, Sendable {
         self.source = source
     }
 
-    /// Whether any line carries a timestamp (karaoke-capable).
     public var isSynced: Bool { lines.contains { $0.start != nil } }
 
-    /// Lead the vocal slightly so the next line is readable as it begins.
     public func activeLineIndex(at elapsed: TimeInterval) -> Int? {
         lines.lastIndex { line in
             guard let start = line.start else { return false }
@@ -71,17 +46,14 @@ public struct Lyrics: Codable, Hashable, Sendable {
         }
     }
 
-    /// Whether there is no meaningful content to show.
     public var isEmpty: Bool { lines.allSatisfy { $0.text.trimmingCharacters(in: .whitespaces).isEmpty } }
 
-    /// Returns a copy stamped with `source`.
     public func taggingSource(_ source: LyricsSource) -> Lyrics {
         var copy = self
         copy.source = source
         return copy
     }
 
-    /// Convenience: plain-text lyrics from a single string, split on newlines.
     public init(plainText: String) {
         let lines = plainText
             .replacingOccurrences(of: "\r\n", with: "\n")
@@ -91,22 +63,8 @@ public struct Lyrics: Codable, Hashable, Sendable {
         self.init(lines: lines)
     }
 
-    /// Parses a Plex lyrics payload, which arrives either as Plex's own
-    /// timed-JSON or as an `.lrc`/plain-text sidecar. It deliberately does **not**
-    /// treat a leading `[` as "this is JSON": **every** valid `.lrc` file also
-    /// begins with `[` — a timestamp (`[00:12.50]`) or a metadata tag (`[ar:…]`) —
-    /// so the old sniff sent every LRC sidecar to the JSON parser, which failed,
-    /// and the lyrics were silently dropped. Routing:
-    ///
-    /// - A `{`-prefixed body is object-shaped, so it can only be Plex timed-JSON
-    ///   (possibly an `{"Lyrics":…}` wrapper). If it doesn't parse it's malformed
-    ///   JSON, not lyrics, and we return `nil` rather than rendering braces raw —
-    ///   the lenient LRC/plain parsers would otherwise echo the JSON as text.
-    /// - Anything else — including a `[`-prefixed body, which may be a timed-JSON
-    ///   *array* or (far more often) an `.lrc` sidecar — tries timed-JSON, then
-    ///   LRC, then plain text, taking the first that yields lines.
-    ///
-    /// Returns `nil` when nothing parses or the result is empty.
+    /// A leading bracket can start either a Plex JSON array or an LRC timestamp or tag, so it
+    /// cannot select the JSON parser alone.
     public init?(plexLyricsText text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed: Lyrics?
@@ -119,18 +77,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
         self = parsed
     }
 
-    /// Parses Plex's timed-lyrics JSON (returned by a `streamType == 4` lyric
-    /// stream when the words came from Plex's own provider rather than an `.lrc`
-    /// sidecar). The payload is an array of line objects — possibly wrapped in a
-    /// container object — each shaped like:
-    ///
-    /// ```json
-    /// {"startOffset":18990,"endOffset":21200,
-    ///  "Span":[{"text":"I said to you","startOffset":18990,"endOffset":21200}]}
-    /// ```
-    ///
-    /// Offsets are milliseconds. Returns `nil` when the input isn't this format
-    /// or carries no usable lines, so callers can fall back to LRC/plain text.
     public init?(plexTimedJSON json: String) {
         guard let data = json.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data),
@@ -159,9 +105,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
         self.init(lines: parsed)
     }
 
-    /// Recursively locates the array of line objects inside a parsed Plex lyrics
-    /// payload, tolerating an outer wrapper object (e.g. `{"Lyrics":{"Line":[…]}}`)
-    /// as well as a bare top-level array.
     private static func findLyricLineArray(in node: Any) -> [[String: Any]]? {
         if let array = node as? [[String: Any]],
            array.contains(where: { $0["Span"] != nil || ($0["startOffset"] != nil && $0["text"] != nil) }) {
@@ -180,8 +123,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
         return nil
     }
 
-    /// Joins the text of a Plex line: each `Span`'s `text`, or the line's own
-    /// `text` when there are no spans.
     private static func plexLineText(from object: [String: Any]) -> String {
         if let spans = object["Span"] as? [[String: Any]] {
             return spans.compactMap { $0["text"] as? String }.joined()
@@ -189,7 +130,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
         return (object["text"] as? String) ?? ""
     }
 
-    /// Reads a JSON number (NSNumber/Int/Double/String) as a `Double`.
     private static func number(_ value: Any?) -> Double? {
         switch value {
         case let double as Double: return double
@@ -199,16 +139,9 @@ public struct Lyrics: Codable, Hashable, Sendable {
         }
     }
 
-    /// Parses an LRC file (Plex sidecar lyrics) into timestamped lines. Falls
-    /// back to treating the input as plain text when it carries no `[mm:ss.xx]`
-    /// timestamps. Returns `nil` when there is nothing usable.
-    ///
-    /// Supports multiple timestamps on one line (`[00:12.00][00:47.00]Chorus`)
-    /// and ignores ID-tag lines like `[ar:Artist]` / `[ti:Title]`.
     public init?(lrc: String) {
-        // Strip a leading UTF-8/UTF-16 BOM (U+FEFF) that some Plex `.lrc`
-        // sidecars carry — it isn't whitespace, so without this the first line
-        // fails the `[` timestamp check and becomes an untimed plain line.
+        // Whitespace trimming leaves the byte order mark on some Plex sidecars, hiding the
+        // first timestamp.
         let trimmed = lrc
             .replacingOccurrences(of: "\u{FEFF}", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -226,7 +159,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
 
             let (stamps, text) = Self.parseLRCLine(line)
             if stamps.isEmpty {
-                // A non-timestamped, non-tag line — keep as plain text.
                 if !Self.isMetadataTag(line) {
                     parsed.append(LyricLine(text: line))
                 }
@@ -245,8 +177,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
         self.init(lines: parsed)
     }
 
-    /// Returns the timestamps found at the head of an LRC line plus the remaining
-    /// text. `[01:02.50][01:30]Hello` → ([62.5, 90], "Hello").
     private static func parseLRCLine(_ line: String) -> (stamps: [TimeInterval], text: String) {
         var stamps: [TimeInterval] = []
         var rest = Substring(line)
@@ -256,7 +186,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
             if let seconds = parseLRCTimestamp(String(inner)) {
                 stamps.append(seconds)
             } else {
-                // A `[tag:value]` (not a timestamp) — stop scanning timestamps.
                 break
             }
             rest = rest[rest.index(after: close)...]
@@ -264,8 +193,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
         return (stamps, String(rest).trimmingCharacters(in: .whitespaces))
     }
 
-    /// Parses `mm:ss`, `mm:ss.xx`, or `hh:mm:ss.xx` into seconds. Returns `nil`
-    /// for non-timestamp brackets (e.g. `ar:Artist`).
     private static func parseLRCTimestamp(_ text: String) -> TimeInterval? {
         let parts = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2 || parts.count == 3 else { return nil }
@@ -278,8 +205,6 @@ public struct Lyrics: Codable, Hashable, Sendable {
         }
     }
 
-    /// Whether a bracketed line is an LRC ID tag (`[ar:...]`, `[ti:...]`, etc.)
-    /// rather than lyric content.
     private static func isMetadataTag(_ line: String) -> Bool {
         guard line.first == "[", line.last == "]" else { return false }
         let inner = line.dropFirst().dropLast()

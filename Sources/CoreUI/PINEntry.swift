@@ -2,15 +2,6 @@ import CoreModels
 import Observation
 import SwiftUI
 
-/// Platform metrics for the PIN screen. A 10-foot remote-driven UI and a phone
-/// held at arm's length need genuinely different sizes, and these live at file
-/// scope because the views that use them are generic (which can't hold static
-/// stored properties).
-/// The size the identity badge must be built at.
-///
-/// Public because the scaffold can't fix a mis-sized badge for you: a view that
-/// draws at its own intrinsic size (`ProfileAvatarView`) is clipped, not scaled,
-/// by an outer `.frame` — which is exactly how the avatar ended up squashed.
 public enum PINLayout {
     public static var badgeSize: CGFloat { PINMetrics.badgeSize }
 }
@@ -48,25 +39,17 @@ enum PINMetrics {
     static let proseMaxWidth: CGFloat = .infinity
     #endif
 
-    /// Width of the delete key: it spans the two trailing columns of the bottom
-    /// row, so it lines up with the grid rather than floating.
     static var deleteKeyWidth: CGFloat { keyDiameter * 2 + keySpacing }
 
-    /// Intrinsic width of the 3-column dial pad.
     static var padWidth: CGFloat { keyDiameter * 3 + keySpacing * 2 }
 
     #if os(tvOS)
-    /// Fixed width for the prose column, rather than letting it absorb every
-    /// spare point. See the layout note in ``PINEntryScaffold``.
     static let proseColumnWidth: CGFloat = 720
-    /// The real, honest gap between prose and pad.
     static let columnGap: CGFloat = 120
-    /// Prose + gap + pad, centered on screen as one unit.
     static var compositionWidth: CGFloat { proseColumnWidth + columnGap + padWidth }
     #endif
 }
 
-/// Position inside a chained PIN gate. Omitted for ordinary one-PIN flows.
 public struct PINSequenceStep: Equatable, Sendable {
     public let current: Int
     public let total: Int
@@ -83,71 +66,21 @@ public enum PINEntryAvailability: Equatable, Sendable {
     case unavailable
 }
 
-/// The shared 4-digit PIN screen.
-///
-/// Everything that asks for four digits uses this — unlocking a profile,
-/// unlocking a Plex Home user, and creating or confirming a new PIN — so they're
-/// visually indistinguishable. That matters most for the "same PIN as Plex"
-/// option: if the two systems looked different, the fact that one PIN satisfies
-/// both would stop being obvious.
-///
-/// The layout is a **3×4 dial pad**, not the single row this used to be. On a
-/// remote the row meant every digit was up to ten presses away along one axis and
-/// 0 sat past 9; a phone-shaped pad puts any digit within two presses across two
-/// axes, which is the whole reason phones and TV apps settled on it.
-///
-/// Owns the entry state (typed digits) but not the *verdict* — the caller decides
-/// whether a PIN was right and feeds an error back down, because only it knows
-/// whether that means a network round-trip (Plex) or a local hash comparison
-/// (`ProfileLock`).
 public struct PINEntryScaffold<Badge: View>: View {
-    /// Large heading — what this entry is for ("Enter your PIN", "Create a
-    /// Profile Lock"). Carries the whole meaning of the screen, so it's the one
-    /// thing a caller must supply.
     public let title: LocalizedStringResource
-    /// Supporting line under the title.
     public var subtitle: LocalizedStringResource?
-    /// Name shown beside the badge.
-    ///
-    /// A `Text` rather than a `String` so a caller can pass either provider
-    /// CONTENT (`Text(verbatim: profile.name)`) or app COPY
-    /// (`Text(KidsProfileCopy.parentalPIN)`). When this took a `String`, the
-    /// copy case had to call `String(localized:)`, which resolves at call time
-    /// and freezes the value against a language change.
     public let name: Text
     public let showsLock: Bool
-    /// Error from the last attempt, or `nil`. The slot is reserved either way so
-    /// the pad doesn't jump when one appears.
-    ///
-    /// Carried as a resource, not a resolved `String`: every caller was reaching
-    /// for `String(localized:)` to build one, which resolves eagerly.
     public let errorMessage: LocalizedStringResource?
-    /// Whether an attempt is in flight (shows a spinner, blocks the pad).
     public let isSubmitting: Bool
     public let availability: PINEntryAvailability
     public let onRetry: () -> Void
-    /// Optional caveat under the identity block, e.g. the sync warning.
     public var footnote: LocalizedStringResource?
-    /// Whether this scaffold is rendered INLINE in a constrained container
-    /// (a settings card, the profile actions dialog) rather than filling the
-    /// screen.
-    ///
-    /// Declared by the host instead of measured. Measuring it with
-    /// `ViewThatFits` deadlocked the layout: the two-column composition is
-    /// 1208pt and the settings content column is 1200pt, so the candidates sat
-    /// exactly on the fit boundary and SwiftUI re-evaluated the enclosing view
-    /// ~180 times a second, which presents as a completely frozen screen. The
-    /// host always knows which case it is; the layout engine had to keep asking.
+    /// Let the host choose the layout. Near the settings column's width limit, ViewThatFits can
+    /// oscillate between candidates and freeze the PIN screen.
     public var isCompact: Bool = false
-    /// Whether to draw the badge + name.
-    ///
-    /// False when the HOST already says whose PIN this is. The profile actions
-    /// dialog puts the avatar and name in its own header, so the scaffold's copy
-    /// made the name appear twice on one small card.
     public var showsIdentity: Bool = true
-    /// Position inside a chained PIN gate. Nil for ordinary one-PIN flows.
     public var sequenceStep: PINSequenceStep?
-    /// Called with the full PIN as soon as the last digit lands.
     public let onSubmit: (String) -> Void
     public let onCancel: () -> Void
     @ViewBuilder public let badge: () -> Badge
@@ -193,10 +126,6 @@ public struct PINEntryScaffold<Badge: View>: View {
 
     public var body: some View {
         ZStack {
-            // Opaque, not a translucent scrim. The keys are liquid glass and
-            // glass has to sample a real backdrop — floating them over
-            // `.ultraThinMaterial` was glass on glass, which reads muddy and
-            // costs a second blur pass for nothing.
             AppBackground(palette: palette)
                 .ignoresSafeArea()
                 .opacity(profileTransition == nil ? 1 : 0)
@@ -216,19 +145,6 @@ public struct PINEntryScaffold<Badge: View>: View {
                 )
             } else {
                 #if os(tvOS)
-                // Prose on the left, pad on the right, and the PAIR centered on
-                // screen as one composition. The prose column is sized explicitly
-                // rather than absorbing the slack: when it was greedy the pad landed
-                // near 75% of the screen and had to be dragged back with a hand-tuned
-                // `.offset`, which moved pixels without moving layout.
-                //
-                // Which arrangement to use is a fact the HOST supplies, not something
-                // to measure. `ViewThatFits` here froze the app outright: the wide
-                // composition is 1208pt and the settings content column is 1200pt, so
-                // the candidates sat on the fit boundary and the enclosing view
-                // re-evaluated ~180 times a second. Before that a `GeometryReader`
-                // collapsed the pad to nothing inside a content-sized card. A flag
-                // is duller than both and cannot oscillate.
                 if isCompact {
                     VStack(spacing: 28) {
                         prose(centered: true)
@@ -259,7 +175,6 @@ public struct PINEntryScaffold<Badge: View>: View {
                                     .plozzActionButton(role: .secondary)
                             }
                         }
-                        // Centre the COMPOSITION, not each column independently.
                         .frame(maxWidth: 780, maxHeight: .infinity)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(.horizontal, 40)
@@ -282,8 +197,6 @@ public struct PINEntryScaffold<Badge: View>: View {
             }
         }
         #if os(tvOS)
-        // Menu on the Siri remote backs out. iOS has no equivalent command, so
-        // the Cancel button is the way out there.
         .onExitCommand(perform: cancelEntry)
         #endif
         .onDisappear(perform: entry.reset)
@@ -319,9 +232,6 @@ public struct PINEntryScaffold<Badge: View>: View {
                     .multilineTextAlignment(centered ? .center : .leading)
             }
 
-            // Whose PIN this is. Small and secondary — the person already knows
-            // who they picked; this is confirmation, not the headline. Skipped
-            // entirely when the host has already said it.
             if showsIdentity {
                 HStack(spacing: PINMetrics.identitySpacing) {
                     badge()
@@ -337,8 +247,6 @@ public struct PINEntryScaffold<Badge: View>: View {
                 .padding(.top, 4)
             }
 
-            // Reserved either way so nothing shifts between attempts.
-            // Reserved either way so nothing shifts between attempts.
             (errorMessage.map(Text.init) ?? Text(verbatim: " "))
                 .font(.callout)
                 .foregroundStyle(errorMessage == nil ? Color.clear : .red)
@@ -363,8 +271,6 @@ public struct PINEntryScaffold<Badge: View>: View {
         )
     }
 
-    /// Geometry, not device model: adapts correctly to iPad split view, external
-    /// displays and iPhone landscape.
     private func usesTwoColumnLayout(_ size: CGSize) -> Bool {
         size.width >= 760 && size.height >= 620
     }
@@ -373,7 +279,6 @@ public struct PINEntryScaffold<Badge: View>: View {
 
     private var animatesKeyEntrance: Bool {
         #if os(tvOS)
-        // Native focus must never land on a key that has not appeared yet.
         false
         #else
         profileTransition != nil
@@ -410,8 +315,6 @@ public struct PINEntryScaffold<Badge: View>: View {
                 .opacity(isSubmitting ? 0.5 : 1.0)
         }
         #if os(tvOS)
-        // Keep the pad a single focus region so Left from any key returns to the
-        // prose side rather than hunting between rows.
         .focusSection()
         #endif
     }
@@ -448,7 +351,6 @@ struct PINInlineSubmission: ViewModifier {
     func body(content: Content) -> some View {
         let side = diameter
         HStack(spacing: side / 2) {
-            // Balance the reserved trailing slot so wrapped names stay centered.
             Color.clear.frame(width: side, height: side).accessibilityHidden(true)
             content
             ZStack {
@@ -510,12 +412,10 @@ final class PINEntryState {
         pin.append(d)
         if pin.count == ProfileLock.pinLength {
             let entered = pin
-            // Show the fourth dot before synchronous verification can remove the view.
             isCommitting = true
             commitTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(140))
                 guard !Task.isCancelled, let self else { return }
-                // Reset before submitting so repeated identical errors also allow retry.
                 self.submittedDigitCount = self.pin.count
                 self.pin = ""
                 self.isCommitting = false
@@ -571,11 +471,6 @@ private struct PINRequirementCheckView: View {
     }
 }
 
-/// Quiet progress for a chained profile-PIN then Plex-PIN gate.
-///
-/// The rail says "this is one continuous two-step action" before the first PIN
-/// is entered, while the text removes any ambiguity about why another PIN screen
-/// follows. Single-PIN flows pass no step and render nothing.
 struct PINSequenceIndicator: View {
     let step: PINSequenceStep
 
@@ -605,11 +500,6 @@ struct PINSequenceIndicator: View {
     }
 }
 
-/// The four progress dots above the pad.
-///
-/// Outlines that fill in, rather than the boxes-with-dots this used to draw: at a
-/// distance a filled circle reads as progress instantly, and it keeps the pad and
-/// its indicator in one visual language.
 public struct PINProgressDots: View {
     public let filledCount: Int
 
@@ -625,27 +515,14 @@ public struct PINProgressDots: View {
                     .strokeBorder(palette.secondaryText.opacity(0.75), lineWidth: 2)
                     .background(Circle().fill(filled ? palette.primaryText : .clear))
                     .frame(width: PINMetrics.dotSize, height: PINMetrics.dotSize)
-                    // The dot is the payoff for a key press, so it pops rather
-                    // than cross-fades — the two together are what make the pad
-                    // feel connected to what you typed.
                     .scaleEffect(filled ? 1.0 : 0.9)
                     .animation(.spring(response: 0.26, dampingFraction: 0.55), value: filled)
             }
         }
-        // Phrased as a position rather than "N digits entered": the latter
-        // quantifies a noun, which needs real plural variations in every language
-        // (Polish has four forms, Arabic six). "2 of 4" needs none and reads the
-        // same to VoiceOver.
         .accessibilityLabel("PIN progress: \(filledCount) of \(ProfileLock.pinLength)")
     }
 }
 
-/// The 3×4 dial pad: 1–9, then 0 and a wide delete key on the bottom row.
-///
-/// Each key is a focusable Button so focus is always anchored and Menu/Back can't
-/// fall through to the system. Round keys, because the shape is what makes a
-/// 10-foot target readable at a glance — and because delete can then be a capsule
-/// that visibly spans two columns without looking like a mistake.
 public struct PINDialPad: View {
     public let animatesEntrance: Bool
     public let onDigit: (String) -> Void
@@ -679,7 +556,6 @@ public struct PINDialPad: View {
         .buttonStyle(PINKeyStyle(width: PINMetrics.keyDiameter))
         #if os(tvOS)
         if digit == "1", profileTransition?.isSource == true {
-            // Plex can confirm the PIN after the picker has already relinquished focus.
             key.focused($firstProfileKeyFocused)
                 .onAppear { firstProfileKeyFocused = true }
         } else {
@@ -722,7 +598,6 @@ public struct PINDialPad: View {
     }
 }
 
-/// Native Liquid Glass for every PIN keypad, with the existing opaque/legacy fallback.
 public struct PINKeyStyle: PrimitiveButtonStyle {
     public let width: CGFloat
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
@@ -781,24 +656,10 @@ private struct PINKeyBody: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
 
-    /// A press is latched rather than read straight from
-    /// `configuration.isPressed`.
-    ///
-    /// A tap — remote click or finger — can lift in well under 100ms, so the raw
-    /// flag is often true for a single frame. The pad registered those presses
-    /// correctly but drew a state nobody could perceive, which is exactly what
-    /// makes a working control feel dead. Latching guarantees a minimum on-screen
-    /// dwell, so every digit is *seen* to land.
     @State private var showsPress = false
-    /// Pointer hover (iPad trackpad/mouse). tvOS does the same job with focus.
     @State private var isHovering = false
-    /// Bumped once per press. Drives haptics, and tags the release so a stale
-    /// unlatch from a previous press can't cancel the current one during fast
-    /// typing.
     @State private var pressCount = 0
 
-    /// Focus and hover are the same idea on their respective platforms: "this is
-    /// the key you're about to hit."
     private var isHighlighted: Bool { isFocused || isHovering }
 
     private var highlightScale: CGFloat {
@@ -807,33 +668,20 @@ private struct PINKeyBody: View {
         return 1.0
     }
 
-    /// Highlight and press compose rather than override, so a focused key still
-    /// visibly depresses instead of snapping back to its resting size.
     private var scale: CGFloat { highlightScale * (showsPress ? 0.94 : 1.0) }
 
-    /// The wash flips polarity with the surface beneath it. A highlighted key is
-    /// already bright, so it darkens; a resting key is dark, so it lights up.
-    /// Either way the press reads as the key being pushed in.
     private var pressWash: Color { isHighlighted ? .black : palette.primaryText }
 
     var body: some View {
         configuration.label
-            // The fallback focus plate is white in every palette.
             .foregroundStyle(isHighlighted ? .black : palette.primaryText)
             .frame(width: width, height: PINMetrics.keyDiameter)
-            // The app's own liquid-glass card surface, cornered to a capsule.
-            // Using it rather than a hand-rolled fill means the keys pick up the
-            // same focus bloom, the same Reduce Transparency fallback, and the
-            // same tvOS-26 treatment as every card in the app — and can't drift
-            // from them.
             .plozzGlassCard(
                 cornerRadius: PINMetrics.keyDiameter / 2,
                 isFocused: isHighlighted
             )
             .environment(\.plozzGradientCardSurface, gradientEnabled)
             .overlay {
-                // A capsule matches the key at both widths: the delete key is
-                // wider, but the corner radius is driven by the shared height.
                 Capsule()
                     .fill(pressWash)
                     .opacity(showsPress ? 0.18 : 0)
@@ -841,8 +689,6 @@ private struct PINKeyBody: View {
             }
             .shadow(color: .black.opacity(isHighlighted ? 0.36 : 0), radius: 20, y: 10)
             .scaleEffect(scale)
-            // One animation per driver, so a press curve can be snappy without
-            // dragging the slower focus bloom along with it.
             .animation(.easeOut(duration: 0.18), value: isFocused)
             .animation(.easeOut(duration: 0.14), value: isHovering)
             .animation(.spring(response: 0.24, dampingFraction: 0.62), value: showsPress)
@@ -858,8 +704,6 @@ private struct PINKeyBody: View {
             .onHover { hovering in isHovering = hovering }
             #endif
             #if os(iOS)
-            // A glass key has no travel and no click, so touch is the only
-            // channel left to confirm a digit actually landed.
             .sensoryFeedback(
                 .impact(flexibility: .soft, intensity: 0.7),
                 trigger: pressCount
@@ -871,16 +715,12 @@ private struct PINKeyBody: View {
         let token = pressCount
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(90))
-            // A newer press has taken over; leave the key depressed for it.
             guard pressCount == token else { return }
             showsPress = false
         }
     }
 }
 
-/// Circular badge slot for the identity beside the title. Kept as its own type so
-/// the Plex prompt — which has no avatar view of its own to lean on — can drop an
-/// `AsyncImage` or a glyph in and get the same shape as a profile avatar.
 public struct PINBadge<Content: View>: View {
     @Environment(\.themePalette) private var palette
     @ViewBuilder public let image: () -> Content
@@ -894,8 +734,6 @@ public struct PINBadge<Content: View>: View {
             Circle().fill(palette.fillSubtle)
             image()
         }
-        // Own the proposal. A resizable AsyncImage otherwise accepts the whole
-        // prose column and turns a 48pt identity badge into a screen-sized circle.
         .frame(width: PINLayout.badgeSize, height: PINLayout.badgeSize)
         .clipShape(Circle())
     }

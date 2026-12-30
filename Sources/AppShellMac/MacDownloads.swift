@@ -71,8 +71,8 @@ private struct MacDownloadPage: Hashable {
 }
 
 extension MacSession {
-    // Seed the new stack as a single change. Pushing from the tab's first task can
-    // race the native stack's initial path, leaving its root covered without a page.
+    // Pushing from the tab's first task can race the native stack's initial path and leave the
+    // root covered with no destination. Seed the path at creation.
     func claimDownloadPath(in library: MacLibrary) -> NavigationPath? {
         guard let id = claimDownloadTab(in: library) else { return nil }
         var path = NavigationPath()

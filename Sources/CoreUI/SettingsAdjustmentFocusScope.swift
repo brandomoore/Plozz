@@ -38,7 +38,6 @@ public protocol SettingsAdjustmentRemoteInput: AnyObject, HorizontalNavigationIn
     func stopRepeating()
 }
 
-/// Owns adjustment input on one axis without moving native focus to another row.
 public struct SettingsAdjustmentFocusScope<Content: View, Screen: Equatable>: UIViewControllerRepresentable {
     @Environment(\.settingsAdjustmentRepeatSpeed) private var repeatSpeed
     let content: Content
@@ -102,8 +101,6 @@ public struct SettingsAdjustmentFocusScope<Content: View, Screen: Equatable>: UI
     }
 
     private func hostedContent(environment: EnvironmentValues) -> AnyView {
-        // Copy appearance, not the outer graph's focus coordination. Forwarding
-        // the entire environment leaves two controls highlighted after navigation.
         AnyView(content
             .environment(\.colorScheme, environment.colorScheme)
             .environment(\.locale, environment.locale)
@@ -196,7 +193,8 @@ public struct SettingsAdjustmentFocusScope<Content: View, Screen: Equatable>: UI
                     while let current = environment {
                         if let container = current.focusItemContainer {
                             let frame = container.coordinateSpace.convert(item.frame, to: scroll)
-                            // Moving the focused item does not trigger UIKit's normal focus-scroll handoff.
+                            // UIKit doesn't scroll a focused item into
+                            // view when the item itself moves.
                             scroll.scrollRectToVisible(frame.insetBy(dx: 0, dy: -24), animated: false)
                             return
                         }
@@ -303,7 +301,6 @@ public struct SettingsAdjustmentFocusScope<Content: View, Screen: Equatable>: UI
                     stopRepeating()
                     return
                 }
-                // Include the lift sample: fast flicks may have no changed event.
                 let steps = swipe?.advance(to: swipeTranslation(recognizer)) ?? 0
                 if steps != 0 { onSwipe?(steps, false) }
                 if recognizer.state == .ended { finishPress(cancelled: false) }

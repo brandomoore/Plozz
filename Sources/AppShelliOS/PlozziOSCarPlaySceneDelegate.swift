@@ -56,7 +56,6 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
 
     static func canBrowseVideo(in configuration: CPSessionConfiguration?) -> Bool {
         guard #available(iOS 26.4, *) else { return false }
-        // Playable rows request system video presentation, which can fall back to Now Playing.
         return configuration != nil
     }
 

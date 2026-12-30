@@ -174,7 +174,6 @@ extension AggregatedLibraryProvider {
             }
             result += batch.items.map { $0.taggingSource(source.accountID).taggingLibrary(source.containerID) }
             if result.count >= page.limit { break }
-            // A server's shorter page must be continued before crossing a source.
             if localStart + batch.items.count < total { break }
         }
         return MediaPage(items: result, startIndex: page.startIndex, totalCount: totals.reduce(0, +))

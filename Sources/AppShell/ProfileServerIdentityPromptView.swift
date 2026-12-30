@@ -4,18 +4,8 @@ import CoreUI
 import FeatureProfiles
 import SwiftUI
 
-/// Asks who a profile watches as on a server it has just switched on.
-///
-/// Turning a server on outside the setup step is the same decision setup makes,
-/// with the same consequence: the watchlist reads that server as whoever the
-/// profile plays as, and with no binding that's the account owner. Silently
-/// showing the owner's watchlist in a child's profile is precisely what the
-/// setup step exists to prevent, so enabling a server later asks too.
-///
-/// Backing out DECLINES. It used to clear the question and then read the server
-/// as the owner anyway, which turned "I'd rather not say" into "yes".
-///
-/// Even a single listed user can require a PIN before the server may be used.
+/// Back must decline server access because an unbound server uses the owner's watchlist. Even a
+/// lone Plex user can require a PIN.
 struct ProfileServerIdentityPromptView: View {
     let appState: AppState
     let accountID: String
@@ -56,10 +46,6 @@ struct ProfileServerIdentityPromptView: View {
                 .font(.system(size: 44, weight: .bold))
                 .foregroundStyle(palette.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            // Says what actually happens, in both directions: their watchlist is
-            // what gets shown, and anything saved here is saved to it. The old
-            // wording ("keep its watchlist") implied the profile had a separate
-            // list being kept in sync with theirs, which was never the case.
             Text(
                 "Plozz will play as this person here, show their watchlist, and save to it.",
                 comment: "Explains that picking a server user makes Plozz act as them: their watchlist is displayed, and watchlist changes are written to it."
@@ -75,8 +61,6 @@ struct ProfileServerIdentityPromptView: View {
         case .idle, .loading:
             HStack(spacing: 12) { ProgressView(); Text("Loading users…") }
         case .empty, .failed:
-            // Nothing to choose, or the list is unavailable — don't block the
-            // person over a question that has no answers.
             VStack(alignment: .leading, spacing: 20) {
                 Text(
                     "Couldn't load the users for this server. Its watchlist stays out of this profile until you pick someone — switch the server off and on again to try.",
@@ -84,17 +68,9 @@ struct ProfileServerIdentityPromptView: View {
                 )
                     .foregroundStyle(palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                // Plain shared key: "Continue" is used across the app, and
-                // attaching a comment specific to this screen would describe it
-                // wrongly everywhere else it appears.
                 Button("Continue", action: onDecline)
             }
         case let .loaded(list):
-            // Same rows, card and focus treatment as the "watching as" picker
-            // (`PlexUserSelectionView`). This screen asks the same question about
-            // the same people, so it has no business inventing its own look — the
-            // hand-rolled row it used to draw had no avatar and a smaller focus
-            // target than the picker one screen over.
             VStack(spacing: 14) {
                 PlozzScrollCard {
                     ScrollView {
@@ -118,9 +94,6 @@ struct ProfileServerIdentityPromptView: View {
                         .padding(.vertical, 28)
                     }
                 }
-                // Backing out has to be sayable. Left as a dismissal it read as
-                // consent, and the consequence — this server's watchlist showing
-                // up in the profile as its owner's — was invisible.
                 Button(action: onDecline) {
                     Text(
                         "Don't use this server's watchlist",

@@ -4,10 +4,6 @@ import Foundation
 import MetadataKit
 import TraktService
 
-/// Builds the Related row's loader for a detail page.
-///
-/// Returns `nil` when there are no active accounts because there is no library
-/// ownership index/search context to compose the row against.
 @MainActor
 public func makeRelatedTitlesLoader(
     in accounts: [ResolvedAccount],

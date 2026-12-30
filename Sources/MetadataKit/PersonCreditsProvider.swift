@@ -3,7 +3,6 @@ import Foundation
 import CoreModels
 
 public struct PersonCredit: Sendable {
-    /// Keep the catalog's fallback name available for matching keyless providers.
     public let item: MediaItem
     public let preferredTitle: String?
 
@@ -13,22 +12,11 @@ public struct PersonCredit: Sendable {
     }
 }
 
-/// Titles featuring a person, from somewhere OTHER than the viewer's servers.
-///
-/// The last rung of the credits ladder, and the only one that can answer for a
-/// viewer whose libraries are network shares — those have no person records at
-/// all, so nothing before this can say a word about who is on screen.
-///
-/// Everything it returns is by definition *not* in the library, and is marked
-/// so: `availability == .unknown`, which `isNotInLibraryDiscovery` reads.
 public protocol PersonCreditsProviding: Sendable {
-    /// Best-effort. A provider that cannot identify the person returns `[]`.
     func credits(for name: String, limit: Int) async -> [MediaItem]
     func localizedCredits(for name: String, limit: Int, language: String) async -> [PersonCredit]
 
-    /// Shown in the UI when this provider's results are displayed. TVmaze's
     /// CC BY-SA licence requires attribution; a provider that needs none returns
-    /// `nil`.
     var attribution: String? { get }
 }
 
@@ -42,28 +30,8 @@ public extension PersonCreditsProviding {
     }
 }
 
-/// TVmaze — keyless, no account, no registration.
-///
-/// Television only: it indexes broadcast, cable and streaming series and does
-/// not carry theatrical film. That is a real limit, and the reason this sits
-/// BELOW every server in the ladder rather than replacing any of them.
-///
-/// Chosen because it covers people the other open sources miss. Measured against
-/// three actors no server could answer for, none of whom has a Wikipedia
-/// article: Laurel Lefkow (15 credits, ALL of them guest parts), Harry Ditson
-/// (2 regular, 6 guest), John Strong (matched at 1.0, but zero credits of
-/// either kind).
-///
-/// John Strong is the honest limit of this: TVmaze knowing a person is not the
-/// same as TVmaze knowing what they were in, and no fallback below this rung
-/// helps — Wikidata has two people by that name and so declines to guess. Some
-/// cast members will show nothing, and the row has to read acceptably when they
-/// do.
 public struct TVmazePersonCreditsProvider: PersonCreditsProviding {
     private let host = "https://api.tvmaze.com"
-    /// Below this the match is a guess. TVmaze scores an exact name 1.0 and
-    /// drops sharply for near-misses ("Harry Ditson" → "Larry Jack Dotson" at
-    /// 0.27), so the threshold does real work.
     private let minimumScore = 0.85
 
     public init() {}
@@ -75,10 +43,6 @@ public struct TVmazePersonCreditsProvider: PersonCreditsProviding {
         guard !trimmed.isEmpty else { return [] }
         guard let personID = await resolvePerson(name: trimmed) else { return [] }
 
-        // Both lists, because for exactly the obscure actors this provider
-        // exists to cover, `castcredits` is often empty and everything they did
-        // is a one-episode guest part. Fetching only the regular credits was
-        // measured returning nothing for people TVmaze knows well.
         async let regular = regularCredits(personID: personID)
         async let guest = guestCredits(personID: personID)
         let all = await regular + guest
@@ -107,11 +71,8 @@ public struct TVmazePersonCreditsProvider: PersonCreditsProviding {
         }
     }
 
-    /// Guest credits cannot be embedded with `embed=show` — TVmaze answers that
-    /// with an error object rather than a list. Embedding the episode instead
-    /// still yields the show: its `_links.show` carries both the name and the
-    /// href the id is parsed from, so this stays one request rather than one
-    /// per episode.
+    /// TVmaze rejects embed=show for guest credits. The embedded episode's show link supplies
+    /// both the name and the ID.
     private func guestCredits(personID: Int) async -> [MediaItem] {
         guard let url = URL(string: "\(host)/people/\(personID)/guestcastcredits?embed=episode"),
               let credits = await MetadataHTTP.get([GuestCredit].self, url: url)
@@ -122,16 +83,12 @@ public struct TVmazePersonCreditsProvider: PersonCreditsProviding {
                   let name = show.name,
                   let id = show.href.split(separator: "/").last.flatMap({ Int($0) })
             else { return nil }
-            // This response dates the guest episode, not the series. Feeding that
-            // year to title matching can split a long-running show from its premiere.
             return item(id: id, title: name, year: nil, image: nil)
         }
     }
 
     private func item(id: Int, title: String, year: String?, image: String?) -> MediaItem {
         var item = MediaItem(id: "tvmaze:\(id)", title: title, kind: .series)
-        // Its own catalogue id, which it plainly knows and was discarding. Without
-        // one of these a credit cannot be matched against the viewer's library.
         item.providerIDs[ProviderIDNamespace.tvmaze.canonicalKey] = String(id)
         item.productionYear = year.flatMap { Int($0.prefix(4)) }
         item.posterURL = image.flatMap(URL.init(string:))
@@ -175,67 +132,25 @@ public struct TVmazePersonCreditsProvider: PersonCreditsProviding {
     }
 }
 
-/// Wikidata — **CC0**, keyless, and the only open source here that covers film
-/// as well as television.
-///
-/// Ranked by `wikibase:sitelinks`: how many Wikipedia editions carry an article
-/// about the work. That is a genuine fame signal rather than a proxy for one —
-/// asking for Morgan Freeman returns The Dark Knight and The Shawshank
-/// Redemption first, which is what "known for" means.
-///
-/// Pairs with TVmaze rather than replacing it. TVmaze indexes episode-level
-/// guest work Wikidata has no entity for, and Wikidata has the films TVmaze does
-/// not carry at all. Neither is load-bearing alone, which is the point: nothing
-/// in this app should depend on a single outside source.
 public struct WikidataPersonCreditsProvider: PersonCreditsProviding {
     private let endpoint = "https://query.wikidata.org/sparql"
 
-    /// television series, miniseries, television programme, television special.
-    /// Everything else in the whitelist is a film of some sort. Without this a
-    /// row of Martin Freeman's work labels Sherlock and Fargo as films.
     private static let televisionTypes: Set<String> = [
         "Q5398426", "Q1259759", "Q15416", "Q1261214",
     ]
 
     public init() {}
 
-    /// CC0 requires none, which is part of why it is preferred.
     public var attribution: String? { nil }
 
     public func credits(for name: String, limit: Int) async -> [MediaItem] {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A quote would terminate the literal in the query below. These are
-        // interpolated into SPARQL, so the guard is the injection boundary, not
-        // a tidiness check — and a backslash escapes the closing quote just as
-        // effectively as a quote does.
         guard !trimmed.isEmpty,
               !trimmed.contains("\""),
               !trimmed.contains("\\")
         else { return [] }
         guard let qid = await resolveQID(name: trimmed) else { return [] }
 
-        // GROUP BY, because a work with several release dates (a premiere and a
-        // wide release, say) otherwise returns one row per date, and the first
-        // page of results is then the same title repeated five times.
-        // Filtered to watchable types SERVER-side, which matters because the
-        // limit is applied after ranking: unfiltered, "P161" also matches film
-        // posters, production companies, individual episodes, SNL sketches and
-        // "The Hobbit trilogy" (a collection, not something you can play), and
-        // that noise eats the handful of slots the row actually has.
-        //
-        // A whitelist rather than a blacklist. Enumerating the junk was tried
-        // and there is no end to it; enumerating what a person can sit and watch
-        // is a short, stable list.
-        //
-        // Award-cited works lead. An award or nomination records WHICH work it
-        // was for, so it is the one prominence signal Wikidata carries that is
-        // both meaningful and reasonably common — measured on 13 of 17 people,
-        // where billing order managed 8%. It surfaces exactly what ranking by
-        // the fame of the work buries: Luther for Idris Elba, The Americans for
-        // Margo Martindale, The Office and Fargo for Martin Freeman.
-        //
-        // Actors who are never nominated — character and motion-capture
-        // performers especially — simply fall through to the sitelinks order.
         let query = """
         SELECT ?work ?workLabel (MIN(?y) AS ?year) (SAMPLE(?sitelinks) AS ?links)
                (SAMPLE(?type) AS ?kind) (COUNT(?award) AS ?awarded) WHERE {
@@ -257,8 +172,6 @@ public struct WikidataPersonCreditsProvider: PersonCreditsProviding {
         return response.results.bindings.compactMap { row -> MediaItem? in
             guard let id = row.work?.value.split(separator: "/").last.map(String.init),
                   let title = row.workLabel?.value, !title.isEmpty,
-                  // An unlabelled entity comes back labelled as its own QID;
-                  // showing "Q12345" as a title is worse than dropping the row.
                   title != id
             else { return nil }
             let type = row.kind?.value.split(separator: "/").last.map(String.init)
@@ -268,34 +181,14 @@ public struct WikidataPersonCreditsProvider: PersonCreditsProviding {
                 kind: Self.televisionTypes.contains(type ?? "") ? .series : .movie
             )
             item.productionYear = row.year.flatMap { Int($0.value) }
-            // No artwork: `P18` is a Commons filename needing a second request
-            // each, and the title tile the row already falls back to is a better
-            // trade than a burst of image lookups during playback.
             item.availability = .unknown
             item.locallyValidatedPlayableSource = false
             return item
         }
     }
 
-    /// Resolves a name to exactly one entity, or to nothing at all.
-    ///
-    /// Namesakes are the whole problem here: Wikidata holds seven people
-    /// labelled "David Warner" and at least ten labelled "John Williams".
-    /// Because the credits query ranks by sitelinks, a name matching two actors
-    /// would quietly return whichever is more famous — so asking about an
-    /// obscure player would produce a Hollywood filmography, presented as fact.
-    ///
-    /// Requiring a `P161` credit does the real work: it drops the priests,
-    /// politicians and mathematicians sharing the name. Occupation (`P106`)
-    /// looks like the natural filter and measured worse — Wikidata tags cameos
-    /// as acting, so the cricketer David Warner passes it, while a genuinely
-    /// obscure actor with a sparse entity fails it.
-    ///
-    /// When more than one candidate survives, this returns nothing rather than
-    /// picking one. That matches the same judgement made in
-    /// `WikipediaPersonBiographyProvider.isPlausiblePerson`: wrong information
-    /// under someone's headshot is worse than an empty row, because nothing on
-    /// screen marks it as a guess.
+    /// Wikidata's occupation field can include cameo performers and omit actors with sparse
+    /// records. Require a cast credit and reject unresolved namesakes.
     private func resolveQID(name: String) async -> String? {
         let query = """
         SELECT DISTINCT ?person WHERE {
@@ -341,28 +234,6 @@ public struct WikidataPersonCreditsProvider: PersonCreditsProviding {
     }
 }
 
-/// TMDb — the only source measured that knows how *prominent* a person was in a
-/// title, rather than only how famous the title is.
-///
-/// That distinction is the whole problem. Ranking by the fame of the work puts
-/// Martin Freeman's Everett Ross in Black Panther above John Watson in Sherlock,
-/// because the film is more famous than the series — but nobody would say he is
-/// known for Black Panther. `order` (billing position) and `episode_count` are
-/// what separate a lead from a walk-on, and TMDb carries billing for roughly
-/// two thirds of credits where Wikidata carries it for 8%.
-///
-/// Measured against every other option, this is also the only one with no
-/// coverage holes: it resolved all fifteen people tested, including Brian Cox
-/// and Laurel Lefkow, whom Wikidata refuses because their names are ambiguous.
-///
-/// NOT load-bearing despite that. It needs a key, so it is absent from keyless
-/// builds and can be rate-limited or down, and the rungs below it are keyless by
-/// design and keep answering when it cannot.
-///
-/// Deliberately ignores TMDb's own `known_for` field, which was measured and is
-/// poor: it offers Zootopia and The Dark Tower for Idris Elba, omits Succession
-/// for Brian Cox, and gives Margo Martindale's as Hannah Montana. The raw
-/// credits are excellent; the precomputed summary of them is not.
 public struct TMDbPersonCreditsProvider: IdentifiedPersonCreditsProviding {
     private let access: TMDbAccess
 
@@ -425,18 +296,8 @@ public struct TMDbPersonCreditsProvider: IdentifiedPersonCreditsProviding {
                     originalTitle: credit.originalTitle ?? credit.originalName,
                     kind: isTV ? .series : .movie
                 )
-                // The id TMDb itself gave us, stamped where enrichment looks for
-                // it.
-                //
-                // Without this the detail page has only a title to go on and
-                // searches for it — and TMDb ranks search by popularity, so
-                // "The Circle" resolves to Kingsman: The Golden Circle and the
-                // page fills with the wrong film's artwork and synopsis. An
-                // exact id cannot be misread, and it skips the search entirely.
                 item.providerIDs[ProviderIDNamespace.tmdb.canonicalKey] = String(credit.id)
                 if isTV {
-                    // Series enrichment reads the series-scoped key, since an
-                    // episode's own id is not the show's.
                     item.providerIDs[ProviderIDNamespace.seriesTmdb.canonicalKey] = String(credit.id)
                 }
                 item.productionYear = credit.year
@@ -465,10 +326,6 @@ public struct TMDbPersonCreditsProvider: IdentifiedPersonCreditsProviding {
                   PersonSearchResponse.self, url: url, headers: authHeaders
               )
         else { return nil }
-        // TMDb orders by its own relevance and puts an exact name first. Unlike
-        // the Wikidata rung there is no namesake guard here: TMDb ranks by
-        // popularity within a name, and refusing ambiguous names would lose
-        // Brian Cox, who is only ambiguous because a physicist shares his name.
         return response.results?.first { $0.name?.caseInsensitiveCompare(name) == .orderedSame }?.id
             ?? response.results?.first?.id
     }
@@ -517,7 +374,7 @@ public struct TMDbPersonCreditsProvider: IdentifiedPersonCreditsProviding {
 
         func preferredTitle(language: String, english: String) -> String {
             guard let displayTitle else { return english }
-            // TMDb returns the original name when it has no translation.
+            // TMDb can return the original name in place of a missing translation.
             if displayTitle == (originalTitle ?? originalName), !LanguageMatch.matches(originalLanguage, language) {
                 return english
             }
@@ -533,42 +390,15 @@ public struct TMDbPersonCreditsProvider: IdentifiedPersonCreditsProviding {
             Int((releaseDate ?? firstAirDate)?.prefix(4) ?? "")
         }
 
-        /// Excludes the long tail of one-line parts and unreleased projects that
-        /// otherwise crowd out real work. A recurring television role is kept
-        /// regardless of votes, because episode count is itself the evidence.
-        ///
-        /// 800 is high, and lowering it to 100 was tried and measurably worse:
-        /// five of ten people changed inside the top twelve, and the changes ran
-        /// the wrong way — Hailee Steinfeld lost Hawkeye to Romeo & Juliet, and
-        /// Clancy Brown lost Rick and Morty to The Mortuary Collection. Billing
-        /// is per-title, so a lead role in a film nobody rated outscores a
-        /// well-known supporting one the moment the floor lets it in.
-        ///
-        /// The tail this excludes has no artwork attached once another source
-        /// supplies it, which is a real cost — but the answer to that is to
-        /// backfill artwork, not to degrade the ranking to obtain it.
         var qualifies: Bool {
             displayTitle != nil && ((voteCount ?? 0) >= 800 || (episodeCount ?? 0) >= 10)
         }
 
-        /// Fame of the work, damped, multiplied by how prominent the person was
-        /// in it.
-        ///
-        /// The exponent is the whole argument. At 1.0 the vote count dominates
-        /// and the ranking collapses back into "famous things they appeared in"
-        /// — Idris Elba loses The Wire to Zootopia. Below about 0.5 billing
-        /// dominates instead and a lead role in a forgotten film outranks
-        /// everything. 0.6 was picked by comparing the top five for fifteen
-        /// people against what those actors are actually known for.
         var knownForScore: Double {
             let votes = Double(voteCount ?? 0)
-            // An absent billing position is treated as mid-cast rather than as
-            // a lead: TMDb omits `order` for most television, and defaulting it
-            // to 0 would rank every guest appearance as a starring role.
+            // TMDb often omits billing order for TV. A zero default would rank guest
+            // appearances as leads.
             let billing = 1.0 / (1.0 + Double(order ?? 8))
-            // A regular on 40+ episodes is as prominent as a film lead, and
-            // capping there stops a 600-episode cartoon run from dwarfing
-            // everything else purely on longevity.
             let recurring = mediaType == "tv" ? min(Double(episodeCount ?? 0), 40) / 40 : 0
             return pow(votes, 0.6) * (billing + recurring)
         }
@@ -577,28 +407,10 @@ public struct TMDbPersonCreditsProvider: IdentifiedPersonCreditsProviding {
 
 #endif
 
-/// Finds artwork for a title that arrived without any.
-///
-/// Separate from `PersonCreditsProviding` on purpose. Which titles a person is
-/// known for and what those titles look like are different questions, and tying
-/// them together is what went wrong before: the rung with the best artwork had
-/// its ranking floor lowered to reach further down the row, and the ranking got
-/// measurably worse — a lead role in a film nobody rated outscored a well-known
-/// supporting one. Rank first, then decorate.
 public protocol PersonCreditArtworkResolving: Sendable {
-    /// `nil` when nothing is found, which must stay cheap: most of the row
-    /// already has artwork and only the tail asks.
     func posterURL(title: String, year: Int?, isSeries: Bool) async -> URL?
 }
 
-/// TMDb's search endpoints, used only to put a face on a title another source
-/// named.
-///
-/// Its own credits rung deliberately ignores work below a vote floor, because
-/// letting it in wrecked the ranking. Those titles still reach the row from
-/// Wikidata and TVmaze, and TMDb almost always has a poster for them — so this
-/// asks the same service the question it is good at, without letting it move
-/// anything.
 public struct TMDbPersonCreditArtworkResolver: PersonCreditArtworkResolving {
     private let access: TMDbAccess
 
@@ -623,13 +435,6 @@ public struct TMDbPersonCreditArtworkResolver: PersonCreditArtworkResolving {
         if case .directToken(let token) = access { headers["Authorization"] = "Bearer \(token)" }
         if case .userToken(let token) = access { headers["Authorization"] = "Bearer \(token)" }
 
-        // With the year first, then without it.
-        //
-        // A year is a strong discriminator between remakes sharing a title, so
-        // it is worth trying — but the sources disagree about it often enough
-        // (a premiere against a wide release, a scanner's guess) that requiring
-        // one drops matches that are otherwise exact. Measured over 600 credits,
-        // the retry is what lifts coverage the last stretch.
         for attemptYear in [year, nil] {
             var components = URLComponents(
                 string: "\(base)/3/search/\(isSeries ? "tv" : "movie")"
@@ -648,17 +453,12 @@ public struct TMDbPersonCreditArtworkResolver: PersonCreditArtworkResolving {
                   )
             else { continue }
             let matches = response.results ?? []
-            // An exact title match anywhere in the results beats a fuzzy one at
-            // the top: TMDb ranks by popularity, so searching a modest title can
-            // return a more famous near-miss first, and the wrong poster is
-            // worse than none.
             let exact = matches.first {
                 $0.displayTitle?.caseInsensitiveCompare(trimmed) == .orderedSame
             }
             if let path = (exact ?? matches.first)?.posterPath {
                 return URL(string: "https://image.tmdb.org/t/p/w342\(path)")
             }
-            // Nothing more to try when there was no year to drop.
             if year == nil { break }
         }
         return nil

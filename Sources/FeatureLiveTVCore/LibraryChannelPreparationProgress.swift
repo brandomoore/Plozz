@@ -40,7 +40,6 @@ public struct LibraryChannelPreparationUpdate: Equatable, Sendable {
     }
 }
 
-/// Observed only by the progress panel, not by the guide or its containing shell.
 @MainActor
 @Observable
 public final class LibraryChannelPreparationProgress {

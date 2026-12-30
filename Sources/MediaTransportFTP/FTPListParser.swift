@@ -2,10 +2,6 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 
-/// One parsed directory entry from an FTP listing. `size`/`modifiedAt` are
-/// best-effort here — the transport re-derives the authoritative size + mtime
-/// for a *file* via `SIZE`/`MDTM` at stat/open time, so listing-date parsing
-/// quirks never affect the change-detection identity used for playback.
 public struct FTPListing: Equatable, Sendable {
     public let name: String
     public let kind: RemoteFileEntryKind
@@ -20,21 +16,14 @@ public struct FTPListing: Equatable, Sendable {
     }
 }
 
-/// Pure parsers for FTP directory listings: machine-readable `MLSD` (RFC 3659,
-/// preferred) with fallbacks for the two common `LIST` dialects (Unix `ls -l`
-/// and DOS/IIS). Socket-free so every dialect is unit-testable.
 public enum FTPListParser {
     // MARK: MLSD (RFC 3659)
 
-    /// Parses an `MLSD` payload: each line is `*(fact ";") SP pathname`.
-    /// `cdir`/`pdir` (`.`/`..`) and unknown types are dropped.
     public static func parseMLSD(_ text: String) -> [FTPListing] {
         lines(of: text).compactMap { parseMLSDLine($0) }
     }
 
     static func parseMLSDLine(_ line: String) -> FTPListing? {
-        // Facts contain no spaces; the first space separates facts from the
-        // (possibly space-containing) pathname.
         guard let spaceIndex = line.firstIndex(of: " ") else { return nil }
         let factsPart = line[..<spaceIndex]
         let name = String(line[line.index(after: spaceIndex)...])
@@ -57,7 +46,6 @@ public enum FTPListParser {
         case "cdir", "pdir":
             return nil // current/parent directory markers
         default:
-            // e.g. `os.unix=slink:/target` — skip symlinks/devices for scanning.
             return nil
         }
 
@@ -71,8 +59,6 @@ public enum FTPListParser {
         )
     }
 
-    /// Parses an RFC 3659 timestamp (`YYYYMMDDHHMMSS` with optional `.sss`),
-    /// interpreted as UTC. Shared with `MDTM` responses.
     public static func parseMLSDTimestamp(_ value: String) -> Date? {
         let digits = value.split(separator: ".").first.map(String.init) ?? value
         guard digits.count == 14, digits.allSatisfy(\.isNumber) else { return nil }
@@ -95,8 +81,6 @@ public enum FTPListParser {
 
     // MARK: LIST fallbacks
 
-    /// Parses a `LIST` payload, auto-detecting Unix `ls -l` vs DOS/IIS format
-    /// per line. Dates are best-effort (see ``FTPListing`` doc).
     public static func parseLIST(_ text: String) -> [FTPListing] {
         lines(of: text).compactMap { line in
             parseUnixLine(line) ?? parseDOSLine(line)
@@ -105,7 +89,6 @@ public enum FTPListParser {
 
     static func parseUnixLine(_ line: String) -> FTPListing? {
         guard let first = line.first, "-dl".contains(first) else { return nil }
-        // -rw-r--r-- 1 owner group 1234 Jan 01 12:00 name
         let fields = line.split(separator: " ", omittingEmptySubsequences: true)
         guard fields.count >= 9 else { return nil }
         let kind: RemoteFileEntryKind
@@ -114,14 +97,11 @@ public enum FTPListParser {
         case "l": return nil // symlink — skip for scanning
         default: kind = .file
         }
-        // Rejoin the name (index 8 onward), preserving internal spaces.
         let nameFields = fields[8...]
         var name = nameFields.joined(separator: " ")
         if kind == .directory {
-            // Defensive: never let `.`/`..` through.
             if name == "." || name == ".." { return nil }
         }
-        // A symlink `name -> target` shouldn't appear (we skip `l`), but guard.
         if let arrow = name.range(of: " -> ") {
             name = String(name[..<arrow.lowerBound])
         }
@@ -131,11 +111,8 @@ public enum FTPListParser {
     }
 
     static func parseDOSLine(_ line: String) -> FTPListing? {
-        // 01-01-23  12:00PM       <DIR>          name
-        // 01-01-23  12:00PM             1234 name
         let fields = line.split(separator: " ", omittingEmptySubsequences: true)
         guard fields.count >= 4 else { return nil }
-        // fields[0] date, fields[1] time, fields[2] <DIR> or size, then name.
         let isDir = fields[2].uppercased() == "<DIR>"
         let size = isDir ? nil : Int64(fields[2])
         guard isDir || size != nil else { return nil }

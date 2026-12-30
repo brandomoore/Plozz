@@ -4,18 +4,10 @@ import CoreUI
 import FeatureProfiles
 import SwiftUI
 
-/// The household's Parental PIN: create it, change it, or remove it.
-///
-/// Lives in the **Everyone** section rather than on any one profile, because
-/// that's what it is — one PIN for the household, not a property of a person.
-/// Putting it on a profile is what would push someone toward setting a PIN on
-/// every grown-up account.
 struct ParentalPINDetailView: View {
     let context: SettingsContext
 
     @Environment(\.themePalette) private var palette
-    /// Setup is a pushed page, not a modal — modals asked for from inside the
-    /// Settings tab are unreliable (see the Edit button note in `SettingsView`).
     @State private var isSettingPIN = false
     @State private var confirmRemove = false
 

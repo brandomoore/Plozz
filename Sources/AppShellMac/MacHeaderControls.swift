@@ -64,7 +64,6 @@ struct MacHeaderControls: View {
     }
 }
 
-/// The shared rating-source list on Ratings & spoilers; Home and details both read it.
 struct MacRatingSourceList: View {
     @Binding var settings: DetailPageSettings
     let library: MacLibrary?

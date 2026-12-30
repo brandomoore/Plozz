@@ -7,7 +7,6 @@ public extension EnvironmentValues {
     @Entry var plozzNativeControlFocusRequest: (@MainActor (UIView) -> Bool)? = nil
 }
 
-/// Requests a rendered control through the native owner shared with nested content hosts.
 public struct NativeControlFocusRequest: UIViewRepresentable {
     let request: Int?
     @Environment(\.plozzNativeControlFocusRequest) private var requestFocus
@@ -139,10 +138,8 @@ public enum NativeFocusRegion {
     }
 }
 
-/// Observes UIKit focus entering a region, including native Menu controls whose
-/// focus can arrive before SwiftUI's FocusState binding catches up.
-/// Exit callbacks require a real handoff, not temporary nil focus or scrolling.
-/// Opt into ignoring presented focus to preserve entry gates during menu round trips.
+/// Native menus can gain UIKit focus before SwiftUI updates FocusState. Only a real handoff counts
+/// as leaving the region.
 public struct NativeFocusRegionObserver: UIViewRepresentable {
     private let isEnabled: Bool
     private let ignoresPresentedFocus: Bool
@@ -224,7 +221,6 @@ public struct NativeFocusRegionObserver: UIViewRepresentable {
             pendingCheck?.cancel()
             guard isEnabled, window != nil else { return }
             pendingCheck = Task { @MainActor [weak self] in
-                // Never mutate SwiftUI state during its layout/representable update.
                 await Task.yield()
                 guard !Task.isCancelled, let self, self.isEnabled,
                       let window = self.window,
@@ -255,7 +251,6 @@ public struct NativeFocusRegionObserver: UIViewRepresentable {
             if inside {
                 containsLastKnownFocus = true
             } else if reportsExit, item?.canBecomeFocused == true {
-                // A temporarily nil item or an offscreen layout is not a focus handoff.
                 let exited = containsLastKnownFocus
                 containsLastKnownFocus = false
                 if exited { onFocusExited?() }

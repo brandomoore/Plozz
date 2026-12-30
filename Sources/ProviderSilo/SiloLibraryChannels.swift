@@ -22,7 +22,6 @@ extension SiloProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
         guard try await libraries().contains(where: { $0.id == libraryID }) else {
             throw LibraryChannelError.authorizationChanged
         }
-        // Catalog runtimes are metadata minutes, not the selected file's timeline.
         let response: SiloCatalogPage = try await client.request("/catalog", query: [
             .init(name: "library_id", value: libraryID), .init(name: "type", value: kind.rawValue),
             .init(name: "seek", value: String(page.startIndex)),
@@ -93,8 +92,6 @@ extension SiloProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
             throw LibraryChannelError.authorizationChanged
         }
         guard item.mediaSourceID != nil else { throw LibraryChannelError.mediaChanged }
-        // A lost start response still owns its attempt. Recover and retire it
-        // before creating a different session, even when both initial replies were lost.
         for pending in await playback.pendingLibraryStarts() {
             let decision: SiloPlaybackDecision = try await client.request(
                 "/playback/start", method: .post, body: pending.body)
@@ -110,7 +107,6 @@ extension SiloProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
             }
             await playback.removeLibraryStart(pending.attemptID)
         }
-        // An earlier unconfirmed stop must not accumulate orphaned sessions on Retry.
         for pending in await playback.pendingLibraryReleases() {
             try await releaseLibrarySession(id: pending.id, itemID: pending.itemID)
         }
@@ -137,7 +133,6 @@ extension SiloProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
         encoder.outputFormatting = .sortedKeys
         let body = try encoder.encode(Body(
             installation_id: context.installationID, stop_id: context.stopID))
-        // A bounded retry reuses the same stop receipt. Never send a final position.
         for attempt in 0..<2 {
             do {
                 let receipt: Receipt = try await client.request(

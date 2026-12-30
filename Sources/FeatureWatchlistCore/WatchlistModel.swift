@@ -232,28 +232,8 @@ public final class WatchlistModel {
         try persist(state, profileID: profileID)
     }
 
-    /// Drops the intents the old native IMPORT wrote, once per profile.
-    ///
-    /// The import used to write every native entry as a durable `.present`
-    /// intent, which conflated "server X's list holds this" with "the viewer
-    /// wants this" and so could not be undone: switching the server off left
-    /// everything it had contributed behind forever. Native lists are a
-    /// read-time view now, so these records are evidence sitting in an
-    /// intent-only store and have to go.
-    ///
-    /// Dropping them is self-healing. A server that is still enabled re-supplies
-    /// its titles through the union on the next refresh; one that is switched
-    /// off correctly stops — which is the behaviour that was missing.
-    ///
-    /// `.legacyHomeSeed` is deliberately left alone. It came from the old cached
-    /// Home row, not from a live server, so there may be no native source left to
-    /// restore it and dropping it would silently lose titles. It is already inert:
-    /// only `.local` intents are ever written back out to a server.
-    ///
-    /// No `.nativeImport` record can be a removal — `remove` always writes
-    /// `origin: .local` — so this cannot discard something the viewer deleted.
-    ///
-    /// - Returns: how many intents were dropped.
+    /// Preserve legacyHomeSeed entries when retiring native imports. The cached Home row may be
+    /// the only remaining source of those titles.
     @discardableResult
     public func retireNativeImports(
         profileID: String,
@@ -269,14 +249,8 @@ public final class WatchlistModel {
         return before - state.intents.count
     }
 
-    /// Marks an explicit removal as answered by a later native re-add.
-    ///
-    /// Called when the reconciler has confirmed the removal reached a
-    /// destination and that destination's list has since added the title back.
-    /// The tombstone stays — deleting it would let a peer re-deliver the old
-    /// `.absent` record and hide the title permanently — but it stops
-    /// suppressing, so the union shows the title on the evidence of the server
-    /// that holds it. Switching that server off therefore still takes it away.
+    /// Keep the superseded tombstone so a peer replaying the old removal cannot hide a title
+    /// added back on the server.
     @discardableResult
     public func markRemovalSuperseded(
         profileID: String,
@@ -319,8 +293,6 @@ public final class WatchlistModel {
         try persist(state, profileID: profileID)
     }
 
-    /// Canonically rekeys redirected aliases. Duplicate intents merge with oldest
-    /// rank retained and latest desired state winning.
     public func reconcileAliases(
         profileID: String,
         aliasSnapshot: MediaAliasSnapshot
@@ -351,8 +323,6 @@ public final class WatchlistModel {
         try persist(state, profileID: profileID, aliasSnapshot: aliasSnapshot)
     }
 
-    /// Keeps a locally verified add usable before Home, native import or the
-    /// identity index knows the item. Never persisted or synced with intent.
     public func retainLocalPresentation(
         _ item: MediaItem,
         aliasID: MediaAliasID,
@@ -390,7 +360,6 @@ public final class WatchlistModel {
         }
     }
 
-    /// Matches an empty-candidate presentation without resolving playback sources or artwork.
     package func hasUpcomingTitles(
         profileID: String, union: WatchlistUnion, aliasSnapshot: MediaAliasSnapshot,
         localPresentationScope: String
@@ -423,7 +392,6 @@ public final class WatchlistModel {
         )
         let current = localPresentationItems.merging(currentItemsByAliasID) {
             retained, candidate in
-            // A verified Discovery rejection is not an unresolved native row.
             candidate.locallyValidatedPlayableSource || !candidate.discoverySources.isEmpty
                 ? candidate : retained
         }
@@ -460,9 +428,6 @@ public final class WatchlistModel {
         return entries
     }
 
-    /// The watchlist as the viewer sees it: durable intent, plus what the
-    /// destinations they have switched ON currently hold, minus explicit
-    /// removals. See `WatchlistUnion`.
     public func union(
         profileID: String,
         nativeView: NativeWatchlistView,
@@ -541,14 +506,11 @@ public final class WatchlistModel {
                 guard let localBytes = CanonicalJSON.encode(WatchlistIntentSyncDTO(intent: local)) else {
                     throw DurableLocalStateError.malformedPayload
                 }
-                // A durable action can precede its debounced sync capture. The
-                // ledger cannot resolve that unseen action, including after restart.
                 if localCaptureDigests[key.recordName] != Data(SHA256.hash(data: localBytes)) {
                     preserved.append(key.recordName)
                     continue
                 }
             }
-            // Captured actions still use the ledger's logical-clock decision.
             replace(incoming, in: &state)
             state.locallyAuthoredAliasIDs.removeAll { $0 == key.aliasID }
             state.nextRank = max(
@@ -639,8 +601,6 @@ public final class WatchlistModel {
         state.intents.append(intent)
     }
 
-    /// Rebalances only at numeric exhaustion. Existing persisted ranks otherwise
-    /// remain untouched, so migration/relaunch cannot reshuffle the row.
     private func prepareOrderingSpace(
         in state: inout WatchlistIntentStoreState,
         additionalSlots: Int = 1

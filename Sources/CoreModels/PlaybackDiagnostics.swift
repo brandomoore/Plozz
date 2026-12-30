@@ -1,28 +1,10 @@
 import Foundation
 
-/// A point-in-time snapshot of everything the diagnostics overlay shows about
-/// the currently-playing video.
-///
-/// This is a **pure value type** with no AVFoundation dependency so the
-/// classification and formatting logic can be unit-tested in isolation. The
-/// platform sampler (`FeaturePlayback`) reads the raw values off
-/// `AVPlayerItem`/`AVPlayer` and hands plain strings/numbers to the pure
-/// helpers below.
 public struct PlaybackDiagnostics: Equatable, Sendable {
-    /// How the **server** is delivering the stream. The distinction matters for
-    /// quality and Dolby Vision: a `remux` repackages the original bitstream into
-    /// a new container with **no re-encode** (lossless, preserves the DoVi RPU),
-    /// while a `transcode` re-encodes the video (quality loss, heavy server CPU).
     public enum PlaybackMode: String, Sendable {
-        /// Server sends the original file untouched (no container change).
         case directPlay
-        /// Server repackages the original video/audio bitstream into a new
-        /// container (e.g. MKV → fMP4 HLS) with no re-encode. Lossless.
         case remux
-        /// Plozzigen engine — on-device FFmpeg demux → HLS-fMP4 → AVPlayer.
-        /// Lossless local remux with DoVi, Atmos, and full-timeline seek.
         case plozzigen
-        /// Server re-encodes the video and/or audio.
         case transcode
         case unknown
 
@@ -36,7 +18,6 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
         }
     }
 
-    /// High-dynamic-range classification derived from codec + transfer function.
     public enum HDRFormat: String, Sendable {
         case sdr
         case hlg
@@ -56,8 +37,6 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
             }
         }
 
-        /// Compact label for inline use in the video line. `nil` for unknown so
-        /// it can be omitted.
         public var shortName: String? {  // l10n:content — brand/format names, never translated
             switch self {
             case .sdr: return "SDR"
@@ -70,7 +49,6 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
         }
     }
 
-    /// Decoded pixel dimensions of the video.
     public struct VideoResolution: Equatable, Sendable {
         public var width: Int
         public var height: Int
@@ -80,15 +58,8 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
             self.height = height
         }
 
-        /// e.g. `1920×1080`.
         public var displayString: String { "\(width)×\(height)" }
 
-        /// Friendly quality label based on the resolution tier.
-        ///
-        /// Uses `effectiveResolutionLines` (the larger of the true height and the
-        /// height a 16:9 frame of this width implies) so cinematic letterboxed
-        /// content such as `1920×804` classifies by its real capture width
-        /// (→ `1080p`) rather than its cropped height (which would read `720p`).
         public var qualityLabel: String? {
             guard let lines = PlaybackDiagnostics.effectiveResolutionLines(width: width, height: height) else {
                 return nil
@@ -106,8 +77,6 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
         }
     }
 
-    /// Coarse mirror of `ProcessInfo.ThermalState`, kept Foundation-only and
-    /// `Sendable` so the pure model and its tests don't depend on a live process.
     public enum ThermalLevel: Int, Equatable, Sendable, CaseIterable {
         case nominal
         case fair
@@ -124,7 +93,6 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
         }
     }
 
-    /// Current system audio-session facts, not a detected physical speaker layout.
     public struct AudioOutput: Equatable, Sendable {
         public enum Label: Equatable, Sendable {
             case localized(LocalizedStringResource)
@@ -141,120 +109,61 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
     }
 
     public var resolution: VideoResolution?
-    /// Kept separate when primary VIDEO/AUDIO fields describe a converted stream.
     public var originalSource: MediaSourceMetadata?
-    /// Bitrate the playlist *declares* for the current variant, in bits/sec.
     public var indicatedBitrate: Double?
-    /// Bitrate actually *observed* over the network, in bits/sec.
     public var observedBitrate: Double?
-    /// AVPlayer access-log bytes for the current item, summed across its entries.
     public var transferredBytes: Int64?
     public var engineStatistics: EnginePlaybackStatistics?
     public var audioDelivery: EngineAudioDelivery?
     public var hdmiPassthroughActive: Bool?
     public var audioSourceQuality: LocalizedStringResource?
     public var videoCodec: String?
-    /// Video codec profile, e.g. `Main 10`.
     public var videoProfile: String?
-    /// Metadata video bitrate, in bits/sec; active-track estimate for transcodes.
     public var videoBitrate: Double?
     public var audioCodec: String?
-    /// Audio codec profile / spatial format, e.g. `Dolby Atmos`.
     public var audioProfile: String?
     public var audioChannels: Int?
-    /// Channel layout label, e.g. `5.1`.
     public var audioChannelLayout: String?
-    /// Audio sample rate, in Hz.
     public var audioSampleRate: Int?
-    /// Metadata audio bitrate, in bits/sec; active-track estimate for transcodes.
     public var audioBitrate: Double?
-    /// Expected output handling for the current audio route, e.g. Atmos passthrough
-    /// vs. a route that may collapse to channel-bed audio.
     public var audioOutputDescription: LocalizedStringResource?
-    /// Actual engine processing, independent of source metadata and output hardware.
     public var audioPipelineDescription: String?
     public var audioOutput: AudioOutput?
-    /// One-line subtitle description, e.g. `SubRip · English`.
     public var subtitleDescription: String?
     public var container: String?
     public var mode: PlaybackMode
     public var hdr: HDRFormat
-    /// Human-readable name of the engine decoding the stream (e.g. `AVPlayer`,
-    /// `Plozzigen`). `nil` until the player wires it in.
     public var engineName: String?
-    /// Seconds of media buffered ahead of the current playback position.
     public var bufferedSecondsAhead: Double?
     public var engineBufferedSecondsAhead: Double?
     public var sessionCache: EngineSessionCache?
     public var stallCount: Int?
-    /// Cumulative dropped video frames reported by the access log.
     public var droppedVideoFrames: Int?
-    /// Nominal frame rate of the video track, in frames/sec.
     public var frameRate: Double?
-    /// Live frame rate the engine is actually presenting, in frames/sec. From a
-    /// non-AVFoundation engine's telemetry; a value far below `frameRate` while
-    /// dropped frames climb is the on-device decode/compositor-stutter signal.
     public var observedFps: Double?
-    /// Friendly device model, e.g. `Apple TV 4K (3rd gen)`.
     public var deviceModel: String?
-    /// Physical memory, in bytes.
     public var deviceMemoryBytes: Int64?
-    /// Free space on the volume, in bytes.
     public var freeDiskBytes: Int64?
-    /// Total space on the volume, in bytes.
     public var totalDiskBytes: Int64?
-    /// Resident memory of the app process (`phys_footprint`), in bytes. Climbs
-    /// across playbacks when a leak accumulates; flat under thermal throttling.
     public var memoryFootprintBytes: Int64?
-    /// Coarse system thermal pressure. Rises toward `.critical` when the SoC is
-    /// throttling — the alternative explanation to a leak for "worse over time".
     public var thermalState: ThermalLevel?
-    /// Live `PlayerViewModel` instances. Should be 0 outside the player and 1
-    /// during playback; a value that climbs and never falls is a leak.
     public var liveViewModels: Int?
-    /// Live `NativeVideoEngine` (AVPlayer) instances. See `liveViewModels`.
     public var liveNativeEngines: Int?
-    /// Which backend resolved this playback (Plex / Jellyfin), shown in the
-    /// "Source Provider" row.
     public var sourceProvider: ProviderKind?
-    /// Friendly server name shown in the overlay header (e.g. "Allie's Jellyfin").
     public var serverName: String?
-    /// Basename of the actual selected source file. This is provider-supplied
-    /// rather than derived from the playback URL, which may be a transcode API.
     public var sourceFileName: String?
-    /// Total byte count of the selected original source file.
     public var sourceFileSizeBytes: Int64?
-    /// Container codec FourCC tag, e.g. `hvc1` / `hev1` / `dvh1`. The hvc1-vs-hev1
-    /// distinction is make-or-break for AVPlayer (hev1 plays audio with a black
-    /// screen), so it's surfaced explicitly.
     public var videoCodecTag: String?
-    /// Bits per luma sample, e.g. `10`.
     public var videoBitDepth: Int?
-    /// Explicit Dolby Vision profile (5 / 7 / 8), when known or inferable.
     public var dolbyVisionProfile: Int?
-    /// Raw color transfer characteristics token, e.g. `smpte2084`, `arib-std-b67`.
     public var colorTransfer: String?
-    /// Specific HDR range token, e.g. `DOVI`, `HDR10`, `DOVIWithHDR10`.
     public var videoRangeType: String?
-    /// Compact, token-stripped facts about the URL AVPlayer is actually playing —
-    /// e.g. local app-owned remux (`127.0.0.1:52344` · `HLS`) vs. a server stream
-    /// (`media.server` · `HLS`). The query string (auth tokens) is never included.
     public var streamTransport: StreamTransportFacts?
-    /// Total media duration in seconds, when the player knows it.
     public var durationSeconds: Double?
-    /// Current playhead position in seconds.
     public var positionSeconds: Double?
-    /// Start of the player's currently-seekable window in seconds. For server HLS
-    /// this is often a small throttled window; for a true app-owned remux it should
-    /// be ~0 (the whole timeline is seekable).
     public var seekableStartSeconds: Double?
-    /// End of the player's currently-seekable window in seconds. When this trails
-    /// far behind `durationSeconds`, seek-ahead will fail — the core bug this work
-    /// exists to diagnose.
     public var seekableEndSeconds: Double?
-    /// Live player state, e.g. `Ready · Playing`, `Loading`, or `Failed: …`.
     public var playbackState: String?
-    /// Live channels only: how the HLS session is tracking the live playlist.
     public var liveStream: LiveStreamFacts?
 
     public init(
@@ -363,15 +272,8 @@ public struct PlaybackDiagnostics: Equatable, Sendable {
 // MARK: - Classification (pure, unit-tested)
 
 public extension PlaybackDiagnostics {
-    /// The effective vertical resolution (in scan lines) used to classify a video
-    /// into a quality tier: the larger of the true pixel height and the height a
-    /// 16:9 frame of this width would have.
-    ///
-    /// Cinematic content is letterboxed — a 2.40:1 movie mastered at full HD width
-    /// is `1920×804`, so keying off the raw height (804) misclassifies it as
-    /// `720p`. Deriving lines from the (stable) width instead yields `1080p`,
-    /// matching how Plex/Jellyfin label the same file. Returns `nil` when neither
-    /// dimension is known.
+    /// Plex and Jellyfin label a cropped 1920×804 film as 1080p; using height alone
+    /// misclassifies it as 720p.
     static func effectiveResolutionLines(width: Int?, height: Int?) -> Int? {
         let heightLines = (height ?? 0) > 0 ? (height ?? 0) : 0
         let widthLines = (width ?? 0) > 0 ? ((width ?? 0) * 9) / 16 : 0
@@ -379,15 +281,6 @@ public extension PlaybackDiagnostics {
         return lines > 0 ? lines : nil
     }
 
-    /// Classifies the HDR format from the raw video codec FourCC string and the
-    /// CoreMedia transfer-function extension string.
-    ///
-    /// Detection rules (case-insensitive, substring-based so it is robust to
-    /// the various spellings AVFoundation returns):
-    ///  * Dolby Vision profiles use a `dvh1` / `dvhe` / `dav1` codec tag.
-    ///  * PQ (HDR10) is signalled by the SMPTE ST 2084 transfer function.
-    ///  * HLG is signalled by the ITU-R BT.2100 HLG transfer function.
-    ///  * Anything else (incl. BT.709) is treated as SDR.
     static func classifyHDR(videoCodec: String?, transferFunction: String?) -> HDRFormat {
         let codec = (videoCodec ?? "").lowercased()
         if codec.contains("dvh1") || codec.contains("dvhe") || codec.contains("dav1") || codec.contains("dvav") {
@@ -406,18 +299,6 @@ public extension PlaybackDiagnostics {
         return .sdr
     }
 
-    /// Classifies HDR from the provider's own range tokens (Jellyfin
-    /// `VideoRange`/`VideoRangeType`, Plex `colorTrc`/Dolby-Vision flags). This
-    /// describes the original file even when a converted rendition has different
-    /// characteristics; diagnostics keeps those original facts separate.
-    ///
-    /// - Parameters:
-    ///   - videoRange: coarse token, e.g. `HDR`, `SDR`.
-    ///   - videoRangeType: specific token, e.g. `DOVI`, `HDR10`, `HLG`,
-    ///     `HDR10Plus`.
-    ///   - colorTransfer: transfer characteristics, e.g. `smpte2084`,
-    ///     `arib-std-b67`.
-    ///   - isDolbyVision: explicit Dolby-Vision flag if the provider gives one.
     static func classifyHDR(
         videoRange: String?,
         videoRangeType: String?,
@@ -450,8 +331,6 @@ public extension PlaybackDiagnostics {
         return .sdr
     }
 
-    /// Friendly container name for the diagnostics overlay, e.g. `mkv` →
-    /// `Matroska`, `mp4` → `MP4`.
     static func friendlyContainerName(_ container: String?) -> String? {  // l10n:content — container/format brand names (Matroska, Windows Media, ...), never translated
         guard let raw = container?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         switch raw.lowercased() {
@@ -470,9 +349,6 @@ public extension PlaybackDiagnostics {
         }
     }
 
-    /// Container label for the overlay, pairing the friendly name with the raw
-    /// extension when they differ, e.g. `Matroska (MKV)`. When the friendly name
-    /// already is the bare token (e.g. `MP4`), no parenthetical is added.
     static func containerLabel(_ container: String?) -> String? {
         guard let raw = container?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         let friendly = friendlyContainerName(raw) ?? raw.uppercased()
@@ -481,8 +357,6 @@ public extension PlaybackDiagnostics {
         return "\(friendly) (\(token))"
     }
 
-    /// Best display name for an audio track, preferring a descriptive spatial
-    /// profile (Dolby Atmos, DTS:X) over the bare codec name.
     static public func friendlyAudioName(codec: String?, profile: String?) -> String? {  // l10n:content — audio codec/spatial-format brand names (Dolby Atmos, DTS:X, ...), never translated
         if let profile = profile?.trimmingCharacters(in: .whitespaces), !profile.isEmpty {
             let lower = profile.lowercased()
@@ -513,13 +387,6 @@ public extension PlaybackDiagnostics {
         return name
     }
 
-    /// Human-readable expectation for what leaves the Apple TV on the active
-    /// route. This is intentionally explicit for Atmos so diagnostics can show the
-    /// difference between "Atmos bitstream is present" and "the current route is
-    /// likely only receiving the 5.1 channel bed". Every branch is one of our own
-    /// fixed sentences (the only interpolated values are brand/format labels —
-    /// "5.1", "lossless FLAC" — never arbitrary server content), so this
-    /// translates like any other resource.
     static func audioOutputDescription(
         codec: String?,
         profile: String?,
@@ -527,8 +394,8 @@ public extension PlaybackDiagnostics {
         capabilities: MediaCapabilities,
         mode: PlaybackMode = .unknown
     ) -> LocalizedStringResource? {
-        // Source codec/channel counts cannot identify APAC, the selected bridge,
-        // or an encoder fallback. Plozzigen reports its running pipeline instead.
+        // Source codec and channel count cannot reveal which audio bridge or encoder
+        // fallback Plozzigen is actually running.
         guard mode != .plozzigen else { return nil }
         let token = (codec ?? "").lowercased().replacingOccurrences(of: "_", with: "-")
         let profileText = (profile ?? "").lowercased()
@@ -556,11 +423,8 @@ public extension PlaybackDiagnostics {
         }
     }
 
-    /// Friendly channel layout from an explicit layout label and/or a raw
-    /// channel count, e.g. `5.1`, `7.1`, `Stereo`.
     static func channelDescription(layout: String?, channels: Int?) -> String? {
         if let layout = layout?.trimmingCharacters(in: .whitespaces), !layout.isEmpty {
-            // Strip Plex's "(side)"/"(back)" qualifiers; keep the "5.1" core.
             let core = layout.split(separator: "(").first.map(String.init)?
                 .trimmingCharacters(in: .whitespaces) ?? layout
             switch core.lowercased() {
@@ -580,8 +444,6 @@ public extension PlaybackDiagnostics {
         }
     }
 
-    /// Human-readable codec name for common FourCC tags, falling back to the
-    /// uppercased raw tag for anything unrecognised.
     static func friendlyCodecName(_ fourCC: String?) -> String? {  // l10n:content — codec brand/format names (H.264, HEVC, Dolby Vision, AV1, ...), never translated
         guard let raw = fourCC?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         switch raw.lowercased() {
@@ -625,8 +487,6 @@ public extension PlaybackDiagnostics {
 public extension PlaybackDiagnostics {
     static let placeholder = "—"
 
-    /// Formats a bits/sec value as `Mbps`/`Kbps`. Returns a placeholder for
-    /// missing or non-positive values.
     static func formatBitrate(_ bitsPerSecond: Double?) -> String {
         guard let bps = bitsPerSecond, bps > 0 else { return placeholder }
         if bps >= 1_000_000 {
@@ -638,19 +498,16 @@ public extension PlaybackDiagnostics {
         return String(format: "%.0f bps", bps)
     }
 
-    /// Formats a buffered-ahead duration in seconds, e.g. `12.0s`.
     static func formatBuffer(_ seconds: Double?) -> String {
         guard let seconds, seconds >= 0, seconds.isFinite else { return placeholder }
         return String(format: "%.1fs", seconds)
     }
 
-    /// Formats a frame rate, e.g. `23.976 fps` → `23.98 fps`.
     static func formatFrameRate(_ fps: Double?) -> String {
         guard let fps, fps > 0, fps.isFinite else { return placeholder }
         return String(format: "%.2f fps", fps)
     }
 
-    /// Formats a seconds value as a wall-clock timecode, e.g. `1:58:24` or `12:34`.
     static func formatTimecode(_ seconds: Double?) -> String {
         guard let seconds, seconds.isFinite, seconds >= 0 else { return placeholder }
         let total = Int(seconds.rounded())
@@ -663,30 +520,13 @@ public extension PlaybackDiagnostics {
         return String(format: "%d:%02d", minutes, secs)
     }
 
-    /// The player's seekable window against the full duration — the single most
-    /// diagnostic fact for the seek bug. A true app-owned remux should report the
-    /// **whole** timeline as seekable; a throttled server HLS stream reports only
-    /// a small trailing window, which is exactly why seek-ahead 404s.
-    ///
-    /// Facts only: the wall-clock window/duration are content, `coversWholeTimeline`
-    /// and `trailingWindowSeconds` let the caller choose between our two copy
-    /// phrases ("full timeline" vs. "server window …") without us baking English
-    /// into a `String` here.
     public struct SeekWindowFacts: Equatable, Sendable {
-        /// The seekable range as wall-clock timecodes, e.g. `0:30–0:51`.
         public let window: String
-        /// Full media duration as a wall-clock timecode, e.g. `1:58:24`. `nil`
-        /// when duration isn't known yet — the window is shown on its own then.
         public let totalDuration: String?
-        /// `true` when the seekable window covers the whole timeline (the
-        /// healthy, expected case for an app-owned remux).
         public let coversWholeTimeline: Bool
-        /// Width of a throttled trailing seek window, in seconds. Only set when
-        /// `coversWholeTimeline` is `false`.
         public let trailingWindowSeconds: Double?
     }
 
-    /// `nil` when nothing is seekable yet (the caller shows the placeholder).
     static func seekWindowFacts(start: Double?, end: Double?, duration: Double?) -> SeekWindowFacts? {
         guard let start, let end, start.isFinite, end.isFinite, end >= start else {
             return nil
@@ -704,24 +544,16 @@ public extension PlaybackDiagnostics {
         )
     }
 
-    /// Buffer health facts. `status` is our own copy word ("Buffering" / "Low" /
-    /// "Healthy"), `secondsAhead` is a formatted figure; the overlay composes
-    /// the "… ahead" qualifier as `Text` around it.
     public struct BufferStatusFacts: Equatable, Sendable {
-        /// `nil` when no buffer sample is available yet.
         public let status: LocalizedStringResource?
-        /// Formatted seconds-ahead figure, e.g. `72.6s`. `nil` when not available.
         public let secondsAhead: String?
     }
 
-    /// Disk space facts. Both figures are content (formatted byte counts); the
-    /// overlay supplies the "… free" copy word around them.
     public struct DiskSpaceFacts: Equatable, Sendable {
         public let freeText: String
         public let totalText: String?
     }
 
-    /// Friendly transfer-function label from a raw token, e.g. `smpte2084` → `PQ`.
     static func transferFunctionLabel(_ raw: String?) -> String? {
         guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         let value = raw.lowercased()
@@ -737,7 +569,6 @@ public extension PlaybackDiagnostics {
         return raw
     }
 
-    /// Composite color line, e.g. `10-bit · PQ (ST 2084) · DOVI`.
     static func colorDescription(bitDepth: Int?, transfer: String?, rangeType: String?) -> String? {
         let depth = bitDepth.flatMap { $0 > 0 ? "\($0)-bit" : nil }
         let trc = transferFunctionLabel(transfer)
@@ -749,31 +580,14 @@ public extension PlaybackDiagnostics {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// A compact, **token-stripped** summary of the URL AVPlayer is playing. Local
-    /// (app-owned) hosts are flagged as `App-local …`; the query string (which
-    /// carries auth tokens) is always dropped so the overlay never leaks secrets.
-    /// The transport/container is appended when recognisable from the URL path
-    /// (`.m3u8` ⇒ `HLS`, progressive `.mp4`/`.m4v`/`.mov` ⇒ `fMP4/MP4`), which is
-    /// far more useful on the overlay than the bare scheme; when the container
-    /// can't be inferred a remote host falls back to its scheme.
-    ///
-    /// Facts only: `hostAndPort`/`container`/`scheme` are content; `isLocal` lets
-    /// the caller prefix its own "App-local" copy word.
+    /// Stream query strings can contain authentication tokens and must stay out of the overlay.
     public struct StreamTransportFacts: Equatable, Sendable {
-        /// `true` when AVPlayer is pulling from the app's own local server
-        /// rather than the media server.
         public let isLocal: Bool
-        /// Host (and port, if present), e.g. `127.0.0.1:52344` or
-        /// `media.example.com`. `nil` when the host is empty and not local.
         public let hostAndPort: String?
-        /// Recognised transport/container label, e.g. `HLS`, `fMP4/MP4`.
         public let container: String?
-        /// Scheme fallback used only when `container` isn't recognisable,
-        /// e.g. `HTTPS`.
         public let scheme: String?
     }
 
-    /// `nil` when there's no URL, or nothing at all to report about it.
     static func streamTransportFacts(url: URL?) -> StreamTransportFacts? {
         guard let url else { return nil }
         let host = (url.host ?? "").lowercased()
@@ -796,8 +610,6 @@ public extension PlaybackDiagnostics {
         return StreamTransportFacts(isLocal: false, hostAndPort: host, container: container, scheme: scheme.isEmpty ? nil : scheme)
     }
 
-    /// Best-effort delivery/container label from a stream URL's path extension.
-    /// `nil` when the extension isn't a container we recognise.
     static func streamContainerLabel(for url: URL) -> String? {
         switch url.pathExtension.lowercased() {
         case "m3u8": return "HLS"
@@ -809,8 +621,6 @@ public extension PlaybackDiagnostics {
         }
     }
 
-    /// Formats a resolution with an optional quality label, e.g.
-    /// `3840×2160 (4K)`.
     static func formatResolution(_ resolution: VideoResolution?) -> String {
         guard let resolution, resolution.width > 0, resolution.height > 0 else { return placeholder }
         if let label = resolution.qualityLabel {
@@ -819,8 +629,6 @@ public extension PlaybackDiagnostics {
         return resolution.displayString
     }
 
-    /// Formats an audio sample rate in Hz as kHz, e.g. `48000` → `48 kHz`,
-    /// `44100` → `44.1 kHz`.
     static func formatSampleRate(_ hz: Int?) -> String? {
         guard let hz, hz > 0 else { return nil }
         let khz = Double(hz) / 1000
@@ -830,8 +638,6 @@ public extension PlaybackDiagnostics {
         return String(format: "%.1f kHz", khz)
     }
 
-    /// Formats a byte count in binary GB/MB for the device/disk rows, e.g.
-    /// `4_165_632_000` → `3.88 GB`.
     static func formatBytes(_ bytes: Int64?) -> String? {
         guard let bytes, bytes > 0 else { return nil }
         let gib = Double(bytes) / 1_073_741_824
@@ -842,9 +648,6 @@ public extension PlaybackDiagnostics {
         return String(format: "%.0f MB", mib)
     }
 
-    /// A coarse health label for the playback buffer, mirroring Infuse's "Buffer
-    /// status" row. `nil` when there's no buffered-ahead reading yet — the
-    /// caller shows the placeholder, same convention as everywhere else here.
     static func bufferStatus(seconds: Double?) -> LocalizedStringResource? {
         guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
         switch seconds {
@@ -854,8 +657,6 @@ public extension PlaybackDiagnostics {
         }
     }
 
-    /// Friendly language name from an ISO code, e.g. `en` → `English`,
-    /// `fra` → `French`. Returns the original token when it can't be resolved.
     static func languageDisplayName(_ code: String?) -> String? {
         guard let raw = code?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         let identifier = String(raw.prefix(while: { $0 != "-" && $0 != "_" }))
@@ -866,8 +667,6 @@ public extension PlaybackDiagnostics {
         return raw
     }
 
-    /// Joins non-empty parts with a middot separator, returning a placeholder
-    /// when nothing is present.
     static func joinParts(_ parts: [String?]) -> String {
         let kept = parts.compactMap { part -> String? in
             guard let part = part?.trimmingCharacters(in: .whitespaces), !part.isEmpty else { return nil }
@@ -879,7 +678,6 @@ public extension PlaybackDiagnostics {
     // MARK: Instance convenience (used by the overlay)
 
     var resolutionText: String { Self.formatResolution(resolution) }
-    /// e.g. `3840×2160 (4K)` or `1920×1080 (1080p)`.
     var resolutionWithQualityText: String {
         guard let resolution, resolution.width > 0, resolution.height > 0 else { return Self.placeholder }
         if let label = resolution.qualityLabel {
@@ -900,7 +698,6 @@ public extension PlaybackDiagnostics {
         return hdmiPassthroughActive ? "Active" : "Inactive"
     }
 
-    /// Use the raw selected codec: the same Atmos badge can describe E-AC-3 or TrueHD.
     static func sourceQuality(for track: MediaSourceMetadata.AudioStream) -> LocalizedStringResource? {
         guard let codec = track.codec?.lowercased(), !codec.isEmpty else { return nil }
         switch codec {
@@ -951,7 +748,6 @@ public extension PlaybackDiagnostics {
         return pipeline.hasPrefix("Stream-copy (") && pipeline.hasSuffix(")") && pipeline.count > "Stream-copy ()".count
     }
 
-    /// Display-only interpretation of the active engine label, not source fidelity or receiver output.
     var audioEncodingDescription: LocalizedStringResource? {
         guard mode == .plozzigen, let pipeline = audioPipelineDescription else { return nil }
         if showsStreamCopyProcessing { return "No re-encoding" }
@@ -978,10 +774,8 @@ public extension PlaybackDiagnostics {
     var droppedFramesText: String { droppedVideoFrames.map(String.init) ?? Self.placeholder }
     var observedFpsText: String { observedFps.map { String(format: "%.0f fps", $0) } ?? Self.placeholder }
 
-    /// Friendly container name, e.g. `Matroska (MKV)`.
     var containerText: String { Self.containerLabel(container) ?? Self.placeholder }
 
-    /// Composite video line, e.g. `HEVC · Dolby Vision · 1920×1080 · 4.8 Mbps · 24.00 fps`.
     var videoLineText: String {
         let resText: String? = {
             guard let resolution, resolution.width > 0, resolution.height > 0 else { return nil }
@@ -996,7 +790,6 @@ public extension PlaybackDiagnostics {
         ])
     }
 
-    /// Composite audio line, e.g. `Dolby Atmos · 48 kHz · 5.1 · 768 Kbps`.
     var audioLineText: String {
         Self.joinParts([
             audioCodec,
@@ -1019,10 +812,8 @@ public extension PlaybackDiagnostics {
         return Self.formatBitrate(br)
     }
 
-    /// Backend that resolved the stream, e.g. `Plex` / `Jellyfin`.
     var sourceProviderText: String { sourceProvider?.displayName ?? Self.placeholder }
 
-    /// Container codec tag, annotating the AVPlayer-hostile `hev1` case.
     var videoCodecTagText: String {  // l10n:content — developer-facing diagnostic annotation (AVPlayer/hvc1 compatibility caveat)
         guard let tag = videoCodecTag?.trimmingCharacters(in: .whitespaces), !tag.isEmpty else {
             return Self.placeholder
@@ -1033,13 +824,11 @@ public extension PlaybackDiagnostics {
         return tag
     }
 
-    /// Composite color line, e.g. `10-bit · PQ (ST 2084) · DOVI`.
     var colorText: String {
         Self.colorDescription(bitDepth: videoBitDepth, transfer: colorTransfer, rangeType: videoRangeType)
             ?? Self.placeholder
     }
 
-    /// Source/stream format facts, not confirmation of FEL processing or display output.
     var videoFormatText: String {
         let format = [hdr.shortName, dolbyVisionProfile.map { "P\($0)" }]
             .compactMap { $0 }.joined(separator: " ")
@@ -1049,8 +838,6 @@ public extension PlaybackDiagnostics {
         ])
     }
 
-    /// Selected source filename, or a placeholder when the provider cannot expose
-    /// one. Whitespace-only values are suppressed.
     var sourceFileNameText: String {
         guard let value = sourceFileName?.trimmingCharacters(in: .whitespacesAndNewlines),
               !value.isEmpty else { return Self.placeholder }
@@ -1061,26 +848,19 @@ public extension PlaybackDiagnostics {
         MediaFileSizeFormatter.string(fromByteCount: sourceFileSizeBytes) ?? Self.placeholder
     }
 
-    /// Current position over duration, e.g. `12:34 / 1:58:24`.
     var positionText: String {
         guard positionSeconds != nil || durationSeconds != nil else { return Self.placeholder }
         return "\(Self.formatTimecode(positionSeconds)) / \(Self.formatTimecode(durationSeconds))"
     }
 
-    /// Seekable window vs. duration — the key seek diagnostic.
     var seekWindowFacts: SeekWindowFacts? {
         Self.seekWindowFacts(start: seekableStartSeconds, end: seekableEndSeconds, duration: durationSeconds)
     }
 
-    /// Live player state, e.g. `Ready · Playing`.
     var playbackStateText: String { playbackState ?? Self.placeholder }
 
-    /// Subtitle line, e.g. `SubRip · English`, or a placeholder when none.
     var subtitleText: String { subtitleDescription ?? Self.placeholder }
 
-    /// Buffer health + seconds ahead, e.g. `Healthy · 72.6s ahead`. Facts only —
-    /// `status` is our own copy word, `secondsAhead` is a formatted figure; the
-    /// overlay composes the "… ahead" qualifier as `Text` around it.
     var bufferStatusFacts: BufferStatusFacts {
         let status = Self.bufferStatus(seconds: bufferedSecondsAhead)
         guard let seconds = bufferedSecondsAhead, seconds.isFinite, seconds >= 0 else {
@@ -1089,32 +869,23 @@ public extension PlaybackDiagnostics {
         return BufferStatusFacts(status: status, secondsAhead: Self.formatBuffer(seconds))
     }
 
-    /// Device line, e.g. `Apple TV 4K · 3.88 GB`.
     var deviceText: String {
         Self.joinParts([deviceModel, Self.formatBytes(deviceMemoryBytes)])
     }
 
-    /// Disk line, e.g. `90.26 GB free / 118.88 GB`. Facts only — both figures
-    /// are content; the overlay supplies the "… free" copy word around them.
     var diskSpaceFacts: DiskSpaceFacts? {
         guard let free = Self.formatBytes(freeDiskBytes) else { return nil }
         return DiskSpaceFacts(freeText: free, totalText: Self.formatBytes(totalDiskBytes))
     }
 
-    /// Process memory line, e.g. `412.5 MB`. Watch it across playbacks: a steady
-    /// climb that never falls back is the signature of a leak.
     var memoryText: String {
         Self.formatBytes(memoryFootprintBytes) ?? Self.placeholder
     }
 
-    /// System thermal pressure, e.g. `Serious (throttling)`. `nil` when no
-    /// thermal sample is available yet — the caller shows a placeholder.
     var thermalResource: LocalizedStringResource? {
         thermalState?.displayName
     }
 
-    /// Counts app-owned view models and NativeVideoEngine adapters, not every
-    /// AVPlayer allocated inside a third-party engine.
     var liveInstancesText: String {  // l10n:content — developer-facing diagnostic (leak-detection instrumentation, not meant for translation)
         guard liveViewModels != nil || liveNativeEngines != nil else {
             return Self.placeholder
@@ -1126,9 +897,6 @@ public extension PlaybackDiagnostics {
 // MARK: - Building from provider source facts (pure, unit-tested)
 
 public extension PlaybackDiagnostics {
-    /// Builds the authoritative baseline snapshot from a provider's source
-    /// metadata. The platform sampler layers live values (observed bitrate,
-    /// buffer, dropped frames) and device/disk info on top of this.
     static func base(
         from metadata: MediaSourceMetadata?,
         mode: PlaybackMode,
@@ -1151,8 +919,6 @@ public extension PlaybackDiagnostics {
             d.videoBitDepth = v.bitDepth
             d.colorTransfer = v.colorTransfer
             d.videoRangeType = v.videoRangeType
-            // Explicit profile wins; otherwise infer single-layer profile from the
-            // provider's range token (mirrors LocalRemuxSourceDescriptor).
             if let explicit = v.dolbyVisionProfile {
                 d.dolbyVisionProfile = explicit
             } else {

@@ -41,8 +41,6 @@ public struct LibraryChannelPreview: Equatable, Sendable {
     public var matchingCount: Int { snapshot.items.count }
 }
 
-/// Preparation retains identity, not a resolved URL or a stale schedule copy.
-/// The player re-reads future revisions and revalidates access before each item.
 @MainActor
 public struct LibraryChannelPlaybackContext: Sendable {
     public let channelID: UUID
@@ -64,7 +62,6 @@ public struct LibraryChannelPlaybackContext: Sendable {
         return service.playbackAuthorizationID(channelID: channelID)
     }
 
-    /// Presentation and generation checks only; never a durable playback grant.
     public var eligibilityID: String? {
         guard generation == service.generation else { return nil }
         return service.playbackEligibilityID(channelID: channelID)
@@ -77,7 +74,6 @@ public struct LibraryChannelPlaybackContext: Sendable {
         return result
     }
 
-    /// Used with validateAuthorization at playback execution boundaries.
     public func eligibleSchedule() -> LibraryChannelSchedule? {
         guard eligibilityID != nil else { return nil }
         return service.locallyEligibleSchedule(channelID: channelID)
@@ -99,8 +95,6 @@ public struct LibraryChannelPlaybackContext: Sendable {
     }
 }
 
-/// Profile-scoped owner. Shells replace contexts when the active user, account
-/// set, restrictions or credentials change; in-flight pages cannot cross that fence.
 @MainActor
 @Observable
 public final class LibraryChannelService {
@@ -168,8 +162,6 @@ public final class LibraryChannelService {
         libraryChoices = []
     }
 
-    /// Routine discovery must not revoke a held tune when only provider instances or display metadata changed.
-    /// Explicit setContexts always invalidates, even for equal values.
     public func updateContexts(_ values: [LibraryChannelProviderContext]) {
         let identities = Dictionary(
             values.map { ($0.accountID, ContextIdentity($0)) }, uniquingKeysWith: { _, new in new }
@@ -254,9 +246,7 @@ public final class LibraryChannelService {
         libraryChoices = choices
     }
 
-    /// Only the profile-level switch changes automatic enablement. Custom definitions are untouched.
     public func setAutomaticChannelsEnabled(_ enabled: Bool) throws {
-        // Fence first-enable preparation even if cancellation or persistence prevents saving the switch.
         automaticGeneration = UUID()
         try check(generation)
         guard isLoaded else { throw LibraryChannelError.storageFailed }
@@ -568,7 +558,6 @@ public final class LibraryChannelService {
         return context
     }
 
-    /// Preparing UI identity is I/O-free. The player must validate durable authority before use.
     public func playbackCandidate(catalogID: String) throws -> LibraryChannelPlaybackContext {
         guard let definition = definitions.first(where: { $0.catalogID == catalogID }),
               playbackEligibilityID(channelID: definition.id) != nil else {
@@ -631,7 +620,6 @@ public final class LibraryChannelService {
     }
 
     private func matchesDurableAuthority(_ stored: [LibraryChannelDefinition], channelID: UUID) -> Bool {
-        // A held schedule can outlive its durable authority, but a newer revision is not revocation.
         guard let definition = definitions.first(where: { $0.id == channelID }) else { return false }
         let matches = stored.filter { $0.id == channelID }
         guard matches.count == 1, let current = matches.first else { return false }
@@ -674,7 +662,6 @@ public final class LibraryChannelService {
         }
     }
 
-    /// Persist the publication horizon before returning any guide cells.
     public func programmes(channelIDs: Set<String>, from start: Date, to end: Date) throws -> [LiveTVPrototypeProgram] {
         try check(generation)
         var result: [LiveTVPrototypeProgram] = []
@@ -763,7 +750,6 @@ public final class LibraryChannelService {
         selected.allSatisfy { schedule in
             let expected = schedule.definition
             guard let current = definitions.first(where: { $0.id == expected.id }) else { return false }
-            // A guide publication may advance the horizon without changing any search result.
             return current.isEnabled && current.profileID == expected.profileID && current.sourceID == expected.sourceID
                 && current.revisions == expected.revisions
         }
@@ -771,7 +757,6 @@ public final class LibraryChannelService {
 
     private func notifyStoredChange(replacing previous: [LibraryChannelDefinition]) {
         guard definitions != previous else { return }
-        // Observers must see the committed service state, not mistake our own write for an external edit.
         NotificationCenter.default.post(name: .plozzLiveTVPortableStateDidChange, object: profileID)
     }
 
@@ -810,7 +795,8 @@ public final class LibraryChannelService {
             try check(stamp)
             if let automaticStamp { try checkAutomatic(stamp: stamp, automaticStamp: automaticStamp) }
             guard requiredSources.allSatisfy(isSourceAllowed) else { throw LibraryChannelError.authorizationChanged }
-            // Portable sync can commit without updating this service's cached definitions.
+            // Portable sync can change the stored definitions without updating this
+            // service's cache.
             guard definitions == previous, try store.load() == previous else {
                 throw LibraryChannelError.publicationConflict
             }

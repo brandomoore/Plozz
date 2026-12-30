@@ -3,9 +3,6 @@ import Observation
 import CoreModels
 import CoreNetworking
 
-/// Connection phase for Last.fm (mirrors the Trakt/Simkl tracker pattern, but the
-/// connecting case carries the approval URL to render as a QR — Last.fm's
-/// desktop-auth flow has the user approve on their phone, no code typed on the TV).
 public enum LastFmConnectionPhase: Equatable, Sendable {
     case unknown
     case unavailable
@@ -15,15 +12,11 @@ public enum LastFmConnectionPhase: Equatable, Sendable {
     case error(LocalizedStringResource)
 }
 
-/// App-level façade for the Last.fm music-scrobbling integration.
 @MainActor
 @Observable
 public final class LastFmService: TrackerActivationControlling {
     public private(set) var phase: LastFmConnectionPhase
 
-    /// Stable scrobbler handle. Captured ONCE by the audio controller — it is
-    /// never rebuilt on profile switch (only the token store's namespace changes),
-    /// so the controller keeps scrobbling to whichever profile is active.
     @ObservationIgnored public let scrobbler: any LastFmScrobbling
 
     @ObservationIgnored private let config: LastFmConfig
@@ -91,9 +84,6 @@ public final class LastFmService: TrackerActivationControlling {
         await refreshStatus()
     }
 
-    /// The Last.fm session key never expires, so a stored token means connected;
-    /// there is no cheap validation call to make (and staying offline-friendly is
-    /// preferable). A revoked key surfaces as a scrobble failure, not here.
     public func refreshStatus() async {
         guard config.isConfigured else { phase = .unavailable; return }
         guard let tokens = tokenStore.load() else { phase = .disconnected; return }
@@ -131,12 +121,10 @@ public final class LastFmService: TrackerActivationControlling {
                         self.phase = .connected(username: tokens.username)
                         return
                     } catch let error as AppError where error == .quickConnectExpired {
-                        // Request token expired before approval — mint a new one.
                         continue
                     }
                 }
             } catch is CancellationError {
-                // Cancelled by user.
             } catch let error as AppError {
                 if Task.isCancelled || error == .cancelled { return }
                 self.phase = .error(error.userMessage)
@@ -169,7 +157,6 @@ public final class LastFmService: TrackerActivationControlling {
     }
 }
 
-/// Factory for building `LastFmService`.
 public enum LastFmServiceFactory {
     @MainActor
     public static func make(

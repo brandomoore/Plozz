@@ -2,14 +2,6 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 
-/// The real FTP protocol engine over `NWConnection`. An actor that serializes
-/// logical operations (an FTP control channel is single-command-at-a-time) and
-/// keeps a contiguous playback transfer streaming on one data connection,
-/// restarting it with `REST`+`RETR` on a discontiguous seek.
-///
-/// **TLS scope on tvOS:** `NWConnection` has no StartTLS, so *explicit* FTPS
-/// (`AUTH TLS`) cannot be performed — `connect()` rejects it. *Implicit* FTPS
-/// (TLS from connect, conventionally port 990) and plain FTP are supported.
 actor FTPNetworkBackend: FTPBackend {
     private struct ActiveTransfer {
         let socket: FTPSocket
@@ -27,7 +19,6 @@ actor FTPNetworkBackend: FTPBackend {
     private var activeTransfer: ActiveTransfer?
     private var isClosed = false
 
-    // Async serialization gate (actor methods are reentrant across awaits).
     private var isBusy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -63,10 +54,8 @@ actor FTPNetworkBackend: FTPBackend {
             throw MediaTransportError.invalidInput(reason: "FTP backend already connected")
         }
         if configuration.security.negotiatesExplicitTLS {
-            // Explicit FTPS needs to upgrade an established plaintext socket to
-            // TLS (RFC 4217 AUTH TLS). Network.framework offers no StartTLS on
-            // tvOS, so this is honestly unsupported rather than silently
-            // downgraded. Implicit FTPS (990) or plain FTP are the options.
+            // Network.framework on tvOS cannot upgrade a plaintext connection after
+            // AUTH TLS. Reject explicit FTPS rather than downgrade it.
             throw MediaTransportError.unsupportedCapability(
                 "FTP explicit TLS (AUTH TLS) is unavailable on tvOS"
             )
@@ -101,7 +90,6 @@ actor FTPNetworkBackend: FTPBackend {
                 try await enableUTF8(control, beforeLogin: false)
             }
             if configuration.security.usesTLS {
-                // Protect the data channel too (RFC 4217): PBSZ 0 then PROT P.
                 try await control.sendExpectingCompletion("PBSZ 0")
                 let prot = try await control.send("PROT P")
                 guard prot.isPositiveCompletion else {
@@ -142,8 +130,8 @@ actor FTPNetworkBackend: FTPBackend {
     private func detectRestartSupport(_ control: FTPControlConnection) async throws -> Bool {
         if features.contains("REST") { return true }
 
-        // FEAT is optional on older servers. Probe a nonzero offset in binary
-        // mode, then clear the marker so browsing/whole-file reads start at zero.
+        // Servers can support restart without FEAT. Clear the REST probe's offset afterward
+        // so the next whole-file read starts at zero.
         let restart = try await control.send("REST 1")
         switch restart.code {
         case 350:
@@ -227,8 +215,9 @@ actor FTPNetworkBackend: FTPBackend {
             var commandSent = false
             do {
                 try await withTaskCancellationHandler {
-                    // Start TCP immediately, but do not wait for data TLS before
-                    // RETR/LIST: servers may defer that handshake until then.
+                    // Some FTPS servers wait for RETR or LIST before starting
+                    // data TLS, so waiting for the handshake first can
+                    // deadlock.
                     if !configuration.security.usesTLS {
                         waitingForDataConnection = true
                         try await readiness.value
@@ -279,8 +268,8 @@ actor FTPNetworkBackend: FTPBackend {
     private func prepareIdleConnection() async throws {
         try Task.checkCancellation()
         guard !isClosed else { throw MediaTransportError.cancelled }
-        // A pending 226 and the ABOR response are indistinguishable on some
-        // servers. Never reuse that control stream after a partial transfer.
+        // Some FTP servers make a pending 226 indistinguishable from the ABOR reply, so a
+        // partial transfer leaves the control stream unsafe to reuse.
         if activeTransfer != nil { discardConnections() }
         if control == nil { try await connect() }
     }
@@ -350,7 +339,6 @@ actor FTPNetworkBackend: FTPBackend {
             )
         }
 
-        // Fallback: SIZE identifies a file; otherwise probe as a directory.
         let sizeReply = try await control.send("SIZE \(path)")
         if sizeReply.code == 213,
            let size = Int64(sizeReply.text.trimmingCharacters(in: .whitespaces)) {
@@ -362,7 +350,6 @@ actor FTPNetworkBackend: FTPBackend {
         guard cwd.isPositiveCompletion else {
             throw FTPProtocolError.unexpectedReply(code: cwd.code)
         }
-        // Restore the working directory to the root to avoid state drift.
         _ = try? await control.send("CWD \(target.rootPath)")
         return FTPBackendEntry(name: name, kind: .directory, size: nil, modifiedAt: nil)
     }
@@ -386,20 +373,8 @@ actor FTPNetworkBackend: FTPBackend {
 
     // MARK: - Ranged playback read
 
-    /// Drift detection over FTP (deliberate, documented policy):
-    ///
-    /// The filesystem-transport family fails closed if a file changes underneath
-    /// in-flight playback. FTP has no ETag and — unlike SMB's per-read fstat — no
-    /// cheap per-read stat: `SIZE`/`MDTM` are separate control commands that
-    /// cannot be issued while a `RETR` transfer occupies the control channel. So
-    /// FTP re-validates `SIZE`+`MDTM` and fails closed with `.sourceChanged` at
-    /// two boundaries — at `openSource` (see the filesystem) and again on **every
-    /// seek** (a discontiguous read restarts the transfer, so `validateSize` runs
-    /// before each new `REST`+`RETR`). It does **not** re-validate mid-contiguous
-    /// stream, because doing so would require aborting the active transfer. Net:
-    /// drift is caught at open and at each seek; a change during an uninterrupted
-    /// linear read cannot reliably detect same-size in-place edits. Length
-    /// changes and failed transfer completion are rejected separately.
+    /// RETR occupies the control channel, so SIZE and MDTM cannot run during a continuous
+    /// transfer. Revalidate at open and before each seek.
     func read(
         path: String,
         at offset: Int64,
@@ -454,8 +429,6 @@ actor FTPNetworkBackend: FTPBackend {
         let count = Int(min(Int64(length), active.expected.size - active.nextOffset))
         var accumulated = Data()
         while true {
-            // At the expected end, require actual EOF and the final reply even
-            // if the last payload receive did not carry the EOF flag.
             let remaining = max(1, count - accumulated.count)
             let (chunk, isComplete) = try await active.socket.receive(maximumLength: remaining)
             accumulated.append(chunk)
@@ -510,9 +483,6 @@ actor FTPNetworkBackend: FTPBackend {
         path.split(separator: "/").last.map(String.init) ?? path
     }
 
-    /// Extracts type/size/modify from an `MLST` reply. The fact line is
-    /// ` facts SP pathname` (leading space); `FTPReplyParser` has already
-    /// stripped the `250`/`250-` framing, so scan for the line carrying facts.
     private func parseMLSTFacts(_ text: String) -> FTPListing? {
         for line in text.split(separator: "\n") {
             let trimmed = String(line).trimmingCharacters(in: .whitespaces)

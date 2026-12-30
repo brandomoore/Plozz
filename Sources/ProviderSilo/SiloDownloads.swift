@@ -161,8 +161,8 @@ extension SiloProvider {
                                 codecs_audio: ["aac", "ac3", "eac3", "alac", "flac", "mp3", "opus", "dts", "truehd"],
                                 max_resolution: "\(maximumHeight ?? 2160)p",
                                 hdr: capabilitiesSnapshot.supportsHDR10 || capabilitiesSnapshot.supportsHLG))
-                // Creation has no replay receipt. A later retry lists the registry
-                // first; it never blindly repeats an uncertain POST.
+                // Silo issues no replay receipt for creation. Check the download
+                // registry before retrying a POST whose outcome is unknown.
                 let created: Created = try await client.request("/downloads", method: .post,
                                                                 body: JSONEncoder().encode(body), deviceID: deviceID)
                 guard created.items.count == 1 else { throw AppError.invalidResponse }

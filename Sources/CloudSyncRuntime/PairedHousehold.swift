@@ -40,8 +40,8 @@ extension SyncSecretsBundle {
 }
 
 extension SyncSetupService.ReceivedSetup {
-    /// Only persist the accounts authorized in the pairing ceremony. A descriptor
-    /// alone never grants access or moves an existing sign-in to a new endpoint.
+    /// A paired account descriptor alone neither grants access nor authorizes redirecting an
+    /// existing sign-in to another endpoint.
     @MainActor public func installAccounts(in store: any AccountPersisting, restrictingTo requested: String?,
                                           prepare: () throws -> Void) -> SyncSetupService.ApplyOutcome {
         var outcome = SyncSetupService.ApplyOutcome(expectedCredentialed: 0, addedCredentialed: 0, failedAccountIDs: [],

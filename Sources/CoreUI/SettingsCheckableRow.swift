@@ -2,18 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// One focusable, checkable row for the Settings detail pane — a leading optional
-/// icon, a title, and a trailing checkmark shown when `isChecked`.
-///
-/// Shared by both ``SettingsOptionList`` (single-select — Theme, Display Size,
-/// Music Player style) and ``SettingsCheckList`` (multi-select — the Customize
-/// Home row checklists), so the checkmark and focus-card look are identical
-/// everywhere and defined **once**. All heights come from the shared
-/// ``SettingsRowMetrics``, so at `.primary` prominence a checkable row is exactly
-/// as tall as a switch row on the same screen, and `.secondary` steps that down
-/// for child rows — matching selector rows of the same prominence.
-/// Subtitles use the shared focus-aware secondary style to remain readable on
-/// the inverted focus background.
 public struct SettingsCheckableRow: View {
     let title: Text
     var subtitle: Text? = nil
@@ -22,19 +10,10 @@ public struct SettingsCheckableRow: View {
     var subtitleLineLimit: Int? = 2
     var icon: String? = nil
     let isChecked: Bool
-    /// When false the row is dimmed and pulled out of the focus order (can't be
-    /// selected). `SettingsFocusButtonStyle` ignores `\.isEnabled`, so `.disabled`
-    /// alone wouldn't dim it — the opacity below supplies the disabled look.
     var isEnabled: Bool = true
-    /// Full weight (default) or a lighter child treatment — see
-    /// ``SettingsRowProminence``.
     var prominence: SettingsRowProminence = .primary
-    /// When false the row does NOT pull its leading edge outward — pass this
-    /// inside a bordered card so the focus card nests concentrically instead of
-    /// hugging the card's border. Default true (flush-left, for split panes).
     var flushLeading: Bool = true
     var size: SettingsRowSize = .standard
-    /// Owns mobile group insets; TV retains the group's clearance outside its focus target.
     var usesGroupInsets = false
     let action: () -> Void
     @Environment(\.settingsFormRowsFlushLeading) private var groupFlushLeading
@@ -62,9 +41,6 @@ public struct SettingsCheckableRow: View {
         self.action = action
     }
 
-    // ``SettingsRowLabel`` insets content horizontally; cancel the leading inset
-    // (unless `flushLeading` is off) so titles line up flush-left with the pane
-    // heading while the focus card still bleeds outward symmetrically.
     private var labelInset: CGFloat { SettingsRowMetrics.horizontalPadding }
 
     private var rowSpacing: CGFloat { SettingsRowMetrics.spacing(prominence) }

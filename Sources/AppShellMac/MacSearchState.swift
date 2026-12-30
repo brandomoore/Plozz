@@ -5,7 +5,6 @@ import Foundation
 import Observation
 import SeerService
 
-/// The browser lives for one signed-in library, unlike its replaceable destination stacks.
 @MainActor @Observable
 final class MacSearchState {
     var focusRequest = 0

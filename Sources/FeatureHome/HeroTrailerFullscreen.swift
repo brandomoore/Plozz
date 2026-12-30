@@ -130,8 +130,6 @@ private struct TrailerFullscreenModifier: ViewModifier {
                 if direction == .up { _ = openTrailer(showingControls: true) }
             }
             .background {
-                // Nested Home hosts can swallow SwiftUI move commands. Observe
-                // only the native focus region without consuming navigation.
                 if enabled {
                     TVFocusActivityObserver(onActivity: {}, onUp: { _ = openTrailer(showingControls: true) })
                 }
@@ -236,8 +234,8 @@ struct TrailerFullscreenPresentation: UIViewControllerRepresentable {
             let player = factory.make(controller.player, surface, title, request.showsControls) { [weak self] in
                 self?.clearRequest()
             }
-            // Keep the SwiftUI owner mounted so binding changes and profile
-            // revocation can dismiss the borrowed player while it is visible.
+            // Keep the SwiftUI owner mounted so profile revocation can dismiss the
+            // borrowed player while it is visible.
             player.modalPresentationStyle = .overFullScreen
             player.modalTransitionStyle = .crossDissolve
             presented = (request.id, player)

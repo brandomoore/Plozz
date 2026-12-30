@@ -51,8 +51,6 @@ struct LiveTVMultiviewTouchChrome: View {
                 .padding(.bottom, 8)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolbarHeight = $0 }
         }
-        // The player canvas is physical-screen sized. Its parent passes the
-        // original safe area before expanding that canvas under system chrome.
         .padding(safeAreaInsets)
         .onGeometryChange(for: Bool.self) { $0.size.height > $0.size.width } action: { isPortrait = $0 }
         .foregroundStyle(.white)

@@ -2,24 +2,7 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Syncs the universal watchlist to Simkl's "plan to watch" list.
-///
-/// Simkl already scrobbled what the viewer *watched*; without this it could not
-/// carry what they planned to watch, which is most of what a watchlist is for.
-/// That mattered more once Trakt's API moved behind a paid tier: Simkl is the
-/// free equivalent, and it could only replace Trakt if it did both halves.
-///
-/// Modelled on ``TraktWatchlistDestination`` and deliberately shaped the same, so
-/// the two read as one idea with two backends rather than two integrations that
-/// happen to overlap. The differences are Simkl's, not ours:
-///
-/// - Simkl issues a **non-expiring access token** with no refresh token, so token
-///   handling is a load rather than Trakt's refresh dance.
-/// - Movies and shows are **separate endpoints**, so a read is two calls.
-/// - Removal is `remove-from-list` rather than a list-scoped delete, which takes
-///   the title off every list it is on. That is the honest match for "the viewer
-///   removed this from their watchlist" — the alternative, leaving it filed under
-///   a different list, would silently keep something they took away.
+/// Simkl’s remove-from-list operation removes the title from every list, not just Plan to Watch.
 public actor SimklWatchlistDestination:
     WatchlistDestination, WatchlistReconciliationScopedApplying {
     public nonisolated let id: WatchlistDestinationID
@@ -29,11 +12,6 @@ public actor SimklWatchlistDestination:
         } ?? "disconnected"
         return id.rawValue + "#" + identity
     }
-    /// `trakt` and `plex` are absent on purpose: they identify a title only
-    /// within those services. The anime catalogues ARE included — Simkl indexes
-    /// AniList/MAL/AniDB ids as well as the film-and-TV ones, which is what makes
-    /// it the one destination able to place an anime series by any identity the
-    /// viewer's library happens to carry.
     public nonisolated let capabilities = WatchlistDestinationCapabilities(
         readable: true,
         writable: true,
@@ -92,9 +70,6 @@ public actor SimklWatchlistDestination:
                 providerOrder: $0.offset
             )
         }
-        // Modern entries carry an authoritative add time. Simkl documents that
-        // legacy entries may omit it; those sort after dated entries, with a
-        // stable identity order rather than a false claim about their chronology.
         return (movieEntries + showEntries).sorted {
             switch ($0.addedAt, $1.addedAt) {
             case let (left?, right?) where left != right:
@@ -195,17 +170,12 @@ public actor SimklWatchlistDestination:
         } catch AppError.unauthorized {
             throw WatchlistDestinationError.authenticationRequired
         } catch AppError.rateLimited(let retryAfter) {
-            // Answering a throttle with more requests is the one response
-            // guaranteed to make it worse; this parks the whole destination.
             throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
         } catch {
             throw WatchlistDestinationError.transient
         }
     }
 
-    /// Simkl's token does not expire and has no refresh, so this is a load rather
-    /// than Trakt's refresh path. A missing token means the viewer never connected
-    /// or has disconnected — `authenticationRequired`, not a failure to retry.
     private func accessToken() throws -> String {
         guard let tokens = tokenStore.load() else {
             throw WatchlistDestinationError.authenticationRequired
@@ -266,8 +236,6 @@ public actor SimklWatchlistDestination:
     private static func ids(_ externalID: WatchlistExternalID) -> SimklIDs {
         switch externalID.namespace {
         case .imdb:
-            // Same shape guard as Trakt's: an id that isn't `tt` + digits is not an
-            // IMDb id, and sending it would have the service match nothing at best.
             guard externalID.value.hasPrefix("tt"),
                   !externalID.value.dropFirst(2).isEmpty,
                   externalID.value.dropFirst(2).allSatisfy(\.isNumber)
@@ -284,7 +252,6 @@ public actor SimklWatchlistDestination:
         case .aniDB:
             return SimklIDs(anidb: Int(externalID.value))
         case .trakt, .plex, .wetrakr:
-            // Not identifiers Simkl knows about.
             return SimklIDs()
         }
     }
@@ -327,8 +294,6 @@ public actor SimklWatchlistDestination:
 }
 
 extension SimklWatchlistDestination: DroppedShowDestination {
-    /// Shows and anime on the Dropped list. Simkl doesn't say when they were
-    /// dropped, so the entries carry no date.
     public func fetchDroppedShows() async throws -> [DroppedShowEntry] {
         let generation = tokenStore.authorizationGeneration
         let token = try accessToken()
@@ -356,7 +321,6 @@ extension SimklWatchlistDestination: DroppedShowDestination {
         }
     }
 
-    /// Moves the show to Dropped, or back to Watching.
     public func applyDropped(
         _ dropped: Bool, to binding: WatchlistDestinationBinding, expectedReconciliationScope: String
     ) async throws {

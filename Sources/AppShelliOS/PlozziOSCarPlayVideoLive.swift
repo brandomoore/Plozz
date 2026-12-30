@@ -388,7 +388,6 @@ final class CarPlayLiveCatalog {
     }
 }
 
-/// CarPlay hands system playback controls to the shared phone tuner and live player, never to a raw stream URL.
 @MainActor
 final class PlozziOSCarPlayVideoLivePlayer {
     private struct ArtworkKey: Equatable {
@@ -440,7 +439,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
         guard let finished, !stopped else { return }
         let app = catalog.browser.app
         guard authorized else { finished(true); return }
-        // The hold protects catalog identity across players; only the provider can decide tuner availability.
         HandoffDiagnostics.emit("homeview LIVE_TV tuneBegin")
         hold.update(true)
         catalog.onPlayerInvalidated = { [weak self] in self?.finished?(false) }
@@ -486,8 +484,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
                 })
             self.player = player
             guard authorized else { finished(true); return }
-            // HomeView owns the display surface. Register the AVPlayer when created,
-            // rather than waiting for load or a phone-side first-frame report.
             engine.onPresentationLayerChanged = { [weak self] in
                 guard let self, self.bindSystemOutput() else { return }
                 self.publish()
@@ -534,8 +530,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
 
     private func bindSystemOutput() -> Bool {
         guard authorized, let avPlayer = engine?.nowPlayingPlayer else { return false }
-        // Leave the decoder muted, including after a retry or programme boundary.
-        // Only the AVPlayer registered for system presentation may become audible.
         nowPlaying.bind(player: avPlayer)
         if boundPlayer !== avPlayer {
             boundPlayer = avPlayer

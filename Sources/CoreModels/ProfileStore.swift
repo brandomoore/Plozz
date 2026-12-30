@@ -4,93 +4,35 @@ import Observation
 import OSLog
 #endif
 
-/// Persists the household's `Profile`s, the active profile selection, and each
-/// profile's chosen subset of the shared account pool.
-///
-/// All data here is **non-secret** and lives in `UserDefaults` (mirroring the
-/// other settings stores). Tokens and the account pool itself stay
-/// household-global in `FeatureAuth.AccountStore`; a profile only records *which*
-/// `Account.id`s it uses.
-///
-/// The first/default profile is the one created by `migrateLegacyIfNeeded()` on
-/// upgrade. It uses a `nil` settings namespace (see `Profile.settingsNamespace`)
-/// so an existing install keeps its theme/spoiler/caption/diagnostics settings
-/// without a copy step, and falls back to the legacy global active-account set
-/// when it has no explicitly-stored one.
 public protocol ProfilePersisting: Sendable {
-    /// All profiles, in stable (created-at) order.
     func loadProfiles() -> [Profile]
     func readProfiles() throws -> [Profile]
-    /// Replaces the full profile list.
     func saveProfiles(_ profiles: [Profile])
     func readSourceMigration() throws -> ProfileSourceMigration?
     func writeSourceMigration(_ migration: ProfileSourceMigration) throws
-    /// The selected profile id, if one was persisted.
     func activeProfileID() -> String?
     func activeProfileID(in roster: [Profile]) -> String?
-    /// Persists (or clears) the selected profile id.
     func setActiveProfileID(_ id: String?)
-    /// When each profile was last opened **on this device**, keyed by profile id.
-    /// Missing entries mean "never opened here".
     func lastUsedDates() -> [String: Date]
-    /// Stamps a profile as opened on this device, now.
     func markProfileUsed(_ profileID: String, at date: Date)
-    /// The account-id subset this profile uses, or `nil` if it never set one
-    /// (callers then fall back to the household default).
     func activeAccountIDs(forProfile profileID: String) -> [String]?
-    /// Only a confirmed absent selection returns nil; storage/decoding failures throw.
     func readActiveAccountIDs(forProfile profileID: String) throws -> [String]?
-    /// Records the account-id subset for a profile.
     func setActiveAccountIDs(_ ids: [String], forProfile profileID: String)
-    /// Remove a profile's explicit account selection (revert to "never chose" = all).
     func clearActiveAccountIDs(forProfile profileID: String)
-    /// One-time bootstrap: if no profiles exist yet, create a single default
-    /// profile (seeded from `defaultName`/`defaultActiveAccountIDs`) and make it
-    /// active. Idempotent; returns the profile list after running.
     @discardableResult
     func migrateLegacyIfNeeded(defaultName: String, defaultActiveAccountIDs: [String]) -> [Profile]
 
     // MARK: Household preferences
-    //
-    // These live alongside the shared profile list. Startup sign-in is a
-    // separate device preference owned by AppRuntime.
 
-    /// Which profile owns the UN-NAMESPACED settings keys, or `nil` when nobody
-    /// does.
-    ///
-    /// Settings are stored per profile as `base.<profileID>`, except for one
-    /// profile whose keys are the bare `base` (see ``SettingsKey/scoped(_:namespace:)``).
-    /// Which profile that is used to be DERIVED — the sentinel default, else
-    /// whichever profile happened to sort first — so deleting the first profile
-    /// would have silently handed its stored settings to whoever became first
-    /// next. That is why deletion was refused outright.
-    ///
-    /// Recording the owner makes it stable: the answer no longer moves when the
-    /// list does, so any profile can be deleted without another inheriting its
-    /// settings.
     func rootNamespaceOwnerID() -> String?
-    /// Persists (or clears with `nil`) the owner of the un-namespaced keys.
     func setRootNamespaceOwnerID(_ id: String?)
 
-    /// Whether the one-time first-run profile setup (seed the default profile
-    /// from the first sign-in, then confirm it) has completed. Household-wide,
-    /// so signing out of everything and re-adding a server never re-seeds a
-    /// profile the user has since customized.
     func firstRunProfileSetupComplete() -> Bool
-    /// Persists whether the one-time first-run profile setup has completed.
     func setFirstRunProfileSetupComplete(_ value: Bool)
 
-    /// The household's Parental PIN, or `nil` when none is set (the default).
-    ///
-    /// Household-wide by design — see ``ParentalPIN``. Stored beside the profile
-    /// list so every Apple TV system user sees the same value.
     func parentalPIN() -> ParentalPIN?
-    /// Persists (or clears with `nil`) the household's Parental PIN.
     func setParentalPIN(_ value: ParentalPIN?)
 
-    /// Debug-only: wipes all household profile state (profiles, the active
-    /// selection, household preference overrides, and the first-run flag) so
-    /// the next launch behaves like a brand-new install.
     func resetForDebugging()
     func resetForSyncErasure() throws
 }
@@ -105,8 +47,6 @@ extension ProfilePersisting {
     public func writeSourceMigration(_ migration: ProfileSourceMigration) throws {
         throw ProfilesModel.AccountSelectionError.unavailable
     }
-    // Default no-op implementations so optional stores (tests/previews) do not
-    // need to opt into the household-preferences additions to keep compiling.
     public func firstRunProfileSetupComplete() -> Bool { false }
     public func setFirstRunProfileSetupComplete(_ value: Bool) {}
     public func parentalPIN() -> ParentalPIN? { nil }
@@ -121,7 +61,6 @@ extension ProfilePersisting {
     }
 }
 
-/// Installation-local cutover evidence. IDs only; never credentials or source URLs.
 public struct ProfileSourceMigration: Codable, Equatable, Sendable {
     var pending: [String: [String]]
     var recoveryProfileID: String?
@@ -130,15 +69,10 @@ public struct ProfileSourceMigration: Codable, Equatable, Sendable {
 
 public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
     private let defaults: UserDefaults
-    /// When non-nil, the **shared** bits (profile list + per-profile active
-    /// accounts) live here instead of `UserDefaults`. In production this is the
-    /// user-independent Keychain so the household's profile set is visible to
-    /// every Apple TV system user; the active *selection* stays per-user in
-    /// `UserDefaults`. `nil` (tests/previews) keeps the all-`UserDefaults`
-    /// behavior.
+    /// Apple TV partitions UserDefaults by system user. Share the household roster and
+    /// memberships through Keychain, but keep the active selection per user.
     private let secureStore: SecureStoring?
     private let lock = NSLock()
-    /// Guards the one-time `UserDefaults` → shared store migration.
     private var didMigrateShared = false
     #if canImport(OSLog)
     private static let logger = Logger(subsystem: "com.plozz.app", category: "profiles")
@@ -149,24 +83,12 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
     private let pendingSharedMembershipKeysKey = "com.plozz.profiles.pendingSharedMembershipKeys"
     private let activeProfileIDKey = "com.plozz.profiles.activeID"
     private let perProfileActiveAccountsPrefix = "com.plozz.profile.activeAccounts."
-    /// Retired picker preference, retained only for the debug reset.
     private let legacyAskOnStartupKey = "com.plozz.profiles.askOnStartup"
-    /// Per-device recency map, so the picker can lead with whoever watches here.
-    ///
-    /// Deliberately NOT on `Profile` and NOT synced: "who used this Apple TV
-    /// last" is a fact about this device, and syncing it would also mean every
-    /// profile switch published a record — churn on a channel whose whole design
-    /// depends on writes being genuine edits.
     private let lastUsedKey = "com.plozz.profiles.lastUsed"
-    /// Retired household flag ("Profiles are turned on"). Profiles are now always
-    /// on, so nothing reads this — it's kept only so `resetForDebugging` purges
-    /// the value left behind by older installs.
     private let legacyProfilesEnabledKey = "com.plozz.profiles.enabled"
     private let firstRunSetupKey = "com.plozz.profiles.firstRunSetupComplete"
     private let parentalPINKey = "com.plozz.profiles.parentalPIN"
     private let rootNamespaceOwnerKey = "com.plozz.profiles.rootNamespaceOwner"
-    /// Stable id assigned to the migrated default profile so its identity is the
-    /// same across launches and its `isDefault` status is unambiguous.
     public static let defaultProfileID = "com.plozz.profile.default"
 
     public init(defaults: UserDefaults = .standard, secureStore: SecureStoring? = nil) {
@@ -184,7 +106,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     // MARK: Profiles
 
-    /// Read-only installation evidence, before bootstrap creates a default.
     public func hasPersistedProfiles() throws -> Bool {
         lock.lock(); defer { lock.unlock() }
         if try defaultsDataLocked(profilesKey) != nil { return true }
@@ -222,8 +143,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let data = try JSONEncoder().encode(migration)
         if let secureStore {
-            // Until the shared roster has committed, the per-user defaults still
-            // own its memberships. Never publish a household-wide cutover then.
             guard ensureSharedMigratedLocked() == nil, didMigrateShared else {
                 throw CocoaError(.fileWriteUnknown)
             }
@@ -259,8 +178,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         var raw = (defaults.dictionary(forKey: lastUsedKey) as? [String: Double]) ?? [:]
         raw[profileID] = date.timeIntervalSince1970
-        // Drop entries for profiles that no longer exist so the map can't grow
-        // without bound across a long-lived install.
         let known = Set(loadProfilesLocked().map(\.id))
         raw = raw.filter { known.contains($0.key) }
         defaults.set(raw, forKey: lastUsedKey)
@@ -346,8 +263,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         writeSharedBool(value, forKey: firstRunSetupKey)
     }
 
-    /// Stored beside the profile list (the shared/secure store), so the whole
-    /// household sees one PIN rather than one per Apple TV system user.
     public func parentalPIN() -> ParentalPIN? {
         try? readParentalPIN()
     }
@@ -435,8 +350,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     private func writeSharedBool(_ value: Bool?, forKey key: String) {
         guard let value else {
-            // Clearing: best-effort. Defaults path stores plain Data, secure
-            // path stores a string — wipe whichever applies.
             if let secureStore {
                 try? secureStore.removeValue(for: key)
             } else {
@@ -458,8 +371,8 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         let existing: [Profile]
         if let secureStore {
             let legacyData = ensureSharedMigratedLocked()
-            // An unavailable shared read is not an empty household. In particular,
-            // do not retry during save and replace a newly recovered roster.
+            // A failed shared read is not an empty household. Retrying during a save
+            // can overwrite a recovered roster with a new default.
             guard didMigrateShared || legacyData != nil else { return [] }
             do {
                 let data = try legacyData ?? secureStore.readString(for: profilesKey).map { Data($0.utf8) }
@@ -483,14 +396,10 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
             id: Self.defaultProfileID,
             name: defaultName,
             createdAt: Date(timeIntervalSince1970: 0), // sorts first, ahead of any later profile
-            // A fresh household's first profile gets a fun random emoji rather
-            // than a plain symbol (a signed-in account photo, when present, is
-            // layered on later by `seedDefaultProfileIdentity` and wins).
             avatarEmoji: Profile.randomAvatarEmoji()
         )
         profile.avatarPhotoDeclined = false
         saveProfilesLocked([profile])
-        // Creating the household default isn't a selection by this Apple TV user.
         if !defaultActiveAccountIDs.isEmpty {
             if let data = try? JSONEncoder().encode(defaultActiveAccountIDs) {
                 setSharedData(data, forKey: accountsKey(profile.id))
@@ -520,8 +429,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     // MARK: Shared-store routing
 
-    /// Reads a shared blob from the `SecureStoring` (production) or `UserDefaults`
-    /// (tests/previews, when no secure store is injected).
     private func sharedData(forKey key: String) -> Data? {
         if let secureStore {
             if isMigratedProfileKey(key), ensureSharedMigratedLocked() != nil {
@@ -536,7 +443,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         if let secureStore {
             if isMigratedProfileKey(key) {
                 if ensureSharedMigratedLocked() != nil {
-                    // Until the roster commits, the retained legacy copy remains authoritative.
                     defaults.set(data, forKey: key)
                     return
                 }
@@ -562,11 +468,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         else { defaults.removeObject(forKey: key) }
     }
 
-    /// One-time copy of an existing install's profile set from per-user
-    /// `UserDefaults` into the shared `SecureStoring`, so every Apple TV system
-    /// user sees the same household profiles once the `user-management`
-    /// entitlement starts partitioning `UserDefaults`. The active *selection*
-    /// stays per-user and is intentionally not migrated. Caller holds `lock`.
     private func isMigratedProfileKey(_ key: String) -> Bool {
         key == profilesKey || key.hasPrefix(perProfileActiveAccountsPrefix)
     }
@@ -578,8 +479,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
                 .filter { $0.hasPrefix(perProfileActiveAccountsPrefix) })
     }
 
-    /// Returns the authoritative legacy roster if shared writes are unavailable.
-    /// A failed shared read is not proof of absence and must never start migration.
     private func ensureSharedMigratedLocked() -> Data? {
         guard !didMigrateShared, let secureStore else { return nil }
         var legacyData: Data?
@@ -595,19 +494,15 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
             let profiles = try JSONDecoder().decode([Profile].self, from: data)
             legacyData = data
             let membershipKeys = sharedMigrationMembershipKeys(for: profiles)
-            // Includes memberships delivered before their profile and pending clears
-            // of partial writes. Keep the key journal until the roster commits.
             defaults.set(membershipKeys.sorted(), forKey: pendingSharedMembershipKeysKey)
             for key in membershipKeys.sorted() {
                 if let accData = try defaultsDataLocked(key) {
                     _ = try JSONDecoder().decode([String].self, from: accData)
                     try secureStore.setString(String(decoding: accData, as: UTF8.self), for: key)
                 } else {
-                    // A retry must also clear a partially copied selection removed locally.
                     try secureStore.removeValue(for: key)
                 }
             }
-            // Commit the roster last: its presence means all memberships were copied.
             try secureStore.setString(String(decoding: data, as: UTF8.self), for: profilesKey)
             didMigrateShared = true
             for key in membershipKeys { defaults.removeObject(forKey: key) }
@@ -623,13 +518,6 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
     }
 }
 
-/// Observable wrapper the app's composition root holds. It exposes the profile
-/// list + the active profile and the household mutations (add/rename/remove/
-/// select), persisting every change through a `ProfilePersisting`.
-///
-/// It does **not** own settings or accounts — `AppState` reacts to
-/// `activeProfile` changes to rebuild the per-profile settings models and
-/// recompute the active account subset.
 @MainActor
 @Observable
 public final class ProfilesModel {
@@ -643,14 +531,13 @@ public final class ProfilesModel {
             #endif
         }
     }
-    /// A last-known profile held during split cloud delivery must not recreate
-    /// its deleted cloud record while the remaining roster is still arriving.
+    /// Cloud deletions can arrive before the rest of the roster. Publishing a temporarily
+    /// retained profile would recreate its deleted record.
     public var profilesForSync: [Profile] { profiles.filter { $0.pendingSyncedDeletion != true } }
     public var pendingSyncedDeletionProfileIDs: Set<String> {
         Set(profiles.filter { $0.pendingSyncedDeletion == true }.map(\.id))
     }
     private var accountSelections: [String: [String]] = [:]
-    /// A failed write is not recovered by reading the *old* grant successfully.
     private var unconfirmedEdits: [String: [String]] = [:]
     private var unconfirmedClears: Set<String> = []
     private var sourceMigration: ProfileSourceMigration?
@@ -669,9 +556,6 @@ public final class ProfilesModel {
     private static let logger = Logger(subsystem: "com.plozz.app", category: "profiles")
     #endif
 
-    /// Which profile owns the un-namespaced settings keys, or `nil` when that
-    /// profile has been deleted and nobody does.
-    /// See ``ProfilePersisting/rootNamespaceOwnerID()``.
     @ObservationIgnored
     public private(set) var rootNamespaceOwnerID: String?
     public private(set) var activeProfileID: String {
@@ -690,7 +574,6 @@ public final class ProfilesModel {
         return unlockedProfileLocks[id] == lock
     }
 
-    /// Keeps proof only until the active profile changes, including sync/deletion fallbacks.
     public func noteProfileUnlocked(_ id: String) {
         unlockedProfileLocks[id] = profiles.first(where: { $0.id == id })?.lock
     }
@@ -698,35 +581,15 @@ public final class ProfilesModel {
     public func forgetProfileUnlock(_ id: String) {
         unlockedProfileLocks[id] = nil
     }
-    /// Distinguishes a stored selection from the in-memory fallback. Neither
-    /// grants access to a protected profile.
     public private(set) var hasRememberedSelection: Bool
-    /// The household's Parental PIN, or `nil` when none is set.
-    ///
-    /// Its presence is the single switch between the two things a Kids Profile
-    /// can be: without it, Kids is *curation* (a simpler page, household
-    /// settings hidden) and nothing is gated; with it, Kids is *enforcement*.
-    /// Deriving both behaviours from one optional is what stops a setting ever
-    /// being locked behind a key nobody holds.
-    ///
-    /// Read from the household's FIRST profile, which is where it's stored so it
-    /// syncs — see ``Profile/parentalPIN``. Falls back to the device-local store
-    /// for a PIN written before it synced, so upgrading doesn't silently unlock
-    /// a household.
     public var parentalPIN: ParentalPIN? {
         profiles.first?.parentalPIN ?? legacyLocalParentalPIN
     }
 
-    /// A Parental PIN written by a build that kept it device-local. Migrated onto
-    /// the first profile the next time one is set, and read until then.
     @ObservationIgnored private var legacyLocalParentalPIN: ParentalPIN?
 
     private let store: ProfilePersisting
 
-    /// - Parameters:
-    ///   - defaultName: name for the default profile created on first run.
-    ///   - defaultActiveAccountIDs: the household's existing active account set,
-    ///     inherited by the default profile.
     public convenience init(
         store: ProfilePersisting = ProfileStore(),
         defaultName: String = "Me",
@@ -742,8 +605,6 @@ public final class ProfilesModel {
     public convenience init(preparingForLaunch store: ProfileStore) throws {
         let roster = store.migrateLegacyIfNeeded(defaultName: "Me", defaultActiveAccountIDs: [])
         guard let anchor = roster.first else { throw AccountSelectionError.unavailable }
-        // A revision (including an explicit removal) supersedes the legacy PIN.
-        // Without one, a failed legacy read cannot be treated as an absent PIN.
         let pin = anchor.effectiveParentalPINRevision == nil ? try store.readParentalPIN() : store.parentalPIN()
         self.init(store: store, migrated: roster, legacyPIN: pin)
         #if os(tvOS)
@@ -757,13 +618,6 @@ public final class ProfilesModel {
         let remembered = store.activeProfileID(in: migrated)
         self.hasRememberedSelection = remembered != nil
         self.activeProfileID = remembered ?? migrated.first?.id ?? ProfileStore.defaultProfileID
-        // Capture who owns the un-namespaced keys, ONCE, and keep it.
-        //
-        // Seeded with the answer the old derived rule would have given — the
-        // sentinel default if the household has it, else whichever profile sorts
-        // first — so every existing profile keeps reading exactly the settings it
-        // was already reading. No keys move; only the question "who owns them"
-        // stops being recomputed from list position.
         if let stored = store.rootNamespaceOwnerID(),
            migrated.contains(where: { $0.id == stored && $0.pendingSyncedDeletion != true }) {
             self.rootNamespaceOwnerID = stored
@@ -773,9 +627,6 @@ public final class ProfilesModel {
             self.rootNamespaceOwnerID = inherited?.id
             if let id = inherited?.id { store.setRootNamespaceOwnerID(id) }
         } else {
-            // A stored owner that is no longer in the household: it was deleted.
-            // Nobody inherits it — the bare keys stay abandoned rather than
-            // becoming some other profile's settings.
             self.rootNamespaceOwnerID = nil
         }
         self.legacyLocalParentalPIN = legacyPIN
@@ -783,23 +634,12 @@ public final class ProfilesModel {
         migrateLocalParentalPINIfNeeded()
     }
 
-    /// Moves a Parental PIN written by a build that kept it device-local onto the
-    /// synced anchor, so it starts reaching the household's other devices.
-    ///
-    /// Without this the PIN would sit in local storage forever and only sync if
-    /// someone happened to set it again — the household would look protected on
-    /// one device and be wide open on the rest, which is the worst of both.
     private func migrateLocalParentalPINIfNeeded() {
         guard let local = legacyLocalParentalPIN, var anchor = profiles.first else { return }
 
-        // A revision means the household has already DECIDED about the PIN —
-        // set it, changed it, or deliberately removed it. `parentalPIN == nil`
-        // alone can't tell "never had one" from "removed", so migrating on that
-        // would resurrect a PIN the user had just deleted (and, because the
-        // migration advances the revision, it would beat the deletion on every
-        // other device too).
+        // A nil PIN with a revision records a deliberate removal. Importing a local PIN
+        // would override that deletion across devices.
         guard anchor.parentalPIN == nil, anchor.effectiveParentalPINRevision == nil else {
-            // The decision has been made elsewhere; this copy is now noise.
             legacyLocalParentalPIN = nil
             store.setParentalPIN(nil)
             return
@@ -808,16 +648,13 @@ public final class ProfilesModel {
         anchor.replaceParentalPIN(with: local)
         update(anchor)
 
-        // Only drop the local copy once the PIN is DURABLE. Checking the
-        // in-memory `profiles` proves nothing — it's the value we just assigned —
-        // and `saveProfiles` swallows a Keychain failure, so a failed write would
-        // otherwise leave the household with no PIN anywhere.
+        // saveProfiles can silently fail a Keychain write. Read back the saved PIN before
+        // discarding the only local copy.
         guard store.loadProfiles().first?.parentalPIN != nil else { return }
         legacyLocalParentalPIN = nil
         store.setParentalPIN(nil)
     }
 
-    /// The currently-selected profile (falls back to the first profile).
     public var activeProfile: Profile {
         profiles.first { $0.id == activeProfileID } ?? profiles.first
             ?? Profile(id: ProfileStore.defaultProfileID, name: "Me")
@@ -825,66 +662,27 @@ public final class ProfilesModel {
 
     // MARK: Parental controls
 
-    /// Sets or clears the household's Parental PIN.
-    ///
-    /// Written to the first profile so it syncs to every device — a parental
-    /// control that applied on one device only wouldn't control anything.
-    /// Advances a field-level revision so an unrelated edit arriving from a
-    /// stale device can't erase it.
-    ///
-    /// Clearing it doesn't touch any Kids Profile: those stay on, they simply
-    /// stop being enforced. That's deliberate — "I don't need the PIN any more"
-    /// shouldn't silently hand a child the household settings back.
-    /// - Returns: `false` when there was no profile to anchor the PIN to, so a
-    ///   caller can't report success while leaving the household unprotected.
     @discardableResult
     public func setParentalPIN(_ pin: ParentalPIN?) -> Bool {
         guard var anchor = profiles.first else { return false }
         anchor.replaceParentalPIN(with: pin)
         update(anchor)
-        // The device-local copy is now redundant; clear it so the synced value is
-        // the only source and a stale local one can't resurrect a removed PIN.
         legacyLocalParentalPIN = nil
         store.setParentalPIN(nil)
         return true
     }
 
-    /// Whether `pin` is the household's Parental PIN. `false` when none is set,
-    /// so a caller can never be tricked into treating "no PIN" as "any PIN".
     public func matchesParentalPIN(_ pin: String) -> Bool {
         guard let parentalPIN else { return false }
         return parentalPIN.matches(pin: pin)
     }
 
-    /// Whether a Kids Profile's restrictions are actually being enforced.
-    ///
-    /// The single rule the whole feature turns on: a Kids Profile restricts
-    /// nothing until the household has a Parental PIN. Without one there is no
-    /// key, so gating a setting would strand it — and the child could switch to
-    /// an unlocked grown-up profile anyway, which makes the gate theatre.
     public var enforcesKidsRestrictions: Bool { parentalPIN != nil }
 
-    /// Whether profile MANAGEMENT — creating, editing or deleting profiles — is
-    /// currently withheld.
-    ///
-    /// True only from inside an enforced Kids Profile. Creating a profile
-    /// *switches into it*, so an ungated "Add Profile" was a complete bypass:
-    /// a child could make an ordinary profile and land in it unrestricted,
-    /// never touching the switch gate. Editing is withheld for the same reason —
-    /// the editor reaches the Kids flag, the profile lock and Delete.
-    ///
-    /// A grown-up manages profiles from their own profile; getting there already
-    /// costs the Parental PIN, so nothing is unreachable — it just can't be
-    /// reached from inside the child's profile.
     public var managementRequiresParentalPIN: Bool {
         activeProfile.isKids && enforcesKidsRestrictions
     }
 
-    /// Whether `profile` may change who it watches as, which libraries it sees,
-    /// its own Kids flag, and its own Profile Lock.
-    ///
-    /// The one predicate every surface asks, so a new screen can't accidentally
-    /// expose an escalation route the others close.
     public func canEditRestrictedSettings(of profile: Profile) -> Bool {
         Self.canEditRestrictedSettings(of: profile, parentalPIN: parentalPIN)
     }
@@ -893,12 +691,6 @@ public final class ProfilesModel {
         !(profile.isKids && parentalPIN != nil)
     }
 
-    /// Whether switching from `from` to `to` has to be authorised first.
-    ///
-    /// Only leaving a Kids Profile asks. Switching between grown-up profiles
-    /// stays free, so the PIN costs the adults nothing in normal use while still
-    /// closing the one route that matters: the child walking out of their own
-    /// profile into an unrestricted one.
     public func requiresParentalPIN(switchingFrom from: Profile, to: Profile) -> Bool {
         Self.requiresParentalPIN(switchingFrom: from, to: to, parentalPIN: parentalPIN)
     }
@@ -907,24 +699,14 @@ public final class ProfilesModel {
         parentalPIN != nil && from.isKids && !to.isKids
     }
 
-    /// Whether `profile` is the default/primary one (drives `nil`-namespaced
-    /// settings so the original keys are reused).
-    /// Whether this profile owns the un-namespaced settings keys.
-    ///
-    /// A stored answer, not a derived one. It used to be "the sentinel default,
-    /// or else whoever sorts first", which made the owner move when the list
-    /// did: deleting the first profile would have handed its settings to the
-    /// next one. See ``ProfilePersisting/rootNamespaceOwnerID()``.
     public func isDefault(_ profile: Profile) -> Bool {
         profile.id == rootNamespaceOwnerID
     }
 
-    /// The settings namespace for the active profile.
     public var activeNamespace: String? {
         activeProfile.settingsNamespace(isDefault: isDefault(activeProfile))
     }
 
-    /// Switches the active profile (no-op for an unknown id).
     public func select(_ id: String) {
         guard profiles.contains(where: { $0.id == id }) else { return }
         activeProfileID = id
@@ -933,13 +715,6 @@ public final class ProfilesModel {
         store.markProfileUsed(id, at: Date())
     }
 
-    /// Profiles ordered for pickers/settings: the restored active profile is
-    /// always first, then everyone else by most-recent use, then never-used
-    /// profiles in creation order.
-    ///
-    /// Recency beats creation order because the picker's job is to make the
-    /// likely choice the nearest one — on a shared Apple TV that's whoever used
-    /// it last, and tvOS opens focus on the leading tile.
     public var profilesByRecency: [Profile] {
         let used = store.lastUsedDates()
         return profiles.enumerated().sorted { lhs, rhs in
@@ -954,7 +729,6 @@ public final class ProfilesModel {
         }.map(\.element)
     }
 
-    /// Adds a profile and returns it. New profiles are *not* auto-selected.
     @discardableResult
     public func add(
         name: String,
@@ -973,11 +747,6 @@ public final class ProfilesModel {
         avatarEmoji: String? = nil,
         avatarEmojiColorIndex: Int? = nil,
         avatarPhotoDeclined: Bool? = nil,
-        /// Set at CREATION, not by a follow-up `update`, so the profile is never
-        /// durably present without it. A second write can fail (or the app can be
-        /// killed between the two), and a persisted profile with no gate inherits
-        /// every server and imports the household's watchlist on next launch —
-        /// the exact leak the gate exists to stop. See `Profile.isAwaitingSetup`.
         isAwaitingSetup: Bool? = nil,
         isKidsProfile: Bool? = nil,
         plexHomeImportIdentity: PlexHomeImportIdentity? = nil
@@ -1002,11 +771,9 @@ public final class ProfilesModel {
         profile.avatarPhotoDeclined = avatarPhotoDeclined
         profile.isAwaitingSetup = isAwaitingSetup
         profile.excludesLegacySourceInheritance = true
-        // Through the revisioned setter, so a profile is never born with a Kids
-        // flag that a stale peer could clear.
         profile.replaceKidsProfile(with: isKidsProfile)
-        // Store even an empty selection before publishing the profile. A new
-        // locally created profile must never be mistaken for an inherited one.
+        // Persist even an empty selection before publishing the profile so it cannot be
+        // mistaken for one that inherits household sources.
         setActiveAccountIDs(activeAccountIDs, for: profile.id)
         guard !unconfirmedAccountSelectionProfileIDs.contains(profile.id) else { return profile }
         let previousRoster = profiles
@@ -1024,25 +791,10 @@ public final class ProfilesModel {
         return profiles.first(where: { $0.id == profile.id }) ?? profile
     }
 
-    /// Merge in profiles received from another device (by pairing/sync), preserving
-    /// each profile's id so per-profile account scoping stays consistent. Existing
-    /// ids are kept as-is; only genuinely new profiles are added.
     public func importProfiles(_ incoming: [Profile]) {
         guard !incoming.isEmpty else { return }
-        // Incoming profiles win by id: this both ADDS new profiles and UPDATES
-        // existing ones so a transferred profile's avatar/emoji/color actually
-        // replaces the receiver's pristine default instead of being dropped as a
-        // duplicate id.
-        //
-        // Clobber guard: the ONE id that legitimately collides across devices is
-        // the shared default profile (`defaultProfileID`); every other id is a
-        // UUID that only matches when it's genuinely the same profile. On a FRESH
-        // receiver (first-run not yet complete) overwriting the default is exactly
-        // what we want — it inherits the source's cosmetics. But once the receiver
-        // has completed setup, its default is a real, user-owned profile (its own
-        // name/photo, Plex Home mapping, downloads namespace); silently replacing
-        // it with a synced default would lose that. So on an already-configured
-        // receiver we keep the local default and skip the incoming one.
+        // Default profiles share an ID across devices even when they belong to different
+        // people. Pairing must not replace a configured receiver's default.
         let receiverConfigured = firstRunProfileSetupComplete
         var byID: [String: Profile] = [:]
         var order: [String] = []
@@ -1052,27 +804,16 @@ public final class ProfilesModel {
         }
         for p in incoming {
             if p.id == ProfileStore.defaultProfileID, receiverConfigured, let local = byID[p.id] {
-                // Keep the receiver's own default, but NOT at the cost of the
-                // household Parental PIN: that rides this record and nothing else
-                // carries it, so skipping wholesale handed the receiver every Kids
-                // Profile with nothing enforcing them — silently, badge and all.
-                // Merged under the same revision rule the sync path uses.
-                // Resolved by the one shared rule rather than a second copy of
-                // it: everything else stays local, and only the PIN is offered.
+                // The default record also carries the household PIN, so skipping it
+                // entirely can leave imported Kids profiles unenforced.
                 var merged = local
                 merged.parentalPIN = p.parentalPIN
-                // The EFFECTIVE revision, so a sender whose PIN predates
-                // revisions still competes on its synthesized baseline instead of
-                // arriving revisionless and always losing to the receiver.
                 merged.parentalPINRevision = p.effectiveParentalPINRevision
                 merged.resolveSecurityFields(against: local)
                 byID[p.id] = merged
                 continue // otherwise don't clobber a configured receiver's own default
             }
             if byID[p.id] == nil { order.append(p.id) }
-            // Incoming wins — except for the three fields that decide what a
-            // child can do, which are resolved by revision so a stale sender
-            // can't clear a Profile Lock, a Kids flag, or the Parental PIN.
             var incoming = p
             incoming.excludesLegacySourceInheritance = byID[p.id]?.excludesLegacySourceInheritance
             if byID[p.id] == nil { incoming.excludesLegacySourceInheritance = true }
@@ -1085,13 +826,6 @@ public final class ProfilesModel {
         refreshAccountSelections()
     }
 
-    /// Apply profiles arriving from ongoing CloudKit sync. Unlike `importProfiles`
-    /// (pairing), this UPDATES every existing profile by id — INCLUDING the shared
-    /// default profile — so an edit to the default's name/avatar/color on one device
-    /// converges on the others. New ids are added. Nothing is removed here (profile
-    /// deletions propagate separately). The record-level last-writer-wins in the
-    /// sync mirror already decided the winner, so applying the incoming value is
-    /// safe: a stale remote never reaches this method (its snapshot is unchanged).
     public func mergeSyncedProfiles(_ incoming: [Profile]) {
         guard !incoming.isEmpty else { return }
         var byID: [String: Profile] = [:]
@@ -1115,16 +849,8 @@ public final class ProfilesModel {
         refreshAccountSelections()
     }
 
-    /// V3 exact apply: merge incoming cosmetic profile DTOs (upserts) and apply
-    /// deletions, in one pass. Merging preserves every DEVICE-LOCAL field (Plex Home /
-    /// Seerr / bindings) — only name/avatar/color/createdAt travel — so a re-capture
-    /// reproduces the exact same canonical bytes (the round-trip invariant). The
-    /// original/default profile follows the same deletion rules as every other
-    /// profile. A last-known deletion waits for the rest of a split cloud roster.
     public func applySyncedProfileDTOs(_ upserts: [String: ProfileSyncDTO], deletions: Set<String>,
                                        photoSources: ProfilePhotoSourceSyncMap = .identity) {
-        // Captured before the apply, so the fall-through below can tell whether
-        // the profile leaving was a restricted one.
         let outgoingActive = activeProfile
         let deletions = deletions.union(profiles.filter { $0.pendingSyncedDeletion == true }.map(\.id))
         var byID: [String: Profile] = [:]
@@ -1181,7 +907,6 @@ public final class ProfilesModel {
         }
     }
 
-    /// Updates an existing profile's editable fields in place.
     public func update(_ profile: Profile) {
         guard let idx = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
         profiles[idx] = profile
@@ -1203,8 +928,6 @@ public final class ProfilesModel {
         profiles = updated
     }
 
-    /// `relinks` claims a source this device can't resolve (written by another
-    /// device's account) when it names the same server user as `source`.
     public func applyServerPhoto(_ url: URL?, source: ProfilePhotoSource, publicURL: URL? = nil,
                                  relinks: (ProfilePhotoSource) -> Bool = { _ in false },
                                  restores: (Profile) -> Bool = { _ in false },
@@ -1212,8 +935,6 @@ public final class ProfilesModel {
         var updated = profiles
         for index in updated.indices where updated[index].pendingSyncedDeletion != true {
             let current = updated[index]
-            // A profile whose photo was lost (not removed) still knows its server
-            // user, so that user's current photo is restored.
             let matches = current.avatarPhotoSource.map { $0 == source || relinks($0) }
                 ?? (legacySource(current.avatarImageURL) == source
                     || (url != nil && current.awaitsServerPhoto && restores(current)))
@@ -1231,20 +952,11 @@ public final class ProfilesModel {
 
     // MARK: First-run setup
 
-    /// Whether the one-time first-run profile setup has completed.
-    ///
-    /// True when the local flag is set OR the household already has more than the
-    /// default profile and at least one profile has completed setup. Plex Home
-    /// import marks every profile as pending until the viewer finishes first-run.
-    /// A configured household still skips this on a new device even when its
-    /// other imported profiles have not finished their own setup.
     public var firstRunProfileSetupComplete: Bool {
         store.firstRunProfileSetupComplete()
             || (profiles.count > 1 && profiles.contains { !$0.needsSetup })
     }
 
-    /// Marks the one-time first-run profile setup as done so it never runs
-    /// again — even if the user later signs out of every server and re-adds one.
     public func markFirstRunProfileSetupComplete() {
         if var profile = profiles.first(where: { $0.id == activeProfileID }), profile.needsSetup {
             profile.needsSetup = false
@@ -1253,10 +965,6 @@ public final class ProfilesModel {
         store.setFirstRunProfileSetupComplete(true)
     }
 
-    /// Seeds the default profile's identity (name + optional real photo) from
-    /// the first signed-in account, so a brand-new install's profile looks like
-    /// whoever just signed in. Only the default profile is touched, and empty
-    /// values are ignored. Returns the updated profile (`nil` if none exists).
     @discardableResult
     public func seedDefaultProfileIdentity(name: String, avatarImageURL: String?,
                                            photoSource: ProfilePhotoSource? = nil) -> Profile? {
@@ -1273,10 +981,6 @@ public final class ProfilesModel {
         return profile
     }
 
-    /// Debug-only: collapses back to a single pristine default profile ("Me")
-    /// and clears the first-run flag + household preferences, so the next
-    /// add-server reproduces a genuine first run and the launch picker won't
-    /// interfere.
     public func resetToPristineDefaultForDebugging() {
         store.resetForDebugging()
         reloadPristineDefault()
@@ -1303,14 +1007,8 @@ public final class ProfilesModel {
     }
 
 
-    /// The profile to fall back to when `outgoing` stops existing.
-    ///
-    /// Prefers another Kids Profile when the one leaving was a Kids Profile and
-    /// the household enforces restrictions. The fall-through is written to disk
-    /// immediately, while the shells' in-memory parental hold is not — so a child
-    /// who force-quits after a synced deletion would relaunch straight into an
-    /// unrestricted profile. Keeping the DURABLE choice restricted closes that
-    /// without a second, persisted piece of state to keep in step.
+    /// The fallback survives relaunch but the in-memory parental hold does not. Prefer another
+    /// Kids profile to avoid reopening unrestricted after a synced deletion.
     private func fallbackProfile(leaving outgoing: Profile?) -> Profile? {
         if let outgoing, outgoing.isKids, enforcesKidsRestrictions,
            let sibling = profiles.first(where: { $0.isKids }) {
@@ -1319,15 +1017,7 @@ public final class ProfilesModel {
         return profiles.first
     }
 
-    /// Removes a profile while keeping at least one. Removing the
-    /// active profile falls selection back to the first remaining profile.
     public func remove(_ id: String) {
-        // The only thing that must never happen is a household with no profiles.
-        // This used to also refuse the sentinel default and whatever profile
-        // sorted first, because the un-namespaced settings keys followed list
-        // position — deleting the first profile handed its stored settings to
-        // the next one. Ownership is recorded now, so that cannot happen, and an
-        // ordinary profile is no longer undeletable for being first in a list.
         guard profiles.count > 1, profiles.contains(where: { $0.id == id }) else { return }
         let outgoing = profiles.first { $0.id == id }
         var next = profiles.filter { $0.id != id }
@@ -1338,8 +1028,8 @@ public final class ProfilesModel {
         unconfirmedClears.remove(id)
         unconfirmedAccountSelectionProfileIDs.remove(id)
         store.saveProfiles(profiles)
-        // Keep the persisted former owner's ID as an abandonment marker. Clearing
-        // it would rerun ownership migration on restart and hand its keys to a survivor.
+        // Keep the deleted owner's ID on disk or startup migration can assign its unscoped
+        // settings to a surviving profile.
         if rootNamespaceOwnerID == id {
             rootNamespaceOwnerID = nil
         }
@@ -1363,8 +1053,8 @@ public final class ProfilesModel {
 
     // MARK: Per-profile active accounts
 
-    /// Device Setup transfers explicit choices only. Omission preserves the
-    /// receiver's selection; an explicit empty list revokes every source.
+    /// Omitted membership preserves the receiver's choice; an explicit empty list revokes every
+    /// source.
     package func applySetupMemberships(from snapshot: SyncConfigSnapshot, receiverWasConfigured: Bool,
                                        restrictToAccountID: String? = nil) {
         guard restrictToAccountID == nil else { return }
@@ -1378,18 +1068,12 @@ public final class ProfilesModel {
         }
     }
 
-    /// Absence no longer authorizes a live household fallback. Legacy sets are
-    /// frozen once by the account hub before it admits any source mutation.
     public func activeAccountIDs(for profileID: String, fallback: [String]) -> [String] {
         storedActiveAccountIDs(for: profileID) ?? []
     }
 
-    /// The profile's *explicit* stored selection, or `nil` when it never chose
-    /// one. Unlike ``activeAccountIDs(for:fallback:)`` this preserves the
-    /// distinction between the absent wire value and an explicit empty list.
-    /// Neither grants access after cutover.
-    /// Unreadable selections deny all accounts until a non-rendering retry succeeds;
-    /// use `confirmedAccountMemberships()` for transfer instead of serializing that denial.
+    /// An unreadable selection denies local access but is not an explicit revocation. Transfer
+    /// only confirmed memberships.
     public func storedActiveAccountIDs(for profileID: String) -> [String]? {
         unconfirmedAccountSelectionProfileIDs.contains(profileID) ? [] : accountSelections[profileID]
     }
@@ -1402,12 +1086,9 @@ public final class ProfilesModel {
         }
     }
 
-    /// A synced deletion represents no source access, not an invitation to
-    /// inherit accounts. Preserve the absent wire value for sync round trips.
     public func clearActiveAccountIDs(for profileID: String) {
-        // An early synced clear must not be reinterpreted as legacy inheritance
-        // when an interrupted cutover resumes. Mark the existing profile before
-        // removing its wire value; unrecognized incoming profiles never inherit.
+        // Mark the profile before clearing its membership so a resumed migration cannot
+        // interpret a synced removal as permission to inherit sources.
         if sourceMigration?.pending.isEmpty != true,
            var local = profiles.first(where: { $0.id == profileID }),
            local.excludesLegacySourceInheritance != true {
@@ -1441,8 +1122,6 @@ public final class ProfilesModel {
     private func writeMembership(_ ids: [String], for id: String, replacing: Bool = false) throws {
         unconfirmedClears.remove(id)
         do {
-            // An explicit replacement needs no prior value. A failed readback
-            // still suspends access until the requested selection is confirmed.
             if try replacing || store.readActiveAccountIDs(forProfile: id) != ids {
                 store.setActiveAccountIDs(ids, forProfile: id)
             }
@@ -1459,9 +1138,8 @@ public final class ProfilesModel {
         }
     }
 
-    /// Receives the complete, pre-mutation legacy household selection, never an
-    /// error-shaped empty array. Persist the plan first: interrupted conversions
-    /// can only retry the original IDs, even if the account roster later grows.
+    /// Persist the original household IDs before conversion so retries cannot grant access to
+    /// servers added later.
     public func prepareSourceMemberships(
         legacy: () throws -> (active: [String], playlists: Set<String>)
     ) throws {
@@ -1470,15 +1148,11 @@ public final class ProfilesModel {
         var plan: ProfileSourceMigration
         if let saved = try store.readSourceMigration() {
             plan = saved
-            // Another model may have completed the cutover since our initial
-            // read. Adopt its durable grants AND removals, not our older cache.
             if saved.pending.isEmpty { refreshAccountSelections() }
         } else {
             let snapshot = try legacy()
             let eligible = roster.filter { $0.excludesLegacySourceInheritance != true && $0.pendingSyncedDeletion != true }
             let singleViewer = roster.count == 1 && eligible.count == 1
-            // Freeze the roster and limits BEFORE reading any memberships. An
-            // unreadable peer can delay conversion but never enlarge its scope.
             plan = ProfileSourceMigration(
                 pending: Dictionary(eligible.map { ($0.id, snapshot.active) }, uniquingKeysWith: { first, _ in first }),
                 recoveryProfileID: singleViewer ? roster[0].id : nil,
@@ -1495,8 +1169,6 @@ public final class ProfilesModel {
                     continue
                 }
                 if unconfirmedEdits[id] != nil || unconfirmedClears.contains(id) {
-                    // Retry an interrupted conversion only against its frozen
-                    // target. Never restore an unrelated failed user edit.
                     guard unconfirmedEdits[id] == ids else { throw AccountSelectionError.unavailable }
                     try writeMembership(ids, for: id)
                 }
@@ -1520,7 +1192,6 @@ public final class ProfilesModel {
         guard try store.readSourceMigration() == plan else { throw AccountSelectionError.unavailable }
     }
 
-    /// Verified read/modify/write retains absent IDs saved for reconnection.
     public func addSourceMemberships(_ ids: [String], for profileID: String) throws {
         try updateSourceMemberships(adding: ids, removing: [], for: profileID)
     }
@@ -1554,8 +1225,6 @@ public final class ProfilesModel {
         try applySourceChanges(adding: adding, removing: removing, previous: previous, for: profileID)
     }
 
-    /// A profile editor has an explicit selection, not a legacy household fallback.
-    /// Never apply a stale draft over a membership changed by another device.
     package func editSourceMemberships(adding: [String], removing: Set<String>, for profile: Profile,
                                        expected: [String]) throws {
         try confirmPersistedProfile(profile)
@@ -1583,8 +1252,8 @@ public final class ProfilesModel {
               plan.recoveryAccountIDs.contains(id), try store.readProfiles() == profiles else {
             throw AccountSelectionError.unavailable
         }
-        // Consume before granting. Even a crash must not keep an old recovery
-        // authorization around after the viewer later removes this source.
+        // Persist consumption before granting access so a crash cannot leave recovery
+        // permission to undo a later removal.
         plan.recoveryAccountIDs.remove(id)
         try persistSourcePlan(plan)
         sourceMigration = plan
@@ -1599,8 +1268,6 @@ public final class ProfilesModel {
         return accountSelections.filter { known.contains($0.key) }
     }
 
-    /// Refresh a long-lived sync projection after a local shell writes through ProfileStore.
-    /// Never interpret an unavailable roster as an instruction to delete the household.
     package func refreshPersistedHousehold() throws {
         let current = try store.readProfiles()
         guard !current.isEmpty, Set(current.map(\.id)).count == current.count else {
@@ -1617,13 +1284,11 @@ public final class ProfilesModel {
         guard unconfirmedAccountSelectionProfileIDs.isEmpty else { throw AccountSelectionError.unavailable }
     }
 
-    /// An unreadable or not-yet-migrated selection is not a peer edit.
-    /// Fallback bytes are for sync only; they never authorize local access.
+    /// Fallback bytes preserve the sync record during a failed read or pending migration; they
+    /// never authorize local access.
     public func captureAccountMembership(for profileID: String, fallback: Data?) -> Data? {
         guard let profile = profiles.first(where: { $0.id == profileID }) else { return nil }
         if !sourceMembershipsPrepared, profile.excludesLegacySourceInheritance != true {
-            // A peer may have written an explicit choice while conversion was
-            // blocked. Publish that choice, but never turn legacy absence into a delete.
             refreshAccountSelection(for: profileID)
             if accountSelections[profileID] == nil { return fallback }
         }
@@ -1631,7 +1296,6 @@ public final class ProfilesModel {
         return accountSelections[profileID].flatMap { CanonicalJSON.encode($0.sorted()) }
     }
 
-    /// Called by account reload/foreground recovery, never by a rendering accessor.
     @discardableResult
     public func retryUnconfirmedAccountSelections() -> Bool {
         let pending = unconfirmedAccountSelectionProfileIDs
@@ -1639,8 +1303,6 @@ public final class ProfilesModel {
         return pending != unconfirmedAccountSelectionProfileIDs
     }
 
-    /// Rendering and authorization identities use model state, never synchronous
-    /// household Keychain reads. Membership writes read back the durable value.
     private func refreshAccountSelections() {
         let known = Set(profiles.map(\.id))
         accountSelections = accountSelections.filter { known.contains($0.key) }

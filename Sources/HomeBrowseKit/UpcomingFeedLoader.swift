@@ -304,8 +304,6 @@ public enum UpcomingFeedLoader {
                 PlozzLog.networking.error("Upcoming library history could not be refreshed")
             }
         }
-        // A first unfinished episode may not increment a container's completed
-        // episode count yet. History above still retains caught-up series.
         try await checkScope(isCurrent)
         do {
             let continuing = try await account.provider.trackerWatchHistory?.enabled == true

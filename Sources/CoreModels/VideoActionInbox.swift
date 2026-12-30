@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Foreground handoff only: do not persist spoken titles or expose a URL for watchlist writes.
+/// Keep spoken titles out of persistent storage and watchlist writes out of URL handlers.
 @MainActor @Observable
 public final class VideoActionInbox {
     public static let shared = VideoActionInbox()

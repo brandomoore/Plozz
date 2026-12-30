@@ -1,20 +1,9 @@
 import CoreModels
 import Foundation
 
-/// Resolves where pinned downloads live on disk. The base directory and backup
-/// policy differ per OS; download orchestration remains platform-neutral.
-///
-/// - **iOS / iPadOS:** Application Support (falling back to Documents), marked
-///   `isExcludedFromBackup` so multi-GB media never bloats iCloud/iTunes backups.
-/// - **tvOS:** Caches (tvOS discourages large persistent storage and may purge
-///   Caches under pressure — acceptable for a device where offline downloads are
-///   a minimal/edge scenario).
 public protocol DownloadStorageLocating: Sendable {
-    /// The root directory that holds every download's folder. Created on demand.
     func pinnedMediaDirectory() throws -> URL
-    /// The absolute pinned file URL for a record (`<root>/<folder>/<localFileName>`).
     func pinnedFileURL(for record: DownloadedMediaRecord) throws -> URL
-    /// The per-download folder for an identity key (`<root>/<folder>`).
     func pinnedFolderURL(forKey identityKey: String) throws -> URL
 }
 
@@ -42,15 +31,10 @@ public extension DownloadStorageLocating {
     }
 }
 
-/// The platform selection axis, exposed so tests can exercise BOTH policies on any
-/// host (a `#if` alone can't be unit-tested cross-platform).
 public enum DownloadStoragePlatform: Sendable {
-    /// Excluded-from-backup Application Support / Documents (iOS/iPadOS).
     case backupExcludedPersistent
-    /// Caches (tvOS).
     case caches
 
-    /// The platform this build actually runs on.
     public static var current: DownloadStoragePlatform {
         #if os(tvOS)
         return .caches
@@ -60,8 +44,6 @@ public enum DownloadStoragePlatform: Sendable {
     }
 }
 
-/// Concrete locator that selects the base directory per ``DownloadStoragePlatform``
-/// and applies the backup-exclusion resource value where required.
 public struct PlatformDownloadStorageLocator:
     DownloadStorageLocating,
     @unchecked Sendable

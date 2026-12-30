@@ -1,8 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// Immutable schedule inputs with bounded, file-backed encoded cloud records.
-/// Prepare this away from the main actor; capture only commits the result.
 public struct LiveTVPortableLibraryExport: Sendable {
     public let state: LibraryChannelPortableState
     fileprivate let snapshotRecords: [String: SnapshotRecord]
@@ -44,7 +42,6 @@ public struct LiveTVPortableLibraryExport: Sendable {
         recordStorage = storage
     }
 
-    /// Run off the main actor at startup, including when portable sync is disabled.
     public static func reclaimObsoleteTemporaryStorage() {
         _ = LiveTVPortableRecordStorage.reclaimLegacyFilesOnce
     }
@@ -52,7 +49,6 @@ public struct LiveTVPortableLibraryExport: Sendable {
     var residentRecordBytes: Int { recordStorage.residentBytes }
     var encodedRecordBytes: Int { recordStorage.storedBytes }
 
-    /// Revalidate changed definitions without re-encoding the same immutable inputs.
     public func replacingDefinitions(_ definitions: [LibraryChannelDefinition]) throws -> Self {
         try Task.checkCancellation()
         guard definitions.first?.profileID == state.definitions.first?.profileID else {
@@ -75,8 +71,6 @@ public struct LiveTVPortableLibraryExport: Sendable {
 }
 
 public struct LiveTVPortableImport: Sendable {
-    /// Identifies the journal that produced this report, including across
-    /// resolvingLibrarySnapshots(). It is not a runtime authority/consent token.
     public fileprivate(set) var journalRevision: LiveTVPortableSyncAdapter.JournalRevision?
     public var appliedCount = 0
     public var rejectedCount = 0
@@ -95,7 +89,6 @@ public struct LiveTVPortableImport: Sendable {
 
     public init() {}
 
-    /// Reconstructs immutable inputs without reading or changing local stores.
     public func resolvingLibrarySnapshots() -> Self {
         guard let snapshotParts else { return self }
         var result = self
@@ -126,9 +119,6 @@ public struct LiveTVPortableImport: Sendable {
     }
 }
 
-/// Adapter for the existing SyncLedger/CloudConfigSyncService contract. The
-/// source and preferences stores stay authoritative; this journal retains
-/// tombstones and unavailable peer descriptors, not playback or guide caches.
 public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
     public struct CaptureInputs: Equatable, Sendable {
         fileprivate let configuration: LiveTVSourcesConfiguration
@@ -160,8 +150,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         let localCaptureDigest: Data?
         let serverAccountID: String?
 
-        // v2: version byte, one JSON receipt line, then the exact cloud bytes.
-        // The v1 JSON wrapper encoded those bytes a second time as Base64.
         private static let version: UInt8 = 2
         private static let packedVersion: UInt8 = 3
 
@@ -224,7 +212,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         var writeOrder: Order {
             if case .remove = self { return .releasesBudget }
             guard case let .record(_, _, size, oldSize, oldCharge) = self else { return .growsFile }
-            // A legacy file can shrink on disk while its compacted payload grows.
             if size <= oldCharge { return .releasesBudget }
             return size < oldSize ? .shrinksLegacyFile : .growsFile
         }
@@ -266,7 +253,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
     private struct ValidatedRecord: Sendable {
         var bytes: Data
         let packsForJournal: Bool
-        // Snapshot bodies stay in encoded backing; nil without an ID is a rejection.
         let value: LiveTVPortableRecord?
         let snapshotID: UUID?
         var isValid: Bool { value != nil || snapshotID != nil }
@@ -348,8 +334,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         }
     }
 
-    /// Only adapters for the same physical journal serialize mutations. The
-    /// revision lock is never held during filesystem access or JSON validation.
     private final class JournalCoordinator: @unchecked Sendable {
         let identity = UUID()
         let operationLock = NSRecursiveLock()
@@ -437,9 +421,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         )
     }
 
-    /// Production callers can require preparation so a stale/missing cache fails
-    /// before mutation instead of performing a synchronous disk read or decode.
-    /// The bounded, read-only pendingPlaylistDescriptor Save guard is an exception.
     public init(
         directory: URL, profileID: String, defaults: UserDefaults = .standard, namespace: String?,
         requiresPreparedJournal: Bool = false, includesPlaylistSources: Bool = true,
@@ -465,9 +446,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         )
     }
 
-    /// Keep authority checks and local-store mutations synchronous on the main
-    /// actor, then await durable journal I/O without holding a lock on that actor.
-    /// No result or acknowledgement escapes before its journal is committed.
     @MainActor
     public func committingJournal<Value: Sendable>(
         _ operation: @MainActor () throws -> Value
@@ -482,8 +460,9 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             if createDirectory {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             }
-            // Observation receipts must never become durable before their records.
-            // Shrink before growing so interruption never strands a journal above quota.
+            // Write records before their receipts and shrink files before growing
+            // others so an interruption cannot leave missing records or an over-quota
+            // journal.
             for order in JournalWrite.Order.allCases {
                 for (url, write) in writes where url.lastPathComponent != "observed-local.json"
                     && write.writeOrder == order {
@@ -558,25 +537,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         else { try writeFile(data, url) }
     }
 
-    /// Reads and fully validates the journal, observation, and incoming/fallback
-    /// variants on a detached worker. Invalid incoming values remain rejections
-    /// for apply; invalid persisted data fails preparation. No local authority or
-    /// consent is captured: callers must recheck their runtime authority after
-    /// awaiting, and capture/apply still check live consent.
-    ///
-    /// Supply every non-nil variant the next operation may consume. Adapter-owned
-    /// writes invalidate other instances; external journal edits require discarding
-    /// every reader. Empty warmups preserve earlier variants. New inputs take
-    /// priority over older extras when the bounded cache is full (at most two
-    /// extra variants per key, in addition to the journal value). The journal
-    /// retains its 128 MiB storage limit. Encoded preparation spills to owned
-    /// mapped files beyond its working-memory budget. Snapshot bodies are decoded
-    /// one record at a time here and only reconstructed by the import worker.
-    /// Rejections retain only fingerprints.
-    /// A concurrent write retries the snapshot, bounded to three attempts.
-    /// Pass the capture's library export to compare snapshot candidates with all
-    /// validated journal/fallback variants off-main, preserving original wire bytes.
-    /// Prepared-only capture requires these exact candidate/record byte bindings.
     public func prepareForOperation(
         records: [SyncRecordID: Data?] = [:], preparedLibrary: LiveTVPortableLibraryExport? = nil
     ) async throws {
@@ -598,8 +558,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         }
     }
 
-    /// Invalidates an in-flight preparation too. Large parsed snapshots are
-    /// released on a utility worker, not on the caller's actor.
     public func discardPreparedJournal() {
         coordinator.operationLock.lock()
         preparationID = UUID()
@@ -614,7 +572,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             + (preparedJournal?.journal?.storage?.residentBytes ?? 0)
     }
 
-    /// Returns only an already prepared revision; never performs disk I/O.
     public func preparedJournalRevision() throws -> JournalRevision {
         coordinator.operationLock.lock()
         defer { coordinator.operationLock.unlock() }
@@ -627,8 +584,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         )
     }
 
-    /// A lightweight advisory check. Still recheck runtime authority after an
-    /// await; use conditional acknowledgements rather than check-then-write.
     public func isCurrentJournalRevision(_ token: JournalRevision) -> Bool {
         guard token.coordinatorID == coordinator.identity, token.accountEpoch == accountEpoch,
               accountEpoch == LiveTVPortableSyncPreferenceStore.storageEpoch(defaults: defaults) else { return false }
@@ -696,8 +651,8 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         )
     }
 
-    /// The fallback is returned unchanged while consent is off, storage fails, or
-    /// the caller cannot hydrate a store. Disabling sync is NOT a remote deletion.
+    /// Disabling sync or failing to read a local store does not mean the viewer deleted the
+    /// remote records.
     public func capture(
         sourceStore: any LiveTVSourcesStoring,
         libraryDefinitions: [LibraryChannelDefinition]? = nil,
@@ -756,7 +711,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                     && journal.stored[name]?.appliedConsentRevision != consentRevision
                 guard retriesFailedApply || replaysOptIn else { continue }
                 if recordKey.kind == .snapshot {
-                    // Immutable parts have no local preference fields to compare.
                     _ = try validatedRecord(previousBytes, key: recordKey)
                     hydration[name] = value
                     continue
@@ -785,9 +739,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             }
             if !locallyOwned { hydration[name] = value }
         }
-        // A cloud engine can have fetched while this collection was disabled.
-        // Replay missed values once per opt-in, except records already applied
-        // under this consent. An older queued capture cannot roll those back.
         if !hydration.isEmpty {
             _ = try apply(
                 hydration, sourceStore: sourceStore, includeLibrarySnapshots: false, localCaptureDigests: [:]
@@ -812,8 +763,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             .union(localPreferences.favoriteIDs).union(hidden.keys).union(localPreferences.channelOverrides.keys)
             .union(localPreferences.organization.shownChannelIDs).union(localPreferences.organization.excludedFavoriteIDs)
             .union(shareableMappings?.keys.map { $0 } ?? [])
-        // Native-ID hints accompany user-authored state, not every downloaded
-        // station. A large catalog with no preferences is not a cloud collection.
         let favoriteOrderUnchanged = observed.favoriteOrder == localPreferences.favoriteOrder
         for id in channelIDs.sorted() {
             let key = key(.channel, id)
@@ -856,8 +805,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             try put(.init(region: region), key: regionKey, into: &records)
         }
 
-        // Recover a successful source save whose separate journal commit failed.
-        // These exact remote values must not become new, protected local captures.
         var recoveredRemoteNames = Set<String>()
         if let checkpoint = configuration.serverSyncCheckpoint,
            checkpoint.profileID == profileID, checkpoint.accountEpoch == accountEpoch {
@@ -958,8 +905,8 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             records[name] = prepared.bytes
         }
         if let libraryDefinitions {
-            // Only a known reference transition proves retirement. Unreferenced
-            // incoming parts may precede their definitions, regardless of their age.
+            // Snapshot parts can arrive before their definitions, so age alone cannot
+            // prove that an unreferenced part is obsolete.
             let publishedSnapshotIDs = try referencedSnapshotIDs(in: records)
             let retirementCandidates = (observed.snapshotRetirementCandidates ?? [])
                 .union(previousSnapshotIDs.subtracting(publishedSnapshotIDs))
@@ -993,8 +940,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         try readObserved().localOnlyLibraryIDs ?? []
     }
 
-    /// Replace only this profile's schedule journal after a complete, verified
-    /// fetch. Absence here removes a local receipt, never a CloudKit record.
     @MainActor public func adoptScheduleBaseline(
         _ baseline: [SyncRecordID: Data], sharedIDs: Set<UUID>, localOnly: Set<UUID>
     ) throws {
@@ -1027,8 +972,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         try writeObserved(observed)
     }
 
-    /// Applies only this profile's explicit records. Playlist descriptors without
-    /// local secure setup remain pending; no URL or parent grant is synthesized.
     public func apply(
         _ changes: SyncLocalChanges, sourceStore: any LiveTVSourcesStoring,
         includeLibrarySnapshots: Bool = true, includeLibraries: Bool = true, localCaptureDigests: [SyncRecordID: Data]? = nil
@@ -1059,8 +1002,8 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             guard (try? validatedRecord(bytes, key: recordKey)) != nil else { continue }
             incomingFingerprints[name] = Self.digest(bytes)
         }
-        // Keep a bounded receipt before touching fallible local stores. It
-        // permits retrying this exact remote value, not an older queued fallback.
+        // Record the incoming fingerprint before a local save can fail so a retry cannot
+        // substitute an older queued value.
         if !incomingFingerprints.isEmpty { try write(records, receivedFingerprints: incomingFingerprints) }
         let currentSources = try sourceStore.configurationForSync()
         let currentServerCheckpoint = currentSources.serverSyncCheckpoint.flatMap {
@@ -1121,8 +1064,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                     )
                     if recordKey.kind == .serverEnrollment {
                         if uncapturedServerAccounts.contains(recordKey.entityID) { unchanged = false }
-                        // Enrollment cannot undo an unreported source removal,
-                        // even when its suppression Boolean did not change.
                         for stored in sourcesByAccount[recordKey.entityID, default: []] {
                             guard let sourceKey = LiveTVPortableRecordKey.parse(stored.name) else {
                                 throw LiveTVPortableStateError.invalidRecord
@@ -1250,7 +1191,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             if checkpoint?.profileID != profileID || checkpoint?.accountEpoch != accountEpoch {
                 checkpoint = .init(profileID: profileID, accountEpoch: accountEpoch)
             }
-            // Receipts already durable in the journal no longer need duplicate storage.
             for (id, receipt) in checkpoint?.observed ?? [:] where canPruneServerReceipts {
                 if journal.records[key(.source, id).recordName] == receipt.value,
                    previousObservation.sourceIDs.contains(id)
@@ -1270,8 +1210,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             }
             configuration.serverSyncCheckpoint = checkpoint
         }
-        // Source validation happens before any writes. A failed local store keeps
-        // the caller's cloud fallback intact; the next capture never fabricates emptiness.
         try configuration.validate()
         if originalConfiguration != configuration {
             try suppression.prepareChange(previous: originalConfiguration, updated: configuration, fromSync: true)
@@ -1287,8 +1225,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         try write(records, appliedNames: acceptedNames)
         var observed = try readObserved()
         var observedSuppressions = observed.serverEnrollmentSuppressions ?? [:]
-        // A remote source disable also suppresses enrollment, even when its
-        // enrollment record arrives later. Do not misclassify that as a local edit.
         for (accountID, value) in updatedSuppression where originalSuppression[accountID] != value {
             observedSuppressions[accountID] = value
         }
@@ -1353,10 +1289,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         return report
     }
 
-    /// Final synchronous Save guard for one known playlist descriptor. Unlike a
-    /// full pending report, this bounded lookup is allowed without preparation:
-    /// it reads at most that source's wrapper, never observations or snapshots.
-    /// Local setup and authority still belong to the caller and its source store.
     public func pendingPlaylistDescriptor(
         sourceID: String, sourceStore: any LiveTVSourcesStoring
     ) throws -> LiveTVPortableSource? {
@@ -1402,8 +1334,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         return source
     }
 
-    /// Called by the existing CloudKit account-change hook. Local sources and
-    /// preferences remain intact, but the new household needs fresh opt-in.
     public func resetForAccountChange() throws {
         coordinator.operationLock.lock()
         defer { coordinator.operationLock.unlock() }
@@ -1471,9 +1401,8 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         try writeObserved(observed)
     }
 
-    /// Check and acknowledge under the same journal lock. False means the report
-    /// became obsolete; do not acknowledge its IDs using a newly acquired token.
-    /// Batch review IDs here when one report contains both outcomes.
+    /// False means the report is stale. Acknowledging its IDs under a fresh token would bypass
+    /// the revision check.
     @discardableResult
     public func acknowledgeLibraries(
         _ ids: Set<UUID>, markingForReview reviewIDs: Set<UUID> = [], ifCurrent token: JournalRevision
@@ -1532,8 +1461,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         } else if source.kind == .server,
                   let index = configuration.servers.firstIndex(where: { $0.id == id }),
                   configuration.servers[index].accountID == source.accountID {
-            // A descriptor cannot retarget an existing authorization or enroll an
-            // account. Native authorized server discovery owns those decisions.
             configuration.servers[index].name = source.name
             configuration.servers[index].isEnabled = source.isEnabled
         }
@@ -1715,8 +1642,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         guard count <= LiveTVPortableRecordStorage.maximumStoredBytes,
               preparedJournal?.local[name] != nil
                 || (preparedJournal?.local.count ?? 0) < Self.maximumRecords else {
-            // Legacy synchronous callers can still decode on demand; a cache
-            // capacity limit must not turn their otherwise valid record into a rejection.
             guard requiresPreparedJournal else { return }
             LiveTVSyncLimitDiagnostic.record(.inputBytes, observed: count,
                                             maximum: LiveTVPortableRecordStorage.maximumStoredBytes)
@@ -1791,8 +1716,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         return checked
     }
 
-    /// Missing preparation must throw before apply can turn a cache miss into a
-    /// rejected record or persist a receipt / partially change a local store.
     private func requirePreparedInputs(_ records: [String: Data?]) throws {
         guard requiresPreparedJournal else { return }
         for (name, bytes) in records {
@@ -1850,9 +1773,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                 for (name, input) in inputs {
                     try Task.checkCancellation()
                     guard let key = LiveTVPortableRecordKey.parse(name), key.profileID == profileID else { continue }
-                    // Nil changes are trusted tombstones. Oversized records can
-                    // be rejected by byte count at apply's per-record catch site
-                    // without retaining them or spending the valid inputs' budget.
                     guard let bytes = input, bytes.count <= LiveTVPortableRecord.maximumBytes else { continue }
                     if prepared.journal?.records[name] == bytes { continue }
                     let entry: ValidatedRecord
@@ -1962,8 +1882,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         return comparisons
     }
 
-    /// Validate the entire comparison plan before capture touches authoritative
-    /// stores. Hydration can select either journal bytes or a valid fallback.
     private func captureSnapshotComparisons(
         _ library: LiveTVPortableLibraryExport?, records: [String: Data], fallback: [String: Data]
     ) throws -> [String: PreparedSnapshotComparison] {
@@ -2054,8 +1972,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         return journal
     }
 
-    /// Called without the operation lock by preparation. A revision fence makes
-    /// mixed/partially written snapshots unpublishable, including failed writes.
     private func loadJournal() throws -> Journal {
         try Task.checkCancellation()
         guard FileManager.default.fileExists(atPath: directory.path) else { return Journal() }
@@ -2097,7 +2013,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                     pendingRemoteFingerprint: original.pendingRemoteFingerprint,
                     localCaptureDigest: original.localCaptureDigest, serverAccountID: accountID
                 )
-                // Only discount the old Base64 expansion, never arbitrary padding or unknown fields.
                 let isLegacy = StoredRecord.isLegacy(data)
                 let diskCharge = try stored.readCharge(data)
                 let base64Overhead = ((stored.value.count + 2) / 3) * 4 - stored.value.count
@@ -2212,7 +2127,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                 let oldCharge = journal.legacySizes[stored.name]?.charge ?? oldSize
                 let write = JournalWrite.record(stored, packed: packed, size: size, oldSize: oldSize, oldCharge: oldCharge)
                 if case let .record(_, _, _, diskSize, diskCharge) = stagedWrites?[url] {
-                    // Coalesce receipt and payload changes against the original disk state.
                     stagedWrites?[url] = .record(stored, packed: packed, size: size, oldSize: diskSize, oldCharge: diskCharge)
                 } else if stagedWrites != nil {
                     stagedWrites?[url] = write
@@ -2229,7 +2143,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                 journal.stored[stored.name] = stored
                 journal.storedCharges[stored.name] = byteCount
                 journal.legacySizes[stored.name] = nil
-                // Receipt-only updates must not copy the shared payload dictionaries.
                 if let value {
                     journal.records[stored.name] = stored.value
                     journal.decoded[stored.name] = value
@@ -2314,8 +2227,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         observed: ObservedLocal
     ) -> LiveTVPortableChannelIdentityHint? {
         guard !observed.pendingIdentityIDs.contains(id), let local else { return previous }
-        // An unchanged downloaded catalog must not echo an explicitly removed
-        // association back into sync. Different evidence may establish a new one.
         guard observed.clearedIdentityHintFingerprints?[id] != hintFingerprint(local) else { return previous }
         return local
     }

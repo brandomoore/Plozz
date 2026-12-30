@@ -43,9 +43,8 @@ actor PlexLiveTVLeaseStore {
     }
 }
 
-/// Owns a *playback* identity, not the potentially shared tuner UUID. PMS's
-/// timeline API documents X-Plex-Session-Identifier for simultaneous viewers
-/// on one client. Never DELETE a live session or call admin session termination.
+/// Multiple viewers can share a tuner UUID. Stop only this playback identity, never the live
+/// session itself.
 actor PlexLiveTVResources {
     nonisolated let id = UUID()
     private let client: PlexClient
@@ -137,14 +136,13 @@ actor PlexLiveTVResources {
         let store = store
         let id = id
         let task = Task.detached {
-            // A stale heartbeat must never arrive after the stop and renew it.
+            // A heartbeat that arrives after the stop can renew the session.
             await previous?.value
             do {
                 _ = try await client.liveTVSessionRequest(
                     path: "/:/timeline", method: .post, query: stopped, playbackID: playbackID
                 )
             } catch AppError.notFound {
-                // An already expired owned session needs no second stop.
             } catch {
                 PlozzLog.playback.error("Plex Live TV viewer release could not be confirmed.")
             }
@@ -155,7 +153,6 @@ actor PlexLiveTVResources {
                     playbackID: playbackID
                 )
             } catch AppError.notFound {
-                // Direct consumers need not have a universal-transcoder job.
             } catch {
                 PlozzLog.playback.error("Plex Live TV owned transcode release could not be confirmed.")
             }

@@ -4,8 +4,6 @@ import CoreSecureStore
 import Foundation
 
 public enum SyncSetupLaunchPreparation {
-    /// Hand the shell the model we actually verified. A later Keychain read can
-    /// recover without repairing a model built from an unavailable household.
     @MainActor
     public static func prepareProfiles(
         flag: SyncSetupFeatureFlag = SyncSetupFeatureFlag(),
@@ -26,7 +24,6 @@ public enum SyncSetupLaunchPreparation {
         }
     }
 
-    /// False blocks app-model construction until a retry can classify the installation.
     public static func prepare(
         flag: SyncSetupFeatureFlag = SyncSetupFeatureFlag(),
         profiles: ProfileStore = ProfileStore(secureStore: KeychainStore(service: "com.plozz.app.household"))

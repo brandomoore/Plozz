@@ -325,8 +325,6 @@ final class DiscMenuSession {
                 let reachedEnd = try await self.load(reader, position, clip)
                 previousReader?.close()
                 guard !self.stopped, !Task.isCancelled else { return }
-                // Identical in-flight requests share the load, but the latest native
-                // generation must own subsequent clocks, track selection and EOF.
                 self.loadedGeneration = self.generation
                 HandoffDiagnostics.emit("disc READY playlist=\(playlist) generation=\(self.generation) ended=\(reachedEnd)")
                 self.state.playlist = playlist

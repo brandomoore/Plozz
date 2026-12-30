@@ -26,7 +26,7 @@ extension MacLibrary {
         let connection: StreamingConnection = provider.connectionLocality == .local ? .local : .remote
         var options = playback.settings.streaming.options(for: connection)
         if let quality { options.quality = quality }
-        // The Mac URL player can't attach Emby's HEVC initialization repair.
+        // The Mac URL player cannot apply the initialization repair Emby needs for HEVC.
         if provider.kind == .emby { options.codec = .preferH264 }
         return options
     }

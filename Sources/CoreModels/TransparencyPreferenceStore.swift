@@ -1,13 +1,6 @@
 import Foundation
 import Observation
 
-/// Persists the selected `TransparencyPreference` across launches in standard
-/// `UserDefaults`.
-///
-/// Mirrors `CardStyleSettingsStore` exactly. The preference is stored **per
-/// profile** (key `transparencyPreference`, scoped by namespace); the primary
-/// profile keeps the legacy un-suffixed key so existing installs upgrade cleanly
-/// and inherit the choice they already made while it was an app-wide setting.
 public protocol TransparencyPreferenceStoring: Sendable {
     func load() -> TransparencyPreference
     func save(_ preference: TransparencyPreference)
@@ -17,9 +10,8 @@ public final class TransparencyPreferenceStore: TransparencyPreferenceStoring, @
     private let defaults: UserDefaults
     private let key: String
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the legacy un-suffixed key (`TransparencyPreference.storageKey`);
-    ///   other profiles pass their `Profile.id`.
+    /// Pass nil for the primary profile so it inherits the original app-wide transparency
+    /// setting.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.key = SettingsKey.scoped(TransparencyPreference.storageKey, namespace: namespace)
@@ -38,9 +30,6 @@ public final class TransparencyPreferenceStore: TransparencyPreferenceStoring, @
     }
 }
 
-/// Observable wrapper so SwiftUI settings screens can two-way bind and have the
-/// chosen transparency preference persisted + broadcast to the view tree.
-/// Mirrors `CardStyleSettingsModel`.
 @MainActor
 @Observable
 public final class TransparencyPreferenceModel {

@@ -5,8 +5,6 @@ import CoreNetworking
 import SQLite3
 import UIKit
 
-/// A bounded, best-effort cache of right-sized derivatives of direct-share
-/// artwork. It never stores source bytes or source locations.
 public actor LocalArtworkDerivedCache {
     public static let hardByteCap = 64 * 1024 * 1024
     public static let memoryWarningByteCap = 48 * 1024 * 1024
@@ -14,9 +12,6 @@ public actor LocalArtworkDerivedCache {
 
     private let directory: URL
     private let databaseURL: URL
-    /// User-adjustable byte budget (Step 6). A `var` so `setByteCap(_:)` can change
-    /// it at runtime and trim immediately; `store` continues to trim to it after
-    /// each write.
     private var byteCap: Int
     private let warningByteCap: Int
     private let maximumEntryAge: TimeInterval
@@ -66,7 +61,6 @@ public actor LocalArtworkDerivedCache {
         if let db { sqlite3_close_v2(db) }
     }
 
-    /// A stale profile update cannot reverse a newer eviction preference.
     public func setPreferredAccounts(_ accounts: Set<String>, revision: UInt64) {
         guard revision >= preferenceRevision else { return }
         preferenceRevision = revision
@@ -77,8 +71,8 @@ public actor LocalArtworkDerivedCache {
         preferredAccounts
     }
 
-    /// Closes the manifest database while inactive so an image decode finishing
-    /// late cannot leave SQLite holding a lock when the process is suspended.
+    /// A late image decode can leave SQLite holding a lock at suspension unless the manifest
+    /// closes while inactive.
     public func setBackgroundWorkAllowed(_ allowed: Bool, revision: UInt64) {
         if let lifecycleRevision, revision <= lifecycleRevision { return }
         lifecycleRevision = revision
@@ -90,8 +84,6 @@ public actor LocalArtworkDerivedCache {
                 PlozzLog.boot("artwork manifest suspension rollback failed: \(result)")
             }
         }
-        // Every statement is scoped to a synchronous actor operation. Never
-        // finalize a statement owned by another operation to make close succeed.
         let closeResult = sqlite3_close(db)
         if closeResult == SQLITE_OK {
             self.db = nil
@@ -186,20 +178,13 @@ public actor LocalArtworkDerivedCache {
         return Int(queryInt64("SELECT COALESCE(SUM(byte_count), 0) FROM entries;"))
     }
 
-    /// Current cache size in bytes (Step 6 diagnostics). Alias of ``usageBytes()``
-    /// under the naming the diagnostics aggregator uses across both caches.
     public func currentByteSize() -> Int { usageBytes() }
 
-    /// Applies a new user-chosen byte budget and immediately trims down to it
-    /// (oldest / inactive-account entries first — idempotent). Subsequent `store`
-    /// calls also trim to this value.
     public func setByteCap(_ bytes: Int) {
         byteCap = max(0, bytes)
         trim(to: byteCap)
     }
 
-    /// Removes every cached derivative and its file (Step 6 "Clear cache now").
-    /// Distinct from a budget change: it drops all data regardless of size.
     public func clear() {
         pendingClear = true
         pendingPurges.removeAll()
@@ -215,8 +200,6 @@ public actor LocalArtworkDerivedCache {
         delete(where: "last_use < ?", bind: { sqlite3_bind_double($0, 1, expired) })
         var total = usageBytes()
         guard total > byteCap else { return }
-        // Inactive accounts lose equal-age entries before active accounts. The
-        // account identifier exists only in SQLite; filenames remain opaque.
         let inactive = entries(ordering: "CASE WHEN account_id IN (\(preferredPlaceholders)) THEN 1 ELSE 0 END, last_use ASC")
         for entry in inactive where total > byteCap {
             delete(key: entry.key)
@@ -274,8 +257,8 @@ public actor LocalArtworkDerivedCache {
         catch { return false }
         let result = openManifest()
         if result != SQLITE_OK {
-            // Suspension makes reopening routine. A busy/temporarily unavailable
-            // manifest is not corrupt and must never be deleted as recovery.
+            // A busy manifest after suspension is not evidence of corruption. Deleting
+            // it on an ordinary reopen failure loses valid data.
             guard result == SQLITE_CORRUPT || result == SQLITE_NOTADB else {
                 PlozzLog.boot("artwork manifest open failed: \(result)")
                 return false
@@ -344,7 +327,6 @@ public actor LocalArtworkDerivedCache {
 
     private func entries(ordering: String) -> [Entry] {
         var values: [Entry] = []
-        // Bind account IDs instead of interpolating them into SQL.
         query("SELECT cache_key,filename,byte_count,last_use,account_id,credential_revision,source_fingerprint,variant FROM entries ORDER BY \(ordering);", bind: {
             for (index, account) in preferredAccounts.sorted().enumerated() {
                 sqlite3_bind_text($0, Int32(index + 1), account, -1, SQLITE_TRANSIENT)
@@ -493,8 +475,6 @@ public actor LocalArtworkDerivedCache {
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
-    /// A deterministic opaque filename component. It intentionally has no reversible
-    /// path or endpoint data and is only used inside the private cache directory.
     private static func digest(_ value: String) -> String {
         var hash: UInt64 = 1_469_598_103_934_665_603
         for byte in value.utf8 {

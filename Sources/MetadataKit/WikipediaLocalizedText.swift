@@ -1,7 +1,5 @@
 import Foundation
 
-/// Follow the matched article's language link, rather than guessing a translated
-/// title or searching another edition for a potentially different work/person.
 enum WikipediaLocalizedText {
     struct Link: Decodable, Sendable {
         let lang: String

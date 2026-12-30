@@ -3,8 +3,6 @@ import CoreModels
 import SwiftUI
 
 public extension MediaItem {
-    /// Roles that commonly carry title text. This protects automatic logo overlays
-    /// from duplicate titles without overriding an explicit row-logo choice.
     var titleBearingArtwork: Set<ArtworkReference> {
         var titled = Set<ArtworkReference>()
         if let seriesPosterURL { titled.insert(.remote(seriesPosterURL)) }
@@ -25,8 +23,6 @@ public extension MediaItem {
         return Text(verbatim: title)
     }
 
-    /// For cards with the series as their heading. Don't repeat the episode's
-    /// name when it's already the heading, or expose it when spoilers are hidden.
     func episodeCaptionDetail(spoilers: SpoilerSettings) -> String? {  // l10n:content — provider episode title and formatted season/episode code
         guard kind == .episode else { return nil }
         let code = seasonEpisodeLabel
@@ -36,7 +32,6 @@ public extension MediaItem {
         return [code, name].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// Shared provider metadata for SwiftUI cards and native library cells.
     func posterCaptionSubtitle(showsSubtitle: Bool = true, showsRuntime: Bool = true, // l10n:content — joins provider metadata and locale-resolved remaining time for native captions
                                continueWatchingSpoilers: SpoilerSettings? = nil, locale: Locale = .current) -> String? {
         var parts: [String] = []

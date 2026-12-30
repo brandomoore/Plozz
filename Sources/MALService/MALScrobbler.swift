@@ -2,7 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Sends anime watch progress to MyAnimeList. Only fires for anime content.
 public protocol MALScrobbling: TrackerPlaybackAdmitting {
     func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async
     func scrobbleResult(item: MediaItem, progress: Double, event: PlaybackEvent) async throws
@@ -14,7 +13,6 @@ public extension MALScrobbling {
     }
 }
 
-/// No-op scrobbler when MAL is unconfigured/disconnected.
 public struct DisabledMALScrobbler: MALScrobbling {
     public init() {}
     public func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async {}
@@ -51,7 +49,6 @@ final class MALProfileGeneration: @unchecked Sendable {
     }
 }
 
-/// Reports eligible movie and episode plays against current account list evidence.
 public actor MALScrobbler: MALScrobbling {
     private let client: MALClient
     private let auth: MALAuthService
@@ -148,7 +145,6 @@ public actor MALScrobbler: MALScrobbling {
         try await validate()
     }
 
-    /// Returns a usable access token, refreshing an expired one.
     private func validTokens(_ tokens: MALTokens, admission: String, generation: UInt64) async throws -> MALTokens {
         guard generation == profileGeneration.current, playbackAdmissionID == admission,
               tokenStore.load() == tokens else { throw TrackerHistoryError.scopeChanged }

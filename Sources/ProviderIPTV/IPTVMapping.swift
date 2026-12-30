@@ -124,11 +124,11 @@ enum IPTVMapping {
         let isSeries = !explicitlyLive && (
             contentType == "series" || contentType == "episode" || path.contains("/series/") || episode != nil
         )
-        // A channel can serve a looping file; its container does not identify a movie.
         let isMovie = !explicitlyLive && (
             contentType == "movie" || contentType == "vod" || path.contains("/movie/") || (entry.duration ?? 0) > 0
         )
-        // Newly supported guide aliases must not change an existing catalogue's IDs.
+        // Keep catalogue IDs tied to tvg-id so adding guide aliases does not change
+        // existing channel identities.
         let identityGuideID = attributes["tvg-id"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let identity = entry.hasExplicitName
             ? digest([identityGuideID, channel.name, channel.groups.joined(separator: ";"),
@@ -192,7 +192,6 @@ enum IPTVMapping {
 
     static func artwork(_ text: String?) -> URL? {
         guard let text, let url = URL(string: text), LiveTVPlaylistSource.isSupportedURL(url) else { return nil }
-        // Ordinary item caches must never become a credential store.
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               !(parts.queryItems ?? []).contains(where: { SensitiveQueryPolicy.isSensitive($0.name) }),
               !url.path.lowercased().contains("/live/"),

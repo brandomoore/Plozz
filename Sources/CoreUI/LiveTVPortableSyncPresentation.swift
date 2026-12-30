@@ -3,9 +3,6 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// Leaf-only presentation for the application's single multiplexed cloud service.
-/// The profile-model identity prevents another household/preview from borrowing
-/// availability. This holds neither transport nor source credentials.
 @MainActor
 @Observable
 public final class LiveTVPortableSyncPresentation {
@@ -47,7 +44,6 @@ public final class LiveTVPortableSyncPresentation {
     }
 }
 
-/// A leaf slot keeps FeatureLiveTV out of FeatureSettings/CoreUI dependencies.
 public struct LiveTVPortableSyncPendingSettings: View {
     @Environment(ProfilesModel.self) private var profiles: ProfilesModel?
 

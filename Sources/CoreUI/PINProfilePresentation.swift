@@ -1,7 +1,6 @@
 import CoreModels
 import SwiftUI
 
-/// Presentation-only identity shared by a profile tile and its authorization screen.
 public struct PINProfileTransition: Equatable {
     public let profileID: String
     public let namespace: Namespace.ID
@@ -166,7 +165,6 @@ private struct PINProfileIdentity<Badge: View>: View {
                 .foregroundStyle(palette.primaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                // Interpolating text bounds would rewrap the larger heading in flight.
                 .matchedGeometryEffect(
                     id: transition.nameID, in: transition.namespace, properties: .position,
                     isSource: transition.isSource

@@ -19,8 +19,6 @@ public struct LiveTVProgramSearchMatcher: Sendable {
     }
 }
 
-/// Bounded merge for already-cached native programmes; never sort/materialize a
-/// second full catalogue on the main actor just to display the first 100 matches.
 struct LiveTVProgramSearchResults {
     let limit: Int
     private var heap: [LiveTVPrototypeProgram] = []

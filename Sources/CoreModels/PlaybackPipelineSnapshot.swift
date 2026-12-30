@@ -1,7 +1,5 @@
 import Foundation
 
-/// Numeric engine evidence for explicit diagnostic submissions. Engine descriptions
-/// are deliberately excluded: they are display text, not an export contract.
 public struct PlaybackPipelineSnapshot: Codable, Equatable, Sendable {
     public let droppedFrames: Int?
     public let framesPerSecond: Double?

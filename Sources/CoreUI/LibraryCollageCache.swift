@@ -120,7 +120,8 @@ actor LibraryCollageCache {
                 } catch is CancellationError {
                     return nil
                 } catch {
-                    // Provider errors can embed authenticated URLs; do not log them.
+                    // Provider errors may contain authenticated URLs, so omit
+                    // the error from logs.
                     PlozzLog.boot("Library collage: library artwork lookup failed")
                     return nil
                 }
@@ -157,7 +158,6 @@ actor LibraryCollageCache {
         }
     }
 
-    /// One opaque texture, not a stack of live image views during native focus.
     static func render(_ images: [UIImage]) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

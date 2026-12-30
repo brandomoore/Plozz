@@ -76,15 +76,13 @@ public enum DiscoverRuntime {
         }, allowsDiscovery: { await isCurrent() })
         var result = await resolver.resolveLibrarySources(in: items, visibility: visibility)
         guard result.count == items.count, !Task.isCancelled, await isCurrent() else { return [] }
-        // On an index update, revalidate the changed index, not every title search
-        // on every previously loaded page. Recover a lost prior copy if necessary.
         let missing = result.indices.filter {
             !result[$0].locallyValidatedPlayableSource && (lookup != .indexUpdate || items[$0].locallyValidatedPlayableSource)
                 && MediaItemIdentity.hasStrongRetargetIdentity(items[$0])
         }
         guard !missing.isEmpty else { return result }
-        // This lookup belongs to this page and viewer only. Never publish search
-        // suggestions to the shared identity index or cache them as ownership.
+        // Search suggestions are specific to this viewer and page, not evidence of
+        // ownership for the shared identity index.
         let suggestions = IdentityIndex()
         let candidates = missing.map { items[$0] }
         let scope = LibraryMatchScope(accountIDs: accountIDs, disabledKeys: visibility.disabledKeys)

@@ -3,7 +3,6 @@ import CoreModels
 import SwiftUI
 import UIKit
 
-/// Keeps Home still beneath native navigation without replacing its animator or gestures.
 struct PlozziOSStationaryNavigationSource: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
@@ -28,8 +27,6 @@ struct PlozziOSStationaryNavigationSource: UIViewControllerRepresentable {
                       let outgoing = context.view(forKey: .from),
                       let top = Self.transitionRoot(of: outgoing, in: context.containerView),
                       let snapshot = returning.snapshotView(afterScreenUpdates: true) else { return }
-                // Use Home as it looks *now*, not the frame saved for the push:
-                // progress, the selected slide or the window size may have changed.
                 var frame = returning.convert(returning.bounds, to: context.containerView)
                 frame.origin.x = context.containerView.bounds.minX
                 snapshot.frame = frame
@@ -70,8 +67,6 @@ struct PlozziOSStationaryNavigationSource: UIViewControllerRepresentable {
                     HandoffDiagnostics.emit("home NAVIGATION_DESTINATION_UNAVAILABLE")
                     return
                 }
-                // A sibling of the moving pages, not a child of the outgoing page:
-                // its pixels must not inherit UIKit's outgoing parallax transform.
                 context.containerView.insertSubview(snapshot, belowSubview: destinationRoot)
             } completion: { _ in
                 snapshot.removeFromSuperview()

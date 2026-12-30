@@ -59,7 +59,8 @@ public final class HDMIAudioTestPlayer: HDMIAudioTestPlaying {
         engine = player
         defer { if engine === player { stop() } }
         player.deactivatesAudioSessionOnStop = true
-        // A successful load may have silently fallen back to decoding. Never audition that path.
+        // A successful load can silently fall back to decoding. Keep the test muted until
+        // passthrough is confirmed.
         player.volume = 0
         var options = LoadOptions(autoplay: false)
         options.audioOnly = true

@@ -1,13 +1,10 @@
 import Foundation
 
-/// Streaming limits, independent of offline download renditions.
 public enum StreamingQuality: Hashable, CaseIterable, Codable, Sendable, Identifiable {
     case original, hd1080High, hd1080, hd720High, hd720, sd480, low
     case custom(CustomStreamingQuality)
-    /// Retain a damaged saved limit until the user replaces it, never as Maximum.
     case invalid(StreamingQualityValidationError)
 
-    /// Built-in choices; Custom is constructed with its own validated limits.
     public static let allCases: [Self] = [.original, .hd1080High, .hd1080, .hd720High, .hd720, .sd480, .low]
 
     public static func custom(maximumHeight: Int, bitrateKbps: Int) throws -> Self {
@@ -127,7 +124,6 @@ public enum StreamingQuality: Hashable, CaseIterable, Codable, Sendable, Identif
         }
     }
 
-    /// Unknown source facts are not evidence that an original fits a data limit.
     public func permitsOriginal(bitrate: Int?, width: Int?, height: Int?) -> Bool {
         guard validationError == nil else { return false }
         guard let maximumBitrate, let maximumWidth, let maximumHeight else { return true }
@@ -138,10 +134,10 @@ public enum StreamingQuality: Hashable, CaseIterable, Codable, Sendable, Identif
 
 public struct CustomStreamingQuality: Hashable, Sendable {
     public static let supportedHeights = [240, 480, 720, 1080, 1440, 2160]
-    // The shared custom ceiling must fit Jellyfin's signed-32-bit bitrate field.
+    // Jellyfin expects bits per second in a signed 32-bit field, so the kilobit limit must
+    // leave room for conversion.
     public static let maximumBitrateKbps = Int(Int32.max) / 1_000
     public let maximumHeight: Int
-    /// Total audio + video budget, in decimal kilobits per second.
     public let bitrateKbps: Int
 
     public init(maximumHeight: Int, bitrateKbps: Int) throws {
@@ -170,7 +166,6 @@ public enum StreamingQualityValidationError: String, Error, Hashable, Codable, S
     }
 }
 
-/// Editing never mutates a saved quality until validation succeeds and Apply is chosen.
 public struct StreamingQualityDraft: Equatable, Sendable {
     public var maximumHeight: Int
     public var bitrateKbps: String
@@ -245,14 +240,11 @@ public enum StreamingCodecRetryPolicy {
 public enum StreamingNetwork: Sendable, Equatable {
     case unknown, offline, wifi, cellular, wired
 
-    /// Cost is not an interface type: Wi-Fi/Ethernet can be expensive too.
-    /// Keep those paths eligible for the user's local/remote settings.
     public static func classify(
         isSatisfied: Bool, usesCellular: Bool, usesWiFi: Bool, usesEthernet: Bool,
         interfacePreference: [Self] = []
     ) -> Self {
         guard isSatisfied else { return .offline }
-        // A path can permit several interfaces. Eligibility is not preference.
         for network in interfacePreference {
             switch network {
             case .wifi where usesWiFi: return .wifi
@@ -273,10 +265,7 @@ public enum StreamingConnection: String, Sendable, Equatable {
     public static func resolve(
         network: StreamingNetwork, locality: SourceLocality, previousConnection: Self? = nil
     ) -> Self {
-        // Losing a route is not a transition to cellular. Keep the current
-        // session's selection until iOS reports a usable path again.
         if network == .offline, let previousConnection { return previousConnection }
-        // An unresolved initial path still keeps the existing conservative limit.
         if network == .cellular || network == .unknown || network == .offline { return .cellular }
         return locality == .local ? .local : .remote
     }
@@ -329,9 +318,7 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     public var quality: StreamingQuality
     public var codec: StreamingCodecPreference
     public var forceTranscoding: Bool
-    /// An external system player, rather than the app's local decoder, will render the video.
     public var usesSystemVideoPresentation = false
-    /// Ask servers that persist progress at session creation to leave it to the client.
     public var isCinemaPreview = false
     public var promotionalAssetID: String?
     public var preferredAudioLanguages: [String] = []
@@ -343,7 +330,6 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     public var subtitleMode: SubtitleMode?
     public var subtitleLanguage: String?
     public var hearingImpairedPreference: HearingImpairedPreference = .preferNonSDH
-    /// Source-time resume intent for a server that prepares its output at that position.
     public var startPosition: TimeInterval?
 
     public init(
@@ -404,8 +390,8 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     }
 }
 
-/// A rendition can renumber every track. Capture the selected menu records, not
-/// just decoder indices, before the outgoing player releases its inventory.
+/// A new rendition can renumber every track, so capture the selected metadata before the outgoing
+/// player releases its inventory.
 package struct PlaybackTrackSnapshot: Sendable {
     package var audio: MediaTrack?
     package var primary: MediaTrack?
@@ -432,8 +418,8 @@ package struct PlaybackTrackSnapshot: Sendable {
         case off, pending, select(MediaTrack)
     }
 
-    /// Only a settled provider inventory can prove a delivered file is gone.
-    /// A decoder that hasn't published the matching row yet isn't an Off choice.
+    /// A decoder can publish tracks late. Only a settled provider inventory proves a subtitle
+    /// is gone.
     package static func restoreSubtitle(
         _ saved: MediaTrack?, in selectable: [MediaTrack], confirmedInventory: [MediaTrack]?,
         embedded: (MediaTrack, [MediaTrack]) -> MediaTrack?
@@ -450,8 +436,6 @@ package struct PlaybackTrackSnapshot: Sendable {
 }
 
 extension MediaTrack {
-    /// Match the same provider track even if its delivery changed. For sidecars
-    /// without inventory IDs, never restore “Signs & Songs” as “Full” on language alone.
     public func matchingDeliveredSubtitle(in tracks: [MediaTrack]) -> MediaTrack? {
         if let providerSubtitleID, tracks.contains(where: { $0.providerSubtitleID != nil }) {
             return tracks.first { $0.providerSubtitleID == providerSubtitleID }
@@ -463,13 +447,11 @@ extension MediaTrack {
                 && $0.isBitmapSubtitle == isBitmapSubtitle && $0.isCommentary == isCommentary
                 && ($0.sourceTitle ?? $0.displayTitle) == (sourceTitle ?? displayTitle)
         }
-        // Some servers address subtitles by a stream number that can be reassigned.
         if let deliverySource, let same = candidates.first(where: { $0.deliverySource == deliverySource }) { return same }
         return candidates.first(where: { $0.id == id }) ?? (candidates.count == 1 ? candidates.first : nil)
     }
 }
 
-/// Only real server adapters opt in. A file-share provider must not ignore a limit.
 public protocol StreamingQualityProviding: MediaProvider {
     var streamingQualitySupport: StreamingQualitySupport { get }
     func playbackInfo(
@@ -483,13 +465,10 @@ public extension StreamingQualityProviding {
     var streamingQualitySupport: StreamingQualitySupport { .standard }
 }
 
-/// Session cleanup that can survive an app handoff without persisting media
-/// URLs or reconstructing a playback request.
 public protocol StreamingSessionReleasing: StreamingQualityProviding {
     func releaseStreamingSession(id: String) async
 }
 
-/// Opt-in maintenance of an already-started server rendition, including while paused.
 public protocol StreamingSessionMaintaining: MediaProvider {
     func maintainStreamingSession(_ request: PlaybackRequest) async throws
 }
@@ -507,9 +486,7 @@ public enum StreamingQualityError: Error, Equatable, Sendable {
     case invalidQuality(StreamingQualityValidationError)
     case unavailable, unsupported
     case authenticationRequired, permissionDenied, noCompatibleStream, sourceUnavailable, malformedResponse, negotiationFailed
-    /// The selected source cannot convert. Only an explicitly direct-playable version offers recovery.
     case conversionUnavailable(originalSourceID: String?)
-    /// A successful inventory lookup explicitly reported no playable sources.
     case noStreams
     case serverHTTP(Int)
     case plexDecision(Int)
@@ -565,7 +542,6 @@ public enum StreamingQualityError: Error, Equatable, Sendable {
         }
     }
 
-    /// Codes only: never display raw server/AVFoundation descriptions or URLs.
     public var diagnosticCode: String? {
         switch self {
         case .invalidQuality(let error): "InvalidQuality(\(error.rawValue))"
@@ -627,8 +603,8 @@ public struct StreamingPlaybackFailure: Equatable, Sendable {
 
     public var allowsCodecFallback: Bool {
         if kind == .unavailable {
-            // Native URL -1008 alone does not establish missing or expired media.
-            // Keep bounded compatibility recovery unless stronger failure evidence exists.
+            // URLError.resourceUnavailable alone does not establish that media is
+            // missing or expired.
             return domain == .url && code == URLError.resourceUnavailable.rawValue
                 && httpStatus == nil && providerReason == nil
                 && (engineFailure == nil || engineFailure == .nativeItemFailed)

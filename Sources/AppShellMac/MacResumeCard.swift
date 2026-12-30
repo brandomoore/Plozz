@@ -15,7 +15,6 @@ extension ContinueWatchingArtworkStyle {
     }
 }
 
-/// Editing a Home row is transactional, unlike editing preferences in Settings.
 @MainActor
 struct MacContinueWatchingDraft {
     private struct HomeSeed: HomeLibraryVisibilityStoring {
@@ -77,7 +76,6 @@ struct MacResumeSource: Hashable {
         let protected = spoilers.shouldHideThumbnail(for: item)
         blurred = protected && !style.showsSeriesArtwork && spoilers.mode == .blur
         artwork = protected && !blurred ? item.protectedSeriesArtworkReferences(prefersPortrait: portrait) : references.uniqueArtwork
-        // An episode's logo belongs to its series, not its hidden episode title.
         let candidates = style == .logoAndArtwork ? item.artworkReferences(for: .logo) : []
         logos = protected ? item.excludingEpisodeStills(from: candidates) : candidates
     }

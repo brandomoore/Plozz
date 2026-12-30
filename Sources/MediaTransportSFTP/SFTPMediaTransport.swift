@@ -2,23 +2,12 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 
-/// Resolves per-account SFTP credentials/trust. **Must throw a
-/// ``MediaTransportError``** (never a raw vault error) so `ShareTransportBrowser`
-/// treats a permanent credential/trust problem as terminal rather than
-/// retry-looping on it — the same contract the WebDAV provider documents.
 public typealias SFTPMediaTransportConfigurationProvider =
     @Sendable (String, CredentialRevision) throws -> SFTPMediaTransportConfiguration
 
-/// SFTP `MediaTransportAdapter`. Mirrors `SMBMediaTransportAdapter`: a stateless
-/// struct whose `connect` produces a session owning one SSH connection (with the
-/// `sftp` subsystem), so shutting one session down never disturbs another
-/// account/role.
 public struct SFTPMediaTransportAdapter: MediaTransportAdapter, Sendable {
     public let transportIdentifier = MediaShareTransportKind.sftp.rawValue
 
-    /// Default cadence for the byte source's mid-playback size/mtime revalidation
-    /// (see `SFTPByteSource`). Bounds how long an in-place file change can go
-    /// undetected without paying an `FSTAT` round-trip on every read.
     static let defaultRevalidationInterval: TimeInterval = 10
 
     private let configurationProvider: SFTPMediaTransportConfigurationProvider
@@ -32,9 +21,6 @@ public struct SFTPMediaTransportAdapter: MediaTransportAdapter, Sendable {
         )
     }
 
-    /// DI seam: tests inject a `backendFactory` returning an in-memory fake so the
-    /// full connect/list/stat/read/openSource path runs offline, and can override
-    /// `revalidationInterval` (e.g. 0 to force per-read revalidation).
     init(
         configurationProvider: @escaping SFTPMediaTransportConfigurationProvider,
         backendFactory: @escaping @Sendable () -> any SFTPTransportBackend,
@@ -51,8 +37,6 @@ public struct SFTPMediaTransportAdapter: MediaTransportAdapter, Sendable {
         }
         let target = try SFTPConnectionTarget(endpoint: key.endpoint)
 
-        // The provider owns the MediaTransportError contract; its errors propagate
-        // unchanged so a permanent credential/trust failure stays terminal.
         let configuration = try configurationProvider(key.accountID, key.credentialRevision)
 
         let backend = backendFactory()
@@ -64,8 +48,6 @@ public struct SFTPMediaTransportAdapter: MediaTransportAdapter, Sendable {
                 credential: configuration.credential,
                 hostKeyPolicy: configuration.hostKeyPolicy
             )
-            // Canonicalize the configured root once so every subsequent path is
-            // anchored to a real absolute server path.
             resolvedRoot = try SFTPPathPolicy.normalizedAbsoluteRoot(
                 await backend.realPath(target.rootPath)
             )
@@ -90,8 +72,6 @@ public struct SFTPMediaTransportAdapter: MediaTransportAdapter, Sendable {
     }
 }
 
-/// The credential-free connection coordinates for one SFTP endpoint. SFTP has no
-/// "share" concept (unlike SMB) — the root is simply an absolute server path.
 struct SFTPConnectionTarget: Sendable {
     let host: String
     let port: Int
@@ -131,12 +111,6 @@ final class SFTPMediaTransportSession: MediaTransportSession, @unchecked Sendabl
         await backend.shutdown()
     }
 
-    /// A root `stat` over the live SSH channel. SFTP is stateful — the sftp
-    /// subsystem, its negotiated version and every open file handle live on one
-    /// authenticated SSH connection, and `connect` refuses to run twice — so a
-    /// dropped socket can NOT be healed in place the way NFS's stateless handles
-    /// allow. Reporting the death here is the recovery: the registry evicts this
-    /// session and the adapter builds a fresh, re-authenticated one.
     func isHealthy() async -> Bool {
         do {
             _ = try await backend.stat(path: rootPath)
@@ -179,10 +153,6 @@ final class SFTPMediaTransportFileSystem: MediaTransportFileSystem, @unchecked S
     }
 
     func probe() async throws -> MediaTransportProbe {
-        // Transport-level capabilities only. Per-file seekability is proven at
-        // `openSource` with a real ranged read, not asserted here — a file the
-        // server won't serve at an offset is rejected there, not falsely
-        // advertised as seekable.
         MediaTransportProbe(
             capabilities: try MediaTransportCapabilities(
                 supportsList: true,
@@ -204,8 +174,6 @@ final class SFTPMediaTransportFileSystem: MediaTransportFileSystem, @unchecked S
                 let childPath = normalizedPath.isEmpty
                     ? entry.name
                     : "\(normalizedPath)/\(entry.name)"
-                // Skip an entry whose name can't form a valid transport-relative
-                // path (e.g. embedded slash/NUL) rather than aborting the scan.
                 return try? RemoteFileEntry(
                     relativePath: childPath,
                     kind: entry.kind,
@@ -240,9 +208,6 @@ final class SFTPMediaTransportFileSystem: MediaTransportFileSystem, @unchecked S
         let normalizedPath = try SFTPPathPolicy.normalizedRelative(relativePath)
         let path = absolutePath(forRelative: normalizedPath)
         do {
-            // readSmallFile returns up to 16 MB of file CONTENT (posters, .nfo,
-            // etc.), so it needs the same symlink containment as openSource — a
-            // symlink under the root must not disclose a file outside it.
             try await assertWithinRoot(path)
             return try await backend.readSmallFile(path: path, maximumBytes: maximumBytes)
         } catch {
@@ -255,9 +220,6 @@ final class SFTPMediaTransportFileSystem: MediaTransportFileSystem, @unchecked S
               locator.credentialRevision == credentialRevision else {
             throw MediaTransportError.invalidInput(reason: "locator session mismatch")
         }
-        // SFTP seek-safety rests on size + mtime (there is no ETag), so a
-        // representation captured with any weaker identity cannot be revalidated
-        // and is not playable (it still lists/stats fine).
         guard locator.representation.identity.kind == .modificationTime else {
             throw MediaTransportError.unsupportedRange(
                 reason: "SFTP playback requires a modification-time representation"
@@ -291,11 +253,6 @@ final class SFTPMediaTransportFileSystem: MediaTransportFileSystem, @unchecked S
         }
     }
 
-    /// Fail-closed seekability proof: issue one real ranged `READ` at a non-zero
-    /// offset (for any file large enough to have one) and require a byte back.
-    /// This confirms the server honors offset-addressed reads before the source
-    /// is advertised as seekable, rather than trusting the transport-level
-    /// capability blindly.
     private func proveSeekability(handle: SFTPFileHandle, size: Int64) async throws {
         guard size >= 1 else { return }
         let probeOffset: Int64 = size >= 2 ? size - 1 : 0
@@ -311,10 +268,6 @@ final class SFTPMediaTransportFileSystem: MediaTransportFileSystem, @unchecked S
         return rootPath + "/" + relativePath
     }
 
-    /// Canonicalizes `path` with `REALPATH` and requires the result to stay within
-    /// the configured root — the containment guard shared by every content-reading
-    /// path (`OPEN`/`STAT` follow symlinks server-side, so a path lexically under
-    /// the root could still resolve outside it). Fails closed on any escape.
     private func assertWithinRoot(_ path: String) async throws {
         let resolved = try SFTPPathPolicy.normalizedAbsoluteRoot(await backend.realPath(path))
         guard SFTPPathPolicy.isWithinRoot(resolved, root: rootPath) else {
@@ -323,9 +276,6 @@ final class SFTPMediaTransportFileSystem: MediaTransportFileSystem, @unchecked S
     }
 }
 
-/// Validates the currently-observed entry against the representation captured at
-/// scan time. SFTP has no ETag, so identity is `size` + `mtime`; any drift means
-/// the file changed underneath us and playback must fail closed.
 func validateSFTPRepresentation(
     _ entry: SFTPBackendEntry,
     against representation: RemoteFileRepresentation
@@ -349,8 +299,6 @@ private func withMappedSFTPError<Value>(
     }
 }
 
-/// Path normalization shared across the SFTP filesystem. Rejects traversal and
-/// NUL, and canonicalizes the server-resolved root.
 enum SFTPPathPolicy {
     static func normalizedRelative(_ path: String, allowEmpty: Bool = false) throws -> String {  // l10n:content — throw-reason text is a developer diagnostic. Onboarding-probe callers (SFTPOnboardingProbe/FTPOnboardingProbe.classify) now log the raw reason via PlozzLog and show generic translated copy instead of displaying it — see PlozziOSAddSFTPShareView/PlozziOSAddFTPShareView/UnifiedAddShareModel.
         guard !path.contains("\0") else {
@@ -378,8 +326,6 @@ enum SFTPPathPolicy {
         return result
     }
 
-    /// Normalizes an absolute server path (from `REALPATH`): must be absolute,
-    /// NUL-free, traversal-free, and without a trailing slash (except root).
     static func normalizedAbsoluteRoot(_ path: String) throws -> String {  // l10n:content — throw-reason text is a developer diagnostic. Onboarding-probe callers (SFTPOnboardingProbe/FTPOnboardingProbe.classify) now log the raw reason via PlozzLog and show generic translated copy instead of displaying it — see PlozziOSAddSFTPShareView/PlozziOSAddFTPShareView/UnifiedAddShareModel.
         guard path.hasPrefix("/"), !path.contains("\0") else {
             throw MediaTransportError.invalidInput(reason: "invalid SFTP root")
@@ -394,9 +340,6 @@ enum SFTPPathPolicy {
         return components.isEmpty ? "/" : "/" + components.joined(separator: "/")
     }
 
-    /// True when `absolutePath` (already `REALPATH`-canonicalized + normalized) is
-    /// the configured root or lies strictly beneath it. Guards against a symlink
-    /// resolving out of the share.
     static func isWithinRoot(_ absolutePath: String, root: String) -> Bool {
         if root == "/" { return absolutePath.hasPrefix("/") }
         return absolutePath == root || absolutePath.hasPrefix(root + "/")

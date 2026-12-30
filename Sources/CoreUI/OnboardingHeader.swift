@@ -29,17 +29,7 @@ public enum OnboardingPageMotion {
     }
 }
 
-/// The standardised header for onboarding / account-setup screens (Quick
-/// Connect, password sign-in, Plex user picker, library picker, add-share).
-///
-/// Before this existed each screen hand-rolled its own title, and they'd drifted
-/// apart — some used a huge `.largeTitle`, others `.title`, with `.title3` vs
-/// `.subheadline` subtitles. This pins them all to one scale: a `.title2`-weight
-/// title (about half the old `.largeTitle`) over a `.subheadline` subtitle, so
-/// every setup screen reads the same.
 public struct OnboardingHeader: View {
-    /// Pre-built so a header can show either app copy or a server-supplied
-    /// name ("MyNAS") without this view having to know which.
     private let title: Text
     private let subtitle: Text?
 

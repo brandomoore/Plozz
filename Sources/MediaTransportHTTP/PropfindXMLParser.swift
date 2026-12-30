@@ -1,41 +1,7 @@
 import CoreModels
 import Foundation
 
-/// Bounded, namespace-tolerant `PROPFIND` multistatus parser, built on
-/// Foundation's `XMLParser` (a streaming SAX-style parser — never loads a
-/// DOM tree, so memory use tracks response size, not a multiplied parse
-/// tree).
-///
-/// Namespace tolerance: real-world WebDAV servers vary wildly in how they
-/// declare the `DAV:` namespace (`D:`, `d:`, `lp1:`, a bare default
-/// namespace, or occasionally a missing/wrong declaration entirely). Rather
-/// than trust prefixes, this parser enables `XMLParser.shouldProcessNamespaces`
-/// and matches on the case-insensitive **local** element name only
-/// (`href`, `response`, `propstat`, `resourcetype`, `collection`,
-/// `getcontentlength`, `getlastmodified`, `getetag`, `getcontenttype`,
-/// `status`), ignoring which namespace URI (if any) it resolved to.
-///
-/// Security posture:
-///  - external entity resolution is explicitly refused
-///    (`parser(_:resolveExternalEntityName:systemID:)` always returns `nil`,
-///    on top of `shouldResolveExternalEntities = false`) — this parser never
-///    fetches anything a document references;
-///  - every href is run through ``WebDAVPathPolicy`` before being trusted;
-///    malformed, cross-origin, or traversal hrefs fail the listing;
-///  - the collection's own "self" entry (the href matching the queried
-///    `requestPath`) is removed from the returned entries — callers get
-///    children only;
-///  - the response is fully bounded: a byte-size cap and an entry-count cap
-///    are both hard failures, never a silent truncation.
 public enum PropfindXMLParser {
-    /// Parses an in-memory multistatus response.
-    ///
-    /// `includeSelfEntry` controls whether the queried resource's own entry
-    /// (the href matching `requestPath`) is returned. `false` (default) is the
-    /// directory-listing case — the collection echoes itself alongside its
-    /// children and the self-entry is dropped. `true` is the single-resource
-    /// `stat` case (a `Depth: 0` PROPFIND, whose only response *is* the
-    /// self-entry) — dropping it there would yield nothing.
     public static func parse(
         data: Data,
         root: WebDAVRoot,
@@ -61,8 +27,8 @@ public enum PropfindXMLParser {
         }
         if selfEntries.count == 1, selfEntries[0].isCollection { return }
 
-        // Some servers ignore Depth:0 and list only the members. This can prove
-        // a folder is browsable, never the identity or metadata of a file.
+        // Some servers ignore Depth: 0 and return only children. This proves the directory
+        // is browsable, not the identity or metadata of a file.
         let parent = requestPath.split(separator: "/")
         guard selfEntries.isEmpty, result.allResponsesHaveResourceType, !result.entries.isEmpty,
               result.entries.allSatisfy({ entry in
@@ -73,12 +39,6 @@ public enum PropfindXMLParser {
         }
     }
 
-    /// Parses a multistatus response from a stream (e.g. a large response
-    /// body backed by a file, or a live download) without requiring the
-    /// caller to have already materialized the whole body as `Data`.
-    ///
-    /// The wrapper stops the parser as soon as the byte limit is crossed, so
-    /// this path remains constant-memory apart from the entries themselves.
     public static func parse(
         stream: InputStream,
         root: WebDAVRoot,
@@ -217,10 +177,6 @@ private final class BoundedInputStream: InputStream {
     }
 }
 
-/// SAX-style delegate accumulating `WebDAVEntry` values from a multistatus
-/// document. Not `Sendable`/thread-shared — a fresh instance is created per
-/// parse and only ever touched from the (synchronous) `XMLParser.parse()`
-/// call on the calling thread.
 private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
     private let root: WebDAVRoot
     private let requestPath: String
@@ -238,8 +194,6 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
     private(set) var documentError: TransportError?
     private(set) var firstParseErrorDescription: String?
 
-    // Per-<response> accumulation state (committed only from a successful
-    // <propstat>).
     private var elementStack: [String] = []
     private var textBuffer: String = ""
     private var currentHref: String?
@@ -251,12 +205,8 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
     private var currentResponseStatusIsSuccess: Bool?
     private var currentHasResourceType = false
 
-    // Per-<propstat> staging state. RFC 4918 orders `<prop>` *before*
-    // `<status>` inside a `<propstat>`, so a property's value is known
-    // before its propstat's status is. Properties are staged here as
-    // they're parsed and only merged into the `current*` (response-level)
-    // fields once `</propstat>` closes and the status is known to be 2xx —
-    // never committed speculatively during `<prop>` parsing itself.
+    // WebDAV sends properties before their status. Stage them until a 2xx status confirms they
+    // are usable, since a response can also contain 404 properties.
     private var pendingIsCollection = false
     private var pendingHasResourceType = false
     private var pendingContentLength: Int64?
@@ -321,19 +271,12 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
         let text = textBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
         textBuffer = ""
 
-        // Extension properties can contain DAV-named descendants. Only the
-        // protocol's exact structural positions may change response metadata.
+        // WebDAV extension properties may contain DAV-named descendants, so a matching
+        // element name alone cannot identify response metadata.
         switch elementStack {
         case ["multistatus", "response", "href"]:
             currentHref = text
         case ["multistatus", "response", "propstat", "status"]:
-            // "HTTP/1.1 200 OK" — only a 2xx propstat's properties are
-            // trusted; a 404 propstat (common for "prop not found" filler
-            // some servers emit) must not poison the entry with absent
-            // data. Per RFC 4918, <prop> precedes <status> inside a
-            // <propstat>, so this fires *after* the properties below have
-            // already been staged into `pending*` — the actual commit into
-            // `current*` happens at </propstat>, gated on this flag.
             pendingPropstatStatusIsSuccess = Self.statusLineIsSuccess(text)
         case ["multistatus", "response", "status"]:
             currentResponseStatusIsSuccess = Self.statusLineIsSuccess(text)
@@ -366,8 +309,6 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
         }
     }
 
-    /// Never resolve external entities — refusing here is defense-in-depth
-    /// on top of `shouldResolveExternalEntities = false`.
     func parser(
         _ parser: XMLParser,
         resolveExternalEntityName name: String,
@@ -400,13 +341,6 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
         pendingPropstatStatusIsSuccess = false
     }
 
-    /// Merges the just-finished `<propstat>`'s staged properties into the
-    /// response-level `current*` fields, but only if its `<status>` was
-    /// 2xx. A later 404 propstat (or one with no properties at all) never
-    /// overwrites values a prior successful propstat already committed —
-    /// multiple `<propstat>` blocks per `<response>` are normal (WebDAV
-    /// servers commonly split "found" and "not found" properties across
-    /// separate propstats).
     private func commitPendingPropstatIfSuccessful() {
         defer { resetPendingPropstatState() }
         guard pendingPropstatStatusIsSuccess else { return }
@@ -440,10 +374,6 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
             return
         }
 
-        // Drop the collection's own "self" entry (the queried collection,
-        // echoed back alongside its children in a Depth:1 response) — unless
-        // this is a single-resource `stat` (Depth:0), whose only response IS
-        // the self-entry and must be kept.
         if !includeSelfEntry,
            WebDAVPathPolicy.isSelfEntry(resolvedPath: resolvedPath, requestPath: requestPath) {
             return
@@ -457,15 +387,12 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
             etag: currentETag,
             contentType: currentContentType
         )
-        // Count before deduplication so repeated responses cannot bypass the cap.
         responseCount += 1
         if responseCount > maxEntries {
             limitError = .tooManyEntries(limit: maxEntries)
             parser.abortParsing()
             return
         }
-        // A strong ETag already identifies bytes at this exact path. Conflicting
-        // dates are unusable metadata, not a second representation; discard them.
         let key = !entry.isCollection && entry.contentLength != nil && entry.etag?.isValidStrongValidator == true
             ? WebDAVEntry(
                 resolvedPath: entry.resolvedPath, isCollection: entry.isCollection,
@@ -485,7 +412,6 @@ private final class MultistatusParserDelegate: NSObject, XMLParserDelegate {
     }
 
     private static func statusLineIsSuccess(_ statusLine: String) -> Bool {
-        // Format: "HTTP/1.1 200 OK". Tolerate any HTTP version token.
         let parts = statusLine.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
         guard parts.count >= 2, let code = Int(parts[1]) else { return false }
         return (200..<300).contains(code)

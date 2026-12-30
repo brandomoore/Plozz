@@ -15,18 +15,14 @@ public struct ManagedHTTPPreparationReference:
     }
 }
 
-/// Secret-free reopen information for a managed-provider background download.
-///
-/// Credentials and resolved URLs are deliberately excluded. The iOS app resolves
-/// a fresh authenticated URL from the active account each time work starts or
-/// resumes.
+/// Persist neither credentials nor resolved URLs. Each start or resume needs a fresh authenticated
+/// URL from the active account.
 public struct ManagedHTTPDownloadSource: Codable, Sendable, Hashable {
     public let provider: ProviderKind
     public let accountID: String
     public let itemID: String
     public let mediaSourceID: String?
     public let quality: DownloadQuality
-    /// Saved request flags are preserved on retry; Original keeps its file intact.
     public let includesAllAudioTracks: Bool
     public let includesTextSubtitleTracks: Bool
     public let preferredAudioLanguages: [String]

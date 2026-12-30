@@ -115,7 +115,6 @@ public struct OpenSubtitlesClient: Sendable {
         }
 
         func matchesRelease(_ name: String) -> Bool {
-            // A plain title or S01E01 identifies content, not a particular encode.
             guard let releaseStem,
                   releaseStem.range(of: #"(?:^|[ ._-])(?:2160p|1080[pi]|720p|576p|480p|bluray|web[.-]?dl|webrip|hdtv|dvdrip|remux)(?:$|[ ._-])"#,
                                     options: .regularExpression) != nil else { return false }
@@ -132,7 +131,6 @@ public struct OpenSubtitlesClient: Sendable {
         var seen = Set<Int>()
         return rows.flatMap { row -> [RemoteSubtitle] in
             let a = row.attributes
-            // The live API treats a title query as fuzzy, even with a movie type and year.
             if query.parameters["type"] == "movie", query.parameters["query"] != nil {
                 guard let feature = a.feature_details, let title = feature.title,
                       query.movieTitles.contains(MediaItemIdentity.normalizedTitle(title)),

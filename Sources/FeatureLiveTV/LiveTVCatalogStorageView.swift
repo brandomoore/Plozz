@@ -3,7 +3,6 @@ import CoreUI
 import FeatureLiveTVCore
 import SwiftUI
 
-/// Create storage before constructing views whose retained importers depend on it.
 public struct LiveTVCatalogStorageView<Content: View>: View {
     private let load: @MainActor () throws -> LiveTVIndexedCache
     private let content: (LiveTVIndexedCache) -> Content

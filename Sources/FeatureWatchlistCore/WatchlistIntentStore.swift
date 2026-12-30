@@ -8,7 +8,6 @@ public struct WatchlistIntentStoreState: Codable, Hashable, Sendable {
     public var nextRank: UInt64
     public var intents: [WatchlistIntent]
     public var migration: WatchlistMigrationMetadata
-    /// Device-local provenance; remote DTOs retain their sender's origin.
     public var locallyAuthoredAliasIDs: [MediaAliasID]
 
     public init(
@@ -90,9 +89,6 @@ public final class InMemoryWatchlistIntentStore: WatchlistIntentStoring, @unchec
     }
 }
 
-/// Versioned, profile-scoped, atomic file store. A failed decode blocks normal
-/// writes so corrupt bytes cannot be silently replaced; only explicit profile
-/// deletion may destructively remove them.
 public final class AtomicWatchlistIntentStore: WatchlistIntentStoring, @unchecked Sendable {
     private struct Envelope: Codable {
         let version: Int

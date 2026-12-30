@@ -8,7 +8,6 @@ import CoreUI
 import SwiftUI
 
 #if !os(macOS)
-// The reviewed-history tool has its own navigation host; connected accounts render the rows inline.
 struct TrackerHistorySyncNavigationRow: View {
     let session: TrackerHistoryImportSession
     let sync: TrackerHistorySyncController
@@ -31,7 +30,6 @@ struct TrackerHistorySyncSettingsView: View {
     init(session: TrackerHistoryImportSession, sync: TrackerHistorySyncController) {
         self.session = session
         self.sync = sync
-        // The comparison session closes on navigation. Keep its evidence, not its authority.
         _reviewedPlan = State(initialValue: session.plan)
     }
 

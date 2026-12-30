@@ -2,8 +2,6 @@
 import SwiftUI
 import UIKit
 
-/// Caption boundaries need display cadence, not the live player's 250ms status
-/// monitor. The model publishes only when the active cue set actually changes.
 struct SubtitleDisplayClock: UIViewRepresentable {
     let engine: any VideoEngine
     let subtitles: LiveSubtitleModel

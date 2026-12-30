@@ -5,8 +5,6 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// One small, atomic thumbnail per server identity. URLs contain no credentials,
-/// local paths or server addresses and change when the actual image bytes change.
 public struct ProfilePhotoCache: Sendable {
     public static let scheme = ProfilePhotoSource.cachedPhotoScheme
     public static let shared = Self(directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -18,7 +16,6 @@ public struct ProfilePhotoCache: Sendable {
         package let thumbnail: Data
     }
 
-    /// A synced subscription can arrive without a device-local revision.
     package func latest(for source: ProfilePhotoSource) throws -> Snapshot? {
         let owner = try Self.owner(source)
         let data: Data
@@ -100,7 +97,7 @@ public struct ProfilePhotoCache: Sendable {
         return Snapshot(url: url, thumbnail: buffer as Data)
     }
 
-    /// Call only after rechecking the account and credential that initiated the fetch.
+    /// Recheck the account and credential that started the fetch before saving the photo.
     public func save(_ snapshot: Snapshot) throws {
         let (file, revision) = try location(snapshot.url)
         if let current = try? Data(contentsOf: file), current == revision + snapshot.thumbnail { return }

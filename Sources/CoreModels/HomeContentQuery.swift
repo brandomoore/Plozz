@@ -1,6 +1,5 @@
 import Foundation
 
-/// Shared by saved custom rows and temporary browse controls.
 public struct HomeContentQuery: Codable, Hashable, Sendable {
     public static let sortFields: [SortField] = [.name, .dateAdded, .releaseDate, .runtime]
     public var sort: SortDescriptor?

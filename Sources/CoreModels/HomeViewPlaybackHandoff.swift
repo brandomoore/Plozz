@@ -1,6 +1,5 @@
 import Foundation
 
-/// Handset players yield synchronously; the new selection waits for any retiring tuner leases.
 @MainActor
 public final class HomeViewPlaybackHandoff {
     public static let requested = Notification.Name("com.plozz.homeViewPlaybackHandoff")

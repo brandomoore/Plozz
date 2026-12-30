@@ -9,7 +9,6 @@ import FeatureLiveTVCore
 import FeaturePlayback
 import SwiftUI
 
-/// Live TV destination hosted by the iPhone/iPad tab shell.
 struct PlozziOSLiveTVDestination: View {
     let isActive: Bool
     let profileID: String
@@ -78,8 +77,8 @@ struct PlozziOSLiveTVDestination: View {
     }
 
     static func sourceApprovalContext(profiles: ProfilesModel, profileID: String) -> LiveTVSourceApprovalContext? {
-        // An unavailable roster yields a display-only fallback with a new creation date
-        // on every read. It cannot authorize sources or serve as a stable change token.
+        // When the roster is unavailable, the display fallback gets a new creation date on
+        // each read. It cannot authorize sources or serve as a change token.
         guard profiles.activeProfileID == profileID,
               profiles.profiles.contains(where: { $0.id == profileID }) else { return nil }
         return LiveTVSourceApprovalContext(profiles: profiles)

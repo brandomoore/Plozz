@@ -3,14 +3,6 @@ import SwiftUI
 import CoreUI
 import CoreModels
 
-/// The in-player subtitle **search + download** screen, extracted from
-/// `PlayerControls`. Shows a spinner while searching, the ranked results (with
-/// Forced/SDH badges) to pick from, or a friendly empty/error state. Picking a
-/// result acquires it from the named source for the running player.
-///
-/// Pure content: it reads `model.subtitleDownload.state` and drives
-/// `actions.downloadRemoteSubtitle`, threading the shared `@FocusState` so its
-/// result rows participate in the same focus engine. No panel morph coupling.
 struct SubtitleDownloadScreen: View {
     let model: PlayerControlsModel
     let actions: PlayerOptionsActions
@@ -79,17 +71,10 @@ struct SubtitleDownloadScreen: View {
             }
         }
         .padding(.horizontal, 40)
-        // Fill the pinned Download-screen height and centre, so the spinner /
-        // message sits in the middle of the box rather than jammed top-left.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 
     private func subtitleResultsList(_ subs: [RemoteSubtitle]) -> some View {
-        // A plain column (NOT a ScrollView): the enclosing `morphingBody` already
-        // provides the scroll + height measurement that drives the open/height
-        // morph, exactly like the track list. A nested ScrollView here is greedy
-        // vertically, breaks that measurement (so the panel wouldn't animate open),
-        // and reads as janky.
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(subs.prefix(30).enumerated()), id: \.element.id) { index, sub in
                 Button {
@@ -118,16 +103,12 @@ struct SubtitleDownloadScreen: View {
         .padding(.horizontal, 14)
     }
 
-    /// The candidate's display name, falling back to language when unnamed.
     private static func remoteSubtitleTitle(_ sub: RemoteSubtitle) -> String {
         if !sub.name.isEmpty { return sub.name }
         if let language = sub.language { return SubtitleLanguageCatalog.displayName(forCode: language) ?? language }
         return "Subtitle"
     }
 
-    /// The language · downloads · badges line beneath a candidate. The provider is
-    /// omitted for OpenSubtitles (Plex's only source, and Jellyfin's usual one — so
-    /// it's noise); a *different* provider is shown since then it's informative.
     private static func remoteSubtitleDetail(_ sub: RemoteSubtitle) -> String {   // l10n:content — subtitle file metadata from the provider
         var parts: [String] = []
         if let provider = sub.providerName, !provider.isEmpty,
@@ -147,7 +128,6 @@ struct SubtitleDownloadScreen: View {
 }
 
 #if DEBUG && os(tvOS)
-/// An opt-in visual fixture using the real search rows, without a player or server.
 @MainActor
 public struct SubtitleFileMatchPreview: View {
     @State private var model = SubtitleFileMatchPreview.makeModel()
@@ -237,14 +217,6 @@ private struct SubtitleFileMatchPreviewFooter: View {
 }
 #endif
 
-/// The compact subtitle **timing** screen reached from the header Sync chip:
-/// nudge the primary subtitle earlier/later to line it up with the audio. A
-/// single-focus settings stepper in 50 ms steps, with held Left/Right and Reset.
-/// Changes apply immediately to the subtitle timeline. Only
-/// offered when the app's overlay owns the active subtitle, so the chip that
-/// opens it is gated the same way. Extracted from `PlayerControls`; the shared
-/// `delayLabel` / `subtitleSyncHint` formatters stay on `PlayerControls` because
-/// the A/V Sync pane uses them too.
 struct SubtitleSyncScreen: View {
     let model: PlayerControlsModel
     let actions: PlayerOptionsActions

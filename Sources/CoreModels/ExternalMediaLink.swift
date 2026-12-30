@@ -1,6 +1,5 @@
 import Foundation
 
-/// A user-supplied title link, never a playable stream or proof of ownership.
 public struct ExternalMediaLink: Codable, Hashable, Sendable {
     public let url: URL
     public let service: Service

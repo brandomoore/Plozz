@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// A Home card is an entry into Live TV, never a resumable movie or episode.
 public struct HomeLiveTVRoute: Codable, Hashable, Sendable {
     public let profileID: String
     public let channelID: String
@@ -23,8 +22,6 @@ public struct HomeLiveTVRoute: Codable, Hashable, Sendable {
     }
 }
 
-/// No stream URL, provider item, progress, or playback input. Artwork URLs may
-/// contain credentials and require encrypted persistence in the local Home cache.
 public struct HomeLiveTVChannel: Codable, Identifiable, Equatable, Sendable {
     public let route: HomeLiveTVRoute
     public let name: String
@@ -53,7 +50,6 @@ public struct HomeLiveTVChannel: Codable, Identifiable, Equatable, Sendable {
 public struct HomeLiveTVSnapshot: Equatable, Sendable {
     public static let maximumRecentCount = 3
     public static let maximumRowCount = 8
-    /// Bounds even unsuccessful/missing favorite lookups, not just output size.
     public static let maximumCandidateCount = 24
     public static let empty = HomeLiveTVSnapshot()
     public let recentChannels: [HomeLiveTVChannel]
@@ -71,8 +67,6 @@ public struct HomeLiveTVSnapshot: Equatable, Sendable {
         self.channels = unique(channels, limit: Self.maximumRowCount)
     }
 
-    /// Only the Live TV catalog owner supplies this lookup; Home never loads a
-    /// catalog. Recent IDs, favorites and the fallback prefix all have hard caps.
     public static func build(
         recentIDs: [String], favoriteIDs: [String], fallbackIDs: [String],
         channel: (String) -> HomeLiveTVChannel?
@@ -98,9 +92,6 @@ public struct HomeLiveTVSnapshot: Equatable, Sendable {
     }
 }
 
-/// One profile's bounded metadata cache and one-shot explicit selection. Loaded
-/// cards are candidates only: the runtime revalidates authority before display.
-/// The mounted guide owns the catalog and tuner; spoken requests expire if it never becomes ready.
 @MainActor @Observable
 public final class HomeLiveTVModel {
     public struct SpokenRequest: Identifiable {
@@ -115,8 +106,8 @@ public final class HomeLiveTVModel {
 
     public private(set) var spokenRequest: SpokenRequest?
 
-    /// Only the mounted guide has the complete authorized lineup. Do not resolve
-    /// a spoken name against the bounded Home snapshot or keep a late tune alive.
+    /// Only the mounted guide has the full authorized lineup. The limited Home snapshot cannot
+    /// resolve spoken channel names reliably.
     package func requestChannel(_ name: String, source: String?, authorization: String,
                                 choose: @escaping @MainActor ([String]) async throws -> String,
                                 beforeTune: @escaping @MainActor () throws -> Void) async throws {
@@ -185,7 +176,6 @@ public final class HomeLiveTVModel {
         return true
     }
 
-    /// Returns once only. A delayed destination cannot consume a newer press.
     @discardableResult
     public func consume(_ request: Request) -> Bool {
         guard pendingRequest == request else { return false }

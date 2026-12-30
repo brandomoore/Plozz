@@ -39,8 +39,6 @@ public struct ServerImportHeading: View {
 
     private var emphasizedDevice: Text? {
         guard let deviceName else { return nil }
-        // Only icon/spacing and user content are composed here; the surrounding
-        // sentence remains one localizable interpolation.
         return (Text(Image(systemName: deviceIcon)) + Text(verbatim: "\u{00a0}" + deviceName))
             .foregroundColor(palette.primaryText.opacity(0.85))
             .fontWeight(.bold)

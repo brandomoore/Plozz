@@ -3,28 +3,8 @@ import CoreModels
 import CoreNetworking
 import MediaTransportCore
 
-/// Walks a share's directory tree and populates a `ShareCatalogStore`, so the
-/// share can serve Recently Added / Search / indexed libraries without a live walk.
-///
-/// **Design (per the media-share master plan + SMB-perf research):**
-///  * **Parallel, pooled walk.** The `thatcube/SMBClient` library is strictly
-///    serial per connection (one in-flight request per `Connection` semaphore), so
-///    the ONLY way to parallelise is multiple independent connections. The scanner
-///    runs a pool of `concurrency` independent listers (each its own SMB
-///    connection) over a **level-by-level BFS** — media trees are wide at the
-///    show/season/file levels, so a small pool (default 4) yields ~Nx throughput.
-///  * **Foreground, incremental, idempotent.** tvOS has no `BGProcessingTask`, so
-///    scanning runs while foregrounded. A re-walk is safe: upserts preserve
-///    `first_seen_at`, so "date added" stays first-discovery.
-///  * **Bounded memory.** Only the current BFS level's directory listings are held
-///    (a few MB at most); each directory's files are committed immediately.
-///  * **Cancellation-safe.** On cancel mid-walk it stops without pruning, so a
-///    partial pass can't wipe still-present content; the next scan resumes coverage.
-///  * **Separate SMB connections.** The pool's listers are dedicated to scanning
-///    (not the interactive browser), so a walk never starves live folder browsing.
-///
-/// The lister *factory* is injected so the walk is unit-testable with a fake tree
-/// (each pool slot gets its own lister; fakes can share a concurrency-safe tree).
+/// The SMB client serializes requests per connection. Parallel listings need independent
+/// connections separate from interactive browsing.
 actor ShareScanner {
     typealias Lister = @Sendable (_ relPath: String) async throws -> [RemoteFileEntry]
 
@@ -73,9 +53,6 @@ actor ShareScanner {
         }
     }
 
-    /// One pool slot: an independent directory lister + its teardown. In production
-    /// each wraps a dedicated transport session (its own SMB connection); in tests a
-    /// closure over a shared fake tree with a no-op close.
     struct ScanLister: Sendable {
         let list: Lister
         private let closer: ScanListerCloser
@@ -147,8 +124,6 @@ actor ShareScanner {
     private var backgroundWorkAllowed = true
     private var backgroundWorkRevision: UInt64 = 0
 
-    /// Non-media folder names whose subtree is skipped wholesale. Extras use their
-    /// own bounded traversal and never enter the normal asset walk.
     private static let excludedDirs: Set<String> = [
         "sample", "subs", "subtitles", "@eadir", ".actors",
     ]
@@ -169,8 +144,6 @@ actor ShareScanner {
         )
     }
 
-    /// The coordinator injects one pacer across its accounts; standalone
-    /// scanners can inject an isolated pacer for deterministic tests.
     init(store: ShareCatalogStore, shareID: String = "", name: String = "",
          reporter: ShareScanReporter = .noop, concurrency: Int = 4,
          pacer: ShareScanPacer,
@@ -186,11 +159,6 @@ actor ShareScanner {
         self.makeLister = makeLister
     }
 
-    /// Re-point progress reporting after creation, so a scanner built before the
-    /// app wired its status reporter (a startup race) still drives the UI. If a scan
-    /// is already in flight, replay `scanStarted` so the new reporter learns of it
-    /// (its `scanStarted` went to the previous `.noop` reporter and would otherwise
-    /// leave later progress/finish events with no state to update).
     func setReporter(_ reporter: ShareScanReporter) {
         self.reporter = reporter
         if isRunning { reporter.scanStarted(shareID, name) }
@@ -218,10 +186,6 @@ actor ShareScanner {
         }
     }
 
-    /// Applies lifecycle admission and, when suspending, snapshots a conservative
-    /// whole-level frontier before detaching the exact listers owned by the current
-    /// scan. Rewalking part of that level is safe; omitting in-flight directories is
-    /// not. Revision fencing keeps stale callbacks out of newer generations.
     func setBackgroundWorkAllowed(
         _ allowed: Bool,
         revision: UInt64
@@ -253,11 +217,7 @@ actor ShareScanner {
         )
     }
 
-    /// Run a scan unless one already ran within `minInterval` (or is running).
-    /// Called fire-and-forget from the Home hot path, so it must be cheap to no-op.
     @discardableResult
-    /// Default interval kept in step with the coordinator's spawn coalesce, so a
-    /// spawn is only allowed once a walk would actually run.
     func scanIfStale(
         minInterval requestedInterval: TimeInterval = 180,
         scanGeneration: UUID = UUID()
@@ -267,21 +227,9 @@ actor ShareScanner {
         if Task.isCancelled || !backgroundWorkAllowed {
             return .cancelled(scanGeneration: nil)
         }
-        // Developer override so back-to-back measurement passes are possible on a
-        // device; `nil` in every normal build. See `ShareScanDebug`.
         let minInterval = ShareScanDebug.scanInterval ?? requestedInterval
-        // Force a walk (ignoring the staleness throttle) when the CLASSIFIER changed
-        // since the last completed pass, so every already-indexed file is
-        // reclassified under the new movie/episode rules right away instead of
-        // waiting for it to change on disk (a re-walk re-upserts each file's kind/
-        // library/keys). A cheap meta read on the hot path.
         let parserCurrent = String(ShareMediaParser.classifierVersion)
         let parserStored = await store.meta("parser_version")
-        // Same idea for the SIDECAR/explicit-id inventory (Step 3): a version bump
-        // here forces exactly one re-walk so an already-indexed share discovers
-        // existing NFO files / backfills explicit ids without waiting for files to
-        // change on disk — independent of the classifier and never forcing
-        // external re-enrichment (no `enrich_version`/`ShareEnricher` touch).
         let localInventoryCurrent = String(ShareMediaParser.localInventoryVersion)
         let localInventoryStored = await store.meta("local_inventory_version")
         let configurationStored = await store.meta("library_configuration")
@@ -289,9 +237,6 @@ actor ShareScanner {
             || localInventoryStored != localInventoryCurrent
             || configurationStored != classificationFingerprint
         if requiresCompleteRewalk {
-            // A version bump changes what an unchanged directory listing means.
-            // Invalidate the completed-mtime stamp so leaf directories cannot take
-            // the incremental skip path before the new rules see them once.
             await store.invalidateCompletedDirectoryState()
         }
         if parserStored == parserCurrent,
@@ -302,11 +247,8 @@ actor ShareScanner {
            Date().timeIntervalSince1970 - ts < minInterval {
             return .freshNoOp
         }
-        // All folders are re-verified on a long cadence rather than every pass.
-        // Directory mtimes cannot reveal in-place file edits, and some servers
-        // do not update them reliably even when children change. A share that
-        // has never completed one is due, so the first pass after upgrading is
-        // deep and the incremental state it leaves behind is complete.
+        // Editing a file in place need not change its directory's mtime, and some servers
+        // miss child changes too.
         let lastDeep = await store.meta("last_deep_scan_at").flatMap(TimeInterval.init)
         let dueForDeep = lastDeep.map {
             Date().timeIntervalSince1970 - $0 >= Self.deepScanInterval
@@ -314,17 +256,8 @@ actor ShareScanner {
         return await scan(deep: ShareScanDebug.forceDeep ?? dueForDeep, scanGeneration: scanGeneration)
     }
 
-    /// How often all directory contents are re-verified without trusting mtimes.
-    ///
-    /// This is the cadence at which an NFO edited in place, or a poster deleted
-    /// without its folder's mtime moving, is noticed. Daily rather than every ten
-    /// minutes: those are hand edits on a library the viewer is not usually
-    /// watching at the same moment, and the old cadence re-listed essentially
-    /// every leaf folder 144 times a day to catch them.
     static let deepScanInterval: TimeInterval = 24 * 60 * 60
 
-    /// Parent directories of `paths` — i.e. every directory known to contain a
-    /// subdirectory. A top-level entry's parent is the root, `""`.
     static func parentPaths(of paths: some Sequence<String>) -> Set<String> {
         var out: Set<String> = []
         for path in paths where !path.isEmpty {
@@ -337,29 +270,15 @@ actor ShareScanner {
         return out
     }
 
-    /// How close to "now" a directory mtime may be and still be trusted for
-    /// skipping on a later pass.
-    ///
-    /// The racy-timestamp problem, and the same one git solves for its index: a
-    /// file added in the *same second* the scan reads the directory leaves an
-    /// mtime equal to the one recorded, so the directory would look unchanged
-    /// forever after. Many filesystems and every SMB/NFS server in practice have
-    /// one-second resolution, so the window has to cover a whole tick plus skew.
+    /// A new file can share the scan's one-second timestamp. Allow a full clock tick plus skew
+    /// before trusting the directory mtime.
     static let racyMTimeWindow: TimeInterval = 2
 
-    /// The mtime to persist, or `nil` when it is too fresh to be trusted.
-    ///
-    /// Recording `nil` costs one listing of that directory on the next pass —
-    /// there is no stored mtime to compare against, so it can't be skipped —
-    /// which is exactly the conservative outcome wanted, and it self-corrects on
-    /// the pass after.
     static func trustworthyMTime(_ mtime: Date?, now: Date = Date()) -> Date? {
         guard let mtime else { return nil }
         return now.timeIntervalSince(mtime) >= racyMTimeWindow ? mtime : nil
     }
 
-    /// Full breadth-first walk from the share root, using a pool of independent
-    /// connections to list `concurrency` directories at once. Idempotent.
     @discardableResult
     func scan(deep: Bool = true, scanGeneration: UUID = UUID()) async -> ShareScanOutcome {
         if isRunning { return .freshNoOp }
@@ -389,20 +308,13 @@ actor ShareScanner {
         let rulesChanged = storedParserVersion != String(ShareMediaParser.classifierVersion)
             || storedInventoryVersion != String(ShareMediaParser.localInventoryVersion)
             || configurationChanged
-        // An interrupted pass can leave newly discovered rows unreconciled even
-        // when its checkpoint is unusable and the next walk finds the same count.
         let completedScan = await store.meta(ShareCatalogStore.completedDirectoryStateScanKey)
         let hasCompletedBaseline = Int64(completedScan ?? "") != nil
-        // Snapshot the previous clean pass's incremental state before invalidating
-        // the completion proof used by the next scanner.
         let storedDirectoryMTimes = rulesChanged ? [:] : await store.directoryModifiedSeconds()
         let recordedDirectoryPaths = await store.recordedDirectoryPaths()
         let directoriesWithRecordedFiles = await store.directoriesWithRecordedFiles()
         await store.invalidateCompletedDirectoryState()
         if rulesChanged {
-            // Manual scans must receive the same one-time full rewalk as the stale
-            // scheduler. Old resume/frontier and completed-leaf stamps describe the
-            // previous classifier and cannot safely skip directories under new rules.
             await Self.clearResumeState(store: store, scanGeneration: scanGeneration)
         }
         let started = Date()
@@ -413,11 +325,8 @@ actor ShareScanner {
         reporter.scanStarted(shareID, name)
 
         if libraryConfiguration?.contentType == .personalVideos {
-            // Personal Videos use the live file tree directly. Do not walk the
-            // share or build movie/show assets, and retain any prior path aliases
-            // long enough to carry existing watch progress onto raw file ids.
-            // All provider read/enrichment paths are independently gated off for
-            // this configuration, so retained rows are never presented as media.
+            // Personal Videos still needs the old path aliases to recover movie
+            // progress under raw file IDs.
             await Self.clearResumeState(store: store, scanGeneration: scanGeneration)
             let now = String(Date().timeIntervalSince1970)
             await store.setMeta("last_full_scan_at", now, scanGeneration: scanGeneration)
@@ -458,27 +367,11 @@ actor ShareScanner {
             return configurationApplied ? .completedClean : .completedPartial
         }
 
-        // Pre-build the pool of independent listers (each its own SMB connection).
-        // `pool` tracks EVERY lister we create (including ones swapped in to replace
-        // a wedged connection) so all are torn down when the scan ends. Each close
-        // runs in its own task so one hung teardown can't block the others.
         var pool = (0..<concurrency).map { _ in makeLister() }
         activeListers = pool
         activeListerGeneration = scanGeneration
-        // The live free-list of healthy connections, carried ACROSS BFS levels. Every
-        // dispatched lister returns here exactly once per level (healthy back as-is; a
-        // failed one replaced by a fresh connection), so at each level boundary it
-        // holds exactly `concurrency` healthy listers.
         var free = pool
 
-        // Resume an interrupted pass rather than re-walking from the root.
-        //
-        // CRITICAL: a resume reuses the interrupted pass's scanID. Everything the
-        // earlier pass upserted carries that id, and the prune deletes rows whose
-        // `last_scan` differs — so allocating a fresh id here would make the
-        // completed portion look vanished and delete it. Reusing the id also makes
-        // the union of both passes a complete walk, which is exactly what the
-        // prune requires to be correct.
         let resumeState = await Self.loadResumeState(store: store, deep: deep)
         let snapshotStartedAt = resumeState?.startedAt ?? started.timeIntervalSince1970
         let scanID: Int64
@@ -527,61 +420,26 @@ actor ShareScanner {
                 ? .invalidated
                 : .cancelled(scanGeneration: scanGeneration)
         }
-        // Directories known to CONTAIN a subdirectory, derived from the recorded
-        // paths rather than queried per-child.
-        //
-        // Load-bearing for the skip rule below, and the reason it isn't simply
-        // "unchanged ⇒ skip". One listing returns every child *with its mtime*,
-        // so listing a parent is what makes skipping all of its children
-        // possible. Skipping the parent instead forfeits that: its children's
-        // fresh mtimes are unobtainable, so every one of them has to be listed.
-        // For a series folder with ten seasons, skipping saved one listing and
-        // forced ten — the optimization ran backwards on every interior node.
-        // From ALL recorded directories, not just the skippable ones: a child the
-        // server gave no mtime for is absent from `storedDirectoryMTimes`, and
-        // deriving shape from those keys made its parent look childless and
-        // therefore skippable — orphaning the child and pruning its media.
+        // Include directories without mtimes when identifying parents. Otherwise a parent
+        // can look like a skippable leaf and its unseen children can be pruned.
         let directoriesWithSubdirectories =
             Self.parentPaths(of: recordedDirectoryPaths)
-        // Directories we have actually indexed files for. Being recorded in
-        // `dir_state` only says a listing once succeeded, NOT that the subtree was
-        // walked — a scan interrupted between recording a folder and reaching its
-        // children leaves it looking like a finished, empty leaf. Since a folder's
-        // own mtime never moves when a grandchild changes, the skip below then
-        // re-skips it on every later pass and its media stays invisible forever.
-        // Requiring positive evidence makes the skip an assertion about content we
-        // have, rather than an assumption from content we don't.
-        // mtime each directory was reported with by its parent's listing, so the
-        // value recorded for a folder is the one a later scan will compare against.
         var listedDirectoryMTimes: [String: Date?] = [:]
         var dirsWalked = 0
         var dirsSkipped = 0
         var extrasFound = 0
-        // Split local bookkeeping from network wait in the scan diagnostics.
         var storeNanos: UInt64 = 0
         var skipStoreNanos: UInt64 = 0
         var listWaitNanos: UInt64 = 0
         var unchangedPass = false
-        // Skipped paths are stamped together before each level's checkpoint.
         var skippedDirectories: [FrontierEntry] = []
-        // Catalog size before the walk, so an unchanged pass can be recognised
-        // and skip the clean-scan reconciliation entirely.
         let priorAssetCount = await store.assetDiscoveryStats(newerThan: 0).total
         let priorExtraCount = await store.extraCount()
         let progressClock = ContinuousClock()
         var lastProgressReport = progressClock.now
-        // Set if ANY directory listing failed this pass (transient SMB timeout, auth
-        // hiccup, permission-denied folder). A failed listing looks like an empty
-        // folder, so pruning on a partial walk would delete still-present content and
-        // reset its "date added" on rediscovery — skip the prune when this is set.
         var anyListingFailed = false
-        // PATH-FREE aggregate of listing failures by bounded category (C3): no dir/
-        // basename/error text is ever recorded — only per-category counts, logged once.
         var listFailureCounts: [ShareScanListFailureCategory: Int] = [:]
 
-        // Level-by-level BFS. Each level's directories are listed in parallel across
-        // the pool; a plain free-list of listers (managed here on the actor) bounds
-        // concurrency to the pool size with no locks/continuations.
         while !frontier.isEmpty {
             activeResumeState = ActiveResumeState(
                 scanGeneration: scanGeneration,
@@ -624,9 +482,7 @@ actor ShareScanner {
                         )
                     }
                 }
-                // Fill the pool.
                 for _ in 0..<concurrency { spawnNext() }
-                // Drain results, committing each directory and launching the next.
                 var waitStart = DispatchTime.now().uptimeNanoseconds
                 while let result = await group.next() {
                     listWaitNanos += DispatchTime.now().uptimeNanoseconds - waitStart
@@ -646,13 +502,9 @@ actor ShareScanner {
                     if result.ok {
                         free.append(result.lister)     // healthy — return it to the pool
                     } else {
-                        // A failed listing likely left this connection WEDGED: the SMB
-                        // library doesn't honour cancellation mid-read, so a timed-out
-                        // read keeps holding the connection's lock and every later list
-                        // on it also times out (20s each) — one bad socket crawls the
-                        // whole walk and it looks stuck. Discard it (fire-and-forget
-                        // close, since that may hang too) and swap in a FRESH
-                        // connection so throughput recovers immediately.
+                        // A timed-out SMB read can retain the connection
+                        // lock despite cancellation. Replace the connection
+                        // without waiting for close.
                         anyListingFailed = true
                         listFailureCounts[result.failureCategory ?? .other, default: 0] += 1
                         let dead = result.lister
@@ -675,42 +527,17 @@ actor ShareScanner {
                             scanGeneration: scanGeneration
                         )
                     }
-                    // Split this directory's children: an unchanged one keeps its
-                    // recorded contents (stamped so the prune spares them) and is
-                    // NOT listed, but we still descend into ITS children — a
-                    // directory's mtime says nothing about deeper changes.
                     for child in result.subdirectories {
                         let childPath = child.frontier.relPath
                         listedDirectoryMTimes[childPath] = child.modifiedAt
                         if !deep,
                            let mtime = child.modifiedAt,
                            let known = storedDirectoryMTimes[childPath],
-                           // Compared as raw seconds, the form persisted, so both
-                           // sides take the identical conversion — see
-                           // `directoryModifiedSeconds`.
                            known == mtime.timeIntervalSince1970,
-                           // Leaves only. A directory with children must be
-                           // listed even when unchanged, because that single
-                           // listing is what yields their mtimes and lets the
-                           // whole level below be skipped.
                            !directoriesWithSubdirectories.contains(childPath),
-                           // ...and a leaf we have actually indexed files for. A
-                           // folder with neither recorded files nor recorded
-                           // subdirectories is not a finished leaf, it is one we
-                           // know nothing about — see
-                           // `directoriesWithRecordedFiles`.
                            directoriesWithRecordedFiles.contains(childPath) {
                             dirsSkipped += 1
-                            // Collected, not stamped here. Stamping per directory
-                            // cost five statements each and dominated the whole
-                            // scan; one batched pass at the end does the same work
-                            // in four. See `touchDirectoryContents(relPaths:)`.
                             skippedDirectories.append(child.frontier)
-                            // No `recordedSubdirectories` lookup: the skip
-                            // condition above requires this directory to have no
-                            // recorded subdirectories, so that query is provably
-                            // empty here. It was one actor hop and one LIKE scan
-                            // per skip to fetch a guaranteed-empty result.
                         } else {
                             nextFrontier.append(child.frontier)
                         }
@@ -731,9 +558,6 @@ actor ShareScanner {
                             scanGeneration: scanGeneration
                         )
                         if !persisted {
-                            // Without complete playable inventory, folder promotion
-                            // could hide an intentionally unclassified file. Treat
-                            // this pass as partial and retain the previous catalog.
                             anyListingFailed = true
                         }
                     }
@@ -764,11 +588,6 @@ actor ShareScanner {
                     let now = progressClock.now
                     if dirsWalked == 1
                         || lastProgressReport.duration(to: now) >= .milliseconds(250) {
-                        // Everything still queued: this level's undispatched tail
-                        // plus the children discovered so far. Walked vs walked +
-                        // pending is the walk's REAL completion — the frontier is
-                        // the only honest denominator a breadth-first walk has
-                        // (the tree's size isn't knowable until it's walked).
                         let pending = (frontier.count - index) + nextFrontier.count
                         reporter.scanFrontierProgress(
                             shareID, dirsWalked, max(0, pending), filesFound
@@ -780,9 +599,6 @@ actor ShareScanner {
                         continue
                     }
                     completedDirectories.insert(result.dir)
-                    // Never pause for browsing (which could starve a scan forever).
-                    // Instead, admit replacement directory requests at a bounded
-                    // slower rate while the user is actively navigating any share.
                     if index < frontier.count {
                         await pacer.paceIfBrowsing()
                         spawnNext()
@@ -791,8 +607,6 @@ actor ShareScanner {
                 }
             }
 
-            // Never force a stamp transaction through cancellation. Unstamped
-            // leaves keep their traversal context and are queued for the resume.
             if !skippedDirectories.isEmpty, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated {
                 let flushStart = DispatchTime.now().uptimeNanoseconds
                 let stamped = await store.touchDirectoryContents(
@@ -809,8 +623,6 @@ actor ShareScanner {
                 skipStoreNanos += DispatchTime.now().uptimeNanoseconds - flushStart
             }
             if Task.isCancelled || !backgroundWorkAllowed || isInvalidated {
-                // Dispatch is not completion: cancelled in-flight results have not
-                // been applied. A retried parent will rediscover its own children.
                 let pending = frontier.filter { !completedDirectories.contains($0.relPath) }
                     + (nextFrontier + skippedDirectories).filter {
                         completedDirectories.contains(($0.relPath as NSString).deletingLastPathComponent)
@@ -838,11 +650,6 @@ actor ShareScanner {
                     hasFailures: anyListingFailed
                 )
             }
-            // Checkpoint at every level boundary, not only on graceful
-            // cancellation: an app that is force-quit, crashes, or is suspended and
-            // reclaimed by iOS never runs the cancellation path at all — which is
-            // the common way a scan dies on a phone. One small meta write per BFS
-            // level is cheap against a walk measured in minutes.
             await Self.saveResumeState(
                 store: store, scanID: scanID, frontier: frontier,
                 scanGeneration: scanGeneration, deep: deep,
@@ -851,33 +658,15 @@ actor ShareScanner {
         }
         reporter.scanFrontierProgress(shareID, dirsWalked, 0, filesFound)
 
-        // Completed a full pass. Only prune (drop assets no longer on the share) when
-        // EVERY directory listed cleanly — a partial walk (some listing failed) must
-        // not delete content that's merely temporarily unreachable. Still stamp the
-        // completion time either way so `scanIfStale` throttles the next walk (a
-        // permanently-inaccessible folder can't cause a perpetual re-scan); the next
-        // clean pass performs the deferred prune.
         guard !isInvalidated else {
             await finishScan(listers: pool)
             return .invalidated
         }
         if !anyListingFailed {
-            // Clean full pass: prune vanished assets AND every orphan row they
-            // leave behind (enrichment/metadata_values/state, sidecar inventory +
-            // value cache, dead aliases/merges), regroup movies, recompute sidecar
-            // associations, and rematerialize local + filename projections — all in
-            // ONE atomic transaction. After commit no readable item can resurrect a
-            // deleted item's ids/artwork/metadata/state on path/series-key reuse.
             await store.pruneDirectoryStateNotSeen(
                 inScan: scanID, scanGeneration: scanGeneration
             )
-            // Nothing arrived and nothing vanished: the reconciliation below can
-            // only reproduce what is already stored, so skip it. Completion
-            // markers are still committed below; the saving is the reconciliation,
-            // never the bookkeeping that makes incremental scanning work.
             if rulesChanged || resumeState != nil || !hasCompletedBaseline {
-                // Resume-time counts include discoveries from the earlier half,
-                // which may not have been reconciled, even if its frontier expired.
                 unchangedPass = false
             } else {
                 unchangedPass = await store.isMateriallyUnchanged(
@@ -895,16 +684,10 @@ actor ShareScanner {
                 return .invalidated
             }
             if !finalized {
-                // Superseded generation or a rolled-back SQLite failure: the clean
-                // transaction made NO change (no partial prune — invariant 9). Still
-                // refresh the pure path-derived filename/explicit ids so they stay
-                // current; orphan cleanup is deferred to the next clean pass.
                 await store.materializeFilenameProviderIDs(scanGeneration: scanGeneration)
                 await store.resolveExtraOwners(scanGeneration: scanGeneration)
                 anyListingFailed = true
             } else {
-                // Commit playable coverage only after asset/extra reconciliation
-                // and owner resolution, before publishing a clean scan baseline.
                 let inventoryFinalized = await store.finalizePlayableInventory(
                     inScan: scanID,
                     scanGeneration: scanGeneration
@@ -919,10 +702,6 @@ actor ShareScanner {
                 }
             }
         } else {
-            // Partial walk: never prune/reconcile. Still refresh pure path-derived
-            // filename/folder explicit ids (already persisted on the asset row and
-            // independent of the deferred prune) into the same `metadata_values`
-            // priority projection NFO ids use.
             guard !isInvalidated else {
                 await finishScan(listers: pool)
                 return .invalidated
@@ -930,14 +709,12 @@ actor ShareScanner {
             await store.materializeFilenameProviderIDs(scanGeneration: scanGeneration)
             await store.resolveExtraOwners(scanGeneration: scanGeneration)
         }
-        // The walk finished: no partial state to carry forward.
         await Self.clearResumeState(store: store, scanGeneration: scanGeneration)
         await store.setMeta(
             "last_full_scan_at",
             String(Date().timeIntervalSince1970),
             scanGeneration: scanGeneration
         )
-        // A partial deep pass still owes verification of its failed folders.
         if deep, !anyListingFailed {
             await store.setMeta(
                 "last_deep_scan_at",
@@ -945,8 +722,6 @@ actor ShareScanner {
                 scanGeneration: scanGeneration
             )
         }
-        // Record the classifier the catalog was built with, so `scanIfStale` only
-        // force-reparses once per classifier bump (and doesn't perpetually re-walk).
         await store.setMeta(
             "parser_version",
             String(ShareMediaParser.classifierVersion),
@@ -976,23 +751,14 @@ actor ShareScanner {
                 scanGeneration: scanGeneration
             )
         }
-        // One-time reread after an NFO PARSER-RULE upgrade (root-gated episode fields,
-        // strict date rejection): mark already-processed sidecars whose stored
-        // parser_version predates the current parser as pending so the local enricher
-        // reparses each existing NFO once under the corrected rules. The UPDATE is
-        // table-wide and idempotent; a meta gate keeps it to one pass per bump. Never
-        // touches external/local-materialization version or forces a resolver call.
         let nfoParserCurrent = String(ShareNFOParser.parserVersion)
         if await store.meta("nfo_parser_version") != nfoParserCurrent {
             await store.markSidecarsPendingForParserUpgrade()
             await store.setMeta("nfo_parser_version", nfoParserCurrent, scanGeneration: scanGeneration)
         }
-        // Only a pass that altered the catalog is worth telling anyone about; a
-        // clean no-op pass must not cause any UI work.
         if !unchangedPass, !anyListingFailed {
             reporter.scanChangedCatalog(shareID)
         }
-        // Catalog truth, independent of which directories this pass listed.
         let discovery = await store.assetDiscoveryStats(newerThan: 3600)
         let failureSummary = listFailureCounts.isEmpty
             ? "none"
@@ -1006,10 +772,6 @@ actor ShareScanner {
         activeResumeState = nil
         await finishScan(listers: pool, completed: true)
         performanceOutcome = anyListingFailed ? .failed : .succeeded
-        // A completed pass earns a completion stamp. When some listing failed the pass
-        // stayed unpruned (partial), but it is still a *completed* pass under the
-        // approved partial throttle — the coordinator distinguishes this from a
-        // cancelled/superseded pass via the explicit outcome.
         return anyListingFailed ? .completedPartial : .completedClean
     }
 
@@ -1032,13 +794,6 @@ actor ShareScanner {
         }
     }
 
-    /// Result of listing one directory: the connection it used (returned to the
-    /// pool), the sub-directories discovered, the playable assets parsed, the NFO
-    /// sidecar candidates discovered (pure filename/sibling-stem facts — no read),
-    /// and whether the listing actually succeeded (a failed listing must not let
-    /// the walk treat the folder as "empty" and prune its still-present content).
-    /// A subdirectory seen in a listing, with the mtime used to decide whether it
-    /// needs listing on the next scan.
     struct ScannedSubdirectory: Sendable {
         let frontier: FrontierEntry
         let modifiedAt: Date?
@@ -1048,24 +803,15 @@ actor ShareScanner {
         let lister: ScanLister
         let dir: String
         let subdirectories: [ScannedSubdirectory]
-        /// Every supported playable file observed in this successful listing,
-        /// including samples, extras, and files intentionally left unclassified.
         let playablePaths: [String]
         let assets: [CatalogAsset]
         let extras: [CatalogExtraCandidate]
         let sidecars: [LocalSidecarCandidate]
         let artwork: [LocalArtworkCandidate]
         let ok: Bool
-        /// Set only when `ok == false`: a bounded, PATH-FREE classification of the
-        /// listing failure for aggregate diagnostics (never the directory, basename,
-        /// or the error's localized description, which can embed a share path).
         var failureCategory: ShareScanListFailureCategory?
     }
 
-    /// List + classify one directory off the actor (pure I/O + parsing, no shared
-    /// state), so the pooled listings run truly in parallel. A per-directory error
-    /// is swallowed to an empty result (so one bad folder never aborts the walk) but
-    /// is flagged `ok: false` so the caller can skip the global prune.
     static func processDirectory(
         _ frontier: FrontierEntry,
         using lister: ScanLister,
@@ -1251,8 +997,6 @@ actor ShareScanner {
         )
     }
 
-    /// Records no artwork: `ShareCatalogStore.inventoriedFolderCovers` leaves folders
-    /// with these names to be listed for their cover.
     private static func processExtraDirectory(
         _ dir: String,
         traversal: ShareExtraTraversal,
@@ -1345,8 +1089,6 @@ actor ShareScanner {
 
     // MARK: - Interrupted-scan resume
 
-    /// A partial walk's remaining work, persisted so an interruption costs only
-    /// what was left rather than the whole share.
     private struct ResumeState: Codable {
         let scanID: Int64
         let frontier: [FrontierEntry]
@@ -1357,15 +1099,9 @@ actor ShareScanner {
 
     private static let resumeCheckpointKey = "resume_checkpoint"
 
-    /// How long a saved frontier stays usable. A resume reuses the interrupted
-    /// pass's scanID, so its already-walked half is never revisited — if that half
-    /// is days old it is better to re-walk from scratch than to prune against a
-    /// stale picture of the share.
     private static let resumeMaxAge: TimeInterval = 6 * 60 * 60
 
     private static func loadResumeState(store: ShareCatalogStore, deep: Bool) async -> ResumeState? {
-        // Legacy multi-key checkpoints had no depth/failure proof. Re-walk them
-        // rather than carrying their potentially incomplete coverage forward.
         guard let json = await store.meta(resumeCheckpointKey),
               let data = json.data(using: .utf8),
               let state = try? JSONDecoder().decode(ResumeState.self, from: data),
@@ -1400,10 +1136,8 @@ actor ShareScanner {
             await clearResumeState(store: store, scanGeneration: scanGeneration)
             return
         }
-        // One atomic value prevents a process death from pairing a new scan id
-        // with an old frontier. A failure-bearing checkpoint deliberately replaces
-        // any older clean checkpoint; `loadResumeState` rejects it and restarts at
-        // the root, so a failed subtree cannot disappear from coverage.
+        // Save the scan ID and frontier atomically, even on failure. Leaving an older clean
+        // checkpoint can skip a failed subtree on resume.
         await store.setMeta(
             resumeCheckpointKey,
             checkpoint.resumeStateJSON ?? "",
@@ -1472,7 +1206,6 @@ actor ShareScanner {
         }
     }
 
-    /// A supported NFO sidecar filename (any casing).
     private static func isNFOFile(_ name: String) -> Bool {
         (name as NSString).pathExtension.caseInsensitiveCompare("nfo") == .orderedSame
     }
@@ -1545,11 +1278,6 @@ actor ShareScanner {
         }
     }
 
-    /// The authoritative SHOW FOLDER's full relative path (root-first ancestors
-    /// joined up to and including the folder `ShareMediaParser.classify` proved
-    /// names the series) — where a `tvshow.nfo` sidecar would live. `nil` when the
-    /// folder tree doesn't prove a show folder (mirrors `authoritativeShowFolder`,
-    /// so this stays consistent with which folder GROUPING already trusts).
     static func seriesMetadataRoot(
         relPath: String,
         libraryConfiguration: MediaShareLibraryConfiguration? = nil,
@@ -1579,8 +1307,6 @@ actor ShareScanner {
 
     // MARK: - Heuristics
 
-    /// Best-effort anime detection at scan time: a path segment named "anime"
-    /// (case-insensitive). Refined/corrected in Phase 2 once real ids resolve.
     static func isAnimePath(_ relPath: String) -> Bool {
         relPath.split(separator: "/").contains { seg in
             let s = seg.lowercased()
@@ -1588,7 +1314,6 @@ actor ShareScanner {
         }
     }
 
-    /// A common `-sample`/`.sample` throwaway that shouldn't enter the library.
     static func isSampleFile(_ name: String) -> Bool {
         let stem = (name as NSString).deletingPathExtension.lowercased()
         return stem == "sample" || stem.hasSuffix("-sample") || stem.hasSuffix(".sample") || stem.hasSuffix(" sample")
@@ -1611,10 +1336,6 @@ actor ShareScanner {
 
 }
 
-/// Bounded pacing shared by interactive ShareProvider requests and all scanners
-/// owned by a coordinator. Recent navigation adds a small delay before each
-/// replacement directory request; continuous navigation still makes guaranteed
-/// progress because the delay is fixed rather than waiting for an idle window.
 actor ShareScanPacer {
     private let activeWindow: Duration
     private let activeDelay: Duration
@@ -1639,10 +1360,8 @@ actor ShareScanPacer {
     }
 }
 
-/// Bounded, PATH-FREE classification of a directory-listing failure, used only for
-/// aggregate scan diagnostics. The raw value is a fixed, library-structure-free token;
-/// it is derived solely from the error's domain/code — never its localized description
-/// (which can embed a share path/basename) and never any directory string.
+/// Localized errors can contain share paths and filenames. Derive diagnostic categories only from
+/// the error domain and code.
 enum ShareScanListFailureCategory: String, Sendable, CaseIterable {
     case timedOut
     case connectionLost

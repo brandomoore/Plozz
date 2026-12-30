@@ -1,7 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Shared first-use introduction; persistence and Back behavior belong to its host.
 public struct FirstUseChoiceView: View {
     public struct Action: Identifiable {
         public let id: String

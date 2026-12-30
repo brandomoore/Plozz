@@ -35,7 +35,6 @@ public struct ReleaseNotesItem: Codable, Equatable, Identifiable, Sendable {
     }
 
     public func applies(to platform: ReleaseNotesPlatform) -> Bool {
-        // Unscoped entries predate native Mac distribution and describe the paired TV/mobile releases.
         platforms?.contains(platform) ?? (platform != .macOS)
     }
 

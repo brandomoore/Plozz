@@ -77,7 +77,6 @@ enum MarkerPreviewLibrarySource {
             guard source.account.server.provider == .plex,
                   app.profilesModel.activeProfile.homeUserBinding(forPlexAccount: source.account.id) != nil
             else { return true }
-            // A mapped Home user must have its own server override before discovery.
             return app.plexHomeUsers.effectiveCredentialRevision(for: source.account) != source.account.credentialRevision
         }
         return try await resolve(sources: sources, visibility: visibility, authorize: check)

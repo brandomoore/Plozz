@@ -16,18 +16,11 @@ struct EditorPhoto: Equatable {
     }
 }
 
-/// One borrowable real photo offered to the profile editor's Photo mode.
-/// The source is cosmetic; choosing a photo never re-binds playback identity.
 public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
     public var id: String { sourceTag }
-    /// The provider's display name.
     public let providerLabel: String
-    /// Where this photo comes from, e.g. "Mom on Allie's Jellyfin".
     public let detailLabel: String
-    /// The borrowable image.
     public let imageURL: URL
-    /// Stable disambiguator so two candidates with the same URL on different
-    /// accounts/users still hash distinctly.
     public let sourceTag: String
     public let source: ProfilePhotoSource?
 
@@ -40,13 +33,6 @@ public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
         self.source = source
     }
 
-    /// Builds the photo-borrow list from the household's accounts plus the
-    /// already-fetched Plex Home users per Plex account. Filters out any
-    /// source that has no avatar URL — there's nothing to borrow — and any
-    /// source whose avatar is a recognizable *default* placeholder (a generic
-    /// silhouette / gravatar "mystery man"), since borrowing one of those as a
-    /// "photo" just yields an icon-looking image the profile's own symbol does
-    /// better (see `isLikelyDefaultAvatar`).
     public static func make(
         accounts: [Account],
         plexHomeUsersByAccount: [String: [PlexHomeUser]]
@@ -64,8 +50,6 @@ public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
             ))
         }
 
-        // Plex: one candidate per Home user with a *real* avatar, across all
-        // signed-in Plex accounts.
         for account in accounts where account.server.provider == .plex {
             let users = plexHomeUsersByAccount[account.id] ?? []
             for user in users {
@@ -87,21 +71,6 @@ public struct ProfilePhotoCandidate: Identifiable, Hashable, Sendable {
         return out
     }
 
-    /// Whether an avatar URL is very likely a provider **default/placeholder**
-    /// rather than a real uploaded photo, so we don't offer it as a borrowable
-    /// picture. Deliberately conservative — it only matches signals that are
-    /// unambiguous defaults, so a genuine custom photo is never hidden:
-    ///
-    /// - **Gravatar fallbacks:** a `d=`/`default=` query of `mm`/`mp`
-    ///   (mystery-person), `blank`, or `404` — the values Gravatar serves when a
-    ///   user has no image of their own. (An `identicon`/`retro`/`robohash`
-    ///   fallback is left in; those are at least distinctive per-user.)
-    /// - **Plex's built-in silhouette assets** shipped under `plex.tv`'s static
-    ///   asset paths (e.g. `/assets/.../avatar` defaults), which every account
-    ///   without a custom photo shares.
-    ///
-    /// Anything else is treated as a real photo. Tune here if a provider default
-    /// slips through in practice.
     public static func isLikelyDefaultAvatar(_ url: URL) -> Bool {
         ServerProfilePhoto.isDefaultAvatar(url)
     }

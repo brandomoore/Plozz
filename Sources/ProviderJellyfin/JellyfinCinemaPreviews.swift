@@ -42,8 +42,6 @@ extension JellyfinProvider {
         }
 
         PlozzLog.playback.debug("Cinema intros returned=\(intros.count) eligible=\(clips.count)")
-        // ParentId can also identify a physical folder. Only an exact, readable
-        // movie record can supply the trailer's actions, never the clip's title.
         let parentIDs = clips.compactMap(\.parentID).prefix(50)
         let movies: [MediaItem]
         do {
@@ -53,8 +51,6 @@ extension JellyfinProvider {
         }
         try Task.checkCancellation()
         return clips.map { clip, parentID in
-            // A viewer-visible virtual movie can identify a missing title for
-            // requests, but it must never acquire a playable library target.
             let advertised = movies.first {
                 $0.id == parentID && $0.kind == .movie && !$0.isExtra
                     && ($0.locallyValidatedPlayableSource || $0.requestTMDbID != nil)
@@ -70,8 +66,8 @@ extension JellyfinProvider {
         var movies: [MediaItem] = []
         for record in records where record.Type == "Movie" && ids.contains(record.Id) {
             try Task.checkCancellation()
-            // ParentId may identify a physical folder rather than a user view.
-            // Only a unique viewer-visible ancestor can grant library access.
+            // ParentId can name a physical folder instead of a user view. Only a unique
+            // viewer-visible ancestor can grant library access.
             if let parent = record.ParentId, views.contains(parent) {
                 movies.append(map(item: record).taggingLibrary(parent))
                 continue
@@ -100,12 +96,8 @@ extension BaseItemDto {
               LocationType == nil || LocationType == "FileSystem",
               MediaStreams?.isEmpty != false || MediaStreams?.contains(where: { $0.Type == "Video" }) == true,
               isLocalCinemaPath(Path), Container?.lowercased() != "strm" else { return false }
-        // The intros projection can omit the inventory. PlaybackInfo negotiates
-        // the clip on demand; never open a playback session just to build a list.
         guard let sources = MediaSources else { return true }
         if sources.isEmpty {
-            // An empty projection is not a playback decision. Require positive
-            // local evidence here and still check the negotiated source at play.
             return LocationType == "FileSystem" && MediaType == "Video"
         }
         return sources.allSatisfy(\.isLocalCinemaSource)

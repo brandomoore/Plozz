@@ -1,9 +1,6 @@
 import Foundation
 import CoreModels
 
-/// A short-lived request to receive setup from the screen showing this QR.
-/// It locates a receiver through Bonjour; the existing SAS exchange authenticates
-/// the devices before the source sends anything secret.
 public struct SyncSetupSourceInvite: Hashable, Sendable {
     public static let lifetime: TimeInterval = 180
     public let requestID: UUID

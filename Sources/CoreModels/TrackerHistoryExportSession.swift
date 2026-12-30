@@ -44,7 +44,6 @@ public struct TrackerHistoryExportState: Equatable, Sendable {
     }
 }
 
-/// Explicit watched-history backfill. Provider adapters own identity and wire formats.
 @MainActor
 @Observable
 public final class TrackerHistoryExportSession<Target: Codable & Hashable & Sendable> {
@@ -274,7 +273,6 @@ public final class TrackerHistoryExportSession<Target: Codable & Hashable & Send
                         }
                         acknowledged = true
                     } catch TrackerHistoryExportError.uncertainWrite {
-                        // Readback establishes state, not which client wrote it.
                     } catch TrackerHistoryExportError.notWritten(let refusal) {
                         if receiptSaved { try store.remove(key) }
                         throw refusal

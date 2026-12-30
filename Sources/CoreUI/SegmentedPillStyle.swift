@@ -2,7 +2,6 @@
 import SwiftUI
 import SharedRendering
 
-/// The segments of a page's mode switch. Each is its own focus target, unlike a native segmented picker on tvOS.
 public struct SegmentedPillStyle: ButtonStyle {
     private let isSelected: Bool
 
@@ -42,7 +41,6 @@ public struct SegmentedPillStyle: ButtonStyle {
 }
 
 public extension View {
-    /// The capsule behind a row of `SegmentedPillStyle` buttons.
     func segmentedPillTrack() -> some View { modifier(SegmentedPillTrack()) }
 }
 

@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 
 public enum ThemeMusicPreviewResolver {
-    /// Sample only titles already admitted to this profile's Home content.
     @MainActor
     public static func resolve(
         content: HomeViewModel.Content?, accounts: [ResolvedAccount]

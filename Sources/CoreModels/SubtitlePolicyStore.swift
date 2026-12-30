@@ -1,24 +1,13 @@
 import Foundation
 import Observation
 
-/// Per-profile persistence of the subtitle policy's per-content-type overrides
-/// (design §5.0). Only the *overrides* are stored; the base rule is derived live
-/// from the profile's `SubtitleBehavior` (via `SubtitlePolicy.inheriting(from:)`)
-/// so the two can never drift. An empty store means "inherit everywhere", i.e.
-/// today's single global behaviour.
 public protocol SubtitlePolicyStoring: Sendable {
-    /// The persisted per-content-type overrides (empty when none set).
     func overrides() -> [SubtitleContentCategory: SubtitlePolicy.Rule]
-    /// Replace the whole override map (used when adopting/clearing the seed).
     func setOverrides(_ overrides: [SubtitleContentCategory: SubtitlePolicy.Rule])
-    /// Set or clear (`nil`) the override for one category.
     func setRule(_ rule: SubtitlePolicy.Rule?, for category: SubtitleContentCategory)
 }
 
 public extension SubtitlePolicyStoring {
-    /// The fully-resolved policy for a profile: base mirrors `behavior`, overrides
-    /// come from this store. Resolving it for any category yields exactly today's
-    /// behaviour when no overrides are set.
     func resolvedPolicy(behavior: SubtitleBehavior) -> SubtitlePolicy {
         SubtitlePolicy.resolved(behavior: behavior, overrides: overrides())
     }
@@ -29,9 +18,6 @@ public final class SubtitlePolicyStore: SubtitlePolicyStoring, @unchecked Sendab
     private let key: String
     private let lock = NSLock()
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the un-suffixed key; other profiles pass their
-    ///   `Profile.id`, mirroring the other settings stores.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.key = SettingsKey.scoped("com.plozz.subtitlePolicyOverrides", namespace: namespace)
@@ -80,15 +66,9 @@ public final class SubtitlePolicyStore: SubtitlePolicyStoring, @unchecked Sendab
 
 // MARK: - Observable model
 
-/// Observable wrapper so SwiftUI settings screens can two-way bind the
-/// per-content-type subtitle overrides and have changes persisted. The profile
-/// base mode/language lives in `SubtitleBehavior`; this only owns the *overrides*
-/// (design §5.0), so the two can never drift.
 @MainActor
 @Observable
 public final class SubtitlePolicyModel {
-    /// Per-content-type overrides. An empty map means "inherit the profile base
-    /// everywhere" — exactly today's single global behaviour.
     public var overrides: [SubtitleContentCategory: SubtitlePolicy.Rule] {
         didSet { store.setOverrides(overrides) }
     }
@@ -100,8 +80,6 @@ public final class SubtitlePolicyModel {
         self.overrides = store.overrides()
     }
 
-    /// The fully-resolved policy for the current profile: base mirrors `behavior`,
-    /// overrides come from this model. Fed into the player at load time.
     public func resolvedPolicy(behavior: SubtitleBehavior) -> SubtitlePolicy {
         SubtitlePolicy.resolved(behavior: behavior, overrides: overrides)
     }

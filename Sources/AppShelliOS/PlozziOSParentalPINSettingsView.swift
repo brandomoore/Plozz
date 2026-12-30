@@ -4,15 +4,6 @@ import CoreUI
 import FeatureProfiles
 import SwiftUI
 
-/// The household's Parental PIN on iPhone/iPad: create it, change it, remove it.
-///
-/// Lives beside the other household settings rather than on any one profile,
-/// because that's what it is — one PIN for everyone, not a property of a person.
-/// Putting it on a profile is what would push someone toward setting a PIN on
-/// every grown-up account.
-///
-/// The tvOS twin is `ParentalPINDetailView`; this one exists because iOS settings
-/// are a `List`, not the panel-and-scroll layout the TV uses.
 struct PlozziOSParentalPINSettingsView: View {
     let appModel: PlozziOSAppModel
 
@@ -62,8 +53,6 @@ struct PlozziOSParentalPINSettingsView: View {
         .settingsPageSurface()
         .navigationTitle(Text(KidsProfileCopy.parentalPIN))
         .navigationBarTitleDisplayMode(.inline)
-        // Pushed, not presented: iOS Settings is itself a sheet, so a sheet from
-        // here would be a presentation from inside a presentation.
         .navigationDestination(isPresented: $isSettingPIN) {
             ParentalPINSetupView(
                 isReplacing: hasPIN,

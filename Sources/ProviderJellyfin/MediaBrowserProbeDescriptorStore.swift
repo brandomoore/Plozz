@@ -29,7 +29,6 @@ actor MediaBrowserProbeDescriptorStore {
             size: source.Size
         )
         let previous = descriptors[itemID]
-        // PlaybackInfo can omit headers without changing the file identity.
         let container = source.Container.flatMap { $0.isEmpty ? nil : $0 }
             ?? (previous?.revision == revision ? previous?.container : nil)
         guard let container else {

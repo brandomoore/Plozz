@@ -5,9 +5,6 @@ public enum WatchlistRetryDrainOutcome: Sendable, Equatable {
     case busy
 }
 
-/// Owns one cancellation-safe wake task for one profile. Only
-/// `.retryScheduled` mutations contribute a wake date; authentication and
-/// unsupported-identity work remain dormant until explicit evidence/reconnect.
 public actor WatchlistRetryScheduler {
     public typealias NextAttempt =
         @Sendable (_ profileID: String) async -> Date?
@@ -25,15 +22,6 @@ public actor WatchlistRetryScheduler {
     private let now: @Sendable () -> Date
     private let sleeper: Sleeper
     private let minimumContentionDelay: TimeInterval
-    /// Floor between drain waves while a backlog is still working itself off.
-    ///
-    /// `earliestNextAttempt` reports `.distantPast` whenever anything is queued,
-    /// which is "there is work now" rather than a time to wait for. Taking it
-    /// literally produced a zero-delay wake → drain → reschedule → wake cycle
-    /// that pegged a core for as long as the backlog lasted; on an iPhone that
-    /// was measured at ~106% CPU sustained with the device in the Serious
-    /// thermal state. A drain wave writes several records and is bounded by the
-    /// network anyway, so pacing it costs nothing a person can perceive.
     private let minimumDrainInterval: TimeInterval
     private var wakeTask: Task<Void, Never>?
     private var generation: UInt64 = 0
@@ -76,8 +64,6 @@ public actor WatchlistRetryScheduler {
         wakeTask = nil
         guard let date = await nextAttempt(profileID) else { return }
         let scheduled = max(0, date.timeIntervalSince(now()))
-        // A due-now date means "work is waiting", not "spin". Anything already
-        // due is paced; a genuine future retry keeps its own longer delay.
         let paced = scheduled <= 0 ? minimumDrainInterval : scheduled
         let delay = max(minimumDelay, paced)
         let sleeper = self.sleeper

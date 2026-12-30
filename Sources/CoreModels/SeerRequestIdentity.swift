@@ -1,7 +1,5 @@
 import Foundation
 
-/// The endpoint whose Seerr user IDs a mapping belongs to, independent of its
-/// API key. This cannot detect a database replacement behind the same URL.
 public struct SeerServerIdentity: Codable, Hashable, Sendable {
     public let canonicalURL: String
 
@@ -22,11 +20,9 @@ public struct SeerServerIdentity: Codable, Hashable, Sendable {
                 components.port = nil
             }
         }
-        // Query/userinfo can contain secrets or change proxy routing. Refuse
-        // those above rather than storing secrets or equating different routes.
         components.fragment = nil
-        // A single terminal slash is optional. Repeated slashes can change
-        // reverse-proxy routing and must also survive a Codable round trip.
+        // Repeated trailing slashes can change reverse-proxy routing, so only a single
+        // trailing slash is optional.
         if components.percentEncodedPath.hasSuffix("/"),
            !components.percentEncodedPath.hasSuffix("//") {
             components.percentEncodedPath.removeLast()
@@ -52,8 +48,8 @@ public struct SeerServerIdentity: Codable, Hashable, Sendable {
     }
 }
 
-/// A missing server on a user identity is an unverified legacy mapping, not
-/// permission to fall back to the household administrator.
+/// A missing server identifies an unverified legacy mapping, not permission to submit as the
+/// household administrator.
 public enum SeerRequestIdentity: Equatable, Sendable {
     case admin
     case user(id: Int, server: SeerServerIdentity?)

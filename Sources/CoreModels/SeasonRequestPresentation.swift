@@ -1,6 +1,5 @@
 import Foundation
 
-/// Shared presentation for every season-request affordance.
 public struct SeasonRequestPresentation: Equatable, Sendable {
     public let title: LocalizedStringResource
     public let systemImage: String
@@ -66,7 +65,6 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
             systemImage = "exclamationmark.triangle.fill"
             detail = activeDetail
         } else if activeCount > 0 {
-            // One request identifies its season; multiple requests summarize their count.
             if allActiveRequestsAwaitRelease {
                 if activeCount == 1, let season = awaitingRelease.first {
                     title = "S\(season.number) Requested · Unreleased"
@@ -124,7 +122,6 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
         failures: Int,
         declined: Int
     ) -> LocalizedStringResource? {
-        // Returning the switch directly keeps every branch visible to localization extraction.
         switch (requested, failures, declined) {
         case (0, 0, 0):
             nil

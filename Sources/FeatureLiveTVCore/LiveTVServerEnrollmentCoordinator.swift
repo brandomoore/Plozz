@@ -12,9 +12,6 @@ public struct LiveTVServerEnrollmentStatus: Identifiable, Equatable, Sendable {
     public internal(set) var sourceID: String?
 }
 
-/// Login/profile activation/refresh supplies only currently authorized accounts.
-/// Configuration is read again at commit time: a user's remove/disable made
-/// while discovery is in flight must win over the automatic result.
 @MainActor
 @Observable
 public final class LiveTVServerEnrollmentCoordinator {

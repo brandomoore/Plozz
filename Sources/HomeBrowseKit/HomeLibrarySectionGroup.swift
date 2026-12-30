@@ -1,23 +1,12 @@
 import CoreModels
 
-/// One library's unmerged Home block: the library itself (for the tappable
-/// section header + routing into full browse) paired with its ordered content
-/// rows (uniform base sections + any provider-native discovery hubs).
-///
-/// Produced by the aggregator only in **unmerged** mode; merged mode continues to
-/// use the fixed `HomeRow`/`HomeRowKind` model untouched. Kept SwiftUI-free so it
-/// stays testable on any platform.
 public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
-    /// The owning library — drives the section heading (name + provider mark) and
-    /// the "browse everything" destination when the header is selected.
     public let library: AggregatedLibrary
 
-    /// Completed rows; explicitly selected empty sections retain diagnostic evidence.
     public var sections: [LibrarySection]
     public var loadingRows: Set<LibraryHomeRowKind>
     public var failures: [LibraryHomeRowKind: AppError]
 
-    /// Stable identity for SwiftUI — the library's cross-account key.
     public var id: String { library.key }
 
     public init(
@@ -57,7 +46,6 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
             collectionCardStyle: CollectionSection.CardStyle? = nil
         ) {
             self.section = section
-            // Refresh state belongs to the source row; usable cards remain interactive.
             self.isLoading = isLoading && section.items.isEmpty
             self.failure = section.items.isEmpty ? failure : nil
             self.browseItem = browseItem
@@ -66,7 +54,6 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Base rows retain their relative slots through progressive loading.
     public var rows: [Row] {
         var result: [Row] = []
         for kind in LibraryHomeRowKind.allCases {
@@ -90,11 +77,8 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
         return result
     }
 
-    /// Total cards across all of the group's rows — used for skeleton sizing and
-    /// telemetry.
     public var cardCount: Int { sections.reduce(0) { $0 + $1.items.count } }
 
-    /// Whether the group has anything to show (at least one non-empty row).
     public var isEmpty: Bool {
         sections.allSatisfy { $0.items.isEmpty } && loadingRows.isEmpty && failures.isEmpty
     }

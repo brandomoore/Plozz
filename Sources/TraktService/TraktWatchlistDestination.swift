@@ -142,8 +142,6 @@ public actor TraktWatchlistDestination:
         } catch AppError.unauthorized {
             throw WatchlistDestinationError.authenticationRequired
         } catch AppError.rateLimited(let retryAfter) {
-            // Answering a throttle with more requests is the one response
-            // guaranteed to make it worse; this parks the whole destination.
             throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
         } catch {
             throw WatchlistDestinationError.transient
@@ -213,8 +211,6 @@ public actor TraktWatchlistDestination:
         case .trakt:
             return TraktWatchlistIDs(trakt: Int(externalID.value))
         case .plex, .aniList, .myAnimeList, .aniDB, .wetrakr:
-            // Identities Trakt does not index. Never reached in practice, since
-            // `capabilities.globalIdentityNamespaces` excludes them.
             return TraktWatchlistIDs()
         }
     }

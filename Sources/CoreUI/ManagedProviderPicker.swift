@@ -11,7 +11,6 @@ public struct ManagedProviderPicker: View {
 
     public var body: some View {
         HStack(spacing: 10) {
-            // Native pickers extract option images without their SwiftUI sizing.
             ProviderBrandMark(provider: provider, size: 24, showsBackground: false)
                 .accessibilityHidden(true)
             Picker("Provider", selection: $provider) {

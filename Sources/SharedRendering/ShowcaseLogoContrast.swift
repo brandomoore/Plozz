@@ -1,7 +1,6 @@
 #if canImport(UIKit)
 import Foundation
 
-/// An optional, pre-rendered shadow lift. Selection never decodes or filters pixels.
 package struct ShowcaseLogoVariant<Bitmap: Sendable>: Sendable {
     package let image: Bitmap
     package let originalDarkInk: SIMD3<Double>
@@ -27,8 +26,6 @@ package struct ShowcaseLogoVariant<Bitmap: Sendable>: Sendable {
         let luma = luminance(rgb)
         guard luma < 0.72 else { return rgb }
         let target = 0.56 + luma * (1 - 0.56 / 0.72)
-        // Stop at the available colour headroom rather than mixing in white to
-        // reach the luminance target. Uniform gain preserves hue and saturation.
         let peak = max(rgb.x, rgb.y, rgb.z)
         let gain = peak > 0 && luma > 0 ? max(1, min(0.9 / peak, target / luma)) : 1
         return rgb * gain

@@ -11,7 +11,6 @@ public enum RatingCategory: String, CaseIterable, Sendable {
 }
 
 public extension MediaItem {
-    // Artwork routing accepts weaker hints than hero credits and rating selection.
     var isAnimeForPresentation: Bool {
         if genres.contains(where: {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).localizedCaseInsensitiveCompare("Anime") == .orderedSame
@@ -46,7 +45,6 @@ public struct RatingProviderID: Hashable, Sendable {
     }
 }
 
-/// Positive observations only. Neither a sparse title nor a failed request proves absence.
 public struct RatingAvailability: Sendable {
     public private(set) var names: [RatingProviderID: String] = [.myAnimeList: RatingServiceSource("myanimelist").name]
     public private(set) var servers: [RatingCategory: Set<String>] = [:]
@@ -106,7 +104,6 @@ public struct RatingAvailability: Sendable {
         }
     }
 
-    /// Cancellation discards the whole sample rather than publishing partial coverage.
     public static func sample(accounts: [ResolvedAccount], disabledLibraries: Set<String>) async -> Self? {
         var result = Self()
         let scope = LibraryMatchScope(accountIDs: nil, disabledKeys: disabledLibraries)

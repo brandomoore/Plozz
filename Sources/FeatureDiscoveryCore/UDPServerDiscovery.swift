@@ -4,34 +4,11 @@ import CoreNetworking
 #if canImport(Darwin)
 import Darwin
 
-/// LAN discovery for Jellyfin servers.
-///
-/// Jellyfin's native auto-discovery is a UDP request/response on port 7359: the
-/// client sends `"Who is JellyfinServer?"` and each server replies with a small
-/// JSON announcement. This implementation deliberately uses BSD sockets rather
-/// than `Network.framework` for two reasons:
-///
-///  1. **Receiving replies.** A `NWConnection` "to" the broadcast address is a
-///     *connected* UDP flow, so datagrams arriving from a server's own unicast
-///     address are filtered out and never delivered. A plain unconnected socket
-///     with `recvfrom` accepts replies from any source.
-///  2. **Avoiding the multicast entitlement.** Sending to a broadcast address on
-///     tvOS/iOS 14+ requires `com.apple.developer.networking.multicast`, which
-///     in turn forces TestFlight/App-Store-only distribution. Jellyfin servers
-///     answer *unicast* probes too, so we sweep each host on the local subnet
-///     with unicast packets — which only needs the Local Network permission —
-///     and additionally try broadcast as a best-effort (it simply no-ops when
-///     the entitlement is absent).
+/// A UDP NWConnection to a broadcast address filters out unicast replies from individual servers.
+/// An unconnected socket accepts them.
 public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
-    /// Largest subnet we will unicast-sweep host-by-host. `/22` (1024 hosts)
-    /// comfortably covers home networks while avoiding a pathological sweep of a
-    /// `/16`. Larger subnets fall back to broadcast only.
     private let maxSweepHosts: UInt32
 
-    /// Validates discovery candidates over HTTP so we surface the URL that
-    /// actually answers (handles https / custom ports / reverse proxies and
-    /// servers advertising a foreign address). Uses a short-timeout session so
-    /// trying several candidates per server stays fast.
     private let validator: ServerValidator
     private let provider: ProviderKind
 
@@ -57,8 +34,6 @@ public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
             let cancelled = AtomicFlag()
 
             let task = Task {
-                // Validate each announcement's candidates concurrently so a slow
-                // (or wrong) candidate for one server never holds up another.
                 await withTaskGroup(of: Void.self) { group in
                     let stream = Self.announcements(
                         timeout: timeout,
@@ -87,10 +62,6 @@ public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
 
     // MARK: - Candidate resolution
 
-    /// Probes an announcement's candidate URLs in priority order and returns the
-    /// first that a Jellyfin server actually answers on. If none answer in time
-    /// (slow server, HTTP blocked, …) the best-effort first candidate is still
-    /// surfaced — the server clearly exists, so the user shouldn't see "nothing".
     private static func resolve(
         _ announcement: JellyfinAnnouncement,
         validator: ServerValidator
@@ -111,8 +82,6 @@ public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
 
     // MARK: - Announcement stream
 
-    /// Bridges the blocking BSD-socket loop (run on a background queue) into an
-    /// `AsyncStream` of parsed, de-duplicated announcements.
     private static func announcements(
         timeout: TimeInterval,
         maxSweepHosts: UInt32,
@@ -156,11 +125,9 @@ public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
         setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &yes, socklen_t(MemoryLayout<Int32>.size))
 
-        // Short receive timeout so the loop can re-probe and notice cancellation.
         var tv = timeval(tv_sec: 0, tv_usec: 250_000)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
-        // Bind an ephemeral local port so replies have somewhere to land.
         var local = sockaddr_in()
         local.sin_family = sa_family_t(AF_INET)
         local.sin_addr.s_addr = INADDR_ANY
@@ -222,7 +189,6 @@ public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
                 }
             }
 
-            // Re-probe roughly once a second to ride out dropped UDP packets.
             if Date().timeIntervalSince(lastProbe) > 1 {
                 sendProbes()
                 lastProbe = Date()
@@ -232,9 +198,6 @@ public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
 
     // MARK: - Targets
 
-    /// Builds the set of destination addresses (network byte order) to probe:
-    /// every host on each local IPv4 subnet (unicast sweep), each subnet's
-    /// directed broadcast, and the limited broadcast `255.255.255.255`.
     private static func probeTargets(maxSweepHosts: UInt32) -> [in_addr_t] {
         var targets: [in_addr_t] = []
         var seen = Set<in_addr_t>()
@@ -257,10 +220,6 @@ public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
                     addr += 1
                 }
             } else if hostCount > maxSweepHosts {
-                // Subnet too large to sweep fully (e.g. a /16). Still unicast the
-                // local /24 around our own address — the overwhelmingly common
-                // real-world segment — so a nearby server is found without a
-                // pathological full-range sweep.
                 let net24 = host & 0xFFFF_FF00
                 let bcast24 = net24 | 0x0000_00FF
                 var addr = net24 + 1
@@ -284,7 +243,6 @@ public final class UDPServerDiscovery: ServerDiscovering, @unchecked Sendable {
     }
 }
 
-/// Minimal thread-safe flag for signalling cancellation into the socket loop.
 private final class AtomicFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false

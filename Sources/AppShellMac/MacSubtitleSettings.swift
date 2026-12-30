@@ -181,7 +181,6 @@ struct MacSubtitleSettings: View {
             } label: {
                 Text(verbatim: fontName(style.wrappedValue))
             }
-            // The form's switch style hides inline picker items in native menus.
             .toggleStyle(.automatic)
         }.macSetting("subtitle-font")
         let weights = style.wrappedValue.availableFontWeights
@@ -286,7 +285,6 @@ struct MacSubtitleSettings: View {
                             range: ClosedRange<Double> = 0...1, step: Double = 0.05) -> some View {
         let percent = Text(value.wrappedValue, format: .percent.precision(.fractionLength(0...1)))
         return LabeledContent(title) {
-            // A stepped Mac slider draws a tick for each of the 381 font sizes.
             Slider(value: Binding(get: { value.wrappedValue }, set: { proposed in
                 value.wrappedValue = min(range.upperBound, max(range.lowerBound, (proposed / step).rounded() * step))
             }), in: range)

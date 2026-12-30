@@ -2,7 +2,6 @@
 import CoreModels
 import Foundation
 
-/// In-session intent carried to an explicitly selected alternate file.
 public struct PlaybackContinuation: Sendable {
     public let position: TimeInterval
     public let streamingOptions: StreamingPlaybackOptions?

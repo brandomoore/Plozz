@@ -43,7 +43,6 @@ struct StreamingPlaybackFailureView: View {
     @State private var choosingVersion = false
 
     var body: some View {
-        // A full-screen cover would tear down the player on disappearance.
         if choosingVersion, let versions, !versions.alternatives.isEmpty {
             MediaVersionPicker(
                 versions: versions.alternatives, selectedVersionID: nil,

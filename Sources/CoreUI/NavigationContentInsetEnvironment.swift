@@ -5,23 +5,8 @@ import Observation
 import UIKit
 #endif
 
-/// How far the page's content has been pushed in from the leading edge to make
-/// room for the custom navigation rail, in points. `0` under horizontal navigation
-/// and the native sidebar, which need no leading content inset.
-///
-/// ### Why this exists
-/// The rail insets **content** — a hero's title/overview/buttons, a row header,
-/// a poster grid — because those must never sit under the navigation. It must NOT
-/// inset **full-bleed artwork**: a hero backdrop is meant to run to the physical
-/// screen edge, and letting the inset narrow it leaves a dead band down the side
-/// of the picture.
-///
-/// SwiftUI's usual tool for that split is `safeAreaPadding` plus `ignoresSafeArea`,
-/// which does not work here. The page is a `NavigationStack` that manages its own
-/// safe area, so a safe-area inset applied by the shell never reaches the surfaces
-/// inside it — changing the amount moved nothing at all. Publishing the number and
-/// letting each surface apply REAL padding to its own content is what actually
-/// works, and it keeps artwork out of it by construction.
+/// NavigationStack manages its own safe area, so shell insets do not reach the page. Apply the rail
+/// inset to page content, not full-bleed art.
 private struct PlozzNavigationContentInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -34,8 +19,6 @@ private struct PlozzTopNavigationScrollKey: EnvironmentKey {
     static let defaultValue: TopNavigationScroll? = nil
 }
 
-/// The root scroll owner moves the custom top bar and resets Home on explicit
-/// navigation reselection. Sidebars use its reset without binding a chrome view.
 @MainActor @Observable
 public final class TopNavigationScroll {
     public struct StageTransition: Equatable {
@@ -90,7 +73,6 @@ public final class TopNavigationScroll {
         applyMotion(resetAnimations: true)
     }
 
-    /// Returns whether content moved, so navigation can discard its old deep-row focus.
     @discardableResult
     public func scrollToTop() -> Bool {
         guard offset > 0, let reset else { return false }
@@ -116,7 +98,6 @@ public final class TopNavigationScroll {
         motionView = nil
     }
 
-    /// Add to the feature's current animation transaction; no per-frame SwiftUI updates.
     public func animateStage(
         from progress: CGFloat, spring: Spring, key: String, source: UUID
     ) {
@@ -163,8 +144,6 @@ private struct PlozzPinnedSidebarInteractionKey: EnvironmentKey {
     static let defaultValue: PlozzPinnedSidebarInteraction? = nil
 }
 
-/// Coordinates focus-sensitive interactions between page content and the custom
-/// pinned sidebar without coupling feature modules to AppShell.
 public final class PlozzPinnedSidebarInteraction: ObservableObject {
     @Published public private(set) var heroHasFocus = false
     @Published public private(set) var searchResultsHaveFocus = false
@@ -194,18 +173,13 @@ public final class PlozzPinnedSidebarInteraction: ObservableObject {
 }
 
 public extension EnvironmentValues {
-    /// The root-page gutter remains stable while pushed pages hide the navigation chrome.
     @Entry var plozzNavigationRootContentInset: CGFloat? = nil
 
-    /// The leading inset the navigation chrome has applied to page content.
     var plozzNavigationContentInset: CGFloat {
         get { self[PlozzNavigationContentInsetKey.self] }
         set { self[PlozzNavigationContentInsetKey.self] = newValue }
     }
 
-    /// Bottom edge and horizontal content keylines of the custom top navigation,
-    /// measured from the physical screen edges.
-    /// Full-bleed surfaces inset browsing controls, not their artwork or player.
     var plozzTopNavigationContentInsets: EdgeInsets {
         get { self[PlozzTopNavigationContentInsetsKey.self] }
         set { self[PlozzTopNavigationContentInsetsKey.self] = newValue }
@@ -216,17 +190,11 @@ public extension EnvironmentValues {
         set { self[PlozzTopNavigationScrollKey.self] = newValue }
     }
 
-    /// Whether Plozz's custom pinned sidebar owns the surrounding shell.
-    ///
-    /// Separate from the live inset because the sidebar publishes inset 0 while
-    /// hidden behind a detail page, but branch-specific drawing behavior must stay
-    /// stable until the navigation style itself changes.
     var plozzPinnedSidebarActive: Bool {
         get { self[PlozzPinnedSidebarActiveKey.self] }
         set { self[PlozzPinnedSidebarActiveKey.self] = newValue }
     }
 
-    /// Focus coordination available only inside Plozz's custom pinned-sidebar shell.
     var plozzPinnedSidebarInteraction: PlozzPinnedSidebarInteraction? {
         get { self[PlozzPinnedSidebarInteractionKey.self] }
         set { self[PlozzPinnedSidebarInteractionKey.self] = newValue }
@@ -234,7 +202,6 @@ public extension EnvironmentValues {
 }
 
 public extension View {
-    /// Apply to a root vertical ScrollView, not a detail page or horizontal media row.
     func scrollsTopNavigation(onReturnToTop: @escaping () -> Void = {}) -> some View {
         modifier(TopNavigationRootScroll(onReturnToTop: onReturnToTop))
     }

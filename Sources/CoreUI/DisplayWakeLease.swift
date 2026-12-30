@@ -17,7 +17,6 @@ final class DisplayWakeGroup {
     }
 }
 
-/// Each surface releases only its own assertion, never another activity's wake lock.
 @MainActor
 public final class DisplayWakeLease {
     private static let sharedGroup = DisplayWakeGroup { awake in

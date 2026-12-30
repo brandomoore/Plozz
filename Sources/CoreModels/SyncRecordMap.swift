@@ -1,46 +1,23 @@
 import Foundation
 
 // MARK: - Sync record map (V3 wire schema)
-//
-// Translates the app's four synced entity types to/from the flat
-// `[recordName: canonicalValueBytes]` map the `SyncLedger` moves. The critical
-// contract is the round-trip invariant
-//
-//     canonicalCapture(exactApply(record)) == record.value
-//
-// Without it, a receiver re-derives different bytes than it received, the ledger
-// thinks the user edited, and it clobbers the peer (the V2 bug). Every DTO here is
-// therefore a SMALL, explicit, non-secret projection encoded with sorted keys, and
-// applying one MERGES only its own fields — never touching device-local state — so
-// a re-capture reproduces the exact same bytes.
-//
-// Record names: "descriptor:<accountID>", "profile:<profileID>",
-// "membership:<profileID>", "setting:<profileID|__default__>:<baseKey>".
-// The core is entity-agnostic; only this file knows the schema.
+// Recapturing an applied record must reproduce its exact bytes or the ledger treats the difference
+// as a local edit and overwrites peers.
 
 public enum SyncRecordKind: String, Sendable, CaseIterable {
     case descriptor, profile, membership, setting
-    /// A household-wide "this server was removed" tombstone (accountID → removal
-    /// marker). Propagates a "Remove Everywhere" so every device signs the account
-    /// out and stops re-publishing its descriptor. Absence = the removal was undone
-    /// (the server was re-added somewhere).
     case removal
 }
 
-/// A parsed record name: its kind and the id parts after the prefix.
 public struct SyncRecordKey: Hashable, Sendable {
     public let kind: SyncRecordKind
-    /// The primary entity id (account id / profile id).
     public let id: String
-    /// For `.setting`, the settings base key; empty otherwise.
     public let subkey: String
 
     public init(kind: SyncRecordKind, id: String, subkey: String = "") {
         self.kind = kind; self.id = id; self.subkey = subkey
     }
 
-    /// Sentinel used in a record name for the un-namespaced default profile, whose
-    /// real id can contain characters (it doesn't) — kept explicit for clarity.
     public static let defaultProfileToken = "__default__"
 
     public var recordName: String {
@@ -50,17 +27,8 @@ public struct SyncRecordKey: Hashable, Sendable {
         }
     }
 
-    /// Parse a record name back into a key. Settings names carry a third segment.
-    ///
-    /// The id CAN contain colons: media-share account ids are structured strings like
-    /// `share:nfs://host:2049/export#guest` (see MediaShareAccountConfigurationService),
-    /// so a descriptor record name is `descriptor:share:nfs://host:2049/export#guest`.
-    /// We therefore split only the LEADING `kind:` prefix off and treat the entire
-    /// remainder as the id. This preserves the round-trip `recordName -> parse -> id`
-    /// exactly (the id is re-joined verbatim). Profile ids are UUIDs / the default
-    /// token (never contain a colon), so `.setting`'s `setting:<id>:<baseKey>` split is
-    /// still unambiguous — the FIRST post-kind segment is the profile id, the rest is
-    /// the base key.
+    /// Media share account IDs contain colons, including URL ports. Only settings have a
+    /// colon-free profile ID followed by a separate key.
     public static func parse(_ recordName: String) -> SyncRecordKey? {
         guard let firstColon = recordName.firstIndex(of: ":") else { return nil }
         let kindRaw = String(recordName[..<firstColon])
@@ -69,22 +37,17 @@ public struct SyncRecordKey: Hashable, Sendable {
         guard !remainder.isEmpty else { return nil }
         switch kind {
         case .setting:
-            // setting:<profileID>:<baseKey> — profileID has no colon; baseKey may.
             guard let sep = remainder.firstIndex(of: ":") else { return nil }
             let id = String(remainder[..<sep])
             let subkey = String(remainder[remainder.index(after: sep)...])
             guard !id.isEmpty else { return nil }
             return SyncRecordKey(kind: .setting, id: id, subkey: subkey)
         default:
-            // descriptor / profile / membership / removal — the id is the whole
-            // remainder (may legitimately contain colons for media shares).
             return SyncRecordKey(kind: kind, id: remainder)
         }
     }
 }
 
-/// Record key for durable Plozz-owned media state. It deliberately lives outside
-/// ``SyncRecordKind`` so adding aliases does not alter the V3 config-sync schema.
 public struct MediaStateRecordKey: Hashable, Sendable {
     public let profileID: String
     public let aliasID: MediaAliasID
@@ -113,8 +76,6 @@ public struct MediaStateRecordKey: Hashable, Sendable {
     }
 }
 
-/// Disjoint media-state record key for the Plozz watchlist. Keeping this parser
-/// separate from ``MediaStateRecordKey`` preserves alias and config-V3 semantics.
 public struct WatchlistMediaStateRecordKey: Hashable, Sendable {
     public let profileID: String
     public let aliasID: MediaAliasID
@@ -143,9 +104,6 @@ public struct WatchlistMediaStateRecordKey: Hashable, Sendable {
     }
 }
 
-/// Non-secret, portable projection of a media alias. Receiver-local binding
-/// validation is excluded; a peer's binding hint remains lookup-inert until this
-/// device independently corroborates it.
 public struct MediaAliasSyncDTO: Codable, Hashable, Sendable {
     public var id: MediaAliasID
     public var kind: MediaItemKind
@@ -253,10 +211,8 @@ public struct MediaAliasSyncDTO: Codable, Hashable, Sendable {
             presentation: appliedPresentation,
             bindingHints: mergedHints,
             locallyValidatedBindings: localValidation,
-            // Device-local, and never carried over the wire: an account
-            // descriptor plus a server-local item id means nothing on another
-            // device. Preserved from the existing record so a cloud merge cannot
-            // erase the only handle a title with no catalogue id is filed under.
+            // Device-local sources can be the only way to find a title without a
+            // catalog ID. A cloud merge must preserve them.
             localSources: existing?.localSources ?? [],
             redirectTarget: redirectTarget,
             conflicts: Array(mergedConflicts).sorted()
@@ -356,13 +312,6 @@ public struct MediaAliasSyncDTO: Codable, Hashable, Sendable {
 
 // MARK: - Capture fallback (out-of-order / deletion disambiguation)
 
-/// Shared, pure helper for the app-layer `captureSyncRecords`. After the app builds
-/// the live record map from its stores, it back-fills setting/membership records for
-/// profiles it can't currently express — but ONLY when the profile is genuinely
-/// not-yet-hydrated (also absent from the last-synced `fallback`), never when the
-/// profile is being deleted (still present in `fallback`, so its children must delete
-/// too). Extracted here so both app models share ONE implementation and it's unit
-/// tested directly.
 public enum SyncCaptureFallback {
     public static func merge(
         live: [SyncRecordID: Data],
@@ -388,13 +337,10 @@ public enum SyncCaptureFallback {
 
 // MARK: - Canonical JSON
 
-/// Deterministic JSON so the SAME logical value always yields the SAME bytes
-/// (sorted keys). This is the backbone of the round-trip invariant.
 public enum CanonicalJSON {
     public static func encode<T: Encodable>(_ value: T) -> Data? {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys]
-        // Dates as a stable numeric interval (default) — deterministic across runs.
         return try? e.encode(value)
     }
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
@@ -404,12 +350,8 @@ public enum CanonicalJSON {
 
 // MARK: - Profile sync DTO (cosmetic identity only)
 
-/// The ONLY profile fields that sync across devices: the shared household identity
-/// (name + avatar + color + creation order). Every account-linked field
-/// (Plex Home / Seerr / linked account / bindings) is DELIBERATELY excluded — those
-/// depend on a local sign-in and are device-specific, and including them is exactly
-/// what broke the round-trip invariant in V2. Import provenance is identity-only:
-/// it can match an explicitly requested import but never establishes a binding.
+/// Import provenance can identify a requested import but cannot establish an account binding, which
+/// requires local sign-in.
 public struct ProfileSyncDTO: Codable, Hashable, Sendable {
     public var id: String
     public var name: String
@@ -421,29 +363,13 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
     public var avatarPhotoDeclined: Bool?
     public var avatarEmoji: String?
     public var avatarEmojiColorIndex: Int?
-    /// The profile's PIN gate, if any. Synced on purpose: a lock that only
-    /// exists on one device isn't a lock, since the same profile is one tap away
-    /// on every other device in the household. Carries a salted verifier only —
-    /// never the PIN itself (see `ProfileLock`).
     public var lock: ProfileLock?
-    /// Field-level revision: prevents a stale whole-profile record from erasing
-    /// a newer lock during an unrelated name/avatar sync.
     public var lockRevision: ProfileLockRevision?
-    /// Whether this is a restricted Kids Profile. Synced for the same reason the
-    /// lock is: a restriction that only applied on one device wouldn't restrict
-    /// anything.
-    /// The household's Parental PIN, carried on the first profile's record.
-    /// Synced for the same reason the lock is: a parental control that applied on
-    /// one device only wouldn't control anything. Salted verifier, never the PIN.
+    /// The first profile carries the household's parental PIN verifier, never the PIN itself.
     public var parentalPIN: ParentalPIN?
-    /// Field-level revision, so an unrelated edit from a stale device can't erase
-    /// a newly-set Parental PIN.
     public var parentalPINRevision: ProfileLockRevision?
     public var isKidsProfile: Bool?
-    /// Field-level revision for the Kids flag — see ``Profile/kidsProfileRevision``.
     public var kidsProfileRevision: ProfileLockRevision?
-    /// Whether the profile still owes its setup pass. Synced so a half-created
-    /// profile doesn't start importing on a second device either.
     public var isAwaitingSetup: Bool?
     public var plexHomeImportIdentity: PlexHomeImportIdentity?
 
@@ -453,11 +379,8 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         self.avatarSymbol = p.avatarSymbol
         self.colorIndex = p.colorIndex
         self.createdAt = p.createdAt
-        // SECURITY: an avatar image URL may embed a bearer token (e.g. Jellyfin
-        // `?api_key=…`). Strip it before syncing; never publish a credential.
-        // A selected server identity travels with its public fallback; each device
-        // fetches its own pixels, but older or not-yet-refreshed peers can still
-        // render the photo instead of erasing it.
+        // Jellyfin avatar URLs can contain a bearer token in the api_key query parameter.
+        // Strip it before syncing.
         self.avatarImageURL = SyncURLSanitizer.sanitize(
             string: p.avatarPhotoSource == nil ? p.avatarImageURL
                 : p.omitsSyncedPhotoFallback == true ? nil : p.avatarPhotoFallbackURL)
@@ -475,8 +398,6 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         self.plexHomeImportIdentity = p.plexHomeImportIdentity
     }
 
-    /// Merge this DTO's cosmetic fields into an existing profile, preserving ALL
-    /// device-local fields (Plex Home / Seerr / bindings / linkedAccountID).
     public func merged(into existing: Profile, photoSources: ProfilePhotoSourceSyncMap = .identity) -> Profile {
         let avatarPhotoSource = photoSources.local(avatarPhotoSource)
         var p = existing
@@ -484,13 +405,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         p.avatarSymbol = avatarSymbol
         p.colorIndex = colorIndex
         p.createdAt = createdAt
-        // Defense in depth: a peer (or an older app version) could send a tokenized
-        // avatar URL — sanitize the incoming value before it is stored/rendered.
         let cleanIncoming = SyncURLSanitizer.sanitize(string: avatarImageURL)
-        // Preserve this device's LOCAL (tokenized) avatar URL when it refers to the
-        // same resource — so the local image keeps rendering without re-fetching a
-        // token, while a genuinely different remote avatar still replaces it. Keeps
-        // capture==apply: capture re-strips the local URL back to `cleanIncoming`.
         if let avatarPhotoSource, avatarPhotoSource == existing.avatarPhotoSource {
             p.avatarImageURL = existing.avatarImageURL ?? cleanIncoming
         } else if let local = existing.avatarImageURL,
@@ -525,11 +440,8 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
                 p.lockRevision = incomingRevision
             }
         } else if localRevision == nil {
-            // Legacy peer: honour it only when this device has no revisioned (or
-            // legacy-baselined) lock state to protect.
             p.lock = lock
         }
-        // Same revision rule as the lock, for the same reason.
         let localPINRevision = existing.effectiveParentalPINRevision
         if let incomingPINRevision = parentalPINRevision {
             if localPINRevision == nil || incomingPINRevision > localPINRevision! {
@@ -539,9 +451,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         } else if localPINRevision == nil {
             p.parentalPIN = parentalPIN
         }
-        // Same revision rule as the lock and the Parental PIN. Without it a
-        // stale peer's unrelated edit could clear the Kids flag and silently
-        // un-restrict the profile.
+        // A stale peer's unrelated profile edit must not clear a newer Kids restriction.
         let localKidsRevision = existing.effectiveKidsProfileRevision
         if let incomingKidsRevision = kidsProfileRevision {
             if localKidsRevision == nil || incomingKidsRevision > localKidsRevision! {
@@ -556,7 +466,6 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         return p
     }
 
-    /// A fresh profile from this DTO (for a profile that doesn't exist locally yet).
     public func makeProfile(photoSources: ProfilePhotoSourceSyncMap = .identity) -> Profile {
         let avatarPhotoSource = photoSources.local(avatarPhotoSource)
         let avatarImageURL = SyncURLSanitizer.sanitize(string: avatarImageURL)

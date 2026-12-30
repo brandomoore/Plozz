@@ -3,15 +3,6 @@ import CoreModels
 import SwiftUI
 
 public struct MediaCardPlaybackIndicators: View {
-    /// Only the playback and request facts this view actually renders.
-    ///
-    /// SwiftUI compares a view's stored inputs field-by-field to decide whether
-    /// to re-run its body, and `MediaItem` has 56 stored properties including
-    /// several arrays. Storing the whole item made every card pay a 56-field
-    /// deep comparison — plus a full struct copy — on every update pass. In a
-    /// Time Profiler trace of ordinary browsing, `MediaItem.__derived_struct_equals`
-    /// and `initializeWithCopy for MediaItem` were among the hottest symbols on
-    /// the main thread. Narrowing the input is Apple's prescribed fix.
     private let playback: MediaPlaybackIndicatorState
     private let hidesStatus: Bool
     private let progressBarEnabled: Bool
@@ -20,9 +11,6 @@ public struct MediaCardPlaybackIndicators: View {
     private let progressHorizontalInset: CGFloat
     private let progressBottomInset: CGFloat
     private let artworkCornerRadius: CGFloat?
-    /// Offline state for this item, drawn bottom-trailing. Lives here (rather than
-    /// only inside the resume chip) because "is this downloaded?" is wanted on
-    /// EVERY card, including plain browsing posters that carry no chip.
     private let downloadState: MediaDownloadBadgeState?
     private var rendersStatus = true
     private var rendersBottom = true
@@ -33,10 +21,7 @@ public struct MediaCardPlaybackIndicators: View {
     @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsUnwatchedEpisodeCount
     @Environment(\.plozzShowsProgressBars) private var showsProgressBars
     @Environment(\.plozzEpisodeCountBadgeStyle) private var episodeCountStyle
-    /// Whether an unowned title can be requested, or is merely flagged as absent.
     @Environment(\.plozzSeerConnected) private var seerConnected
-    /// Published by the hosting card so this chrome can settle back at rest and
-    /// come to full strength on focus (tvOS only — see ``PlozzMediaChrome``).
     @Environment(\.plozzChromeIsFocused) private var isFocused
     @Environment(\.nativePosterIndicatorLayer) private var nativeIndicatorLayer
 
@@ -84,15 +69,6 @@ public struct MediaCardPlaybackIndicators: View {
 
     public var body: some View {
         Color.clear
-            // One scrim for ALL bottom chrome, drawn beneath it. Shared with the
-            // resume chip (``MediaArtworkChromeScrim``) so a card's bottom edge
-            // darkens identically whichever treatment it carries.
-            //
-            // It used to live inside `progressBar`, which meant a downloaded but
-            // unstarted card had its badge floating on bare artwork, and the ramp
-            // was a full-length linear fade whose darkening was so spread out it
-            // was hard to see at all. The shared scrim holds clear until ~62% and
-            // then ramps, so the darkening is concentrated where the chrome is.
             .overlay {
                 if nativeIndicatorLayer != .foreground, rendersScrim, let artworkScrim {
                     artworkScrim
@@ -178,22 +154,15 @@ public struct MediaCardPlaybackIndicators: View {
         showsProgressBars && MediaPlaybackIndicatorPresentation.showsProgress(for: playback)
     }
 
-    /// Any chrome along the card's bottom edge that needs the artwork darkened
-    /// behind it — the progress bar, the download badge, or both.
     private var hasBottomChrome: Bool {
         hasBottomChrome(showsProgressBars: showsProgressBars)
     }
 
-    // Native artwork is composed before the overlay has a SwiftUI environment.
     func hasBottomChrome(showsProgressBars: Bool) -> Bool {
         rendersBottom && ((progressBarEnabled && showsProgressBars
             && MediaPlaybackIndicatorPresentation.showsProgress(for: playback)) || downloadState != nil)
     }
 
-    /// Only the library mark needs the TOP of the artwork darkened. The watched
-    /// badge, unwatched flag, and episode counts have filled shapes that carry their
-    /// own contrast; the library mark is a bare glyph and the scrim is the entire
-    /// reason it stays legible over pale artwork.
     private var hasTopChrome: Bool {
         guard rendersStatus, case .library = status else { return false }
         return true
@@ -208,11 +177,6 @@ public struct MediaCardPlaybackIndicators: View {
 
     @ViewBuilder
     private var statusIndicator: some View {
-        // A title that isn't in the library takes this slot INSTEAD of watch
-        // state, not alongside it. Watch state cannot apply to something you
-        // don't have — you have neither watched it nor left it unwatched — so
-        // the unwatched flag on an external credit was never information, and
-        // the two never compete for the corner.
         switch status {
         case .library(let mark):
             if nativeIndicatorLayer != .background {
@@ -247,16 +211,9 @@ public struct MediaCardPlaybackIndicators: View {
         metrics.floatingBadgeInset(minimum: badgeInset)
     }
 
-    /// Offline indicator, pinned to ONE fixed spot in the bottom-trailing corner.
-    /// It never moves for the progress bar — a badge that shifts depending on
-    /// whether an item happens to be part-watched reads as a glitch across a wall
-    /// of cards. The bar yields to it instead (see ``progressTrailingInset``).
     @ViewBuilder
     private var downloadBadge: some View {
         if let downloadState {
-            // Same size the resume chip drew it at, so a downloaded card's badge
-            // doesn't change scale depending on which chrome path it takes. The
-            // larger `watchedBadgeSize` would eat half an 86pt poster.
             MediaDownloadBadge(state: downloadState, size: downloadBadgeSize)
                 .padding(.trailing, progressHorizontalInset)
                 .padding(.bottom, downloadBadgeBottomInset)
@@ -266,21 +223,10 @@ public struct MediaCardPlaybackIndicators: View {
 
     private var downloadBadgeSize: CGFloat { metrics.resumeChipAccessorySize }
 
-    /// Centres the badge on the bar's line rather than sharing its baseline — the
-    /// badge is taller than the bar, so a shared baseline leaves its mass sitting
-    /// above the line. Derived only from constants, so the badge lands in the
-    /// identical spot on every card whether or not a bar is drawn.
     private var downloadBadgeBottomInset: CGFloat {
         max(0, progressBottomInset - (downloadBadgeSize - progressHeight) / 2)
     }
 
-    /// The bar runs from the leading edge to just before the download badge, so
-    /// the two sit on one line and neither is obscured. With no badge it reaches
-    /// the card's normal inset.
-    ///
-    /// The gap it leaves before the badge is the SAME value as the bar's own edge
-    /// inset, so the whole strip is evenly spaced: inset · bar · inset · badge ·
-    /// inset.
     private var progressTrailingInset: CGFloat {
         guard downloadState != nil else { return progressHorizontalInset }
         return progressHorizontalInset * 2 + downloadBadgeSize
@@ -292,11 +238,6 @@ public struct MediaCardPlaybackIndicators: View {
             let shadowRadius = progressHeight * 0.25
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
-                    // Matches ``ResumeProgressCapsule`` — the same white bar the
-                    // resume chip and the detail Play button draw — so progress
-                    // reads identically wherever it appears. Deliberately not the
-                    // brand blue: colour is reserved for specific moments, and a
-                    // white bar sits better over arbitrary artwork.
                     Capsule(style: .continuous)
                         .fill(PlozzMediaChrome.track(isFocused: isFocused))
                     Capsule(style: .continuous)

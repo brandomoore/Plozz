@@ -1,6 +1,5 @@
 import Foundation
 
-/// Canonical episode metadata, never a playable or downloadable library item.
 public struct SeasonEpisodeMetadata: Equatable, Sendable {
     public let id: Int
     public let seasonNumber: Int
@@ -26,7 +25,6 @@ public struct SeasonEpisodeMetadata: Equatable, Sendable {
     }
 }
 
-/// A complete metadata response for one season, not a capped upcoming schedule.
 public struct SeasonEpisodeRoster: Equatable, Sendable {
     public let seriesTMDbID: Int
     public let seasonNumber: Int

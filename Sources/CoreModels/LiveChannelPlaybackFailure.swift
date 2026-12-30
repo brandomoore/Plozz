@@ -75,7 +75,6 @@ public enum LiveChannelPlaybackFailure: Equatable, Sendable {
     }
 }
 
-/// Captured before stopping the engine, then retained by the presenting guide.
 public struct LiveChannelFailureReport: Equatable, Sendable {
     public let failure: LiveChannelPlaybackFailure
     public let diagnostic: PlaybackFailureDiagnostic?

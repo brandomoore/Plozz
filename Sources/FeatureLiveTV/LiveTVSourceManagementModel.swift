@@ -23,8 +23,6 @@ extension LiveTVSourcesConfiguration {
         return choices.map(\.id).filter { enabled.contains($0) && seen.insert($0).inserted }
     }
 
-    /// Management starts with the stored setup; browsing starts with the approval-filtered setup.
-    /// Neither may present enrollment left behind by a no-longer-selected account.
     func presented(for choices: [LiveTVServerChoice], names: [String: String]?) -> Self {
         let accounts = Set(choices.map(\.id))
         var result = self
@@ -232,7 +230,6 @@ final class LiveTVSourceManagementModel {
     private func mutate(_ update: (inout LiveTVSourcesConfiguration) throws -> Void) throws {
         guard hasLoaded else { throw MutationError.notLoaded }
         guard canMutate() else { throw MutationError.accessDenied }
-        // Apply only this action to the latest document, retaining edits from another scene.
         var latest = try store.load()
         try update(&latest)
         try store.save(latest)

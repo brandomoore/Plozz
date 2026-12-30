@@ -74,7 +74,6 @@ public extension View {
             self.background {
                 Color.clear
                     .onGeometryChange(for: PlayerTabletop.self) { geometry in
-                        // Observe the hinge before activation, but only an active division moves controls.
                         let division = geometry.reservedRegions(kind: .division, options: .includeInactive).first
                         return PlayerTabletop(size: geometry.size, division: division?.frame,
                                               isActive: division?.isActive == true)
@@ -123,7 +122,6 @@ private struct TabletopPicture: ViewModifier {
     }
 }
 
-// Keep the decoder viewport and the mirror inset on the same animation frame.
 private struct TabletopPlacement: ViewModifier, Animatable {
     var layout: PlayerTabletop
 
@@ -141,7 +139,6 @@ private struct TabletopPlacement: ViewModifier, Animatable {
 }
 
 extension View {
-    // Allow native lift on both sides of an 8-point gutter without touching the next tile.
     @ViewBuilder func tabletopPressBounds(cornerRadius: CGFloat, enabled: Bool = true) -> some View {
         if enabled {
             clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).inset(by: -3))

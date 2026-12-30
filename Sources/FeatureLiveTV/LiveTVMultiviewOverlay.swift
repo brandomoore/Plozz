@@ -32,7 +32,6 @@ enum LiveTVMultiviewGeometry {
         for picture: CGRect, horizontalInset: CGFloat, layout: LiveTVMultiviewLayout
     ) -> CGRect {
         guard layout != .corner else { return picture }
-        // Packed frames describe the resting video; transparent clearance must not shrink it.
         return picture.insetBy(
             dx: -horizontalInset, dy: -horizontalInset * picture.height / max(1, picture.width))
     }
@@ -130,7 +129,6 @@ enum LiveTVMultiviewGeometry {
                 insetSize: insetSize, expanded: nil, size: size,
                 isEditing: isEditing, editingInsets: editingInsets
             )
-            // Keep the primary target beside, never surrounding, the inset.
             let leading = corner == .topLeading || corner == .bottomLeading
             let x = leading ? inset.maxX + 16 : picture.minX
             let right = leading ? picture.maxX : inset.minX - 16
@@ -462,14 +460,12 @@ struct LiveTVMultiviewOverlay: View {
                 chrome.watching(at: ProcessInfo.processInfo.systemUptime)
             }
             #if os(tvOS)
-            // Ordinary TV audio follows completed user movement, not a style's default-focus handoff.
             if chrome.isVisible, voiceOver { selectPreparedAudio(id) }
             #else
             if chrome.isVisible { selectPreparedAudio(id) }
             #endif
         } else if focusedPaneID == id {
             focusedPaneID = nil
-            // Native context-menu focus can leave the anchor without entering another SwiftUI view.
             if chrome.isVisible { beginEditing() }
         }
     }
@@ -500,7 +496,6 @@ struct LiveTVMultiviewOverlay: View {
         }
         activity()
         if let focusedPicture {
-            // Preserve the destination UIKit selected before changing card style or layout.
             selectPreparedAudio(focusedPicture.id)
             if waking { onRequestVideoFocus(focusedPicture.id) }
         }
@@ -513,8 +508,8 @@ struct LiveTVMultiviewOverlay: View {
         let leading = coordinator.corner == .topLeading || coordinator.corner == .bottomLeading
         let toward: MoveCommandDirection = leading ? .left : .right
         let away: MoveCommandDirection = leading ? .right : .left
-        // UIKit cannot leave a large focus rectangle for a picture contained
-        // inside it. Bridge only a movement the native engine already declined.
+        // UIKit cannot move focus from a large rectangle to a picture inside it, so bridge
+        // that move only when native focus declines it.
         if focusedPaneID == coordinator.primaryPaneID, direction == toward, let first = insets.first {
             focusPicture(first)
         } else if insets.contains(focusedPaneID), direction == away {
@@ -598,7 +593,6 @@ private struct LiveTVMultiviewPaneViewport: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // Revealing controls must not reshape the native focus section under the current picture.
         let viewport = LiveTVMultiviewGeometry.focusViewport(
             in: size, chromeVisible: true, isEditing: coordinator.isEditingLayout, editingInsets: editingInsets)
         ZStack(alignment: .topLeading) {
@@ -659,7 +653,6 @@ private struct LiveTVMultiviewPaneViewport: View {
 
             }
         }
-        // Prepared pictures own native focus in the retained video layer below this overlay.
         .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
         #if os(tvOS)
         .focusScope(focusScope)

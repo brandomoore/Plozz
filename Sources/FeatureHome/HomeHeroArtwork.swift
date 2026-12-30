@@ -5,14 +5,7 @@ import CoreUI
 import HeroUI
 import MetadataKit
 
-/// The Home hero's external-art fallbacks, shared by the carousel and the hero
-/// that follows focus so both show the same art for the same title. Each mirrors
-/// `DetailHeroView`; the renderer applies the active profile's source preference.
 enum HomeHeroArtwork {
-    /// The same candidates, with the picture a card beside the hero is showing
-    /// moved to the back: when the planner has another backdrop for the title,
-    /// the hero and the card no longer show the same picture. A title with only
-    /// one keeps it.
     static func backdropReferences(
         for item: MediaItem,
         avoiding shown: [ArtworkReference],
@@ -24,7 +17,6 @@ enum HomeHeroArtwork {
         return references.filter { !shown.contains($0) } + references.filter { shown.contains($0) }
     }
 
-    /// The ordered backdrop candidates for a title with nothing resolved yet.
     static func backdropReferences(
         for item: MediaItem, policy: ArtworkPresentationPolicy = .init(area: .home)
     ) -> [ArtworkReference] {
@@ -48,8 +40,6 @@ enum HomeHeroArtwork {
         case .mixedLibrary, .folder, .collection, .unknown: return nil
         default: break
         }
-        // The resolver keeps an online poster as a last resort, after checking
-        // library backdrops even when online artwork is preferred.
         return {
             await ArtworkRouter.shared.heroArtworkURL(
                 for: item,

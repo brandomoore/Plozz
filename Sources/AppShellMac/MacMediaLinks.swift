@@ -140,7 +140,6 @@ final class MacMediaLinks {
         preparingSession = nil
     }
 
-    // Negotiation outlives the browser task, including while the version picker is open.
     func checkPreparation(in session: MacSession, source: MacLibrary) throws {
         try Task.checkCancellation()
         guard let preparing else { return }
@@ -262,8 +261,6 @@ final class MacMediaLinks {
             } else {
                 playback = nil
             }
-            // A missing, ambiguous or stale link must not interrupt the current video.
-            // closePlayer stops the decoder now; session.play orders the next start after its final report.
             if session.player?.isMusic == false {
                 session.closePlayer()
                 outgoing = nil
@@ -286,7 +283,6 @@ final class MacMediaLinks {
     }
 }
 
-/// Present above the video, not in the disabled browser underneath it.
 struct MacMediaLinkPresentation: View {
     let session: MacSession
 

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Only closed categories and bounded HTTP codes may leave the setup flow.
 public struct SiloSetupDiagnostic: Codable, Equatable, Hashable, Sendable {
     public enum Stage: String, Codable, Sendable {
         case validation, capability, start, approvalLink, poll, profiles, pin, session
@@ -37,8 +36,7 @@ public struct SiloSetupDiagnostic: Codable, Equatable, Hashable, Sendable {
     public var isValid: Bool { httpStatus.map { (100...599).contains($0) } != false }
 }
 
-/// Consent is checked both at attempt creation and at emission; retained attempts
-/// cannot report after opt-out or a subsequent opt-in.
+/// Opting out invalidates outstanding attempts even if the user opts back in before emission.
 public final class SiloSetupDiagnostics: @unchecked Sendable {
     public typealias Sink = @Sendable (SiloSetupDiagnostic) -> Void
     public static let shared = SiloSetupDiagnostics()

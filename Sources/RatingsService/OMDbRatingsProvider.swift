@@ -4,8 +4,6 @@ import CoreNetworking
 
 // MARK: - OMDb DTOs
 
-/// Minimal mirror of the OMDb `?i=<imdb>` response. Only the fields we use are
-/// modelled; OMDb uses mixed casing (`Ratings`, `imdbRating`).
 struct OMDbResponse: Decodable {
     let Response: String?
     let Ratings: [OMDbRating]?
@@ -18,15 +16,7 @@ struct OMDbRating: Decodable {
     let Value: String
 }
 
-/// Fetches the authoritative **IMDb** rating from the OMDb API using an item's
-/// IMDb id. Best-effort: returns `[]` on any failure.
-///
-/// OMDb also surfaces Rotten Tomatoes and Metacritic scores, but OMDb is **not
 /// licensed to redistribute** them (it's why post-2017 OMDb keys lost Rotten
-/// Tomatoes), and both carry trademark/enforcement risk. So we deliberately map
-/// **only** IMDb here. Rotten Tomatoes still appears when the user's own Plex
-/// server explicitly identifies it. Generic Jellyfin/Emby critic fields remain
-/// generic because those servers do not preserve the originating service.
 public struct OMDbRatingsProvider: ExternalRatingsProviding {
     private let apiKey: String
     private let baseURL: URL
@@ -54,13 +44,10 @@ public struct OMDbRatingsProvider: ExternalRatingsProviding {
             guard response.Response?.lowercased() != "false" else { return [] }
             return Self.ratings(from: response)
         } catch {
-            // Best-effort: never surface enrichment failures to the UI.
             return []
         }
     }
 
-    /// Extracts a normalized IMDb id (`tt…`) from an item's provider ids,
-    /// tolerating differing key casing across providers.
     static func imdbID(from item: MediaItem) -> String? {
         for (key, value) in item.providerIDs where key.lowercased() == "imdb" {
             let trimmed = value.trimmingCharacters(in: .whitespaces)
@@ -80,7 +67,6 @@ public struct OMDbRatingsProvider: ExternalRatingsProviding {
             ratings.append(enriched)
         }
 
-        // Fall back to the top-level `imdbRating` if it wasn't in the array.
         if !ratings.contains(where: { $0.source == .imdb }),
            let imdb = response.imdbRating,
            var rating = ExternalRating.parseOMDb(source: .imdb, value: imdb) {
@@ -93,9 +79,7 @@ public struct OMDbRatingsProvider: ExternalRatingsProviding {
     private static func source(forOMDbName name: String) -> RatingSource? {
         switch name {
         case "Internet Movie Database": return .imdb
-        // Rotten Tomatoes and Metacritic are intentionally not mapped: OMDb is
         // not licensed to redistribute them. They reach the UI only via the
-        // user's own server metadata (see the type doc comment).
         default: return nil
         }
     }
@@ -107,8 +91,6 @@ public struct OMDbRatingsProvider: ExternalRatingsProviding {
     }
 }
 
-/// Decorates another provider with a TTL cache keyed by IMDb id (falling back
-/// to the item id), so repeat detail views don't re-hit the network.
 public struct CachingRatingsProvider: CachedExternalRatingsProviding {
     private let base: any ExternalRatingsProviding
     private let cache: RatingsCache
@@ -126,7 +108,6 @@ public struct CachingRatingsProvider: CachedExternalRatingsProviding {
             resolved = cached
         } else {
             let fetched = await base.ratings(for: item)
-            // Only cache non-empty results so a transient failure isn't pinned.
             if !fetched.isEmpty {
                 await cache.store(fetched, forKey: key)
             }
@@ -162,10 +143,6 @@ public struct CachingRatingsProvider: CachedExternalRatingsProviding {
         _ ratings: [ExternalRating],
         for item: MediaItem
     ) -> [ExternalRating] {
-        // Self-heal: never surface an anime-only score (AniList) on a non-anime
-        // item, even if a stale/poisoned cache entry — keyed only by IMDb id —
-        // carries one from an earlier misclassification. AniList is keyless and
-        // the cache persists for days, so a bad entry would otherwise stick.
         guard ratings.contains(where: { $0.source.isAnimeOnly }),
               !AniListRatingsProvider.isAnime(item)
         else { return ratings }

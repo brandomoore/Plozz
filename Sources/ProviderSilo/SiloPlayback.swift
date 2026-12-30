@@ -283,16 +283,15 @@ extension SiloProvider: ProviderHTTPResourceResolving {
                 + "dvProfile=\(selected.video_tracks?.first?.dv_profile ?? 0)"
         )
         let encodedBody = try JSONEncoder().encode(body)
-        // Finish an admitted negotiation even if the view disappears, so its
-        // session ID can be released rather than lost to cancellation.
         let negotiation = Task { [client] () throws -> SiloPlaybackDecision in
             do {
                 return try await client.request("/playback/start", method: .post, body: encodedBody)
             } catch {
                 guard libraryChannel != nil,
                       error is URLError || (error as? AppError) == .serverUnreachable else { throw error }
-                // Native v2 replays the same playback_attempt_id and request digest.
-                // Recover its ownership after a lost response; do not create a new attempt.
+                // Silo v2 recognizes a replay by playback_attempt_id and request
+                // digest. Reuse both after a lost response to recover the same
+                // session.
                 return try await client.request("/playback/start", method: .post, body: encodedBody)
             }
         }
@@ -420,7 +419,6 @@ extension SiloProvider: ProviderHTTPResourceResolving {
                 subtitleTracks: subtitles, startPosition: libraryChannel == nil ? streaming?.startPosition ?? item.resumePosition ?? 0 : 0,
                 deliveryMode: mode, sourceMetadata: item.mediaInfo, sourceProvider: .silo,
                 serverName: session.server.name, sourceFileName: selected.file_name)
-            // Session-bound stream grants are not offline-download permission.
             request.originalFileSource = nil
             request.audioSourceID = selected.file_id
             request.streamingOptions = streamingSelection?.options
@@ -602,8 +600,6 @@ struct SiloPlaybackStart: Encodable {
                 "original_http": Delivery(
                     enabled: streaming.map { !$0.requiresEncoding } ?? !forceTranscode,
                     containers: containers, video_codecs: video, audio_decode_codecs: audio,
-                    // The original-file player resolves HDR presentation and
-                    // selects audio locally; neither requires server conversion.
                     validated_claims: ["client_managed_dynamic_range_v1", "client_selected_audio_track_v1"]),
                 "hls": Delivery(enabled: !libraryChannel, containers: ["hls", "mp4", "mpegts"], video_codecs: hardwareVideo,
                                 audio_decode_codecs: ["aac", "ac3", "eac3", "alac"],

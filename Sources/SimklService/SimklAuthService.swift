@@ -2,7 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Orchestrates the Simkl OAuth PIN flow (TV-friendly auth).
 public struct SimklAuthService: Sendable {
     private let client: SimklClient
     private let sleep: @Sendable (TimeInterval) async throws -> Void
@@ -22,7 +21,6 @@ public struct SimklAuthService: Sendable {
         try await client.requestDeviceCode()
     }
 
-    /// Polls `GET /oauth/pin/{USER_CODE}` until the user approves or the code expires.
     public func awaitToken(for code: SimklDeviceCode) async throws -> SimklTokens {
         let deadline = Date().addingTimeInterval(code.expiresIn)
         let pollInterval = max(code.interval, 5)

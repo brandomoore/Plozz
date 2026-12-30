@@ -64,7 +64,6 @@ public struct TrackerPKCE: Sendable {
         guard actual.port == expected.port else { throw CallbackError.unexpectedPort }
         guard actual.percentEncodedPath == expected.percentEncodedPath else { throw CallbackError.unexpectedPath }
         guard actual.user == nil, actual.password == nil else { throw CallbackError.unexpectedUserInfo }
-        // WeTrakr's Google sign-in appends a bare "#", which carries no fragment data.
         if let fragment = actual.fragment, !fragment.isEmpty { throw CallbackError.unexpectedFragment }
         let items = actual.queryItems ?? []
         guard items.filter({ $0.name == "state" }).count == 1,

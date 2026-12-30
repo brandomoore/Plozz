@@ -6,41 +6,14 @@ import Security
 import CryptoKit
 #endif
 
-/// TLS trust policy for one origin/trust-revision.
-///
-/// - `.system`: ordinary platform trust evaluation (chain validity + hostname
-///   match). This is the default and covers every publicly-trusted server.
-/// - `.pinnedLeaf`: an explicitly-accepted override for a self-signed or
-///   otherwise replaced certificate. Pins the SHA-256 of the **exact leaf
-///   certificate DER bytes** (not the SPKI/public key, not the whole chain)
-///   for one `TransportOrigin` + `revision`. Accepting a *different* cert
-///   later — even one that reuses the same key or is a renewal — requires a
-///   new, explicit revision; it is never silently re-trusted. This is a
-///   narrow "pin exactly this one artifact" mechanism, not a general
-///   trust-all bypass: any leaf that doesn't produce this exact hash fails
-///   closed with ``TransportError/trustPinMismatch``.
-///
-/// Bypassing chain/hostname validation for `.pinnedLeaf` is intentional (a
-/// self-signed cert has no meaningful chain to validate), not a claim that
-/// hostname mismatches are "safe" in general — `.system` still enforces
-/// standard hostname validation, and choosing `.pinnedLeaf` is a deliberate,
-/// per-origin, per-revision user decision made elsewhere (future setup UI),
-/// not a default.
 public enum TrustPolicy: Sendable, Equatable {
     case system
     case pinnedLeaf(sha256: Data, revision: UUID)
 }
 
-/// Computes the SHA-256 of a leaf certificate's DER encoding, and evaluates a
-/// `TrustPolicy` against a captured leaf. Pure/data-only so pinning logic is
-/// testable without a real TLS handshake.
 public enum LeafCertificateTrust {
-    /// SHA-256 over the exact DER bytes of the certificate — this is the
-    /// value ``TrustPolicy/pinnedLeaf(sha256:revision:)`` stores and compares
-    /// against, deliberately *not* a subject-public-key-info hash (SPKI
-    /// pinning would keep trusting a re-issued cert with the same key; this
-    /// module wants pinning to break, loudly, on any cert change so the user
-    /// re-confirms).
+    /// Pin the leaf certificate's DER bytes, not its public key. A reissued certificate
+    /// requires approval even if the key is unchanged.
     public static func sha256(ofLeafCertificateDER der: Data) -> Data {
         #if canImport(CryptoKit)
         let digest = SHA256.hash(data: der)
@@ -50,10 +23,6 @@ public enum LeafCertificateTrust {
         #endif
     }
 
-    /// Decides whether `leafDER` satisfies `policy`. `.system` always
-    /// defers to the platform trust evaluator (see
-    /// ``SystemTrustEvaluator``); this function only handles the
-    /// `.pinnedLeaf` exact-match case, which needs no platform APIs at all.
     public static func evaluatePinnedLeaf(
         _ leafDER: Data,
         against policy: TrustPolicy
@@ -68,8 +37,6 @@ public enum LeafCertificateTrust {
     }
 
     #if !canImport(CryptoKit)
-    /// Minimal, dependency-free SHA-256 for platforms without CryptoKit
-    /// (e.g. Linux toolchains that lack it). Never used on Apple platforms.
     private static func sha256Fallback(_ data: Data) -> Data {
         var h: [UInt32] = [
             0x6a09_e667, 0xbb67_ae85, 0x3c6e_f372, 0xa54f_f53a,
@@ -137,13 +104,7 @@ public enum LeafCertificateTrust {
 }
 
 #if canImport(Security)
-/// Extracts the leaf certificate's DER bytes from a `SecTrust`, and runs the
-/// platform's standard chain+hostname evaluation for `.system` policy.
-/// Isolated behind `canImport(Security)` so the rest of the module (and its
-/// pure-logic tests) compiles on non-Apple platforms too.
 public enum SystemTrustEvaluator {
-    /// The leaf (index 0) certificate's DER encoding, or `nil` if the trust
-    /// object has no certificates (shouldn't happen for a real handshake).
     public static func leafCertificateDER(from trust: SecTrust) -> Data? {
         guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
               let leaf = chain.first else {
@@ -152,8 +113,6 @@ public enum SystemTrustEvaluator {
         return SecCertificateCopyData(leaf) as Data
     }
 
-    /// Standard system trust evaluation (chain validity + hostname), used
-    /// for `TrustPolicy.system`. Returns `nil` on success.
     public static func evaluateSystemTrust(_ trust: SecTrust, host: String) -> TransportError? {
         let policy = SecPolicyCreateSSL(true, host as CFString)
         SecTrustSetPolicies(trust, policy)

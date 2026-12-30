@@ -52,8 +52,8 @@ public struct TopShelfSettings: Codable, Equatable, Sendable {
     }
 }
 
-/// The current Apple TV system user's preferences: tvOS partitions `.standard`
-/// under the User Management entitlement. Plozz viewers do not own or sync these.
+/// With User Management enabled, tvOS partitions standard defaults by system user. Top Shelf
+/// preferences belong to that user, not a synced Plozz profile.
 @MainActor
 @Observable
 public final class TopShelfSettingsModel {

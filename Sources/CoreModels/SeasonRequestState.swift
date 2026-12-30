@@ -1,7 +1,7 @@
 import Foundation
 
-/// View-scoped request coverage. Successful submissions briefly survive Seerr's
-/// eventually consistent reads; explicit server states always win.
+/// Seerr can omit an accepted request from subsequent reads until its state catches up. Explicit
+/// server states still take precedence.
 public struct SeasonRequestState: Sendable, Equatable {
     public private(set) var availability: MediaRequestAvailability?
     private var acceptedAt: [Int: Date] = [:]
@@ -20,8 +20,6 @@ public struct SeasonRequestState: Sendable, Equatable {
         acceptedAt = [:]
     }
 
-    /// Call only after the server accepts the request, never when opening a
-    /// picker or presenting the administrator confirmation dialog.
     public mutating func accept(_ seasonNumbers: [Int], now: Date = Date()) {
         var current = availability ?? MediaRequestAvailability(status: .unknown)
         let selected = Set(seasonNumbers.filter { $0 > 0 })
@@ -38,8 +36,6 @@ public struct SeasonRequestState: Sendable, Equatable {
         availability = current.markingRequested(Array(selected))
     }
 
-    /// A failed fetch should leave this state untouched. An old-title or
-    /// old-connection response must be discarded by the owning view.
     public mutating func apply(
         _ refreshed: MediaRequestAvailability,
         now: Date = Date(),

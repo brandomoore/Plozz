@@ -24,9 +24,6 @@ struct ShareLocalMetadataReassociationPlan: Sendable, Equatable {
     var clearProcessedFingerprint: Bool
 }
 
-/// Pure sidecar association rules. The catalog store supplies persisted facts and
-/// executes the returned lookups; this type decides which sidecars may describe
-/// an item and which logical item a discovered sidecar targets.
 enum ShareLocalMetadataAssociationPolicy {
     static func lookups(
         members: [ShareLocalMetadataMember],

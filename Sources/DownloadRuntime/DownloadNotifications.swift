@@ -93,7 +93,6 @@ package final class DownloadNotifications {
     package func deliverPending() async {
         guard active else { return }
         if delivering {
-            // The permission decision may race an earlier, still-undecided status read.
             needsDrain = true
             await withCheckedContinuation { deliveryWaiters.append($0) }
             return

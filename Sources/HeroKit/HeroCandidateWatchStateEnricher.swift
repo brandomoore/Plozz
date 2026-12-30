@@ -1,12 +1,7 @@
 import Foundation
 import CoreModels
 
-/// Bounds how many candidates a watched-heavy async hero source (Featured/Random)
-/// requests so it can refill after filtering without flooding provider detail work.
 public enum HeroCandidatePool {
-    /// Keep enough candidates to refill a watched-heavy source while bounding
-    /// provider detail work and preserving the exact old request when filtering
-    /// is disabled.
     public static func requestLimit(finalLimit: Int, hideWatched: Bool) -> Int {
         guard finalLimit > 0 else { return 0 }
         guard hideWatched else { return finalLimit }
@@ -14,15 +9,6 @@ public enum HeroCandidatePool {
     }
 }
 
-/// Folds live provider watch history onto hero candidates. Ordinary candidates
-/// use identity-index references; discovery-tagged candidates refresh only their
-/// already-verified copies, without granting ownership to new index hints.
-/// Positive live contradictions revoke a copy's routing proof; unavailable or
-/// inconclusive responses preserve its previously verified state.
-/// Bounded item-detail fetches supply current profile watch state without allowing
-/// multi-server setups to flood networking.
-///
-/// The caller supplies identity references and live provider lookups.
 public enum HeroCandidateWatchStateEnricher {
     private struct Job: Sendable {
         let itemIndex: Int
@@ -56,9 +42,9 @@ public enum HeroCandidateWatchStateEnricher {
             if item.discoverySources.isEmpty {
                 references = sourceRefs(item)
             } else {
-                // Discovery runtime already checked active accounts, library
-                // visibility and live identity. A watch refresh cannot widen
-                // that proof by consulting the global index again.
+                // The global index does not prove current account access or library
+                // visibility. Refresh only copies already verified for this
+                // discovery item.
                 references = item.locallyValidatedPlayableSource
                     ? item.sources.filter { $0.kind == item.kind && !$0.itemID.isEmpty }
                     : []
@@ -164,8 +150,6 @@ public enum HeroCandidateWatchStateEnricher {
         for candidate: MediaItem
     ) -> VerifiedStates {
         var result = VerifiedStates()
-        // Completion order must not decide which conflicting response contributes
-        // history. Keep the same stable source order on every refresh.
         for state in states.sorted(by: { $0.source.id < $1.source.id }) {
             guard let record = state.item else { continue }
             if (!record.id.isEmpty && record.id != state.source.itemID)
@@ -186,8 +170,6 @@ public enum HeroCandidateWatchStateEnricher {
                 result.accepted.append(state)
             }
         }
-        // A sparse response may still positively contradict an ID established by
-        // another live copy, even when it cannot prove its own identity.
         let acceptedIDs = Set(result.accepted.map(\.source.id))
         for state in states where !acceptedIDs.contains(state.source.id) {
             if let record = state.item,
@@ -198,8 +180,6 @@ public enum HeroCandidateWatchStateEnricher {
                 result.rejectedSourceIDs.insert(state.source.id)
             }
         }
-        // Unavailable or inconclusive records preserve prior proof, but positive
-        // disqualification must revoke routing as well as reject watch updates.
         return result
     }
 
@@ -214,8 +194,8 @@ public enum HeroCandidateWatchStateEnricher {
         let remainingAccounts = Set(item.sources.map(\.accountID))
         item.sources = item.sources.map { source in
             var retained = source
-            // Backing-version links can synthesize a routing ref even after that
-            // ref was removed. They must not resurrect a disqualified copy.
+            // A backing version can recreate a removed routing reference, making a
+            // disqualified copy playable again.
             retained.versions.removeAll { version in
                 let accountID = version.sourceAccountID ?? source.accountID
                 let itemID = version.sourceItemID ?? source.itemID
@@ -228,8 +208,6 @@ public enum HeroCandidateWatchStateEnricher {
             $0.accountID == item.sourceAccountID && $0.itemID == item.id
         }
         if primary == nil, let replacement = item.sources.first {
-            // selectingSource intentionally preserves old versions when the new
-            // ref is sparse. Clear revoked physical metadata before retargeting.
             item.versions = []
             item.mediaInfo = nil
             item = item.selectingSource(replacement)

@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Silo's frozen content-id scheme encodes a provider anchor. Catalog cards
-/// omit the explicit provider-id fields that item details carry.
 struct SiloCatalogIdentity {
     let providerIDs: [String: String]
     let seriesID: String?

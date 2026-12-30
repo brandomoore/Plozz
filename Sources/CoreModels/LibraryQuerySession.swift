@@ -16,7 +16,6 @@ public enum LibraryQueryFailure: Error, Sendable {
     }
 }
 
-/// Per-destination, off-main compact cache. The native path never inventories.
 package actor LibraryQuerySession {
     private let provider: any MediaProvider
     private let containerID: String
@@ -128,8 +127,6 @@ package actor LibraryQuerySession {
                 guard keys.isSubset(of: Set(existing.map(\.identityKey))) else {
                     throw LibraryQueryFailure.changedInventory
                 }
-                // Keep the original per-source episode/file facts. Only identity
-                // evidence was refined by the parent-item fetch.
                 let rebuilt = existing.map { record in
                     guard let correction = byKey[record.identityKey] else { return record }
                     var updated = record
@@ -147,8 +144,6 @@ package actor LibraryQuerySession {
                 if fileFacts != nil { fileFacts = rebuilt }
                 orderedQuery = nil
                 revision += 1
-                // Recompute filters, rollups and offsets before publishing page
-                // zero. An exposed later page requires a visible restart.
                 guard page.startIndex == 0 else { throw LibraryQueryFailure.restartRequired }
             } catch {
                 try Task.checkCancellation()
@@ -157,8 +152,6 @@ package actor LibraryQuerySession {
                     guard page.startIndex == 0 else { throw LibraryQueryFailure.restartRequired }
                     continue
                 }
-                // Only an unpublished first page can change membership without
-                // moving already-visible cards underneath their current slots.
                 guard page.startIndex == 0,
                       let failure = error as? LibrarySourceFailure,
                       let recovery = provider as? any LibraryQueryFailureRecovering else { throw error }
@@ -197,7 +190,6 @@ package actor LibraryQuerySession {
         let selection = Array(ordered.dropFirst(start).prefix(page.limit))
         let total = ordered.count
         var items: [MediaItem] = []
-        // Bound materialization independently of the library's size.
         for offset in stride(from: 0, to: selection.count, by: 3) {
             try Task.checkCancellation()
             let batch = Array(selection[offset..<min(offset + 3, selection.count)])
@@ -258,8 +250,8 @@ package actor LibraryQuerySession {
         _ source: any MediaLibraryQueryProviding, page: PageRequest,
         progress: @escaping @Sendable (Int, Int) async -> Void
     ) async throws {
-        // Corrected series totals answer Unwatched without scanning every episode.
-        // In Progress still needs individual resume positions, including rewatches.
+        // Series totals can answer Unwatched, but In Progress needs episode resume
+        // positions to catch rewatches.
         let needsCompletion = page.filters.filter == .unwatched
             && !source.libraryQueryCapabilities(in: containerID, kind: kind).usesRegularEpisodeCounts
         let key = Key(
@@ -326,7 +318,6 @@ package actor LibraryQuerySession {
                         fileFactsDate = nil
                     }
                     if pendingInventory?.id == pending.id { pendingInventory = nil }
-                    // A cancelled coalesced caller must not cancel a still-live query.
                     if task.isCancelled && !Task.isCancelled && generation == revision { continue }
                     throw error
                 }
@@ -496,7 +487,6 @@ package actor LibraryQuerySession {
                         )
                     }
                 }
-                // Only bounded episode pages survive; no episode catalog is retained.
                 offset += batch.items.count
                 guard identities.count * 128 <= memoryBudget else {
                     throw LibraryQueryFailure.memoryBudget

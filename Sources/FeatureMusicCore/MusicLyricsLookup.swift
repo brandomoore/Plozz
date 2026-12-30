@@ -4,9 +4,7 @@ import Foundation
 @MainActor
 package enum MusicLyricsLookup {
     package enum Policy {
-        /// The Mac setting promises not to send metadata when the server has timed lyrics.
         case serverFirst
-        /// The mobile and TV players can only display timed lyrics.
         case parallelSynced(allowTitleOnlyFallback: Bool)
     }
 
@@ -51,8 +49,8 @@ package enum MusicLyricsLookup {
             fullLookup = allowTitleOnlyFallback
         }
 
-        // A task group would still wait for an uncooperative losing request on exit.
-        // Own the requests here so late responses cannot publish after cancellation.
+        // A task group waits for all children on exit, even when the losing request ignores
+        // cancellation.
         let (events, output) = AsyncStream<Event>.makeStream()
         let serverTask = Task { @MainActor in
             do {
@@ -119,7 +117,6 @@ package enum MusicLyricsLookup {
                 if let lyrics, !lyrics.isEmpty, permitted {
                     online = lyrics
                     if lyrics.isSynced, !serverFinished {
-                        // Start the grace period only once we have a usable alternative.
                         deadline = Task { @MainActor in
                             do {
                                 try await sleep(.milliseconds(300))
@@ -156,7 +153,8 @@ package enum MusicLyricsLookup {
     }
 }
 
-/// An incomplete negative must not suppress a later full lookup or reset the refresh debounce.
+/// An incomplete negative must neither suppress a full lyrics lookup nor reset the refresh
+/// debounce.
 package enum LyricsNegativeAuthority {
     package static func isAuthoritative(
         serverReachable: Bool,

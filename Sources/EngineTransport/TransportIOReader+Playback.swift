@@ -12,7 +12,6 @@ extension TransportIOReader {
         return (reader, .custom(reader, formatHint: formatHint))
     }
 
-    /// A nil hint lets AetherEngine probe from content.
     private static func networkFileFormatHint(for locator: NetworkFileLocator) -> String? {
         switch locator.formatHint.container
             ?? (locator.relativePath as NSString).pathExtension.lowercased() {

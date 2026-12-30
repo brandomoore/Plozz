@@ -189,7 +189,6 @@ struct TVFamilyGuidanceDialog: View {
     @State private var selection: FamilyGuidancePage = .overview
     @FocusState private var focusedPage: FamilyGuidancePage?
     @State private var readerFocused = false
-    // Keep the return target exclusive until the menu actually regains focus.
     @State private var returnsToSelection = false
     @Environment(\.themePalette) private var palette
 
@@ -436,7 +435,6 @@ struct TVFamilyGuidanceReader: UIViewRepresentable {
         let view = Reader()
         view.onFocus = { [weak coordinator = context.coordinator] in coordinator?.onFocus($0) }
         view.backgroundColor = .clear
-        // The enclosing card owns rounding; keep the scrolling text viewport rectangular.
         view.layer.cornerRadius = 0
         view.isSelectable = true
         view.isScrollEnabled = true
@@ -485,7 +483,6 @@ struct TVFamilyGuidanceReader: UIViewRepresentable {
             return super.shouldUpdateFocus(in: context)
         }
 
-        // UITextView handles remote swipes; physical arrows need bounded page scrolling.
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             let vertical = presses.filter {
                 $0.type == .downArrow || ($0.type == .upArrow && !isAtTop)
@@ -505,7 +502,6 @@ struct TVFamilyGuidanceReader: UIViewRepresentable {
 
         override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
             super.didUpdateFocus(in: context, with: coordinator)
-            // UITextView can focus a paragraph item rather than a UIView.
             ownsFocus = context.nextFocusedItem.map { $0 === self || self.contains($0) } ?? false
             onFocus?(ownsFocus)
         }

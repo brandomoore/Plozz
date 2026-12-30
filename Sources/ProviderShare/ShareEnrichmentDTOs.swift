@@ -1,10 +1,6 @@
 import Foundation
 import CoreModels
 
-/// A logical item awaiting external enrichment, surfaced by `ShareCatalogStore`'s
-/// pending-work queries. A standalone ProviderShare domain type (no longer nested
-/// in the store) so the resolver/enricher/projection depend on the DTO, not on the
-/// concrete persistence actor.
 struct PendingEnrichment: Sendable, Equatable {
     var itemID: String
     var title: String  // l10n:content — media title from the pending item
@@ -14,8 +10,6 @@ struct PendingEnrichment: Sendable, Equatable {
     var discoveredAt: Date
 }
 
-/// Resolved metadata to persist for one logical item. Standalone ProviderShare
-/// domain type shared by the enrichment repository, resolver, and read projection.
 struct EnrichmentRecord: Sendable, Equatable {
     var providerIDs: [String: String] = [:]
     var overview: String?
@@ -24,11 +18,7 @@ struct EnrichmentRecord: Sendable, Equatable {
     var posterURL: URL?
     var backdropURL: URL?
     var logoURL: URL?
-    /// The resolved canonical show/movie title (e.g. "Avatar: The Last
-    /// Airbender"), overlaid over a generic folder-derived display title at read
-    /// time. Persisted in the `title` enrichment column so it survives re-scans.
     var title: String?  // l10n:content — resolved canonical media title from external provider
-    /// Billed cast, best-first. Empty when no provider supplied one.
     var cast: [MediaPerson] = []
     var provenance = MetadataProvenance()
 
@@ -69,17 +59,10 @@ struct EnrichmentRecord: Sendable, Equatable {
         )
     }
 
-    /// Whether this record carries anything worth showing/merging. An *unusable*
-    /// result (no ids, overview, or artwork) is treated as a miss — usually a
-    /// transient rate-limit/timeout — and is retried across passes rather than
-    /// cached as a permanent blank.
     var isUsable: Bool {
         !providerIDs.isEmpty
             || (overview?.isEmpty == false)
             || posterURL != nil || backdropURL != nil || logoURL != nil
-            // A resolved cast is a real answer, so a pass that returned only that
-            // isn't a miss — treating it as one discarded the write entirely and
-            // left the field permanently empty.
             || !cast.isEmpty
     }
 

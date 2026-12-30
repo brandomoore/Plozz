@@ -80,7 +80,6 @@ private struct HomePreviewPresentation: ViewModifier {
     private var sizingViewportWidth: CGFloat? {
         guard let viewport else { return nil }
         let navigationInset = rootNavigationInset ?? self.navigationInset
-        // Home card rows extend through the trailing safe area, but not the navigation gutter.
         return viewport.width + viewport.trailingSafeAreaInset - (pinnedSidebarActive ? navigationInset : 0)
     }
     #endif
@@ -92,7 +91,6 @@ public extension View {
     }
 }
 
-/// The Home presentation without routing, playback, trailers or context actions.
 public struct HomeRowPreviewView: View {
     private let title: Text
     private let items: [MediaItem]

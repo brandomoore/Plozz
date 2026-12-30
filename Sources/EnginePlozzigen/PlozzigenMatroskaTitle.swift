@@ -11,8 +11,8 @@ public enum PlozzigenMatroskaTitle {
               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               ["http", "https"].contains(parts.scheme?.lowercased()), parts.host != nil else { return nil }
         var authorization: String?
-        // The share transport already admitted this exact password-bearing URL for handoff.
-        // Keep userinfo out of URLSession and never redirect this request with its credential.
+        // The share credential is authorized only for this exact URL. Keep userinfo out of
+        // URLSession and never forward the credential on redirect.
         if parts.user != nil || parts.password != nil {
             guard let user = parts.user, !user.isEmpty, !user.contains(":"), let password = parts.password
             else { return nil }
@@ -43,11 +43,9 @@ public enum PlozzigenMatroskaTitle {
         return title
     }
 
-    /// The demuxer can seek and reread the prefix, but cannot fetch packets or artwork elsewhere.
     private final class PrefixSource: HDR10PlusRangeSource, @unchecked Sendable {
         let http: HDR10PlusHTTPRangeSource
         let count: Int
-        // Cursor and data access are confined to the probe queue; cancellation only closes HTTP.
         private var bytes: Data?
         var size: Int64? { bytes.map { Int64($0.count) } }
 

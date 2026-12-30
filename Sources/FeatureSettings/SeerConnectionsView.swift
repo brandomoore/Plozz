@@ -121,7 +121,6 @@ private struct SeerRequestSettings: ViewModifier {
         let state = seer.profileConnections
         let showAccount = editingID == nil && state.connections.count > 1
         let accountID = state.offersChoice ? nil : state.selected?.id
-        // The selected account already has its controls on the main Seerr page.
         let targetID = editingID == accountID ? nil : editingID ?? accountID
         let connection = state.connections.first { $0.id == targetID && !$0.requiresRelink }
         let revision = seer.connectionRevision
@@ -404,8 +403,8 @@ private struct SeerDestinationPresenter: UIViewControllerRepresentable {
     }
 }
 
-/// The request may originate inside a sheet; present from this scene's visible
-/// controller instead of asking the already-covered root to open another modal.
+/// A sheet can already cover the root controller when the request arrives. Present from the visible
+/// controller in the requesting scene.
 private final class SeerDestinationController: UIViewController {
     let seer: SeerService
     var locale: Locale
@@ -429,7 +428,6 @@ private final class SeerDestinationController: UIViewController {
     }
 
     func update() {
-        // Leave SwiftUI's update transaction before starting a UIKit transition.
         DispatchQueue.main.async { [weak self] in self?.synchronizeChoice() }
     }
 
@@ -457,7 +455,6 @@ private final class SeerDestinationController: UIViewController {
                 return
             }
         }
-        // SwiftUI can coalesce dismissal of one choice and presentation of the next.
         if let choice, choice.presentingViewController != nil {
             guard !choice.isBeingDismissed else { return }
             choice.dismiss(animated: true) { [weak self] in self?.update() }
@@ -540,7 +537,6 @@ struct SeerChoicePopover: View {
     @AccessibilityFocusState private var headingFocused: Bool
 
     var body: some View {
-        // Measure the stable viewport: an incoming page can have zero width on its first layout.
         let distance = (pageWidth + 16) * (direction == .rightToLeft ? -1 : 1)
         ZStack {
             ViewThatFits(in: .vertical) {

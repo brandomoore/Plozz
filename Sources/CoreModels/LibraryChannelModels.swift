@@ -51,7 +51,6 @@ private enum LibraryChannelIdentifierValidation {
     static func isValid(_ value: String, allowingPipe: Bool = false, allowingColon: Bool = false) -> Bool {
         guard !value.isEmpty, value.utf8.count <= 512 else { return false }
         var needsUnicodeValidation = false
-        // Most server identifiers are ASCII; avoid Foundation lookups per byte.
         for byte in value.utf8 {
             switch byte {
             case 48...57, 65...90, 97...122, 45, 46, 95: continue
@@ -68,7 +67,6 @@ private enum LibraryChannelIdentifierValidation {
     }
 }
 
-/// Only provider-native identifiers; never URLs, access tokens or resume state.
 public struct LibraryChannelLibrary: Codable, Hashable, Identifiable, Sendable {
     public let accountID: String
     public let libraryID: String
@@ -311,7 +309,6 @@ public struct LibraryChannelDefinition: Codable, Equatable, Identifiable, Sendab
     public var isAutomatic: Bool { automaticKey != nil }
     public var revisions: [LibraryChannelRevision]
     public var isEnabled: Bool
-    /// The entire published guide, not just the currently playing slot, is frozen.
     public var publishedThrough: Int64
     public var catalogID: String { "library:\(id.uuidString)" }
 
@@ -353,7 +350,6 @@ public struct LibraryChannelDefinition: Codable, Equatable, Identifiable, Sendab
     }
 }
 
-/// Profile and logical group, never provider order, translated title or Swift's randomized hash.
 public enum LibraryChannelAutomaticIdentity {
     public static func channelID(profileID: String, key: String) -> UUID {
         identifier(profileID: profileID, key: key, purpose: "channel")
@@ -402,8 +398,6 @@ public struct LibraryChannelSlot: Equatable, Identifiable, Sendable {
     }
 }
 
-/// An infinite, seekable virtual broadcast. Its only inputs are immutable data
-/// and UTC; timezone affects presentation, never schedule identity or DST.
 public struct LibraryChannelSchedule: Sendable {
     public let definition: LibraryChannelDefinition
     private let cycles: [UUID: Cycle]
@@ -482,7 +476,6 @@ public struct LibraryChannelSchedule: Sendable {
         return result
     }
 
-    /// Visit at most one cycle's items per revision, then replay only matching positions.
     public func matchingSlots(
         in range: DateInterval, limit: Int, matching: (LibraryChannelItem) -> Bool
     ) throws -> [LibraryChannelSlot] {
@@ -512,8 +505,6 @@ public struct LibraryChannelSchedule: Sendable {
                 start += item.durationSeconds
                 index = (index + 1) % cycle.items.count
             }
-            // Revision epochs are validated slot boundaries. Neither the query nor
-            // a cycle wrap clips the original slot ID, start or end.
             let matches = firstMatch..<result.count
             guard !matches.isEmpty else { continue }
             var shift = cycle.duration
@@ -559,7 +550,6 @@ public struct LibraryChannelSchedule: Sendable {
     }
 }
 
-/// SplitMix64 plus unbiased Fisher–Yates; specified arithmetic is portable.
 private struct LibraryChannelRandom {
     var seed: UInt64
     mutating func next() -> UInt64 {

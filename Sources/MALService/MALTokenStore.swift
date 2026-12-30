@@ -4,7 +4,6 @@ import CoreSecureStore
 import Security
 #endif
 
-/// Persists MAL OAuth tokens.
 public protocol MALTokenStoring: Sendable {
     func load() -> MALTokens?
     func save(_ tokens: MALTokens) throws
@@ -13,10 +12,7 @@ public protocol MALTokenStoring: Sendable {
 }
 
 #if canImport(Security)
-/// Keychain-backed token store for MAL.
 
-/// Keychain-backed token store for MAL, on the shared synced box so this
-/// sign-in reaches the account's other devices.
 public final class KeychainMALTokenStore: MALTokenStoring, @unchecked Sendable {
     private let box: SyncedTokenBox<MALTokens>
 
@@ -39,7 +35,6 @@ public final class KeychainMALTokenStore: MALTokenStoring, @unchecked Sendable {
 }
 #endif
 
-/// In-memory token store for tests/previews.
 public final class InMemoryMALTokenStore: MALTokenStoring, @unchecked Sendable {
     private var storage: [String: MALTokens] = [:]
     private var namespace: String?

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Shared touch-target sizing and appearance for Home and detail hero actions.
 public struct TouchHeroActionButtonStyle: ButtonStyle {
     public enum Kind {
         case primary
@@ -9,7 +8,6 @@ public struct TouchHeroActionButtonStyle: ButtonStyle {
 
     private let kind: Kind
     private let circular: Bool
-    /// Optional emphasis for a primary action; nil keeps its natural size and wrapping fallback.
     private let minimumWidth: CGFloat?
     @Environment(\.themePalette) private var palette
 
@@ -53,8 +51,6 @@ public struct TouchHeroActionButtonStyle: ButtonStyle {
                 .padding(.vertical, 12)
                 .frame(minWidth: minimumWidth, minHeight: 48)
                 .background {
-                    // Bounded corners keep multiline and accessibility-size text
-                    // inside the surface instead of turning tall buttons into ovals.
                     RoundedRectangle(cornerRadius: 24)
                         .fill(backgroundColor)
                         .overlay {

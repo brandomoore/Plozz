@@ -43,7 +43,6 @@ public enum HeroSettingsPage: String, CaseIterable {
     }
 }
 
-/// Shared controls keep TV and mobile terminology, grouping and Kids policy aligned.
 public struct HeroSettingsControls: View {
     private let libraries: [AggregatedLibrary]
     private let accounts: [ResolvedAccount]

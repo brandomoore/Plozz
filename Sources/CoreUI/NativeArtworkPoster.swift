@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// Native artwork focus with captions outside the surface, matching media posters.
 public struct NativeArtworkPoster<Artwork: View, Overlay: View>: View {
     private let width: CGFloat
     private let aspectRatio: CGFloat

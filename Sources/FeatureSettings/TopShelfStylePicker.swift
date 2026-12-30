@@ -31,7 +31,6 @@ struct TopShelfStylePicker: View {
     }
 }
 
-/// A schematic Home Screen, not a preview of the current profile's media.
 private struct TopShelfStylePreview: View {
     let usesFullScreen: Bool
     private let colors: [Color] = [

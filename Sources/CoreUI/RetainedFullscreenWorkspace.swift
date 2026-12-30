@@ -19,7 +19,6 @@ extension EnvironmentValues {
     @Entry public var retainedFullscreenWorkspace: RetainedFullscreenWorkspaceState?
 }
 
-/// Retains one SwiftUI tree while moving its workspace outside native app navigation.
 public struct RetainedFullscreenWorkspace<Content: View>: UIViewControllerRepresentable {
     private let content: Content
     @Environment(\.isEnabled) private var isEnabled
@@ -35,7 +34,6 @@ public struct RetainedFullscreenWorkspace<Content: View>: UIViewControllerRepres
         let state: RetainedFullscreenWorkspaceState
 
         public var body: some View {
-            // A whole environment snapshot also copies the presenting host's private focus context.
             content.environment(\.retainedFullscreenWorkspace, state)
                 .environment(\.scenePhase, environment.scenePhase)
                 .environment(\.isEnabled, isEnabled)
@@ -112,7 +110,6 @@ public struct RetainedFullscreenWorkspace<Content: View>: UIViewControllerRepres
                 state.isTransferring = true
                 state.isHostingFullscreen = true
                 workspace.view.backgroundColor = .clear
-                // Keep the live tree windowed while UIKit establishes the modal hierarchy.
                 present(workspace, animated: false) { [weak self] in
                     guard let self, !tornDown else { return }
                     moveHost(to: workspace)

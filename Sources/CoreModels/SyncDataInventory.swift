@@ -1,7 +1,5 @@
 import Foundation
 
-/// Counts encoded local sync payloads, not CloudKit storage, assets or transport overhead.
-/// Only aggregate metadata leaves the sync owner; identifiers and credential bytes do not.
 public struct SyncDataInventory: Equatable, Sendable {
     public enum Category: String, CaseIterable, Sendable {
         case profiles, profileAccess, servers, settings, watchlist, droppedShows, mediaMatches

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A local, user-shared report. Only closed-vocabulary facts are exported.
 public enum PlaybackDiagnosticReport: Equatable, Sendable {
     public enum Stage: String, Codable, Sendable { case preparation, opening, playback }
 

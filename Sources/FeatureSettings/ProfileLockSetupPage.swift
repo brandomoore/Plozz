@@ -4,15 +4,6 @@ import CoreUI
 import FeatureProfiles
 import SwiftUI
 
-/// Choosing or changing one profile's own lock PIN, as a page on the Settings
-/// stack.
-///
-/// A page rather than a nested destination on purpose. The profile page that
-/// leads here is itself pushed by the Settings `NavigationStack`, and a view
-/// pushed by a stack must not declare another `navigationDestination` for that
-/// same stack — SwiftUI allows one per level, and the second one invalidates
-/// without settling: the page re-ran its body ~180 times a second and the screen
-/// stopped responding entirely.
 struct ProfileLockSetupPage: View {
     let context: SettingsContext
     let profileID: String
@@ -40,16 +31,12 @@ struct ProfileLockSetupPage: View {
                 )
             }
         }
-        // A page about a profile that no longer exists has nothing to say. On a
-        // CHANGE only: dismissing during the push itself wedges the stack.
         .onChange(of: profile == nil) { _, gone in
             if gone { dismiss() }
         }
     }
 }
 
-/// Creating the household's Parental PIN, as a page on the Settings stack.
-/// Pushed for the same reason as ``ProfileLockSetupPage``.
 struct ParentalPINSetupPage: View {
     let context: SettingsContext
 

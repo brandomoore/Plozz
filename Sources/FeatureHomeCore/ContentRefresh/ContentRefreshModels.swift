@@ -1,7 +1,5 @@
 import Foundation
 
-/// The topmost content surface that can be refreshed after the app or a page
-/// becomes visible again.
 public enum ContentRefreshSurfaceKind: String, Sendable, Equatable {
     case home
     case seriesDetail
@@ -9,14 +7,12 @@ public enum ContentRefreshSurfaceKind: String, Sendable, Equatable {
     case movieDetail
 }
 
-/// The work a surface should perform for a refresh request.
 public enum ContentRefreshAction: String, Sendable, Equatable {
     case reloadHome
     case reloadSeriesContext
     case refreshWatchStateOnly
 }
 
-/// Why a refresh is being considered.
 public enum ContentRefreshReason: Sendable, Hashable {
     case foreground(awayFor: TimeInterval)
     case surfaceReturn(after: TimeInterval)
@@ -31,8 +27,6 @@ public enum ContentRefreshReason: Sendable, Hashable {
     }
 }
 
-/// Content identity. Registration identity distinguishes repeated navigation;
-/// the root resets the coordinator when the profile changes.
 public struct ContentRefreshSurfaceID: Hashable, Sendable {
     public let kind: ContentRefreshSurfaceKind
     public let accountID: String?
@@ -49,8 +43,6 @@ public struct ContentRefreshSurfaceID: Hashable, Sendable {
     }
 }
 
-/// A single structured refresh request. `generation` is monotonic so a view can
-/// reject work that was superseded while it was still starting.
 public struct ContentRefreshRequest: Hashable, Sendable {
     public let surface: ContentRefreshSurfaceID
     public let registrationID: UUID
@@ -73,7 +65,6 @@ public struct ContentRefreshRequest: Hashable, Sendable {
     }
 }
 
-/// Timing and action policy for one surface kind.
 public struct ContentRefreshRule: Sendable, Equatable {
     public let foregroundAfter: TimeInterval
     public let surfaceReturnAfter: TimeInterval
@@ -90,8 +81,6 @@ public struct ContentRefreshRule: Sendable, Equatable {
     }
 }
 
-/// Platform-specific behavior. Views never own these numbers; changing tvOS or
-/// iOS refresh timing is a one-line profile change.
 public struct ContentRefreshProfile: Sendable, Equatable {
     public let home: ContentRefreshRule
     public let seriesDetail: ContentRefreshRule

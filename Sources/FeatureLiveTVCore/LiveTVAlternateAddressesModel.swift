@@ -33,7 +33,6 @@ public final class LiveTVAlternateAddressesModel {
         self.save = save
     }
 
-    /// Nil when the account is not a remote IPTV provider.
     public func alternateAddresses(accountID: String) -> [URL]? {
         _ = revision
         return load(accountID)

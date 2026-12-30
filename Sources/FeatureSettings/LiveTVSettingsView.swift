@@ -4,7 +4,6 @@ import CoreUI
 import Observation
 import SwiftUI
 
-/// Profile-scoped channel browsing preferences for Live TV.
 public struct LiveTVSettingsView: View {
     private let store: any LiveTVViewSettingsStoring
     private let sourceManagement: ((AnyView) -> AnyView)?

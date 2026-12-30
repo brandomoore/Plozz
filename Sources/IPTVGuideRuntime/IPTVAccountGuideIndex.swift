@@ -20,7 +20,6 @@ public struct IPTVAccountGuideIndex: IPTVGuideIndexLoading {
             local.profileID, local.profileNamespace
         ])
         let scope = SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
-        // Read on every use so a change in Settings applies without rebuilding the provider.
         let settings = LiveTVViewSettingsStore(namespace: local.profileNamespace)
         self.settings = settings
         index = LiveTVGuideIndex(

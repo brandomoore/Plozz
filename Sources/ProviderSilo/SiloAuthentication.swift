@@ -204,8 +204,6 @@ public struct SiloAuthentication: Sendable {
             accessToken: try credential.encoded())
     }
 
-    /// Dispose of a login used only to approve an alternate address. This never
-    /// touches the saved account's existing rotating credential.
     public func endVerificationSession(_ session: UserSession) async throws {
         let credential = try SiloCredential.decode(session.accessToken)
         try await endVerificationLogin(accessToken: credential.accessToken)

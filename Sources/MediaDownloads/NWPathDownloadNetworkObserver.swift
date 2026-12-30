@@ -2,8 +2,6 @@
 import Foundation
 import Network
 
-/// Real network observer backed by `NWPathMonitor`. Tracks the latest path so the
-/// download queue can honor Wi‑Fi‑only / pause-on-cellular / Low-Data policy.
 public final class NWPathDownloadNetworkObserver: DownloadNetworkObserving, @unchecked Sendable {
     private let monitor: NWPathMonitor
     private let queue = DispatchQueue(label: "com.plozz.downloads.pathmonitor")

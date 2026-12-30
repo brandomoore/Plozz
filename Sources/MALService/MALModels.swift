@@ -3,7 +3,6 @@ import Foundation
 
 // MARK: - Stored tokens
 
-/// OAuth tokens persisted after a successful MAL connection.
 public struct MALTokens: Codable, Sendable, Equatable {
     public var accessToken: String
     public var refreshToken: String
@@ -22,7 +21,6 @@ public struct MALTokens: Codable, Sendable, Equatable {
         self.accountIdentity = accountIdentity
     }
 
-    /// Expired with a 5-minute early margin.
     public var isExpired: Bool {
         Date() >= expiresAt.addingTimeInterval(-300)
     }
@@ -42,7 +40,6 @@ public struct MALTokens: Codable, Sendable, Equatable {
 
 // MARK: - OAuth authorization-code DTOs
 
-/// State needed to complete a PKCE authorization-code flow.
 public struct MALAuthorizationRequest: Sendable, Equatable {
     public let authorizationURL: String
     public let codeVerifier: String
@@ -55,7 +52,6 @@ public struct MALAuthorizationRequest: Sendable, Equatable {
     }
 }
 
-/// Response to the token exchange.
 public struct MALTokenResponse: Decodable, Sendable, Equatable {
     public let accessToken: String
     public let refreshToken: String
@@ -78,7 +74,6 @@ public struct MALTokenResponse: Decodable, Sendable, Equatable {
 
 // MARK: - User
 
-/// Subset of MAL user info for display.
 public struct MALUserInfo: Decodable, Sendable, Equatable {
     public let id: Int
     public let name: String
@@ -86,7 +81,6 @@ public struct MALUserInfo: Decodable, Sendable, Equatable {
 
 // MARK: - Anime list status
 
-/// MAL anime watching status values.
 public enum MALAnimeStatus: String, Sendable {
     case watching
     case completed

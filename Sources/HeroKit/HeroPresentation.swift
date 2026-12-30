@@ -11,8 +11,6 @@ public enum HeroPresentationSurface: Sendable, Equatable {
     case detail
 }
 
-/// Platform-neutral hero content and artwork ordering. Touch, desktop and focus surfaces
-/// retain their own geometry and controls while sharing the same media policy.
 public struct HeroPresentation: Sendable, Equatable {
     public let itemID: String
     public let artworkIdentity: String
@@ -127,8 +125,6 @@ public struct HeroPresentation: Sendable, Equatable {
         return artworkReferences.filter { $0 != home } + artworkReferences.filter { $0 == home }
     }
 
-    /// Dedicated square backgrounds suit compact heroes without substituting a
-    /// titled poster. Other library artwork retains its backdrop-first fallback.
     public static func artworkReferences(
         for item: MediaItem,
         style: HeroArtworkStyle,

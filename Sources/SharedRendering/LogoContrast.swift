@@ -1,8 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Dimming the picture alone cannot separate dark ink from a dark scene.
-/// Restore saturation alongside brightness so coloured wordmarks keep their hue.
 package struct LogoToneLift: ViewModifier {
     let needsHelp: Double?
     let luminance: Double
@@ -18,8 +16,6 @@ package struct LogoToneLift: ViewModifier {
     package static let liftCap: Double = 0.20
     package static let saturationPerLift: Double = 2.2
 
-    /// Unmeasured artwork gets no lift. Near-white ink has little headroom,
-    /// even when its colour is close to the background.
     package static func lift(needsHelp: Double?, luminance: Double) -> Double {
         guard let needsHelp, needsHelp > 0 else { return 0 }
         let headroom = max(0, 1 - luminance)
@@ -38,7 +34,6 @@ package struct LogoToneLift: ViewModifier {
     }
 }
 
-/// Scale both shadows to the logo rather than applying a hero-sized blur to a small card.
 package struct LogoLegibilityHalo: ViewModifier {
     let active: Bool
     let scale: CGFloat
@@ -63,7 +58,6 @@ package struct LogoLegibilityHalo: ViewModifier {
         if !active {
             content
         } else if isGentle {
-            // The card dims its own artwork. Only soften where the letterforms meet it.
             content
                 .shadow(color: .black.opacity(0.16), radius: 14 * scale)
                 .shadow(color: .black.opacity(0.10), radius: 30 * scale)

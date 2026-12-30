@@ -64,7 +64,6 @@ final class MacDownloadSettings {
                 return
             }
         }
-        // Permission is shared by the app, but each server owns a separate outbox.
         for source in catalogs { await source.notifications.deliverPending() }
     }
 }

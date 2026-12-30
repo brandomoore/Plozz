@@ -1,7 +1,5 @@
 import Foundation
 
-/// One snapshot per (library, sort) within a provider's account session. A
-/// fresh first page updates membership; subsequent sparse pages never re-probe.
 public actor VideoPlaylistSnapshotCache {
     private struct InFlight {
         let id: UUID

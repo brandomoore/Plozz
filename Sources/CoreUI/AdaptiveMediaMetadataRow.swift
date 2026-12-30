@@ -2,7 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// Keeps sparse metadata inline and separates ratings only when the content needs it.
 public struct AdaptiveMediaMetadataRow: View {
     private let facts: [String]
     private let ratings: [ExternalRating]

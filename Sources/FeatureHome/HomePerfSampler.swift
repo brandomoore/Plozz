@@ -5,22 +5,9 @@ import UIKit
 import Darwin
 #endif
 
-/// Live, on-device Home performance sampler for the ``HomePerfOverlay`` HUD.
-///
-/// Drives a `CADisplayLink` to sample callback pacing while browsing Home.
-/// Callback gaps are diagnostic evidence, not measured presented-frame hitches.
-/// Per callback it accumulates gaps beyond the display budget and a smoothed FPS,
-/// then publishes a snapshot only a few times a second (so the HUD itself never
-/// becomes the thing causing churn). Also samples thermal state, memory footprint,
-/// and the device model, and reads the latest curate/artwork timings from
-/// ``HomePerfDiagnostics``.
-///
-/// Entirely inert until ``start()`` is called (the HUD does so only when its
-/// Settings toggle is on), so shipped runs pay nothing.
 @MainActor
 @Observable
 public final class HomePerfSampler {
-    // Published snapshot (updated ~4×/sec while running).
     public private(set) var fps: Double = 0
     public private(set) var hitchesTotal: Int = 0
     public private(set) var hitchesPerSecond: Double = 0
@@ -41,8 +28,6 @@ public final class HomePerfSampler {
     @ObservationIgnored private var windowHitches: Int = 0
     @ObservationIgnored private var windowWorstMs: Double = 0
     @ObservationIgnored private var windowStart: CFTimeInterval = 0
-    // Separate ~1s window for the stdout stream so remote `--console` capture stays
-    // readable (one line/sec) with accurate per-second hitch counts.
     @ObservationIgnored private var emitHitches: Int = 0
     @ObservationIgnored private var emitWorstMs: Double = 0
     @ObservationIgnored private var emitStart: CFTimeInterval = 0
@@ -52,7 +37,6 @@ public final class HomePerfSampler {
     public nonisolated init() {}
 
     deinit {
-        // Keep teardown on the main actor without isolated-deinit back deployment.
         let cleanup: @MainActor @Sendable () -> Void = { [proxy, lifecycleObservers] in
             proxy?.link?.invalidate()
             for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }
@@ -122,16 +106,13 @@ public final class HomePerfSampler {
 
     private func tick(_ link: CADisplayLink) {
         let now = link.timestamp
-        // Nominal frame duration for this display (fallback to 60 Hz).
         let nominal = link.duration > 0 ? link.duration : 1.0 / 60.0
 
         if lastTimestamp > 0 {
             let delta = now - lastTimestamp
             if delta > 0 {
                 let instantaneousFPS = 1.0 / delta
-                // Light EMA so the number reads steadily rather than jittering.
                 fpsEMA = fpsEMA == 0 ? instantaneousFPS : (fpsEMA * 0.9 + instantaneousFPS * 0.1)
-                // A hitch is a frame that ran meaningfully past the display budget.
                 if delta > nominal * 1.5 {
                     windowHitches += 1
                     emitHitches += 1
@@ -177,8 +158,6 @@ public final class HomePerfSampler {
         artworkMs = HomePerfDiagnostics.lastArtworkMs
     }
 
-    /// One compact per-second line for remote `--console` capture. Cheap and a
-    /// no-op unless launched with `PLZPERF_STDOUT=1` (the string is only built then).
     private func emitStreamLine(windowElapsed: CFTimeInterval) {
         guard HomePerfDiagnostics.isStdoutMirrorEnabled else { return }
         let perSecond = windowElapsed > 0 ? Double(emitHitches) / windowElapsed : 0
@@ -247,8 +226,6 @@ public final class HomePerfSampler {
     }
 }
 
-/// NSObject shim so the `CADisplayLink` target/selector requirement doesn't force
-/// the `@Observable` sampler to subclass NSObject.
 @MainActor
 private final class DisplayLinkProxy: NSObject {
     weak var link: CADisplayLink?

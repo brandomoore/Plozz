@@ -4,10 +4,6 @@ import MediaTransportCore
 import MediaTransportHTTP
 import os
 
-/// Non-secret + secret connection material for one WebDAV account, resolved
-/// per (accountID, credentialRevision). The endpoint origin and root come from
-/// the session key's endpoint (the single source of that truth); this carries
-/// only what the endpoint can't: the credential and the TLS trust policy.
 public struct WebDAVMediaTransportConfiguration: Sendable {
     public let credential: WebDAVCredential
     public let trustPolicy: TrustPolicy
@@ -18,29 +14,14 @@ public struct WebDAVMediaTransportConfiguration: Sendable {
     }
 }
 
-/// Resolves per-account WebDAV credentials/trust. **Must throw a
-/// ``MediaTransportError``** (e.g. `.authentication` for a missing/incompatible
-/// vault envelope), never a raw vault error — `ShareTransportBrowser` treats a
-/// non-`MediaTransportError` as transient and would retry-loop on a permanent
-/// credential problem.
 public typealias WebDAVMediaTransportConfigurationProvider =
     @Sendable (String, CredentialRevision) throws -> WebDAVMediaTransportConfiguration
 
-/// The two HTTP schemes a WebDAV account can use. The adapter's
-/// `transportIdentifier` is the scheme itself, so the shared
-/// `MediaTransportResolverRegistry` routes on the account's real
-/// `http`/`https` scheme and the session key that reaches the HTTP primitives
-/// already carries a valid origin — no key translation, and no `webDAV`
-/// mixed-case identifier trap.
 public enum WebDAVScheme: String, Sendable, CaseIterable {
     case http
     case https
 }
 
-/// WebDAV/HTTP `MediaTransportAdapter`. Mirrors `SMBMediaTransportAdapter`: a
-/// stateless struct whose `connect` produces a session that owns its own
-/// ephemeral-session registry, so shutting one session down never disturbs
-/// another account/role/source.
 public struct WebDAVMediaTransportAdapter: MediaTransportAdapter, Sendable {
     public let transportIdentifier: String
 
@@ -58,9 +39,6 @@ public struct WebDAVMediaTransportAdapter: MediaTransportAdapter, Sendable {
         )
     }
 
-    /// DI seam: tests inject a `registryFactory` that installs a stub
-    /// `URLProtocol` (via `TransportSessionRegistry`'s testing initializer) so
-    /// the full request/response/trust/redirect path runs offline.
     init(
         scheme: WebDAVScheme,
         configurationProvider: @escaping WebDAVMediaTransportConfigurationProvider,
@@ -82,9 +60,6 @@ public struct WebDAVMediaTransportAdapter: MediaTransportAdapter, Sendable {
             throw MediaTransportError.invalidInput(reason: "invalid WebDAV root")
         }
 
-        // The provider owns the MediaTransportError contract (see the typealias
-        // doc); its errors propagate unchanged so a permanent credential
-        // failure stays terminal rather than being reclassified as transient.
         let configuration = try configurationProvider(key.accountID, key.credentialRevision)
 
         let registry = registryFactory()
@@ -119,18 +94,9 @@ final class WebDAVMediaTransportSession: MediaTransportSession, @unchecked Senda
     }
 
     func shutdown() async {
-        // Gracefully invalidate every ephemeral URLSession this session spun
-        // up. Only this session's registry is affected — sibling sessions own
-        // their own registries.
         await registry.drainAll()
     }
 
-    /// Always healthy: there is no persistent socket to go stale. WebDAV is
-    /// stateless HTTP and every request is issued through URLSession, which owns
-    /// its own connection pool and transparently opens a new socket when a
-    /// pooled one has been closed (by the server, a NAT, or an app suspend).
-    /// Authentication is per-request, so nothing survives a reconnect that would
-    /// need re-establishing.
     func isHealthy() async -> Bool { true }
 }
 
@@ -178,9 +144,6 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
     }
 
     func probe() async throws -> MediaTransportProbe {
-        // Transport-level capabilities. Per-file seekability is not asserted
-        // here (probe has no file argument) — openSource requires a strong ETag
-        // or Last-Modified from the actual GET representation.
         MediaTransportProbe(
             capabilities: try MediaTransportCapabilities(
                 supportsList: true,
@@ -204,9 +167,6 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
                 credential: credential,
                 trustPolicy: trustPolicy
             )
-            // Skip an individual entry that can't be represented (e.g. a
-            // malformed path) rather than aborting the whole directory scan.
-            // Missing validators do not prevent directory browsing.
             return entries.compactMap { try? remoteFileEntry(from: $0) }
         } catch {
             throw mapWebDAVError(error)
@@ -241,16 +201,13 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
             guard file.kind == .file, file.strongETag == nil, file.modifiedAt == nil else {
                 return (file, nil)
             }
-            // Some DAV listings omit validators that GET supplies. Learn a real
-            // identity, rather than persisting a fabricated timestamp or ETag.
             let absolute = try absolutePath(forRelative: relativePath)
             guard let url = root.origin.url(path: absolute) else {
                 throw MediaTransportError.invalidInput(reason: "could not build WebDAV URL")
             }
             let probe = try await probeFile(url)
-            // A delivery resource's ETag cannot identify the stable DAV path.
-            // Without DAV metadata, only that exact resource is comparable
-            // across opens; signed delivery URLs must not become locator state.
+            // A redirected delivery ETag identifies the delivery resource, not the
+            // stable DAV path. Signed URLs must not enter persisted locators.
             guard probe.resourceURL.absoluteString == url.absoluteString else {
                 HandoffDiagnostics.emit("webdav OPEN_REJECTED check=redirected-file-without-dav-validator")
                 throw MediaTransportError.unsupportedRange(
@@ -322,8 +279,6 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
                TransportOrigin(url: probe.resourceURL) == root.origin,
                !username.isEmpty, !username.contains(":"),
                var components = URLComponents(url: probe.resourceURL, resolvingAgainstBaseURL: false) {
-                // External clients own challenge negotiation; a Digest-only policy
-                // cannot be enforced through their playback-link APIs.
                 components.user = username
                 components.password = password
                 if let authenticatedURL = components.url,
@@ -331,16 +286,14 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
                     passwordURL = authenticatedURL
                 }
             }
-            // A signed URL can remain on the DAV origin. Prove it works without
-            // the account session instead of assuming its login was required.
+            // A signed URL can share the DAV origin yet work without login. Test it
+            // outside the account session before handing it off.
             if root.origin.isSecure, passwordURL == nil || probe.resourceURL != url {
                 do {
                     try await client.validateAnonymousAccess(to: probe, sessionKey: sessionKey)
                     try Task.checkCancellation()
                     return probe.resourceURL
                 } catch TransportError.authenticationFailed {
-                    // This is not an independent grant; use only the already
-                    // validated password contract, if the selected player has one.
                 }
             }
             try Task.checkCancellation()
@@ -377,8 +330,6 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
         for locator: NetworkFileLocator, source: any MediaTransportByteSource
     ) async throws {
         let container = (locator.relativePath as NSString).pathExtension.lowercased()
-        // The native disc probe discovers ISO extents; do not put a speculative
-        // multi-megabyte prefix ahead of its first useful metadata read.
         guard container != "iso" else { return }
         try await WebDAVByteSource.warmOpeningBytes(
             source: source, includeTail: ["mp4", "m4v", "mov", "mkv", "webm"].contains(container)
@@ -450,8 +401,6 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
         reportDeliveryConnectionFailure: Bool = false
     ) async throws -> RangeProbeResult {
         try Task.checkCancellation()
-        // Revalidate the stable DAV identity before opening a delivery grant.
-        // This also protects resumed downloads whose locator was persisted.
         let metadata = try await validatedOpeningMetadata(for: locator)
         let identity = locator.representation.identity
         let probe: RangeProbeResult
@@ -471,8 +420,8 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
         if probe.validator == .unvalidatedPlayback {
             HandoffDiagnostics.emit("webdav PLAYBACK_COMPATIBILITY mode=unvalidated-delivery persistentReuse=false")
         }
-        // A delivery host can use a different validator namespace. Only
-        // compare DAV/GET validators when they describe the same origin.
+        // A delivery host can use a different validator namespace, so its ETag need not
+        // match the DAV origin's.
         if TransportOrigin(url: probe.resourceURL) == root.origin {
             if identity.kind == .strongETag, let etag = probe.etag, etag.rawValue != identity.value {
                 NetworkFileRequestCapture.current?.update { $0.validatorMatches = false }
@@ -520,9 +469,6 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
 
     // MARK: - Path helpers
 
-    /// Builds the absolute, root-anchored WebDAV path for a transport-relative
-    /// path, and asserts it is normalized and contained by the configured root
-    /// (defense-in-depth on top of `NetworkFileLocator`/scanner normalization).
     private func absolutePath(forRelative relativePath: String) throws -> String {  // l10n:content — throw-reason text is a developer diagnostic. Onboarding-probe callers (SFTPOnboardingProbe/FTPOnboardingProbe.classify) now log the raw reason via PlozzLog and show generic translated copy instead of displaying it — see PlozziOSAddSFTPShareView/PlozziOSAddFTPShareView/UnifiedAddShareModel.
         let rootBase = trimmedRoot()
         let relative = relativePath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -541,8 +487,6 @@ final class WebDAVMediaTransportFileSystem: MediaTransportPreparationWarmingFile
         return absolute
     }
 
-    /// Strips the configured root prefix off an absolute (server-resolved)
-    /// path to produce the transport-relative path `RemoteFileEntry` expects.
     private func relativeUnderRoot(_ absolutePath: String) throws -> String {  // l10n:content — throw-reason text is a developer diagnostic. Onboarding-probe callers (SFTPOnboardingProbe/FTPOnboardingProbe.classify) now log the raw reason via PlozzLog and show generic translated copy instead of displaying it — see PlozziOSAddSFTPShareView/PlozziOSAddFTPShareView/UnifiedAddShareModel.
         var path = absolutePath
         if path.count > 1, path.hasSuffix("/") { path.removeLast() }

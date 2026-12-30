@@ -27,8 +27,6 @@ public enum LiveTVNetworkBlock: Equatable, Sendable {
     }
 }
 
-/// Gates playback using observed paths, not individual media requests.
-/// Strict request-level cellular enforcement remains unresolved in the playback engine.
 public enum LiveTVMobileNetworkPolicy {
     public static func block(
         path: LiveTVNetworkPath,
@@ -42,8 +40,6 @@ public enum LiveTVMobileNetworkPolicy {
         if wifiOnly, path.connection != .wifi, path.connection != .wired {
             return .wifiRequired
         }
-        // The live engine cannot promise a lower rendition for every source.
-        // Suspend instead of presenting an unenforceable bitrate preference.
         return path.isConstrained ? .lowDataMode : nil
     }
 }

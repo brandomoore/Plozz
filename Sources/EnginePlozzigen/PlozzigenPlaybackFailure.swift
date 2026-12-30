@@ -7,7 +7,6 @@ enum PlozzigenPlaybackFailure {
     static func addDecoderEvidence(to evidence: inout NetworkFilePlaybackEvidence, info: PlaybackErrorInfo?, error: Error?) {
         if let code = info?.ffmpegErrorCode, code < 0 { evidence.ffmpegCode = Int32(exactly: code) }
         guard let error else { return }
-        // A thrown demux error can precede publication of engine.errorInfo.
         var underlying: NSError? = error as NSError
         for _ in 0..<6 {
             guard let current = underlying else { break }

@@ -16,8 +16,8 @@ extension SiloProvider {
                      URLQueryItem(name: "type", value: kind.rawValue)]
         var targetID: String?
         if letter != "#" {
-            // Silo's prefix predicate matches both display title and sort title.
-            // Check the full sort title so "The Alien" does not masquerade as T.
+            // Silo matches prefixes against both display and sort titles, so a match
+            // can belong under a different sort letter.
             var offset = 0
             while targetID == nil {
                 try Task.checkCancellation()

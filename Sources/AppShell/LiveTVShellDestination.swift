@@ -9,10 +9,6 @@ import FeatureLiveTVCore
 import FeaturePlayback
 import SwiftUI
 
-/// Match native tabs: construct Live TV on its first visit, then retain its state.
-///
-/// With `preloads`, it is constructed shortly after launch instead, hidden and inactive, so its
-/// lineup is already in place when it is first opened.
 struct RetainedLiveTVDestination<Content: View>: View {
     static var preloadDelay: Duration { .seconds(2) }
     let isActive: Bool
@@ -50,11 +46,6 @@ struct RetainedLiveTVDestination<Content: View>: View {
     }
 }
 
-/// Composition root for Live TV inside Plozz's navigation.
-///
-/// The prototype owns one player construction site and keeps this child at a
-/// stable identity while channels change. The shell only reports whether the
-/// destination is visible and coordinates its expanded chrome.
 struct LiveTVShellDestination: View {
     let isActive: Bool
     let profileID: String

@@ -2,8 +2,6 @@
 import AVFoundation
 import Foundation
 
-/// Keeps the repaired initialization and VOD playlist in memory. Media
-/// segments remain at their original provider URLs and are never remuxed.
 final class StreamingInitializationLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     private let repair: StreamingInitializationRepair
     private let queue = DispatchQueue(label: "com.plozz.streaming-initialization")

@@ -5,26 +5,16 @@ import CoreNetworking
 import Foundation
 @preconcurrency import AetherEngine
 
-/// Scrub previews for a live HLS channel on the native route, where AVPlayer
-/// fetches the segments and Aether holds none (`liveScrubThumbnail` answers nil
-/// there). Each preview reads only the head of the segment under the scrub
-/// position, where a live segment's keyframe sits, and decodes one small frame
-/// from it: about the cost of VOD's on-device fallback, but across the internet.
-///
-/// Preview I/O is capped independently of the origin's support for Range.
 @MainActor
 final class LiveHLSScrubThumbnails {
     struct Segment: Equatable {
         let url: URL
         let duration: TimeInterval
-        /// EXT-X-MEDIA-SEQUENCE number, the default AES-128 IV.
         var sequence: Int = 0
         var key: Key?
-        /// EXT-X-MAP: the init segment an fMP4 media segment needs to decode.
         var mapURL: URL? = nil
     }
 
-    /// An EXT-X-KEY in force for a segment.
     struct Key: Equatable {
         let method: String
         let url: URL?
@@ -38,19 +28,14 @@ final class LiveHLSScrubThumbnails {
 
     private let playlistURL: URL
     private let headers: [String: String]
-    /// The media playlist AVPlayer is actually fetching (its access log's URI).
-    /// Preferred over `playlistURL`: a provider can bind the URL it handed out
-    /// to the player's session, and this is the variant really playing.
     private let playingMediaPlaylist: @MainActor () -> URL?
     private let session: URLSession
     private let now: () -> Date
     private var mediaPlaylistURL: URL?
     private var playlist: Playlist?
     private var playlistFetchedAt: Date?
-    /// Init segments by URL: each variant (and discontinuity period) has its
-    /// own, and AVPlayer moves between variants as bandwidth changes. One kept
-    /// across a switch paired the new variant's segments with the old init
-    /// (green frames).
+    /// AVPlayer can switch variants midstream, and each variant or discontinuity can require a
+    /// different init segment.
     private var initSegments: [URL: Data] = [:]
     private var initSegmentOrder: [URL] = []
     private var cache: [URL: CGImage] = [:]
@@ -59,10 +44,7 @@ final class LiveHLSScrubThumbnails {
     static let cacheLimit = 32
     static let initSegmentCacheLimit = 32
     static let keyCacheLimit = 64
-    /// Multi-hour live DVR playlists with signed per-segment query strings can
-    /// exceed 1 MB; match `IPTVPlaybackProxy`'s 8 MB manifest bound.
     static let maximumPlaylistBytes = 8 * 1_024 * 1_024
-    /// A live playlist moves on by a segment every few seconds.
     static let playlistLifetime: TimeInterval = 4
 
     init(
@@ -75,8 +57,6 @@ final class LiveHLSScrubThumbnails {
         self.headers = headers
         self.now = now
         self.playingMediaPlaylist = playingMediaPlaylist
-        // AVPlayer's own cookie store: a provider that sets a session cookie
-        // when the player connects expects it back on every request.
         configuration.httpCookieStorage = .shared
         configuration.httpShouldSetCookies = true
         configuration.urlCredentialStorage = nil
@@ -89,8 +69,6 @@ final class LiveHLSScrubThumbnails {
 
     deinit { session.invalidateAndCancel() }
 
-    /// A frame near `offset` seconds after the start of AVPlayer's seekable
-    /// range, which begins with the oldest segment of the playlist it holds.
     func thumbnail(secondsIntoWindow offset: TimeInterval, maxWidth: Int) async -> CGImage? {
         guard !Task.isCancelled, offset.isFinite else { return nil }
         guard let playlist = await currentPlaylist(), !Task.isCancelled else {
@@ -107,8 +85,6 @@ final class LiveHLSScrubThumbnails {
             Self.noteUnsupported("\(key.method) \(key.keyFormat ?? "identity")")
             return nil
         }
-        // Small first: a keyframe usually fits, and the provider's throughput is
-        // the whole wait. A head too short to decode is read again, longer.
         for (attempt, limit) in Self.headLimits.enumerated() {
             guard !Task.isCancelled else { return nil }
             guard var data = await head(of: segment.url, bytes: limit) else {
@@ -137,8 +113,6 @@ final class LiveHLSScrubThumbnails {
                     guard let decrypted = HLSSampleDecryption.cbcDecrypt(data, key: keyData, iv: iv) else { return nil }
                     data = decrypted
                 case _ where !fragmented:
-                    // SAMPLE-AES in MPEG-TS: the decrypted H.264 stream itself.
-                    // Packet structure is clear, so completeness reads the TS.
                     decryptedTransportHead = data
                     guard let stream = HLSSampleDecryption.decryptTransportStreamH264(data, key: keyData, iv: iv) else {
                         Self.noteUnsupported("SAMPLE-AES TS without H.264 video")
@@ -157,8 +131,6 @@ final class LiveHLSScrubThumbnails {
                     )
                 }
             }
-            // A keyframe cut short decodes as a picture going green where its
-            // bytes ran out: read further rather than show that.
             if !HLSSampleDecryption.leadingFrameIsComplete(
                 fileExtension == "h264" ? decryptedTransportHead : data, fragmented: fragmented) {
                 guard !lastAttempt else {
@@ -189,14 +161,11 @@ final class LiveHLSScrubThumbnails {
         PlozzLog.playback.debug("Scrub preview: \(message)")
     }
 
-    /// 256 KB holds a typical 1080p keyframe; high-bitrate sport needs more.
     static let headLimits = [256 * 1_024, 768 * 1_024, 2 * 1_024 * 1_024]
 
     private var keys: [URL: Data] = [:]
     private var keyOrder: [URL] = []
 
-    /// Every scheme a plain key URL can open; DRM key formats (FairPlay's
-    /// `com.apple.streamingkeydelivery`, Widevine, PlayReady) cannot be.
     nonisolated static func canDecrypt(_ key: Key, fragmented: Bool) -> Bool {
         guard key.url != nil, key.keyFormat.map({ $0 == "identity" }) ?? true else { return false }
         switch key.method {
@@ -207,8 +176,6 @@ final class LiveHLSScrubThumbnails {
         }
     }
 
-    /// The 16-byte key, fetched once per URI (with the channel's headers), or
-    /// read from a `data:` URI inline.
     private func keyBytes(for key: Key) async -> Data? {
         guard let keyURL = key.url else { return nil }
         if let cached = keys[keyURL] { return cached }
@@ -244,7 +211,6 @@ final class LiveHLSScrubThumbnails {
         }
     }
 
-    /// One quiet line per kind of stream previews can't open (DRM, layouts).
     private static var notedUnsupported: Set<String> = []
     private static func noteUnsupported(_ kind: String) {
         guard notedUnsupported.insert(kind).inserted else { return }
@@ -253,8 +219,6 @@ final class LiveHLSScrubThumbnails {
 
     // MARK: Playlist
 
-    /// The variant previews come from, chosen once from the master playlist;
-    /// nil when there is none to read, and previews follow AVPlayer instead.
     private var thumbnailVariant: URL?
     private var masterChecked = false
     private var playlistRequest = 0
@@ -275,15 +239,13 @@ final class LiveHLSScrubThumbnails {
             default: break
             }
         }
-        // A provider that refuses the master (session-bound URLs) still lets
-        // previews follow the media playlist AVPlayer is fetching.
+        // Providers can bind the master URL to a session yet still allow previews from
+        // AVPlayer's active media playlist.
         guard let target = thumbnailVariant ?? playingMediaPlaylist() else { return nil }
         if let loaded = await loadMediaPlaylist(from: target, requestID: requestID) {
             return loaded
         }
         guard !Task.isCancelled, requestID == playlistRequest else { return nil }
-        // A variant read from the master that its origin refuses or cannot be
-        // parsed: fall back immediately to the media playlist AVPlayer plays.
         if target == thumbnailVariant, let active = playingMediaPlaylist(), active != target {
             thumbnailVariant = nil
             return await loadMediaPlaylist(from: active, requestID: requestID)
@@ -293,8 +255,6 @@ final class LiveHLSScrubThumbnails {
 
     private func loadMediaPlaylist(from target: URL, requestID: Int) async -> Playlist? {
         if target != mediaPlaylistURL {
-            // A new variant: the cached playlist and its segments belong to the
-            // one just left.
             mediaPlaylistURL = target
             playlist = nil
             playlistFetchedAt = nil
@@ -310,10 +270,6 @@ final class LiveHLSScrubThumbnails {
         return store(parsed)
     }
 
-    /// The variant to draw previews from: the smallest video rendition at least
-    /// `preferredWidth` wide (decoded at that width, it needs no upscaling),
-    /// else the widest below it; without resolutions, the lowest-bandwidth video
-    /// rendition. Audio-only entries never qualify. nil for a media playlist.
     nonisolated static func thumbnailVariant(in text: String, base: URL, preferredWidth: Int = 640) -> URL? {
         struct Variant { let url: URL; let width: Int?; let bandwidth: Int }
         let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -352,16 +308,15 @@ final class LiveHLSScrubThumbnails {
         var mapURL: URL?
         var pendingDuration: TimeInterval?
         var sequence = 0
-        // RFC 8216 §4.3.2.4: multiple EXT-X-KEY tags with distinct KEYFORMATs
-        // apply concurrently to the following segments. Keep each format so a
-        // trailing FairPlay/Widevine tag does not clobber an identity key.
+        // HLS keys with different KEYFORMATs apply concurrently, so a later DRM tag must
+        // not replace an identity key.
         var activeKeys: [String: Key] = [:]
         var activeKeyOrder: [String] = []
         for raw in text.components(separatedBy: .newlines) {
             guard !Task.isCancelled else { return nil }
             let line = raw.trimmingCharacters(in: .whitespaces)
-            // A URL alone cannot identify one byte-range segment. Until range
-            // offsets are modelled, omit previews rather than cache the wrong frame.
+            // Several byte-range segments can share a URL, so a URL-only cache can
+            // return the wrong frame.
             if line.hasPrefix("#EXT-X-BYTERANGE:") { return nil }
             if line.hasPrefix("#EXT-X-MEDIA-SEQUENCE:") {
                 sequence = Int(line.dropFirst("#EXT-X-MEDIA-SEQUENCE:".count)) ?? 0
@@ -423,7 +378,6 @@ final class LiveHLSScrubThumbnails {
         return data
     }
 
-    /// The default IV: the media sequence number as a 128-bit big-endian value.
     nonisolated static func sequenceIV(_ sequence: Int) -> Data {
         var iv = Data(count: 16)
         var value = UInt64(max(0, sequence)).bigEndian
@@ -431,8 +385,6 @@ final class LiveHLSScrubThumbnails {
         return iv
     }
 
-    /// The segment covering `offset` seconds from the playlist's start; past the
-    /// end clamps to the newest segment.
     nonisolated static func segment(at offset: TimeInterval, in segments: [Segment]) -> Segment? {
         var elapsed: TimeInterval = 0
         for segment in segments {
@@ -444,10 +396,7 @@ final class LiveHLSScrubThumbnails {
 
     // MARK: Network
 
-    /// IPTV servers commonly answer only media players: identify as AVPlayer
-    /// does unless the channel declared its own User-Agent.
     static let playerUserAgent: String = {
-        // AVPlayer's own form: AppleCoreMedia/1.0.0.<build> (<device>; U; CPU OS <v> like Mac OS X; <locale>).
         var size = 0
         sysctlbyname("kern.osversion", nil, &size, nil, 0)
         var build = [CChar](repeating: 0, count: max(size, 1))
@@ -463,9 +412,6 @@ final class LiveHLSScrubThumbnails {
         return "AppleCoreMedia/1.0.0.\(String(cString: build)) (\(device); U; CPU OS \(os) like Mac OS X; \(locale))"
     }()
 
-    /// Headers that say which client is asking rather than who it is. AVPlayer
-    /// sends them on every request, and providers check them on their CDN and
-    /// key hosts too: without them an encrypted channel's keys come back 403.
     nonisolated static let clientIdentityHeaders: Set<String> = ["user-agent", "referer", "origin"]
 
     nonisolated static func isClientIdentityHeader(_ name: String) -> Bool {
@@ -474,8 +420,8 @@ final class LiveHLSScrubThumbnails {
 
     func request(_ url: URL) -> URLRequest {
         var request = URLRequest(url: url)
-        // Playlist-provided CDN/key URLs do not authorize forwarding the
-        // channel's credentials to another origin, only its client identity.
+        // A playlist can name another origin for segments or keys, but that doesn't
+        // authorize sending it the channel's credentials.
         let sameOrigin = HDR10PlusHTTPRangeSource.sameOrigin(playlistURL, url)
         for (name, value) in headers where sameOrigin || Self.isClientIdentityHeader(name) {
             request.setValue(value, forHTTPHeaderField: name)
@@ -519,9 +465,6 @@ final class LiveHLSScrubThumbnails {
         await fetchServed(request, session: session, maximumBytes: maximumBytes, allowsPrefix: allowsPrefix)?.data
     }
 
-    /// The body, and the URL that served it after any redirects.
-    /// Streams chunk-by-chunk through a per-task delegate so multi-megabyte DVR
-    /// playlists do not spend seconds iterating byte-by-byte through AsyncBytes.
     nonisolated static func fetchServed(
         _ request: URLRequest, session: URLSession, maximumBytes: Int, allowsPrefix: Bool = false
     ) async -> (data: Data, url: URL)? {
@@ -539,8 +482,6 @@ final class LiveHLSScrubThumbnails {
         }
     }
 
-    /// The first `bytes` of a segment by range request. An origin that ignores
-    /// the range is cancelled once the bounded prefix has arrived.
     private func head(of url: URL, bytes: Int) async -> Data? {
         var request = request(url)
         request.setValue("bytes=0-\(bytes - 1)", forHTTPHeaderField: "Range")
@@ -557,8 +498,6 @@ final class LiveHLSScrubThumbnails {
         guard (try? data.write(to: url)) != nil else { return nil }
         defer { try? FileManager.default.removeItem(at: url) }
         let extractor = FrameExtractor(url: url)
-        // A segment's head starts on its keyframe; asking for time zero lands on
-        // the first decodable frame whatever the stream's own timestamps.
         let image = await extractor.thumbnail(at: 0, maxWidth: maxWidth)
         await extractor.shutdown()
         return image
@@ -583,10 +522,6 @@ class LiveHLSScrubRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendab
         completionHandler(Self.redirect(task.originalRequest, from: response.url, to: request.url))
     }
 
-    /// Providers commonly hand a channel's playlist, segments or keys to a CDN
-    /// by redirect, as AVPlayer follows them. A redirect within the origin keeps
-    /// every header; one to another origin keeps the client identity and the
-    /// byte range but drops credentials, and never downgrades to plain HTTP.
     static func redirect(_ original: URLRequest?, from responseURL: URL?, to destination: URL?) -> URLRequest? {
         guard let original, let origin = original.url, let responseURL, let destination,
               HDR10PlusHTTPRangeSource.sameOrigin(responseURL, responseURL),
@@ -675,7 +610,6 @@ private final class LiveHLSScrubDataDelegate: LiveHLSScrubRedirects, URLSessionD
             return
         }
         if http.statusCode == 206 {
-            // A prefix must start at zero, not an unrelated cached range.
             guard http.value(forHTTPHeaderField: "Content-Range")?.lowercased().hasPrefix("bytes 0-") == true else {
                 completionHandler(.cancel)
                 finish(nil)

@@ -93,7 +93,6 @@ private struct MDBListConnectedSettings: View {
     }
 }
 
-// A TV Settings page can outlive the account row that pushed it.
 private struct MDBListTransferDestination<Content: View>: View {
     let connection: String
     let activation: String

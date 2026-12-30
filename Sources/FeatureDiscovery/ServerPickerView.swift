@@ -4,10 +4,6 @@ import CoreModels
 import CoreUI
 import FeatureDiscoveryCore
 
-/// tvOS server picker: nearby servers and manual entry, without saved identities.
-///
-/// Uses native focusable controls (`List`, `Button`, `TextField`) so the focus
-/// engine and Siri Remote work without custom handling.
 public struct ServerPickerView: View {
     @State private var viewModel: ServerPickerViewModel
     @FocusState private var focusedControl: FocusTarget?
@@ -15,10 +11,6 @@ public struct ServerPickerView: View {
     private let isPageReady: Bool
     private let onSelect: (MediaServer) -> Void
     private let onEmbyConnect: (() -> Void)?
-    /// Invoked when the user backs out — the in-bounds Back button or the Siri
-    /// Remote's Menu button. `nil` hides the Back button and lets Menu fall
-    /// through. Onboarding passes a closure that returns to the provider
-    /// chooser, so Menu no longer quits the app from this screen.
     private let onBack: (() -> Void)?
 
     private enum FocusTarget: Hashable {
@@ -72,8 +64,6 @@ public struct ServerPickerView: View {
 
                 PickerPanel(title: "Servers", titleAccessory: { scanIndicator }) {
                     let discovered = viewModel.discoveredServers
-                    // Discovery starts after the parent transition; keep later
-                    // result insertions instant so only navigation animates.
                     Group {
                         if discovered.isEmpty {
                             emptyServersPlaceholder
@@ -81,11 +71,6 @@ public struct ServerPickerView: View {
                                 .padding(.vertical, 8)
                                 .padding(.horizontal, 12)
                         } else {
-                            // No flush dividers between rows: the focus highlight
-                            // bleeds a few points outward, so a divider sitting
-                            // directly against a row gets painted over on focus. A
-                            // gap lets each row's focus lift breathe and act as its
-                            // own separator (matches the Settings pages' row lists).
                             VStack(spacing: 16) {
                                 ForEach(discovered, id: \.self) { server in
                                     serverRow(server)
@@ -97,8 +82,6 @@ public struct ServerPickerView: View {
                 }
 
                 if viewModel.isOnTailscale {
-                    // Headerless card: its own "Connected to Tailscale" title says
-                    // what it is, so a section header would just be redundant.
                     PickerPanel {
                         tailscaleGuidance
                     }
@@ -136,20 +119,13 @@ public struct ServerPickerView: View {
                         .padding(.horizontal, 4)
                 }
             }
-            // Match the Settings pages: cap the column at the shared content
-            // width and center it, with screen-padding gutters on each side so
-            // the outward focus lift/shadow has room to breathe.
             .frame(maxWidth: PlozzTheme.Metrics.settingsContentMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
             .padding(.vertical, 32)
         }
-        // Never clip the outward-growing focus highlight/shadow at the
-        // width-capped column edges (same reason the Settings pages disable it).
         .scrollClipDisabled()
         .defaultFocus($focusedControl, preferredInitialFocus)
-        // The Siri Remote's Menu/back button steps back to the provider chooser
-        // instead of quitting the app.
         .onExitCommand { onBack?() }
         .onAppear {
             let initialFocus = preferredInitialFocus
@@ -199,8 +175,6 @@ public struct ServerPickerView: View {
         onEmbyConnect != nil ? .embyConnect : (onBack == nil ? .rescan : .back)
     }
 
-    /// Small trailing spinner shown beside the "Servers" card header while a
-    /// scan is in flight.
     @ViewBuilder
     private var scanIndicator: some View {
         if case .scanning = viewModel.phase { ProgressView() }
@@ -218,9 +192,6 @@ public struct ServerPickerView: View {
         }
     }
 
-    /// Tailscale guidance, shown only when this Apple TV is on a tailnet. Its
-    /// real purpose is to say Tailscale servers can't be auto-discovered and
-    /// must be entered manually. The logo matches the server-row logo size.
     private var tailscaleGuidance: some View {
         HStack(alignment: .top, spacing: 20) {
             TailscaleLogo()
@@ -241,8 +212,6 @@ public struct ServerPickerView: View {
             viewModel.manualURLText = server.baseURL.absoluteString
             Task { await connectManually() }
         } label: {
-            // Logo top-aligned with the server name so it lines up with the
-            // first line when a name/address wraps to two lines.
             HStack(alignment: .top, spacing: 20) {
                 ProviderBrandMark(
                     provider: server.provider,
@@ -283,9 +252,6 @@ public struct ServerPickerView: View {
     }
 }
 
-/// A titled `.ultraThinMaterial` card matching the Settings pages' `SettingsPanel`
-/// (uppercase secondary header, optional trailing accessory + footer). Kept local
-/// to FeatureDiscovery so the picker reads as Settings without depending on it.
 private struct PickerPanel<Content: View, Accessory: View>: View {
     var title: LocalizedStringResource? = nil
     var footer: LocalizedStringResource? = nil

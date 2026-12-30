@@ -1,14 +1,12 @@
 import Foundation
 import Observation
 
-/// Counts from the same response that supplied the rail, before virtual episodes were removed.
 public protocol EpisodeListingEvidenceProviding: MediaProvider {
     func episodeListing(containerID: String, seriesID: String?) async throws -> EpisodeChildListing
 }
 
 public struct EpisodeChildListing: Sendable {
     public let items: [MediaItem]
-    /// Catalog dates are presentation evidence, never queue or download candidates.
     public let upcoming: [UpcomingEpisode]
     public let evidence: EpisodeRailDiagnostic.List
 
@@ -34,7 +32,6 @@ public struct EpisodeChildListing: Sendable {
     }
 }
 
-/// Manual, title-free evidence captured at selection, not reconstructed after playback fails.
 public struct EpisodeRailDiagnostic: Encodable, Equatable, Sendable {
     public struct List: Encodable, Equatable, Sendable {
         public enum Origin: String, Encodable, Sendable { case seasonRequest, childrenRequest, snapshot, unknown }
@@ -80,7 +77,6 @@ public struct EpisodeRailDiagnostic: Encodable, Equatable, Sendable {
     }
 }
 
-/// Owned by the authorized TV profile/account scope; never written to disk.
 @MainActor @Observable public final class EpisodeRailDiagnosticStore {
     public private(set) var lastSelection: EpisodeRailDiagnostic?
     private var isActive = true

@@ -1,17 +1,8 @@
 import Foundation
 
-/// One server's copy that a watch-state mutation must converge — the minimal,
-/// **persistable** addressing a ``WatchStateReconciler`` needs to write to a
-/// server long after the originating screen/player is gone. A flattened subset of
-/// ``MediaSourceRef`` (no versions / display fields) so the outbox file stays small
-/// and stable across app versions.
 public struct WatchMutationTarget: Codable, Hashable, Sendable {
-    /// The owning `Account.id`.
     public var accountID: String
-    /// This server's local id for the title (Jellyfin item id / Plex ratingKey).
     public var itemID: String
-    /// The backend kind, for diagnostics / future per-backend routing. Optional
-    /// because not every enqueue site knows it.
     public var providerKind: ProviderKind?
 
     public init(accountID: String, itemID: String, providerKind: ProviderKind? = nil) {
@@ -20,20 +11,13 @@ public struct WatchMutationTarget: Codable, Hashable, Sendable {
         self.providerKind = providerKind
     }
 
-    /// Stable identity for de-duplicating targets within a mutation.
     public var id: String { "\(accountID):\(itemID)" }
 }
 
-/// The origin server's address for an episode mutation — the seed a
-/// ``WatchStateReconciler`` uses to (re)discover the episode's series identity and
-/// fan the watch out to the **same** episode on every other server hosting the
-/// series. Persisted independently of ``WatchMutation/targets`` so a retry can
-/// still resolve twins *after* the origin target has already been written and
-/// removed from the queue.
+/// Keep the origin outside the target list because retries still need its series identity after the
+/// origin write succeeds.
 public struct EpisodeOrigin: Codable, Hashable, Sendable {
-    /// The origin `Account.id` the episode played from.
     public var accountID: String
-    /// That server's own id for the played episode.
     public var itemID: String
 
     public init(accountID: String, itemID: String) {
@@ -42,25 +26,19 @@ public struct EpisodeOrigin: Codable, Hashable, Sendable {
     }
 }
 
-/// A durable, self-contained description of a Trakt scrobble to perform — kept
-/// neutral (no `TraktService` types) so it can live in the outbox file and be
-/// replayed at launch by whatever scrobbler the app wires in.
 public struct TraktScrobbleIntent: Codable, Hashable, Sendable {
-    /// nil only for pre-activation outboxes/legacy adapters. An empty map
-    /// explicitly admits no destinations, including after restart or re-enable.
+    /// Nil denotes a legacy outbox or adapter. An empty map authorizes no destinations, even
+    /// after a restart or re-enable.
     package var trackerAdmissions: [String: String]?
     public var kind: MediaItemKind
     public var title: String?  // l10n:content — media title
-    /// Series title for display and adapters that accept title metadata.
     public var seriesTitle: String?  // l10n:content — media title
     public var year: Int?
     public var seasonNumber: Int?
     public var episodeNumber: Int?
     public var episodeNumberEnd: Int?
     public var episodeOrdering: EpisodeOrdering?
-    /// External ids (imdb/tmdb/tvdb/trakt, mixed casing tolerated downstream).
     public var providerIDs: [String: String]
-    /// Watched percent at the scrobble (0...100).
     public var progress: Double
 
     public init(
@@ -92,8 +70,6 @@ public struct TraktScrobbleIntent: Codable, Hashable, Sendable {
     }
 }
 
-/// An explicit edit is not a playback sample. Only user actions may carry it;
-/// server history imports and ordinary playback convergence never create one.
 public struct TrackerHistoryEdit: Codable, Hashable, Sendable {
     public let trackerID: String
     public let admission: String
@@ -129,55 +105,28 @@ public struct TrackerHistoryEdit: Codable, Hashable, Sendable {
     }
 }
 
-/// A single watch-state INTENT, persisted to disk **before** the network call so a
-/// watch is never silently lost when a server is asleep / the app is offline / the
-/// app is killed mid-write.
-///
-/// One mutation expresses the desired convergent state for *one title* across the
-/// servers that hold it (`targets`): an optional resume position to write and/or an
-/// optional played flag, plus an optional one-shot Trakt mirror. The reconciler
-/// drains it best-effort and idempotently — applying it twice is harmless.
 public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
-    /// Broadcast completion crosses asynchronous authorization before the shell
-    /// can create its durable mutation. Do not lose the event's capture policy.
     @TaskLocal package static var trackerOnlyAtCapture = false
     public var id: UUID
     public private(set) var authorization: WatchMutationAuthorization?
     public private(set) var serverScope: WatchMutationServerScope?
-    /// When the user's action actually happened (NOT when it is sent). The basis
-    /// for stale-write suppression: a queued write older than what has already been
-    /// accepted for this title is dropped so a late offline write can't rewind state.
     public var capturedAt: Date
-    /// Cross-server canonical id (`trakt:`/`imdb:`/`tmdb:`/`tvdb:` …) used to coalesce
-    /// and order mutations for the same title across servers and relaunches.
     public var canonicalMediaID: String
     public var seasonNumber: Int?
     public var episodeNumber: Int?
 
-    /// Desired resume position (seconds) to converge on every target, or `nil` to
-    /// leave resume untouched.
     public var resumePosition: TimeInterval?
-    /// Desired played flag to converge on every target, or `nil` to leave it.
     public var played: Bool?
-    /// When `true`, clear the resume point everywhere, including when explicitly
-    /// marking a title unwatched to reset it to unstarted.
-    /// With no `played` flag or `resumePosition`, this instead represents the
-    /// user's explicit "Remove from Continue Watching" action.
     public var clearResume: Bool
-    /// A menu reset, rather than a normal player completion. Persisted so a
-    /// deferred first delivery can check for newer playback without adding a
-    /// metadata read to every successful playback stop.
     public var isExplicitReset: Bool
-    /// Server playback timestamps already visible when the user requested a reset,
-    /// keyed by target id. Server clocks can run ahead of `capturedAt`.
     public var observedLastPlayedAt: [String: Date]
 
     public struct PlaybackObservation: Equatable, Sendable {
         let capturedAt: Date
         let lastPlayedByTarget: [String: Date]
 
-        /// A server clock can be ahead of the device. Only playback beyond what
-        /// the user had already seen when choosing the action supersedes it.
+        /// A server clock can run ahead of the device. Only playback newer than what the
+        /// viewer saw when choosing the action supersedes it.
         public func includes(_ item: MediaItem) -> Bool {
             let lastPlayed = item.lastPlayedAt ?? .distantPast
             if lastPlayed <= capturedAt { return true }
@@ -199,12 +148,8 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         .init(capturedAt: capturedAt, lastPlayedByTarget: observedLastPlayedAt)
     }
 
-    /// Servers still needing this write. The reconciler removes a target as it
-    /// succeeds, so a partial fan-out resumes exactly where it left off.
     public var targets: [WatchMutationTarget]
 
-    /// Keep source identity for tracker matching, but never expand or deliver
-    /// this intent to a media server (including a share's local watch store).
     package mutating func discardSourceDelivery() {
         targets.removeAll()
         expansionPending = false
@@ -215,98 +160,41 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         var failures: Int
         var notBefore: Date
     }
-    /// A failed destination stays queued without retrying on every index publication.
     var targetRetries: [String: TargetRetry] = [:]
-    /// Every server copy this intent has targeted, retained after successful writes
-    /// are removed from ``targets``. UI replay uses this immutable history so a
-    /// partially drained offline mutation still matches already-written copies.
     public var optimisticTargets: [WatchMutationTarget]
-    /// Keep target history for identity/tracker recovery while excluding copies
-    /// whose newer server playback has superseded this intent from UI replay.
     public var supersededTargetIDs: Set<String> = []
     public var effectiveOptimisticTargets: [WatchMutationTarget] {
         guard !supersededTargetIDs.isEmpty else { return optimisticTargets }
         return optimisticTargets.filter { !supersededTargetIDs.contains($0.id) }
     }
-    /// Optional durable Trakt mirror, drained once (idempotency-keyed).
     public var trakt: TraktScrobbleIntent?
-    /// Pending partial playback for Trakt only; separate from completed-watch
-    /// mirrors so it cannot mark an episode watched on another tracker.
     public var traktProgress: TraktScrobbleIntent?
     public var trackerEdit: TrackerHistoryEdit?
-    /// Whether the Trakt mirror still needs writing (cleared on success).
     public var traktPending: Bool
-    /// Whether the Simkl mirror still needs writing (cleared on success).
     public var simklPending: Bool
     public var wetrakrPending: Bool
     public var wetrakrAccountIdentity: String?
     public var wetrakrCapturedAt: Date?
-    /// Shared by completion checkpoints and the final stop of one viewing session.
     public var wetrakrIdempotencyKey: String?
-    /// Pending AniList playback report; current list state may make it a no-op.
     public var anilistPending: Bool
-    /// Pending MAL playback report; current list state may make it a no-op.
     public var malPending: Bool
-    /// Retry counter for backoff / give-up diagnostics.
     public var attempts: Int
 
-    /// For an **episode** mutation, the origin server's episode address, used to
-    /// resolve the series identity and expand ``targets`` to the same episode on
-    /// every other server hosting the series. `nil` for movies and for episode
-    /// mutations enqueued before this capability existed.
     public var episodeOrigin: EpisodeOrigin?
-    /// Whether cross-server **twin targets** still need resolving for this episode.
-    /// Set when an episode mutation is created; cleared once a drain conclusively
-    /// expands the targets (every other server probed, none left inconclusive), or
-    /// once the reconciler's retry window runs out from ``expansionStartedAt``.
-    /// While `true` the mutation is never considered fully applied, so a drain that
-    /// couldn't reach an asleep twin server retries later. Always `false` for
-    /// non-episode mutations, so movie / single-target convergence is unaffected.
     public var expansionPending: Bool
-    /// Ids of the targets this intent has already been written to.
-    ///
-    /// While expansion is inconclusive it re-runs on every drain, and it returns
-    /// the twins it already found alongside any new ones. Without this record each
-    /// retry wrote them again, which is not the harmless no-op it looks like: Plex
-    /// stamps "last viewed" on every progress write, so a replayed write floated a
-    /// long-paused title to the front of Continue Watching, and a replayed "mark
-    /// unwatched" un-watched its episode again. Coalescing clears it, because a
-    /// newer desired state has to reach every copy.
+    /// Plex updates last viewed on every progress write. Skip already applied targets when
+    /// retrying expansion or old titles move to the front of Continue Watching.
     public var appliedTargetIDs: Set<String>
-    /// When a drain first tried to expand this intent. The retry window runs from
-    /// here rather than from ``capturedAt``, so a watch that sat offline for days
-    /// still gets its full chance to reach the household's other servers.
     public var expansionStartedAt: Date?
 
-    /// The played title's cross-server ``MediaIdentity`` set, persisted so a drain
-    /// can re-resolve the **identity index**'s full server set for the title — even
-    /// after relaunch — and fan a movie / series watch out to every server as the
-    /// eager index warms (the index is built progressively at launch, so a title
-    /// stopped before it finished must pick up the rest later). Empty for items
-    /// with no strong identity (they can't index-match) and for mutations enqueued
-    /// before this field existed. Reuses ``expansionPending`` as its keep-alive
-    /// gate; the applier branches on `episodeOrigin != nil` (episode twins) vs
-    /// these identities (movie / series index union).
     public var identities: [MediaIdentity]
 
-    /// The played title's media **kind** (movie / series), persisted so the
-    /// identity fan-out at drain time can scope the eager index lookup to the same
-    /// kind. TMDb/TVDb reuse one integer id space across movies and series
-    /// (movie 550 ≠ tv 550), so an unscoped union could fan a movie's watched-write
-    /// out to a *series* on another server that merely shares the id. `nil` for
-    /// mutations enqueued before this field existed — treated as "don't scope" so a
-    /// legacy queued write keeps its prior (unscoped) behaviour rather than
-    /// silently fanning out to nothing.
+    /// TMDb and TVDb can assign the same number to a movie and a series. Scope lookups by kind
+    /// to avoid marking the wrong title watched.
     public var kind: MediaItemKind?
 
-    /// The played title's ``MediaItemIdentity/normalizedTitle(_:)`` + production
-    /// year, persisted so the drain-time identity fan-out can split a bad shared
-    /// external id apart (one server tagging two different movies with the same
-    /// TMDb/IMDb id). Without an anchor the index union would fan a Scream 7 watch
-    /// out to a mis-tagged Scream 6 on another server. `nil` for episodes, for
-    /// titleless items, and for mutations enqueued before these fields existed —
-    /// treated as "no title signal" so the union stays unguarded (prior behaviour)
-    /// rather than dropping a queued write.
+    /// Servers can tag different movies with the same external ID. Retain the title and year to
+    /// catch those collisions when the queue drains.
     public var anchorTitle: String?
     public var anchorYear: Int?
     public var rejectedSourceIDs: Set<String>
@@ -406,14 +294,10 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         let rejectedSourceIDs: Set<String>
     }
 
-    /// Decodes tolerating outbox files written before `episodeOrigin` /
-    /// `expansionPending` / `identities` / `kind` / `anchorTitle` / `anchorYear` /
-    /// tracker pending flags existed (they decode to `nil` / `false` / `[]`), so an
-    /// in-app upgrade never drops an ordinary queued watch. Guarded identities
-    /// use a versioned envelope so older readers cannot discard their requirement.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        // Explicit null/malformed requirements must not downgrade a guarded intent.
+        // Only a missing key denotes an unguarded intent. Treating an explicit null as
+        // missing would bypass authorization.
         authorization = container.contains(.authorization)
             ? try container.decode(WatchMutationAuthorization.self, forKey: .authorization) : nil
         serverScope = container.contains(.serverScope)
@@ -481,9 +365,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         targetRetries = try container.decodeIfPresent([String: TargetRetry].self, forKey: .targetRetries) ?? [:]
         episodeOrigin = try container.decodeIfPresent(EpisodeOrigin.self, forKey: .episodeOrigin)
         expansionPending = try container.decodeIfPresent(Bool.self, forKey: .expansionPending) ?? false
-        // Queued before this record existed. Until then every drain re-expanded and
-        // rewrote each twin it found, so the copies already reached hold this state;
-        // treating them as unreached would make the upgrade replay them once more.
         appliedTargetIDs = try container.decodeIfPresent(Set<String>.self, forKey: .appliedTargetIDs)
             ?? Set(optimisticTargets.map(\.id)).subtracting(targets.map(\.id))
         expansionStartedAt = try container.decodeIfPresent(Date.self, forKey: .expansionStartedAt)
@@ -496,7 +377,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         if !rejectedSourceIDs.isEmpty {
-            // Older readers must not replay this intent without its exclusions.
             try container.encode(
                 SourceGuardedIdentity(
                     version: 3, value: id, serverScope: serverScope?.persistenceKey,
@@ -506,8 +386,9 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
             try container.encodeIfPresent(serverScope, forKey: .serverScope)
             try container.encodeIfPresent(authorization, forKey: .authorization)
         } else if let serverScope {
-            // Both legacy scalar IDs and the v1 authorization reader reject this
-            // envelope rather than silently dropping its server-user requirement.
+            // Older readers ignore unknown optional fields. The ID envelope must fail
+            // decoding for both scalar and v1 readers so neither can bypass the
+            // server-user restriction.
             try container.encode(
                 ServerScopedIdentity(
                     version: 2, value: id, serverScope: serverScope.persistenceKey,
@@ -517,8 +398,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
             try container.encode(serverScope, forKey: .serverScope)
             try container.encodeIfPresent(authorization, forKey: .authorization)
         } else if let authorization {
-            // Older readers require a scalar UUID here. They must reject, not
-            // replay a protected intent after ignoring an unknown optional key.
             try container.encode(
                 AuthorizedIdentity(version: 1, value: id, requirement: authorization.id), forKey: .id
             )
@@ -570,17 +449,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Title-level key used to COALESCE queued mutations (latest wins, targets
-    /// unioned) and to key the stale-write clock within the originating server-user
-    /// scope. Different Home users must not supersede one another. Legacy unscoped
-    /// keys are unchanged; consent-guarded intents add their own requirement domain.
-    ///
-    /// Scoped by media **kind**: TMDb/TVDb reuse one integer id space across movies
-    /// and series (movie 550 ≠ tv 550), so an unscoped key would collapse a movie's
-    /// and a series' write into one entry and cross-apply watched state — the same
-    /// kind scoping the merger applies (``KindScopedIdentity``). A legacy mutation
-    /// with no persisted `kind` uses a stable `?` token so it keeps coalescing with
-    /// its own kind rather than silently splitting mid-flight.
     public var coalesceKey: String {
         guard let authorization else { return serverTitleCoalesceKey }
         return "@authorized:\(authorization.id.uuidString)|\(serverTitleCoalesceKey)"
@@ -606,8 +474,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         return fields.map { "\($0.utf8.count):\($0)" }.joined()
     }
 
-    /// Capture at intent/session creation. Later enqueue paths cannot replace an
-    /// existing viewer with whichever one happens to be visible now.
     public func bindingServerScope(_ scope: WatchMutationServerScope) -> WatchMutation {
         guard serverScope == nil else { return self }
         var result = self
@@ -615,9 +481,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         return result
     }
 
-    /// Tag before handing the value to any asynchronous enqueue path. No global
-    /// registry is needed; the pending value owns the validator until retirement.
-    /// Capture profile/account owners weakly to avoid retaining their outbox.
     public func requiringAuthorization(
         _ validator: @escaping @Sendable () async -> Bool
     ) -> WatchMutation {
@@ -657,8 +520,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         return result
     }
 
-    /// Keeps an application/reconciler owner weakly, avoiding an outbox → grant
-    /// → owner → outbox cycle. Read that owner through the closure argument.
     public func requiringAuthorization<Owner: AnyObject & Sendable>(
         owner: Owner,
         _ validator: @escaping @Sendable (Owner) async -> Bool
@@ -669,17 +530,10 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// Durable Trakt idempotency key (`profile | canonicalMediaId | episode |
-    /// day_bucket`) so our own replays across relaunch don't double-write history.
-    /// `profile` is folded in by the reconciler (its store is profile-scoped) so it
-    /// is omitted here.
     public func traktIdempotencyKey(dayBucket: String) -> String {
-        // Tracker ownership remains per Plozz profile, not per server Home user.
         "\(titleCoalesceKey)|\(dayBucket)"
     }
 
-    /// Whether every server target AND all tracker mirrors are done **and** no
-    /// cross-server twin expansion is still owed — safe to prune.
     public var isFullyApplied: Bool {
         targets.isEmpty && !traktPending && traktProgress == nil && trackerEdit == nil
             && !simklPending && !wetrakrPending && !anilistPending && !malPending && !expansionPending
@@ -687,31 +541,8 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
 
     // MARK: - Canonical id
 
-    /// Derives a stable cross-server canonical id from a provider id map, preferring
-    /// the most authoritative namespace. After Trakt (the watch-sync authority, which
-    /// is not a merge namespace) this mirrors ``MediaItemIdentity/strongExternalNamespaces``
-    /// **exactly** — same order, same alias resolution, same canonical tokens — so the
-    /// outbox's notion of "same title across servers" matches the identity index. If
-    /// they diverged, a mutation could fail to coalesce or fan out across servers the
-    /// merger treats as one title (r6-canonical-weak).
-    ///
-    /// The **title fallback is kind-scoped** so it never coalesces two titles the
-    /// merger would not have united (r8-canonicalid):
-    ///  - `.movie` falls back to `title:slug:year` **only when a year is present**,
-    ///    mirroring ``MediaItemIdentity/titleIdentity(for:)`` exactly (movies-only,
-    ///    year-required). A year-less movie has no title identity in the merger, so a
-    ///    bare `title:slug` here would collapse two *different* same-named movies that
-    ///    were never merged, cross-applying watched state.
-    ///  - `.episode` falls back to a `title:slug(:year)` keyed on the **series (parent)
-    ///    title** the caller supplies. This is a deliberate outbox-coalescing behavior
-    ///    (NOT a merge-identity mirror): the season/episode numbers on ``coalesceKey``
-    ///    disambiguate within the series and the parent title disambiguates across
-    ///    series, so the *same* episode reached through two servers with no external
-    ///    ids still collapses into one write.
-    ///  - Everything else (whole `.series`, `.season`, unknown/`nil` kind) gets **no**
-    ///    title fallback — the merger has no title identity for these, so we must not
-    ///    invent one. They use the per-item fallback (never coalesces across servers,
-    ///    which is correct because they could not have merged across them either).
+    /// For episodes, supply the series title, not the episode title. The coalescing key adds
+    /// season and episode numbers, which can repeat across shows.
     public static func canonicalMediaID(
         providerIDs: [String: String],
         title: String? = nil,  // l10n:content — media title used only for identity hashing
@@ -719,25 +550,16 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         kind: MediaItemKind? = nil,
         fallback: String
     ) -> String {
-        // Trakt is the watch-sync authority and is NOT one of the merge identity's
-        // external namespaces, so it stays the highest-priority canonical key.
         for (key, value) in providerIDs where key.lowercased() == "trakt" {
             let v = value.trimmingCharacters(in: .whitespaces)
             if !v.isEmpty { return "trakt:\(v.lowercased())" }
         }
-        // Then mirror the merge identity's strong external namespaces via the same
-        // alias-insensitive resolution (`providerID(_:)`), so `TheTvdb`, `TMDb ID`,
-        // `myanimelist`, an AniList/MAL/AniDB/TVmaze-only anime series, etc. all
-        // produce the same canonical id the merger keys on.
         for entry in MediaItemIdentity.strongExternalNamespaces {
             if let value = providerIDs.providerID(entry.namespace)?.trimmingCharacters(in: .whitespaces),
                !value.isEmpty {
                 return "\(entry.canonical):\(value.lowercased())"
             }
         }
-        // Kind-scoped title fallback (see doc above). Uses the SAME normalization as
-        // the merge identity (accent-fold + punctuation-strip + whitespace-collapse)
-        // so "Spider-Man" and "spider man" canonicalise identically.
         if let title {
             let slug = MediaItemIdentity.normalizedTitle(title)
             if !slug.isEmpty {
@@ -754,7 +576,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
         return "local:\(fallback)"
     }
 
-    /// Day bucket (UTC `yyyy-MM-dd`) for the Trakt idempotency key / TTL pruning.
     public static func dayBucket(for date: Date, calendar: Calendar = .iso8601UTC) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
@@ -762,8 +583,6 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
 }
 
 public extension Calendar {
-    /// ISO-8601 calendar pinned to UTC — deterministic day bucketing regardless of
-    /// device timezone, so a watch near midnight buckets consistently.
     static var iso8601UTC: Calendar {
         var calendar = Calendar(identifier: .iso8601)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? .current

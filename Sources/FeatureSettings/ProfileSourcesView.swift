@@ -144,7 +144,6 @@ public struct ProfileSourcesView: View {
             do {
                 for source in try store.load().servers { enrolledNames[source.accountID] = source.name }
             } catch {
-                // The embedded guide section owns the storage error and retry.
                 enrolledNames.removeAll()
             }
         }

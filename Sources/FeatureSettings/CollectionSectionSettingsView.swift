@@ -417,7 +417,6 @@ struct CollectionSectionSettingsView: View {
         draft.sources.isEmpty ? .empty : loadedRequest == request ? preview : .loading
     }
 
-    // Catalog-only entries can have IDs but no artwork. Keep the actual rail in list order.
     private var layoutExample: MediaItem? {
         guard let items = currentPreview.value else { return nil }
         return items.first { !$0.artworkReferences(for: .poster).isEmpty }
@@ -455,7 +454,6 @@ struct CollectionSectionSettingsView: View {
 
     private func loadPreview(_ requested: PreviewRequest) async {
         guard !Task.isCancelled, request == requested else { return }
-        // Returning from Manage Sources restarts the view task, not the preview query.
         if loadedRequest == requested, preview.value != nil, previewFailure == nil { return }
         loadedRequest = requested
         preview = .loading
@@ -526,7 +524,6 @@ struct CollectionSectionSettingsView: View {
             }
         } catch {
             guard !Task.isCancelled, request == requested else { return }
-            // A provider can cancel without SwiftUI replacing this task.
             let failure = error is CancellationError ? AppError.cancelled : (error as? AppError) ?? .invalidResponse
             preview = .failed(failure)
             if failure != .cancelled { PlozzLog.app.error("Could not load collection section preview") }

@@ -21,10 +21,8 @@ public struct LiveTVGuideMatcher: Sendable {
         ).channelsByGuideID
     }
 
-    /// `trustsGuideIDs` is for a lineup and guide published by the same provider account.
-    /// There the guide ID is the provider's own key, so every channel carrying it gets the
-    /// listings, whatever else is requested alongside it. A playlist paired with someone
-    /// else's guide keeps the stricter rule: channels sharing an ID must also share a name.
+    /// Trust guide IDs only when the same provider account publishes both lineup and guide.
+    /// Otherwise channels sharing an ID must also agree on the name.
     func matching(
         channels: [LiveTVPrototypeChannel],
         guideChannels: [String: [String]],
@@ -35,10 +33,8 @@ public struct LiveTVGuideMatcher: Sendable {
         if trustsGuideIDs {
             var result: [String: [LiveTVPrototypeChannel]] = [:]
             var assignments: [String: LiveTVGuideMatch] = [:]
-            // Providers are not consistent about letter case or stray spaces, and some
-            // declare a station under two spellings with the listings under only one. A
-            // channel is offered every spelling of its ID, its own first; the reader takes
-            // the first that has listings.
+            // Providers can declare a station under multiple spellings but publish
+            // listings under only one.
             var spellings = preparedSpellings
             func stations(for guideID: String) -> [String] {
                 if spellings == nil { spellings = Self.spellings(of: guideChannels) }
@@ -126,7 +122,6 @@ public struct LiveTVGuideMatcher: Sendable {
         }
 
         let matchedIDs = Set(result.values.flatMap { $0.map(\.id) })
-        // Prepare station names only when the requested set needs name matching.
         let unmatched = channels.filter {
             let identity = identities[$0.id]
             return !matchedIDs.contains($0.id) && overrides[$0.id] == nil
@@ -211,7 +206,6 @@ public struct LiveTVGuideMatcher: Sendable {
         return false
     }
 
-    /// Exact spellings win; alternatives are considered only if the reader found no rows.
     static func stationReads(
         matches: [String: [LiveTVPrototypeChannel]], trustsGuideIDs: Bool
     ) -> [(guideID: String, channels: [LiveTVPrototypeChannel])] {
@@ -223,7 +217,6 @@ public struct LiveTVGuideMatcher: Sendable {
         return stations.map { ($0, matches[$0] ?? []) }
     }
 
-    /// Station IDs grouped by their folded form; callers that look up repeatedly keep it.
     static func spellings(of guideChannels: [String: [String]]) -> [String: [String]] {
         Dictionary(grouping: guideChannels.keys.sorted(), by: foldedGuideID)
     }
@@ -232,7 +225,6 @@ public struct LiveTVGuideMatcher: Sendable {
         id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    /// The same station names are normalised on every guide lookup; remember the answers.
     private static let normalizedNames = NormalizedNames()
 
     final class NormalizedNames: @unchecked Sendable {
@@ -372,8 +364,6 @@ public struct LiveTVGuideMatcher: Sendable {
     }
 }
 
-/// Opt-in, versioned aliases for one verified playlist/guide pair. Generic user
-/// playlists never inherit aliases merely because a station name resembles one.
 public enum LiveTVGuideAliasSet: Equatable, Sendable {
     case iptvOrgToEPGShareUS2Version1
 }

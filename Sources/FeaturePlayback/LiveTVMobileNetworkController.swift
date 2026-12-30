@@ -48,7 +48,6 @@ public final class LiveTVSystemNetworkMonitor: LiveTVNetworkMonitoring {
     }
 }
 
-/// One monitor per destination, including when its retained player is external.
 @MainActor
 @Observable
 public final class LiveTVMobileNetworkController {

@@ -2,7 +2,6 @@ import Foundation
 import os
 
 public protocol LibraryChannelDefinitionStoring: Sendable {
-    /// I/O-free mutation fence for reads that suspend before consuming their result.
     var changeRevision: UUID? { get }
     func load() throws -> [LibraryChannelDefinition]
     func save(_ definitions: [LibraryChannelDefinition]) throws
@@ -16,8 +15,6 @@ public protocol LibraryChannelDefinitionCompareAndSwapping: LibraryChannelDefini
     func save(_ definitions: [LibraryChannelDefinition], ifUnchangedFrom expected: [LibraryChannelDefinition]) throws
 }
 
-/// Small irreplaceable recipes and revision references survive tvOS cache
-/// eviction. Large reconstructable catalogues belong in the SQLite cache.
 public final class LibraryChannelDefinitionStore: LibraryChannelDefinitionCompareAndSwapping, @unchecked Sendable {
     private struct Document: Codable {
         let version: Int
@@ -53,8 +50,8 @@ public final class LibraryChannelDefinitionStore: LibraryChannelDefinitionCompar
         try persist(definitions, expected: expected)
     }
 
-    /// Snapshot retirement reads authoritative references under the same lock
-    /// as cross-instance compare-and-swap, not an older view's cached references.
+    /// Read current references under the compare-and-swap lock before retiring snapshots. A
+    /// cached view may miss a reference added by another instance.
     public func withLockedDefinitions<T>(
         _ body: ([LibraryChannelDefinition]) throws -> T
     ) throws -> T {
@@ -70,7 +67,6 @@ public final class LibraryChannelDefinitionStore: LibraryChannelDefinitionCompar
             throw LibraryChannelError.invalidRecipe
         }
         for definition in definitions { try definition.validate() }
-        // Do not share the Keychain I/O lock with main-actor revision checks.
         Self.revisions.withLock { $0[key] = UUID() }
         defer { Self.revisions.withLock { $0[key] = UUID() } }
         Self.lock.lock()

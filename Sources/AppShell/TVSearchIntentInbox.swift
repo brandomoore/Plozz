@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// tvOS may deliver dictated text before the signed-in scene is ready.
-/// Keep only the latest submission in memory; never carry it to a different viewer.
 @MainActor @Observable
 public final class TVSearchIntentInbox {
     struct Submission: Identifiable {

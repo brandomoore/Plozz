@@ -3,34 +3,16 @@ import SwiftUI
 import CoreUI
 import CoreModels
 
-/// The live subtitle-appearance editor, extracted from `PlayerControls`. Hosts
-/// the Style screen and its detail sub-screens (Font / Shadow & Outline /
-/// Background / Dual Subtitles) over the running video so every tweak previews
-/// instantly on the real subtitles behind the panel.
-///
-/// It owns the appearance-editing content; adjustable rows share the player's
-/// native input scope. The panel morph + focus-restore choreography stays in
-/// `PlayerControls` and is reached through the injected `openScreen` closure
-/// (which forwards to the parent's `openSubtitleScreen`, preserving the deferred
-/// focus write). Edits funnel through `updateStyle` -> `actions.setSubtitleStyle`
-/// exactly as before, so live preview + profile persistence are unchanged.
 struct SubtitleStylePanel: View {
     static let panelWidth = PlayerOptionsPanel.standardWidth
 
-    /// Which style sub-screen to render (style / styleFont / styleOutline /
-    /// styleBackground / styleDual). Non-style screens are never routed here.
     let screen: PlayerControls.SubtitleScreen
     let model: PlayerControlsModel
     let palette: ThemePalette
     let actions: PlayerOptionsActions
     @FocusState.Binding var focus: PlayerControls.FocusSlot?
-    /// Forwards to the host's screen navigation, which animates the panel
-    /// morph and defers the focus write. Kept in the host so the fragile
-    /// focus-restore choreography is unchanged by this extraction.
     let openScreen: (PlayerControls.SubtitleScreen) -> Void
     var secondaryPreview: Binding<Bool>? = nil
-    /// Whether the player can show a second subtitle line; where it can't (a
-    /// live channel) the Dual Subtitles entry is left out.
     var offersDualSubtitles = true
     var separatesSettingsRows = false
     var showsASSOverride = false
@@ -101,15 +83,6 @@ struct SubtitleStylePanel: View {
         )).settingsSearchAnchor("subtitle-avoid-controls")
     }
 
-    /// The live subtitle-appearance editor, hosted over the running video so every
-    /// tweak previews instantly on the real subtitles behind the panel. Each row is
-    /// a single full-width Button (one focus target spanning the width, so vertical
-    /// focus lands predictably), value right-aligned. Steppers reveal −/+ glyphs
-    /// only while focused (press ←/→ on the remote to adjust). A native focus
-    /// scope consumes horizontal clicks/swipes and repeats held clicks while
-    /// Up/Down stay native.
-    /// Edits funnel through `updateStyle` → `actions.setSubtitleStyle` (live overlay
-    /// + profile persistence). Back lives in the panel header.
     @ViewBuilder
     private func styleScreen(_ rows: [StyleRowSpec], dividerBefore: Int? = nil) -> some View {
         styleRows(rows, dividerBefore: dividerBefore)
@@ -190,11 +163,6 @@ struct SubtitleStylePanel: View {
 
     // MARK: Per-screen row builders
 
-    /// Main flat Style screen: the common per-glyph knobs, a divider, then the
-    /// submenu groups (outline/border, background box, dual subtitles) and Reset.
-    /// The submenus own the quick control as their first row *and* echo its current
-    /// value as their summary, so there is exactly one entry per concern here.
-    /// Controls always show the effective look, including while matching.
     var styleMainRows: (rows: [StyleRowSpec], dividerBefore: Int) {
         let s = effectiveStyle
         var rows: [StyleRowSpec] = []
@@ -240,13 +208,10 @@ struct SubtitleStylePanel: View {
         rows.append(colorRow(slot, "Text Color", options: Self.textColorOptions, current: s.textColor, label: PlayerControlsFormatting.colorLabel) { c in updateStyle { $0.textColor = c } }.settingsSearchAnchor("subtitle-color")); slot += 1
         rows.append(numberRow(slot, "Text Opacity", options: Self.alphaOptions, current: Int((s.textColor.alpha * 100).rounded()), displayValue: Text(s.textColor.alpha, format: .percent.precision(.fractionLength(0...3))), label: { Text(verbatim: "\($0)%") }) { v in updateStyle { $0.textColor.alpha = Double(v) / 100 } }.settingsSearchAnchor("style-text-opacity")); slot += 1
         rows.append(numberRow(slot, "Overall Opacity", options: Self.opacityOptions, current: Int((s.opacity * 100).rounded()), label: { Text(verbatim: "\($0)%") }) { v in updateStyle { $0.opacity = Double(v) / 100 } }.settingsSearchAnchor("style-opacity")); slot += 1
-        // Only affects HDR frames, so it appears exclusively while HDR is live —
-        // mirroring how the bitmap-primary gate hides controls that can't act.
         if model.subtitlesRenderHDR {
             rows.append(numberRow(slot, "HDR Brightness", options: Self.hdrBrightnessOptions, current: Int((s.hdrLuminanceScale * 100).rounded()), label: { Text(verbatim: "\($0)%") }) { v in updateStyle { $0.hdrLuminanceScale = Double(v) / 100 } }.settingsSearchAnchor("style-hdr")); slot += 1
         }
 
-        // The submenu group + Reset sit under a divider, wherever the knobs above end.
         let dividerBefore = slot
         rows.append(StyleRowSpec(slot: slot, title: "Shadow & Outline", kind: .submenu(summary: Text(SubtitleStyleEditorValues.edgeName(s)), open: { openScreen(.styleOutline) }))); slot += 1
         rows.append(StyleRowSpec(slot: slot, title: "Background", kind: .submenu(summary: s.background.isEnabled || s.glyphBackground.alpha > 0 ? Text("On") : Text("Off"), open: { openScreen(.styleBackground) }))); slot += 1
@@ -291,11 +256,6 @@ struct SubtitleStylePanel: View {
         }
     }
 
-    /// The Font picker: one selectable row per family, each rendered **in its own
-    /// typeface** (a touch larger than the value rows) so the list previews itself.
-    /// Selecting a font applies it and returns to the Style screen; the chosen
-    /// weight persists and is re-snapped to the new family's available weights by
-    /// the renderer and the Weight row.
     @ViewBuilder
     private var styleFontScreen: some View {
         let current = effectiveStyle.fontFamily
@@ -393,21 +353,13 @@ struct SubtitleStylePanel: View {
         }
     }
 
-    /// A SwiftUI `Font` that renders a family's name in that family's own Regular
-    /// face — named faces via their PostScript name, SF via the system font, and
-    /// SF Rounded via the rounded system design.
     private static func fontPreviewFont(for family: SubtitleFontFamily) -> Font {
-        // OpenDyslexic's wide, heavy letterforms already read large, so it gets a
-        // smaller preview; every other family is bumped up for a bolder, more
-        // legible list.
         let size: CGFloat = family == .openDyslexic ? 30 : 40
         if family.usesRoundedDesign { return .system(size: size, design: .rounded) }
         if let name = family.postScriptNameCandidates().first { return .custom(name, size: size) }
         return .system(size: size)
     }
 
-    /// Apple's edge style includes uniform outline. The independent custom
-    /// outline remains available; all values stay visible, even when disabled.
     private var styleOutlineRows: [StyleRowSpec] {
         let s = effectiveStyle
         var rows: [StyleRowSpec] = []
@@ -423,7 +375,6 @@ struct SubtitleStylePanel: View {
         return rows
     }
 
-    /// Background box: colour, its own opacity, corner radius and padding.
     private var styleBackgroundRows: [StyleRowSpec] {
         let s = effectiveStyle
         var rows: [StyleRowSpec] = [
@@ -440,17 +391,12 @@ struct SubtitleStylePanel: View {
         return rows
     }
 
-    /// True when a real (non-"Off") second subtitle track is currently selected,
-    /// so the main Style screen can label "Dual Subtitles" On/Off correctly.
     private var hasSecondaryTrack: Bool {
         if let secondaryPreview { return secondaryPreview.wrappedValue }
         guard let sel = model.secondarySubtitleOptions.first(where: { $0.isSelected }) else { return false }
         return sel.id != PlayerTrackOption.offID
     }
 
-    /// Dual subtitles: pick a second track to show a second line, then (optionally)
-    /// distinguish its look. The picker lists text tracks the overlay can draw
-    /// (excluding the primary); its styling rows appear only once a track is on.
     private var styleDualRows: [StyleRowSpec] {
         let s = effectiveStyle
         let secOptions = model.secondarySubtitleOptions
@@ -464,12 +410,6 @@ struct SubtitleStylePanel: View {
         let selected = secOptions.first(where: { $0.isSelected })
         let hasTrack = secondaryPreview?.wrappedValue
             ?? (selected != nil && selected?.id != PlayerTrackOption.offID)
-        // Base value = the selected option's label; when a real track is selected,
-        // annotate it with the live load status so the viewer can see whether it's
-        // fetching, has no lines in this file, or the sidecar was unavailable —
-        // instead of a silent blank second line. When the primary is a bitmap sub,
-        // dual mode is disallowed (a PGS/DVD line can't be positioned), so say so
-        // explicitly rather than the ambiguous "None available".
         let baseValue: Text
         if let format = model.secondarySubtitleImagePrimaryFormat {
             baseValue = Text(
@@ -506,10 +446,6 @@ struct SubtitleStylePanel: View {
             rows.append(StyleRowSpec(slot: slot, title: "Distinct Style", kind: .toggle(isOn: sec.differentiate, flip: { updateStyle { $0.secondary?.differentiate.toggle() } })).settingsSearchAnchor(
                 "dual-distinct", fallbackFor: sec.differentiate ? [] : ["dual-size", "dual-color"]
             )); slot += 1
-            // Size + Colour only take effect when the secondary uses a distinct
-            // style — otherwise the renderer mirrors the primary's size/colour
-            // (see SubtitleOverlayView). Hide them while Distinct Style is off so
-            // they're not dead controls.
             if sec.differentiate {
                 rows.append(numberRow(slot, "Size", options: Self.secondarySizeOptions, current: Int((sec.relativeScale * 100).rounded()), label: { Text(verbatim: "\($0)%") }) { v in updateStyle { $0.secondary?.relativeScale = Double(v) / 100 } }.settingsSearchAnchor("dual-size")); slot += 1
                 rows.append(colorRow(slot, "Color", options: Self.textColorOptions, current: sec.textColor, label: PlayerControlsFormatting.colorLabel) { c in updateStyle { $0.secondary?.textColor = c } }.settingsSearchAnchor("dual-color")); slot += 1
@@ -519,16 +455,6 @@ struct SubtitleStylePanel: View {
         return rows
     }
 
-    /// A short suffix annotating the selected second track with its live load
-    /// state. Always shows the outcome (loading / cue count / no lines /
-    /// unavailable) so a track that fetched cues but still won't draw is
-    /// distinguishable on-screen from one that genuinely returned nothing.
-    ///
-    /// Returns `Text`, not a `String`: "loading…"/"no lines"/"unavailable" are
-    /// Plozz's own copy, and "N cues" is a count that needs plural variations —
-    /// composing them into a plain string first (as this used to) would hide
-    /// that copy from the catalog. The leading "  ·  " separator is punctuation,
-    /// kept verbatim.
     private static func secondaryStatusSuffix(_ status: SecondarySubtitleStatus) -> Text {
         let separator = Text(verbatim: "  ·  ")
         switch status {
@@ -559,10 +485,6 @@ struct SubtitleStylePanel: View {
 
     // MARK: Row constructors
 
-    /// Numeric stepper row over an Int grid; preserves the displayed off-grid
-    /// value, snapping only the starting step index. Steps by a
-    /// signed number of grid indices and clamps at both ends (no wrap), so a fast
-    /// hold-to-accelerate run parks at Bottom/Top instead of jumping across.
     private func numberRow(_ slot: Int, _ title: LocalizedStringResource, options: [Int], current: Int, displayValue: Text? = nil, label: @escaping (Int) -> Text, apply: @escaping (Int) -> Void) -> StyleRowSpec {
         let n = options.count
         let idx = Self.nearestIndex(options, current)
@@ -575,7 +497,6 @@ struct SubtitleStylePanel: View {
         ))
     }
 
-    /// Cycle row over any small `Equatable` set; wraps at both ends.
     private func choiceRow<V: Equatable>(_ slot: Int, _ title: LocalizedStringResource, options: [V], current: V, displayValue: Text? = nil, label: @escaping (V) -> LocalizedStringResource, apply: @escaping (V) -> Void) -> StyleRowSpec {
         let n = options.count
         let idx = options.firstIndex(of: current) ?? 0
@@ -586,9 +507,6 @@ struct SubtitleStylePanel: View {
         ))
     }
 
-    /// Cycle row over a colour palette, matched by RGB so it recognises the current
-    /// swatch regardless of its alpha, and preserves that alpha on change (so the
-    /// separate opacity knobs stay independent of the colour choice).
     private func colorRow(_ slot: Int, _ title: LocalizedStringResource, options: [SubtitleColor], current: SubtitleColor, label: @escaping (SubtitleColor) -> String, apply: @escaping (SubtitleColor) -> Void) -> StyleRowSpec {
         let n = options.count
         let idx = options.firstIndex(where: { $0.red == current.red && $0.green == current.green && $0.blue == current.blue }) ?? 0
@@ -600,8 +518,6 @@ struct SubtitleStylePanel: View {
         ))
     }
 
-    /// Reads the mirror, applies the mutation, and routes the result through the
-    /// live-apply + persist funnel. Single write path for every appearance control.
     private func updateStyle(_ mutate: (inout SubtitleStyle) -> Void) {
         let next = SystemCaptionStyle.shared.editing(model.subtitleStyle, mutate)
         if next != model.subtitleStyle { actions.setSubtitleStyle(next) }
@@ -609,33 +525,22 @@ struct SubtitleStylePanel: View {
 
     // MARK: Option grids
 
-    // Precise, numeric option grids — no "low / high" buckets.
     private static let sizeOptions = SubtitleStyle.fontScalePercentages
     private static let positionOptions = SubtitleStyle.verticalPositionOptions.map {
         Int(($0 / SubtitleStyle.verticalPositionStep).rounded())
     }
-    /// Horizontal nudge as a signed percentage of the max offset (±25% of width);
-    /// 0 = centred. Lets subtitles dodge burned-in signage / letterbox furniture.
     private static let hOffsetOptions: [Int] = Array(stride(from: -100, through: 100, by: 5))
     private static let opacityOptions: [Int] = Array(stride(from: 20, through: 100, by: 5))
-    /// Public foreground/background/window alpha includes fully transparent.
     private static let alphaOptions: [Int] = Array(stride(from: 0, through: 100, by: 5))
-    /// Subtitle HDR white-point scale, shown as a percentage. Mirrors the model's
-    /// `hdrLuminanceScale` (0.2–1.0); only surfaced while HDR is live.
     private static let hdrBrightnessOptions: [Int] = Array(stride(from: 20, through: 100, by: 5))
     private static let thicknessOptions: [Int] = Array(stride(from: 0, through: 10, by: 1))
-    /// All public device edge styles, including uniform outline.
     private static let shadowStyleOptions: [SubtitleEdgeStyle] = [.none, .dropShadow, .raised, .depressed, .uniform]
-    /// Corner radius in points, then a large sentinel the box renderer clamps to a
-    /// perfect capsule (`UIBezierPath` caps the radius at half the shorter side),
-    /// so the top of the range always reads as "fully rounded" at any box size.
     private static let cornerFull = PlayerControlsFormatting.cornerFull
     private static let cornerOptions: [Int] = Array(stride(from: 0, through: 40, by: 2)) + [cornerFull]
     private static let paddingOptions: [Int] = Array(stride(from: 0, through: 40, by: 2))
     private static let gapOptions: [Int] = Array(stride(from: 0, through: 24, by: 2))
     private static let secondarySizeOptions: [Int] = Array(stride(from: 50, through: 100, by: 5))
     private static let textColorOptions: [SubtitleColor] = SubtitleColor.presets.map(\.color)
-    // RGB representatives (alpha handled by the Box Opacity knob).
     private static let boxColorOptions: [SubtitleColor] = [
         SubtitleColor(red: 0, green: 0, blue: 0, alpha: 1),
         SubtitleColor(red: 0.15, green: 0.15, blue: 0.15, alpha: 1),

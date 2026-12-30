@@ -41,16 +41,10 @@ public struct LiveTVPrototypePlayback {
     public let restorePlayer: @MainActor () async -> Bool
     public let stopPlayback: @MainActor () -> Void
     public let openLibraryItem: ((LibraryChannelItem) -> Void)?
-    /// The selected archive programme, or what is airing on the live channel now.
     public let program: LiveChannelProgramInfo?
-    /// What aired before it, for a stream whose rewind window reaches back past its start.
     public let earlierPrograms: [LiveChannelProgramInfo]
-    /// What is airing across the lineup, for the player's On Now tab. A closure
-    /// so the lineup is only walked when the tab is opened.
     public let onNow: @MainActor () -> [LiveChannelOnNowItem]
     public let tuneChannel: (String) -> Void
-    /// The EPG grid for the player's Guide card. Built here because the grid
-    /// belongs to the guide; the player only hosts it.
     public let guideOverlay: (LiveChannelGuideEmbedding) -> AnyView
 }
 
@@ -165,7 +159,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var scanBinding: LiveTVScanCatalogBinding
     @State private var showsScanSources = false
     @State private var pendingScanOfferSourceID: String?
-    /// Settings › Live TV › Preview after watching.
     @State private var previewAfterWatching = true
     #if os(tvOS)
     @State private var previewStyle: LiveTVPreviewStyle
@@ -183,7 +176,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @Environment(\.retainedFullscreenWorkspace) private var workspace
     #endif
     private let isActive: Bool
-    /// Reads the lineup while the destination is mounted but not yet shown.
     private let preloadsCatalog: Bool
     private let catalogStorageAvailable: Bool
     private let profileID: String
@@ -448,7 +440,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 AppBackground(palette: palette)
                 #endif
 
-                // Stable pane IDs retain renderers through single/multiple layouts and promotion.
                 ForEach(multiview.panes) { pane in
                     if let prepared = pane.preparation.current ?? pane.preparation.retainedForReplacement {
                         #if os(tvOS)
@@ -505,7 +496,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     #if os(iOS)
                     .frame(width: videoFrame.width, height: videoFrame.height)
                     #endif
-                    // The tvOS card clips its picture, leaving the native focus shadow unbounded.
                     #if !os(tvOS)
                     .clipShape(PrototypeVideoClip(
                         reflectionHeight: reflectionHeight,
@@ -515,7 +505,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                         cornerRadius: cornerRadius))
                     #endif
                     #if os(tvOS)
-                    // Outside the corner preview, allow the entire screen through (including native focus shadows).
                     .clipShape(.rect(cornerRadius: LiveTVGuidePanel.radius)
                         .inset(by: cornerPreview ? 0 : -max(backgroundFrame.width, backgroundFrame.height)))
                     .modifier(PrototypeVideoPlacement(frame:
@@ -541,8 +530,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     .zIndex(showingMultiview
                         ? (pane.id != multiview.primaryPaneID ? 1 : 0) : (expanded ? 1 : 0))
                     #else
-                    // The full-screen HUD's transparent middle otherwise occludes native card focus.
-                    // Setup reserves control space; expanded pictures stay below their controls.
+                    // The HUD's transparent center can still block native focus
+                    // on the cards beneath it.
                     .zIndex(showingMultiview && multiview.expandedPaneID == nil && pane.preparation.failure == nil
                         ? (pane.id != multiview.primaryPaneID ? 4 : 3)
                         : (expanded && !multiview.isEnabled && !slidesGuide ? 1 : 0))
@@ -620,7 +609,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 .offset(y: expanded && !reduceMotion ? geometry.size.height * 0.55 : 0)
                 #endif
                 #if os(tvOS)
-                // The embedded UIKit guide can retain remote focus after sliding offscreen.
+                // The UIKit guide can retain remote focus even after sliding
+                // offscreen.
                 .disabled(expanded && !multiview.isEnabled && guideHandoff != .dismissingGuide)
                 #else
                 .disabled(expanded || !isActive || showsPreviewIntroduction)
@@ -888,7 +878,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         )
     }
 
-    /// The order the viewer tuned from, falling back to the guide's own.
     private var tuningLineup: [LiveTVPrototypeChannel] {
         let visible = model.visibleChannels
         let visibleIDs = Set(visible.map(\.id))
@@ -897,8 +886,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         return sequenced.isEmpty ? visible : sequenced
     }
 
-    /// The channels after `channelID` in the order the viewer tuned from, with
-    /// what each is airing. The playing channel leads the row.
     private func onNowItems(around channelID: String) -> [LiveChannelOnNowItem] {
         let lineup = tuningLineup
         let ordered: [LiveTVPrototypeChannel]
@@ -1115,8 +1102,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     @ViewBuilder private var catalogPresentation: some View {
         #if os(tvOS)
-        // Preload the lineup without laying out the hidden guide during Home entry.
-        // The load stays on the same host, and a visited guide retains its scroll position.
         ZStack {
             if isActive || hasBeenActive || !legacyTV {
                 presentedContent
@@ -1137,8 +1122,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
         .onChange(of: model.channels.count) { _, _ in recordSourceDiagnostics(.guideState) }
         .onChange(of: sheet != nil) { _, _ in recordSourceDiagnostics(.sheetChanged) }
-        // Opening Live TV while a hidden preload is under way joins that load; it does not
-        // cancel and repeat it.
         .task(id: catalogActivation.taskID(reloadRequest: reloadRequest)) {
             await reloadCatalog()
         }
@@ -1149,8 +1132,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             await preparePendingPreview()
         }
         .task(id: playback.preparation.current?.channel.id) {
-            // The guide warms only what is on and ahead; the player's timeline
-            // also splits a live rewind window at what already aired.
             guard let channelID = playback.preparation.current?.channel.id else { return }
             await imports.reloadServerGuides(
                 channelIDs: [channelID],
@@ -1413,7 +1394,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             if !active {
                 if wasActive {
                     homeModel?.cancelRequest()
-                    // Where browsing was left is what the next open shows first.
                     if !model.channels.isEmpty { imports.saveLastSeen(from: model) }
                 }
                 enrollment.invalidate()
@@ -1437,7 +1417,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             HandoffDiagnostics.emit("LIVE_TV event=destinationActive active=\(active) channels=\(model.channels.count)")
             if active {
                 hasBeenActive = true
-                // The view may have been created long before it is shown; start from now.
                 model.synchronizeClock()
                 if guideOffset == 0, timelineOffset == 0 {
                     let current = LiveTVPrototypeImportModel.guideStart(at: model.now)
@@ -1489,8 +1468,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     @ViewBuilder
     private func guideContent(_ layout: PrototypePreviewLayout, canvasWidth: CGFloat) -> some View {
-        // Keep one guide mounted from loading through first focus. A disappearing
-        // loading guide can otherwise clear the loaded guide's confirmed focus.
         let catalogIsEmpty = model.channels.isEmpty && !isInitialCatalogLoading && sources?.hasLoaded != false
         let showsSourceEmptyState = catalogIsEmpty && libraryIssue == nil && libraryGuideIssue == nil
         ZStack(alignment: .topLeading) {
@@ -1713,8 +1690,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private var isInitialCatalogLoading: Bool {
         guard model.channels.isEmpty else { return false }
         if interruptedRequest == reloadRequest, catalogStorageAvailable { return false }
-        // An empty saved source list is not final while enrollment or library
-        // hydration/publication can still supply channels.
         if loadedRequest != reloadRequest || imports.catalogPhase == .loading
             || automaticChannels?.isWorking == true {
             return true
@@ -1829,13 +1804,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             return
         }
         guard homeModel.consume(request) else { return }
-        // Reuse the coordinator's explicit watch path, including mobile network
-        // policy, source approval, lease ownership and watched-only recents.
         tune(request.route.channelID, fromGuide: false)
     }
 
-    /// Before its first visit a preloading destination reads the lineup once; after that only
-    /// the visible destination loads, as before.
     private var catalogActivation: LiveTVCatalogActivation {
         LiveTVCatalogActivation(
             isActive: isActive, hasBeenActive: hasBeenActive,
@@ -2431,7 +2402,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     private func authorizesPlayback(_ prepared: LiveTVPreparedStream) -> Bool {
-        // Parent updates can discard new init candidates; use the installed State owners.
         let channel = prepared.channel
         guard isProfileAuthorized(), sources?.hasLoaded ?? true,
               channel.source != .plozz || libraryIsAuthorized(),
@@ -2498,9 +2468,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         return true
     }
 
-    /// Leaving fullscreen for the guide. Without Preview after watching the
-    /// channel stops rather than carrying on behind the guide, and auto-preview
-    /// leaves it alone until focus moves to another channel.
     private func leavePlaybackForGuide() {
         let prepared = playback.preparation.current ?? playback.preparation.retainedForReplacement
         let leaving = prepared?.channel.id
@@ -2530,8 +2497,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             return
         }
         #if os(tvOS)
-        // Exclude both native and custom shell navigation before UIKit presents
-        // its keyboard and claims focus.
         onExpandedChange(true)
         #endif
         searchOrigin = PrototypeSearchBookmark(
@@ -2617,7 +2582,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private func leaveSearchForChannel(_ id: String) {
         guard isSearching else { return }
         closeSearch()
-        // A result outside the previous category needs a guide sequence containing that channel.
         if !model.visibleChannels.contains(where: { $0.id == id }) {
             model.category = nil
         }
@@ -2777,8 +2741,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             HandoffDiagnostics.emit("LIVE_TV event=watchSelect playingBehindGuide=\(playingBehindGuide) slidesGuide=\(guideSlideID != nil)")
         }
         #endif
-        // Kick off playback preparation immediately; compute large channel-up/down sequences off
-        // @MainActor so scanning thousands of channels never delays player launch or load.
         playback.watch(id, origin: origin ?? selectedOrigin, expandsPlayer: expandsPlayer, archiveProgram: archiveProgram)
         if shouldUpdateSequence {
             cancelChannelSequenceTask()

@@ -2,7 +2,6 @@ import Foundation
 import CoreNetworking
 import Observation
 
-/// A held adjustment previews locally when the engine cannot apply it without seeking.
 public struct PlayerAudioSyncAdjustment {
     public static let range: ClosedRange<TimeInterval> = -10...10
     public static let liveRange: ClosedRange<TimeInterval> = -2...2
@@ -46,7 +45,6 @@ public struct PlayerAudioSyncAdjustment {
     }
 }
 
-/// Keeps feedback immediate while coalescing any seek/reload until input settles.
 @MainActor @Observable
 public final class PlayerAudioSyncEditor {
     public let range: ClosedRange<TimeInterval>

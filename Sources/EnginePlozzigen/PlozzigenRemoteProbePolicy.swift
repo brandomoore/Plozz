@@ -16,8 +16,6 @@ enum PlozzigenRemoteProbePolicy {
             && request.item.runtime.map { $0.isFinite && $0 > 0 } == true
             && request.audioTracks.contains { !$0.isExternal && $0.codec?.lowercased() == "truehd" }
         guard matroska || transportStream else { return false }
-        // Unresolved auxiliary streams can exhaust a full 50 MiB scan before
-        // playback. Retry with the full budget if required tracks are missing.
         options.probesize = 2 * 1024 * 1024
         options.maxAnalyzeDuration = 2 * 1_000_000
         return true
@@ -53,8 +51,8 @@ enum PlozzigenRemoteProbePolicy {
         }
     }
 
-    // One transport PID can expose both TrueHD and a packetless AC-3
-    // companion. Jellyfin omits the latter when numbering later tracks.
+    // A TrueHD PID can also expose a packetless AC-3 companion that Jellyfin skips when
+    // numbering subsequent tracks.
     private static func isExtraCompanion(_ extra: TrackInfo, in probe: SourceProbe, request: PlaybackRequest) -> Bool {
         guard request.hasTransportAudioInventory, extra.codec == "ac3", extra.channels == 0, extra.sampleRate == 0,
               !extra.isDefault, extra.id != request.preferredAudioTrackID, extra.id != request.compatibleAudioTrackID,

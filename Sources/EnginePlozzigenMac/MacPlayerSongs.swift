@@ -27,7 +27,6 @@ final class MacPlayerSongs {
         }
         switch state {
         case .playing:
-            // Hosted tests seed the same observable model without contacting Apple's catalog.
             guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
                   NSClassFromString("XCTestCase") == nil else { return }
             lifecycle.start(

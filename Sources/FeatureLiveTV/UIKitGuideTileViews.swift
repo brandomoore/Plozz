@@ -5,9 +5,6 @@ import FeatureLiveTVCore
 import SwiftUI
 import UIKit
 
-/// Pure UIKit channel station button shared across tvOS and iOS.
-/// Reuses CoreUI's `ChannelLogoUIKitLoader` (HeroLogoMemo + HeroLogoPipeline + ChannelLogoPlate)
-/// and constructs context menus lazily only when invoked.
 @MainActor
 final class UIKitGuideStationButton: UIButton {
     private(set) var target: LiveTVGuideFocusTarget = .channel("", section: .channels)
@@ -224,7 +221,6 @@ final class UIKitGuideStationButton: UIButton {
             configureRemoteLogo(url: channel.logoURL, prefersLight: environment.palette.isLight)
         }
 
-        // Accessibility (matches PrototypeGuideStation identifiers & values for tests/VoiceOver)
         #if os(tvOS)
         isAccessibilityElement = !isFocusGated
         #else
@@ -242,7 +238,6 @@ final class UIKitGuideStationButton: UIButton {
         setNeedsLayout()
     }
 
-    // Resolve spoken copy on demand, not for every tile during a guide refresh.
     override var accessibilityValue: String? {
         get {
             guard let snapshot, let environment else { return super.accessibilityValue }
@@ -489,9 +484,6 @@ final class UIKitGuideStationButton: UIButton {
     }
 }
 
-/// Pure UIKit reusable guide tile for BOTH programme slots and unscheduled/gap rows.
-/// Uses a plain UIView for elapsed progress shading (no GeometryReader) and builds
-/// context menus lazily on long-press.
 @MainActor
 final class UIKitGuideTileButton: UIButton {
     enum Kind: Equatable {
@@ -723,7 +715,6 @@ final class UIKitGuideTileButton: UIButton {
         let highContrast = environment.contrast == .increased
 
         if usesSystem {
-            // tvOS System card focus: direct bright accent highlight + contrasting text, zero animation lag
             if isFocusedNow {
                 fillView.backgroundColor = UIColor(palette.accent)
                 titleLabelView.textColor = UIColor(palette.onAccent)
@@ -740,7 +731,6 @@ final class UIKitGuideTileButton: UIButton {
             focusInnerBorderLayer.isHidden = true
             touchSelectionBorderLayer.isHidden = true
         } else {
-            // Custom tvOS outlined focus & iOS touch surface
             let solidFocus = isFocusedNow && (environment.reduceTransparency || highContrast)
             if solidFocus {
                 fillView.backgroundColor = UIColor(palette.accent)
@@ -825,7 +815,6 @@ final class UIKitGuideTileButton: UIButton {
         let b = bounds
         guard b.width > 0, b.height > 0 else { return }
 
-        // Clip the end of a normal rounded tile, rather than rounding both ends of a sliver.
         let extensionWidth = continuesBeforeStart ? 2 * cornerRadius : 0
         let shape = CGRect(x: environment?.isRTL == true ? 0 : -extensionWidth, y: 0,
                            width: b.width + extensionWidth, height: b.height)
@@ -848,7 +837,6 @@ final class UIKitGuideTileButton: UIButton {
     }
 
     private static func readableTitleWidth(_ title: String, font: UIFont) -> CGFloat {
-        // A complete short title is useful. Otherwise require two whole words before truncation.
         var words = 0
         var end = title.endIndex
         title.enumerateSubstrings(in: title.startIndex..<title.endIndex, options: [.byWords, .substringNotRequired]) {

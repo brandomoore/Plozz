@@ -1,16 +1,9 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// The Tailscale dot-grid logo, drawn with vector shapes (no bundled asset) so
-/// it scales crisply and adapts to the surrounding tint.
-///
-/// The mark is a 3×3 grid of dots: the middle row and the bottom-centre dot are
-/// solid, the remaining five are outline rings — matching Tailscale's wordmark
-/// glyph.
 struct TailscaleLogo: View {
     var color: Color = .primary
 
-    /// Grid positions (row, column) drawn as solid dots; the rest are rings.
     private static let solids: Set<[Int]> = [[1, 0], [1, 1], [1, 2], [2, 1]]
 
     var body: some View {

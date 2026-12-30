@@ -27,7 +27,6 @@ public struct BrowseRowHeading: View {
                     .accessibilityHidden(true)
             }
         }
-        // Keep the native hit target without making a loaded heading taller than its placeholder.
         if let action {
             label.hidden()
                 .overlay {

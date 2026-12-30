@@ -3,8 +3,6 @@ import AetherEngine
 import CoreModels
 
 enum PlozzigenStreamProbeExecutor {
-    /// Playback-adjacent header probes remain independent from opt-in detail
-    /// scans so enrichment cannot head-of-line block the existing header path.
     private static let headerQueue = DispatchQueue(
         label: "com.thatcube.Plozz.stream-probe.header",
         qos: .utility
@@ -49,19 +47,13 @@ enum PlozzigenStreamProbeExecutor {
         guard requirements.contains(.hdr10Plus), requirements.contains(.atmos) else {
             return (wholeProbePackets, 64)
         }
-        // Reserve HDR's eight-times foreign-packet fuse, but preserve up to 64
-        // useful Atmos decode packets. With default limits HDR costs at most 32,
-        // leaving 96 actual demux packets for Atmos (64 audio plus 32 foreign).
-        // Pathological interleaving may still hit the authoritative whole-probe
-        // cap; reserving Atmos's entire theoretical fuse would lose late JOC.
         let targetPackets = wholeProbePackets / 8
         let hdr = min(4, targetPackets / 2)
         return (hdr, min(64, wholeProbePackets - hdr * 8))
     }
 
-    /// All detail work shares one serial native-call slot. Cancelling the
-    /// awaiting task never releases that slot before FFmpeg and final transport
-    /// shutdown have both ended.
+    /// Cancelling the waiting task doesn't stop FFmpeg. Keep the serial slot until the native
+    /// call and final transport shutdown both finish.
     static func runDetailProbe(
         reader: any IOReader,
         formatHint: String? = nil,
@@ -127,7 +119,6 @@ enum PlozzigenStreamProbeExecutor {
                                 completion.cancellation
                             )
                         } catch {
-                            // Never include a resolved URL or arbitrary native error text.
                             let reason = (error as? ProbeError)?.errorDescription
                                 ?? (error is CancellationError ? "cancelled" : "engine")
                             HandoffDiagnostics.emit("sourceProbe FAILED stage=probe reason=\(reason)")
@@ -141,9 +132,6 @@ enum PlozzigenStreamProbeExecutor {
                         completion.finish(probe)
                         shutdownFinished.signal()
                     }
-                    // This is the dedicated blocking queue, not a cooperative
-                    // executor. Keep its admission slot while async transport
-                    // reads/leases drain, including after waiter cancellation.
                     shutdownFinished.wait()
                 }
             }
@@ -177,7 +165,8 @@ enum PlozzigenStreamProbeExecutor {
                 self.timer = timer
                 return (false, nil)
             }
-            // Dispatch sources must be activated even if cancellation won attach.
+            // Dispatch sources require activation even when cancellation wins the race
+            // to attach.
             timer.resume()
             if immediate.0 {
                 timer.cancel()
@@ -190,8 +179,6 @@ enum PlozzigenStreamProbeExecutor {
         }
 
         func stop() {
-            // Retain real-work ownership in the queue closure. Only interrupt I/O
-            // here; final transport shutdown must join after the native call.
             cancellation.cancel()
             budget.cancel()
             interrupt()

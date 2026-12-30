@@ -3,9 +3,8 @@ import CoreModels
 import SwiftUI
 import UIKit
 
-/// One low-frequency sampler per opted-in row, with no observable render state.
-/// Native clipping matters: a realized LazyHStack card is not necessarily visible,
-/// and Showcase's vertical viewport lives outside the row's SwiftUI hosting tree.
+/// A realized lazy card can still be clipped by Showcase's vertical viewport outside the row's
+/// SwiftUI hierarchy.
 @MainActor
 final class MediaRowExposureTracker: NSObject {
     private let anchors = NSHashTable<MediaRowExposureAnchorView>.weakObjects()

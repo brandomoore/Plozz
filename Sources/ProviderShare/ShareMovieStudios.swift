@@ -2,14 +2,11 @@ import CoreModels
 import Foundation
 import SQLite3
 
-/// Owned by one catalog actor; never shared across databases or reopened handles.
 final class ShareStudioFacetCache {
     var snapshot: (writes: Int64, dataVersion: Int64, names: [String])?
 }
 
 extension CatalogReadQueries {
-    // Start from persisted studio fields, not every asset or every metadata field.
-    // As on the movie grid, only the representative file's winning field is visible.
     private static let studioMembership = """
         SELECT \(CatalogConnection.searchMovieID) AS movie_id, a.sort_title,
                trim(name.value) AS studio
@@ -36,8 +33,8 @@ extension CatalogReadQueries {
     func movieStudios(matching query: String, cache: ShareStudioFacetCache) throws -> [LibraryStudio] {
         guard normalizedMetadataReady, !query.isEmpty, let db = connection.db else { return [] }
         try Task.checkCancellation()
-        // total_changes covers this writer; data_version covers commits on other connections.
-        // Consecutive keystrokes need only the distinct names, never a library re-read.
+        // SQLite's total_changes sees only this connection's writes, while data_version
+        // detects commits by other connections.
         let writes = sqlite3_total_changes64(db)
         var dataVersion: Int64?
         connection.query("PRAGMA data_version") { dataVersion = sqlite3_column_int64($0, 0) }

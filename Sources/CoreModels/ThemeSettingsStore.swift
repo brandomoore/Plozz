@@ -1,10 +1,6 @@
 import Foundation
 import Observation
 
-/// Persists the selected `AppTheme` across launches in standard `UserDefaults`.
-///
-/// Theme and gradient preference use profile-scoped UserDefaults and participate
-/// in the existing profile-settings transfer. There is no cross-app sharing.
 public protocol ThemeSettingsStoring: Sendable {
     func load() -> AppTheme
     func save(_ theme: AppTheme)
@@ -17,9 +13,6 @@ public final class ThemeSettingsStore: ThemeSettingsStoring, @unchecked Sendable
     private let key: String
     private let gradientKey: String
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the legacy un-suffixed key; other profiles pass their
-    ///   `Profile.id`.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.key = SettingsKey.scoped("com.plozz.appTheme", namespace: namespace)
@@ -50,9 +43,6 @@ public final class ThemeSettingsStore: ThemeSettingsStoring, @unchecked Sendable
     }
 }
 
-/// Observable wrapper so SwiftUI settings screens can two-way bind and have the
-/// chosen theme persisted + broadcast to the view tree. Mirrors
-/// `CaptionSettingsModel`.
 @MainActor
 @Observable
 public final class ThemeSettingsModel {

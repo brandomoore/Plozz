@@ -31,7 +31,6 @@ private struct RequestSourceView: UIViewRepresentable {
 }
 #endif
 
-/// Only the pressed control anchors the choices, even when multiple rows share submission state.
 public struct MediaRequestButton<Label: View>: View {
     #if os(iOS)
     @Environment(\.mediaRequestAnchor) private var anchor

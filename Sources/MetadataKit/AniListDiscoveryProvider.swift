@@ -8,8 +8,6 @@ public enum AniListDiscoveryError: Error, Equatable, Sendable {
     case graphQL
 }
 
-/// Public anime discovery. Profile source selection keeps this opt-in.
-/// One GraphQL request combines bounded trending and current-season pages.
 public struct AniListDiscoveryProvider: HeroDiscoveryProviding {
     public let source: HeroDiscoverySource = .anilist
     public let isEnabled: Bool

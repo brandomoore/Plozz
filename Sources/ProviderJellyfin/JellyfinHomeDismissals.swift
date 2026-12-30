@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Jellyfin has no native Next Up exclusion. Store only the excluded episode
-/// and its play timestamp, never a copy of the server's watch history.
 struct JellyfinHomeDismissals: Sendable {
     struct Snapshot: DurableLocalStateValue {
         static let durableLocalStateSchemaID = "com.plozz.jellyfin-home-dismissals.v1"

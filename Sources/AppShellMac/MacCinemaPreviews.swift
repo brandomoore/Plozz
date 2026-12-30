@@ -17,8 +17,6 @@ extension MacSession {
     }
 }
 
-/// A pre-show is part of the pending play intent. It never owns a feature
-/// session, history reporter, track memory, or playlist position.
 @MainActor @Observable
 final class MacCinemaPreviews {
     private(set) var player: MacPlayer?
@@ -178,7 +176,6 @@ final class MacCinemaPreviews {
             return try MacPlayer(url: url, title: clip.title, request: playback, provider: provider,
                                  settings: settings, subtitles: owner.subtitles)
         } catch {
-            // A cancelled negotiation must still release any late server lease.
             onRelease(Task { await playback.release(on: provider) })
             throw error
         }

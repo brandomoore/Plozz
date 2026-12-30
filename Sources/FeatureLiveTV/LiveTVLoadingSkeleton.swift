@@ -3,7 +3,6 @@ import CoreUI
 import FeatureLiveTVCore
 import SwiftUI
 
-/// The storage-opening stage uses the same geometry as the retained guide.
 public struct LiveTVLoadingSkeleton: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzNavigationContentInset) private var navigationInset

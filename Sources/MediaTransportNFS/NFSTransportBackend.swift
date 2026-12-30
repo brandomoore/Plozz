@@ -3,8 +3,6 @@ import Foundation
 import MediaTransportCore
 import TransportNFS
 
-/// One directory/file entry as seen by the NFS backend, before it is mapped to
-/// the neutral ``RemoteFileEntry``.
 struct NFSBackendEntry: Sendable, Equatable {
     let name: String
     let kind: RemoteFileEntryKind
@@ -13,22 +11,12 @@ struct NFSBackendEntry: Sendable, Equatable {
     var changeToken: String? = nil
 }
 
-/// The seam between the `MediaTransportCore` adapter and the pure-Swift
-/// ``NFSClient``. Mirrors `SMBTransportBackend`: the real implementation talks to
-/// a live mount, while tests inject a stub so the adapter/session/filesystem/
-/// byte-source can be proven without a socket.
 protocol NFSTransportBackend: Sendable {
-    /// Resolves the mount (portmap → mountd → root handle) and opens the NFS
-    /// channel. `nfsPort` overrides the nfsd port (explicit `nfs://host:port`).
     func connect(host: String, exportPath: String, nfsPort: UInt16?) async throws
-    /// Proves the mounted root is a browsable directory.
     func validate() async throws
     func list(relativePath: String) async throws -> [NFSBackendEntry]
     func stat(relativePath: String) async throws -> NFSBackendEntry
     func readSmallFile(relativePath: String, maximumBytes: Int) async throws -> Data
-    /// Opens a random-access byte source on a dedicated connection. The
-    /// representation carries the expected size + mtime the source revalidates
-    /// on every read.
     func openSource(
         relativePath: String,
         representation: RemoteFileRepresentation
@@ -36,8 +24,6 @@ protocol NFSTransportBackend: Sendable {
     func shutdown() async
 }
 
-/// Live NFS backend backed by ``NFSClient`` / ``NFSMountSession``. An `actor`
-/// guards the single mount session it owns.
 actor NFSClientBackend: NFSTransportBackend {
     private var session: NFSMountSession?
 
@@ -99,8 +85,6 @@ actor NFSClientBackend: NFSTransportBackend {
         guard attributes.size <= UInt64(maximumBytes) else {
             throw MediaTransportError.invalidInput(reason: "small-file bound exceeded")
         }
-        // A 0-byte file (empty .nfo/subtitle/playlist) is valid — return empty
-        // rather than issuing a zero-length READ, matching the SMB/WebDAV contract.
         guard attributes.size > 0 else { return Data() }
         return try await session.read(handle: handle, offset: 0, length: Int(attributes.size))
     }
@@ -114,8 +98,6 @@ actor NFSClientBackend: NFSTransportBackend {
         guard attributes.isRegularFile else {
             throw MediaTransportError.invalidInput(reason: "NFS source target is not a file")
         }
-        // NFS change detection is mtime-based (see ShareProvider.networkFileLocator);
-        // the reader revalidates size + mtime on every read.
         guard representation.identity.kind == .modificationTime,
               let expectedModifiedAt = representation.identity.modifiedAt else {
             throw MediaTransportError.unsupportedRange(
@@ -123,8 +105,6 @@ actor NFSClientBackend: NFSTransportBackend {
             )
         }
         let byteSize = representation.size
-        // Each cursor opens its OWN reader (own connection) via this factory, so
-        // cancelling one cursor never disturbs a sibling.
         let readerFactory: @Sendable () async throws -> NFSFileReader = {
             try await session.openReader(
                 handle: handle,
@@ -147,9 +127,6 @@ actor NFSClientBackend: NFSTransportBackend {
         return session
     }
 
-    /// Maps an NFS file type to the neutral kind. Symlinks and special files are
-    /// dropped (return nil) — a read-only media share serves regular files and
-    /// directories; following symlinks would need READLINK the client doesn't do.
     static func remoteKind(_ type: NFSFileType) -> RemoteFileEntryKind? {
         switch type {
         case .directory: return .directory
@@ -163,11 +140,6 @@ actor NFSClientBackend: NFSTransportBackend {
     }
 }
 
-/// Maps ``NFSError`` (and stray errors) onto the neutral ``MediaTransportError``
-/// vocabulary. A stale handle or a vanished file becomes `.sourceChanged`,
-/// permission/auth problems stay terminal, and everything else degrades to a
-/// transport/protocol fault — so `ShareTransportBrowser` never retry-loops on a
-/// permanent failure.
 func mapNFSError(_ error: Error) -> MediaTransportError {
     if let transportError = error as? MediaTransportError {
         return transportError
@@ -180,10 +152,6 @@ func mapNFSError(_ error: Error) -> MediaTransportError {
     }
     switch nfsError {
     case .connectionFailed(let detail):
-        // Journal the underlying NWError: "Connection refused", "Operation not
-        // permitted" (iOS Local Network privacy denied), and "No route to host"
-        // (VPN/routing) all collapse to transport(-1) otherwise, which makes a
-        // field failure unattributable.
         HandoffDiagnostics.emit(
             "nfs CONNECT_FAILED \(HandoffDiagnostics.redactedDetail(detail))"
         )
@@ -199,8 +167,6 @@ func mapNFSError(_ error: Error) -> MediaTransportError {
             ? .authentication(reason: "NFS RPC credentials rejected")
             : .transport(code: -2)
     case .rpcUnsupported:
-        // Permanent: the server accepted the call and rejected it on grounds
-        // retrying can't fix (program/proc unavailable, version/args mismatch).
         return .unsupportedCapability("NFS RPC procedure")
     case .representationChanged:
         return .sourceChanged(reason: "NFS file changed since scan")
@@ -211,9 +177,8 @@ func mapNFSError(_ error: Error) -> MediaTransportError {
     case .mountFailed(let status):
         switch status {
         case .accessDenied, .perm:
-            // The most common cause on tvOS: the export requires a privileged
-            // (reserved) source port the sandbox can't bind. Surfaced as a
-            // permission failure the onboarding layer reports actionably.
+            // An export can deny access because it requires a privileged source port
+            // that the tvOS sandbox cannot bind.
             return .permissionDenied
         case .noEntry, .notDirectory:
             return .invalidInput(reason: "NFS export path not found")

@@ -1,7 +1,5 @@
 import Foundation
 
-/// How often a saved programme guide is brought up to date while the app is open.
-/// `off` updates it only when Live TV asks for listings.
 public enum LiveTVGuideUpdateInterval: Int, CaseIterable, Sendable {
     case off = 0
     case hourly = 1
@@ -10,7 +8,6 @@ public enum LiveTVGuideUpdateInterval: Int, CaseIterable, Sendable {
     case twelveHours = 12
     case daily = 24
 
-    /// The longest a saved guide is reused; nil leaves that to the guide's own lifetime.
     public var seconds: TimeInterval? { self == .off ? nil : TimeInterval(rawValue) * 3_600 }
 }
 
@@ -18,7 +15,6 @@ public enum LiveTVPreviewStyle: String, CaseIterable, Sendable {
     case behindGuide, topRight, off
 }
 
-/// Profile-scoped preferences that control how Live TV channels are presented.
 public struct LiveTVViewSettings: Equatable, Sendable {
     public var startsWithCategories: Bool
     public var sortByName: Bool
@@ -30,9 +26,7 @@ public struct LiveTVViewSettings: Equatable, Sendable {
     public var favoritesOnly: Bool
     public var guideOnly: Bool
     public var wifiOnly: Bool
-    /// Keep the channel playing in the guide after leaving fullscreen.
     public var previewAfterWatching: Bool
-    /// Show the Recently watched row at the top of the guide.
     public var showsRecentChannels: Bool
     public var guideUpdateInterval: LiveTVGuideUpdateInterval
 
@@ -82,17 +76,12 @@ public protocol LiveTVViewSettingsStoring: Sendable {
     func save(_ settings: LiveTVViewSettings)
 }
 
-/// Persists Live TV view preferences as independent typed values.
-///
-/// Each key is profile-scoped so changing channel presentation for one household
-/// profile does not affect another profile.
 public final class LiveTVViewSettingsStore: LiveTVViewSettingsStoring, @unchecked Sendable {
     public static let didChange = Notification.Name("com.plozz.liveTV.view.didChange")
     static let sortByNameKey = "com.plozz.liveTV.view.sortByName"
     static let cleanChannelNamesKey = "com.plozz.liveTV.view.cleanChannelNames"
     static let autoPreviewKey = "com.plozz.liveTV.view.autoPreview"
     static let previewStyleKey = "com.plozz.liveTV.view.previewStyle"
-    // Earlier builds could save a style inferred from the old Yes/No answer.
     static let hasChosenPreviewStyleKey = "com.plozz.liveTV.view.hasChosenPreviewStyle"
     static let keepWatchingWhileBrowsingKey = "com.plozz.liveTV.view.keepWatchingWhileBrowsing"
     static let favoritesOnlyKey = "com.plozz.liveTV.view.favoritesOnly"
@@ -118,8 +107,6 @@ public final class LiveTVViewSettingsStore: LiveTVViewSettingsStoring, @unchecke
     private let startsWithCategoriesKey: String
     private let guideUpdateIntervalKey: String
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses un-suffixed keys; other profiles pass their `Profile.id`.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.sortByNameKey = SettingsKey.scoped(Self.sortByNameKey, namespace: namespace)

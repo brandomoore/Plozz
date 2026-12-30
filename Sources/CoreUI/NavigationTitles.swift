@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// Resolves presentation names without changing destination or provider identity.
 @MainActor
 public struct NavigationTitles: DynamicProperty {
     @Environment(NavigationStyleSettingsModel.self) private var navigation: NavigationStyleSettingsModel?

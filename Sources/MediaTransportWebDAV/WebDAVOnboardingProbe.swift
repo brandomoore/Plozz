@@ -10,11 +10,8 @@ import Security
 import CryptoKit
 #endif
 
-/// A folder discovered while browsing a WebDAV server during onboarding.
 public struct WebDAVOnboardingFolder: Equatable, Sendable, Identifiable {
-    /// Absolute, server-rooted path (percent-decoded, normalized). Also the id.
     public let path: String
-    /// Display name (the last path segment).
     public let name: String
     public var id: String { path }
 
@@ -24,7 +21,6 @@ public struct WebDAVOnboardingFolder: Equatable, Sendable, Identifiable {
     }
 }
 
-/// Typed onboarding failures, mapped to friendly copy by the view model.
 public enum WebDAVOnboardingError: Error, Equatable, Sendable {
     case invalidURL
     case notSecure           // a reusable credential over plain http
@@ -37,18 +33,12 @@ public enum WebDAVOnboardingError: Error, Equatable, Sendable {
     case cancelled
 }
 
-/// The outcome of a TLS preflight against an `https` origin.
 public enum WebDAVTrustPreflight: Equatable, Sendable {
-    /// The system already trusts this server's certificate chain — no pin needed.
     case systemTrusted
-    /// The certificate isn't system-trusted (e.g. self-signed). The captured
-    /// leaf SHA-256 is offered for explicit user approval (trust-on-first-use).
     case needsApproval(sha256: Data)
-    /// Couldn't reach the server to evaluate trust.
     case unreachable
 }
 
-/// The trust decision to use for a WebDAV request during onboarding.
 public enum WebDAVOnboardingTrust: Equatable, Sendable {
     case system
     case pinnedLeaf(sha256: Data)
@@ -61,20 +51,13 @@ public enum WebDAVOnboardingTrust: Equatable, Sendable {
     }
 }
 
-/// Network operations the WebDAV onboarding flow needs, behind a protocol so the
-/// view model is unit-testable with a stub (the real implementation is validated
-/// end-to-end on a physical device against a real server).
 public protocol WebDAVOnboardingProbing: Sendable {
-    /// Preflight TLS for an `https` URL, capturing an untrusted leaf's SHA-256
-    /// for approval. Never transfers data over an unverified channel.
     func preflightTrust(url: URL) async -> WebDAVTrustPreflight
-    /// Bounded `PROPFIND` Depth:0 proving the URL names a WebDAV collection.
     func validate(
         url: URL,
         credential: WebDAVCredential,
         trust: WebDAVOnboardingTrust
     ) async -> Result<Void, WebDAVOnboardingError>
-    /// `PROPFIND` Depth:1 → the child collections (folders) at `path`.
     func listFolders(
         url: URL,
         path: String,
@@ -83,9 +66,6 @@ public protocol WebDAVOnboardingProbing: Sendable {
     ) async -> Result<[WebDAVOnboardingFolder], WebDAVOnboardingError>
 }
 
-/// Real probe backed by the `MediaTransportHTTP` primitives. Uses a fresh
-/// ephemeral registry per call (onboarding has no account/vault yet), and a
-/// dedicated capturing delegate for the trust-on-first-use preflight.
 public struct WebDAVOnboardingProbe: WebDAVOnboardingProbing {
     private let registryFactory: @Sendable () -> TransportSessionRegistry
 
@@ -96,9 +76,6 @@ public struct WebDAVOnboardingProbe: WebDAVOnboardingProbing {
     init(registryFactory: @escaping @Sendable () -> TransportSessionRegistry) {
         self.registryFactory = registryFactory
     }
-    // A fixed, arbitrary trust revision for onboarding sessions: onboarding
-    // builds a throwaway registry per call, so the revision only needs to be
-    // internally consistent between the key and the pinned policy.
     private static let onboardingTrustRevision = UUID(
         uuid: (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
     )
@@ -175,10 +152,8 @@ public struct WebDAVOnboardingProbe: WebDAVOnboardingProbing {
                     let trimmed = entry.resolvedPath.hasSuffix("/") && entry.resolvedPath.count > 1
                         ? String(entry.resolvedPath.dropLast())
                         : entry.resolvedPath
-                    // `resolvedPath` is percent-DECODED; carry the folder path
-                    // in percent-ENCODED form (what WebDAVRoot and the persisted
-                    // baseURL's percentEncodedPath both expect), with a decoded
-                    // display name.
+                    // DAV returns decoded paths, but both `WebDAVRoot` and the
+                    // saved base URL expect percent-encoded paths.
                     let name = trimmed.split(separator: "/").last.map(String.init) ?? trimmed
                     return WebDAVOnboardingFolder(path: Self.percentEncodedPath(fromDecoded: trimmed), name: name)
                 }
@@ -199,17 +174,10 @@ public struct WebDAVOnboardingProbe: WebDAVOnboardingProbing {
         )
     }
 
-    /// RFC 3986 unreserved characters; everything else in a path segment is
-    /// percent-encoded. Unreserved chars are equivalent encoded or not, so this
-    /// canonical re-encoding round-trips a decoded path back to a valid,
-    /// server-equivalent percent-encoded one.
     private static let unreservedPathCharacters = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
     )
 
-    /// Re-encodes a percent-DECODED, normalized path (segments contain no `/`)
-    /// into a percent-ENCODED path safe to assign to `URLComponents
-    /// .percentEncodedPath` and to feed `WebDAVRoot(rawPath:)`.
     public static func percentEncodedPath(fromDecoded decoded: String) -> String {
         let segments = decoded.split(separator: "/", omittingEmptySubsequences: true)
         guard !segments.isEmpty else { return "/" }
@@ -247,11 +215,6 @@ public struct WebDAVOnboardingProbe: WebDAVOnboardingProbing {
 }
 
 #if canImport(Security)
-/// A one-shot URLSession delegate for the trust preflight: on the server-trust
-/// challenge it evaluates system trust, and if that fails it captures the leaf
-/// certificate's SHA-256 and **cancels** the connection (no data is ever
-/// transferred over an unverified channel — the fingerprint is surfaced for
-/// explicit out-of-band user approval).
 private final class LeafCapturingDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let host: String
     private let completion: @Sendable (WebDAVTrustPreflight) -> Void
@@ -299,7 +262,6 @@ private final class LeafCapturingDelegate: NSObject, URLSessionDataDelegate, @un
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        // If no trust challenge fired (e.g. connection refused), report unreachable.
         finish(.unreachable)
         session.invalidateAndCancel()
     }

@@ -1,51 +1,14 @@
 import Foundation
 
-/// Assigns every indexed source **one** canonical identity for the title it belongs
-/// to, in a single authoritative pass over the whole index.
-///
-/// ## Why a pass, and not a per-item walk
-///
-/// The index's membership walk
-/// (``IdentityIndexSnapshot/sources(forIdentities:kind:anchorTitle:anchorYear:)``)
-/// filters candidate sources against **the asking item's** title/year. That is exactly
-/// right for "which servers can I play this from", but it is *not* an equivalence
-/// relation, so it cannot define a canonical name. Take three sources bridged by
-/// shared ids:
-///
-/// ```
-/// A = "Scream 6" 2023, ids { imdb:tt1 }
-/// B = "Scream"  (no year), ids { imdb:tt1, tmdb:5 }
-/// C = "Scream 7" 2025, ids { tmdb:5 }
-/// ```
-///
-/// Asked from A the walk yields `{A, B}` (C contradicts A); asked from B, `{A, B, C}`
-/// (B has no year, so nothing contradicts); asked from C, `{B, C}`. Three members,
-/// three different "components" — "the minimum of the component" is three different
-/// questions. Worse, the walk's frontier is *identities*: `tmdb:5` enters A's frontier
-/// through B before C is ever examined, so a naive minimum would hand A and C the same
-/// name and silently undo the split guard.
-///
-/// This pass instead does what ``MediaItemMerger`` does for whole items: union by
-/// shared identity, then **refine** each component into sub-groups of mutually
-/// non-contradicting members using the same external-ID and title/year conflict
-/// primitives. In the example that yields `{A, B}` and `{C}` (or `{A}` and `{B, C}`
-/// depending on order — either way A and C are never named the same), and each refined
-/// group gets a deterministic identity without reusing another group's label.
-///
-/// The result is a table, so a lookup is O(1) instead of a per-item graph walk with
-/// two set allocations and a sort — which matters because card, search, related and
-/// person-credit paths each classify hundreds of items per wave.
+/// A source missing a year can bridge two conflicting titles. Per-item walks are not transitive and
+/// cannot define a canonical group.
 public enum TitleComponentLabeller {
-    /// - Returns: `source.id` → the canonical ``MediaIdentity`` of its refined,
-    ///   kind-scoped component.
     public static func label(
         byIdentity: [MediaIdentity: [IndexedSource]],
         bySource: [String: [MediaIdentity]]
     ) -> [String: MediaIdentity] {
         guard !byIdentity.isEmpty else { return [:] }
 
-        // Deterministic source ordering: refinement is greedy and order-sensitive, and
-        // dictionary iteration order is per-process random.
         var sourcesByID: [String: IndexedSource] = [:]
         for (_, sources) in byIdentity {
             for source in sources where sourcesByID[source.id] == nil {
@@ -72,13 +35,11 @@ public enum TitleComponentLabeller {
             let a = find(lhs)
             let b = find(rhs)
             guard a != b else { return }
-            // Deterministic winner so components are identical across launches.
             if a < b { parent[b] = a } else { parent[a] = b }
         }
 
-        // Union by shared identity, **kind-scoped**: TMDb/TVDb reuse one integer id
-        // space across movies and series (movie 550 ≠ tv 550), so an unscoped union
-        // could bridge two unrelated movies through a same-id series.
+        // TMDb and TVDb can assign the same number to an unrelated movie and series, so
+        // union only within one media kind.
         for identity in byIdentity.keys.sorted(by: { stableKey($0) < stableKey($1) }) {
             let sources = byIdentity[identity] ?? []
             var firstByKind: [MediaItemKind: String] = [:]
@@ -128,9 +89,6 @@ public enum TitleComponentLabeller {
         return result
     }
 
-    /// Greedy partition of one union component into sub-groups whose members do not
-    /// positively contradict each other. Mirrors ``MediaItemMerger/refineComponent(_:)``
-    /// using the index's lean title/year facts and reverse identity map.
     static func refine(
         _ members: [IndexedSource],
         bySource: [String: [MediaIdentity]]
@@ -164,9 +122,6 @@ public enum TitleComponentLabeller {
         )
     }
 
-    /// The deterministic minimum identity across a refined group's members. A strong
-    /// external id anywhere in the group suppresses weak title evidence, so a
-    /// component is never named after a mutable title while a catalogue id exists.
     static func canonicalIdentity(
         for group: [IndexedSource],
         bySource: [String: [MediaIdentity]],

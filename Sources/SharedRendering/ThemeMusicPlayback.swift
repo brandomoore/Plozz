@@ -15,8 +15,8 @@ private struct ThemeMusicDetailAllowedKey: EnvironmentKey {
     static let defaultValue = true
 }
 
-/// A render-time scope paired with a live provider resolver. The resolver must
-/// reject a changed profile, excluded account, or effective credential identity.
+/// The live resolver must reject a changed profile, excluded account or changed credential identity
+/// even if the render-time scope was valid.
 public struct ThemeMusicPlaybackAuthorization {
     public let id: String?
     let provider: @MainActor (String) -> (any MediaProvider)?

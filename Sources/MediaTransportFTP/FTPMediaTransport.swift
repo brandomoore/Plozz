@@ -2,9 +2,6 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 
-/// Credential-free FTP connection target derived from the session key's
-/// endpoint. Port defaults by security policy when the endpoint omits one:
-/// implicit FTPS → 990, everything else → 21.
 struct FTPConnectionTarget: Sendable, Equatable {
     let scheme: String
     let host: String
@@ -22,17 +19,9 @@ struct FTPConnectionTarget: Sendable, Equatable {
     }
 }
 
-/// Constructs an (unconnected) backend for a target + configuration. The DI
-/// seam: production builds an ``FTPNetworkBackend``; tests build an in-memory
-/// fake so the whole filesystem/adapter/byte-source path runs offline.
 typealias FTPBackendMaker =
     @Sendable (FTPConnectionTarget, FTPMediaTransportConfiguration) -> any FTPBackend
 
-/// FTP/FTPS `MediaTransportAdapter`. A stateless struct whose `connect`
-/// produces a session owning its own control channel; per-playback cursors get
-/// their own isolated backends. Mirrors `WebDAVMediaTransportAdapter` /
-/// `SMBMediaTransportAdapter` exactly — the only new code is the protocol
-/// backend it composes.
 public struct FTPMediaTransportAdapter: MediaTransportAdapter, Sendable {
     public let transportIdentifier: String
 
@@ -67,9 +56,6 @@ public struct FTPMediaTransportAdapter: MediaTransportAdapter, Sendable {
             throw MediaTransportError.unsupportedCapability("transport")
         }
 
-        // The provider owns the MediaTransportError contract (see the typealias
-        // doc); its errors propagate unchanged so a permanent credential
-        // failure stays terminal rather than being reclassified as transient.
         let configuration = try configurationProvider(key.accountID, key.credentialRevision)
         let target = try FTPConnectionTarget(endpoint: key.endpoint, security: configuration.security)
 
@@ -124,21 +110,9 @@ final class FTPMediaTransportSession: MediaTransportSession, @unchecked Sendable
     }
 
     func shutdown() async {
-        // Closes the primary browse/scan control channel. Per-cursor playback
-        // backends are owned + drained by their source leases independently.
         await primary.shutdown()
     }
 
-    /// A root `stat` over the primary control channel. FTP is stateful — login,
-    /// `TYPE I`, UTF-8 and the working directory all live on that one control
-    /// connection, and `connect` refuses to run twice — so a dropped socket can
-    /// NOT be healed in place the way NFS's stateless handles allow. Reporting
-    /// the death here is the recovery: the registry evicts this session and the
-    /// adapter builds a fresh, re-authenticated one.
-    ///
-    /// Only the primary is probed. Per-cursor playback backends are owned and
-    /// drained by their own source leases, so a session with active leases is
-    /// never probed at all (see `MediaTransportConnection.isHealthy`).
     func isHealthy() async -> Bool {
         do {
             _ = try await primary.stat(path: rootPath)
@@ -188,8 +162,6 @@ final class FTPMediaTransportFileSystem: MediaTransportExternalPlaybackFileSyste
         components.scheme = "ftp"
         components.host = externalTarget.host
         components.port = externalTarget.port
-        // VLC strips one slash: a second preserves the absolute server path,
-        // rather than selecting a different file under the login directory.
         let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         guard let path = ("/" + absolute).addingPercentEncoding(
             withAllowedCharacters: unreserved.union(CharacterSet(charactersIn: "/"))
@@ -240,13 +212,6 @@ final class FTPMediaTransportFileSystem: MediaTransportExternalPlaybackFileSyste
     }
 
     func probe() async throws -> MediaTransportProbe {
-        // Advertise honestly: seek (random access) requires the server to affirm
-        // restart (authenticated FEAT or a successful REST probe). A server
-        // without it can still list + read whole small files, but is not seekable
-        // — advertised as `.bounded`, so
-        // playback that needs seeking is truthfully gated (fail-closed policy,
-        // mirroring WebDAV's per-file ETag enforcement). Per-file confirmation
-        // happens at `openSource`.
         let supportsRestart = await primary.supportsRestart()
         return MediaTransportProbe(
             capabilities: try MediaTransportCapabilities(
@@ -315,17 +280,11 @@ final class FTPMediaTransportFileSystem: MediaTransportExternalPlaybackFileSyste
         }
         let absolute = try FTPPathPolicy.absolutePath(root: rootPath, relative: locator.relativePath)
         do {
-            // Fail closed when the server can't do restart/ranged reads: the file
-            // lists + stats fine but is not seekable, so it's not playable (the
-            // FTP analogue of WebDAV rejecting a representation without a strong
-            // ETag).
             guard await primary.supportsRestart() else {
                 throw MediaTransportError.unsupportedRange(
                     reason: "FTP server does not support REST (not seekable)"
                 )
             }
-            // Re-validate against the current server state before committing to
-            // playback, so a file changed since the scan fails fast.
             let current = try await primary.stat(path: absolute)
             guard current.kind == .file, let size = current.size else {
                 throw MediaTransportError.sourceChanged(reason: "FTP file no longer a file")

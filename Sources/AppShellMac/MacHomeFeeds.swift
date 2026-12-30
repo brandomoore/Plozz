@@ -12,8 +12,6 @@ extension MacLibrary {
     }
 }
 
-/// One activation owns the UI publications. Feed selection, ordering, history
-/// membership and persistence are shared with the other Home surfaces.
 @MainActor @Observable
 final class MacHomeFeeds {
     var recent: [MediaItem] = []
@@ -39,7 +37,6 @@ final class MacHomeFeeds {
     private(set) var nextMDBListRefresh: Date?
 
     func noteMDBListLoad(now: Date = Date()) {
-        // Reopening Home can reuse cached pages. Don't extend their deadline.
         if nextMDBListRefresh == nil {
             nextMDBListRefresh = now.addingTimeInterval(MDBListHomeContext.refreshInterval)
         }
@@ -66,7 +63,6 @@ final class MacHomeFeeds {
         guard root.active, !Task.isCancelled, preparedRevision != revision, heroRefresh.revision == revision else { return }
         preparedRevision = revision
         exposureStore = store
-        // Freeze ranking between refreshes; showing a slide must not move it.
         let seed = heroFreshness?.sessionSeed ?? .random(in: .min ... .max)
         heroFreshness = HeroFreshnessSnapshot(history: history, sessionSeed: seed)
     }
@@ -146,7 +142,6 @@ final class MacHomeFeeds {
         return loader
     }
 
-    /// The player drawer and unsaved custom rows can request a feed hidden on Home.
     func snapshot(_ kind: HomeRowKind, in root: MacLibrary, visibility: HomeLibraryVisibility) async throws -> FanoutResult<[MediaItem]> {
         let accounts = root.serverFeedAccounts
         let revision = root.revision
@@ -233,7 +228,6 @@ final class MacHomeFeeds {
         if denied || !authorized {
             await HomeContentPrewarmer.shared.replaceRows(nil, in: store)
         } else if result.failures.isEmpty {
-            // Never bootstrap progress or playback ownership from yesterday's history.
             let content = HomeContent(latest: result.content.latest, libraries: result.content.libraries,
                                       recentlyAddedCandidates: result.content.recentlyAddedCandidates)
             await HomeContentPrewarmer.shared.replaceRows(content, in: store)
@@ -263,7 +257,6 @@ final class MacHomeFeeds {
             } else if update.sourceFailures[.libraries]?[key] != nil { owner.libraries = [] }
         }
         if request.history {
-            // A superseding refresh must not resurrect a source that already returned empty.
             if update.sourceHistory != nil || !update.loadingRows.contains(.continueWatching) {
                 previousHistory = update.sourceHistory?.filter { allowed.contains($0.key) } ?? [:]
                 lastVisibility = visibility

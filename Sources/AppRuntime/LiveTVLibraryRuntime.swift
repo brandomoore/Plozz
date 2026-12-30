@@ -36,7 +36,6 @@ private final class LiveTVLibraryAuthority {
     }
 }
 
-/// Shared by the active profile's guide and source editor, not by another profile.
 @MainActor
 @Observable
 public final class LiveTVLibraryRuntime {
@@ -214,7 +213,6 @@ public final class LiveTVLibraryRuntime {
         }
         refreshTask?.cancel()
         let taskID = UUID()
-        // The guide and Sources share this work; either view disappearing must not revoke the other's catalog.
         let task = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }
             await self.performRefresh(accounts: accounts)
@@ -418,8 +416,6 @@ public final class LiveTVLibraryRuntime {
         unavailableAccountIDs: Set<String>
     ) -> LibraryChannelError? {
         if let serviceIssue { return serviceIssue }
-        // Discovery also checks servers not used by any generated channel.
-        // Their failure must not be presented as a broken IPTV channel.
         let affected = definitions.contains { definition in
             definition.isEnabled && definition.revisions.last?.recipe.libraries.contains {
                 unavailableAccountIDs.contains($0.accountID)

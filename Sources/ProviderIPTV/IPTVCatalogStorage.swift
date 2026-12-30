@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 import SQLite3
 
-/// Coordinates cache maintenance with connections, including off-main SQLite teardown.
 public enum IPTVCatalogStorage {
     public static var cacheDirectory: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -53,8 +52,8 @@ public enum IPTVCatalogStorage {
         return Set(names).sorted().map { directory.appendingPathComponent($0) }
     }
 
-    /// The caller must hold its account-mutation lock and supply a complete credential inventory.
-    /// Recent unowned files may be between successful sign-in and account persistence.
+    /// Hold the account mutation lock and supply all credentials. A recent unowned file may
+    /// belong to a sign-in whose account is not yet saved.
     public static func removeUnreferenced(
         _ catalogs: [URL], retaining identities: Set<UUID>, removed: Set<UUID>,
         now: Date = Date(), retryAfterClose: @escaping @Sendable () -> Void
@@ -82,15 +81,12 @@ public enum IPTVCatalogStorage {
                     deferredRemoval[key] = retryAfterClose
                     continue
                 }
-                // Remove the main file last so an interrupted cleanup remains discoverable.
                 for file in files.reversed() { try FileManager.default.removeItem(at: file) }
                 deferredRemoval.removeValue(forKey: key)
             }
         }
     }
 
-    /// Uses SQLite recovery, never unlinking journals belonging to a saved catalogue.
-    /// No account lock is held during potentially large checkpoint I/O.
     @discardableResult
     public static func reclaimJournal(at url: URL) throws -> Bool {
         retain(url)
@@ -109,7 +105,6 @@ public enum IPTVCatalogStorage {
             closed = status == SQLITE_OK
             if status != SQLITE_OK { PlozzLog.networking.error("IPTV maintenance close failed sqlite=\(status)") }
         }
-        // Load the schema so SQLite discovers the WAL before checkpointing.
         guard sqlite3_exec(db, "PRAGMA schema_version", nil, nil, nil) == SQLITE_OK else {
             throw IPTVError.storage
         }

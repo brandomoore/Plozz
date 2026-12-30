@@ -1,6 +1,5 @@
 import Foundation
 
-/// Failure-only library evidence for explicit diagnostic submissions.
 public final class LibraryDiagnosticJournal: Sendable {
     public static let shared = LibraryDiagnosticJournal()
     private let buffer = DiagnosticRecordBuffer<Facts>()

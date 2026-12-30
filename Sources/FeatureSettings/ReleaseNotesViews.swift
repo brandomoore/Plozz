@@ -284,9 +284,6 @@ private struct ReleaseNotesSectionView: View {
                         ReleaseNotesBullet(item: item.text)
                     }
                 }
-                // tvOS scrolls by moving focus. Bounded multi-note chunks create
-                // fewer stops than one-per-bullet while keeping every stop short
-                // enough for the scroll view to reveal completely.
                 .focusable()
                 .focusEffectDisabled()
             }

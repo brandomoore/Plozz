@@ -19,7 +19,6 @@ public extension MediaDownloadDestination {
     }
 }
 
-/// The compact bulk-action group above the unified season list.
 public struct SeriesDownloadActions<Downloads: View>: View {
     private let hasDownloads: Bool
     private let canRequestSeasons: Bool

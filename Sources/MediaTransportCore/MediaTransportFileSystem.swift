@@ -70,36 +70,22 @@ public protocol MediaTransportBrowsing: Sendable {
 public protocol MediaTransportFileSystem: MediaTransportBrowsing {
     func validate() async throws
     func probe() async throws -> MediaTransportProbe
-    /// May perform bounded I/O to establish a locator identity. Ordinary stat
-    /// remains metadata-only, including for nonseekable sidecars and artwork.
     func statForOpening(relativePath: String) async throws -> RemoteFileEntry
     func readSmallFile(relativePath: String, maximumBytes: Int) async throws -> Data
     func openSource(for locator: NetworkFileLocator) async throws -> MediaTransportSourceLease
 }
 
-/// An explicit, bounded handoff that preserves the locator's identity and proves
-/// the player can fetch the URL without app-owned cookies, trust overrides or a
-/// local relay. A supported player may receive the share's password in the URL.
-/// Returned URLs may contain credentials or grants; never persist or log them.
+/// External playback URLs may contain a share password or access grant. Never log or persist them.
 public protocol MediaTransportExternalPlaybackFileSystem: MediaTransportFileSystem {
     func externalPlaybackURL(for locator: NetworkFileLocator, player: ExternalPlayer) async throws -> URL
 }
 
-/// Explicit opt-in to bounded, source-lease preparation. Implementations
-/// must honor cancellation, bound their I/O and memory, and return an unclaimed
-/// lease (no cursor), preserving its validation and persistent-reuse policy.
-/// A failed preparation must drain any partially opened source.
 public protocol MediaTransportPreparingFileSystem: MediaTransportFileSystem {
     func prepareSource(for locator: NetworkFileLocator) async throws -> MediaTransportSourceLease
 
-    /// Performs fresh authorization and representation/size validation. This is
-    /// not a cached stat: a mismatch must throw rather than reuse prepared bytes.
     func revalidatePreparedSource(for locator: NetworkFileLocator) async throws
 }
 
-/// Optional incremental lane. Opening pins the source and its validation mode;
-/// additional warming uses a borrowed source and may be interrupted for Play.
-/// The legacy prepareSource contract remains fully warmed and unchanged.
 public protocol MediaTransportPreparationWarmingFileSystem: MediaTransportPreparingFileSystem {
     func openPreparationSource(for locator: NetworkFileLocator) async throws -> MediaTransportSourceLease
     func warmPreparedSource(

@@ -5,7 +5,6 @@ import CoreNetworking
 import CoreUI
 import SwiftUI
 
-/// The bottom card's tabs. Guide's card is the EPG grid, taller than the rest.
 enum LiveChannelCardTab: Hashable, CaseIterable {
     case info, onNow, guide
 
@@ -36,19 +35,6 @@ enum LiveChannelCardTab: Hashable, CaseIterable {
     }
 }
 
-/// The expanded live channel's transport, built from the VOD player's parts.
-///
-/// Same stack as `PlayerControls`, bottom-up: the card, the tab row
-/// (Info · On Now · Guide), the timeline, and the title with its button
-/// badges. The card is a permanent member of the stack and the whole cluster is
-/// parked by ONE offset — the VOD transport's rule 2 — so the reveal moves as a
-/// unit. The track menus float in a layer of their own above the badges, so they
-/// can never cover the timeline.
-///
-/// Remote: the timeline is the hub, as the scrub bar is for VOD. Select plays or
-/// pauses, Up reaches the badges, Down lands on the last card tab and opens its
-/// card. Channels change on the remote's Channel Up / Down buttons, handled by
-/// the player rather than here.
 struct LiveChannelOverlay: View {
     @Environment(\.playerTabletopControls) private var tabletop
     let title: String // l10n:content — provider-supplied channel name
@@ -58,7 +44,6 @@ struct LiveChannelOverlay: View {
     let channelID: String
     let input: LiveChannelInput
     let program: LiveChannelProgramInfo?
-    /// The guide's programmes before `program`, for a rewind window reaching past its start.
     let earlierPrograms: [LiveChannelProgramInfo]
     let libraryItem: LibraryChannelItem?
     let openLibraryItem: ((LibraryChannelItem) -> Void)?
@@ -67,12 +52,9 @@ struct LiveChannelOverlay: View {
     let behindLiveSeconds: TimeInterval
     let canPause: Bool
     let canGoLive: Bool
-    /// How far back the stream's own window reaches, when it can be seeked through.
     let seekWindowSeconds: TimeInterval?
     var seekWithoutPausing = true
-    /// Step through the window by a signed number of seconds (remote left/right).
     let onSeekBy: (TimeInterval) -> Void
-    /// Land a set distance behind live (a drag along the touch timeline).
     let onSeekBehindLive: (TimeInterval) -> Void
     @FocusState.Binding var focus: LiveChannelControl?
     let onClose: () -> Void
@@ -81,25 +63,17 @@ struct LiveChannelOverlay: View {
     let onGoLive: () -> Void
     let onNext: () -> Void
     let onMultiview: (() -> Void)?
-    /// The EPG grid for the Guide card; nil hides the tab.
     let guideContent: ((LiveChannelGuideEmbedding) -> AnyView)?
-    /// The remote's Guide button asked for the Guide card.
     let pendingGuideOpen: Bool
     let consumeGuideOpen: () -> Void
-    /// The Guide card is showing, so its grid — not this layer — owns focus.
     let onGuideCardChange: (Bool) -> Void
     let loadOnNow: @MainActor () -> [LiveChannelOnNowItem]
     let onTuneChannel: ((String) -> Void)?
     let tracks: LiveChannelPlayerModel
-    /// The VOD player's Playback Info overlay, toggled from the Info card.
     let diagnosticsEnabled: Bool
     let toggleDiagnostics: () -> Void
-    /// True while the controls must stay up until the viewer dismisses them: a
-    /// track menu, or the pill row with its card. Only the plain transport
-    /// (title, badges, timeline) idles out.
     let onTracksPresentationChange: (Bool) -> Void
     let onControlActivity: () -> Void
-    /// Touch only: a tap on the bare video with nothing open to put away.
     let onDismissControls: () -> Void
     var archiveSkipIntervals: @MainActor () -> (backward: SkipInterval, forward: SkipInterval) = {
         (PlaybackSettings.default.skipBackwardInterval, PlaybackSettings.default.skipForwardInterval)
@@ -124,9 +98,6 @@ struct LiveChannelOverlay: View {
     #else
     @State private var menuReturnFocus: LiveChannelControl?
     #endif
-    /// The VOD player's options panel, fed the channel's tracks: its model, the
-    /// Subtitles screen it shows, its remembered heights, the Menu press that
-    /// steps it back, and the focus inside it.
     @State private var trackOptions = PlayerControlsModel(audioDelayRange: PlayerAudioSyncAdjustment.liveRange)
     @Environment(NightShiftSettingsModel.self) private var circadian: NightShiftSettingsModel?
     @State private var subtitleScreen: PlayerControls.SubtitleScreen = .tracks
@@ -146,46 +117,28 @@ struct LiveChannelOverlay: View {
     @State private var panelBackRequest = 0
     @FocusState private var panelFocus: PlayerControls.FocusSlot?
     @State private var cardOpen = false
-    /// The tab the card draws, kept while it parks so it leaves showing what
-    /// the viewer was looking at, and reopened by the next Down.
     @State private var cardTab: LiveChannelCardTab = .info
     @State private var onNowItems: [LiveChannelOnNowItem] = []
-    /// Whether the grid should take focus on the playing channel as it opens.
     @State private var guideGrabsFocus = false
-    /// When a pill last took native focus while the card was up; nil once
-    /// focus has gone into the card. Arms the exit strip and Up press — read
-    /// from the pill's own focus, since the shared state lags it (see
-    /// `tabFocused`).
     @State private var tabFocusedAt: Date?
     @State private var focusedPill: LiveChannelCardTab?
     @State private var badgesTop: CGFloat = 0
     @State private var layerBottom: CGFloat = 0
-    /// Touch: the overlay's own box, which sizes the cards (see `touchMetrics`).
     @State private var availableSize: CGSize = .zero
-    /// A swipe or drag through the rewind window: where it would land, drawn on
-    /// the timeline before anything seeks.
     @State private var scrub = LiveChannelTimelineScrub()
     @State private var scrubBehind: TimeInterval?
-    /// A swipe's tail can arrive as a move command; it is not a 10 s step.
     @State private var scrubEndedAt: Date?
-    /// The scrub preview above the playhead, and the position still to fetch
-    /// while one fetch is under way (newest wins).
     @State private var scrubThumbnail: CGImage?
     @State private var scrubThumbnailWanted: TimeInterval?
     @State private var scrubThumbnailTask: Task<Void, Never>?
-    /// A finger is on the remote's touch surface: its move commands are the
-    /// swipe, which drags the playhead, never a 10 s step.
     @State private var scrubPanActive = false
     @State private var flickCommitTask: Task<Void, Never>?
-    /// The timeline's own native focus, from its button style. `focus` can lag
-    /// it (the shared state follows the pills; see `tabFocused`).
     @State private var timelineFocused = false
     #if os(iOS)
     @Environment(\.scenePhase) private var scenePhase
     @State private var touchViewportSize: CGSize = .zero
     #endif
 
-    /// Touch, stood up: the cards take their compact, shorter forms.
     private var isTouchPortrait: Bool {
         #if os(iOS)
         availableSize.width > 0 && availableSize.width < availableSize.height
@@ -209,8 +162,6 @@ struct LiveChannelOverlay: View {
                 }
             }
             #endif
-            // A finger held still is still scrubbing: keep the transport up
-            // until it lifts, which is what confirms the position.
             .task(id: scrubBehind != nil) {
                 guard scrubBehind != nil else { return }
                 while !Task.isCancelled, scrubBehind != nil {
@@ -328,8 +279,6 @@ struct LiveChannelOverlay: View {
         }
         #else
         ZStack(alignment: .top) {
-            // Measured as a sibling so it is the same box the menu layer is laid
-            // out in (VOD transport rule 1).
             Color.clear
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                     layerBottom = $0.maxY
@@ -367,8 +316,6 @@ struct LiveChannelOverlay: View {
     private static var cardBottomPad: CGFloat { max(0, horizontalMargin - bottomMargin) }
     private var cardLift: CGFloat { cardHeight + Self.cardBottomPad + Self.cardGap }
 
-    /// Every card shares VOD's height except the guide, which needs room for
-    /// several rows. The pill row rises with it rather than covering it.
     private var cardHeight: CGFloat {
         #if os(tvOS)
         cardTab == .guide ? 540 : metrics.cardHeight
@@ -384,7 +331,6 @@ struct LiveChannelOverlay: View {
         #if os(tvOS)
         reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.5)
         #else
-        // VOD's touch card curve (`PlayerTouchCardStrip.cardCurve`).
         .easeInOut(duration: 0.24)
         #endif
     }
@@ -410,8 +356,6 @@ struct LiveChannelOverlay: View {
         .ignoresSafeArea()
     }
 
-    /// Only what has nowhere better to live: the library title shortcut, and on
-    /// touch the close control a remote's Menu button provides.
     private var topBar: some View {
         HStack(spacing: tabletop ? 8 : 18) {
             #if os(iOS)
@@ -453,9 +397,6 @@ struct LiveChannelOverlay: View {
         .padding(.top, 60)
         .opacity(cardOpen ? 0 : 1)
         #else
-        // Level with the host's PiP / AirPlay row, which is laid out
-        // beside the close button (see `touchTopBarInset`). Stays up with a
-        // card open: a finger has no Menu button to back out with.
         .padding(.top, Self.touchTopBarInset)
         #endif
         .plozzFocusSection()
@@ -471,7 +412,6 @@ struct LiveChannelOverlay: View {
                     .reportSubtitleControlsFrame(
                         in: tracks.subtitles.controlsLayout, region: .timeline, isVisible: !cardOpen && !styleEditing
                     )
-                    // Steps aside for the card, in place, so nothing reflows.
                     .opacity(cardOpen ? 0 : 1)
                     .allowsHitTesting(!cardOpen)
                 tabRow
@@ -488,7 +428,6 @@ struct LiveChannelOverlay: View {
                 .offset(y: cardOpen ? 0 : Self.cardCatchUp)
                 .disabled(!cardOpen)
         }
-        // THE reveal: one transform over a fixed stage (VOD rule 2).
         .offset(y: cardOpen ? 0 : cardLift)
         .animation(revealClock, value: cardOpen)
         .padding(.horizontal, Self.horizontalMargin)
@@ -510,8 +449,6 @@ struct LiveChannelOverlay: View {
         }
     }
 
-    /// The VOD title block, live flavoured: the channel line sits where the
-    /// episode line does, the programme where the series title does.
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
@@ -565,8 +502,6 @@ struct LiveChannelOverlay: View {
     private func libraryTitleButton(_ button: some View) -> some View {
         #if os(iOS)
         if isCompactWidth || tabletop {
-            // A stood-up phone has no width for the title beside the host's
-            // presentation controls; the glyph says what it opens.
             button
                 .labelStyle(.iconOnly)
                 .font(.headline)
@@ -591,7 +526,6 @@ struct LiveChannelOverlay: View {
 
     // MARK: Track options (the VOD player's panel)
 
-    /// Everything the options panel shows, as one value to follow.
     private struct TrackOptionsSource: Equatable {
         var volumeBoost: PlayerVolumeBoost
         var audio: [MediaTrack]
@@ -622,8 +556,6 @@ struct LiveChannelOverlay: View {
         #endif
     }
 
-    /// The channel's tracks as the VOD menus list them (`TrackMenuBuilder`: the
-    /// same labels, and an Off row for subtitles), with the live style.
     private func syncTrackOptions(_ source: TrackOptionsSource) {
         guard !tracks.engine.isSessionReloading else { return }
         trackOptions.audioOptions = TrackMenuBuilder.audioOptions(
@@ -644,7 +576,6 @@ struct LiveChannelOverlay: View {
         trackOptions.subtitleDelayAdjustable = tracks.subtitles.supportsPrimaryTimingOffset
         trackOptions.subtitleDelaySeconds = tracks.subtitles.offset
         #endif
-        // A live channel has nothing to search.
         trackOptions.subtitleDownload.canSearch = false
     }
 
@@ -677,8 +608,6 @@ struct LiveChannelOverlay: View {
         return actions
     }
 
-    /// The Style editor (or one of its screens) is up: as in VOD, the panel
-    /// pins to the top and the transport steps aside so the subtitles show.
     private var styleEditing: Bool {
         openMenu == .subtitles && subtitleScreen.isStyleFamily
     }
@@ -695,7 +624,6 @@ struct LiveChannelOverlay: View {
                 availableSize.height - Self.horizontalMargin
                     - (styleEditing ? Self.horizontalMargin : menuBottomInset)
             ),
-            // A live channel draws one subtitle line.
             offersDualSubtitles: false,
             playbackScreen: $playbackScreen, videoZoom: tracks.videoZoom,
             audioScreen: $audioScreen, additionalPlaybackRows: multiviewRows
@@ -706,8 +634,6 @@ struct LiveChannelOverlay: View {
     }
     #endif
 
-    // Let tvOS recover directly to the opener when the focused menu row disappears.
-    // Otherwise the much wider timeline wins the native recovery before the badge.
     private func menuReturnLocksOut(_ control: LiveChannelControl) -> Bool {
         #if os(tvOS)
         if let returningMenu { return returningMenu.control != control }
@@ -748,7 +674,6 @@ struct LiveChannelOverlay: View {
     }
     #endif
 
-    /// Subtitles once the stream offers any, as VOD.
     private var showsSubtitles: Bool { !tracks.subtitleTracks.isEmpty }
     private var showsZoom: Bool {
         tracks.engine.capabilities.contains(.videoZoom) && !tracks.continuesExternally
@@ -766,7 +691,6 @@ struct LiveChannelOverlay: View {
     }
     #endif
 
-    /// VOD's track-control badges, plus the live-only actions.
     private var badges: some View {
         HStack(spacing: 20) {
             if canGoLive {
@@ -817,16 +741,12 @@ struct LiveChannelOverlay: View {
         )
         .opacity(cardOpen ? 0 : 1)
         .plozzFocusSection()
-        // GLOBAL, so the reading includes the cluster's parking offset.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
-            // Frozen while the card is up: nothing can open a menu then, and
-            // republishing through the reveal would rewrite state every frame.
             if !cardOpen { badgesTop = top }
         }
     }
 
     #if os(tvOS)
-    // Successful moves stay native. Down exits the whole row, not just More.
     private func recoverMoveFromToolbar(_ direction: MoveCommandDirection) {
         guard openMenu == nil, !cardOpen else { return }
         let destination: LiveChannelControl
@@ -862,18 +782,11 @@ struct LiveChannelOverlay: View {
         #endif
     }
 
-    /// The open track menu, resting just above the badges that opened it.
-    ///
-    /// Its own layer rather than an overlay on the badges: an overlay is sized
-    /// and placed from the badges' box, and a menu taller than that box ended
-    /// up hanging down over the timeline.
     @ViewBuilder
     private var menuLayer: some View {
         if let openMenu {
             #if os(tvOS)
             VStack(spacing: 0) {
-                // Style pins to the TOP, as VOD's does, so its height changes
-                // extend downward; every other menu rests above its buttons.
                 if !styleEditing { Spacer(minLength: 0) }
                 optionsPanel(openMenu)
                 if styleEditing { Spacer(minLength: 0) }
@@ -925,7 +838,6 @@ struct LiveChannelOverlay: View {
                 if focused { leftTabRow() } else { resetScrub() }
             })
             .background(timelineScrubPan)
-            // VOD's left/right skip, through the stream's own rewind window.
             .onMoveCommand { direction in
                 guard seekWindowSeconds != nil, !scrubPanActive,
                       scrubEndedAt.map({ Date().timeIntervalSince($0) > 0.5 }) ?? true else { return }
@@ -1006,7 +918,6 @@ struct LiveChannelOverlay: View {
     }
 
     #if os(tvOS)
-    /// The remote's touch surface scrubs while the timeline holds focus.
     private var timelineScrubPan: some View {
         LiveChannelTimelineScrubPan(
             isEnabled: timelineFocused && seekWindowSeconds != nil && openMenu == nil && !cardOpen,
@@ -1025,7 +936,6 @@ struct LiveChannelOverlay: View {
                     seekWithoutPausing: seekWithoutPausing, isPaused: phase == .paused,
                     contactDuration: contactDuration
                 )
-                // Undecided or vertical leaves any pending position where it is.
                 if let behind = scrub.behindLive {
                     onControlActivity()
                     scrubBehind = behind
@@ -1052,7 +962,6 @@ struct LiveChannelOverlay: View {
     }
     #endif
 
-    /// One remote press through the rewind window.
     static let seekStep: TimeInterval = 10
 
     private func timelineSelected() {
@@ -1081,9 +990,6 @@ struct LiveChannelOverlay: View {
         scrubBehind = nil
     }
 
-    /// Fetches the preview for where the scrub is now. A fetch in flight runs
-    /// to completion (its segment is cached for the way back) and the next one
-    /// starts from wherever the scrub has moved to by then.
     private func scrubMoved(_ behind: TimeInterval?) {
         guard let behind else {
             scrubThumbnailTask?.cancel()
@@ -1106,20 +1012,14 @@ struct LiveChannelOverlay: View {
         }
     }
 
-    /// The preview variant's own width (`LiveHLSScrubThumbnails`): sharp in
-    /// the box without upscaling the frame first.
     static let scrubThumbnailPixels = 640
 
     // MARK: Tabs
 
-    /// VOD's tab row: the card tabs switch the card on focus, like a segmented
-    /// control; Guide opens the guide.
     private var tabRow: some View {
         HStack(spacing: 20) {
             ForEach(availableTabs, id: \.self) { tab in
                 Button { toggleCard(tab) } label: {
-                    // The label reports the tab's own native focus, so the card
-                    // follows focus without waiting for a Select press.
                     FocusReporting { focused in
                         if focused {
                             tabFocused(tab)
@@ -1127,8 +1027,6 @@ struct LiveChannelOverlay: View {
                             tabFocusedAt = .now
                         } else if focusedPill == tab {
                             focusedPill = nil
-                            // Gone into the card (the guide grid reports
-                            // nothing), not along the row or onto the strip.
                             DispatchQueue.main.async {
                                 if focusedPill == nil, focus != .cardExit { tabFocusedAt = nil }
                             }
@@ -1137,9 +1035,6 @@ struct LiveChannelOverlay: View {
                         Text(tab.title)
                     }
                 }
-                    // Applied as a style, as VOD's tab row does, so it reads the
-                    // player's environment: with glass off for performance the
-                    // tabs frost along with every panel and card.
                     .buttonStyle(PlayerTabButtonStyle(
                         focused: focusedPill == tab, selected: cardOpen && cardTab == tab
                     ))
@@ -1153,12 +1048,10 @@ struct LiveChannelOverlay: View {
             Spacer(minLength: 20)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Rides as an overlay so it adds no layout of its own.
         .overlay(alignment: .top) { cardExitGuide }
         .plozzFocusSection()
-        // Only presses made ON the row reach here — the card is a sibling —
-        // but the press that moved focus onto a pill can arrive after that
-        // focus, so the pill must have settled before Up counts.
+        // tvOS can deliver the Up press that moved focus onto a pill after the pill gains
+        // focus. Do not treat that press as an exit.
         .plozzMoveCommand { direction in
             guard direction == .up, cardOpen, let tabFocusedAt,
                   Date.now.timeIntervalSince(tabFocusedAt) > 0.3 else { return }
@@ -1166,21 +1059,12 @@ struct LiveChannelOverlay: View {
         }
     }
 
-    /// Something for Up to land on above the open card's tab row.
-    ///
-    /// With the card up everything above the row steps aside — faded and
-    /// disabled — so tvOS had nowhere to move and Up did nothing; only Menu
-    /// got back. Focus landing here closes the card and returns to the
-    /// timeline (see `focusChanged`). VOD's `infoExitGuide`, same reasoning:
-    /// act on where focus lands, not on the press.
     @ViewBuilder
     private var cardExitGuide: some View {
         #if os(tvOS)
         if cardExitGuideActive {
-            // A button reporting its own native focus, like the pills: the
-            // shared focus state alone never registered the landing.
             Button(action: exitCard) {
-                // Not `Color.clear`: UIKit won't focus a fully transparent view.
+                // UIKit cannot focus a fully transparent view.
                 Color.black.opacity(0.001)
                     .frame(height: 8)
                     .frame(maxWidth: .infinity)
@@ -1195,16 +1079,10 @@ struct LiveChannelOverlay: View {
         #endif
     }
 
-    /// Only while focus is on the pill row, so Up from inside the card stops
-    /// on a pill first.
     private var cardExitGuideActive: Bool {
         cardOpen && openMenu == nil && tabFocusedAt != nil
     }
 
-    /// With the card closed only the tab it last showed is in the focus order,
-    /// so Down from the timeline has exactly one place to land — VOD's
-    /// `entryFocusTarget`, made structural. Open, the whole row is reachable.
-    /// Touch has no focus order to narrow.
     private func isFocusable(_ control: LiveChannelControl) -> Bool {
         guard openMenu == nil else { return false }
         #if os(tvOS)
@@ -1240,14 +1118,10 @@ struct LiveChannelOverlay: View {
         .frame(height: cardHeight)
     }
 
-    /// The EPG grid in the Info card's container — the same panel surface,
-    /// padding and corner as every other card, so the Guide reads as one of
-    /// them rather than a grid laid straight over the picture.
     private func guideCard(_ content: (LiveChannelGuideEmbedding) -> AnyView) -> some View {
         guideGrid(content)
             .padding(metrics.contentPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            // Concentric with the panel: its radius less the padding inside it.
             .clipShape(RoundedRectangle(
                 cornerRadius: max(0, metrics.panelCornerRadius - metrics.contentPadding), style: .continuous
             ))
@@ -1269,12 +1143,10 @@ struct LiveChannelOverlay: View {
             },
             focusesPlayingChannel: guideGrabsFocus
         ))
-        // A fresh grid when the Guide button asks for focus.
         .id(guideGrabsFocus)
         #if os(iOS)
         grid
         #else
-        // The grid runs on below the card; fade it out rather than cut it off.
         grid.mask {
             LinearGradient(
                 stops: [
@@ -1295,35 +1167,24 @@ struct LiveChannelOverlay: View {
         case .cardTab(let tab):
             tabFocused(tab)
         case .timeline, .audio, .subtitles, .goLive, .playback, .openLibraryTitle:
-            // Leaving the tab row upward is leaving the card, as in VOD.
             if cardOpen { closeCard() }
         case .cardExit:
             exitCard()
         case .onNowItem, .trackRow, .playbackInfo:
-            // Into the card: Up from here belongs to the pill first.
             tabFocusedAt = nil
         default:
             break
         }
     }
 
-    /// Focus alone opens the card, or switches it when it is already up.
-    ///
-    /// Driven from the tab's own native focus (its label reports it)
-    /// as well as the shared focus state: the state is written by the parent
-    /// view, and arriving here through it alone left the card closed until
-    /// Select was pressed.
     private func tabFocused(_ tab: LiveChannelCardTab) {
         if !cardOpen {
             openCard(tab)
         } else if tab != cardTab {
-            // A content swap under an open card, never a second reveal — but
-            // the Guide card is taller, so its height change travels.
             withAnimation(revealClock) { select(tab) }
         }
     }
 
-    /// Native focus on anything other than the tab row takes the card down.
     private func leftTabRow() {
         if cardOpen { closeCard() }
     }
@@ -1345,7 +1206,6 @@ struct LiveChannelOverlay: View {
         withAnimation(revealClock) { cardOpen = false }
     }
 
-    /// Up out of the pill row: the card goes and the timeline comes back.
     private func exitCard() {
         guard cardOpen else { return }
         closeCard()
@@ -1391,8 +1251,6 @@ struct LiveChannelOverlay: View {
         playbackScreen = .options
         audioScreen = .options
         openMenu = kind
-        // After tvOS's own default-focus pass over the new rows — see
-        // `PlayerControls.restoreFocus`.
         #if os(tvOS)
         let target = PlayerOptionsPanel.preferredFocus(
             for: kind.category, subtitleScreen: .tracks, model: trackOptions, additionalPlaybackRows: multiviewRows
@@ -1442,36 +1300,18 @@ struct LiveChannelOverlay: View {
 #if os(iOS)
 // MARK: - Touch layout
 
-/// The iPhone / iPad arrangement: the VOD touch player's shape
-/// (`PlozziOSPlayerControlsOverlay`) with the live transport's parts.
-///
-/// Close at the top left with the host's PiP / AirPlay row beside it;
-/// channel down · play / pause · channel up centred between the top bar and the
-/// transport, where a thumb reaches; and at the foot, bottom-up, the card, the
-/// tab row, the timeline and the title with its badges. A card replaces the
-/// title and timeline rather than parking beneath them — tvOS parks the whole
-/// cluster by one offset, which needs a known, roomy screen, and a phone on its
-/// side has barely enough height for the card alone. Taps drive everything: a
-/// tap on the video puts away an open menu, then an open card, then the
-/// controls themselves.
 extension LiveChannelOverlay {
     private var touchChromeHidden: Bool { touchTimelineOnly || (!tabletop && scrubBehind != nil) }
 
-    /// Leaves the top row level with the host's presentation controls.
     static let touchTopBarInset: CGFloat = 0
-    /// The close button's width plus the row's spacing: where the host starts
-    /// its presentation controls so they sit beside it.
     static let touchPresentationLeadingInset: CGFloat = horizontalMargin + 44 + 12
 
-    /// A stood-up phone, or an iPad window as narrow as one.
     var isCompactWidth: Bool { availableSize.width > 0 && availableSize.width < 520 }
 
     var touchMetrics: PlayerCardMetrics {
         .liveTouch(forWidth: availableSize.width, height: availableSize.height)
     }
 
-    /// The guide gets what the top bar and tab row leave, so a phone on its
-    /// side still shows a few rows and a tall screen doesn't get a wall of grid.
     var touchGuideHeight: CGFloat {
         let chrome: CGFloat = 44 + Self.touchTopBarInset + 12 // top bar
             + 48 + Self.stackSpacing + Self.bottomMargin // tab row
@@ -1488,8 +1328,6 @@ extension LiveChannelOverlay {
             }
             if !tabletop { touchScrim }
             ZStack(alignment: .top) {
-                // Measured as a sibling so it is the same box the menu layer is
-                // laid out in (VOD transport rule 1).
                 Color.clear
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                         layerBottom = frame.maxY
@@ -1601,7 +1439,6 @@ extension LiveChannelOverlay {
 
     // MARK: Centre
 
-    /// VOD's skip · play · skip, as channel down · play / pause · channel up.
     private var centerTransport: some View {
         HStack(spacing: tabletop ? 8 : compactTransport ? 20 : PlayerTouchLayout.transportSpacing(in: touchViewportSize)) {
             touchStepButton(forward: false)
@@ -1643,12 +1480,9 @@ extension LiveChannelOverlay {
 
     private var playPauseDiameter: CGFloat {
         guard onExpandPreview != nil else { return compactTransport ? 44 : PlayerTouchLayout.playDiameter }
-        // Keep the centered primary control clear of the 44 pt footer and its 12 pt inset.
         return min(64, max(44, touchViewportSize.height - 2 * (44 + 12)))
     }
 
-    /// Stands in for the host's activity panel while the controls are up, so
-    /// a tune in progress doesn't stack a spinner card over these buttons.
     private var playPauseButton: some View {
         Button(action: onPlayPause) {
             Group {
@@ -1667,8 +1501,6 @@ extension LiveChannelOverlay {
             .font(.system(size: onExpandPreview != nil ? playPauseDiameter / 2 : (compactTransport ? 24 : 44)))
         }
         .playerTransportButton(diameter: playPauseDiameter, tiled: tabletop)
-        // A stream with no time-shift can't pause; the button stays put so the
-        // row doesn't reflow, but says so.
         .disabled(isBusy || !(canPause || phase == .paused))
         .opacity(isBusy || canPause || phase == .paused ? 1 : 0.45)
         .accessibilityIdentifier("live-channel-play-pause")
@@ -1740,7 +1572,6 @@ extension LiveChannelOverlay {
                     .reportSubtitleControlsFrame(in: tracks.subtitles.controlsLayout, region: .card)
                     .playerCameraSafeRow()
                     .padding(.top, PlayerTouchLayout.cardSpacing)
-                    // Grows upward out of the tabs, as VOD's touch card does.
                     .transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
             }
         }
@@ -1798,7 +1629,6 @@ extension LiveChannelOverlay {
         let scheduled = plozzChannelID != nil
         let showsPosition = phase == .playing || (phase == .paused && !isAtLiveEdge)
         return ZStack(alignment: .leading) {
-            // Reserve both localized widths so changing position or hiding the badge cannot move the header.
             ForEach([true, false], id: \.self) { atLiveEdge in
                 LiveChannelStatusPill(
                     status: playing.statusLabel(isAtLiveEdge: atLiveEdge, isScheduledChannel: scheduled),
@@ -1816,7 +1646,6 @@ extension LiveChannelOverlay {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    /// The same actions as the tvOS badges, as VOD's touch glass circles.
     private var touchBadges: some View {
         HStack(spacing: 8) {
             touchGoLiveBadge
@@ -1846,14 +1675,12 @@ extension LiveChannelOverlay {
         }
     }
 
-    /// Track actions stay above the timeline, below the title in portrait.
     private var touchTrackBadges: some View {
         PlayerMoreMenuButton(
             model: trackOptions, availability: mobileMenuAvailability, presentation: mobileMenu,
             layout: .init(size: touchViewportSize),
             accessibilityIdentifier: "live-channel-playback-options", actions: mobileMenuActions
         )
-        // GLOBAL, so the menu layer can rest the open menu just above them.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
             badgesTop = top
         }
@@ -1931,8 +1758,6 @@ extension LiveChannelOverlay {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// VOD's touch tab row: tapping a tab opens its card, tapping it again
-    /// closes it. Scrolls sideways when four tabs don't fit a narrow phone.
     private var touchTabRow: some View {
         ViewThatFits(in: .horizontal) {
             touchTabs
@@ -1947,7 +1772,6 @@ extension LiveChannelOverlay {
             ForEach(availableTabs, id: \.self) { tab in
                 Button { toggleCard(tab) } label: { Text(tab.title) }
                     .playerTouchTab(selected: cardOpen && cardTab == tab)
-                    // The whole pill takes the tap; see `PlayerTouchCardStrip.tab`.
                     .contentShape(Capsule(style: .continuous))
                     .disabled(openMenu != nil)
                     .accessibilityIdentifier(tab.identifier)
@@ -1958,17 +1782,8 @@ extension LiveChannelOverlay {
     }
 }
 
-/// Keeps touch controls clear of the Dynamic Island, notch and home indicator.
-///
-/// The Live TV page lays the expanded player out over the whole window by frame
-/// and position rather than as a full-screen presentation, so SwiftUI's own
-/// safe area doesn't reach it and the controls landed under the island. This
-/// pads by the window's insets instead. It deliberately does NOT measure its
-/// own frame to work out the overlap: feeding a measured frame back into the
-/// padding re-ran layout every frame and locked up the main thread. An expanded
-/// player always covers the window, so the window's insets are the answer;
-/// anywhere else pass `isEnabled: false`, which keeps the modifier (and so the
-/// view's identity) in place while padding by nothing.
+/// The frame-positioned player does not inherit the window's safe area. Measuring its own frame to
+/// set padding can create a layout loop.
 struct WindowSafeAreaPadding: ViewModifier {
     @Environment(\.playerTabletopControls) private var tabletop
     var isEnabled = true
@@ -1989,18 +1804,13 @@ struct WindowSafeAreaPadding: ViewModifier {
         let rtl = layoutDirection == .rightToLeft
         let balance = isEnabled && balancesLandscapeMargins && window.size.width > window.size.height
         let corners = balance && clearsCameraByRow ? window.cameraCorners : []
-        // Only relax a one-sided inset when UIKit identifies what occupies it.
-        // Older SDKs, ordinary sensor housings and unadapted overlays stay safe.
         let common = corners.isEmpty ? max(insets.left, insets.right) : min(insets.left, insets.right)
         let leading = balance ? common : (rtl ? insets.right : insets.left)
         let trailing = balance ? common : (rtl ? insets.left : insets.right)
         let bottomMargin = max(minimum, insets.bottom)
         let trailingMargin = max(horizontal, trailing)
-        // A corner card needs one margin that stays safe throughout its vertical travel.
         let cornerMargin = max(bottomMargin, trailingMargin, rtl ? insets.left : insets.right)
         content
-            // Newly mounted transport rows must not draw at the minimum
-            // margin for one frame before the window reports its cutout.
             .opacity(waitsForInsets && isEnabled && clearsCameraByRow && window.size == .zero ? 0 : 1)
             .environment(\.playerCameraCorners, corners)
             .environment(\.playerCornerPadding, EdgeInsets(
@@ -2012,8 +1822,6 @@ struct WindowSafeAreaPadding: ViewModifier {
                 bottom: bottomMargin, trailing: trailingMargin
             ))
             .ignoresSafeArea()
-            // Zero-sized: a full-size UIKit view here sat above the controls in
-            // the host's presentation layer and swallowed every tap.
             .background(WindowSafeAreaReader { window = $0 }.frame(width: 0, height: 0).allowsHitTesting(false))
     }
 }
@@ -2049,9 +1857,6 @@ private struct WindowSafeAreaReader: UIViewRepresentable {
         view.onChange = onChange
     }
 
-    /// Reads the WINDOW's insets, not its own, so it can be zero-sized; it
-    /// follows rotation and window resizing through the scene's geometry,
-    /// which a zero-sized view's own layout never would.
     final class ReaderView: UIView {
         var onChange: ((WindowSafeArea) -> Void)?
         private var reported: WindowSafeArea?
@@ -2079,8 +1884,6 @@ private struct WindowSafeAreaReader: UIViewRepresentable {
                     (rect.minY <= bounds.minY || rect.maxY >= bounds.maxY) && rect.height < bounds.height
                         && (insets.left > insets.right ? rect.minX <= bounds.minX : rect.maxX >= bounds.maxX)
                 }
-                // The window can still reserve its browsing toolbar's edge in a
-                // fullscreen player. That strip isn't a physical display cutout.
                 let bar = window.traitCollection.verticalBarEdge
                 let rtl = window.effectiveUserInterfaceLayoutDirection == .rightToLeft
                 if occlusions.isEmpty, bar != .unspecified,
@@ -2092,7 +1895,6 @@ private struct WindowSafeAreaReader: UIViewRepresentable {
             #endif
             guard value != reported else { return }
             reported = value
-            // Never during SwiftUI's own update pass.
             DispatchQueue.main.async { [weak self] in self?.onChange?(value) }
         }
 
@@ -2106,9 +1908,6 @@ private struct WindowSafeAreaReader: UIViewRepresentable {
 
 // MARK: - Programme artwork
 
-/// A programme's art in a fixed 16:9 box, fitted rather than cropped so a
-/// poster or a square still sits in the same place as a wide still; the
-/// channel's logo stands in when the guide has no art.
 struct LiveChannelProgramArtwork: View {
     let artworkURL: URL?
     let channelName: String // l10n:content — provider-supplied channel name
@@ -2136,8 +1935,6 @@ struct LiveChannelProgramArtwork: View {
         .accessibilityHidden(true)
     }
 
-    /// With no programme art, the channel's logo tile is the art: its own
-    /// backing plate across the whole frame, the logo as large as that allows.
     private var logo: some View {
         ChannelLogoArtwork(
             name: channelName, logoURL: logoURL, size: size,
@@ -2148,16 +1945,12 @@ struct LiveChannelProgramArtwork: View {
 
 // MARK: - Info
 
-/// VOD's Info card for the programme on air: art, title, episode line, timing
-/// and synopsis.
 private struct LiveChannelInfoCard: View {
     let title: String // l10n:content — provider-supplied channel name
     let logoURL: URL?
     let plozzChannelID: String?
     var plozzChannelMood: LibraryChannelArtworkMood? = nil
     let program: LiveChannelProgramInfo?
-    /// A stood-up phone: the art stays but shrinks, and the synopsis goes so
-    /// the title and timing have room to wrap instead.
     var compact = false
     let diagnosticsEnabled: Bool
     let toggleDiagnostics: () -> Void
@@ -2214,9 +2007,6 @@ private struct LiveChannelInfoCard: View {
         }
         .padding(metrics.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // VOD's Playback Info spot, bottom-right, in a row that spans the whole
-        // card and is its own focus section: a lone button over at the right
-        // sits under none of the tabs, so Down from Info found nothing.
         .overlay(alignment: .bottom) {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -2232,8 +2022,6 @@ private struct LiveChannelInfoCard: View {
 }
 
 extension LiveChannelInfoCard {
-    /// VOD's Playback Info toggle (see `InfoPanelView`): the icon alone at rest,
-    /// its title revealed by the capsule growing around it on focus.
     fileprivate var playbackInfoButton: some View {
         let isFocused = focus == .playbackInfo
         return Button(action: toggleDiagnostics) {
@@ -2264,7 +2052,6 @@ extension LiveChannelInfoCard {
     }
 }
 
-/// "9:00 – 10:00 PM · 1 hr · 32 min left", as one `Text` so it can wrap.
 private struct LiveChannelProgramTiming: View {
     let program: LiveChannelProgramInfo
 
@@ -2345,38 +2132,22 @@ private struct GuideArchiveTimeline: View {
     }
 }
 
-/// The live stand-in for VOD's scrub bar, measuring the programme instead of a
-/// file. Mobile uses fill-only progress; tvOS retains its playhead.
-///
-/// The faint fill is what has aired so far (VOD's buffered fill); the bright
-/// fill (and tvOS playhead) is what is on screen, which trails it while paused or
-/// time-shifted. The label riding the playhead is the clock time of the picture
-/// on screen. Without guide data the bar is simply full at the live edge.
 struct LiveChannelTimeline: View {
     let program: LiveChannelProgramInfo?
-    /// Programmes before `program`, for a rewind window that reaches past its start.
     let earlierPrograms: [LiveChannelProgramInfo]
-    /// How far back the stream can be rewound; nil without a usable window.
     let seekWindowSeconds: TimeInterval?
     let behindLiveSeconds: TimeInterval
     let isAtLiveEdge: Bool
     let isPaused: Bool
-    /// The card is up: keep the bar in its focused shape while it travels
-    /// (see `ScrubBar`), whatever holds focus.
     let holdsFocusedShape: Bool
     let followsRemotePan: Bool
-    /// A swipe or drag in progress: where it would land, in seconds behind live.
     @Binding var scrubBehind: TimeInterval?
-    /// The frame there, when one has loaded.
     var scrubThumbnail: CGImage?
-    /// Scrubbing shows the preview box at once, as VOD does, filled when a frame lands.
     var showsScrubThumbnail = false
     var previewAvailableSize: CGSize = .zero
-    /// Touch: a drag along the bar seeks through the window.
     var seekToBehindLive: ((TimeInterval) -> Void)?
 
     @Environment(\.locale) private var locale
-    /// The timeline's own button's focus: a `Button` label sees it natively.
     @Environment(\.isFocused) private var isFocused
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var currentLabelWidth: CGFloat = 0
@@ -2394,7 +2165,6 @@ struct LiveChannelTimeline: View {
     }
 
     private func content(now: Date) -> some View {
-        // A scrub shows where it would land, as VOD's playhead follows the finger.
         let behind = scrubBehind.map { min($0, seekWindowSeconds ?? $0) } ?? behindLiveSeconds
         #if os(iOS)
         let clockNow = now
@@ -2445,8 +2215,6 @@ struct LiveChannelTimeline: View {
         .onChange(of: scrubBehind != nil) { _, previewing in
             scrubClock = previewing ? now : nil
         }
-        // The bar and its time row together: about VOD's 44pt touch target,
-        // where the bar alone is too thin to catch without aiming.
         .modifier(LiveChannelTimelineDrag(
             layout: layout, now: now, windowSeconds: seekWindowSeconds,
             preview: $scrubBehind, seek: seekToBehindLive
@@ -2479,8 +2247,6 @@ struct LiveChannelTimeline: View {
     }
     #endif
 
-    // Touch has no focused shape to make room for, and VOD's touch bar is a
-    // slim line with small times, so the phone gets the compact row.
     #if os(tvOS)
     private static let rowSpacing: CGFloat = 8
     private static let barRowHeight: CGFloat = 44
@@ -2502,16 +2268,10 @@ struct LiveChannelTimeline: View {
     private static let timeFont: Font = .caption.weight(.semibold)
     #endif
 
-    /// With a rewind window the faint fill is the window itself (VOD's buffered
-    /// fill: what can be reached), and the bright fill runs from its start to
-    /// the picture on screen. Without one only the faint aired span shows.
-    /// Programme boundaries split the bar into sections.
     private func bar(_ layout: LiveChannelTimelineLayout) -> some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let knobX = width * CGFloat(layout.playing)
-            // Scrubbing takes VOD's touched shape on touch (`PlayerTouchScrubBar`)
-            // and its focused shape with a lifted knob on the remote.
             let scrubbing = scrubBehind != nil
             let barHeight: CGFloat = focused || scrubbing ? 20 : Self.restingBarHeight
             #if os(tvOS)
@@ -2532,8 +2292,6 @@ struct LiveChannelTimeline: View {
                         .fill(Color.white.opacity(layout.seekableStart == nil ? 0.14 : 0.24))
                         .frame(width: max(0, width * CGFloat(layout.aired) - fillStart), height: barHeight)
                         .offset(x: fillStart)
-                    // The bright fill means "you can go here": without a rewind
-                    // window only the faint aired span shows.
                     if layout.seekableStart != nil {
                         Rectangle()
                             .fill(Color.white.opacity(scrubbing ? 0.9 : focused ? 0.62 : 0.32))
@@ -2576,8 +2334,6 @@ struct LiveChannelTimeline: View {
         }
     }
 
-    /// VOD's timeline labels: the current label rides the playhead and the ends
-    /// give way to it rather than colliding.
     private func labels(_ layout: LiveChannelTimelineLayout, onScreen: Date) -> some View {
         let playing = layout.playing
         let start = program == nil && seekWindowSeconds == nil ? nil : clock(layout.start)
@@ -2588,7 +2344,6 @@ struct LiveChannelTimeline: View {
             let width = geometry.size.width
             let midY = geometry.size.height / 2
             let half = currentLabelWidth / 2
-            // The pause glyph hangs off the label's trailing edge; keep it on screen.
             let trailingReach = half + (isPaused ? Self.pauseGlyphOffset + Self.pauseGlyphSize * 0.6 : 0)
             let centerX = min(max(width * CGFloat(playing), half), max(half, width - trailingReach))
             let gap: CGFloat = 16
@@ -2666,10 +2421,7 @@ struct LiveChannelTouchTrack: View {
 }
 #endif
 
-/// The scrub preview floating above the playhead, in VOD's frame (`ScrubBar`):
-/// glass-bordered on 26, kept on the bar's span, centred on the playhead.
 private struct LiveChannelScrubThumbnail: View {
-    /// nil until the first frame lands: the box shows empty, as VOD's does.
     let image: CGImage?
     let knobX: CGFloat
     let barWidth: CGFloat
@@ -2683,9 +2435,6 @@ private struct LiveChannelScrubThumbnail: View {
     private static let lift: CGFloat = 34
     #else
     private static let width: CGFloat = 200
-    /// AVPlayerViewController's scrub preview size: live previews are a
-    /// glance at where the scrub lands, and VOD's larger box covered half a
-    /// landscape iPhone.
     private static let touchWidth: CGFloat = 180
     private static let border: CGFloat = 6
     private static let corner: CGFloat = 10
@@ -2740,8 +2489,6 @@ private struct LiveChannelScrubThumbnail: View {
     }
 }
 
-/// Touch: dragging along the timeline seeks through the window, landing where
-/// the finger lifts. Reaching past the live edge lands on it.
 private struct LiveChannelTimelineDrag: ViewModifier {
     let layout: LiveChannelTimelineLayout
     let now: Date
@@ -2782,8 +2529,6 @@ private struct LiveChannelTimelineDrag: ViewModifier {
         #endif
     }
 
-    /// Seconds behind live under the finger: the layout's clock at that point,
-    /// kept inside the window (the bar can show earlier, unreachable programmes).
     private func behind(at x: CGFloat, width: CGFloat) -> TimeInterval? {
         guard width > 0 else { return nil }
         let fraction = min(max(x / width, 0), 1)
@@ -2794,8 +2539,6 @@ private struct LiveChannelTimelineDrag: ViewModifier {
     }
 }
 
-/// The timeline's track cut into one rounded section per programme, the way
-/// `PlayerSkipMarkerTrack` cuts VOD's bar at skip markers.
 private struct LiveChannelProgrammeTrack: View, Equatable {
     let ranges: [Range<Double>]
     let height: CGFloat
@@ -2816,8 +2559,6 @@ private struct LiveChannelProgrammeTrack: View, Equatable {
     }
 }
 
-/// The timeline is the whole control; focus shows as the bar's own focused
-/// shape, exactly like the scrub bar, rather than a system halo around it.
 private struct LiveChannelTimelineButtonStyle: ButtonStyle {
     let focusChanged: (Bool) -> Void
 
@@ -2826,7 +2567,6 @@ private struct LiveChannelTimelineButtonStyle: ButtonStyle {
     }
 }
 
-/// Calls back whenever the enclosing focusable's native focus changes.
 private struct FocusReporting<Content: View>: View {
     let focusChanged: (Bool) -> Void
     @ViewBuilder let content: () -> Content
@@ -2837,8 +2577,6 @@ private struct FocusReporting<Content: View>: View {
     }
 }
 
-/// The status beside the channel logo, as Apple's players draw it: a red LIVE
-/// pill at the live edge, grey once behind it (or paused).
 private struct LiveChannelStatusPill: View {
     let status: LocalizedStringResource
     let isLive: Bool
@@ -2896,7 +2634,6 @@ enum LiveChannelTrackMenuKind: Hashable {
         }
     }
 
-    /// The VOD options panel's menu for this kind.
     var category: PlayerControls.Category {
         switch self {
         case .playback: .playback
@@ -2906,8 +2643,6 @@ enum LiveChannelTrackMenuKind: Hashable {
     }
 }
 
-/// VOD's floating options panel — the same glass, header and menu rows — for
-/// the two track lists a live channel offers.
 private struct LiveChannelTrackPanel: View {
     let kind: LiveChannelTrackMenuKind
     let model: LiveChannelPlayerModel
@@ -2942,8 +2677,6 @@ private struct LiveChannelTrackPanel: View {
                 }
             }
         case .audio:
-            // Always one row, so the menu has somewhere for focus to land even
-            // when the stream carries a single, unlabelled audio track.
             guard !model.audioTracks.isEmpty else {
                 return [Row(
                     id: 0,
@@ -2985,8 +2718,6 @@ private struct LiveChannelTrackPanel: View {
                 rowStack(rows)
             }
             #else
-            // A phone on its side has well under seven rows of room above the
-            // badges, so scroll whenever the rows don't fit the space given.
             ViewThatFits(in: .vertical) {
                 rowStack(rows)
                 ScrollView { rowStack(rows) }
@@ -3040,8 +2771,6 @@ private struct LiveChannelTrackPanel: View {
 
 // MARK: - On Now
 
-/// The On Now card: what else is airing, laid out like the Cast tab — a row of
-/// cards floating over the video, each the programme's art and its title.
 struct LiveChannelOnNowPanel: View {
     let items: [LiveChannelOnNowItem]
     let currentChannelID: String
@@ -3068,12 +2797,8 @@ struct LiveChannelOnNowPanel: View {
     }
 
     private func row(now: Date) -> some View {
-        // One shape for the whole row: a second line is reserved only when some
-        // card has one, so a lineup without guide data gets taller art instead.
         let reservesDetailLine = items.contains { LiveChannelOnNowCard.detail(for: $0, now: now) != nil }
         return ScrollView(.horizontal, showsIndicators: false) {
-            // Not lazy, for the reason the cast row isn't: a bounded row, and
-            // focus must be able to target any card.
             HStack(spacing: metrics.columnSpacing) {
                 ForEach(items) { item in
                     Button { select(item) } label: {
@@ -3089,9 +2814,6 @@ struct LiveChannelOnNowPanel: View {
                 }
             }
             .scrollTargetLayout()
-            // As the Cast row: flush with the panel's leading edge, and no
-            // vertical inset, so each card is the full height of the Info card
-            // it stands in for.
             .padding(.trailing, metrics.contentPadding)
         }
         .fittingSpecialtyMediaRail(spacing: metrics.columnSpacing)
@@ -3100,7 +2822,6 @@ struct LiveChannelOnNowPanel: View {
     }
 }
 
-/// `PlayerOverVideoCardStyle` driven by the card's own native focus.
 private struct LiveChannelCardButtonStyle: ButtonStyle {
     let cornerRadius: CGFloat
 
@@ -3114,8 +2835,6 @@ private struct LiveChannelCardButtonStyle: ButtonStyle {
         @Environment(\.isFocused) private var isFocused
 
         var body: some View {
-            // The Cast cards' lift: small cards in a row barely register the
-            // gentler default.
             PlayerOverVideoCardStyle(focused: isFocused, cornerRadius: cornerRadius, focusScale: 1.10, mediaGlass: true)
                 .makeBody(configuration: configuration)
         }
@@ -3126,7 +2845,6 @@ struct LiveChannelOnNowCard: View {
     let item: LiveChannelOnNowItem
     let isCurrent: Bool
     let now: Date
-    /// Whether the row keeps room for a second line under the title.
     let reservesDetailLine: Bool
 
     @Environment(\.playerCardMetrics) private var metrics
@@ -3143,14 +2861,11 @@ struct LiveChannelOnNowCard: View {
 
     private var inset: CGFloat { metrics.contentPadding }
 
-    /// Everything under the art, so the art takes exactly what is left of the
-    /// card's fixed height.
     private var textHeight: CGFloat {
         guard reservesDetailLine else { return (metrics.castNameSize * 1.25).rounded(.up) }
         return ((metrics.castNameSize + metrics.castRoleSize) * 1.25).rounded(.up) + 3
     }
 
-    /// Player insets and corners stay independent of browsing-card density.
     private var maximumArtHeight: CGFloat {
         max(40, (metrics.cardHeight - inset * 2 - textHeight - Self.spacing).rounded())
     }
@@ -3163,13 +2878,8 @@ struct LiveChannelOnNowCard: View {
     }
     private var artHeight: CGFloat { artWidth * 9 / 16 }
 
-    /// The programme leads and the channel it's on follows, as the guide lists
-    /// them. A channel with no guide data, or whose guide only repeats its own
-    /// name, is named once.
     private var headline: String { item.program?.title ?? item.channelName }
 
-    /// The line under the title: the channel when a programme leads, else the
-    /// programme's episode line or time left; nil when there's nothing to add.
     static func detail(for item: LiveChannelOnNowItem, now: Date) -> Text? {
         guard let program = item.program else { return nil }
         if program.title.caseInsensitiveCompare(item.channelName) != .orderedSame {
@@ -3205,8 +2915,6 @@ struct LiveChannelOnNowCard: View {
         .frame(width: artWidth + inset * 2, height: metrics.cardHeight, alignment: .topLeading)
     }
 
-    /// The channel being watched, marked on its art rather than taking a line
-    /// of the caption.
     @ViewBuilder
     private var watchingBadge: some View {
         if isCurrent {
@@ -3219,19 +2927,14 @@ struct LiveChannelOnNowCard: View {
             .foregroundStyle(Color.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            // A capsule: the corner radius clamps to half its height.
             .modifier(PanelGlassBackground(cornerRadius: 999))
-            // Concentric with the art's corner.
             .padding(max(8, artCornerRadius / 2))
         }
     }
 
-    /// The programme's progress across the bottom of its art, as a VOD
-    /// poster's watch progress: the same scrim, the same white capsule.
     @ViewBuilder
     private var progressOverlay: some View {
         if let program = item.program {
-            // Concentric with the art's rounded corner, as `PosterCardView`.
             let inset = max(artCornerRadius - Self.progressHeight / 2, 8)
             let fraction = CGFloat(program.progress(at: now))
             ZStack(alignment: .bottom) {

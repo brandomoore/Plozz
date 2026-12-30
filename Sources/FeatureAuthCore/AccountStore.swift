@@ -3,12 +3,9 @@ import CoreModels
 import CoreNetworking
 import ProviderIPTV
 
-/// Persists household accounts while keeping all credential bytes in the
-/// user-independent Keychain.
 public protocol AccountPersisting: Sendable {
     func deviceID() -> String
     func loadAccounts() -> [Account]
-    /// Recheck a running session against the current account generation.
     func sessionAccounts() -> [Account]
     func activeAccountIDs() -> [String]
     func legacySourceSelection() throws -> (active: [String], playlists: Set<String>)
@@ -40,7 +37,6 @@ public protocol AccountPersisting: Sendable {
     func updateServerAddresses(expected: Account, alternatives: [URL]) throws
     func updateServerMetadata(expected: Account, server: MediaServer) throws
     func updateAvatar(expected: Account, url: URL?, homeUserID: String?) throws
-    /// Saves the user's backup/failover server addresses in the IPTV account's stored credential.
     func replaceIPTVAlternateAddresses(expected: Account, addresses: [URL]) throws
 }
 
@@ -95,14 +91,6 @@ public enum AccountStoreError: Error, Equatable, Sendable {
     case metadataUpdatesUnavailable
 }
 
-/// Household account persistence and the commit boundary for media-share
-/// credentials.
-///
-/// Managed-provider bearer tokens retain their existing one-item-per-account
-/// Keychain layout. Media-share credentials use immutable vault revisions plus
-/// a durable active-revision journal. Account metadata is visible only when its
-/// revision matches that journal, preventing a crash from exposing a partially
-/// committed share.
 public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @unchecked Sendable {
     private let secureStore: SecureStore
     private let mediaCredentialVault: MediaCredentialVault?
@@ -118,9 +106,8 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
     private var lastVisibleAccountIDs: Set<String>?
     private var cachedTokens: [String: CachedToken] = [:]
     private var observedCredentialCacheGeneration: UInt64 = 0
-    /// Account metadata is one shared JSON value. Serialize complete mutations
-    /// across AccountStore instances so two successful transactions cannot replace
-    /// that value from stale snapshots and silently drop each other's accounts.
+    /// All AccountStore instances update one JSON value. Lock the entire read-modify-write
+    /// across instances or concurrent saves can silently drop accounts.
     private static let processMutationLock = NSLock()
     private static let credentialCacheGenerationLock = NSLock()
     nonisolated(unsafe) private static var credentialCacheGeneration: UInt64 = 0
@@ -131,9 +118,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
     private var catalogMaintenanceSucceeded = false
     private var removedCatalogs: Set<UUID> = []
 
-    // This is intentionally a new, migration-free schema. The app is still in
-    // tester-only distribution, so old account records are ignored and users
-    // re-enter credentials instead of carrying upgrade code indefinitely.
     private let accountsKey = "com.plozz.accounts.v2"
     private let activeIDsKey = "com.plozz.accounts.activeIDs.v2"
     private let deviceIDKey = "com.plozz.session.deviceID"
@@ -186,8 +170,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         return loadAccountsLocked()
     }
 
-    /// Repeated checks inside an active session use the same generation as token(for:).
-    /// Never retain a partial vault read or reuse a roster after a credential mutation.
     public func sessionAccounts() -> [Account] {
         lock.withLock {
             synchronizeCredentialCacheGenerationLocked()
@@ -204,7 +186,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         return accounts
     }
 
-    /// A partial Keychain read is not a household deletion.
+    /// A partial Keychain read must never propagate as a household account deletion.
     package func confirmedSyncAccounts() throws -> [Account] {
         lock.lock()
         defer { lock.unlock() }
@@ -228,7 +210,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
 
     public func legacySourceSelection() throws -> (active: [String], playlists: Set<String>) {
         lock.lock(); defer { lock.unlock() }
-        // Freeze the saved roster even if an individual share's vault is unavailable.
         let accounts = try persistedAccountsLockedThrowing()
         let known = accounts.map(\.id)
         let raw = try secureStore.readString(for: activeIDsKey)
@@ -299,7 +280,8 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         guard account.server.provider == .mediaShare else {
             let raw = try secureStore.readString(for: tokenKey(account.id))
             if account.server.provider == .plex, let raw {
-                // Older sign-ins and some owned servers use one token for both APIs.
+                // An unprefixed Plex token can serve both the account and server
+                // APIs.
                 guard raw.hasPrefix(PlexCredential.prefix) else {
                     return CachedToken(value: raw, isConfirmed: true, plexAccountToken: raw)
                 }
@@ -386,8 +368,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
             do {
                 cachedTokens[account.id] = try readTokenLocked(for: account)
             } catch {
-                // Keep synchronous provider resolution out of Keychain after
-                // launch. A later account reload retries this unconfirmed entry.
                 cachedTokens[account.id] = CachedToken(
                     value: nil,
                     isConfirmed: false
@@ -399,8 +379,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         }
     }
 
-    /// Retries only launch-time reads that failed transiently. Called from a safe
-    /// lifecycle point, never from synchronous provider resolution while browsing.
     @discardableResult
     public func retryUnconfirmedCredentials() -> Bool {
         lock.lock()
@@ -486,15 +464,15 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         }
     }
 
-    /// Uses uncached, throwing reads of every household IPTV credential, never the active profile subset.
     @discardableResult
     func maintainIPTVCatalogs(directory: URL, inventoryStore: SecureStore) throws -> Bool {
         let catalogs = try IPTVCatalogStorage.catalogs(in: directory)
         guard !catalogs.isEmpty else { return true }
         try Self.processMutationLock.withLock {
             try lock.withLock {
-                // An absent household record may still await per-user Keychain promotion.
-                // Only an explicitly persisted empty list authorizes empty-inventory cleanup.
+                // An absent household record can mean per-user Keychain promotion
+                // is pending. Only an explicitly stored empty list authorizes
+                // empty-inventory cleanup.
                 guard let raw = try inventoryStore.readString(for: accountsKey) else {
                     throw AppError.unauthorized
                 }
@@ -595,8 +573,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         }
     }
 
-    /// Reconnects an exact server/login without replacing the account ID referenced
-    /// by profiles, Plex Home bindings, libraries, and cached media.
     public func registerAuthenticatedSession(_ session: UserSession) throws -> AccountRegistration {
         Self.processMutationLock.lock()
         defer { Self.processMutationLock.unlock() }
@@ -636,8 +612,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         return AccountRegistration(account: saved, previousAccount: previous)
     }
 
-    /// Recovery must replace the requested account, never add a different login
-    /// or revive an account removed while the link code was on screen.
     public func replaceAuthenticatedSession(_ session: UserSession, expected: Account) throws {
         Self.processMutationLock.lock()
         defer { Self.processMutationLock.unlock() }
@@ -718,8 +692,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         let canReuseSession = cachedVisibleAccounts == accounts
         accounts[index].setPhoto(url, homeUserID: homeUserID)
         try saveAccountsLocked(accounts)
-        // Only the photo changed. Other stores must refresh their metadata, but
-        // the next photo in this batch need not reopen every share in the vault.
         if canReuseSession {
             cachedVisibleAccounts = accounts
             observedCredentialCacheGeneration = Self.advanceCredentialCacheGeneration()
@@ -774,8 +746,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         )
     }
 
-    /// Applies only share presentation/classification metadata. Never imports a
-    /// peer's endpoint, identity, authorization, or active-account selection.
     @discardableResult
     public func updateMediaShareLibrary(from descriptor: SyncedAccountDescriptor) throws -> Bool {
         guard descriptor.provider == .mediaShare else { return false }
@@ -895,10 +865,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
            activeRevision == nil,
            let staleAccount = existing,
            let staleIndex = existingIndex {
-            // The account is already invisible because it has no active journal
-            // pointer. This can be left behind if an earlier transaction persisted
-            // account metadata but its pointer/recovery state did not survive.
-            // Never overwrite an in-progress mutation or a different active pointer.
             guard accountMutations.isEmpty else {
                 emitRevisionConflictDiagnostic(
                     reason: "missing-pointer-mutation",
@@ -927,8 +893,9 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
                     storedCredential = nil
                     staleRevisionRequiresRawDiscard = true
                 case .transportMismatch:
-                    // Decode without enforcing the stale account's transport so a
-                    // valid generated-key envelope can retire its child key.
+                    // The account's transport can be stale. Decode the stored
+                    // envelope independently so a generated child key can still
+                    // be retired.
                     storedCredential = try infrastructure.vault.credentialMetadata(
                         accountID: account.id,
                         revision: staleAccount.credentialRevision
@@ -941,8 +908,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
                     throw error
                 }
             } catch {
-                // Keychain/storage failures are not evidence that a credential is
-                // absent. Abort without changing metadata or vault state.
                 throw error
             }
             if let storedCredential,
@@ -951,17 +916,12 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
                    storedCredential,
                    account: staleAccount
                )) != nil {
-                // Both durable halves still exist; restore the missing pointer and
-                // continue through the normal replacement transaction.
                 try infrastructure.journal.seedActiveRevision(
                     staleAccount.credentialRevision,
                     accountID: account.id
                 )
                 activeRevision = staleAccount.credentialRevision
             } else {
-                // No credential can make this hidden record usable. Reserve the
-                // account through the normal new-credential journal entry below
-                // before touching metadata, then replace only this invisible row.
                 staleIndexToReplace = staleIndex
                 staleRevisionToRetire = staleAccount.credentialRevision
                 existingIndex = nil
@@ -998,8 +958,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
                 )
             } catch let error as MediaCredentialError
                 where error == .credentialNotFound && transport != .sftp {
-                // A missing non-generated credential can be replaced by the newly
-                // verified connection. Other storage/decoding errors remain closed.
             }
 
             if staleAccount.credentialRevision != authoritativeRevision {
@@ -1033,9 +991,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
                 )
                 throw CredentialMutationJournalError.activeRevisionConflict
             }
-            // The journal pointer is durable but its non-secret account metadata is
-            // absent. Reconstruct only from the newly verified connection, preserving
-            // the authoritative revision as the previous side of replacement.
             var reconstructed = account
             reconstructed.credentialRevision = authoritativeRevision
             existing = reconstructed
@@ -1180,9 +1135,6 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
                 try saveAccountsLocked(accounts)
             }
             if let staleRevisionToRetire {
-                // This repair is limited to transports that cannot own generated
-                // private-key child items. Discard while the new transaction is
-                // still staged so a crash remains recoverable as a clean retry.
                 if staleRevisionRequiresRawDiscard {
                     try infrastructure.vault.discardCredential(
                         accountID: account.id,

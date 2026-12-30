@@ -4,7 +4,6 @@ import CoreModels
 import CoreUI
 import FeatureProfiles
 
-/// Device-wide access preferences and household profile management.
 struct ProfileDetailView: View {
     let context: SettingsContext
     let appVersion: String
@@ -29,9 +28,6 @@ struct ProfileDetailView: View {
                 plexHomeUsersFetcher: context.plexHomeUsersFetcher,
                 isSetupStep: true,
                 onSave: { draft in
-                    // Same path as the picker: create, switch in, then the
-                    // app-level setup step. Routing both through one call is what
-                    // stops a profile created here from skipping setup.
                     context.onCreateProfile(draft)
                     showingNewProfile = false
                 },

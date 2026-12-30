@@ -8,7 +8,6 @@ public enum MediaTransportRole: String, CaseIterable, Hashable, Sendable {
     case artwork
 }
 
-/// Normalized, credential-free identity for a transport endpoint.
 public struct MediaTransportEndpointIdentity: Hashable, Sendable, CustomStringConvertible {
     public let transportIdentifier: String
     public let host: String
@@ -96,35 +95,8 @@ public protocol MediaTransportConnection: AnyObject, Sendable {
     var key: MediaTransportSessionKey { get }
     func shutdown() async
 
-    /// Classifies an observed open failure without probing or performing I/O.
-    /// True retires this connection from new leases, not from existing consumers.
-    /// Transports that expose terminal protocol statuses as `.transport` must
-    /// override the generic timeout/transport policy.
     func shouldRetireAfterOpenFailure(_ error: MediaTransportError) -> Bool
 
-    /// The session's best knowledge of whether its underlying connection is
-    /// still usable — ideally WITHOUT a network round-trip.
-    ///
-    /// The resolver registry caches one reusable session per key and reuses it while it
-    /// sits idle (no active leases). For stateful-connection transports
-    /// (SMB / SFTP / FTP / NFS) a server or NAT idle-timeout — or, on iOS, the
-    /// system tearing down sockets when the app suspends — can silently drop
-    /// that connection. The next lease would otherwise hand back a DEAD session
-    /// that never reconnects and whose socket/event-loop leaks until `retire`.
-    /// Such transports report their observed connection state here so the
-    /// registry can evict + reconnect on the next lease.
-    ///
-    /// Stateless transports (WebDAV/HTTP) reconnect per request and answer
-    /// `true`. The registry only calls this on an IDLE session (no active
-    /// leases), so an in-use session is never torn down under its consumer —
-    /// meaning this is a safety net, NOT a substitute for a transport that can
-    /// recover its own connection mid-use.
-    ///
-    /// Deliberately has NO default implementation. It used to default to `true`,
-    /// which read as "implemented" while silently disabling the registry's
-    /// eviction path for every transport that forgot to override it — which was
-    /// all of them, including the three this comment already claimed did. A
-    /// required witness makes each transport state its answer at compile time.
     func isHealthy() async -> Bool
 }
 

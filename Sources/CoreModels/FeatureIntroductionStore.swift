@@ -1,10 +1,5 @@
 import Foundation
 
-/// A versioned, device-local introduction that should be shown once.
-///
-/// The introduction is app-wide rather than profile-scoped. Feature-specific
-/// onboarding can still edit the active profile's settings, but switching to
-/// another existing profile must not replay the same announcement.
 public struct FeatureIntroduction: Hashable, Identifiable, Sendable {
     public let id: String
     public let version: Int
@@ -32,10 +27,6 @@ public protocol FeatureIntroductionStoring: Sendable {
     func markCompleted(_ introduction: FeatureIntroduction)
 }
 
-/// Stores the latest completed version for each feature introduction.
-///
-/// Raising a feature's version presents it once again without inventing another
-/// key or disturbing any unrelated introduction.
 public final class FeatureIntroductionStore: FeatureIntroductionStoring, @unchecked Sendable {
     private let defaults: UserDefaults
     private let keyPrefix: String
@@ -71,8 +62,6 @@ public protocol ProfileAppearanceSetupStoring: Sendable {
     func markCompleted(profileID: String)
 }
 
-/// Ordered milestones in added-profile setup. A device records only its own
-/// progress; source membership, sign-ins and preferences keep their existing owners.
 public enum ProfileSetupCheckpoint: String, CaseIterable, Sendable {
     case details, source, libraries, seerr, theme, navigation, lockOffer
 }
@@ -99,8 +88,8 @@ public final class ProfileSetupCheckpointStore {
         clearStagedPlexAccounts(for: id)
     }
 
-    /// References to this profile's authenticated Plex sources awaiting its Home
-    /// identity choice on this device. These are not source memberships.
+    /// These Plex accounts still await a Home identity choice and do not grant the profile
+    /// source membership.
     public func stagedPlexAccounts(for id: String) -> [String: String] {
         defaults.dictionary(forKey: stagedPlexKey(id)) as? [String: String] ?? [:]
     }
@@ -118,11 +107,6 @@ public final class ProfileSetupCheckpointStore {
     private func stagedPlexKey(_ id: String) -> String { "com.plozz.profileSetupPlexAccounts.\(id)" }
 }
 
-/// Durable resume marker for a new profile's Theme + Navigation flow.
-///
-/// This is separate from the app-wide feature introduction: old inactive
-/// profiles must not be prompted on switch, while a newly-created profile must
-/// resume its own unfinished setup after relaunch.
 public final class ProfileAppearanceSetupStore: ProfileAppearanceSetupStoring, @unchecked Sendable {
     private let defaults: UserDefaults
     private let keyPrefix: String

@@ -3,7 +3,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Best-effort access to Plex's public TV theme archive, keyed by TVDB series ID.
 public enum ThemeMusicArchive {
     public static let host = "tvthemes.plexapp.com"
 

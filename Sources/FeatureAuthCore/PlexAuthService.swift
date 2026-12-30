@@ -3,12 +3,6 @@ import CoreModels
 import CoreNetworking
 import ProviderPlex
 
-/// Orchestrates the Plex.tv PIN-link sign-in end-to-end:
-/// create PIN → display code → poll until linked → list the account's servers →
-/// build a `UserSession` for the chosen server.
-///
-/// Polling honours both an overall timeout and Swift task cancellation so the UI
-/// can offer Cancel/Retry cleanly, mirroring `QuickConnectService`.
 public struct PlexAuthService: Sendable {
     public struct Configuration: Sendable {
         public var pollInterval: TimeInterval
@@ -42,9 +36,7 @@ public struct PlexAuthService: Sendable {
         self.sleep = sleep
     }
 
-    /// How long an issued code stays valid before it expires.
     public var timeout: TimeInterval { config.timeout }
-    /// Base delay between polls for one challenge.
     public var pollInterval: TimeInterval { config.pollInterval }
 
     private var client: PlexAuthClient {
@@ -54,22 +46,16 @@ public struct PlexAuthService: Sendable {
         )
     }
 
-    /// Issues either a short manual-entry PIN or the strong challenge required
-    /// by Plex's hosted authorization page.
+    /// Plex's hosted authorization page requires a strong challenge rather than the short
+    /// manual PIN.
     public func begin(strong: Bool = false) async throws -> PlexPinChallenge {
         try await client.createPin(strong: strong)
     }
 
-    /// Hosted Plex authorization page for the issued PIN. The QR code uses this
-    /// instead of `plex.tv/link`, whose query string does not pre-fill the code.
     public func authorizationURL(for pin: PlexPinChallenge) -> URL {
         client.authorizationURL(for: pin)
     }
 
-    /// Polls until the user links the code, returning the account auth token.
-    ///
-    /// - Throws: `.quickConnectExpired` on timeout, `.cancelled` if the task is
-    ///   cancelled, or any transport error.
     public func awaitLink(
         for pin: PlexPinChallenge,
         initialDelay: TimeInterval = 0
@@ -113,12 +99,10 @@ public struct PlexAuthService: Sendable {
         throw AppError.quickConnectExpired
     }
 
-    /// The servers the linked account can reach (each with its best connection).
     public func servers(authToken: String) async throws -> [PlexServerCandidate] {
         try await client.servers(authToken: authToken)
     }
 
-    /// Builds a `UserSession` for the chosen server, resolving the account user.
     public func makeSession(for candidate: PlexServerCandidate, authToken: String) async throws -> UserSession {
         let user = try await client.user(authToken: authToken)
         var session = UserSession(

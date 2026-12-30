@@ -16,7 +16,6 @@ extension EnvironmentValues {
     }
 }
 
-/// New destinations honor the page's content-first entry preference.
 struct NavigationContentFocusRequester: UIViewRepresentable {
     let request: UInt64?
     let onCompleted: (UInt64, Bool) -> Void
@@ -92,8 +91,6 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
         }
 
         private static func isVisible(_ item: any UIFocusItem, relativeTo marker: UIView) -> Bool {
-            // Directional guards are transient input targets, not return destinations.
-            // Restoring the hero's Left guard would immediately reopen navigation.
             NavigationContentFocusRequester.eligibleFrame(of: item, relativeTo: marker) != nil
         }
     }
@@ -159,7 +156,6 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
             let token = UUID()
             pendingDirectionalEntry = token
             HeroFocusDiagnostics.entry("directional-down-queued")
-            // Leave UIKit's focus-validation stack before changing the shell gate.
             DispatchQueue.main.async { [weak self, weak window, weak source] in
                 guard let self, self.pendingDirectionalEntry == token else { return }
                 self.pendingDirectionalEntry = nil
@@ -249,8 +245,8 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
                 stop()
                 return
             }
-            // Presentation releases the disabled-content gate. Cross its render
-            // commit before querying nested hosts; Task.yield can still see only rail rows.
+            // Task.yield can resume before the content gate's render commits, when
+            // focus queries still see only rail rows.
             guard crossedFrame else {
                 crossedFrame = true
                 return
@@ -273,17 +269,12 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
                 )
             HeroFocusDiagnostics.emit("sidebar.content selection-ready pending=\(selection.isPending)")
             HeroFocusDiagnostics.entry(selection.isPending ? "selection-pending" : "selection-ready")
-            // Data loading waits for a region change. A mounted content region can
-            // precede its nested host's native focus items, so finish that render
-            // handoff for both startup and explicit destination selection.
             guard !selection.isPending else {
                 if selection.awaitsLayout { schedule() }
                 return
             }
             guard let target = selection.target else {
                 HeroFocusDiagnostics.entry("target-missing")
-                // Nested hosting controllers can publish their native targets
-                // after the outer presentation fence has crossed.
                 if isStartupRequest {
                     schedule()
                     return
@@ -366,7 +357,6 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
         func isInNavigation(_ item: any UIFocusItem, frame: CGRect) -> Bool {
             let owner = NativeFocusRegion.owningController(of: item)
             return railFrames.contains {
-                // Expanded rail labels can overlap content in another native host.
                 if let owner, let rowOwner = $0.owner, owner !== rowOwner { return false }
                 return $0.frame.insetBy(dx: -0.5, dy: -0.5)
                     .contains(CGPoint(x: frame.midX, y: frame.midY))
@@ -387,7 +377,6 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
             }
         }
         var containers: [any UIFocusItemContainer] = [window]
-        // A hosting view's virtual items omit controls in nested native controllers.
         var controllers = window.rootViewController.map { [$0] } ?? []
         while let controller = controllers.popLast() {
             controllers.append(contentsOf: controller.children)
@@ -410,11 +399,8 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
                 candidates.append((item, frame))
             }
         }
-        // SwiftUI can recreate virtual focus items between queries. Resolve the
-        // rail and page from one snapshot instead of comparing separate queries'
-        // object identities (and walking the entire window once per rail row).
-        // Scrolled rows can overlap Profile; exclude every item centered in the
-        // row labels, not just one minimum-area match per label.
+        // SwiftUI can recreate virtual focus items between queries, so identify rail and
+        // page items from the same snapshot.
         candidates.removeAll { candidate in
             isInNavigation(candidate.item, frame: candidate.frame)
         }
@@ -484,8 +470,6 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
 
     static func firstFrameIndex(_ frames: [CGRect], isRightToLeft: Bool) -> Int? {
         guard let top = frames.min(by: { $0.midY < $1.midY }) else { return nil }
-        // Focus expansion can move a later card's top edge above the first card.
-        // Pick the leading control in the first row, not the most-expanded one.
         return frames.indices.filter {
             frames[$0].minY <= top.midY && frames[$0].maxY >= top.midY
         }.min {

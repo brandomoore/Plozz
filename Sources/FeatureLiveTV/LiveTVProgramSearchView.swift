@@ -3,7 +3,6 @@ import CoreModels
 import FeatureLiveTVCore
 import SwiftUI
 
-/// Programme matches are a separate result section, never disguised as channel-name matches.
 public struct LiveTVProgramSearchView: View {
     private let imports: LiveTVPrototypeImportModel
     private let model: LiveTVPrototypeModel
@@ -73,7 +72,6 @@ public struct LiveTVProgramSearchView: View {
             do {
                 try await Task.sleep(for: .milliseconds(250))
                 guard model.now.timeIntervalSince1970.isFinite else { throw LiveTVCacheError.invalidRange }
-                // Do not use the channel-name query to narrow schedule-title results.
                 let matches = try await imports.searchPrograms(
                     query: request.query, range: DateInterval(start: model.now, duration: 28 * 86_400),
                     allowedChannelIDs: request.channelIDs, catalog: model

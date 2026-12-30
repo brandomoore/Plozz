@@ -5,9 +5,6 @@ import HomeBrowseKit
 
 public typealias SeriesResume = HeroKit.SeriesResume
 
-/// A season+episode ordinal pair, used to re-locate "the same episode" on a
-/// different server (where per-server ids differ) — e.g. preserving the fronted
-/// episode across an in-place cross-server switch.
 public struct SeasonEpisodeRef: Equatable, Sendable {
     public let season: Int
     public let episode: Int
@@ -17,10 +14,7 @@ public struct SeasonEpisodeRef: Equatable, Sendable {
     }
 }
 
-/// Resolves an episode-context entry against the active server's season/episode
-/// objects. Provider ids differ across servers, but S/E ordinals remain stable.
 extension SeriesEpisodeEntry {
-    /// A loading-slot focus is not a choice of the provisional cached season.
     public static func waitsForResume(
         isResolving: Bool, hasResumeSeed: Bool, hasExplicitSelection: Bool
     ) -> Bool {
@@ -37,9 +31,6 @@ extension SeriesEpisodeEntry {
         return playableSeed(requested, for: series)
     }
 
-    /// The entry snapshot selects an episode; it must not restore old watch state
-    /// over the loaded copy. Only the live, mutation-updated resume item may supply
-    /// progress that sparse episode metadata omits.
     public static func resolvedOpeningEpisode(
         initialEpisode: MediaItem?,
         initialSeasonID: String?,
@@ -49,14 +40,12 @@ extension SeriesEpisodeEntry {
         let requested = initialEpisode ?? (initialSeasonID == nil ? resumeEpisode : nil)
         guard let loaded = episode(matching: requested, in: episodes) else { return nil }
         let resolved = DetailPlaybackSelection.applyingResumeItem(resumeEpisode, to: loaded)
-        // A completion can reach the open page before the server replaces its
-        // resume pointer. Only an explicit episode entry should keep that target.
+        // A completion can reach this page before the server updates its resume target.
+        // Only an explicit episode selection should keep the completed episode.
         if initialEpisode == nil, resolved.isPlayed { return nil }
         return resolved
     }
 
-    /// Only a real episode on the currently selected source can seed Play before
-    /// the season loads. An ordinal match alone cannot authorize a playback id.
     public static func playableSeed(_ episode: MediaItem?, for series: MediaItem) -> MediaItem? {
         guard let episode,
               episode.kind == .episode,
@@ -104,9 +93,8 @@ extension SeriesEpisodeEntry {
             ) {
                 return exact
             }
-            // `episodes` is already the selected season's scoped child list.
-            // Some providers omit seasonNumber on those rows, so E-number is the
-            // correct fallback here and cannot accidentally cross seasons.
+            // Some providers omit season numbers on child rows. Matching by episode
+            // number alone is safe only within the selected season.
             return episodes.first {
                 $0.episodeNumber == episode
                     && ($0.seasonNumber == nil || $0.seasonNumber == season)
@@ -119,23 +107,7 @@ extension SeriesEpisodeEntry {
     }
 }
 
-/// Pure, UI-independent derivation of the `S{n} · E{m}` numbering a TV-show hero
-/// must always show when an *episode* is fronted. Some list/search/seed episodes
-/// arrive missing their `seasonNumber`/`episodeNumber` (they know only their own
-/// id), so the badge would silently disappear. This fills the gap from the best
-/// available source, in priority order, and never invents a wrong number.
 public enum SeriesHeroNumbering {
-    /// Returns `hero` with its `seasonNumber`/`episodeNumber` filled in as
-    /// robustly as possible so `MediaItem.subtitle` emits the `S · E` badge.
-    ///
-    /// Non-episode heroes (the series or a season) are returned unchanged.
-    /// Derivation order for each missing field:
-    ///   1. the hero's own value (kept when present);
-    ///   2. its richer **loaded counterpart**, matched by id across every loaded
-    ///      season — the authoritative numbers the rail itself shows;
-    ///   3. `seasonNumber` from the owning/selected **season** item;
-    ///   4. `episodeNumber` from the episode's **position** within its season's
-    ///      loaded episode list (a correct ordinal fallback).
     public static func numberedHero(
         _ hero: MediaItem,
         seasons: [MediaItem],
@@ -147,8 +119,6 @@ public enum SeriesHeroNumbering {
         var copy = hero
         var owningSeasonID = copy.seasonID
 
-        // 2) Adopt the richer loaded counterpart's numbers (matched by id), and
-        //    learn which season it actually sits in.
         if copy.seasonNumber == nil || copy.episodeNumber == nil || owningSeasonID == nil {
             for (seasonID, episodes) in loadedEpisodesBySeason {
                 guard let index = episodes.firstIndex(where: { $0.id == hero.id }) else { continue }
@@ -160,7 +130,6 @@ public enum SeriesHeroNumbering {
             }
         }
 
-        // 3) seasonNumber from the owning (or selected) season item.
         if copy.seasonNumber == nil {
             let seasonID = owningSeasonID ?? selectedSeasonID
             if let number = seasons.first(where: { $0.id == seasonID })?.seasonNumber {
@@ -168,7 +137,6 @@ public enum SeriesHeroNumbering {
             }
         }
 
-        // 4) episodeNumber from the episode's position in its season's pool.
         if copy.episodeNumber == nil {
             let pool = (owningSeasonID ?? selectedSeasonID)
                 .flatMap { loadedEpisodesBySeason[$0] } ?? selectedSeasonPool
@@ -180,9 +148,6 @@ public enum SeriesHeroNumbering {
         return copy
     }
 
-    /// Finds the episode in `pool` matching a `SeasonEpisodeRef`, used to re-front
-    /// "the same episode" after an in-place cross-server switch (per-server ids
-    /// differ, so we match by season+episode NUMBER). Returns `nil` when absent.
     public static func episode(
         matching target: SeasonEpisodeRef,
         in pool: [MediaItem]
@@ -193,10 +158,7 @@ public enum SeriesHeroNumbering {
     }
 }
 
-/// Formats playback positions/durations as a compact timecode.
 public enum PlaybackTimecode {
-    /// Renders `seconds` as `m:ss` (under an hour) or `h:mm:ss` (an hour or
-    /// more). Negative or non-finite inputs clamp to `0:00`.
     public static func string(from seconds: TimeInterval) -> String {
         let clamped = seconds.isFinite ? max(0, seconds) : 0
         let total = Int(clamped.rounded(.down))

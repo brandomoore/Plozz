@@ -2,9 +2,6 @@ import Foundation
 
 // MARK: - Discovery / Search
 
-/// A page of discover/search results from Seerr. All the discovery endpoints
-/// (`/discover/trending`, `/discover/movies`, `/discover/tv`, `/search`) share
-/// this envelope.
 struct SeerDiscoverPage: Decodable {
     var page: Int
     var totalPages: Int
@@ -12,11 +9,6 @@ struct SeerDiscoverPage: Decodable {
     var results: [SeerDiscoverResult]
 }
 
-/// One discover/search result. Seerr returns a heterogeneous array of movies,
-/// TV shows, and people discriminated by `mediaType`; this DTO decodes all of
-/// them leniently (everything optional but `id`/`mediaType`) and the mapping
-/// layer filters out `person` entries. Movies carry `title`/`releaseDate`; TV
-/// carries `name`/`firstAirDate`.
 struct SeerDiscoverResult: Decodable {
     var id: Int
     var mediaType: String
@@ -72,7 +64,6 @@ struct SeerDiscoverResult: Decodable {
         knownFor = try c.decodeIfPresent([SeerDiscoverResult].self, forKey: .knownFor)
     }
 
-    /// Test/mapping convenience initializer (no decoding).
     init(
         id: Int,
         mediaType: String,
@@ -102,11 +93,6 @@ struct SeerDiscoverResult: Decodable {
     }
 }
 
-/// Seerr's per-title tracking record. `status` is the `MediaStatus` enum
-/// (1=UNKNOWN … 6=DELETED). Absent `mediaInfo` on a result means the title is
-/// untracked (treat as UNKNOWN). `downloadStatus` carries the live Radarr/Sonarr
-/// queue items (present on discover/search results too — Overseerr populates it
-/// via an `@AfterLoad` hook), letting us surface real download progress.
 struct SeerMediaInfo: Decodable {
     var id: Int?
     var tmdbId: Int?
@@ -148,8 +134,6 @@ struct SeerMediaInfo: Decodable {
     }
 }
 
-/// One season tracked by Seerr for a series. Seasons absent from this array are
-/// untracked and therefore requestable when they exist in the TMDB season list.
 struct SeerMediaSeason: Decodable {
     var seasonNumber: Int
     var status: Int?
@@ -160,8 +144,6 @@ struct SeerMediaSeason: Decodable {
     }
 }
 
-/// A TV request attached to `mediaInfo`. Active requests must be reconciled
-/// separately from availability-scanner seasons or pending seasons look missing.
 struct SeerMediaRequest: Decodable {
     var id: Int?
     var status: Int?
@@ -196,10 +178,6 @@ struct SeerRequestedSeason: Decodable {
     }
 }
 
-/// One in-flight download from the Radarr/Sonarr queue, as surfaced by Seerr on a
-/// title's `mediaInfo.downloadStatus`. `size`/`sizeLeft` are bytes; the fetched
-/// fraction is `(size - sizeLeft) / size`. Everything is optional/lenient so a
-/// partial or evolving Seerr payload never fails the whole discover decode.
 struct SeerDownloadingItem: Decodable {
     var size: Double?
     var sizeLeft: Double?
@@ -225,16 +203,11 @@ struct SeerDownloadingItem: Decodable {
 
 // MARK: - Status
 
-/// `GET /api/v1/status` — a lightweight, admin-free health/version probe used to
-/// validate connectivity when the user taps Connect/Test.
 struct SeerStatus: Decodable {
     var version: String?
     var commitTag: String?
 }
 
-/// Minimal decode of `GET /api/v1/movie/{id}` and `/api/v1/tv/{id}`. TV details
-/// include the complete TMDB season list while `mediaInfo.seasons` carries the
-/// subset Seerr currently tracks.
 struct SeerMediaDetails: Decodable {
     struct RelatedVideo: Decodable {
         let site: String?
@@ -266,7 +239,6 @@ struct SeerMediaDetails: Decodable {
         seasons = try c.decodeIfPresent([SeerSeasonSummary].self, forKey: .seasons) ?? []
         lastEpisodeToAir = try c.decodeIfPresent(LastAiredEpisode.self, forKey: .lastEpisodeToAir)
         posterPath = try c.decodeIfPresent(String.self, forKey: .posterPath)
-        // Optional video metadata must never break request status or season coverage.
         if var videos = try? c.nestedUnkeyedContainer(forKey: .relatedVideos) {
             while !videos.isAtEnd {
                 let video = try videos.superDecoder()
@@ -290,9 +262,6 @@ struct SeerSeasonSummary: Decodable {
     }
 }
 
-/// Narrow decode of `GET /api/v1/tv/{id}/season/{seasonNumber}`. `episodes` is
-/// intentionally required: a missing/null list is not an authoritative empty
-/// season and must fail the whole response.
 struct SeerSeasonDetails: Decodable {
     struct ExternalIDs: Decodable {
         let tvdbId: Int?
@@ -305,9 +274,6 @@ struct SeerSeasonDetails: Decodable {
     let episodes: [SeerEpisodeDetails]
 }
 
-/// Episode fields needed by Plozz's metadata-only season roster. Identity and
-/// coordinates are required so malformed entries fail decoding instead of being
-/// silently dropped from a supposedly complete list.
 struct SeerEpisodeDetails: Decodable {
     var id: Int
     var showId: Int?
@@ -320,9 +286,6 @@ struct SeerEpisodeDetails: Decodable {
 
 // MARK: - Radarr / Sonarr service defaults
 
-/// One configured Radarr/Sonarr server from `GET /api/v1/service/{radarr|sonarr}`.
-/// The default server's `id`/`activeProfileId`/`activeDirectory` seed a one-tap
-/// request body (Seerr does not auto-apply them when omitted).
 struct SeerServiceServer: Decodable, Sendable {
     var id: Int
     var name: String?
@@ -363,8 +326,6 @@ struct SeerServiceDetails: Decodable, Sendable {
 
 // MARK: - Requests
 
-/// The seasons selector for a TV request: either an explicit list or Seerr's
-/// server-side "all numbered seasons" shorthand.
 enum SeerSeasons: Encodable {
     case all
     case list([Int])
@@ -380,9 +341,6 @@ enum SeerSeasons: Encodable {
     }
 }
 
-/// Body for `POST /api/v1/request`. `serverId`/`profileId`/`rootFolder` are the
-/// resolved default Radarr/Sonarr values (Seerr won't apply defaults itself when
-/// they're omitted).
 struct SeerRequestBody: Encodable {
     var mediaType: String
     var mediaId: Int
@@ -394,8 +352,6 @@ struct SeerRequestBody: Encodable {
     var languageProfileId: Int?
 }
 
-/// Minimal decode of the `POST /api/v1/request` result — enough to reflect the
-/// title's new availability back onto the UI.
 struct SeerRequestResponse: Decodable {
     var id: Int?
     var media: SeerMediaInfo?
@@ -403,7 +359,6 @@ struct SeerRequestResponse: Decodable {
 
 // MARK: - Users (request-as / per-user requests)
 
-/// A page of Seerr users from `GET /api/v1/user`.
 struct SeerUserPage: Decodable {
     var pageInfo: SeerPageInfo?
     var results: [SeerUserDTO]
@@ -422,8 +377,6 @@ struct SeerUserPage: Decodable {
     }
 }
 
-/// Overseerr/Jellyseerr pagination envelope (`pageInfo`), used to page the user
-/// list. Everything optional/lenient so a partial payload never fails the decode.
 struct SeerPageInfo: Decodable {
     var pages: Int?
     var page: Int?
@@ -445,9 +398,6 @@ struct SeerPageInfo: Decodable {
     }
 }
 
-/// One Seerr user as returned by `GET /api/v1/user`. Overseerr computes a
-/// `displayName`; the various `*username` fields are fallbacks. Lenient decode —
-/// only `id` is required.
 struct SeerUserDTO: Decodable {
     var id: Int
     var permissions: Int?
@@ -498,8 +448,6 @@ struct SeerUserDTO: Decodable {
     }
 }
 
-/// Overseerr's JSON error envelope (`{ "message": "..." }`), decoded from a
-/// non-2xx request response so we can turn it into a specific ``SeerRequestFailure``.
 struct SeerErrorBody: Decodable {
     var message: String?  // l10n:content — Overseerr's raw error text; only used for SeerRequestFailure.classify's pattern matching
 

@@ -4,13 +4,6 @@ import Security
 #endif
 import CoreModels
 
-/// Minimal secure key/value store for secrets (access tokens).
-///
-/// Abstracted behind a protocol so the session layer can be unit-tested with an
-/// in-memory double — real Keychain access isn't available in unit tests.
-///
-/// Refines `CoreModels.SecureStoring` so the same concrete store (e.g.
-/// `KeychainStore`) can back both `AccountStore` and `CoreModels.ProfileStore`.
 public protocol SecureStore: SecureStoring {
     func setString(_ value: String, for key: String) throws
     func insertStringIfAbsent(_ value: String, for key: String) throws -> Bool
@@ -24,7 +17,6 @@ public enum KeychainError: Error, Equatable {
     case encodingFailed
 }
 
-/// Only for process-owned local catalog items, never per-user fallback results.
 final class KeychainReadCache: @unchecked Sendable {
     struct Key: Hashable {
         let service: String
@@ -85,10 +77,6 @@ final class KeychainReadCache: @unchecked Sendable {
     }
 }
 
-/// `Security.framework`-backed `SecureStore` using a generic-password item.
-/// On tvOS, user-independent queries reach the shared household partition.
-/// Credential stores may fall back to the current user's partition when the
-/// household entitlement is unavailable. Durable local state disables fallback.
 public struct KeychainStore: SecureStore {
     private let service: String
     private let userIndependent: Bool
@@ -109,9 +97,7 @@ public struct KeychainStore: SecureStore {
         self.synchronizable = synchronizable
     }
 
-    /// Accessibility for written items. Synchronizable items CANNOT be
-    /// `…ThisDeviceOnly` (that's what would block iCloud Keychain sync), so a
-    /// synchronizable store uses the plain after-first-unlock class.
+    /// iCloud Keychain cannot synchronize items with a ThisDeviceOnly accessibility class.
     private var accessible: CFString {
         synchronizable ? kSecAttrAccessibleAfterFirstUnlock : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     }
@@ -126,8 +112,8 @@ public struct KeychainStore: SecureStore {
         if !synchronizable { MacKeychainScope.current.apply(to: &query, service: service) }
         #endif
         if synchronizable {
-            // Must be present on EVERY query (add/update/copy/delete) or it won't
-            // match the synced items. Enables iCloud Keychain propagation.
+            // Keychain queries without kSecAttrSynchronizable do not match synced
+            // items, including when updating or deleting them.
             query[kSecAttrSynchronizable as String] = kCFBooleanTrue
         }
         #if os(tvOS)
@@ -138,8 +124,6 @@ public struct KeychainStore: SecureStore {
         return query
     }
 
-    /// `true` when a failing status means the user-independent attribute isn't
-    /// usable here (entitlement absent) and we should retry per-user.
     private func shouldFallBack(_ status: OSStatus) -> Bool {
         userIndependent
             && fallbackToPerUser
@@ -258,13 +242,6 @@ public struct KeychainStore: SecureStore {
             return value
         }
 
-        // Recovery: an upgrading install's secrets (e.g. access tokens) were
-        // written *before* the household/user-independent Keychain was adopted,
-        // so they live in the current user's per-user partition and the
-        // user-independent read above misses them (errSecItemNotFound), or the
-        // entitlement isn't provisioned (errSecMissingEntitlement/errSecParam).
-        // Read per-user and, when the shared store is usable, promote the value
-        // so every Apple TV system user sees it from then on.
         guard userIndependent, fallbackToPerUser else {
             if status == errSecItemNotFound {
                 if let cacheGeneration {
@@ -311,8 +288,8 @@ public struct KeychainStore: SecureStore {
         let status = delete(key, shared: userIndependent)
         recordSourceStatus(.keychainRemove, key: key, status: status, shared: userIndependent)
         if userIndependent, fallbackToPerUser {
-            // Also clear any legacy per-user copy so a removed secret can't be
-            // resurrected by the read-time recovery path in `string(for:)`.
+            // Delete the per-user copy too or read-time recovery can restore the
+            // removed secret.
             let perUser = delete(key, shared: false)
             recordSourceStatus(.keychainRemove, key: key, status: perUser, shared: false)
             let sharedSucceeded = status == errSecSuccess
@@ -332,11 +309,8 @@ public struct KeychainStore: SecureStore {
         }
     }
 
-    /// Delete EVERY item stored under this service — not just a single key. Used by
-    /// the debug "Erase Everything From iCloud" flow to purge all synced logins
-    /// (including credentials synced in from other devices whose keys this device
-    /// never knew). For a synchronizable store this also removes the items from
-    /// iCloud Keychain, propagating the deletion to the household's other devices.
+    /// For a synchronizable store, this deletes the service's items from iCloud Keychain and
+    /// other devices too.
     public func removeAll() throws {
         if isLocalCatalog {
             KeychainReadCache.shared.invalidate(service: service)
@@ -404,7 +378,6 @@ public enum DurableLocalStateStoreFactory {
 }
 #endif
 
-/// In-memory `SecureStore` for tests and previews. **Not** secure.
 public final class InMemorySecureStore: SecureStore, @unchecked Sendable {
     private var storage: [String: String] = [:]
     private let lock = NSLock()

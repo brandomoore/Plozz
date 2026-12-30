@@ -21,7 +21,6 @@ public struct LiveTVGuideChannel: Identifiable, Equatable, Sendable {
     public var id: LiveTVGuideRowID { LiveTVGuideRowID(channelID: channel.id, section: section) }
 }
 
-/// Keep transport order stable while successful watching reorders Recents.
 public struct LiveTVChannelSequence: Sendable {
     private let ids: [String]
 
@@ -30,7 +29,6 @@ public struct LiveTVChannelSequence: Sendable {
         ids = channels.map(\.id).filter { seen.insert($0).inserted }
     }
 
-    /// The order the viewer tuned from, for surfaces that list its neighbours.
     public var channelIDs: [String] { ids }
 
     public func neighbor(

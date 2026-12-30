@@ -5,8 +5,6 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// Guide rows have explicit heights. Compute only the requested frames instead
-/// of asking a self-sizing compositional layout to prepare the entire catalog.
 @MainActor
 final class PrototypeGuideCollectionLayout: UICollectionViewLayout {
     private var rowCount = 0
@@ -106,8 +104,6 @@ final class PrototypeGuideScrollController {
     }
 }
 
-/// UIKit recycles real visible rows instead of creating SwiftUI's catalog-wide
-/// virtual focus fillers. The guide's existing row content still owns its controls.
 struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewControllerRepresentable {
     let rows: [LiveTVGuideRowID]
     var rowHeight: CGFloat = PrototypeLayout.rowHeight + PrototypeLayout.rowGap
@@ -168,10 +164,7 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
         let state: RowState
 
         var body: some View {
-            // Preserve presentation values without copying another hosting
-            // controller's private focus/scroll environment into this row.
             state.content.id(state.id)
-                // Explicit timeline widths must not recenter while UIKit animates the host's bounds.
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .environment(\.themePalette, state.environment.palette)
                 .environment(\.plozzReduceTransparency, state.environment.reduceTransparency)
@@ -213,7 +206,6 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
     final class Controller: UICollectionViewController, HorizontalNavigationInputOwning {
         var parentView: PrototypeNativeGuideList?
         var swiftUIEnvironment: EnvironmentValues?
-        // The category handoff completes on release, after the rail's passive edge check.
         var ownsHorizontalNavigationInput: Bool { parentView?.leadingExit != nil }
         private var rowIDs: [LiveTVGuideRowID] = []
         private var sectionStarts: [Int] = []
@@ -235,8 +227,8 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
             collectionView.backgroundColor = .clear
             collectionView.showsVerticalScrollIndicator = false
             collectionView.allowsSelection = false
-            // Remembering a cell redirects directional moves to its first
-            // descendant, instead of preserving the guide's content column.
+            // Remembering the cell redirects directional focus to its first descendant
+            // instead of preserving the programme column.
             collectionView.remembersLastFocusedIndexPath = false
             collectionView.contentInsetAdjustmentBehavior = .never
             collectionView.register(Cell.self, forCellWithReuseIdentifier: "guide-row")
@@ -256,7 +248,6 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
             guard let frame = NativeFocusRegion.frame(
                 of: UIFocusSystem.focusSystem(for: collectionView)?.focusedItem, in: collectionView)
             else { return false }
-            // Rapid remote presses can arrive before SwiftUI's FocusState catches up.
             let distance = swiftUIEnvironment?.layoutDirection == .rightToLeft
                 ? collectionView.bounds.maxX - frame.midX : frame.midX - collectionView.bounds.minX
             return distance >= 0 && distance < PrototypeLayout.stationWidth(for: collectionView.bounds.width)
@@ -364,8 +355,8 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
                     host.rootView = HostedRow(state: state)
                 } else {
                     let host = UIHostingController(rootView: HostedRow(state: state))
-                    // Overscan insets change as a cell scrolls across screen
-                    // edges; they must not resize or shift guide controls.
+                    // Overscan insets change as cells cross screen edges and
+                    // would shift the guide controls during scrolling.
                     host.safeAreaRegions = []
                     host.sizingOptions = [.intrinsicContentSize]
                     host.view.backgroundColor = .clear
@@ -448,8 +439,8 @@ final class GuideHorizontalPressRecognizer: UIGestureRecognizer {
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 
     override func shouldBeRequiredToFail(by otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        // Ancestor navigation can begin before descendant press delivery.
-        // It must wait for our boundary decision, not just canPrevent.
+        // An ancestor can begin navigation before the descendant receives the press, so
+        // `canPrevent` alone cannot enforce the boundary decision.
         guard let view, let ancestor = otherGestureRecognizer.view,
               view !== ancestor, view.isDescendant(of: ancestor) else { return false }
         return otherGestureRecognizer.allowedPressTypes.contains {
@@ -469,7 +460,6 @@ final class GuideHorizontalPressRecognizer: UIGestureRecognizer {
             state = .failed
             return
         }
-        // Own this press through release so the native tab sidebar cannot also open.
         consumedPress = press
         exitAction = action
         state = .began

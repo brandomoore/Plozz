@@ -12,8 +12,6 @@ struct TransportDataResponse {
     let response: HTTPURLResponse
 }
 
-/// One bounded, backpressured response. The consumer must finish before the
-/// request can succeed; cancellation drains pending writes before returning.
 final class TransportResponseStream: @unchecked Sendable {
     private let lock = NSLock()
     private let consume: @Sendable (Data) async throws -> Void
@@ -95,7 +93,6 @@ enum PasswordChallengeDecision {
 }
 
 final class TransportSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    // Reference storage avoids copying the accumulated body on every callback.
     private final class TaskState {
         let capture = NetworkFileRequestCapture.current
         var data = Data()
@@ -265,9 +262,6 @@ final class TransportSessionDelegate: NSObject, URLSessionDataDelegate, @uncheck
         if case .password = credential,
            space.authenticationMethod == NSURLAuthenticationMethodNTLM
             || space.authenticationMethod == NSURLAuthenticationMethodNegotiate {
-            // IIS can advertise Windows authentication before Basic. Decline
-            // the unsupported scheme so URLSession can offer Basic or Digest;
-            // their normal origin and immutable-policy checks still apply.
             return .rejectProtectionSpace
         }
         return .performDefaultHandling
@@ -333,10 +327,6 @@ final class TransportSessionDelegate: NSObject, URLSessionDataDelegate, @uncheck
         guard !isAnonymousMediaSession else {
             return .reject(.authenticationFailed(reason: "delivery endpoint requested credentials"))
         }
-        // Same-origin is mandatory (never answer a credential to a different
-        // host, e.g. after a redirect). HTTPS is NOT required: Plozz permits
-        // credentials to a LAN media share over plain http (the onboarding UI
-        // warns); see CredentialPreflight.
         guard challengeMatchesOrigin(space) else {
             return .reject(.invalidOrigin(reason: "authentication challenge did not match the session origin"))
         }

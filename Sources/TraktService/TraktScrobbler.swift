@@ -2,31 +2,20 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Sends playback state to Trakt so the user's watches sync to their history.
-///
-/// Best-effort by contract — like the in-app progress report, a scrobble must
-/// never interrupt or fail playback, so `scrobble(...)` is non-throwing and
-/// swallows every error.
 public protocol TraktScrobbling: TrackerPlaybackAdmitting {
-    /// Records a playback event for `item` at `progress` (watched percent, 0...100).
     func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async
 
-    /// Durable variant for the watch-state outbox: performs the same scrobble but
-    /// **surfaces a failure** (so the reconciler can retry it) while treating
-    /// "already scrobbled" (Trakt 409) and disconnected/unsupported targets as
-    /// no-ops. Missing identity throws so metadata can be refreshed before retry.
+    /// Trakt 409 means the scrobble already landed, but missing identity must stay pending so
+    /// the outbox can refresh metadata.
     func scrobbleResult(item: MediaItem, progress: Double, event: PlaybackEvent) async throws
 }
 
 public extension TraktScrobbling {
-    /// Default bridges to the best-effort `scrobble` (success unless overridden).
     func scrobbleResult(item: MediaItem, progress: Double, event: PlaybackEvent) async throws {
         await scrobble(item: item, progress: progress, event: event)
     }
 }
 
-/// No-op scrobbler used when Trakt is unconfigured or disconnected, so callers
-/// can always inject a non-optional value.
 public struct DisabledTraktScrobbler: TraktScrobbling {
     public init() {}
     public func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async {}
@@ -36,8 +25,6 @@ public enum TraktScrobbleError: Error, Equatable, Sendable {
     case unidentifiableItem
 }
 
-/// Live scrobbler. An `actor` so token refresh is serialized and the type is
-/// `Sendable` for use from the `@MainActor` player.
 public actor TraktScrobbler: TraktScrobbling {
     private let client: TraktClient
     private let auth: TraktAuthService
@@ -77,8 +64,6 @@ public actor TraktScrobbler: TraktScrobbling {
     }
 
     public func scrobble(item: MediaItem, progress: Double, event: PlaybackEvent) async {
-        // Trakt only models start/pause/stop; periodic progress is inferred, so
-        // we deliberately skip `.progress` to avoid spamming the scrobble API.
         guard let action = Self.action(for: event) else { return }
         guard let body = Self.scrobbleBody(for: item, progress: progress) else { return }
         do {
@@ -90,8 +75,6 @@ public actor TraktScrobbler: TraktScrobbling {
         }
     }
 
-    /// Missing metadata remains pending just like a transport failure; the outbox
-    /// can reload the original server item instead of recording a false success.
     public func scrobbleResult(item: MediaItem, progress: Double, event: PlaybackEvent) async throws {
         guard let action = Self.action(for: event) else {
             FanoutDiagnostics.emit(FanoutDiagnostics.scrobbleLine(tracker: "trakt", item: item, outcome: "skip(event=\(event) not scrobbled)"))
@@ -118,8 +101,6 @@ public actor TraktScrobbler: TraktScrobbling {
         }
     }
 
-    /// Returns a usable access token, refreshing (and persisting) an expired one.
-    /// Only a missing credential is disconnected. Refresh failures must retry.
     private func validAccessToken() async throws -> String? {  // l10n:content — returns an OAuth access token
         let generation = profileGeneration.current
         guard let admission = playbackAdmissionID else { return nil }
@@ -138,8 +119,6 @@ public actor TraktScrobbler: TraktScrobbling {
         scrobbleBody(for: item, progress: 0) != nil
     }
 
-    /// Maps an in-app playback event to a Trakt scrobble action. `.progress`
-    /// maps to `nil` (skipped).
     static func action(for event: PlaybackEvent) -> String? {
         switch event {
         case .start, .unpause: return "start"
@@ -149,8 +128,6 @@ public actor TraktScrobbler: TraktScrobbling {
         }
     }
 
-    /// Builds a scrobble body from a `MediaItem`, or `nil` when the item can't be
-    /// identified on Trakt (no usable external ids).
     static func scrobbleBody(for item: MediaItem, progress: Double) -> TraktScrobbleBody? {
         let clamped = min(max(progress, 0), 100)
 
@@ -161,11 +138,9 @@ public actor TraktScrobbler: TraktScrobbling {
             }
             let seriesIDs = traktSeriesIDs(from: item.providerIDs)
             if !seriesIDs.isEmpty {
-                // Plex and some Jellyfin metadata agents put SHOW ids in an
-                // episode's plain ID namespace. Passing those as episode ids makes
-                // Trakt resolve an unrelated episode whose id happens to match.
-                // The Series* namespace is explicit: identify the show there, then
-                // identify its episode only by season/number.
+                // Plex and some Jellyfin agents put show IDs in ordinary episode
+                // fields. Use explicit series IDs and season and episode numbers to
+                // avoid scrobbling an unrelated episode.
                 let show = TraktShowRef(
                     title: item.parentTitle,
                     year: item.productionYear,
@@ -196,13 +171,10 @@ public actor TraktScrobbler: TraktScrobbling {
             let movie = TraktMovieRef(title: item.title, year: item.productionYear, ids: ids)
             return TraktScrobbleBody(movie: movie, progress: clamped)
         default:
-            // Series/seasons/folders aren't directly playable scrobble targets.
             return nil
         }
     }
 
-    /// Extracts Trakt-shaped ids from a provider's id map, tolerating the
-    /// differing key casing across providers (`Imdb`/`imdb`, `Tmdb`/`tmdb`, …).
     static func traktIDs(from providerIDs: [String: String]) -> TraktIDs {
         var ids = TraktIDs()
         for (key, rawValue) in providerIDs {
@@ -224,8 +196,6 @@ public actor TraktScrobbler: TraktScrobbling {
         return ids
     }
 
-    /// Extracts explicit show-level IDs stamped under the `Series*` namespace.
-    /// These must never be passed as episode IDs.
     static func traktSeriesIDs(from providerIDs: [String: String]) -> TraktIDs {
         var ids = TraktIDs()
         for (key, rawValue) in providerIDs {

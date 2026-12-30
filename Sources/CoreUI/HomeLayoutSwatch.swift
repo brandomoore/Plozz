@@ -2,8 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// Fixed, theme-independent colours for the Home layout preview. A picture of the
-/// screen, so it never adapts to the applied theme.
 private enum HomeLayoutPreviewColors {
     static let page = Color(red: 0.08, green: 0.08, blue: 0.10)
     static let wordmark = Color.white.opacity(0.95)
@@ -75,16 +73,6 @@ public struct HomeRowLayoutSwatch: View {
     }
 }
 
-/// A drawing of Home in one ``HeroStyle``, laid out in the TV's own 1920 × 1080
-/// points and scaled to fit. Navigation chrome is omitted so the illustrations
-/// describe the Home layout independently of the profile's navigation style.
-///
-/// - `.carousel` ("Fullscreen Hero"): full-screen art, the wordmark, details, Play and
-///   the round actions low on the left, paging dots, and Continue Watching
-///   peeking at the bottom.
-/// - `.followsFocus` ("Showcase"): the art fitted above the rows on the right,
-///   fading left into the page; the title top left with no buttons; one row
-///   pinned low with its focused card ringed, and the next row just peeking.
 public struct HomeLayoutSwatch: View {
     private let style: HeroStyle
     private let cornerRadius: CGFloat
@@ -169,7 +157,6 @@ public struct HomeLayoutSwatch: View {
             }
             block(144, textTop, 360 * metadataScale, 22 * metadataScale)
             block(144, textTop + 22 * metadataScale + 24, 280 * scale, 18 * scale)
-            // Play, then the round Watchlist, More Info and Next actions.
             Capsule().fill(Color.white).frame(width: 168, height: 74).offset(x: 140, y: 782)
             ForEach(0..<3, id: \.self) { index in
                 Circle().fill(HomeLayoutPreviewColors.control)
@@ -177,7 +164,6 @@ public struct HomeLayoutSwatch: View {
                     .offset(x: 328 + CGFloat(index) * 94, y: 786)
             }
             #endif
-            // Paging dots, centred.
             HStack(spacing: 14) {
                 Capsule().fill(HomeLayoutPreviewColors.wordmark).frame(width: 34, height: 10)
                 ForEach(0..<5, id: \.self) { _ in
@@ -244,7 +230,6 @@ public struct HomeLayoutSwatch: View {
         return wordmark.offset(x: 144, y: baseline - wordmark.fittedSize.height)
     }
 
-    /// A text stand-in: a wordmark or a line of copy at screen coordinates.
     private func block(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, wordmark: Bool = false) -> some View {
         RoundedRectangle(cornerRadius: height * (wordmark ? 0.22 : 0.5), style: .continuous)
             .fill(wordmark ? HomeLayoutPreviewColors.wordmark : HomeLayoutPreviewColors.text)
@@ -252,7 +237,6 @@ public struct HomeLayoutSwatch: View {
             .offset(x: x, y: y)
     }
 
-    /// Continue Watching's landscape cards along a row, running off the right edge.
     private func cards(y: CGFloat, height: CGFloat, focusedFirst: Bool = false) -> some View {
         let width = height * 16 / 9
         return ZStack(alignment: .topLeading) {
@@ -278,7 +262,6 @@ public struct HomeLayoutSwatch: View {
     }
 }
 
-/// Keeps artwork coverage and edge fades identical across both Settings previews.
 struct HomePreviewBackdrop: View {
     let style: HeroStyle
     let size: CGSize

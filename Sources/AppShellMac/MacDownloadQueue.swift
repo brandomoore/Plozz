@@ -68,7 +68,6 @@ struct MacDownloadPlayback {
     }
 }
 
-/// An activation, not just an account ID. A switch back must not revive an old transfer.
 @MainActor
 private final class MacDownloadAccess {
     weak var library: MacLibrary?
@@ -191,8 +190,8 @@ final class MacDownloads {
         let settings = library.viewer.downloadSettings
         self.settings = settings
         currentPolicy = settings.policy
-        // Preserve existing ordinary Mac catalogs. A verified Plex Home grant must never
-        // share an owner's folder, even if Plex returns the same user ID for both.
+        // Plex can return the same user ID for a Home grant and the owner. Their downloads
+        // must still use separate folders.
         var components = [profileID, account.id, account.userID]
         if let grant = library.plexGrant {
             components += ["plexHome", grant.source.server.id, grant.source.userID, grant.user.id]
@@ -265,8 +264,6 @@ final class MacDownloads {
         let activation = generation
         let stored = try await queue.enqueueGroup(requests)
         guard !Task.isCancelled, activation == generation, owner === library else { return }
-        // The selection may already have the server's artwork. Keep those references
-        // in memory only, and never use the opened item's art for a different version's ID.
         for (record, item) in zip(stored, items) where record.belongs(to: account) && record.status.isActive {
             guard item.id == record.snapshot.sourceItemID, item.kind == record.snapshot.kind,
                   item.sourceAccountID == nil || item.sourceAccountID == account.id,
@@ -531,7 +528,6 @@ final class MacDownloads {
                 do {
                     if let initial, try await pinArtwork(initial, record: record, role: role, owner: owner) { continue }
                     if !requestedDetail {
-                        // An optional wordmark alone needn't delay the next queued cover.
                         if initial != nil, role == .logo, record.status.isActive { continue }
                         requestedDetail = true
                         guard await permitsArtwork(for: owner) else { return }
@@ -550,8 +546,6 @@ final class MacDownloads {
                     if (error as? AppError)?.interruptsAccountReads == true { return }
                 }
             }
-            // A progress update or our own attachment event is not a retry. Completion
-            // and a fresh visit each give a failed in-flight lookup another chance.
             guard !Task.isCancelled, revision == artworkRevision else { return }
             if artworkSeeds[record.identityKey]?.createdAt == record.createdAt { artworkSeeds[record.identityKey] = nil }
             artworkAttempts[record.identityKey] = attempt

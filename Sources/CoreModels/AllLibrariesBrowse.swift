@@ -1,17 +1,8 @@
 import Foundation
 
-/// Constants + copy for the combined **All Libraries** grid.
-///
-/// Collected in `CoreModels` rather than beside the view so the rail entry, the
-/// browse root and the Settings arrangement list all name the same thing, and so
-/// the reserved container id can never collide with a real server's.
 public enum AllLibrariesBrowse {
-    /// The container id handed to the aggregate. Never sent to a server — the
-    /// aggregate pages each source by that source's own container id — but a
-    /// non-empty, obviously-synthetic value makes it unmistakable in a log.
     public static let containerID = "plozz.allLibraries"
 
-    /// Keys this grid's remembered sort separately from real libraries'.
     public static let sortKeySuffix = "allLibraries"
 
     public static let title = LocalizedStringResource(

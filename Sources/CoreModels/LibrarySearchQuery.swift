@@ -1,6 +1,5 @@
 import Foundation
 
-/// Search comparison keys are deliberately independent of cross-server merge identity.
 public struct LibrarySearchQuery: Sendable {
     public let text: String
     public let titleWithoutYear: String?
@@ -8,7 +7,6 @@ public struct LibrarySearchQuery: Sendable {
     private let key: TitleKey
     private let tokens: [Substring]
     private let stem: TitleKey?
-    /// Only a whole, letter-only input can be interpreted as omitted word spaces.
     public let compactTitleTerm: String?
 
     public init(_ text: String) {
@@ -29,8 +27,6 @@ public struct LibrarySearchQuery: Sendable {
         }
     }
 
-    /// Pass discovery separately when combining it with library hits. Equal matches
-    /// keep provider order unless this catalog supplies comparable popularity scores.
     public func ranked(_ items: [MediaItem], includingDiscovery discovery: [MediaItem] = [],
                        popularityByID: [String: Double] = [:], preservingWholeTitles: Bool = false,
                        prioritizingCredit: (MediaItem) -> Bool = { _ in false }) -> [MediaItem] {
@@ -41,11 +37,7 @@ public struct LibrarySearchQuery: Sendable {
             let isWhole = isTitle && titleRank <= 3
             let strength = preservingWholeTitles && isWhole ? titleRank - 5 : prioritizingCredit(item) ? -1 : titleRank
             let isEpisode = item.kind == .episode
-            // A playable "Avatar: …" belongs ahead of request-only "Avatar"
-            // namesakes, but "Avatars" and incidental mentions do not.
             let strongLibraryTitle = preferLibrary && index < items.count && isTitle && titleRank <= Self.leadingTitleRank
-            // A single common word can be the exact title of dozens of episodes.
-            // Prefer title-level word matches; let an exact episode phrase compete.
             let tier: Int
             if strength < 0 || strongLibraryTitle { tier = -1 }
             else if strength == Self.backendOnlyRank { tier = 3 }
@@ -56,8 +48,6 @@ public struct LibrarySearchQuery: Sendable {
         var result = ordered.map(\.item)
         guard !popularityByID.isEmpty else { return result }
 
-        // Only compare like-for-like search hits from the same catalog. Keep
-        // unscored slots, other kinds, and backend-only suggestions in native order.
         struct Bucket: Hashable {
             let rank: Int
             let kind: MediaItemKind
@@ -82,7 +72,6 @@ public struct LibrarySearchQuery: Sendable {
         key.words.count >= 2 && titleWithoutYear == nil && key.words.contains(where: \.isLetter)
     }
 
-    /// Match the start of a name or surname, not a character name or a substring inside a word.
     public func matchesPerson(_ name: String) -> Bool {
         matchesCreditName(name)
     }
@@ -93,8 +82,6 @@ public struct LibrarySearchQuery: Sendable {
         return (" " + name).contains(" " + key.words)
     }
 
-    /// A complete multiword name is strong enough to prefer filmography to title text.
-    /// Unlike a surname alone, it need not compete with an exact title.
     public func matchesFullPersonName(_ name: String) -> Bool {
         tokens.count > 1 && canSearchCredits && Self.words(Self.fold(name)) == key.words
     }
@@ -105,7 +92,6 @@ public struct LibrarySearchQuery: Sendable {
         return parts.count > 1 && parts.last == tokens.first
     }
 
-    /// A voice action must not start a film or change a watchlist on a partial or fuzzy match.
     public func matchesSpokenName(_ name: String) -> Bool {
         guard !key.literal.isEmpty else { return false }
         let folded = Self.fold(name)
@@ -123,8 +109,6 @@ public struct LibrarySearchQuery: Sendable {
         return titles.contains(stem.words)
     }
 
-    /// Do not issue a second request for an already resolved year or a literal
-    /// numeric title such as "Blade Runner 2049".
     public func refinementTitle(after items: [MediaItem]) -> String? {
         guard let titleWithoutYear else { return nil }
         return items.contains {
@@ -187,7 +171,6 @@ public struct LibrarySearchQuery: Sendable {
         }
     }
 
-    // Drop separators only between letters. Keep sequel numbers, symbols and actual word boundaries.
     private static let joiners = CharacterSet(charactersIn: "-‐‑‒–—·./")
     private static func joiningPunctuation(_ text: String) -> String {
         guard text.rangeOfCharacter(from: joiners) != nil else { return text }
@@ -197,7 +180,6 @@ public struct LibrarySearchQuery: Sendable {
     private enum JoinedMatch { case whole, leading }
 
     private static func spaceJoinedPrefix(in title: String, term: String) -> JoinedMatch? {
-        // Consume whole leading words only: "ironman" matches "Iron Man 2", not "Iron Mankind".
         var remainder = term[...]
         var consumed = 0
         for word in title.split(whereSeparator: \.isWhitespace) {

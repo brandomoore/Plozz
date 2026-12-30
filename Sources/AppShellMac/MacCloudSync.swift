@@ -11,7 +11,6 @@ import FeatureWatchlistCore
 import Foundation
 import Observation
 
-/// One private database engine per application, independent of the selected viewer.
 @MainActor @Observable
 final class MacCloudSync {
     let status = CloudSyncStatus()
@@ -50,7 +49,6 @@ final class MacCloudSync {
     init(defaults: UserDefaults, directory: URL?) {
         self.defaults = defaults
         flag = SyncSetupFeatureFlag(defaults: defaults)
-        // Even an existing Mac Preview has never opted into the household database.
         flag.prepareForLaunch(hasExistingInstallation: false)
         available = CloudTraktRefreshTransport.isAvailable(containerIdentifier: Self.container)
         if available {
@@ -85,7 +83,6 @@ final class MacCloudSync {
         self.session = session
         self.store = store
         self.profiles = model
-        // Explicit local setup is independent of passive iCloud sync.
         setup = SyncSetupService(
             flag: flag,
             beaconStore: available ? UbiquitousPresenceBeaconStore() : InMemoryPresenceBeaconStore(),
@@ -107,8 +104,8 @@ final class MacCloudSync {
             return
         }
         problem = nil
-        // An old cursor would skip unchanged server records, and its sealed
-        // ledgers belong to the previous Keychain. Keep the same cloud zones.
+        // A cursor from another Keychain installation can skip unchanged server records,
+        // and that installation owns the sealed ledgers.
         let sync = base.appendingPathComponent("PlozzSync", isDirectory: true)
             .appendingPathComponent(MacKeychainScope.current.installation.uuidString, isDirectory: true)
         let credentials = ProviderCredentialSync(

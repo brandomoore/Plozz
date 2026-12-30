@@ -1,7 +1,6 @@
 import Foundation
 import CoreModels
 
-/// One owner per player, independent of the controls that display the match.
 @MainActor
 package final class SongRecognitionLifecycle {
     package let model: SongRecognitionModel
@@ -45,7 +44,6 @@ package final class SongRecognitionLifecycle {
     }
 }
 
-/// Owns the optional tap independently of recognition's background work.
 @MainActor
 final class SongRecognitionController {
     typealias Report = @MainActor @Sendable (SongMatch?) -> Void

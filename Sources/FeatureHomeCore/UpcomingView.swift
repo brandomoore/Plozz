@@ -93,7 +93,6 @@
         #if DEBUG && os(tvOS)
         private var usesPrototype = true
 
-        // Keep the shipping agenda mounted in its own hosted and remote regression tests.
         func standardAgenda() -> Self {
             var view = self
             view.usesPrototype = false
@@ -114,7 +113,6 @@
         where TrailingToolbar == ToolbarItemGroup<EmptyView> {
             self.model = model
             self.interval = interval
-            // EmptyView itself only conforms to ToolbarContent on OS 27 and later.
             self.trailingToolbar = ToolbarItemGroup(placement: .topBarTrailing) { EmptyView() }
         }
 
@@ -318,7 +316,6 @@
                         }
                         .task(id: dateScrollRequest) {
                             guard let request = dateScrollRequest else { return }
-                            // Mount empty date targets before issuing the animated command.
                             await Task.yield()
                             guard !Task.isCancelled, dateScrollRequest == request, !hasScrolledAgenda else { return }
                             todayDetent.scrollToDate {
@@ -329,7 +326,6 @@
                         .frame(maxWidth: .infinity)
                         .navigationEntryFocus(model.isLoading && visibleReleases.isEmpty ? .pending : nil)
                         .onGeometryChange(for: CGSize.self) { roundedSize($0.size) } action: { agendaSize = $0 }
-                        // Reserve focus lift inside the scroll clip without moving the row keyline.
                         .padding(.horizontal, -metrics.railShadowClearance)
                         .task(id: dateScrollRequest) {
                             guard let request = dateScrollRequest else { return }
@@ -432,7 +428,6 @@
             #endif
         }
 
-        /// Layout can report widths that differ only by floating-point error; storing those re-lays out the page forever.
         nonisolated private func roundedSize(_ size: CGSize) -> CGSize {
             CGSize(width: size.width.rounded(), height: size.height.rounded())
         }
@@ -748,8 +743,6 @@
             columns: [GridItem], metrics: PlozzMetrics, width: CGFloat
         ) -> some View {
             #if os(iOS)
-            // Date targets must stay mounted when scrolling through history.
-            // The poster grids still create their rows lazily.
             VStack(alignment: .leading, spacing: 28) {
                 dateGroupContent(days, groups: groups, columns: columns, metrics: metrics, width: width)
             }
@@ -937,7 +930,6 @@
         }
 
         #if os(tvOS)
-        // Keep focus changes out of the rail builder and its live artwork.
         private struct ReleaseFocusReport: ViewModifier {
             @Binding var focusedRelease: UpcomingRelease.ID?
             let releases: [UpcomingRelease]
@@ -1147,7 +1139,6 @@
                 )
                 .datePickerStyle(.graphical)
                 .labelsHidden()
-                // A toolbar popover otherwise proposes the button's narrow width.
                 .frame(width: 320)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding([.top, .bottom, .trailing], 16)

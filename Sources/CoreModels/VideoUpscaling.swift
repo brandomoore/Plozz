@@ -27,7 +27,6 @@ public enum VideoUpscaling: String, CaseIterable, Codable, Sendable {
                 return
             }
         } catch is DecodingError {
-            // Preserve the rest of the profile when this one preference is invalid.
         }
         Logger(subsystem: "com.plozz.app", category: "settings")
             .error("Invalid video upscaling preference; using Automatic")
@@ -35,7 +34,6 @@ public enum VideoUpscaling: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Per-load policy. Metadata selects Automatic's scaler without opting into 1080p enhancement.
 public enum PlaybackVideoUpscaling: Hashable, Sendable {
     case off
     case automatic(isAnimation: Bool)

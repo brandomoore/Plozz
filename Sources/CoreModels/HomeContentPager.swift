@@ -1,7 +1,5 @@
 import Foundation
 
-/// One cursor per source keeps round-robin ordering stable across unequal server
-/// page sizes. A page never scans an entire library to fill a sparse preview.
 public actor HomeContentPager {
     public typealias Loader = @Sendable (HomeContentSource, Int, Int) async throws -> HomeRowPage
 
@@ -31,8 +29,6 @@ public actor HomeContentPager {
             items.filter { item in
                 let first = seen.insert(item.stablePresentationID).inserted
                 guard source.isMDBList else { return first }
-                // Different pages can identify the same work by different
-                // primary IDs. Keep the first entry and remember its aliases.
                 let keys = MediaItemIdentity.identities(for: item).compactMap { id -> CatalogKey? in
                     guard case .external = id else { return nil }
                     return CatalogKey(kind: item.kind, identity: id)
@@ -72,8 +68,6 @@ public actor HomeContentPager {
         try await loadNext(limit: limit, from: nil)
     }
 
-    /// Advance only the selected feeds, leaving other offsets and buffered cards
-    /// untouched. The snapshot is cumulative; failures belong to this attempt.
     package nonisolated func loadNext(
         limit: Int, from sourceIDs: Set<HomeContentSource.ID>?, refreshing snapshots: Set<HomeGlobalRow> = []
     ) async throws -> Snapshot {
@@ -89,8 +83,6 @@ public actor HomeContentPager {
         return result
     }
 
-    /// Alternate ordering and filters require complete membership. Never return
-    /// a sorted prefix or silently accept a failed source as a complete result.
     public nonisolated func load(
         limit: Int, query: HomeContentQuery, watchlistDates: Bool = false
     ) async throws -> Snapshot {
@@ -111,8 +103,6 @@ public actor HomeContentPager {
         try await gate.runUnlessCancelled { try await self.complete() }
     }
 
-    // A cursor and its cached page belong to one page size. Keep previews,
-    // Browse and full traversals on the same chain, even for sparse results.
     private nonisolated static func requestSize(for source: HomeContentSource, batchSize: Int) -> Int {
         source.isMDBList ? 20 : batchSize
     }
@@ -210,8 +200,6 @@ public actor HomeContentPager {
                                 cursor.emitted += fresh
                                 cursor.offset = page.nextOffset
                                 let actualStride = page.nextOffset.map { $0 - expected }
-                                // A capped/changed page invalidates speculative offsets.
-                                // Drain that bounded window, then resume at the actual continuation.
                                 if let stride, actualStride != stride {
                                     replan = true
                                     buffered.removeAll()
@@ -272,16 +260,12 @@ public actor HomeContentPager {
         var merged = items
         let included = sources.map { sourceIDs?.contains($0.id) ?? true }
         let selected = sources.indices.filter { included[$0] }
-        // Refreshed snapshots can insert new cards before the previous end.
-        // Retain seen IDs, pending cards and the committed prefix while rescanning.
         if !snapshots.isEmpty {
             for index in selected where sources[index].home.map(snapshots.contains) == true {
                 next[index].offset = 0
                 next[index].refreshedSnapshot = true
             }
         }
-        // A single combined feed can now have a different primary owner for
-        // an existing title, so its account-local presentation ID isn't enough.
         let mergeSources = sources.count > 1 || next.first?.refreshedSnapshot == true
         let target = items.count + limit
         let scanBudget = limit * max(4, selected.count) + (selected.count > 1 ? 20 * selected.count : 0)
@@ -350,7 +334,6 @@ public actor HomeContentPager {
                         next[index].offset = page.nextOffset
                         next[index].buffer = fresh
                         next[index].position = 0
-                        // Filtered pages advance over nonmatches, which still count toward the scan budget.
                         scanned += filtersInventory || source.isMDBList ? size : max(1, page.items.count)
                     case let .failure(error):
                         if error == .cancelled { throw CancellationError() }
@@ -375,7 +358,6 @@ public actor HomeContentPager {
                     next[index].emitted.append(item)
                     next[index].position += 1
                 } else if !filtersInventory, next[index].offset != nil && failures[sources[index].id] == nil {
-                    // This source's next item belongs before the following source.
                     nextTurn = index
                     reachedScanBoundary = scanned >= scanBudget
                     break
@@ -385,7 +367,6 @@ public actor HomeContentPager {
                 consumedTotal += consumed
                 merged = !mergeSources ? merged + emitted
                     : MediaItemMerger.merge(merged + emitted, serverInfo: { serverInfo[$0] }, identitySources: identitySources)
-                // Don't hold visible matches behind a full scan of another, possibly untagged, catalog.
                 if filtersInventory, merged.count > items.count { break }
             }
             if reachedScanBoundary { break }
@@ -396,8 +377,6 @@ public actor HomeContentPager {
             if !canContinue { break }
         }
         if !recoveredSources.isEmpty {
-            // The same primary can now expose a second playable copy. Enrich
-            // the committed card rather than consuming a second grid slot.
             merged = MediaItemMerger.merge(merged, serverInfo: { serverInfo[$0] }) { item in
                 identitySources(item) + (recoveredSources[item.stablePresentationID] ?? [])
             }

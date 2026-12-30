@@ -1,6 +1,6 @@
 import Foundation
 
-/// Closed vocabulary only; never retain a URL, header, title, or error description.
+/// Keep URLs, headers, titles and free-form error descriptions out of failure diagnostics.
 public struct PlaybackFailureDiagnostic: Codable, Equatable, Sendable {
     public enum Layer: String, Codable, Sendable { case iptvProxy, liveEngine, plexLiveTune }
     public enum Content: String, Codable, Sendable { case live, onDemand }
@@ -101,7 +101,6 @@ public struct PlaybackFailureDiagnostic: Codable, Equatable, Sendable {
     }
 }
 
-/// Consent generations fence retained players/proxies across opt-out and re-enablement.
 public final class PlaybackFailureDiagnostics: @unchecked Sendable {
     public typealias Sink = @Sendable (PlaybackFailureDiagnostic) -> Void
     public static let shared = PlaybackFailureDiagnostics()

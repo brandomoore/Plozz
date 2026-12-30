@@ -10,7 +10,6 @@ struct LiveTVPreviewIntroductionPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(tvOS)
-        // Only an explicit action records a choice, not a scene-driven dismissal.
         content.plozzSheet(isPresented: .constant(isPresented && isEnabled), onDismiss: onDismiss) {
             LiveTVPreviewIntroductionView(choose: choose)
                 .interactiveDismissDisabled()

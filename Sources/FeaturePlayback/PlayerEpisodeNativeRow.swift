@@ -21,7 +21,6 @@ enum NativeEpisodeElement: Identifiable, Equatable {
     }
 }
 
-/// Native collection focus can realize the next cell without ending a held remote press.
 struct PlayerEpisodeNativeRow: UIViewRepresentable {
     let items: [NativeEpisodeElement]
     let initialID: PlayerEpisodeEntry.ID?
@@ -94,8 +93,6 @@ struct PlayerEpisodeNativeRow: UIViewRepresentable {
 
         func update(_ value: PlayerEpisodeNativeRow, environment: EnvironmentValues) {
             if configuration?.layout.viewportWidth == 0, value.layout.viewportWidth > 0 {
-                // The first bounds measurement can arrive just after the
-                // initial scroll. Reposition using the fitted, not nominal, pitch.
                 initialPositionApplied = false
             }
             let presentationChanged = self.environment.locale != environment.locale
@@ -158,7 +155,6 @@ struct PlayerEpisodeNativeRow: UIViewRepresentable {
         }
 
         private func permitsFocus(_ id: NativeEpisodeElement.ID) -> Bool {
-            // Nearby cards must not win entry over the current episode.
             guard focusedID == nil else { return true }
             let entry = requestedFocus.flatMap { dataSource?.itemIdentifier(for: $0) }
                 ?? lastFocusedID ?? configuration?.initialID.map(NativeEpisodeElement.ID.episode)
@@ -180,7 +176,6 @@ struct PlayerEpisodeNativeRow: UIViewRepresentable {
             guard old != value.items else { return }
             collection.layoutIfNeeded()
             let offset = collection.contentOffset.x
-            // Use an episode anchor even when a leading retry row is inserted or removed.
             let anchor = old.first { if case .episode = $0 { return true }; return false }
             let oldIndex = anchor.flatMap { item in old.firstIndex(where: { $0.id == item.id }) } ?? 0
             let newIndex = anchor.flatMap { item in value.items.firstIndex(where: { $0.id == item.id }) } ?? 0
@@ -237,7 +232,6 @@ struct PlayerEpisodeNativeRow: UIViewRepresentable {
         }
 
         func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-            // Episode activation must not leave a persistent selection when the drawer closes.
             collectionView.deselectItem(at: indexPath, animated: false)
             guard environment.isEnabled, displayed.indices.contains(indexPath.item) else { return }
             configuration?.onSelect(displayed[indexPath.item])
@@ -276,8 +270,8 @@ struct PlayerEpisodeNativeRow: UIViewRepresentable {
             focusedID = context.nextFocusedIndexPath.flatMap { dataSource?.itemIdentifier(for: $0) }
             if let focusedID { lastFocusedID = focusedID }
             updateFocusEligibility()
-            // SwiftUI can echo the collection's previous binding before observing
-            // the native cell. That echo is not a new request to move focus back.
+            // SwiftUI can echo the old binding before observing native cell focus.
+            // Treating that echo as a request sends focus back.
             publishingNativeFocus = focusedID != nil
             focusAnimations += 1
             schedulePublication()
@@ -422,7 +416,6 @@ final class PlayerEpisodeNativeCell: UICollectionViewCell {
         }
         if needsArtworkUpdate { prepareArtwork() }
         if enabledChanged {
-            // Closing can precede UIKit's focus departure; never park its live projection.
             UIView.performWithoutAnimation {
                 resetArtworkContent()
                 caption.layer.removeAllAnimations()
@@ -437,8 +430,6 @@ final class PlayerEpisodeNativeCell: UICollectionViewCell {
 
     private func prepareArtwork() {
         guard let element, let layout else { return }
-        // Keep static chrome in the same bitmap as TVUIKit's native focus projection.
-        // Render only for a new item, bitmap or presentation, never for a focus change.
         let renderer = ImageRenderer(content: NativeEpisodeCellArtwork(
             element: element, image: artwork, layout: layout, spoilerSettings: spoilerSettings
         ).environment(\.self, environment)
@@ -462,7 +453,6 @@ final class PlayerEpisodeNativeCell: UICollectionViewCell {
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
         if context.previouslyFocusedView === self, !(context.nextFocusedView is PlayerEpisodeNativeCell) {
-            // SwiftUI tabs focus the hosting ancestor; TVUIKit can retain the old projection.
             UIView.performWithoutAnimation { resetArtworkContent() }
         }
         updateCaption()
@@ -480,7 +470,8 @@ final class PlayerEpisodeNativeCell: UICollectionViewCell {
 
     private func resetArtworkContent() {
         contentConfiguration = nil
-        // Commit removal before reinstalling, or UIKit coalesces this onto the old content view.
+        // Force layout between removal and reinstallation or UIKit can coalesce both
+        // changes onto the old content view.
         setNeedsLayout()
         layoutIfNeeded()
         updateConfiguration(using: configurationState)
@@ -609,7 +600,6 @@ private final class EpisodeCollectionLayout: UICollectionViewFlowLayout {
         let pitch = itemSize.width + minimumLineSpacing
         guard pitch > 0 else { return proposed }
         let maximum = max(0, collectionViewContentSize.width - collectionView.bounds.width)
-        // A nearest-slot snap alone can leave the focused card clipped at the trailing edge.
         let lower = min(maximum, max(0, ceil((frame.maxX - collectionView.bounds.width) / pitch) * pitch))
         let upper = min(maximum, max(0, frame.minX))
         let slot = proposed.x >= maximum ? maximum : (proposed.x / pitch).rounded() * pitch

@@ -1,15 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// A solid right-triangle that fills the **top-trailing** corner of its frame —
-/// the classic "unwatched" corner flag (Infuse / old Plex). Its right angle sits
-/// in the corner; the diagonal (hypotenuse) runs from the top-leading point down
-/// to the bottom-trailing point. Because a card overlays it *before* clipping to
-/// the artwork's rounded rectangle, the flag's outer corner is trimmed to match
-/// the poster's radius for free.
-///
-/// Shared by media cards and
-/// `WatchStatusIndicatorSwatch` (the Settings preview) so the two never drift.
 public struct TopTrailingCornerFlag: Shape {
     public init() {}
 
@@ -23,8 +14,6 @@ public struct TopTrailingCornerFlag: Shape {
     }
 }
 
-/// Just the diagonal edge of `TopTrailingCornerFlag` (top-leading → bottom-
-/// trailing), stroked as a thin glass rim so the flag reads off bright artwork.
 public struct TopTrailingCornerFlagEdge: Shape {
     public init() {}
 

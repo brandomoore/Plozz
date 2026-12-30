@@ -3,12 +3,8 @@ import Foundation
 import MediaTransportCore
 import TransportNFS
 
-/// One browsable directory at the NFS pick-location step (an export root, or a
-/// subfolder within a mounted export).
 public struct NFSDirectoryItem: Sendable, Equatable {
     public let name: String
-    /// For an export: the export dirpath. For a subfolder: the export path joined
-    /// with the subfolder. Persistence keeps the export boundary separately.
     public let path: String
 
     public init(name: String, path: String) {
@@ -17,7 +13,6 @@ public struct NFSDirectoryItem: Sendable, Equatable {
     }
 }
 
-/// The outcome of an NFS onboarding listing (exports or subfolders).
 public enum NFSDirectoryListing: Sendable, Equatable {
     case success([NFSDirectoryItem])
     case unreachable
@@ -25,12 +20,6 @@ public enum NFSDirectoryListing: Sendable, Equatable {
     case failed(String)
 }
 
-/// A testable seam for the NFS add-share browser. `listExports` offers the
-/// server's advertised exports (so the user picks a real path instead of guessing
-/// one); `listDirectories` mounts a chosen export and lists its child directories
-/// so the user can drill into a subfolder to scope the scan. Tests substitute a
-/// stub; the real probe drives the pure-Swift `NFSClient` (reconnects per call —
-/// onboarding is low-frequency).
 public protocol NFSOnboardingProbing: Sendable {
     func listExports(host: String, port: Int?) async -> NFSDirectoryListing
     func listDirectories(
@@ -68,9 +57,6 @@ public struct NFSOnboardingProbe: NFSOnboardingProbing {
             let session = try await client.mount(exportPath: exportPath)
             defer { Task { await session.shutdown() } }
             let entries = try await session.list(relativePath: relativePath)
-            // Return an absolute display/selection path while preserving the
-            // original export separately in the onboarding model. Runtime mounts
-            // the export and roots file operations below the chosen subpath.
             let base = joinedExportBase(exportPath: exportPath, relativePath: relativePath)
             let items = entries
                 .filter { $0.attributes?.isDirectory == true && $0.name != "." && $0.name != ".." }

@@ -67,12 +67,6 @@ struct MusicLandingView<LandingActions: View>: View {
         }
         .navigationEntryFocus(viewModel.state == .idle || viewModel.state.isLoading ? .pending : nil)
         .task(id: retryRevision) { await viewModel.load() }
-        // Refresh the rails once a play has actually been recorded on the server,
-        // so "Recently Played" reflects what was just listened to without needing
-        // an app relaunch. `.task(id:)` coalesces a burst of finished tracks into a
-        // single trailing refresh, and the initial token value (0) is skipped so
-        // this never double-fetches on first appearance. The short delay gives the
-        // server a moment to index the play before we re-query.
         .task(id: controller.recentPlayReportToken) {
             guard controller.recentPlayReportToken > 0 else { return }
             await viewModel.refreshAfterPlay()
@@ -96,7 +90,6 @@ struct MusicLandingView<LandingActions: View>: View {
         )
         #if os(tvOS)
         ScrollView { sections }
-            // Hiding the rail must not resize and rebake every visible cover mid-push.
             .transformEnvironment(\.plozzNavigationContentInset) { inset in
                 if let rootInset { inset = rootInset }
             }
@@ -148,9 +141,6 @@ struct MusicLandingContent: View {
         .padding(.bottom, metrics.rowSpacing)
     }
 
-    /// The first section that will actually render given the loaded content, so
-    /// we can hang the scrolling Now Playing card on its header (it lives on the
-    /// trailing edge of the first existing section, not in a fixed overlay).
     private func firstRenderedSection(_ content: MusicLandingViewModel.Content) -> MusicLandingSection? {
         for section in layout.visibleSections {
             switch section {
@@ -164,8 +154,6 @@ struct MusicLandingContent: View {
         return nil
     }
 
-    /// The Now Playing card, wrapped for use as a header's trailing accessory.
-    /// Self-hides when nothing is playing.
     private var nowPlayingTrailing: AnyView {
         AnyView(NowPlayingCard(controller: controller))
     }
@@ -221,10 +209,6 @@ struct MusicLandingContent: View {
         }
     }
 
-    /// The Browse row: text-only category buttons on the leading edge with the
-    /// scrolling Now Playing card pinned to the trailing screen edge. Both insets
-    /// are the standard `screenPadding`, so the card's right margin matches the
-    /// buttons' left margin. No header — the labelled buttons are self-evident.
     @ViewBuilder
     private func entryTiles(trailing: AnyView?) -> some View {
         #if os(iOS)
@@ -310,11 +294,6 @@ private struct MusicLoadingTiles: View {
     }
 }
 
-/// A text-only Browse category button. Its height matches the Now Playing card
-/// (`NowPlayingCard.nominalHeight`) so the buttons and the card line up on one
-/// row. Uses the app's shared media-card corner radius (`landscapeCardCornerRadius`,
-/// the same radius the Recently Played cards use) and the shared glass-card focus
-/// — the same treatment as every other media card — rather than a bespoke style.
 private struct BrowseButton: View {
     let title: LocalizedStringResource
     let action: () -> Void
@@ -325,8 +304,6 @@ private struct BrowseButton: View {
     @Environment(\.plozzCardFocusStyle) private var focusStyle
     @Environment(\.themePalette) private var palette
 
-    /// The glass lift is this button's focus outline, so with the outline off it
-    /// keeps its resting surface (and therefore its resting ink) on focus.
     private var surfaceFocused: Bool { isFocused && focusStyle.drawsFocusOutline }
 
     private var titleColor: Color {
@@ -416,11 +393,8 @@ private struct NativeMusicBrowseStyle: ViewModifier {
 }
 #endif
 
-/// A horizontal rail with a title.
 private struct MusicRow<Content: View>: View {
     let title: LocalizedStringResource
-    /// Optional trailing accessory (used to hang the scrolling Now Playing card
-    /// on the first section's header).
     var trailing: AnyView? = nil
     @ViewBuilder var content: () -> Content
 
@@ -470,15 +444,10 @@ private struct MusicRow<Content: View>: View {
                 verticalOverhang: metrics.railShadowClearance
             ) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    // Lazy so only on-screen cards build their Liquid Glass surface.
-                    // The eager HStack kept every card's glass effect live, so fast
-                    // focus moves recomputed every card's SDF and lagged navigation.
-                    // Matches the lazy rails used elsewhere (MediaRowView/HomeView).
                     LazyHStack(alignment: .top, spacing: MusicLayout.isMobile ? 12 : metrics.cardSpacing) {
                         content()
                     }
                     .scrollTargetLayout()
-                    // Reserve space for focus growth without changing row spacing.
                     .padding(.vertical, MusicLayout.isMobile ? 0 : metrics.railShadowClearance)
                 }
                 .contentMargins(.leading, MusicLayout.screenPadding, for: .scrollContent)
@@ -490,9 +459,6 @@ private struct MusicRow<Content: View>: View {
                 .fittingSpecialtyMediaRail(leadingInset: MusicLayout.screenPadding, spacing: metrics.cardSpacing,
                                            horizontalContentMargins: MusicLayout.screenPadding + trailingInset)
                 .scrollTargetBehavior(.viewAligned)
-                // Match the shared rails: a tight `railTopPadding`-based gap above the
-                // cards (not the wide `railVerticalPadding` used below the row), so the
-                // section header hugs the cards instead of floating far above them.
                 .padding(.top, MusicLayout.isMobile ? 0 : metrics.railTopClearanceOffset)
                 .padding(.bottom, MusicLayout.isMobile ? 0 : metrics.railBottomClearanceOffset)
             }
@@ -501,11 +467,6 @@ private struct MusicRow<Content: View>: View {
     }
 }
 
-/// A shared top-level page header: a big title on the left and the scrolling
-/// Now Playing card pinned to the far right. Used by the grid pages (Albums,
-/// Artists, Playlists, Genres) so the now-playing control scrolls with the page
-/// instead of floating in a fixed overlay. The card self-hides when nothing is
-/// playing.
 struct MusicPageHeader: View {
     let title: LocalizedStringResource
     var titleFont: Font = .system(size: 48, weight: .bold)
@@ -534,9 +495,6 @@ struct MusicGridView: View {
     @Environment(\.plozzMetrics) private var metrics
 
     var body: some View {
-        // Density-scaled adaptive columns: a wider minimum at higher density gives
-        // fewer, bigger tiles (and matches the larger music cards), so the music
-        // grids respond to the UI-density setting like the movie/show wall.
         let columns = [GridItem(.adaptive(minimum: MusicLayout.isMobile ? MusicLayout.gridMinimum : (280 * metrics.scale).rounded()), spacing: metrics.gridSpacing)]
         return ContentStateView(state: viewModel.state, emptyMessage: emptyMessage, onRetry: { Task { await viewModel.retry() } }) { _ in
             ScrollView {
@@ -564,7 +522,6 @@ struct MusicGridView: View {
                     }
                 }
             }
-            // Never clip a focused card's lift, shadow or border.
             .scrollClipDisabled()
         }
         .task { await viewModel.loadFirstPageIfNeeded() }
@@ -580,13 +537,10 @@ struct MusicGridView: View {
                 .accessibilityHidden(!viewModel.isLoadingMore)
                 .frame(maxWidth: .infinity)
                 .padding()
-                // The eager stack mounts this footer before scrolling. Measure it instead
-                // and prefetch a viewport ahead, before TV focus runs out of cards.
                 .onGeometryChange(for: Bool.self) { proxy in
                     guard let viewport = proxy.bounds(of: .scrollView), viewport.height > 0 else { return false }
                     return viewport.maxY >= -viewport.height
                 } action: { nearEnd in
-                    // A quick reversal must not cancel and race a second request for this page.
                     if nearEnd { requested = true }
                 }
                 .task(id: requested) {
@@ -632,29 +586,14 @@ struct MusicGridView: View {
     private var emptyMessage: LocalizedStringResource { "Nothing here yet." }
 }
 
-/// A colourful genre tile: a curated gradient + a genre-appropriate icon, so
-/// every genre reads as distinct at a glance (Apple Music / Spotify style).
-///
-/// Deliberately uses a **solid gradient** surface — NOT the artwork-card live
-/// `.glassEffect` — because a `.focusable` view compositing a live glass effect
-/// per-tile in a grid storms the render server (that combination froze this whole
-/// page). Colour is assigned by the tile's **position** from a curated palette,
-/// so two neighbours never share a colour. Focus is a scale/shadow/ring lift,
-/// matching the poster cards without a Button (whose tvOS focus platter would
-/// paint a white plate over the tile).
 private struct GenreCard: View {
     let genre: MusicGenre
-    /// Position in the sorted grid — drives the palette pick so adjacent tiles
-    /// always differ in colour.
     let index: Int
     let action: () -> Void
     @PlozzCardFocus private var isFocused: Bool
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @Environment(\.plozzCardFocusStyle) private var focusStyle
 
-    /// This tile's focus outline is its bright white rim, so with the outline
-    /// switched off it keeps the resting hairline and reads as focused through
-    /// the grow-and-glisten highlight instead.
     private var showsFocusRim: Bool { isFocused && focusStyle.drawsFocusOutline }
 
     var body: some View {
@@ -662,9 +601,6 @@ private struct GenreCard: View {
         return ZStack {
             LinearGradient(colors: GenrePalette.colors(at: index), startPoint: .topLeading, endPoint: .bottomTrailing)
 
-            // Subtle motif icon in the top-trailing corner — small and low-contrast
-            // so a repeated icon between two genres is barely noticeable and the
-            // name stays the hero.
             Image(systemName: GenreArt.symbol(for: genre.name))
                 .font(.system(size: 66, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.18))
@@ -673,8 +609,6 @@ private struct GenreCard: View {
                 .padding(.trailing, 6)
                 .padding(.top, 10)
 
-            // The genre name is the hero: shrinks to fit (never ellipsises — the
-            // "Interna…" wrap-then-truncate bug) and can use two lines.
             Text(GenreDisplayFormatter.displayName(for: genre.name))
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(.white)
@@ -691,10 +625,6 @@ private struct GenreCard: View {
                 shape.strokeBorder(.white.opacity(showsFocusRim ? 0.95 : 0.10), lineWidth: showsFocusRim ? 4 : 1)
             }
         }
-        // Same proven modifier order as MusicCard (works in this exact grid):
-        // visual → focusableCard → rasterize → shadow → scale. `plozzCardRasterize`
-        // flattens the layer tree into one GPU pass; omitting it on a `.focusable`
-        // card in this grid is what froze the render server.
         .plozzCardRasterize(reduceTransparency: reduceTransparency)
         .shadow(
             color: .black.opacity(focusStyle.usesSystemEffect ? 0 : (isFocused ? 0.4 : 0.15)),
@@ -711,11 +641,6 @@ private struct GenreCard: View {
     }
 }
 
-/// A curated set of distinct, tasteful gradients for genre tiles. Assigned by the
-/// tile's position (`colors(at:)`), so two neighbours always differ — no more
-/// "purple next to purple" (the old per-name hash could land similar hues side by
-/// side). 12 stops spread around the wheel; with more genres than stops the set
-/// cycles, but never for adjacent tiles.
 private enum GenrePalette {
     static func colors(at index: Int) -> [Color] {
         let stops = all[((index % all.count) + all.count) % all.count]
@@ -742,13 +667,9 @@ private enum GenrePalette {
     ]
 }
 
-/// A genre-appropriate SF Symbol for a genre name. Well-known genres get a fitting
-/// glyph; anything else falls back to a hash-picked music glyph so unknown genres
-/// still vary.
 private enum GenreArt {
     static func symbol(for name: String) -> String {   // l10n:content — SF Symbol name
         let key = name.lowercased()
-        // Match on substrings so "Alternative Rock", "Hard Rock" etc. all map.
         let map: [(String, String)] = [
             ("international", "globe"), ("world", "globe"),
             ("rock", "guitars"), ("metal", "guitars"), ("punk", "bolt.fill"),
@@ -769,7 +690,6 @@ private enum GenreArt {
         for (needle, symbol) in map where key.contains(needle) {
             return symbol
         }
-        // Fallback: a stable music glyph chosen by hash so unknown genres still vary.
         let fallbacks = ["music.note", "music.note.list", "music.mic", "waveform", "guitars", "music.quarternote.3", "radio", "hifispeaker.fill"]
         var hash = 0
         for scalar in key.unicodeScalars { hash = (hash &* 31 &+ Int(scalar.value)) & 0xFFFFFF }
@@ -823,15 +743,11 @@ struct ArtistDetailView: View {
                         }
                     }
                     Spacer()
-                    // Now Playing card scrolls with the page, pinned top-right.
                     #if os(tvOS)
                     NowPlayingCard(controller: controller)
                     #endif
                 }
                 .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
-                // Make the hero its own focus section so pressing Up from anywhere
-                // in the albums grid below reliably lands on the Now Playing card,
-                // even when it's far to the right (off the album's vertical axis).
                 #if os(tvOS)
                 .focusSection()
                 #endif
@@ -845,9 +761,6 @@ struct ArtistDetailView: View {
                     }
                 }
                 .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
-                // Own focus section so pressing Down from the Now Playing card
-                // (pinned top-right of the hero) drops back into the grid, even
-                // though no album sits directly beneath it.
                 #if os(tvOS)
                 .focusSection()
                 #endif
@@ -871,8 +784,6 @@ struct AlbumDetailView: View {
     @Environment(\.openNowPlaying) private var openNowPlaying
     #endif
 
-    /// Lands initial focus on the Play button rather than the top of the track
-    /// list. Set once tracks load (Play is disabled until then).
     @FocusState private var playFocused: Bool
 
     var body: some View {
@@ -902,9 +813,6 @@ struct AlbumDetailView: View {
         .detailOpenFeedback()
         .task {
             await viewModel.load()
-            // Play is disabled until tracks exist, so a declarative default alone
-            // can't land on it at appear. Set focus explicitly once loaded, after
-            // a short runloop hop so the focus engine sees the now-enabled button.
             try? await Task.sleep(for: .milliseconds(50))
             if !viewModel.tracks.isEmpty { playFocused = true }
         }
@@ -944,9 +852,6 @@ struct AlbumDetailView: View {
             .frame(width: columnWidth)
             .padding(.top, 8)
 
-            // The Now Playing card sits under the Play/Shuffle buttons. It shows
-            // whenever something is playing (including a track from this very
-            // album) so the user always has a quick way back to the player.
             #if os(tvOS)
             if controller.currentTrack != nil {
                 NowPlayingCard(controller: controller, fillWidth: true)
@@ -1004,8 +909,6 @@ struct PlaylistDetailView: View {
     @Environment(\.openNowPlaying) private var openNowPlaying
     #endif
 
-    /// Lands initial focus on the Play button rather than the top of the track
-    /// list. Set once tracks load (Play is disabled until then).
     @FocusState private var playFocused: Bool
 
     var body: some View {
@@ -1037,9 +940,6 @@ struct PlaylistDetailView: View {
         .detailOpenFeedback()
         .task {
             await viewModel.load()
-            // Play is disabled until tracks exist, so a declarative default alone
-            // can't land on it at appear. Set focus explicitly once loaded, after
-            // a short runloop hop so the focus engine sees the now-enabled button.
             try? await Task.sleep(for: .milliseconds(50))
             if !viewModel.tracks.isEmpty { playFocused = true }
         }
@@ -1066,9 +966,6 @@ struct PlaylistDetailView: View {
             .frame(width: columnWidth)
             .padding(.top, 8)
 
-            // The Now Playing card sits under the Play/Shuffle buttons. It shows
-            // whenever something is playing (including a track from this very
-            // playlist) so the user always has a quick way back to the player.
             #if os(tvOS)
             if controller.currentTrack != nil {
                 NowPlayingCard(controller: controller, fillWidth: true)
@@ -1122,12 +1019,7 @@ struct PlayShuffleButtons: View {
     let isEmpty: Bool
     let onPlay: () -> Void
     let onShuffle: () -> Void
-    /// When true the row spans its container with Play stretching to fill the
-    /// leftover width and Shuffle keeping its natural size.
     var fillWidth: Bool = false
-    /// When provided, the Play button binds this focus state so the enclosing
-    /// detail view can land initial focus on Play (via `.defaultFocus` plus an
-    /// explicit set once tracks load) instead of the top of the track list.
     var playFocus: FocusState<Bool>.Binding? = nil
 
     var body: some View {
@@ -1160,10 +1052,6 @@ struct PlayShuffleButtons: View {
     }
 }
 
-/// Shared album/playlist detail layout: a fixed info column on the left
-/// (artwork, title, metadata, play/shuffle) and a scrollable track list on the
-/// right. Keeping the track list on its own side stops it from fighting tvOS's
-/// vertical focus when paging through a long album.
 struct MusicDetailLayout<InfoColumn: View>: View {
     let tracks: [MusicTrack]
     var artworkFallback: URL?
@@ -1195,26 +1083,14 @@ struct MusicDetailLayout<InfoColumn: View>: View {
         }
         #else
         GeometryReader { geo in
-            // Give the album/playlist info column ~a third of the screen so the
-            // Play and Shuffle buttons fit comfortably side by side.
             let infoWidth = max(480, geo.size.width * 0.33)
             let verticalInset = PlozzTheme.Metrics.screenVerticalPadding
-            // Side gutters inside the scroll view. The leading one gives the
-            // focus scale + shadow room to grow without being clipped by the
-            // scroll view's frame. The trailing one does the same AND leaves a
-            // clear gap for the system scroll indicator so it sits well to the
-            // right of the track durations. The scroll area is widened to match
-            // (tighter column spacing on the left, smaller trailing page padding
-            // on the right) so the left text position is preserved and the rows
-            // stay close to their current width.
             let leftGutter: CGFloat = 60
             let rightGutter: CGFloat = 80
             let trailingPad: CGFloat = 24
             HStack(alignment: .top, spacing: 56 - leftGutter) {
                 info
                     .frame(width: infoWidth, alignment: .leading)
-                    // Centre the entire visible column, including Now Playing, and
-                    // let the list follow the artwork without moving the controls.
                     .onGeometryChange(for: CGFloat.self) { [page] in
                         $0.frame(in: .named(page)).minY
                     } action: {
@@ -1234,31 +1110,17 @@ struct MusicDetailLayout<InfoColumn: View>: View {
                         onPlayTrack: onPlayTrack
                     )
                 }
-                // The scroll view fills the full page height so rows travel all
-                // the way to the page's top and bottom edges instead of vanishing
-                // at an inset boundary. Content margins keep the first row aligned
-                // with the artwork (same offset as the info column) and leave a
-                // little breathing room at the bottom.
                 .frame(maxHeight: .infinity)
                 .contentMargins(.top, artworkTop, for: .scrollContent)
                 .contentMargins(.bottom, verticalInset + 24, for: .scrollContent)
-                // Inset the rows from the scroll view's side edges so the focus
-                // scale + shadow have room to grow without being clipped, and the
-                // scroll indicator lands in the right-hand gutter, clear of the
-                // durations. Default vertical clipping is kept so rows still
-                // scroll cleanly to the page's top and bottom edges.
                 .contentMargins(.leading, leftGutter, for: .scrollContent)
                 .contentMargins(.trailing, rightGutter, for: .scrollContent)
-                // Track list is its own focus section so Right from the info
-                // column reliably enters the list regardless of row alignment.
                 .focusSection()
             }
             .coordinateSpace(.named(page))
             .padding(.leading, PlozzTheme.Metrics.screenPadding)
             .padding(.trailing, trailingPad)
         }
-        // Top Bar keeps its root safe area even while hidden on a pushed page.
-        // All three shells give detail the full height; keep horizontal overscan.
         .ignoresSafeArea(.container, edges: .vertical)
         #endif
     }
@@ -1268,24 +1130,14 @@ struct TrackListView: View {
     let tracks: [MusicTrack]
     var artworkFallback: URL?
     var showArtist: Bool = false
-    /// Whether to show each track's own album artwork as a leading thumbnail.
-    /// Used for playlists (whose tracks span many albums); albums keep the
-    /// numbered list since every row shares one cover.
     var showArtwork: Bool = false
-    /// The id of the track currently loaded in the player (if any), so the row
-    /// shows an animated equalizer instead of its track number.
     var nowPlayingTrack: MusicTrack? = nil
-    /// Whether the player is actively playing (vs paused) — drives whether the
-    /// equalizer bars animate or sit still.
     var isPlaying: Bool = false
     var nowPlayingTint: Color = .accentColor
     let onPlayTrack: (MusicTrack) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // LazyVStack so only the on-screen rows are built — playlists can hold
-        // thousands of tracks, and an eager VStack materialised every row at once
-        // (8000+ → out-of-memory crash).
         LazyVStack(spacing: 4) {
             ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
                 let isCurrent = nowPlayingTrack.map { track.isSameQueueEntry(as: $0) } ?? false
@@ -1318,11 +1170,6 @@ struct TrackListView: View {
         }
     }
 
-    /// Warms the decoded-image cache for a window of rows just *below* the one
-    /// that appeared, so a normal downward scroll finds each playlist thumbnail
-    /// already decoded and it renders instantly instead of fading in. Bounded
-    /// lookahead + the cache's background-warm limiter keep this cheap even on an
-    /// 8000-track playlist. No-op for albums (numbered list, no per-row art).
     private func prefetchArtwork(around index: Int) {
         #if canImport(UIKit)
         guard showArtwork, !tracks.isEmpty else { return }
@@ -1350,10 +1197,6 @@ struct TrackListView: View {
         )
     }
 
-    /// The leading column of a track row. Playlists show the track's own album
-    /// artwork (with a now-playing equalizer overlaid when it's the current
-    /// track); albums keep the numbered list, swapping the number for an
-    /// equalizer while playing.
     @ViewBuilder
     private func leadingAccessory(track: MusicTrack, index: Int, isCurrent: Bool) -> some View {
         if showArtwork {
@@ -1385,9 +1228,6 @@ struct TrackListView: View {
     }
 }
 
-/// Focus treatment for a track row: a soft glass highlight, a hairline accent
-/// rim and a gentle lift when focused — matching the app's card focus language
-/// without the heavy white tvOS focus plate.
 private struct TrackRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         StyleBody(configuration: configuration)
@@ -1414,24 +1254,13 @@ private struct TrackRowButtonStyle: ButtonStyle {
     }
 }
 
-/// A small set of bars that animate up and down like a music equalizer, marking
-/// the track currently playing in a list. Bars freeze (mid-height) when paused.
 struct NowPlayingEqualizer: View {
     var isAnimating: Bool
-    /// Optional bar color. Defaults to the app accent; the Now Playing card
-    /// passes the inverted focus foreground so the bars stay legible on the
-    /// contrast-flipped focused card.
     var tint: Color? = nil
-    /// Multiplier on the intrinsic bar/frame dimensions. Defaults to 1 so the
-    /// track-list and mini-player instances keep their established size; the
-    /// Now Playing title cue passes a larger value to read at a distance.
     var scale: CGFloat = 1
     private let barCount = 4
 
     var body: some View {
-        // No `minimumInterval` so the timeline updates at the display's native
-        // refresh rate (60fps on Apple TV). A throttled interval here made the
-        // sine-driven bars visibly step/stutter.
         TimelineView(.animation(paused: !isAnimating)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(alignment: .bottom, spacing: 3 * scale) {
@@ -1447,9 +1276,6 @@ struct NowPlayingEqualizer: View {
 
     private func height(bar i: Int, at t: TimeInterval) -> CGFloat {
         guard isAnimating else { return 9 * scale }
-        // Sum of a few incommensurate sine waves per bar: unlike a single sine
-        // (a repeating wave) it never settles into a visible period, and unlike
-        // value noise it moves continuously with momentum — no start/stop stutter.
         let p = Double(i) * 1.7            // per-bar phase offset (decorrelates bars)
         let f = 1.0 + Double(i) * 0.04     // slight per-bar detune so they never sync
         let s = sin(t * 6.4 * f + p)                       // primary bounce (a touch faster)

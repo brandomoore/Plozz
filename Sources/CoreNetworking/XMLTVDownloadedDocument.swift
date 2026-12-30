@@ -23,7 +23,6 @@ public enum XMLTVGuideResponse: Sendable {
     case notModified(XMLTVGuideCacheMetadata)
 }
 
-/// Stored with the authorized parsed index, never in an unscoped URL cache.
 public struct XMLTVGuideCacheMetadata: Codable, Equatable, Sendable {
     public static let maximumAge: TimeInterval = 12 * 3_600
     public static let emptyResultMaximumAge: TimeInterval = 60
@@ -69,8 +68,6 @@ public struct XMLTVGuideCacheMetadata: Codable, Equatable, Sendable {
         checkedAt = now
         let serverDate = header("Date").flatMap(HTTPDate.parse) ?? now
         let age = header("Age").map { TimeInterval($0) ?? .infinity } ?? 0
-        // An unusable cache policy must not hide no-store/no-cache instructions.
-        // Continue with the XML, but neither persist nor reuse that response.
         cacheControl = invalidCachePolicy ? "no-store, no-cache" : returnedCacheControl
         let directives = cacheControl.lowercased().split(separator: ",").map {
             $0.trimmingCharacters(in: .whitespaces)
@@ -98,21 +95,18 @@ public struct XMLTVGuideCacheMetadata: Codable, Equatable, Sendable {
             && now.timeIntervalSince(checkedAt) < Self.maximumAge
     }
 
-    /// Whether the server gave this response a lifetime of its own.
     public var statesLifetime: Bool {
         expiresHeader != nil || !directiveNames.isDisjoint(with: ["max-age", "no-cache"])
     }
 
-    /// Freshness under a chosen update interval in place of the built-in ceiling. The
-    /// interval may outlast the default lifetime, but never one the server stated.
     public func isFresh(at now: Date, updateInterval: TimeInterval) -> Bool {
         guard permitsPersistence, now >= checkedAt,
               now.timeIntervalSince(checkedAt) < updateInterval else { return false }
         return !statesLifetime || now < expiresAt
     }
 
-    /// Redirected resources own their validators; even another path on the same
-    /// host must not receive them or validate the original index.
+    /// Cache validators belong to a single resource. Even a redirect to another path on the
+    /// same host must not reuse them.
     public func applying(to request: URLRequest) -> URLRequest {
         var request = request
         request.setValue(nil, forHTTPHeaderField: "If-None-Match")

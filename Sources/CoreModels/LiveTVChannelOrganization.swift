@@ -54,7 +54,6 @@ public struct LiveTVRegionalFilter: Codable, Equatable, Sendable {
     }
 }
 
-/// Provider metadata only; category labels are never guessed to be country or language tags.
 public struct LiveTVChannelOrganizationMetadata: Codable, Equatable, Sendable {
     public let sourceID: String?
     public let categories: [String]
@@ -73,7 +72,6 @@ public enum LiveTVChannelHiddenReason: Equatable, Sendable {
     case channel, category, region, missingMetadata, scan
 }
 
-/// Profile choices, separate from catalog membership and individual favorites/hiding.
 public struct LiveTVChannelOrganization: Codable, Equatable, Sendable {
     public var categories: [String: LiveTVCategoryRule] = [:]
     public var region = LiveTVRegionalFilter()

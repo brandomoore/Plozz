@@ -6,7 +6,6 @@ import os
 final class IPTVHTTP: Sendable {
     @TaskLocal static var performanceMetrics: IPTVPerformanceMetrics?
 
-    /// One guide operation's latest response policy, without changing thrown error kinds.
     final class ResponseMetadata: Sendable {
         private let state = OSAllocatedUnfairLock<(status: Int, retryAfter: TimeInterval?)?>(initialState: nil)
 
@@ -117,15 +116,10 @@ final class IPTVHTTP: Sendable {
         if invalidate { invalidateSession() }
     }
 
-    /// Establishes a warm DNS/TCP/TLS keep-alive socket to `url`'s bare origin without
-    /// sending credentials, query parameters, custom headers, or following redirects.
     func warmOrigin(_ url: URL) async {
         _ = try? await probeOriginHead(url, timeout: 5)
     }
 
-    /// Lightweight `HEAD` reachability and RTT probe on `url`'s bare origin root using this
-    /// pooled session without sending credentials, query parameters, custom headers, or following
-    /// redirects. Leaves the underlying TCP/TLS keep-alive socket warm and returns the HTTP status.
     func probeOriginHead(_ url: URL, timeout: TimeInterval = 3.0) async throws -> Int {
         try Task.checkCancellation()
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -177,8 +171,6 @@ final class IPTVHTTP: Sendable {
         return try result.get()
     }
 
-    /// Streams raw `Data` chunks directly from `URLSessionDataDelegate` with bounded backpressure,
-    /// avoiding per-byte `URLSession.AsyncBytes` iterator overhead on multi-Mbps live transport streams.
     func chunks(
         url: URL, headers: [String: String], method: String = "GET",
         timeout: TimeInterval? = nil,
@@ -252,8 +244,6 @@ final class IPTVHTTP: Sendable {
             guideCache: guideCache
         ) : nil
         let id = UUID()
-        // URLSession.bytes creates its native task asynchronously. Fence that
-        // entire startup, not just a cancellation check before calling it.
         let task = try lifecycle.withLock { state in
             guard !state.closed else { throw CancellationError() }
             let task = RequestTask { [session, request, guideDelegate] in
@@ -322,7 +312,6 @@ final class IPTVHTTP: Sendable {
                         }
                     } catch {
                         try Task.checkCancellation()
-                        // The known HTTP refusal remains authoritative if its optional body is unavailable.
                         return false
                     }
                     struct Refusal: Decodable { let error: String }
@@ -348,7 +337,6 @@ final class IPTVHTTP: Sendable {
     }
 }
 
-/// One aggregate per import or guide batch, never a record per channel or byte.
 final class IPTVPerformanceMetrics: @unchecked Sendable {
     private let lock = NSLock()
     private var requests = 0
@@ -419,7 +407,6 @@ private final class IPTVRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     }
 }
 
-/// Chunked upstream HTTP body reader backed by `URLSessionDataDelegate` with bounded backpressure.
 final class IPTVHTTPChunkStream: Sendable {
     private let delegate: IPTVChunkStreamDelegate
 
@@ -814,9 +801,8 @@ enum IPTVRedirectPolicy {
            IPTVCredential.sameOrigin(original?.url ?? previous, next) {
             return request
         }
-        // Providers route media through changing delivery servers, sometimes
-        // over HTTP with credentials in the URL. This grant is playback-only;
-        // account requests retain their strict origin and downgrade checks.
+        // Only playback may follow changing delivery hosts with credentials in the URL.
+        // Account requests still require origin and downgrade checks.
         let secrets = sensitiveValues + protectedValues(
             url: original?.url ?? previous, headers: original?.allHTTPHeaderFields ?? [:]
         )
@@ -827,8 +813,6 @@ enum IPTVRedirectPolicy {
             && next.scheme?.lowercased() == "https" && (next.port ?? 443) == 443
             && source.host?.lowercased() == next.host?.lowercased()
             && (IPTVCredential.sameOrigin(source, previous) || IPTVCredential.sameOrigin(previous, next))
-        // A standard-port HTTPS upgrade on the same host can retain URL credentials.
-        // It still strips headers, and never authorizes another host or a downgrade.
         guard scope == .playback || secureGuideUpgrade
             || !secrets.contains(where: { !$0.isEmpty && destination.contains($0) }) else {
             diagnostic?.blockedRedirect(.credentials)

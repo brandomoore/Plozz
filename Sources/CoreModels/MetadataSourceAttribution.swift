@@ -1,25 +1,12 @@
 import Foundation
 
-/// Display-ready attribution for a single external metadata source: its name, the
-/// notice a Settings screen must show to credit it, its homepage, and whether that
-/// notice is *contractually required* (TheTVDB and TMDB both require visible
-/// attribution when their APIs are used).
-///
-/// Shared by the metadata settings screens. ``PlozzAttributions`` also credits
-/// these services alongside app dependencies and fonts; coverage tests keep the
-/// lists aligned. `nil` from ``for(source:)`` means the source is internal (server /
-/// local NFO / filename / embedded / generated) and needs no third-party credit.
 public struct MetadataSourceAttribution: Sendable, Equatable, Identifiable {
     public var source: MetadataSource
-    /// Human-facing display name (e.g. "TheTVDB").
     public var name: String
-    /// The credit notice to render.
     public var notice: String
-    /// The source's homepage, if any.
     public var url: URL?
-    /// Whether the notice must be shown whenever the source is used (TheTVDB, TMDB).
-    /// Required sources are always listed even if the user disabled them, because
-    /// cached data they previously supplied may still be on screen.
+    /// TheTVDB and TMDB require visible credit even when disabled if their cached data is still
+    /// on screen.
     public var isRequired: Bool
 
     public var id: String { source.rawValue }
@@ -38,13 +25,10 @@ public struct MetadataSourceAttribution: Sendable, Equatable, Identifiable {
         self.isRequired = isRequired
     }
 
-    /// The attribution for `source`, or `nil` for internal (non-third-party) sources.
     public static func `for`(_ source: MetadataSource) -> MetadataSourceAttribution? {
         table[source]
     }
 
-    /// Every external source's attribution, in a stable display order (required
-    /// credits first). Used to render the Settings "Attribution" section.
     public static let all: [MetadataSourceAttribution] = orderedSources.compactMap { table[$0] }
 
     private static let orderedSources: [MetadataSource] = [

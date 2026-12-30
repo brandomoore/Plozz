@@ -1,7 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Local scenery shared by Home previews and download presentation fixtures.
 public struct HomePreviewArtwork: View {
     public init() {}
 

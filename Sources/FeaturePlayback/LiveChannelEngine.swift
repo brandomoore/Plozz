@@ -3,7 +3,6 @@ import CoreGraphics
 import CoreModels
 import Foundation
 
-/// Live status is supplied by the engine, never reconstructed from AVPlayer hints.
 public enum LiveChannelEnginePhase: Equatable, Sendable {
     case idle, loading, playing, paused, seeking, rebuffering
     case stalled(reconnecting: Bool)
@@ -35,7 +34,6 @@ public enum LiveChannelEngineRoute: String, Equatable, Sendable {
         }
     }
 
-    /// Playback Info's name for the route. Developer-facing, so not translated.
     public var diagnosticName: String? { // l10n:content — engine route names
         switch self {
         case .none: nil
@@ -83,7 +81,6 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
 
 public typealias LiveChannelRewindPolicy = CoreModels.LiveChannelRewindPolicy
 
-/// Process-wide audio and display ownership for independently retained live players.
 public struct LiveChannelOutputPolicy: Equatable, Sendable {
     public var isAudible: Bool
     public var sharesAudioSession: Bool
@@ -103,27 +100,21 @@ public struct LiveChannelOutputPolicy: Equatable, Sendable {
     }
 }
 
-/// Implemented in EnginePlozzigen and injected by the app to avoid a feature/engine dependency cycle.
 @MainActor
 public protocol LiveChannelEngine: VideoEngine {
     var liveSnapshot: LiveChannelEngineSnapshot { get }
-    /// Confirmed audio-only output can become audible without a video frame.
     var isAudioOnlyPlaybackReady: Bool { get }
     var onLiveOutputReadinessChanged: (@MainActor () -> Void)? { get set }
-    /// The cushion applied to this load; the host allows that time in addition to its startup deadline.
     var liveStartupBuffer: LivePlaybackBuffer { get }
     var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic? { get }
-    /// The engine will publish its terminal failure after a bounded diagnostic read.
     var isCapturingLiveFailureDiagnostic: Bool { get }
     var onLiveSourceReset: (@MainActor () -> Void)? { get set }
-    /// A scheduled media boundary resets tracks/cues, not the channel or decoder owner.
     var onProgrammeChanged: (@MainActor () -> Void)? { get set }
     var supportsConcurrentPlayback: Bool { get }
     var recoverableProgrammeIssue: LibraryChannelError? { get }
     var currentLibraryItem: LibraryChannelItem? { get }
     func configureLiveOutput(_ policy: LiveChannelOutputPolicy)
     #if os(iOS)
-    /// Keep the live player running while AVKit takes over, including before will-start.
     func setLivePresentationContinuation(_ enabled: Bool)
     #endif
     func setWatching(_ isWatching: Bool)
@@ -135,8 +126,6 @@ public protocol LiveChannelEngine: VideoEngine {
     func loadLive(url: URL, httpHeaders: [String: String]) async
     func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws
     func seekToLiveEdge() async
-    /// A scrub preview `seconds` into the seekable window (from its oldest end),
-    /// or nil when the engine can't produce one.
     func liveScrubThumbnail(secondsIntoWindow seconds: TimeInterval, maxWidth: Int) async -> CGImage?
 }
 

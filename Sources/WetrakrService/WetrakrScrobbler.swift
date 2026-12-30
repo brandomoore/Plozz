@@ -97,7 +97,6 @@ public actor WetrakrScrobbler: TrackerPlaybackAdmitting {
         switch item.kind {
         case .movie, .video:
             var ids = WetrakrIDs.from(item.providerIDs)
-            // Realtime scrobbling accepts these catalogs only.
             ids.trakt = nil; ids.anilist = nil; ids.myanimelist = nil; ids.anidb = nil
             guard !ids.externalIDs.isEmpty else { return nil }
             return .init(movie: .init(ids: ids), progress: percent)

@@ -33,7 +33,6 @@ struct LiveChannelDiagnostics {
         }
     }
 
-    // Correlate an attempt without recording channel IDs, names, URLs or tokens.
     private let session = UUID().uuidString
     private var cadence = Cadence()
     #endif

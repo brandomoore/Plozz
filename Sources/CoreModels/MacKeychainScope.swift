@@ -2,8 +2,8 @@
 import Foundation
 import Security
 
-/// Native Mac builds have separate profile containers, but the login Keychain
-/// matches generic passwords by service/account across those containers.
+/// The macOS login Keychain matches generic passwords by service and account across separate app
+/// containers.
 package struct MacKeychainScope: Sendable {
     private let prefix: String
     package let installation: UUID

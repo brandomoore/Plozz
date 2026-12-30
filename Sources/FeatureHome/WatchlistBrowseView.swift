@@ -4,10 +4,6 @@ import CoreModels
 import CoreUI
 import FeatureHomeCore
 
-/// The full Watchlist, opened from navigation or from Home.
-///
-/// It shares Home's retained model, so opening this destination never creates a
-/// second provider fetch or a second interpretation of cross-provider membership.
 public struct WatchlistBrowseView: View {
     private let viewModel: HomeViewModel
     private let visibility: HomeLibraryVisibility

@@ -3,7 +3,6 @@ import CoreModels
 import Foundation
 import Observation
 
-/// Retained Live TV players use the same local and root veils as ordinary playback.
 @MainActor
 @Observable
 final class LiveChannelDisplayTransition {
@@ -13,7 +12,6 @@ final class LiveChannelDisplayTransition {
     private var generation = UUID()
     private var acceptsDisplayEvents = false
     private var pendingRange: EffectiveDynamicRange?
-    // nil outside a retained SDR promotion; otherwise records what tvOS actually did.
     private var promotedSDRDidSwitch: Bool?
 
     var hidesControls: Bool { !isExiting && veil.isVeiled }
@@ -34,12 +32,10 @@ final class LiveChannelDisplayTransition {
                 promotedSDRDidSwitch = false
                 return generation
             }
-            // A replaced player's range describes the old source, not the incoming channel.
             let hint = changesSource ? nil : range
             let previous = changesSource && wasMatchingDisplay ? range.map(HDRDisplayMode.init) : .sdr
             if hint == nil, previous?.isHDR != true,
                settings.fadeOnDynamicRangeChange, !settings.fadeOnFrameRateChange {
-                // Probe in the guide's output mode. Only a confirmed range switch needs black.
                 waitsForSourceRange = true
                 return generation
             }
@@ -49,14 +45,12 @@ final class LiveChannelDisplayTransition {
         return generation
     }
 
-    /// Fast path when no fade veil is active: accept display events synchronously without an async Task hop.
     func preparePlaybackImmediatelyIfUnveiled(_ token: UUID) -> Bool {
         guard !veil.isVeiled, token == generation else { return false }
         acceptsDisplayEvents = true
         return true
     }
 
-    /// The output policy/load must not run until the existing fade reaches black.
     func preparePlayback(_ token: UUID) async -> Bool {
         if veil.isVeiled { await veil.awaitVeilOpaque() }
         guard token == generation, !Task.isCancelled else { return false }
@@ -114,7 +108,6 @@ final class LiveChannelDisplayTransition {
         if kind != nil { await veil.awaitVeilOpaque() }
         guard token == generation, !Task.isCancelled else { return }
         acceptsDisplayEvents = true
-        // Engage after the local fade, before restoring output or exposing the guide.
         if let kind { windowVeil?.engage(kind: kind) }
         restoreOutput()
         if kind != nil, windowVeil == nil { await veil.waitForExit() }

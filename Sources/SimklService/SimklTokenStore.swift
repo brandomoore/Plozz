@@ -4,7 +4,6 @@ import CoreSecureStore
 import Security
 #endif
 
-/// Persists Simkl OAuth tokens. Follows the same pattern as TraktTokenStoring.
 public protocol SimklTokenStoring: Sendable {
     var authorizationGeneration: UUID { get }
     func load() -> SimklTokens?
@@ -14,10 +13,7 @@ public protocol SimklTokenStoring: Sendable {
 }
 
 #if canImport(Security)
-/// Keychain-backed token store for Simkl.
 
-/// Keychain-backed token store for Simkl, on the shared synced box so this
-/// sign-in reaches the account's other devices.
 public final class KeychainSimklTokenStore: SimklTokenStoring, @unchecked Sendable {
     private let box: SyncedTokenBox<SimklTokens>
     private let lock = NSLock()
@@ -62,7 +58,6 @@ public final class KeychainSimklTokenStore: SimklTokenStoring, @unchecked Sendab
 }
 #endif
 
-/// In-memory token store for tests/previews.
 public final class InMemorySimklTokenStore: SimklTokenStoring, @unchecked Sendable {
     private var storage: [String: SimklTokens] = [:]
     private var namespace: String?

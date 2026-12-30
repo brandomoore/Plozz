@@ -1,6 +1,5 @@
 import Foundation
 
-/// Provider-neutral dynamic range carried by the media itself.
 public enum SourceDynamicRange: String, Codable, Equatable, Sendable {
     case sdr
     case hlg
@@ -10,8 +9,6 @@ public enum SourceDynamicRange: String, Codable, Equatable, Sendable {
 
     public var isHDR: Bool { self != .sdr }
 
-    /// Best-effort early hint from provider metadata. Missing or unrecognized
-    /// metadata remains unknown rather than being mislabeled SDR.
     public static func providerHint(from metadata: MediaSourceMetadata?) -> Self? {
         guard let video = metadata?.video else { return nil }
         return classify(
@@ -22,8 +19,6 @@ public enum SourceDynamicRange: String, Codable, Equatable, Sendable {
         )
     }
 
-    /// Classifies normalized video signals regardless of whether they came from
-    /// provider metadata or an engine-backed file-header probe.
     public static func classify(
         videoRangeType: String?,
         videoRange: String? = nil,
@@ -56,7 +51,6 @@ public enum SourceDynamicRange: String, Codable, Equatable, Sendable {
     }
 }
 
-/// Best available playback range and the authority behind it.
 public enum EffectiveDynamicRange: Equatable, Sendable {
     public enum Authority: Equatable, Sendable {
         case providerMetadata
@@ -64,8 +58,6 @@ public enum EffectiveDynamicRange: Equatable, Sendable {
         case nativeFallback
     }
 
-    /// Plozzigen has not finished probing. The optional provider value is useful
-    /// for early UI decisions but may still be corrected by the engine.
     case awaitingEngineProbe(hint: SourceDynamicRange?)
     case resolved(SourceDynamicRange, authority: Authority)
 
@@ -73,8 +65,6 @@ public enum EffectiveDynamicRange: Equatable, Sendable {
         .awaitingEngineProbe(hint: SourceDynamicRange.providerHint(from: metadata))
     }
 
-    /// Native AVPlayer has no independent demux probe in Plozz. Preserve its
-    /// historical behavior by treating an absent hint as SDR.
     public static func native(metadata: MediaSourceMetadata?) -> Self {
         if let hint = SourceDynamicRange.providerHint(from: metadata) {
             return .resolved(hint, authority: .providerMetadata)

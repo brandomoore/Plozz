@@ -15,30 +15,14 @@ public enum LibraryBrowseScope: String, Hashable, Sendable {
     }
 }
 
-/// Drives a *sparse* library grid: it loads the first page to learn the
-/// library's total size, then lazily fetches each further page only when a cell
-/// that belongs to it scrolls into view. The grid is sized to the full
-/// `totalCount` up front (so the scroll bar reflects the whole library and tiles
-/// render as placeholders until their page arrives), which keeps libraries with
-/// hundreds or thousands of items fast and memory-light — only on-screen pages
-/// are ever requested or held.
 @MainActor
 @Observable
 public final class LibraryBrowseViewModel {
-    /// State of the *first* page load, whose value is the library's total item
-    /// count. Once loaded, individual pages fill in behind the scenes via
-    /// their slots without disturbing this state, so a late page failure never
-    /// wipes the grid.
     public private(set) var state: LoadState<Int> = .idle
 
-    /// Materialize only fetched or displayed indices. Cells observe their stable
-    /// slot, not this dictionary, so filling a page doesn't invalidate other cells.
     @ObservationIgnored private var slots: [Int: LibrarySlot] = [:]
     package var allocatedSlotCount: Int { slots.count }
-    /// Total items reported by the server (0 until the first page loads).
     public private(set) var totalCount: Int = 0
-    /// A non-fatal error from loading a follow-up page, if any. Surfaced for
-    /// diagnostics; the failed page is retried when its cells reappear.
     public private(set) var pageError: AppError?
     private let queryPresentation = LibraryQueryPresentation()
     public private(set) var filters: LibraryFilters {
@@ -97,7 +81,6 @@ public final class LibraryBrowseViewModel {
         set { presentation.settings.collectionCoverLayouts[collectionCoverAddress()] = newValue }
     }
 
-    // Replaced only before the first-page state is published, never during paging.
     @ObservationIgnored private var initialCollectionCovers: [MediaItem]?
     private var firstPageCardStyle: LibrarySection.Style = .poster
 
@@ -161,8 +144,6 @@ public final class LibraryBrowseViewModel {
         presentation.settings.visibleModes(supported: supportedContentModes)
     }
 
-    /// Invalidates cells only when replacing the browsing destination/order.
-    /// Background catalog refreshes retain this generation and existing slots.
     public private(set) var contentGeneration = 0
 
     public var emptyMessage: LocalizedStringResource {
@@ -181,8 +162,8 @@ public final class LibraryBrowseViewModel {
     private let containerID: String
     private let containerKind: MediaItemKind
     public let browseScope: LibraryBrowseScope
-    /// Only playlist-member grids expose a playback origin. The sort is ignored
-    /// by their provider, so the index is the server's authored position.
+    /// Providers ignore the grid sort for playlist members, so the index is the position in the
+    /// server's playlist.
     public func playlistOrigin(at index: Int) -> VideoPlaylistPlaybackOrigin? {
         guard browseScope == .playlistMembers, let item = item(at: index),
               let accountID = sourceAccountID ?? item.sourceAccountID else { return nil }
@@ -194,29 +175,16 @@ public final class LibraryBrowseViewModel {
     private let firstPageSize: Int
     private let subsequentPageSize: Int
     private let defaults: UserDefaults
-    /// The account this library belongs to, stamped onto every emitted item so a
-    /// tapped grid cell routes to the right provider. `nil` outside aggregated flows.
     private let sourceAccountID: String?
 
-    /// The order the grid is currently sorted by. Changing it via `setSort`
-    /// restarts paging and remembers the choice for this library/account/profile.
     public private(set) var sort: CoreModels.SortDescriptor
 
-    /// The A–Z fast-scroll rail's jump targets: for each present letter, the
-    /// grid index of its first item in the current sort. Populated (once, off the
-    /// first page) only when sorting by **name** and the library is big enough to
-    /// be worth an index; empty for every other sort, so the rail simply hides.
     public let alphabet = LibraryAlphabetState()
     public var letterEntries: [LibraryLetterIndexEntry] { alphabet.entries }
 
-    /// Whether the trailing alphabet rail should be shown — true only when a
-    /// name-sort letter index resolved with at least a couple of letters.
     public var showsLetterRail: Bool { letterEntries.count > 1 }
-    /// Scan-completion refresh is relevant only to the device-local SMB catalog.
     public var isMediaShare: Bool { provider.kind == .mediaShare }
-    /// Stable share id used to select this grid's status from ShareScanStatusModel.
     public var sourceServerID: String { provider.session.server.id }
-    /// An aggregate's session represents its first source, not necessarily the one that failed.
     public var singleSourceServer: MediaServer? {
         if let aggregate = provider as? AggregatedLibraryProvider,
            let first = aggregate.sources.first,
@@ -271,49 +239,20 @@ public final class LibraryBrowseViewModel {
         return library
     }
 
-    /// Below this library size the alphabet rail isn't worth showing (a short
-    /// list scrolls fine on its own) or the round-trips to build it.
     private static let minItemsForLetterRail = 2
 
-    /// In-flight letter-index build, cancelled when the sort changes or the grid
-    /// reloads so a stale index never lands over a new sort.
     private var letterIndexTask: Task<Void, Never>?
 
-    /// Page indices whose load is in flight — guards against duplicate requests
-    /// for the same page when several of its cells appear at once.
     private var pagesInFlight: Set<Int> = []
-    /// Page indices that have been fully loaded.
     private var pagesLoaded: Set<Int> = []
     private var failedPages: Set<Int> = []
-    /// Page load tasks keyed by page index. Coalesces concurrent requests for a
-    /// page and lets stale/off-screen prefetches be cancelled.
     private var pageTasks: [Int: Task<Void, Never>] = [:]
     private var pageRequestIDs: [Int: UUID] = [:]
-    /// Visible-cell reference count per page. Used to keep visible-page loads alive
-    /// while allowing off-screen page loads to be cancelled.
     private var visibleCellCountsByPage: [Int: Int] = [:]
-    /// Tracks the currently visible indices so repeated `.task(id:)` restarts for
-    /// the same cell don't inflate `visibleCellCountsByPage`. Kept out of
-    /// observation: it mutates on every cell appear/disappear (dozens of times a
-    /// second while scrolling), and the only thing the UI cares about — the
-    /// top-most visible index — is published separately via `topVisibleIndex`, so
-    /// observing this raw set would needlessly churn the alphabet rail.
     @ObservationIgnored private var visibleIndices: Set<Int> = []
-    /// Last index whose cell appeared. Large jumps imply a fast scroll and trigger
-    /// deeper look-ahead prefetching.
     private var lastAppearedIndex: Int?
-    /// Request token for first-page loads and background refreshes, separate from
-    /// the still-visible grid's generation. A rapid sort toggle (or a
-    /// container change) can leave two first-page loads in flight on a slow/large
-    /// library; each runs as its own unstructured `Task`, so neither cancels the
-    /// other. Capturing the generation at request time and re-checking it after the
-    /// network round-trip guarantees only the newest load applies its results —
-    /// otherwise an older response could paint stale-sorted items over the grid.
     @ObservationIgnored private var loadGeneration = 0
 
-    /// Distinguishes this grid's remembered sort from other grids of the same kind.
-    ///
-    /// Used only to migrate the default profile's legacy per-kind sort.
     private let sortKeySuffix: String?
 
     public init(
@@ -388,14 +327,10 @@ public final class LibraryBrowseViewModel {
         }
     }
 
-    /// The item at `index`, or `nil` if it hasn't been loaded yet (placeholder).
     public func item(at index: Int) -> MediaItem? {
         slots[index]?.item
     }
 
-    /// The observable slot backing `index`, or `nil` when out of range. The grid
-    /// passes this into a per-cell view that observes only `slot.item`, so filling
-    /// one slot re-renders just that cell.
     public func slot(at index: Int) -> LibrarySlot? {
         guard index >= 0, index < totalCount else { return nil }
         if let slot = slots[index] { return slot }
@@ -404,11 +339,8 @@ public final class LibraryBrowseViewModel {
         return slot
     }
 
-    /// Number of items actually loaded so far (non-placeholder). Test/diagnostic.
     public var loadedCount: Int { slots.values.reduce(0) { $0 + ($1.item == nil ? 0 : 1) } }
 
-    /// Called when a cell leaves the visible viewport. Used to cancel stale,
-    /// off-screen page loads so bandwidth/CPU goes to visible content.
     public func itemDisappeared(at index: Int, generation: Int? = nil) {
         guard index >= 0, generation == nil || generation == contentGeneration else { return }
         let page = pageForIndex(index)
@@ -427,17 +359,8 @@ public final class LibraryBrowseViewModel {
         pruneInFlightPages(around: centerPage, lookAhead: 1)
     }
 
-    /// Loads the first page unless this model already holds one.
-    ///
-    /// SwiftUI cancels a `.task` when its view is covered by a push and runs it
-    /// again when the view reappears, so a grid's `.task` fires every time the
-    /// user comes back from a detail page. Calling ``loadFirstPage()`` there
-    /// re-entered `.loading` and cleared the slots, which swapped the whole grid
-    /// for a spinner — destroying the `ScrollView` and returning the user to the
-    /// top of a library they had scrolled deep into. Reappearing is not a reason
-    /// to refetch; a genuine refresh has its own entry points
-    /// (``loadFirstPage()`` for pull-to-refresh or a sort change, and
-    /// ``refreshAfterCatalogChange()`` after a scan).
+    /// SwiftUI reruns the grid task on return from detail. Showing the loading view again
+    /// destroys the scroll view and loses the viewer's position.
     public func loadFirstPageIfNeeded() async {
         browseVisible = true
         if contentMode == .recommended {
@@ -451,20 +374,13 @@ public final class LibraryBrowseViewModel {
         }
         switch state {
         case .loaded:
-            // Already showing this library. Keep the presentation, and with it the
-            // scroll position, exactly as the user left it.
             if watchQueryDirty { await refreshAfterCatalogChange(preservingFileFacts: true) }
             return
         case .idle, .loading, .empty, .failed:
-            // An empty or failed library keeps retrying on reappear: there is no
-            // scroll position or content to lose, and a bounce out and back is a
-            // reasonable way for the user to ask again. This matches what the tvOS
-            // grid already did inline.
             await loadFirstPage()
         }
     }
 
-    /// Loads (or reloads) the first page and sizes the grid to the full library.
     public func loadFirstPage() async {
         let retriesFailedQuery: Bool
         if case .failed = state { retriesFailedQuery = true }
@@ -585,11 +501,6 @@ public final class LibraryBrowseViewModel {
         }
     }
 
-    /// Silently replace stale sparse pages after an SMB catalog scan completes.
-    /// Unlike `loadFirstPage`, this keeps the current loaded/empty presentation
-    /// until the fresh first page arrives, avoiding a full-screen loading flash.
-    /// Resetting `pagesLoaded` ensures any currently-visible deeper page refetches
-    /// against the new catalog instead of retaining pre-scan cards.
     public func refreshAfterCatalogChange(preservingFileFacts: Bool = false) async {
         if !preservingFileFacts {
             queryPresentation.facetsRevision += 1
@@ -631,8 +542,6 @@ public final class LibraryBrowseViewModel {
             )
             guard !Task.isCancelled, generation == loadGeneration else { return }
             var refreshed: [Int: MediaPage] = [0: firstPage]
-            // The viewport can move while the refresh awaits a page. Include the
-            // latest visible pages before committing so focused slots stay loaded.
             while let pageIndex = Set(visibleIndices.map(pageForIndex))
                 .subtracting(refreshed.keys)
                 .filter({ startIndex(forPage: $0) < firstPage.totalCount })
@@ -666,7 +575,6 @@ public final class LibraryBrowseViewModel {
             queryMessage = nil
             needsRefreshRetry = false
             resize(to: firstPage.totalCount)
-            // Native cells observe these objects directly; refresh them in place.
             let refreshedIndices = Set(refreshed.values.flatMap { page in
                 page.startIndex..<(page.startIndex + page.items.count)
             })
@@ -684,8 +592,6 @@ public final class LibraryBrowseViewModel {
         } catch is CancellationError {
             return
         } catch {
-            // Keep the still-usable old page on a transient refresh failure; normal
-            // page/retry behavior remains available.
             if !Task.isCancelled, generation == loadGeneration {
                 let underlying = LibrarySourceFailure.underlying(error)
                 guard (underlying as? AppError) != .cancelled else { return }
@@ -697,9 +603,6 @@ public final class LibraryBrowseViewModel {
         }
     }
 
-    /// Applies the app's provider-neutral watch-state mutation directly to loaded
-    /// slots. Plex, Jellyfin, SMB, and future share transports all use this path, so
-    /// badges and progress bars update immediately without a provider refetch.
     public func applyWatchedState(_ mutation: MediaItemMutation) {
         guard let mutation = mutation.allowed(by: provider.trackerWatchHistory) else { return }
         var refreshEpisodeCounts = false
@@ -766,7 +669,6 @@ public final class LibraryBrowseViewModel {
             defer { if !Task.isCancelled { watchRefreshTask = nil } }
             guard generation == loadGeneration, browseVisible, contentMode == .titles else { return }
             if state == .loading {
-                // A first page already in flight may have read the pre-write inventory.
                 await loadFirstPage()
             } else {
                 await refreshAfterCatalogChange(preservingFileFacts: true)
@@ -774,15 +676,8 @@ public final class LibraryBrowseViewModel {
         }
     }
 
-    /// Builds the alphabet fast-scroll index in the background when the grid is
-    /// sorted by name and large enough to warrant it. The provider returns an
-    /// empty index for any other sort (or when it can't compute one), so the
-    /// rail stays hidden. Runs once per browse session — cheap for Plex (one
-    /// facet request), a bounded concurrent count fan-out for Jellyfin — and is
-    /// cancelled if the sort changes before it lands.
     private func loadLetterIndexIfNeeded() {
         letterIndexTask?.cancel()
-        // A library's title-letter offsets do not describe its scoped collections.
         guard browseScope == .library, contentMode == .titles,
               sort.field == .name, totalCount >= Self.minItemsForLetterRail else {
             alphabet.reset()
@@ -828,8 +723,6 @@ public final class LibraryBrowseViewModel {
         await beginLetterJump(letter, focusesItem: focusesItem)?.value
     }
 
-    /// Begin feedback and media I/O immediately; only the eventual focus handoff
-    /// waits for a native menu to finish dismissing.
     @discardableResult
     public func beginLetterJump(
         _ letter: String, focusesItem: Bool = true, menuPresentationID: UUID? = nil
@@ -872,8 +765,8 @@ public final class LibraryBrowseViewModel {
                 guard index >= 0, index < self.totalCount else { throw AppError.conflict }
                 let page = self.pageForIndex(index)
                 self.alphabet.landingPage = page
-                // Deferred resolution may have reconciled a merged cache since
-                // this slot was last viewed. Fetch its current landing window.
+                // Resolving a deferred letter can change the merged catalog, making
+                // an already loaded page stale at the jump target.
                 if entry.startIndex == nil { self.pagesLoaded.remove(page) }
                 if let load = self.startPageLoadIfNeeded(page, priority: .userInitiated) {
                     await load.value
@@ -898,10 +791,6 @@ public final class LibraryBrowseViewModel {
         return task
     }
 
-    /// The rail letter whose range currently contains `index` — the last entry
-    /// whose `startIndex` is `<= index`. Drives the "you are here" highlight as
-    /// the grid scrolls. `nil` when there is no index or `index` precedes the
-    /// first entry.
     public func letter(forIndex index: Int) -> String? {
         var match: String?
         if letterEntries.contains(where: { $0.startIndex == nil }) {
@@ -919,19 +808,11 @@ public final class LibraryBrowseViewModel {
         alphabet.updatePosition(letter(forIndex: topVisibleIndex ?? 0))
     }
 
-    /// The top-most currently-visible grid index (smallest visible index), used
-    /// to keep the rail's current-letter highlight in sync with a manual scroll.
-    /// Stored — not computed off `visibleIndices` — so the alphabet rail (its only
-    /// observer) re-renders solely when the top row crosses into a new index, not
-    /// on every one of the dozens of cell appear/disappear ticks a scroll fires.
-    /// Retains its last non-nil value while the grid momentarily recycles every
-    /// visible cell, so the highlight doesn't flash back to the first letter
-    /// mid-library.
     public private(set) var topVisibleIndex: Int?
     @ObservationIgnored private var reportedViewportIndex: Int?
 
-    /// UIKit may retain an off-screen focused cell among its visible items.
-    /// Native grids report their intersecting layout frames instead of that cache.
+    /// UIKit can count an offscreen focused cell as visible, so use frames that intersect the
+    /// viewport.
     public func reportViewport(firstIndex: Int, generation: Int) {
         guard generation == contentGeneration, firstIndex >= 0, firstIndex < totalCount else { return }
         reportedViewportIndex = firstIndex
@@ -943,9 +824,6 @@ public final class LibraryBrowseViewModel {
         updateTopVisibleIndex()
     }
 
-    /// Recompute `topVisibleIndex` from the live visible set, publishing only a
-    /// genuine change and never nil-ing out during a transient empty frame, so the
-    /// rail highlight stays put and observers aren't churned needlessly.
     private func updateTopVisibleIndex() {
         guard let newTop = reportedViewportIndex ?? visibleIndices.min() else { return }
         if topVisibleIndex != newTop {
@@ -954,9 +832,6 @@ public final class LibraryBrowseViewModel {
         }
     }
 
-    /// Called when the cell at `index` appears. Loads the page that owns `index`
-    /// (and prefetches the next page when `index` is in the back half of its
-    /// page) so content arrives just ahead of the user's scroll.
     public func itemAppeared(at index: Int, generation: Int? = nil) async {
         guard !Task.isCancelled, state.value != nil, index >= 0, index < totalCount,
               generation == nil || generation == contentGeneration else { return }
@@ -990,15 +865,6 @@ public final class LibraryBrowseViewModel {
         _ = startPageLoadIfNeeded(page)
     }
 
-    /// Kicks off loading for the page a rail jump is about to land on — plus the
-    /// following page, which covers the rest of the on-screen viewport after a
-    /// `.top`-anchored jump — at interactive priority, *before* the scroll
-    /// completes. Without this, a deep jump into a large library lands on
-    /// non-focusable placeholder cells (pages only load once their cells appear),
-    /// so moving focus into the grid can feel stuck until the round-trip finishes.
-    /// The target's cells will re-await this same in-flight task when they appear,
-    /// so there is no duplicate request; small libraries jump within the first
-    /// (already-loaded) page, so this is effectively a no-op for them.
     public func prepareJump(toIndex index: Int) {
         guard index >= 0, index < totalCount else { return }
         let page = pageForIndex(index)
@@ -1006,9 +872,6 @@ public final class LibraryBrowseViewModel {
         _ = startPageLoadIfNeeded(page + 1, priority: .userInitiated)
     }
 
-    /// Applies a new sort order: persists the choice and, if it actually changed,
-    /// resets paging and reloads the first page so the grid re-sorts from the
-    /// top rather than fetching the whole library at once.
     public func setSort(_ newSort: CoreModels.SortDescriptor) async {
         guard availableSortFields.contains(newSort.field), newSort != sort else { return }
         sort = newSort
@@ -1016,8 +879,6 @@ public final class LibraryBrowseViewModel {
         await loadFirstPage()
     }
 
-    /// Returning from detail keeps this destination's selection. Newly opened
-    /// libraries start with the first supported tab in the shared arrangement.
     public func setContentMode(_ newMode: LibraryContentMode) async {
         guard newMode != contentMode, availableContentModes.contains(newMode) else { return }
         contentMode = newMode
@@ -1185,7 +1046,6 @@ public final class LibraryBrowseViewModel {
               items.count > totalCount else { return }
         let previousCount = totalCount
         resize(to: items.count)
-        // The grid count here is confirmed-so-far, never an estimated MediaPage total.
         fill(MediaPage(
             items: Array(items.dropFirst(previousCount)),
             startIndex: previousCount, totalCount: items.count
@@ -1407,9 +1267,6 @@ public final class LibraryBrowseViewModel {
         return descriptor
     }
 
-    /// Tuned paging plan for library browse. The default provider limit (60) is
-    /// split into a small first page for near-instant first paint and a larger
-    /// steady-state page size for efficient long-scroll throughput.
     static func tunedPageSizes(for requestedPageSize: Int) -> (first: Int, subsequent: Int) {
         let clamped = max(requestedPageSize, 1)
         guard clamped == PageRequest.defaultLimit else { return (clamped, clamped) }
@@ -1517,10 +1374,6 @@ public final class LibraryBrowseViewModel {
                 resize(to: response.totalCount)
                 pagesLoaded = Set(pagesLoaded.filter { startIndex(forPage: $0) < response.totalCount })
                 failedPages = Set(failedPages.filter { startIndex(forPage: $0) < response.totalCount })
-                // Keep `state` (which drives the grid's rendered `0..<total` range)
-                // in step with the corrected count — otherwise the grid keeps
-                // rendering the old total, leaving new items unreachable or stale
-                // placeholder slots behind.
                 state = response.totalCount == 0 ? .empty : .loaded(response.totalCount)
             }
             fill(response)
@@ -1600,7 +1453,6 @@ public final class LibraryBrowseViewModel {
         progress: @escaping @Sendable (Int, Int) async -> Void = { _, _ in },
         collectionProgress: @escaping @Sendable (LibraryCollectionProgress) async -> Void = { _ in }
     ) async throws -> MediaPage {
-        // Preserve task-local failure evidence without inheriting the UI actor.
         let task = Task(priority: priority) {
             if browseScope == .collectionMembers {
                 return try await fetchCollectionMembers(
@@ -1630,9 +1482,6 @@ public final class LibraryBrowseViewModel {
         }
     }
 
-    /// Some servers cap membership pages below the requested sparse-grid span.
-    /// Fill that span in server order rather than leaving its tail as permanent
-    /// placeholders after marking the page loaded.
     private nonisolated static func fetchCollectionMembers(
         provider: any MediaProvider, collectionID: String, request: PageRequest
     ) async throws -> MediaPage {
@@ -1684,12 +1533,8 @@ public final class LibraryBrowseViewModel {
         return MediaPage(items: items, startIndex: request.startIndex, totalCount: totalCount ?? 0)
     }
 
-    /// Writes a fetched page's items into their absolute slots. Mutates each
-    /// slot's `.item` (per-slot observation) rather than the grid size, so a
-    /// fill re-renders only the affected cells — not the whole visible grid.
     private func fill(_ page: MediaPage) {
         if page.startIndex == 0 {
-            // A partial page of videos doesn't establish the shape of a combined library.
             firstPageCardStyle = queryCapabilities.isPersonalVideoLibrary ? .landscape
                 : page.items.count == page.totalCount ? .poster.forMediaGroup(page.items) : .poster
         }
@@ -1700,7 +1545,6 @@ public final class LibraryBrowseViewModel {
         updateAlphabetPosition()
     }
 
-    /// Stamps an item with this library's owning account (if any).
     private func tagged(_ item: MediaItem) -> MediaItem {
         provider.projectingWatchHistory(sourceAccountID.map(item.taggingSource) ?? item)
     }
@@ -1722,10 +1566,6 @@ public final class LibraryBrowseViewModel {
     }
 }
 
-/// One grid slot's contents: an `@Observable` box holding the loaded `MediaItem`
-/// (or `nil` while it's still a placeholder). Boxing each slot separately means a
-/// page fill mutates only the touched slots' `.item`, re-rendering just those
-/// cells instead of every cell in the grid.
 @MainActor
 @Observable
 public final class LibrarySlot {

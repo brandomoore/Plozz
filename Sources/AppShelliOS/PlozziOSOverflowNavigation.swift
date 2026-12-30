@@ -23,7 +23,6 @@ struct PlozziOSOverflowBackToolbarItem: ToolbarContent {
 @MainActor
 @Observable
 final class PlozziOSOverflowNavigation {
-    // Placement belongs to the tab layout, not to the current push or pop.
     private(set) var destinationIndices = IndexSet()
     private(set) var visibleDestinationIndex: Int?
     @ObservationIgnored private(set) var destinationIndex: Int?

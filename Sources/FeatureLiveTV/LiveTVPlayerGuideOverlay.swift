@@ -3,14 +3,6 @@ import CoreUI
 import FeatureLiveTVCore
 import SwiftUI
 
-/// The EPG grid inside the player's Guide card, under the pill row.
-///
-/// The same `PrototypeBrowser` grid the guide page uses, with state of its own
-/// so opening it never disturbs the page's position or focus restoration.
-/// Down from the Guide pill walks into it and Up from its top row walks back
-/// out; opened by the remote's Guide button it takes focus on the playing
-/// channel instead. Choosing a row tunes and closes the card; Menu returns to
-/// the pills.
 struct LiveTVPlayerGuideOverlay: View {
     let model: LiveTVPrototypeModel
     let imports: LiveTVPrototypeImportModel
@@ -80,7 +72,6 @@ struct LiveTVPlayerGuideOverlay: View {
             isEmbeddedInPlayer: true
         )
         #if os(iOS)
-        // Scope media contrast to grid content; the player owns the single glass underlay.
         .environment(\.themePalette, nativeGlass ? .dark : palette)
         #endif
         .onAppear {

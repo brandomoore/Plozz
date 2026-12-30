@@ -2,15 +2,6 @@
 import CoreModels
 import Foundation
 
-/// A view-friendly, grouped projection of the flat download registry.
-///
-/// The registry stores one `DownloadedMediaRecord` per item. For a browsable
-/// Downloads library we want standalone **movies** as top-level rows and every
-/// **show** collapsed into a single row that drills into its seasons/episodes —
-/// so a 300-episode grab is one entry to manage, not 300. Grouping keys off the
-/// enriched snapshot (`seriesID`/`seriesTitle`/`seasonNumber`) when present and
-/// falls back to the durable season `groupID` for records pinned before snapshot
-/// enrichment, so legacy downloads still cluster and stay removable as a unit.
 public struct DownloadLibrary {
     public var movies: [DownloadedMovie]
     public var shows: [DownloadedShow]
@@ -22,8 +13,6 @@ public struct DownloadLibrary {
 
     public var isEmpty: Bool { movies.isEmpty && shows.isEmpty }
 
-    /// Top-level entries (movies + shows) ordered by most-recent activity so a
-    /// fresh download surfaces at the top.
     public var entries: [DownloadEntry] {
         let movieEntries = movies.map(DownloadEntry.movie)
         let showEntries = shows.map(DownloadEntry.show)
@@ -99,7 +88,6 @@ public struct DownloadedShow: Identifiable {
         return total / Double(records.count)
     }
 
-    /// The record whose pinned artwork best represents the show in a row.
     public var artworkRecord: DownloadedMediaRecord? {
         records.first { $0.snapshot.artworkFileName != nil } ?? records.first
     }
@@ -116,7 +104,6 @@ public struct DownloadedSeason: Identifiable {
 }
 
 extension DownloadLibrary {
-    /// Groups a flat record list into movies + shows → seasons → episodes.
     public static func make(from records: [DownloadedMediaRecord]) -> DownloadLibrary {
         var movieRecords: [DownloadedMediaRecord] = []
         var episodeRecords: [DownloadedMediaRecord] = []
@@ -134,8 +121,6 @@ extension DownloadLibrary {
             .sorted { $0.updatedAt > $1.updatedAt }
             .map(DownloadedMovie.init)
 
-        // Group episodes into shows by a stable series key, preserving insertion
-        // order so the first-seen title/label wins for the group.
         var showOrder: [String] = []
         var showBuckets: [String: [DownloadedMediaRecord]] = [:]
         for record in episodeRecords {
@@ -178,8 +163,6 @@ extension DownloadLibrary {
             .compactMap { snapshotSeriesTitle($0) }
             .first ?? "Downloaded Episodes"
 
-        // Season key: prefer the snapshot's season number; fall back to the
-        // durable season `groupID` so legacy episodes still bucket per season.
         var seasonOrder: [String] = []
         var seasonBuckets: [String: [DownloadedMediaRecord]] = [:]
         for record in records {

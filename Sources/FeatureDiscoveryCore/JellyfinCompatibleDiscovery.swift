@@ -5,8 +5,6 @@ import Synchronization
 import CoreModels
 import CoreNetworking
 
-/// Stream native replies, local services and verified default-port results
-/// under the same deadline. A native reply must not end discovery of siblings.
 struct JellyfinCompatibleDiscovery: ServerDiscovering {
     let sources: [any ServerDiscovering]
     let browse: @MainActor @Sendable (TimeInterval) -> AsyncStream<URL>
@@ -26,8 +24,6 @@ struct JellyfinCompatibleDiscovery: ServerDiscovering {
         http: HTTPClient = LocalHTTPDiscovery.client(requestTimeout: 0.3, resourceTimeout: 0.35)
     ) -> LocalHTTPDiscovery {
         let validator = ServerValidator(provider: provider, http: http)
-        // Check both native ports and, for Jellyfin, Remux's Docker and Compose mappings.
-        // Group by host so a silent port can't starve another port at the end of the subnet.
         let ports: [UInt16] = provider == .jellyfin ? [8920, 8096, 3000, 3001] : [8920, 8096]
         return LocalHTTPDiscovery(candidates: {
             interfaces().flatMap { $0.httpCandidates(port: 8096) }
@@ -42,7 +38,6 @@ struct JellyfinCompatibleDiscovery: ServerDiscovering {
                         return try? await validator.validateDiscoveredServer(url)
                     }
                 }
-                // Emit a verified HTTPS route first when the same ID also answers over HTTP.
                 var servers: [MediaServer] = []
                 for await server in group {
                     guard let server else { continue }
@@ -120,8 +115,7 @@ struct JellyfinCompatibleDiscovery: ServerDiscovering {
     }
 }
 
-/// Resolve the SRV record without connecting to an unverified remote target.
-/// Foundation delivers these delegates on the run loop where browsing starts.
+/// Foundation delivers NetService delegates on the run loop that starts browsing.
 @MainActor
 private final class LocalServerBrowser: NSObject, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
     private let browser = NetServiceBrowser()

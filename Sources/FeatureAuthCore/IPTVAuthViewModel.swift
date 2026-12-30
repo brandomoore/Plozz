@@ -181,7 +181,6 @@ public final class IPTVAuthViewModel {
                         }
                         self.isConnecting = false
                         attempt?.advance(to: .persistence)
-                        // Account activation can spawn long-lived refresh/sync tasks.
                         try IPTVSetupDiagnostics.$current.withValue(nil) {
                             try self.onAuthenticated(session)
                         }

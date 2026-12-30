@@ -3,7 +3,6 @@ import CoreModels
 import Foundation
 import Sentry
 
-/// Explicit reconstruction, never a pass-through of arbitrary event dictionaries.
 enum CrashPerformanceContext {
     static let key = "performance_operations"
 
@@ -85,14 +84,12 @@ enum CrashPerformanceContext {
               overlap <= maxActive,
               let metrics = raw["metrics"] as? [String: Any]
         else { return nil }
-        // Once uptime saturates, separate valid durations can no longer be summed.
         guard elapsed == PerformanceDiagnostics.maximumMilliseconds || duration <= elapsed - started else { return nil }
         var safe: [String: Any] = [
             "operation": operation.rawValue, "startedMilliseconds": started, "elapsedMilliseconds": duration,
             "startedOnMain": main.boolValue, "activeAtStart": overlap
         ]
         if let provider = raw["provider"] {
-            // Deliberately explicit: a future provider kind needs a privacy review before export.
             guard let provider = provider as? String,
                   ["jellyfin", "plex", "emby", "silo", "iptv", "mediaShare", "subsonic"].contains(provider) else { return nil }
             safe["provider"] = provider

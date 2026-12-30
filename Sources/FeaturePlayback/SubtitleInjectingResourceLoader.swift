@@ -3,16 +3,10 @@ import Foundation
 import AVFoundation
 import CoreNetworking
 
-/// Serves the synthesized HLS playlists and subtitle payloads for
-/// ``SubtitleHLSComposer`` so direct-play video can carry selectable
-/// external/text subtitles in the native player.
-///
-/// `AVAssetResourceLoader` only retains its delegate **weakly**, so the owner
-/// (the player view model) must keep a strong reference for the lifetime of the
-/// `AVPlayerItem`.
+/// AVAssetResourceLoader holds its delegate weakly, so keep the loader alive for the lifetime of
+/// the player item.
 public final class SubtitleInjectingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     private let composer: SubtitleHLSComposer
-    /// Subtitle stream index → provider URL returning the subtitle text.
     private let sources: [Int: URL]
     private let session: URLSession
     private let queue = DispatchQueue(label: "com.plozz.subtitle-loader")
@@ -23,8 +17,6 @@ public final class SubtitleInjectingResourceLoader: NSObject, AVAssetResourceLoa
         self.session = session
     }
 
-    /// Builds an `AVURLAsset` whose master playlist is fulfilled by this loader.
-    /// Returns the asset; keep `self` alive alongside it.
     public func makeAsset() -> AVURLAsset {
         let asset = AVURLAsset(url: SubtitleHLSComposer.masterURL())
         asset.resourceLoader.setDelegate(self, queue: queue)
@@ -103,9 +95,6 @@ public final class SubtitleInjectingResourceLoader: NSObject, AVAssetResourceLoa
         loadingRequest.finishLoading()
     }
 
-    /// Fetches a subtitle from its provider URL and normalises it to WebVTT
-    /// before handing it to the player. Failure finishes the request with an
-    /// error so the picker entry simply shows nothing rather than wedging.
     private func fetchSubtitle(index: Int, into loadingRequest: AVAssetResourceLoadingRequest) {
         guard let source = sources[index] else {
             loadingRequest.finishLoading(with: URLError(.fileDoesNotExist))

@@ -1,8 +1,7 @@
 import CoreModels
 import Foundation
 
-/// Classic servers need not support an empty search. Incrementally walk albums
-/// instead, sharing in-flight reads and retaining the cursor for later pages.
+/// Classic Subsonic servers need not accept an empty search, so enumerate tracks through albums.
 actor SubsonicTrackCatalog {
     private let client: SubsonicClient
     private var albums: [SubsonicNode] = []
@@ -46,7 +45,6 @@ actor SubsonicTrackCatalog {
             }
             do {
                 let response = try await request.task.value
-                // Another waiter may already have applied this exact response.
                 if pending?.id == request.id {
                     pending = nil
                     if loadingAlbums {

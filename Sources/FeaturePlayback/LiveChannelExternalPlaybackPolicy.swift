@@ -2,7 +2,6 @@
 import AVFoundation
 import Foundation
 
-/// Applies pane eligibility to the real retained player, including later adapter updates.
 @MainActor
 public final class LiveChannelExternalPlaybackPolicy {
     public var isAllowed: Bool {
@@ -53,8 +52,8 @@ public final class LiveChannelExternalPlaybackPolicy {
         if player.allowsExternalPlayback != isAllowed {
             player.allowsExternalPlayback = isAllowed
         }
-        // Keep explicit AirPlay available without letting AVPlayer replace the
-        // second-screen scene (and its subtitle overlay) with video alone.
+        // Automatic external playback replaces the second-screen scene with video alone,
+        // dropping the subtitle overlay. Explicit AirPlay still works without it.
         if player.usesExternalPlaybackWhileExternalScreenIsActive {
             player.usesExternalPlaybackWhileExternalScreenIsActive = false
         }

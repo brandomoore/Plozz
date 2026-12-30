@@ -86,7 +86,6 @@ public final class TouchFeedback: NSObject {
         return complete
     }
 
-    /// Capture at the gesture, invoke only after success in the same foreground session.
     public func confirmation(isRelevant: @escaping () -> Bool = { true }) -> @MainActor @Sendable () -> Void {
         completionFeedback(.confirmation, isRelevant: isRelevant)
     }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A profile-scoped adjustment, independent of artwork and any app-wide scale.
 public struct HeroTextSize: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: Int
     public static let steps = -5...5

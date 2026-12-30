@@ -54,9 +54,6 @@ package enum DownloadRequestBuilder {
         )
         await release(playback)
         try Task.checkCancellation()
-        // Scope the download to the version being downloaded so a title's 4K and
-        // 1080p copies are separate records — and so playback can tell which one
-        // is actually on disk instead of playing whichever exists.
         let versionLabel = label ?? item.versions
             .first { $0.id == versionID }?
             .displayLabel

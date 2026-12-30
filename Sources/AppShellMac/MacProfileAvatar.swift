@@ -81,7 +81,6 @@ struct MacAvatarPhoto: Identifiable {
     }
 }
 
-/// Keep chooser artwork separate from persisted profile edits and PIN challenges.
 @MainActor @Observable
 final class MacProfilePortraits {
     struct Scope: Equatable {
@@ -314,7 +313,6 @@ struct MacProfileAvatar: View {
         .accessibilityHidden(true)
     }
 
-    // AppKit menu items accept a single image, not a composed SwiftUI label.
     static func menuImage(for profile: Profile, photo: NSImage? = nil) -> Image {
         guard ThemeMesh.supportsMesh else { return Image(systemName: profile.avatarSymbol) }
         let renderer = ImageRenderer(content: Self(profile: profile, size: 20, photo: photo))

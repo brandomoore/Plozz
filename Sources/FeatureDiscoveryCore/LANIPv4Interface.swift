@@ -3,7 +3,6 @@ import Foundation
 import Darwin
 
 struct LANIPv4Interface: Sendable {
-    /// IPv4 addresses in network byte order, matching sockaddr_in.
     let address: UInt32
     let netmask: UInt32
 
@@ -28,8 +27,6 @@ struct LANIPv4Interface: Sendable {
         return result
     }
 
-    /// HTTP discovery stays on private, directly connected LANs and never
-    /// expands a large corporate/VPN range beyond the device's own /24.
     func httpCandidates(port: UInt16) -> [URL] {
         Self.httpCandidates(host: UInt32(bigEndian: address), mask: UInt32(bigEndian: netmask), port: port)
     }

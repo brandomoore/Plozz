@@ -1,9 +1,6 @@
 import Foundation
 
-/// Recursive queries are paginated at the server. Series metadata may be queried
-/// to inherit genres/ratings, but only concrete episodes and movies are scheduled.
 public protocol LibraryChannelCatalogProviding: MediaProvider {
-    /// Maximum rows per page and independent reads shared by all libraries on the server.
     var libraryChannelPaging: (limit: Int, concurrency: Int) { get }
     func prepareLibraryChannels() async throws
     func libraryChannelItems(in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage
@@ -14,13 +11,11 @@ extension LibraryChannelCatalogProviding {
     public func prepareLibraryChannels() async throws {}
 }
 
-/// This path does not open an ordinary watch-reporting session. Providers must
-/// refuse any transport whose lifecycle cannot be separated from library state.
+/// Channel playback must not write ordinary watch history. Reject transports whose session
+/// lifecycle cannot be separated from library updates.
 public protocol LibraryChannelPlaybackProviding: MediaProvider {
     func libraryChannelPlayback(for item: LibraryChannelItem) async throws -> PlaybackRequest
-    /// Transport-only heartbeat; never ordinary resume, watched or scrobble writes.
     func reportLibraryChannelPlayback(_ progress: PlaybackProgress) async throws
-    /// Release an owned transport, including rejected or cancelled negotiations.
     func releaseLibraryChannelPlayback(_ request: PlaybackRequest) async throws
     func recordLibraryChannelCompletion(itemID: String) async throws
 }
@@ -30,8 +25,6 @@ extension LibraryChannelPlaybackProviding {
     public func releaseLibraryChannelPlayback(_ request: PlaybackRequest) async throws {}
 }
 
-/// Actual, unique media intervals, not the greatest source position. Initial
-/// seeks, jumps and stalls cannot contribute coverage. Retained only per tune.
 public struct LibraryChannelWatchCoverage: Equatable, Sendable {
     public private(set) var intervals: [ClosedRange<Double>] = []
     private var lastPosition: Double?
@@ -55,7 +48,6 @@ public struct LibraryChannelWatchCoverage: Equatable, Sendable {
         lastInstant = nil
     }
 
-    /// `instant` is monotonic uptime, not wall clock. Call at least every 2s.
     public mutating func sample(position: Double, instant: TimeInterval, isPlaying: Bool) {
         guard position.isFinite, instant.isFinite, isPlaying,
               position >= 0, position <= duration else {
@@ -81,7 +73,6 @@ public struct LibraryChannelWatchCoverage: Equatable, Sendable {
             }
         }
         merged.append(pending)
-        // Pathological repeated scrubbing must not create unbounded state.
         if merged.count <= 4_096 { intervals = merged }
     }
 }

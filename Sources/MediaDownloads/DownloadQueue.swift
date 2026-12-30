@@ -2,14 +2,6 @@ import CoreModels
 import Foundation
 import MediaTransportCore
 
-/// The transport-agnostic download orchestrator: turns ``DownloadRequest``s into
-/// durable, resumable downloads, draining them with bounded concurrency while
-/// honoring the network/data-saver policy.
-///
-/// It composes the pieces and owns none of their internals: the ``DownloadedMediaRegistry``
-/// owns state, a ``MediaDownloadEngine`` moves bytes, ``DownloadStorageLocating``
-/// owns paths, and ``DownloadNetworkObserving`` + ``DownloadNetworkPolicy`` gate
-/// progress. Groups (seasons) are just many requests sharing a `groupID`.
 public actor DownloadQueue {
     public typealias SubtitleSaver = @Sendable (
         DownloadedMediaRecord, URL, DownloadNetworkPolicy
@@ -25,7 +17,6 @@ public actor DownloadQueue {
     private var policy: DownloadNetworkPolicy
     private let limiter: ConcurrencyLimiter
 
-    /// Max retry attempts for a transient (non-cancellation) error before failing.
     private let maxAttempts: Int
     private let backoff: @Sendable (Int) async -> Void
 
@@ -72,8 +63,6 @@ public actor DownloadQueue {
         (engine as? any DownloadPolicyApplying)?.applyDownloadPolicy(policy)
     }
 
-    /// Updates the active policy (e.g. the user toggled Wi‑Fi‑only). Applies to
-    /// the next scheduling decision; the concurrency cap is fixed at init.
     public func updatePolicy(
         _ policy: DownloadNetworkPolicy,
         applicationRevision: UInt64? = nil
@@ -146,8 +135,6 @@ public actor DownloadQueue {
 
     // MARK: - Enqueue
 
-    /// Enqueues a single download. Idempotent: re-enqueuing an in-flight or
-    /// completed identity is a no-op beyond refreshing reopen info.
     @discardableResult
     public func enqueue(
         _ request: DownloadRequest,
@@ -162,8 +149,6 @@ public actor DownloadQueue {
                 replacement: record
             )
         }
-        // Idempotency: the `.downloading`/`.queued` marker is persisted BEFORE any
-        // byte is fetched, so a kill leaves a recoverable record.
         let stored = try await registry.withMutationPermit(lifetimePermit) {
             try $0.beginDownload(record)
         }
@@ -173,7 +158,6 @@ public actor DownloadQueue {
         return stored
     }
 
-    /// Enqueues a whole group (e.g. a season) under one `groupID`.
     @discardableResult
     public func enqueueGroup(
         _ requests: [DownloadRequest],
@@ -227,8 +211,6 @@ public actor DownloadQueue {
 
     // MARK: - Controls
 
-    /// Permanently closes enqueue admission and scheduling for a retired profile.
-    /// Previously persisted requests remain available to a new queue.
     public func suspendScheduling() {
         schedulingEnabled = false
         backgroundExecutionLease?.invalidate()
@@ -252,8 +234,6 @@ public actor DownloadQueue {
         task?.cancel()
         if let record = await registry.record(forKey: identityKey), record.status != .completed {
             let description = pauseDescription(reason)
-            // Retirement can pause existing records; lifecycle pauses must reject
-            // their commit when a newer activity revision has already won.
             if applicationRevision == nil {
                 try? await registry.setStatus(identityKey: identityKey, .paused,
                                               failureReason: description, pauseReason: reason)
@@ -267,8 +247,8 @@ public actor DownloadQueue {
         pendingPauses[identityKey]?.remove(pauseID)
         guard pendingPauses[identityKey]?.isEmpty == true else { return }
         pendingPauses[identityKey] = nil
-        // A newer foreground resume may have queued work while this pause was
-        // waiting for the registry. Admit it only after every pause has settled.
+        // A foreground resume can queue work while this pause waits on the registry.
+        // Restart it only after all pauses settle.
         if await registry.record(forKey: identityKey)?.status == .queued {
             schedule(identityKey)
         }
@@ -305,8 +285,6 @@ public actor DownloadQueue {
         schedule(identityKey)
     }
 
-    /// Rebuilds a failed transfer from fresh secret-free source metadata. Unlike
-    /// resume, this deliberately discards stale background work and partial bytes.
     @discardableResult
     public func restartFailed(
         _ request: DownloadRequest
@@ -408,8 +386,6 @@ public actor DownloadQueue {
         await persistentEngine.discardPersistentWork(identityKey: identityKey)
     }
 
-    /// Restarts work interrupted by process termination. Explicitly paused records
-    /// stay paused until the corresponding user/policy action resumes them.
     public func resumeInterrupted(applicationRevision: UInt64? = nil) async {
         guard admits(applicationRevision) else { return }
         let revision = applicationActivityRevision
@@ -420,7 +396,6 @@ public actor DownloadQueue {
 
     // MARK: - Draining
 
-    /// Joins optional work for the completed generations owned by a background activity.
     public func waitForSubtitleCompletion(for tracked: [String: Date]) async {
         for (identityKey, createdAt) in tracked {
             guard schedulingEnabled, !Task.isCancelled else { return }
@@ -433,7 +408,6 @@ public actor DownloadQueue {
         }
     }
 
-    /// Refreshes sidecars without changing the completed video or fetching it again.
     public func retrySubtitles(identityKey: String) async throws {
         try lifetimePermit.check()
         guard saveSubtitles != nil, running[identityKey] == nil, !changingFiles.contains(identityKey),
@@ -441,7 +415,6 @@ public actor DownloadQueue {
               record.status == .completed else { throw MediaDownloadError.unsupportedSource }
         let conditions = await observer.currentConditions()
         try lifetimePermit.check()
-        // Actor reentrancy must not admit a second refresh or overwrite a deletion.
         let current = await registry.record(forKey: identityKey)
         guard applicationIsActive, policy.allows(conditions) else {
             throw OfflineModeError.networkUnavailable
@@ -524,7 +497,6 @@ public actor DownloadQueue {
         } catch is CancellationError {
             return
         } catch {
-            // Optional sidecars must never send a completed video through transport retry.
             NSLog("External subtitle status could not be persisted for an offline download")
         }
     }
@@ -575,7 +547,6 @@ public actor DownloadQueue {
             return
         }
 
-        // Network / data-saver gate.
         let conditions = await observer.currentConditions()
         guard !Task.isCancelled else { return }
         guard policy.allows(conditions) else {
@@ -588,7 +559,6 @@ public actor DownloadQueue {
             return
         }
 
-        // Storage budget: block NEW downloads over the soft cap (never evict).
         if let budget = policy.storageBudgetBytes {
             let currentBytes = await usedBytes()
             guard !Task.isCancelled else { return }
@@ -877,8 +847,6 @@ public actor DownloadQueue {
         pendingPauses[identityKey] != nil
     }
 
-    /// Test hook: awaits every in-flight drain task so tests can assert terminal
-    /// state deterministically. Not for production use.
     func drainForTesting() async {
         while !running.isEmpty {
             let tasks = Array(running.values)

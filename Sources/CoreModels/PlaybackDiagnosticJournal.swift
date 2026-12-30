@@ -3,8 +3,6 @@ import Foundation
 import OSLog
 #endif
 
-/// Event-driven local evidence. Recording never encodes, reads player logs, or
-/// waits for disk. Export happens only through explicit diagnostic submission.
 public final class PlaybackDiagnosticJournal: @unchecked Sendable {
     public enum Event: String, Codable, Sendable {
         case requested, resolved, loading, loaded, firstFrame, failed, startupTimedOut, ended
@@ -266,7 +264,6 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
         }
     }
 
-    /// Await off-main export instead of synchronously joining a disk/encoding queue.
     public func report() async -> String {
         await withCheckedContinuation { continuation in
             queue.async {

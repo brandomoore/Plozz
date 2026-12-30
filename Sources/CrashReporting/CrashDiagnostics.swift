@@ -28,18 +28,9 @@ enum DiagnosticHandoff: Equatable {
     }
 }
 
-/// On-demand technical reports constructed from allowlisted fields.
-/// Raw activity messages and free-form playback traces never become attachments.
-/// The playback export includes independently retained, typed failure snapshots
-/// in both Debug and Release, correlated within this submission only.
-///
-/// This deliberately piggybacks on the existing opt-in Sentry pipe: it only does
-/// anything when crash reporting is both **configured** (a DSN was baked into the
-/// build) *and* **enabled** (the user turned it on in Help & Diagnostics, so the
-/// SDK is actually running). Otherwise it sends nothing and returns `.failed`, and
-/// the caller should tell the user to turn crash reporting on first.
+/// Only allowlisted fields belong in attachments. Never attach raw activity messages or free-form
+/// playback traces.
 public enum CrashDiagnostics {
-    /// A pasted Plozz field dump is evidence, not a description of the problem.
     public static func normalizedNote(_ note: String?) -> String? {
         guard let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else {
             return nil
@@ -51,8 +42,6 @@ public enum CrashDiagnostics {
         return note
     }
 
-    /// Send a filtered diagnostic attachment and explicitly submitted feedback.
-    /// Local SDK handoff is not confirmation of server delivery.
     @MainActor
     @discardableResult
     public static func send(
@@ -172,8 +161,8 @@ public enum CrashDiagnostics {
             source: .custom,
             associatedEventId: eventID
         )
-        // Sentry's feedback convenience API bypasses beforeSend. Keep this a
-        // normal event until our privacy hook scrubs it and sets the feedback type.
+        // Sentry's feedback API skips `beforeSend`, so keep this a normal event until the
+        // privacy hook scrubs it and sets the feedback type.
         let feedbackEvent = Event(level: .info)
         feedbackEvent.tags = ["report.kind": "user-feedback", "report.reference": reference.code]
         feedbackEvent.context = ["feedback": feedback.serialize()]
@@ -196,9 +185,6 @@ public enum CrashDiagnostics {
     }
     #endif
 
-    /// Whether a diagnostics report can actually be sent right now (the SDK is
-    /// live). UIs can use this to enable/disable a "Send to developer" button,
-    /// though gating on the crash-reporting consent flag is usually clearer.
     @MainActor
     public static var isAvailable: Bool {
         #if canImport(Sentry)

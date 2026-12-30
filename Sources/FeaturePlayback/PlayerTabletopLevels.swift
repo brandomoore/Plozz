@@ -113,8 +113,6 @@ private struct TabletopLevels: ViewModifier {
                     .updating($touching) { _, active, _ in active = true }
                     .onChanged { event in
                         if originY == nil {
-                            // First contact adjusts relatively, without jumping. A second
-                            // touch on the visible meter maps directly to its fill.
                             let direct = selection == kind && value != nil
                             originY = direct ? 0 : event.startLocation.y
                             guard let initial = begin(kind) else { return }

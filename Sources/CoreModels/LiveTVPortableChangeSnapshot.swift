@@ -1,8 +1,7 @@
 import Foundation
 
-/// Compare only Live TV preference inputs when UserDefaults broadcasts a change.
-/// Cloud ledgers, playback position and unrelated settings must not start a
-/// publish → defaults notification → publish feedback loop.
+/// Publishing updates the sync ledger in UserDefaults, so reacting to unrelated defaults changes
+/// can trigger an endless publish loop.
 public struct LiveTVPortableChangeSnapshot: Equatable {
     private let preferences: [String: LiveTVPreferences]
     private let consent: [String: Bool]

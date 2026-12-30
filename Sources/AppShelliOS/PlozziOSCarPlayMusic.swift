@@ -117,7 +117,6 @@ private final class CarPlayMusicBrowser {
         list.emptyViewTitleVariants = [LocalizedStringResource("Loading").carPlayText(in: self.model)]
         if #available(iOS 18.4, *) { list.showsSpinnerWhileEmpty = true }
         scene?.push(list)
-        // A popped page owns neither a new navigation request nor a lingering fetch.
         list.userInfo = CarPlayMusicLoad(Task { [weak list] in
             guard isCurrent else { return }
             do {
@@ -136,8 +135,6 @@ private final class CarPlayMusicBrowser {
     }
 
     private func watchScope(of list: CPListTemplate) {
-        // A probe can change the visible libraries while Music remains available.
-        // Don't leave the old list visible just because the scene root hasn't changed.
         let valid = withObservationTracking {
             isCurrent
         } onChange: { [weak self, weak list] in
@@ -205,7 +202,6 @@ private final class CarPlayMusicBrowser {
                 libraryIDs: account.libraryIDs
             )
             guard self.isCurrent else { throw CancellationError() }
-            // Plozz → Music → Artists → artist leaves one template for Now Playing.
             return albums.albums.prefix(self.limit).map { album in
                 self.row(album.title, symbol: "play.fill", disclosure: false) { browser in
                     let tracks = try await account.provider.tracks(in: album.id)
@@ -239,7 +235,6 @@ private final class CarPlayMusicBrowser {
                 if playlist { entry.playlistEntryID = "\(id):\(index)" }
                 return entry
             }
-            // CarPlay limits the displayed rows, not the playable queue.
             return queue.prefix(self.limit).enumerated().map { index, track in
                 self.row(track.title, detail: track.artistName, disclosure: false) {
                     $0.play(queue, index: index)

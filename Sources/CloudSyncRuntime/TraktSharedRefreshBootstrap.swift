@@ -6,9 +6,8 @@ import Foundation
 import TraktService
 
 public enum TraktSharedRefreshBootstrap {
-    /// Call before making any Trakt service/outbox. This is independent of the
-    /// configuration-sync preference: a shared refresh may not become local just
-    /// because that preference or the network is unavailable.
+    /// Install coordination before creating Trakt services or outboxes. A shared refresh must
+    /// stay coordinated even offline or with configuration sync disabled.
     public static func install(containerIdentifier: String = "iCloud.com.thatcube.Plozz") {
         guard CloudTraktRefreshTransport.requiresCoordination(containerIdentifier: containerIdentifier) else { return }
         TraktSharedRefresh.shared.configure(.init(
@@ -55,8 +54,6 @@ public enum TraktSharedRefreshBootstrap {
             do {
                 try await TraktSharedRefresh.shared.synchronize(store: store)
             } catch {
-                // The durable owner keeps pending work. An interactive Trakt
-                // refresh surfaces the retry error; push delivery never signs out.
                 PlozzLog.sync.error("Shared Trakt authorization sync deferred; retaining recoverable state")
             }
             changed = changed || previous != store.load()

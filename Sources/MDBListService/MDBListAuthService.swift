@@ -63,8 +63,8 @@ struct MDBListAuthService: TrackerTokenRefreshing {
             } catch MDBListAuthorizationError.slowDown {
                 delay += 5
             } catch AppError.serverUnreachable, AppError.cancelled {
-                // A suspended browser handoff can cancel just the HTTP request.
-                // Explicit cancellation and profile retirement cancel the owning task.
+                // Suspending the app for browser authorization can cancel the HTTP
+                // request without cancelling the polling task.
                 try Task.checkCancellation()
                 delay = max(delay, min(30, delay * 2))
             } catch AppError.rateLimited(let retryAfter) {
@@ -88,7 +88,6 @@ struct MDBListAuthService: TrackerTokenRefreshing {
     }
 
     func refresh(_ refreshToken: String) async throws -> TrackerTokens {
-        // A bare token is usable only if the issuing registration is unambiguous.
         let clients = Set([config.deviceClientID, config.pkceClientID].compactMap { $0 })
         guard clients.count == 1, let clientID = clients.first else { throw MDBListAuthorizationError.invalidClient }
         return try await refresh(refreshToken, clientID: clientID)
@@ -134,7 +133,6 @@ struct MDBListAuthService: TrackerTokenRefreshing {
     }
 
     private func form(_ path: String, _ fields: [String: String]) async throws -> Data {
-        // URLQueryItem leaves literal "+" untouched, but HTML forms interpret it as a space.
         let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         let body = try fields.sorted(by: { $0.key < $1.key }).map { key, value in
             guard let encoded = value.addingPercentEncoding(withAllowedCharacters: unreserved)

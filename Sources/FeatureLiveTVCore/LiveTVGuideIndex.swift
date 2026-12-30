@@ -16,18 +16,13 @@ public struct LiveTVGuideIndexState: Codable, Equatable, Sendable {
         range.start >= lowerBound && range.end <= upperBound
     }
 
-    /// Whether the saved listings may be used without asking the server again.
-    /// `updateInterval` is the profile's chosen limit; nil keeps the response's own lifetime.
     func isReusable(at now: Date, updateInterval: TimeInterval?) -> Bool {
         guard let cacheMetadata else { return expiresAt > now }
         guard let updateInterval else { return expiresAt > now && cacheMetadata.isFresh(at: now) }
-        // An expiry earlier than the response's own marks an index that must be rebuilt soon.
         if expiresAt < cacheMetadata.expiresAt, expiresAt <= now { return false }
         return cacheMetadata.isFresh(at: now, updateInterval: updateInterval)
     }
 
-    /// When an automatic update next falls due. Shorter lifetimes stated by the server are
-    /// honoured when listings are requested, not by updating in the background more often.
     func updateDue(interval: TimeInterval) -> Date {
         cacheMetadata?.checkedAt.addingTimeInterval(interval) ?? expiresAt
     }
@@ -35,8 +30,6 @@ public struct LiveTVGuideIndexState: Codable, Equatable, Sendable {
 
 enum LiveTVGuideIndexError: Error { case generationChanged }
 
-/// One account/authorization's XMLTV documents. The cache owns synchronous SQLite
-/// work; this actor stays available to cancel or invalidate an in-flight import.
 public actor LiveTVGuideIndex {
     public typealias PinnedCatalog = @Sendable () throws -> [LiveTVPrototypeChannel]
     public typealias Download = @Sendable () async throws -> XMLTVDownloadedDocument
@@ -104,8 +97,6 @@ public actor LiveTVGuideIndex {
         }
     }
 
-    /// `trustsGuideIDs`: the lineup and this guide come from the same provider account, so
-    /// a channel's guide ID alone decides its listings.
     public func programs(
         from url: URL, catalog: [LiveTVPrototypeChannel], channels: [LiveTVPrototypeChannel],
         range: DateInterval, trustsGuideIDs: Bool = false, revalidate: @escaping Revalidate
@@ -127,8 +118,6 @@ public actor LiveTVGuideIndex {
         if let catalog { loadCatalog = { catalog } } else { loadCatalog = pinnedCatalog }
         let sourceID = Self.sourceID(url)
         let requestEpoch = epoch
-        // The shared import is awaited through continuations, so it does not
-        // inherit priority from a visible request waiting on its result.
         let priority: TaskPriority = channels.isEmpty ? .utility : Task.currentPriority
         for _ in 0..<2 {
             try checkRequest(requestEpoch)
@@ -179,11 +168,8 @@ public actor LiveTVGuideIndex {
         throw LiveTVGuideIndexError.generationChanged
     }
 
-    /// Answers from a fresh saved index without starting or joining a download.
-    /// `nil` means only a source that can load the guide can answer. The lineup is
-    /// read only once a saved index could answer, so a miss costs no catalogue load.
-    /// A supplied revision must change whenever the catalog's matching fields change.
-    /// Without one, every lookup validates the full lineup.
+    /// A supplied revision bypasses full lineup validation and must change whenever any catalog
+    /// field used for matching changes.
     public func cachedPrograms(
         from url: URL, channels: [LiveTVPrototypeChannel], range: DateInterval,
         trustsGuideIDs: Bool = false, catalogRevision: String? = nil,
@@ -197,7 +183,6 @@ public actor LiveTVGuideIndex {
         from url: URL, channels: [LiveTVPrototypeChannel], range: DateInterval,
         trustsGuideIDs: Bool = false, catalogRevision: String?, pinnedCatalog: @escaping PinnedCatalog
     ) async throws -> [LiveTVPrototypeProgram]? {
-        // Keep the pinned supplier synchronous through the projection memo check and install.
         try await cachedPrograms(from: url, channels: channels, range: range, trustsGuideIDs: trustsGuideIDs,
                                  catalogRevision: catalogRevision, pinnedCatalog: pinnedCatalog, catalog: pinnedCatalog)
     }
@@ -212,7 +197,6 @@ public actor LiveTVGuideIndex {
               channels.count <= 2_000 else { throw LiveTVCacheError.invalidRange }
         try Task.checkCancellation()
         guard !closed, !invalidating else { throw CancellationError() }
-        // An explicit refresh must reach the provider before saved rows are trusted again.
         guard !requiresValidation || validated[url] == epoch else { return nil }
         let requestEpoch = epoch
         let sourceID = Self.sourceID(url)
@@ -244,7 +228,6 @@ public actor LiveTVGuideIndex {
                 } catch LiveTVGuideIndexError.generationChanged { result = nil }
             }
         }
-        // A miss is still an answer: it must not outlive cancellation or an invalidation.
         try Task.checkCancellation()
         guard epoch == requestEpoch, !closed, !invalidating else { throw CancellationError() }
         return result
@@ -257,8 +240,6 @@ public actor LiveTVGuideIndex {
         if let revision, let cachedProjection, cachedProjection.revision == revision {
             return (cachedProjection.value, nil)
         }
-        // No suspension between memo lookup and publication. A second cold caller shares
-        // this result, but cancellation of the builder cannot cancel that caller's work.
         let lineup = try catalog()
         guard lineup.count <= 100_000 else { throw LiveTVCacheError.invalidRange }
         let projection = try Self.projection(lineup, language: language)
@@ -272,9 +253,6 @@ public actor LiveTVGuideIndex {
         guard epoch == requestEpoch, !closed, !invalidating else { throw CancellationError() }
     }
 
-    /// Brings a guide that is already saved for `url` up to date once it is older than the
-    /// chosen update interval. Returns when it next falls due, or nil when automatic updates
-    /// are off or nothing is saved; a guide is never downloaded here for the first time.
     public func updateSaved(
         from url: URL, catalog: @Sendable () async throws -> [LiveTVPrototypeChannel],
         revalidate: @escaping Revalidate
@@ -420,8 +398,8 @@ public actor LiveTVGuideIndex {
         let reason = saved == nil ? "none" : saved?.projection != projection ? "lineupChanged"
             : saved?.contains(range) != true ? "window" : force ? "forced" : "due"
         PlozzLog.networking.info("IPTV_INDEX outcome=download reason=\(reason)")
-        // Only validate a representation that can answer this exact projection
-        // and window. A 304 cannot supply stations/intervals we never indexed.
+        // A 304 supplies no new rows, so send validators only for an index that covers the
+        // requested stations and time window.
         let previous = eligible?.cacheMetadata.flatMap { $0.hasValidator ? $0 : nil }
         #if DEBUG
         IPTVLineupProbe.record?(.guideDownloads)
@@ -440,8 +418,6 @@ public actor LiveTVGuideIndex {
                 PlozzLog.networking.info("IPTV_INDEX outcome=notModified")
                 return .indexed(validated)
             }
-            // A 304 no-store revokes the saved representation. Obtain a full
-            // response instead of publishing success from a deleted index.
             let revoke = Task.detached(priority: .utility) {
                 try await cache.removeDownloadedGuide(sourceID: sourceID, sourceURL: url)
             }
@@ -457,7 +433,6 @@ public actor LiveTVGuideIndex {
             throw LiveTVSourceImportError.invalidResponse
         }
         ServerLiveTVGuideProgress.report?(.init(stage: .readingGuide))
-        // A no-store replacement revokes persistence even when its XML is bad.
         if !response.permitsPersistence {
             let revoke = Task.detached(priority: .utility) {
                 try await cache.removeDownloadedGuide(sourceID: sourceID, sourceURL: url)
@@ -513,8 +488,6 @@ public actor LiveTVGuideIndex {
         hasher.update(data: try JSONEncoder().encode([
             "account-xmltv-stations-v2", String(LiveTVXMLTVParser.cacheVersion), language
         ]))
-        // Only a channel with a guide ID can be given listings. Leaving the others out keeps
-        // a saved guide usable when a provider renames its event channels through the day.
         let guided = catalog.filter {
             $0.guideID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
         }
@@ -528,7 +501,6 @@ public actor LiveTVGuideIndex {
     }
 }
 
-/// Foreground consumers can join a quiet background import without downloading again.
 private final class GuideProgressRelay: @unchecked Sendable {
     private let lock = NSLock()
     private var latest: ServerLiveTVGuideProgress?
@@ -538,7 +510,6 @@ private final class GuideProgressRelay: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         handlers[id] = handler
-        // Consumers enqueue only; serialize replay with updates so old progress cannot win.
         if let latest { handler(latest) }
     }
 

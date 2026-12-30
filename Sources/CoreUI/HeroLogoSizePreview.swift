@@ -241,7 +241,6 @@ struct HeroPreviewSynopsis: View {
     }
 }
 
-/// Passive sample labels: the Settings card, not the illustrated actions, owns focus.
 struct HeroPreviewActions: View {
     var showsHomeActions = false
 

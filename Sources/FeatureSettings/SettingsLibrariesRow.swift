@@ -28,7 +28,6 @@ struct SettingsLibrariesRow: View {
 }
 #endif
 
-/// The added sources this profile watches, independent of library discovery.
 public struct SettingsLibrarySourcesSummary: View {
     private let accounts: [Account]
     private let isAccountIncluded: (String) -> Bool

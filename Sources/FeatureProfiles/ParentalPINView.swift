@@ -3,16 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// The PIN screen for the household's Parental PIN.
-///
-/// Shown when leaving a Kids Profile for a grown-up one, and when opening the
-/// Grown-ups section inside a Kids Profile. One view for both shells and both
-/// uses, so the child never learns to tell the two gates apart.
-///
-/// Deliberately the same `PINEntryScaffold` as ``ProfileLockPINView``. They ask
-/// different questions — "may you open this profile" versus "may you leave the
-/// child's" — but they're the same *gesture*, and giving the parental one its own
-/// look would only suggest a different system is involved.
 public struct ParentalPINView: View {
     private let title: LocalizedStringResource
     private let destination: Profile?
@@ -24,9 +14,6 @@ public struct ParentalPINView: View {
     private let onCancel: () -> Void
     @Environment(\.pinProfileTransition) private var profileTransition
 
-    /// - Parameter destination: the profile being opened, when this gate is
-    ///   holding a switch. Naming it answers "why am I being asked?" without a
-    ///   sentence of explanation. `nil` when unlocking settings in place.
     public init(
         title: LocalizedStringResource = KidsProfileCopy.parentalPINEnter,
         destination: Profile? = nil,

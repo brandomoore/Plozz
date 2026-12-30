@@ -51,7 +51,6 @@ extension HomeSectionIssue.Reason {
     }
 }
 
-/// Transient results shared by Home and its editor, never synced or cached on disk.
 @MainActor @Observable
 public final class HomeSectionDiagnosticsModel {
     public private(set) var isLoading = false

@@ -4,9 +4,6 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// Entry files avoid repeatedly serializing large imported playlists on each
-/// CloudKit acknowledgement. The index is the atomic commit point. Credential
-/// channels remain sealed; non-secret Live TV state uses a versioned plain index.
 enum CloudSyncSealedLedger {
     private struct Reference: Codable {
         let file: UUID
@@ -47,8 +44,8 @@ enum CloudSyncSealedLedger {
     }
 
     private static func loadLocked(from url: URL, codec: CloudSyncStateCodec?, authority: String?) throws -> SyncLedger? {
-        // Legacy whole-ledger JSON may exceed the per-envelope bound. Migration
-        // retains it until every entry and the new index have committed.
+        // A legacy ledger can exceed the single-envelope limit. Keep it until every entry
+        // and the new index have committed.
         guard let data = try readIfPresent(url, maximumBytes: maximumTotalBytes) else {
             if FileManager.default.fileExists(atPath: directory(url).path) {
                 reclaimUnreferencedFiles(at: url, retained: [], codec: codec)
@@ -164,7 +161,6 @@ enum CloudSyncSealedLedger {
         let descriptor = open(url.appendingPathExtension("lock").path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         defer { close(descriptor) }
-        // A second owner must retry rather than collect another writer's pending files.
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
@@ -219,7 +215,6 @@ enum CloudSyncSealedLedger {
         }
     }
 
-    /// Called before the channel starts writing, after its committed state loaded.
     static func reclaimLegacyAtomicWrites(in root: URL, fileName: String) throws {
         let manager = FileManager.default
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
@@ -241,7 +236,6 @@ enum CloudSyncSealedLedger {
     private static func write(
         _ data: Data, to url: URL, atomic: Bool = true, onCommit: () -> Void = {}
     ) throws {
-        // Entry names are immutable and unreferenced until the index commits.
         try data.write(to: url, options: atomic ? .atomic : .withoutOverwriting)
         onCommit()
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

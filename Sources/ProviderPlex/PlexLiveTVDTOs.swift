@@ -92,9 +92,6 @@ struct PlexLiveTVAiringDTO: Decodable, Sendable {
     let `protocol`: String?
 }
 
-/// PMS uses both object and array forms under MediaGrabOperation. Only the
-/// documented media branches are traversed; unrelated response keys cannot
-/// inject a session or a playlist into playback.
 struct PlexLiveTVPlaybackDocument: Sendable {
     let sessionPath: String?
     let ratingKey: String?

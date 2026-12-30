@@ -1,17 +1,13 @@
 import CoreModels
 import Foundation
 
-/// Persistence seam for the download catalog. Cold-start safe: ``load()`` returns
-/// ``DownloadedMediaRegistryState/empty`` when nothing is stored. A durable
-/// implementation that cannot decode existing state must block later writes so
-/// corruption is never overwritten with an empty catalog.
+/// A decode failure must block subsequent writes or an empty catalog can overwrite recoverable
+/// downloads.
 public protocol DownloadedMediaStoring: Sendable {
     func load() -> DownloadedMediaRegistryState
     func save(_ state: DownloadedMediaRegistryState) throws
 }
 
-/// In-memory store for tests/previews and the safe default so a registry can
-/// always be constructed without touching disk.
 public final class InMemoryDownloadedMediaStore: DownloadedMediaStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var state: DownloadedMediaRegistryState
@@ -31,14 +27,6 @@ public final class InMemoryDownloadedMediaStore: DownloadedMediaStoring, @unchec
     }
 }
 
-/// Durable, user-independent Keychain-backed catalog store.
-///
-/// Mirrors ``DurableWatchMutationStore``: the (potentially large) JSON catalog is
-/// split into ≤256 KB chunks addressed by a manifest, written to an alternating
-/// generation (`slot0`/`slot1`) with a monotonic revision so a crash mid-write
-/// leaves the previous complete generation intact. A decode failure latches the
-/// store closed (writes throw) so a corrupt catalog is never silently replaced by
-/// an empty one.
 public final class DurableDownloadedMediaStore: DownloadedMediaStoring, @unchecked Sendable {
     private struct Manifest: DurableLocalStateValue {
         static let durableLocalStateSchemaID = "com.plozz.media-downloads-manifest.v1"

@@ -1,7 +1,7 @@
 import Foundation
 
-/// Consent-scoped search evidence, retained separately from general network activity.
-/// Query text, provider identifiers, names, URLs and cursor values never enter this journal.
+/// Even with consent, exclude query text, provider identifiers, names, URLs and cursors from search
+/// diagnostics.
 public final class SearchDiagnosticJournal: @unchecked Sendable {
     public static let shared = SearchDiagnosticJournal()
     @TaskLocal public static var currentSource: Source?

@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Jellyfin and Emby Favorites adapter. Writes require a locally corroborated
-/// provider binding; synced binding hints alone never pass `resolve`.
 public struct MediaBrowserWatchlistDestination: WatchlistLibraryResolving {
     public let id: WatchlistDestinationID
     public let capabilities = WatchlistDestinationCapabilities(
@@ -33,14 +31,6 @@ public struct MediaBrowserWatchlistDestination: WatchlistLibraryResolving {
         self.provider = provider
     }
 
-    /// Which item in the viewer's own library this entry is.
-    ///
-    /// Free here, and exactly answered: a Jellyfin/Emby watchlist IS a set of
-    /// library items, so the entry already carries the real item id in its
-    /// corroborated binding. No lookup, no network call, and no dependence on a
-    /// client-side catalogue scan having finished — which is what left a
-    /// watchlisted show reporting "seasons unavailable" until a later refresh
-    /// happened to land.
     public func resolveLibraryCopy(
         for entry: WatchlistDestinationEntry
     ) async -> WatchlistLibraryCopy? {
@@ -53,8 +43,6 @@ public struct MediaBrowserWatchlistDestination: WatchlistLibraryResolving {
                 kind: entry.kind,
                 providerKind: provider.kind
             ),
-            // A Jellyfin/Emby favourite IS the library item, so the presentation
-            // the destination already read is the owned presentation.
             presentation: entry.presentation
         )
     }
@@ -74,8 +62,6 @@ public struct MediaBrowserWatchlistDestination: WatchlistLibraryResolving {
                     destinationID: id,
                     opaqueValue: key.providerItemID
                   ) else {
-                // A filtered Favorites response is authoritative. Silently
-                // dropping one malformed record would reconcile it as absent.
                 throw WatchlistDestinationError.transient
             }
             guard let entry = WatchlistDestinationEntry(

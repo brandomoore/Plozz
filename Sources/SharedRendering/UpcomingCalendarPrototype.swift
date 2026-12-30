@@ -48,7 +48,6 @@ private struct UpcomingMonthChange: ViewModifier {
     @State private var entryOffset: CGFloat = 0
 
     func body(content: Content) -> some View {
-        // Animate the new month in place so two sets of dates never overlap.
         content
             .onChange(of: month) { previous, current in
                 entryOffset = current < previous ? -48 : 48
@@ -70,7 +69,6 @@ package struct UpcomingPeriodHeader: View {
     @Binding var selected: Date
     @Environment(\.calendar) private var calendar
     #if os(tvOS)
-    // tvOS sizes the circular control from the width of its label.
     @ScaledMetric(relativeTo: .body) private var arrowLabelWidth: CGFloat = 36
     @FocusState private var todayFocused: Bool
     #endif
@@ -118,7 +116,8 @@ package struct UpcomingPeriodHeader: View {
             guard let target else { return }
             selected = target
             #if os(tvOS)
-            // tvOS otherwise leaves the highlight on a disabled arrow at the feed boundary.
+            // At the feed boundary tvOS can leave focus on the arrow that just became
+            // disabled.
             let month = calendar.dateInterval(of: .month, for: target)!
             if forward ? month.end >= period.interval.end : month.start <= period.interval.start {
                 todayFocused = true
@@ -210,7 +209,6 @@ package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View
     private var dayInset: CGFloat { wide ? 6 : 3 }
     private var dayCircle: CGFloat { (wide ? 30 : 24) * textScale }
     #endif
-    /// Concentric with the circle around today's number.
     private var tileRadius: CGFloat { dayCircle / 2 + dayInset }
 
     package var body: some View {
@@ -433,9 +431,7 @@ package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View
         .buttonStyle(.borderless)
         .buttonBorderShape(.roundedRectangle(radius: tileRadius))
         .focused($focusedDay, equals: day)
-        // Rail entry and the return from a release must land on the highlighted date.
         .disabled((!hasEnteredGrid || focusedRelease != nil) && !chosen)
-        // The system enlarges tiles this small by about 27%; this keeps the lift inside the gaps.
         .scaleEffect(focused ? 0.87 : 1)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: focused)
         .zIndex(focused ? 1 : 0)
@@ -455,9 +451,6 @@ package struct UpcomingCalendarPrototype<Artwork: View, Card: View, Status: View
     private var dotSize: CGFloat { (wide ? 6 : 4.5) * textScale }
     #endif
 
-    /// One dot per release, as many as fit up to five, under the date. A numeral
-    /// here would read as another date. Days without releases keep the row so
-    /// numbers line up.
     private func releaseDots(_ count: Int) -> some View {
         ViewThatFits(in: .horizontal) {
             ForEach([5, 4, 3, 2], id: \.self) { limit in

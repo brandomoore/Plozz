@@ -4,10 +4,6 @@ import CoreUI
 import FeatureSettings
 import SwiftUI
 
-/// Native iPhone/iPad metadata Diagnostics page — cache sizes, per-source stored
-/// field counts, provider health, and cache budget controls. Styled like the
-/// other `PlozziOS…` settings pages and driven by the shared diagnostics snapshot
-/// + cache-budget closures from `MetadataSettingsDependencies`.
 struct PlozziOSMetadataDiagnosticsView: View {
     let deps: MetadataSettingsDependencies
 
@@ -207,8 +203,6 @@ struct PlozziOSMetadataDiagnosticsView: View {
         }
     }
 
-    /// Maps a `Stepper`'s 1-based index over the discrete MB ladder to the stored
-    /// byte budget, snapping the current value to the nearest option.
     private func stepBinding(
         options: [Int],
         currentMiB: Int,

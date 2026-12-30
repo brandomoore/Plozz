@@ -1,7 +1,6 @@
 #if canImport(AVFoundation)
 import Foundation
 
-/// Coordinates process-wide output policy without transferring or rebuilding players.
 @MainActor
 public final class LiveChannelOutputGroup {
     private var engines: [UUID: any LiveChannelEngine] = [:]
@@ -68,7 +67,7 @@ public final class LiveChannelOutputGroup {
         applyPolicies()
     }
 
-    /// Call before the departing engine stops. Only the last stop may reset shared output.
+    /// Unregister before stopping the engine so only the last stop resets shared output.
     public func unregister(_ id: UUID, engine expectedEngine: (any LiveChannelEngine)? = nil) {
         guard let engine = engines[id],
               expectedEngine == nil || expectedEngine === engine else { return }
@@ -97,7 +96,6 @@ public final class LiveChannelOutputGroup {
     }
 
     private func selectAudio(_ id: UUID) {
-        // Mute the former owner synchronously before making another stream audible.
         audibleID = nil
         applyPolicies()
         audibleID = id

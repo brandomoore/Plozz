@@ -4,12 +4,6 @@ import CoreModels
 import dnssd
 
 // MARK: - Bonjour pairing transport (Network.framework, bidirectional)
-//
-// Production byte transport for the pairing handoff. The target advertises
-// `_plozz-pair._tcp` under a service name equal to the short pairing code; the
-// source connects to that service name (learned from the QR or the typed code).
-// Both then exchange framed messages over one NWConnection: target sends its
-// invite, source sends the sealed bundle.
 
 public let kPlozzPairingServiceType = AppInstallation.current.pairingServiceType
 
@@ -31,7 +25,6 @@ public enum BonjourPairingError: Error, Equatable {
     }
 }
 
-/// A PairingLink backed by a single NWConnection with UInt32-length-prefixed frames.
 public final class NWConnectionPairingLink: PairingLink, @unchecked Sendable {
     private let connection: NWConnection
 
@@ -71,7 +64,6 @@ public final class NWConnectionPairingLink: PairingLink, @unchecked Sendable {
     public func close() { connection.cancel() }
 }
 
-/// Target/host: advertise a service and accept one incoming connection.
 public final class BonjourPairingHost: @unchecked Sendable {
     public let serviceName: String
     public let displayName: String
@@ -87,11 +79,10 @@ public final class BonjourPairingHost: @unchecked Sendable {
         self.sourceRequestID = sourceRequestID
     }
 
-    /// Advertise and wait for the first connection, returning a link over it.
     public func awaitConnection() async throws -> PairingLink {
         #if os(iOS)
-        // A TCP listener can be ready without its Bonjour service being discoverable.
-        // Observe the policy for our actual pairing service while waiting for a peer.
+        // A ready TCP listener does not prove Bonjour discovery is allowed for the pairing
+        // service.
         let discovery = BonjourPairingBrowser()
         defer { discovery.stop() }
         #endif
@@ -157,7 +148,6 @@ public final class BonjourPairingHost: @unchecked Sendable {
     }
 }
 
-/// A device currently advertising itself for pairing (waiting to be set up).
 public struct DiscoveredPairingDevice: Identifiable, Hashable, Sendable {
     public var id: String { serviceName }
     public let serviceName: String   // == the short code
@@ -171,8 +161,6 @@ public struct DiscoveredPairingDevice: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Browses the LAN for devices waiting to be set up, so a source device can offer
-/// a tap-to-pair list instead of requiring a scanned/typed code.
 public final class BonjourPairingBrowser: @unchecked Sendable {
     private let queue = DispatchQueue(label: "plozz.pair.browser")
     private var browser: NWBrowser?
@@ -214,7 +202,6 @@ public final class BonjourPairingBrowser: @unchecked Sendable {
     public func stop() { browser?.cancel(); browser = nil }
 }
 
-/// Source/guest: connect to a known service name, returning a link over it.
 public final class BonjourPairingGuest: @unchecked Sendable {
     public let serviceName: String
     private let queue = DispatchQueue(label: "plozz.pair.guest")
@@ -255,7 +242,6 @@ public final class BonjourPairingGuest: @unchecked Sendable {
     }
 }
 
-/// One-shot continuation guard (Network callbacks may fire more than once).
 private final class Once: @unchecked Sendable {
     private let lock = NSLock()
     private var done = false

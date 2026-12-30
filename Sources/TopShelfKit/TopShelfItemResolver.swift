@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// App-side resolution only. An account-qualified link never searches another server.
 public enum TopShelfItemResolver {
     public static func resolve(
         _ reference: TopShelf.ItemReference, accounts: [ResolvedAccount]

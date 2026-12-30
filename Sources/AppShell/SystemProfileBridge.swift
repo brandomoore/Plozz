@@ -1,17 +1,11 @@
 import Foundation
 
-/// Optional, isolated seam onto tvOS's *system* multi-user support.
-///
-/// The user-management entitlement gives each Apple TV user separate defaults
-/// for their selection. The household profile list and sign-ins live in the
-/// user-independent Keychain. Neither the selection nor this preference signal
-/// authorizes entry; `ProfileFlowModel.prepareLaunchPicker()` handles that.
+/// tvOS keeps profile selection per system user but shares household sign-ins across users. Neither
+/// a remembered selection nor the system preference authorizes entry.
 public protocol SystemProfileBridging: Sendable {
-    /// Whether tvOS recommends storing preferences for the current user.
     var mayRememberProfileSelection: Bool { get }
 }
 
-/// Fallback when TVServices is unavailable.
 public struct AppOwnedProfileBridge: SystemProfileBridging {
     public init() {}
     public var mayRememberProfileSelection: Bool { true }
@@ -20,7 +14,6 @@ public struct AppOwnedProfileBridge: SystemProfileBridging {
 #if canImport(TVServices)
 import TVServices
 
-/// Reads the system preference without identifying the Apple TV user.
 public struct TVSystemProfileBridge: SystemProfileBridging {
     public init() {}
 

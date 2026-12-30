@@ -2,8 +2,6 @@ import CoreModels
 import CryptoKit
 import Foundation
 
-/// Exposure is independent of playback/watch state. Only a visible slide's
-/// dwell observer records it; fetching or selecting a candidate never does.
 public struct HeroExposureHistory: Codable, Equatable, Sendable {
     public static let maximumEntries = 256
     public static let maximumAliases = 16
@@ -56,8 +54,6 @@ public struct HeroExposureHistory: Codable, Equatable, Sendable {
         var aliases = current
         var latest = date
         var remaining = entries
-        // A hydrated record can bridge aliases recorded on separate servers.
-        // Fold transitively so exposing either representation refreshes the title.
         var foundMatch = true
         while foundMatch {
             foundMatch = false
@@ -101,8 +97,6 @@ public struct HeroExposureHistory: Codable, Equatable, Sendable {
     }
 }
 
-/// A curation captures one snapshot. Recording later exposure does not mutate it
-/// or publish observable Home state, and equal inputs keep their order.
 public struct HeroFreshnessSnapshot: Equatable, Sendable {
     public let history: HeroExposureHistory
     public let sessionSeed: UInt64
@@ -161,8 +155,6 @@ public struct HeroFreshnessSnapshot: Equatable, Sendable {
     }
 }
 
-/// Validated alternatives retain source provenance so cached startup can vary
-/// discovery titles without shuffling Continue Watching, recency or Watchlist.
 public struct HeroFreshnessCandidatePool: Codable, Equatable, Sendable {
     public static let maximumItemsPerSource = 40
 
@@ -213,8 +205,6 @@ public struct HeroFreshnessCandidatePool: Codable, Equatable, Sendable {
             return freshness.ranked(eligible, source: source, settings: settings)
         }
         var selection = InterleaveHeroStrategy().compose(perSource, limit: settings.maxItems)
-        // Late sources can push the displayed title past the cap. Only pin a
-        // current, eligible copy; never revive a removed or now-watched title.
         if let presentationID, !selection.isEmpty,
            !selection.contains(where: { $0.stablePresentationID == presentationID }),
            let current = perSource.joined().first(where: { $0.stablePresentationID == presentationID }) {
@@ -238,14 +228,11 @@ public struct HeroFreshnessCandidatePool: Codable, Equatable, Sendable {
         }
     }
 
-    /// Keep unexposed cached alternatives ahead of new arrivals. This prepares
-    /// the next launch; it never changes a session's displayed lineup.
     public func preservingUnseen(
         from previous: HeroFreshnessCandidatePool,
         history: HeroExposureHistory
     ) -> HeroFreshnessCandidatePool {
         HeroFreshnessCandidatePool(buckets: buckets.map { bucket in
-            // A new membership window must not perpetuate removed collection titles.
             guard bucket.source != .collection else { return bucket }
             let old = previous.buckets.first { $0.source == bucket.source }?.items ?? []
             let freshTokens = bucket.items.map { HeroDedupe.tokens(for: $0) }

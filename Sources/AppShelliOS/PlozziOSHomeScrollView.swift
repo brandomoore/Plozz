@@ -5,8 +5,6 @@ import FeatureHomeCore
 import SwiftUI
 import UIKit
 
-/// Home and the editor have different row heights. Track the leading row, not
-/// the scroll offset, and don't invalidate Home as rows pass the viewport edge.
 @MainActor
 final class PlozziOSHomeEditViewport {
     var leadingRow: HomeRowID?
@@ -55,7 +53,6 @@ struct PlozziOSHomeRestorePosition: ViewModifier {
 }
 
 extension EnvironmentValues {
-    /// The shell measures this above the navigation bar, in the same layout pass as Home.
     @Entry var plozziOSHomeWindowTop: CGFloat?
 }
 
@@ -84,8 +81,6 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
     }
 
     var body: some View {
-        // Matched rows need their final footprints on the first layout, before
-        // SwiftUI starts moving them out of their editor cards.
         GeometryReader { proxy in
             styledScroll(safeAreaTop: showsPageActions ? proxy.safeAreaInsets.top : 0)
                 .homeRailViewport(width: proxy.size.width, toolbarInset: usesVerticalToolbar ? proxy.safeAreaInsets.trailing : 0)
@@ -114,7 +109,6 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
 
     private func scrollContent(safeAreaTop: CGFloat) -> some View {
         ScrollView {
-            // Eager vertical sizing avoids estimated heights changing during scrolling.
             VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
                 if heroActive {
                     hero.overlay(alignment: .top) {
@@ -122,7 +116,6 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
                             pageActions.padding(.top, windowTop ?? safeAreaTop)
                         }
                     }
-                    // Underlap only the artwork, not the scroll view's safe-area boundary.
                     .padding(.top, showsPageActions ? -safeAreaTop : 0)
                 } else if showsPageActions {
                     pageActions.padding(.top, (windowTop ?? safeAreaTop) - safeAreaTop)
@@ -132,7 +125,6 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
             .padding(.bottom)
             .plozzDesktopMediaRailLayout()
         }
-        // Keep a native scroll boundary even when the artwork extends behind the bar.
         .ignoresSafeArea(.container, edges: heroActive && !showsPageActions ? .top : [])
         .modifier(PlozziOSReducedTransparencyScrollFade(enabled: heroActive))
         .background {
@@ -146,14 +138,11 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
 
 extension View {
     func homeRailViewport(width: CGFloat, toolbarInset: CGFloat, editing: Bool = false) -> some View {
-        // Home draws under the toolbar; editor cards stop at the safe area.
         environment(\.homeRailToolbarInset, toolbarInset)
             .environment(\.plozziOSHomeViewportWidth, editing ? width : width + toolbarInset)
     }
 }
 
-/// Compact Home has no bar items of its own. Let the native pop scrub the
-/// outgoing chrome's opacity; UIKit still owns Back, its actions and its gesture.
 private struct HomeNavigationBarReturnFade: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
@@ -169,8 +158,6 @@ private struct HomeNavigationBarReturnFade: UIViewControllerRepresentable {
             else { return }
             let bar = navigation.navigationBar
             let previousAlpha = bar.alpha
-            // Restore the same instance and its original value on either outcome;
-            // do not set appearances, delegates, or per-tab navigation state.
             transition.animate(alongsideTransition: { _ in
                 bar.alpha = 0
             }, completion: { _ in
@@ -224,8 +211,6 @@ struct PlozziOSReducedTransparencyScrollFade: ViewModifier {
             .overlay(alignment: .top) {
                 if #available(iOS 26.0, *), enabled, !isRunningOnMac, !usesVerticalToolbar,
                    systemReduceTransparency || reduceTransparency {
-                    // Protect status text without restoring the opaque native edge
-                    // over the hero. The artwork remains untouched at scroll origin.
                     LinearGradient(
                         stops: [
                             .init(color: palette.backgroundBase, location: 0),

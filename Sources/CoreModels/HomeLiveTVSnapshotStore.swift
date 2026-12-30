@@ -9,8 +9,6 @@ public protocol HomeLiveTVSnapshotStoring: Sendable {
     func save(_ snapshot: HomeLiveTVSnapshot)
 }
 
-/// A local, disposable cache of at most eleven cards, separate from preferences,
-/// the encrypted lineup and portable sync. Reads are capped before JSON decoding.
 public final class HomeLiveTVSnapshotStore: HomeLiveTVSnapshotStoring, @unchecked Sendable {
     public static let maximumBytes = 64 * 1_024
     private let profileID: String

@@ -2,7 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// AniBridge v3 episode ranges. A show ID alone cannot distinguish cours.
 final class AnimeEpisodeMappings: Sendable {
     private struct Segment: Equatable, Sendable {
         let episodes: ClosedRange<Int>
@@ -28,8 +27,6 @@ final class AnimeEpisodeMappings: Sendable {
             let aniDB = key.hasPrefix("anidb:") && key.hasSuffix(":R")
             guard aniDB || key.hasPrefix("anilist:") || key.hasPrefix("mal:") else { continue }
             guard let targets = value as? [String: [String: String]] else { continue }
-            // Some AniList rows omit TMDb. Only bridge identical numbering
-            // when two independent, reciprocal title links agree.
             if key.hasPrefix("anilist:"), !targets.keys.contains(where: { $0.hasPrefix("tmdb_show:") }),
                let mal = targets.keys.first(where: { $0.hasPrefix("mal:") }),
                let db = targets.keys.first(where: { $0.hasPrefix("anidb:") && $0.hasSuffix(":R") }),
@@ -55,8 +52,9 @@ final class AnimeEpisodeMappings: Sendable {
                 for (from, to) in ranges {
                     guard let source = Self.range(from), let destination = Self.range(to),
                           source.count == destination.count, reverse[key]?[to] == from else { continue }
-                    // Some servers keep absolute numbers within the TMDb season.
-                    // Only offer both when the two number spaces cannot overlap.
+                    // Some servers keep absolute episode numbers within a TMDb
+                    // season, so accept both numbering schemes only when their
+                    // ranges cannot overlap.
                     let allowsAbsolute = aniDB && season > 1 && destination.lowerBound == 1
                         && source.lowerBound > destination.upperBound
                         && reverse.keys.filter { $0.hasPrefix("anidb:") } == [key]
@@ -68,8 +66,8 @@ final class AnimeEpisodeMappings: Sendable {
                     ))
                 }
             }
-            // A combined and a split season can both be reciprocal. Prefer a
-            // split only when TVDB independently confirms the exact same span.
+            // Combined and split seasons can both map back to the same show, so require
+            // independent TVDB confirmation of the exact split.
             if !aniDB, tvdb.count == 1, let tv = tvdb.first, let candidates = shows[key], candidates.count > 1 {
                 let confirmed = candidates.filter { segment in
                     let name = "tvdb_show:\(tv):s\(segment.season)"
@@ -89,9 +87,6 @@ final class AnimeEpisodeMappings: Sendable {
                 }
             }
         }
-        // AniBridge v3 omits these TMDb seasons entirely. Only supplement
-        // verified season pairs (https://www.themoviedb.org/tv/46261/seasons)
-        // while the upstream season is absent and both TVDB directions agree.
         for (season, length) in [(2, 48), (3, 54), (4, 25)] where rows["tmdb_show:46261:s\(season)"] == nil {
             let tv = "tvdb_show:114801:s\(season)"
             let span = "1-\(length)"
@@ -117,8 +112,8 @@ final class AnimeEpisodeMappings: Sendable {
 
     private typealias Targets = [String: [String: String]]
 
-    // A finale may be regular on TVDB but a special on TMDb. Require a
-    // direct anchor and the same one-to-one range in both directions via TVDB.
+    // A regular TVDB finale can be a TMDb special, so require a direct anchor and matching
+    // one-to-one ranges in both directions.
     private static func specials(for key: String, targets: Targets, rows: [String: Any]) -> Segment? {
         let tmdb = targets.keys.filter { $0.hasPrefix("tmdb_show:") }
         let tvdb = targets.keys.filter { $0.hasPrefix("tvdb_show:") }
@@ -131,7 +126,6 @@ final class AnimeEpisodeMappings: Sendable {
               let bridge = tv[special], let reverse = rows[special] as? Targets,
               let source = range(from), let middle = range(via), source.count == middle.count,
               let anchors = targets[special], !anchors.isEmpty else { return nil }
-        // AniList can split a two-episode finale into separate list entries.
         let spans = bridge.compactMap { a, b -> Int? in
             guard reverse[regular]?[b] == a, let start = range(a), let end = range(b),
                   start.count == end.count, start.contains(middle.lowerBound),
@@ -202,7 +196,7 @@ final class AnimeEpisodeMappings: Sendable {
         if let tvdb = match.tvdb { mapped.append(.external(source: "tvdb", value: tvdb)) }
         guard !MediaItemIdentity.externalIdentitiesConflict(parents, mapped),
               match.season != watch.season || number != episode || !parents.contains(mapped[0]) else { return nil }
-        // Simkl's IMDb ID may identify the cour, not the combined show.
+        // Simkl’s IMDb ID can identify a single cour rather than the combined show.
         func record(_ n: Int) throws -> TrackerHistoryObservation {
             let suffix = ":s\(match.season)e\(n)"
             var identities: [MediaIdentity] = [.external(source: "series-tmdb" + suffix, value: match.tmdb)]
@@ -217,7 +211,6 @@ final class AnimeEpisodeMappings: Sendable {
     }
 }
 
-/// Fetch the public catalogue once, without sending any watch or account data.
 actor AnimeEpisodeMappingStore {
     static let shared = AnimeEpisodeMappingStore()
     private let source = URL(string: "https://github.com/anibridge/anibridge-mappings/releases/download/v3/mappings.min.json")!

@@ -90,7 +90,6 @@ enum ExtendedArtworkBitmap {
         }
     }
 
-    // Reuse one view graph; callers retain their immutable bitmap, not the renderer.
     private static var renderer: ImageRenderer<Content>?
 
     static func render(
@@ -111,13 +110,9 @@ enum ExtendedArtworkBitmap {
             minimumReflectionShare: minimumReflectionShare,
             progressivelyBlursReflection: progressivelyBlursReflection
         )
-        // Lazy rows recreate coordinators. Share the finished pixels without
-        // retaining source images or accepting a recycled object identifier.
         if let cached = cache.object(forKey: key), cached.source === image {
             return cached.bitmap
         }
-        // Render through the complete pixel allocation, not a fractional frame
-        // that leaves a partially painted last row or column in the bitmap.
         let rasterSize = CGSize(
             width: ceil(size.width * scale) / scale,
             height: ceil(size.height * scale) / scale
@@ -132,8 +127,6 @@ enum ExtendedArtworkBitmap {
             let reflectionSize = CGSize(width: geometry.renderedWidth, height: geometry.pictureHeight)
             if image.size.width * image.scale > ceil(reflectionSize.width * scale)
                 || image.size.height * image.scale > ceil(reflectionSize.height * scale) {
-                // Filter reflection copies at their displayed resolution, preserving
-                // the original source for the sharp central poster.
                 guard let fitted = autoreleasepool(invoking: {
                     NativePosterArtworkBitmap.image(
                         source: image, size: reflectionSize, scale: scale, clipsToArtwork: false

@@ -6,7 +6,6 @@ import Foundation
 import Network
 import SMBClient
 
-/// WS-Discovery April 2005, the dialect used by Windows Function Discovery.
 enum WindowsShareDiscovery {
     static let discovery = "http://schemas.xmlsoap.org/ws/2005/04/discovery"
     static let addressing = "http://schemas.xmlsoap.org/ws/2004/08/addressing"
@@ -36,7 +35,6 @@ enum WindowsShareDiscovery {
         guard let ref = xml.value(path + [(addressing, "EndpointReference"), (addressing, "Address")])
         else { return nil }
         let uuid = ref.lowercased().hasPrefix("urn:uuid:") ? UUID(uuidString: String(ref.dropFirst(9))) : nil
-        // Never follow a suggested remote host, nonstandard service, or arbitrary path.
         let metadata = xml.value(path + [(discovery, "XAddrs")])?
             .split(whereSeparator: \.isWhitespace).compactMap { URLComponents(string: String($0)) }
             .first { url in
@@ -50,6 +48,7 @@ enum WindowsShareDiscovery {
 
     static func discover() -> AsyncStream<DiscoveredNetworkService> {
         AsyncStream { output in
+            // Set the Info.plist key only on targets with Apple's multicast networking entitlement.
             guard !OfflineMode.shared.isEnabled,
                   Bundle.main.object(forInfoDictionaryKey: "PlozzWindowsDiscoveryEnabled") as? Bool == true
             else { output.finish(); return }
@@ -129,8 +128,8 @@ enum WindowsShareDiscovery {
     }
 
     private static func confirmsSMB(host: String) async -> Bool {
-        // Read only the fixed SMB2 response header. An SMB error (e.g. minimum dialect
-        // 3.1.1) also identifies the service; the real connection negotiates normally.
+        // Even an SMB error identifies the service when the server requires a newer dialect
+        // than the probe offers.
         let bytes = Negotiate.Request(messageId: 0, securityMode: [.signingEnabled],
                                       dialects: [.smb202, .smb210, .smb300, .smb302]).encoded()
         var size = UInt32(bytes.count).bigEndian
@@ -139,7 +138,6 @@ enum WindowsShareDiscovery {
         let queue = DispatchQueue(label: "com.plozz.wsd.confirm")
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                // All completion paths run on the connection's serial queue.
                 let completion = DiscoveryCompletion(continuation)
                 connection.stateUpdateHandler = { state in
                     switch state {

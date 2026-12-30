@@ -31,7 +31,6 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         sources = .init(nativeIDs: accountID.map { [$0: [person.id]] } ?? [:], tmdbID: tmdb,
                         knownFor: accountID == nil ? credits : [])
         creditTitle = credits.first?.title
-        // Count works, not aliases for one work, alternate copies or episodes of the same series.
         works = Set(credits.compactMap(MediaSearchPage.creditWorkID))
     }
 
@@ -58,14 +57,12 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
     package static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
         guard query.canSearchCredits else { return [] }
         let hits = candidates.filter { !$0.person.id.isEmpty && query.matchesPerson($0.person.name) }
-        // Resolve native/global aliases before asking whether credits corroborate two sources.
         let identified = grouped(hits, byCredits: false)
         var result = grouped(identified, byCredits: true)
         let names = Dictionary(grouping: result, by: \.nameKey)
         for i in result.indices where (names[result[i].nameKey]?.count ?? 0) > 1 {
             result[i].distinguishingCredit = result[i].sources.knownFor.first?.title ?? result[i].creditTitle
         }
-        // Keep the first library route, but rank the merged person, not the account that answered first.
         let catalogOrder = Dictionary(hits.enumerated().compactMap { index, hit -> (Int, Int)? in
             guard hit.accountID == nil, let id = hit.sources.tmdbID else { return nil }
             return (id, index)
@@ -106,7 +103,6 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
             guard indices.count > 1 else { output.append((first, hits[first])); continue }
             let members = indices.sorted().map { hits[$0] }
             let accounts = members.flatMap { $0.sources.nativeIDs.keys }
-            // Reject the whole ambiguous bridge rather than picking whichever namesake arrived first.
             guard Set(members.compactMap(\.sources.tmdbID)).count <= 1,
                   Set(members.compactMap(\.plexID)).count <= 1,
                   !byCredits || (Set(accounts).count == accounts.count && indices.enumerated().allSatisfy { offset, lhs in
@@ -131,17 +127,7 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
     }
 }
 
-/// A titled group of search results (e.g. "Movies", "TV Shows", "Episodes"),
-/// rendered as one section of the results grid.
 public struct SearchSection: Identifiable, Equatable, Sendable {
-    /// What a section *is*, independent of what it is called.
-    ///
-    /// Identity deliberately does NOT come from the displayed title. The title is
-    /// localized, so keying `id` off it would change a section's SwiftUI identity
-    /// the moment the user switches language — tearing down and rebuilding the
-    /// grid, and dropping tvOS focus in the process. `Kind` is also what lets the
-    /// view model rebuild a section (watched-state flips, availability
-    /// enrichment) without round-tripping through display text.
     public enum Kind: String, Hashable, Sendable, CaseIterable {
         case topResults
         case movies
@@ -152,14 +138,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         case other
         case notInLibrary
 
-        /// The section header shown to the user.
-        ///
-        /// These carry semantic keys rather than natural-language ones because
-        /// "Movies"/"Episodes" are short nouns that recur elsewhere in the app
-        /// with different senses (a library type, a filter, a media kind), and a
-        /// section header is exactly the kind of string a translator needs
-        /// disambiguated. Everything here is a static literal, so the compiler
-        /// still extracts key, default value and comment automatically.
         public var title: LocalizedStringResource {
             switch self {
             case .topResults:
@@ -209,8 +187,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
     public let music: [MusicSearchHit]
     public let musicLeads: Bool
 
-    /// The localized section header. Derived from `kind`, never stored, so it can
-    /// never disagree with identity or go stale after a language change.
     public var title: LocalizedStringResource { kind.title }
 
     public init(kind: Kind, items: [MediaItem], people: [SearchPerson] = [],
@@ -240,8 +216,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Keep the preview on whole rows. Index ranges also apply to the order held
-    /// steady by the TV focus system while results are being enriched.
     public func resultGroups(columns: Int) -> [ResultGroup] {
         guard kind == .topResults, !music.isEmpty, !items.isEmpty || !people.isEmpty else {
             return [.init(id: .ungrouped, itemRange: items.indices, music: music[...], people: people)]
@@ -301,12 +275,9 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         let top, all: [MediaItem]
         if personSearch {
             let playable = query.ranked(library, prioritizingCredit: { item in item.people.contains { names.contains($0.name) } })
-            // A late title-text match belongs in its media filter, not ahead of a filmography or portrait.
             top = capped(playable + requestable.filter { knownForIDs.contains($0.id) })
             all = capped(playable + requestable)
         } else if !surnamePeople.isEmpty {
-            // A surname can also be a movie title. Keep exact titles, then the
-            // person's playable work, without removing incidental catalog matches.
             let names = Dictionary(surnamePeople.enumerated().map { ($1.person.name, $0) }, uniquingKeysWith: min)
             func creditOrder(_ item: MediaItem) -> (Int, Int)? {
                 let known = MediaSearchPage.creditWorkID(item).flatMap { featured[$0] }
@@ -356,7 +327,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
             .map { (hit: $0, rank: musicRank($0)) }
             .sorted { $0.rank < $1.rank }
         let ranked = matches.map(\.hit)
-        // Ties stay with video, including original titles and explicit year matches.
         let leads = matches.first.map { best in
             !top.contains { rank($0.title) <= best.rank || query.matchesWholeDisplayTitle($0) }
         } ?? false
@@ -381,9 +351,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         return result
     }
 
-    /// Groups a flat result list into stably-ordered sections by kind, dropping
-    /// empty groups. Order mirrors the search query's `IncludeItemTypes`
-    /// (movies, then series, then episodes), with any other kinds last.
     public static func sections(from items: [MediaItem]) -> [SearchSection] {
         let groups: [(kind: Kind, mediaKinds: Set<MediaItemKind>)] = [
             (.movies, [.movie]),
@@ -397,9 +364,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Compact Search-only cue for a playable series whose Seerr match says only
-    /// part of the show is available. Ordinary library cards have no availability,
-    /// and fully absent discovery cards remain in "Not in Your Library".
     public static func availabilityCue(for item: MediaItem) -> LocalizedStringResource? {
         guard item.kind == .series, item.availability == .partiallyAvailable else { return nil }
         return LocalizedStringResource(
@@ -409,14 +373,8 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         )
     }
 
-    /// Transfers Seerr's partial-series state onto the matching playable library
-    /// item without changing its provider id, sources, ordering, or navigation.
-    /// The discovery duplicate is still filtered from "Not in Your Library".
-    ///
-    /// Pairing uses the shared kind-scoped identity overlap rather than a bare TMDb
-    /// compare, so a show the library exposes as IMDb/TVDB-only still picks up its
-    /// "More Seasons" cue, and a film sharing a TMDb integer with an unrelated show
-    /// never does.
+    /// Movies and shows can share a TMDb number, and a library may expose only IMDb or TVDB
+    /// IDs. Match within the media kind across identifiers.
     public static func mergingDiscoveryAvailability(
         into libraryResults: [MediaItem],
         discoveryResults: [MediaItem],
@@ -441,21 +399,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Builds the "Not in Your Library" section from Seerr discovery results,
-    /// filtering out anything that is really in the user's library:
-    ///
-    /// - titles Seerr reports as already `available`/`partiallyAvailable`, and
-    /// - titles sharing any strong identity with one the library search returned.
-    ///
-    /// The overlap test used to compare TMDb ids only, which double-listed every
-    /// title the library exposes under IMDb, TVDB or AniList but not TMDb — the user
-    /// saw the same film in their results *and* under "Not in Your Library", with a
-    /// Request button for something they already owned. It was also kind-blind, so a
-    /// requestable show could vanish because an unrelated movie shared its number.
-    ///
-    /// Preserves Seerr's relevance order and caps to `limit` (0 = uncapped).
-    /// Returns `nil` when nothing requestable remains, so the caller simply omits
-    /// the section.
     public static func notInLibrarySection(
         discoveryResults: [MediaItem],
         libraryResults: [MediaItem],
@@ -471,7 +414,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
             default:
                 break
             }
-            // the library search already surfaced this title
             return MediaItemIdentity.overlapKeys(for: item).isDisjoint(with: libraryKeys)
         }
         let capped = limit > 0 ? Array(filtered.prefix(limit)) : filtered

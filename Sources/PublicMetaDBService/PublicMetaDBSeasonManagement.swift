@@ -29,7 +29,6 @@ public extension PublicMetaDBService {
                       $0.value.content.tmdbID == tmdbID && $0.value.content.mediaType == .tv
                         && $0.value.content.season == season && $0.value.content.episode == episode.episode
                   }) else { throw PublicMetaDB.Failure.incompleteResponse }
-            // Season aggregates use lowercase keys; individual contributions retain their original labels.
             let groups = Dictionary(grouping: episode.ratings) { $0.value.label.lowercased() }
             guard Set(groups.keys) == Set(episode.aggregates.keys) else { throw PublicMetaDB.Failure.incompleteResponse }
             for (label, aggregate) in episode.aggregates {
@@ -103,7 +102,6 @@ public extension PublicMetaDBService {
         defer { invalidateCommunityRatings(expectedConnectionID: expectedConnectionID) }
         do { _ = try await client.deleteEpisodeRatings(ids: existing) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // Exact selected IDs can still be reconciled without resending.
         }
         let after: [PublicMetaDB.Record<PublicMetaDB.Rating>]
         do {

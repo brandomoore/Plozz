@@ -6,17 +6,6 @@ import FeatureLiveTV
 import FeatureLiveTVCore
 import FeatureSettings
 
-/// "Choose your libraries" — shown right after one or more servers are added
-/// (both first run and later adds). It lists the just-added servers' libraries
-/// as toggles, all **on** by default, so the user can turn off any library they
-/// don't want before continuing. Each toggle is the library's **Enabled** switch
-/// (the same on/off shown later in Settings › Your Libraries) — off hides the
-/// library everywhere (Home, Search, Music, browse). Writes straight through to
-/// `HomeLibraryVisibilityModel`.
-///
-/// Mirrors `PlexUserSelectionView`'s layout: a pinned header + footer with a
-/// clipped scroll between them, and inner gutters so the focus fill/shadow
-/// never gets clipped at the width restriction.
 struct SelectLibrariesView: View {
     let appState: AppState
     var setup: Setup?
@@ -42,7 +31,6 @@ struct SelectLibrariesView: View {
         accountIDs.compactMap { appState.guidePreparation.statuses[$0] }
     }
 
-    /// The just-added accounts' libraries, grouped by server in discovery order.
     private struct ServerGroup: Identifiable {
         let id: String
         let serverName: String
@@ -139,7 +127,6 @@ struct SelectLibrariesView: View {
         .frame(maxWidth: 900)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: focused) { previous, current in
-            // Leaving Choose later for the header cancels the pending entry handoff.
             if previous == .continueButton, current == nil { awaitsInitialChoices = false }
         }
         .onChange(of: discovery.state.value != nil) { _, hasChoices in
@@ -203,8 +190,6 @@ struct SelectLibrariesView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         case let .loaded(all):
-            // Clipped scroll wrapped in a card (matching Settings). Inner gutters
-            // give the row focus fill/shadow room so it isn't clipped by the card.
             PlozzScrollCard {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {

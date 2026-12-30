@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// The ordinary browsing/playback contract backed exclusively by one profile's files.
 public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     public let session: UserSession
     public let trackerWatchHistory: TrackerWatchHistory?
@@ -133,7 +132,6 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
             }
             catalog.items[id] = item
         }
-        // Any authorized episode/version can supply missing show artwork.
         for (id, var item) in catalog.items {
             item.logoURL = logos[item.seriesID ?? id]
             if item.kind == .episode {

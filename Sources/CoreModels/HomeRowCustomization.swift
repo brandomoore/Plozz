@@ -1,12 +1,9 @@
 import Foundation
 
-/// A local calendar day, not a rolling 24-hour window. A Home load captures
-/// one value for its row order, custom feeds, previews and subsequent pages.
 package struct HomeRowDay: Equatable, Sendable {
     private var ordinal: Int
 
     package init(_ date: Date = .now, timeZone: TimeZone = .current) {
-        // Apply the offset at this instant, not at the start of the day or era.
         let wallClock = date.timeIntervalSince1970 + Double(timeZone.secondsFromGMT(for: date))
         ordinal = Int(floor(wallClock / 86_400))
     }
@@ -25,8 +22,6 @@ package struct HomeRowDay: Equatable, Sendable {
 
     func shuffled(_ ids: [HomeRowID]) -> [HomeRowID] {
         guard ids.count > 1 else { return ids }
-        // Rotate the lead to guarantee a change even with just two rows.
-        // Rank the rest by stable IDs so arriving feeds don't reshuffle every pair.
         let first = selection(from: ids.sorted { $0.presentationID < $1.presentationID })
         return ids.map { id in
             let rank = "\(ordinal):\(id.presentationID)".utf8.reduce(UInt64(14_695_981_039_346_656_037)) {
@@ -50,7 +45,6 @@ public struct HomeRowAppearance: Codable, Equatable, Sendable {
     }
 }
 
-/// Stable row identity, never a localized heading or a changing recommendation subject.
 public enum HomeRowID: Hashable, Codable, Sendable {
     case global(HomeGlobalRow)
     case libraries
@@ -96,7 +90,6 @@ public enum HomeRowID: Hashable, Codable, Sendable {
     }
 }
 
-/// One arranger entry. Server-authored titles stay content, not localization keys.
 public struct HomeRowChoice: Identifiable, Equatable, Sendable {
     public let id: HomeRowID
     public let title: String // l10n:content — provider heading or stable fallback
@@ -198,7 +191,6 @@ public struct HomeRowChoice: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Profile-synced intent. Missing/offline rows retain both order and visibility.
 public struct HomeRowCustomization: Codable, Equatable, Sendable {
     public enum Defaults: String, Codable, CaseIterable, Sendable {
         case matchServer
@@ -223,7 +215,6 @@ public struct HomeRowCustomization: Codable, Equatable, Sendable {
     public var hidden: Set<HomeRowID>
     public var shown: Set<HomeRowID>
     public var serverRows: [HomeServerRowDefinition]
-    /// Effective server defaults are runtime state, not profile-synced intent.
     public var resolvedDefaults: HomeResolvedRowDefaults?
 
     public var effectiveOrder: [HomeRowID] {
@@ -289,8 +280,6 @@ public struct HomeRowCustomization: Codable, Equatable, Sendable {
         var result = OrderedVisibilityList.resolving(
             available: available, order: effectiveOrder, hidden: hidden
         )
-        // Include newly discovered/fallback rows before placing Libraries last.
-        // Older Combined arrangements with an explicit order remain customized.
         if defaults == .matchServer || (defaults == .combined && order.isEmpty),
            let index = result.enabled.firstIndex(of: .libraries) {
             result.enabled.remove(at: index)
@@ -350,8 +339,6 @@ public struct HomeRowCustomization: Codable, Equatable, Sendable {
         for id in Set(previous.enabled).symmetricDifference(enabled).intersection(available) {
             updateVisibility(enabled.contains(id), for: id)
         }
-        // A saved arrangement also remembers automatically hidden choices, so
-        // loading placeholders cannot turn optional rows back on.
         hidden.formUnion(Set(sections.disabled).intersection(available))
         shown.formUnion(enabled.intersection(available))
         shown.subtract(hidden)

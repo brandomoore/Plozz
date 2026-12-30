@@ -2,12 +2,8 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// A Seerr instance found at a known URL or on the local network.
 public struct DiscoveredSeerServer: Sendable, Hashable, Identifiable {
-    /// Validated base URL, including any reverse-proxy path — ready to hand straight
-    /// to ``SeerConfig/init(baseURL:apiKey:userId:)``.
     public let baseURL: URL
-    /// Seerr's reported version (from `/api/v1/status`), for display only.
     public let version: String?
     public let loginMethods: SeerLoginMethods?
 
@@ -20,22 +16,6 @@ public struct DiscoveredSeerServer: Sendable, Hashable, Identifiable {
     public var id: String { baseURL.absoluteString }
 }
 
-/// Finds Seerr servers at known URLs and, optionally, on the local network.
-///
-/// Unlike Jellyfin (a UDP broadcast responder, see `UDPServerDiscovery`) or
-/// SMB shares (Bonjour's `_smb._tcp`), Overseerr/Jellyseerr has **no announce
-/// protocol at all** — a stock install just binds a port with nothing
-/// listening for probes. So discovery here means going and looking:
-///
-/// 1. Probe any `hostHints` first (already-known Jellyfin/Plex/Emby server
-///    hosts, if the caller has them) — Seerr is very commonly co-hosted on
-///    the same box as the media server it manages, so this is often an
-///    instant, single-request hit.
-/// 2. Fall back to a bounded unicast sweep of the local subnet (see
-///    ``LocalSubnetScanner``), probing Seerr's default port.
-///
-/// Each candidate is confirmed by its unauthenticated `GET /api/v1/status` —
-/// no API key needed to *find* a server, only to connect to one.
 public final class SeerDiscovery: Sendable {
     public struct Request: Sendable {
         public var urls: [URL] = []
@@ -52,15 +32,8 @@ public final class SeerDiscovery: Sendable {
     private let http: HTTPClient
     private let port: Int
     private let concurrency: Int
-    /// Produces the subnet-sweep candidate list. Defaults to the real local
-    /// LAN via ``LocalSubnetScanner``; injectable so tests can supply a fixed
-    /// list instead of depending on the test machine's actual interfaces.
     private let subnetHosts: @Sendable () -> [String]
 
-    /// How long Foundation allows a single probe to run (mirrors
-    /// `URLSession.plozzDiscovery`'s resource timeout). Used to size the
-    /// default `discover` timeout from the candidate count so a full sweep
-    /// isn't cut off before every host has had a chance to respond.
     private static let perProbeTimeout: TimeInterval = 3
 
     public init(
@@ -75,17 +48,6 @@ public final class SeerDiscovery: Sendable {
         self.subnetHosts = subnetHosts
     }
 
-    /// Streams unique servers as they're confirmed. `hostHints` (bare hosts,
-    /// no scheme/port — e.g. already-known Jellyfin hosts) are probed first
-    /// and are deduplicated against the subnet sweep. Finishes once every
-    /// candidate has been probed or `timeout` elapses, whichever is first.
-    ///
-    /// When `timeout` is `nil` (the default), it's derived from the
-    /// candidate count and `concurrency` so a full sweep always has time to
-    /// finish — `waves * perProbeTimeout + margin`, where `waves` is how many
-    /// batches of `concurrency` probes are needed to cover every candidate.
-    /// A fixed default (e.g. 8s) would cut off most of a /24 sweep: at
-    /// concurrency 48 that's ~6 waves × up to 3s each, well past 8s.
     public func discover(
         hostHints: [String] = [], urlHints: [URL] = [], includesSubnet: Bool = true,
         inspectMethods: Bool = false, timeout: TimeInterval? = nil
@@ -109,11 +71,6 @@ public final class SeerDiscovery: Sendable {
                 await withTaskGroup(of: DiscoveredSeerServer?.self) { group in
                     var nextIndex = 0
                     func dispatchNext() {
-                        // Cancellation-aware: once the timeout fires (or the
-                        // stream's consumer disappears), stop spooling up new
-                        // tasks for the remaining candidates instead of
-                        // burning through all of them just to have each
-                        // immediately no-op on `Task.isCancelled`.
                         guard !Task.isCancelled, nextIndex < candidates.count else { return }
                         let url = candidates[nextIndex]
                         nextIndex += 1
@@ -145,7 +102,6 @@ public final class SeerDiscovery: Sendable {
         }
     }
 
-    /// Bounded checks on approved media-server routes, not arbitrary ports or sibling domains.
     public static func setupCandidates(mediaURLs: [URL]) -> [URL] {
         var seen = Set<URL>()
         var result: [URL] = []
@@ -173,7 +129,6 @@ public final class SeerDiscovery: Sendable {
                     append(pathURL.url)
                 }
             }
-            // A public hostname keeps HTTPS, even on the conventional Seerr port.
             origin.port = 5055
             append(origin.url)
         }
@@ -188,16 +143,11 @@ public final class SeerDiscovery: Sendable {
 
     private static func discoveryHost(_ host: String) -> String {
         let host = host.lowercased()
-        // Plex's certificate hostname and its LAN address are one discovery target.
-        // Only generated HTTP probes change; configured URLs keep their original origin.
         guard host.hasSuffix(".plex.direct"),
               let octets = SourceLocalityClassifier.leadingIPv4(host) else { return host }
         return octets.map(String.init).joined(separator: ".")
     }
 
-    /// Probes one host:port for an unauthenticated `/api/v1/status`. Rejects
-    /// anything that isn't shaped like a Seerr response (guards against some
-    /// unrelated device answering 200 with arbitrary JSON on this port).
     private static func probe(url baseURL: URL, http: HTTPClient, inspectMethods: Bool) async -> DiscoveredSeerServer? {
         guard !Task.isCancelled else { return nil }
         let endpoint = Endpoint(

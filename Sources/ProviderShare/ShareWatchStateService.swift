@@ -2,14 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Owns all device-local watch-state policy for a share: overlaying saved
-/// resume/played state onto freshly-built items (stamping), folding several
-/// legacy version records onto one canonical id, and persisting progress/played
-/// writes. `ShareProvider` delegates here so the facade keeps only browse/
-/// playback orchestration and this type has one reason to change.
-///
-/// A value type over a `ShareWatchStore` actor + the catalog reader; holds no
-/// mutable state of its own.
 struct ShareWatchStateService: Sendable {
     private let watchStore: ShareWatchStore
     private let trackerWatchHistory: TrackerWatchHistory?
@@ -33,8 +25,6 @@ struct ShareWatchStateService: Sendable {
 
     // MARK: Stamping
 
-    /// Overlay saved resume/played state onto a freshly-built item so the detail
-    /// Play button shows "Resume" and cards show a checkmark / progress.
     func stamp(_ item: MediaItem) async -> MediaItem {
         if let trackerWatchHistory, trackerWatchHistory.enabled { return trackerWatchHistory.project(item) }
         switch item.kind {
@@ -50,8 +40,6 @@ struct ShareWatchStateService: Sendable {
         return trackerWatchHistory?.project(result) ?? result
     }
 
-    /// Tracker resume decisions use a fresh transport revision, never the UI's
-    /// duration fallback or the default member of a group of cuts.
     func stampForTracker(
         _ item: MediaItem, currentRevision: @Sendable (String) async throws -> String?
     ) async throws -> MediaItem {
@@ -118,10 +106,6 @@ struct ShareWatchStateService: Sendable {
         return result
     }
 
-    /// Containers derive their state from indexed episode files, never a
-    /// synthetic container record. One identity query and record batch per show,
-    /// even when the page includes all its seasons. Evicted records conservatively
-    /// count as unwatched under the store's existing bounded-history policy.
     private func stampContainers(
         _ items: [MediaItem], keepingActiveRewatches: Bool = false
     ) async -> [MediaItem] {
@@ -170,8 +154,6 @@ struct ShareWatchStateService: Sendable {
         return result
     }
 
-    /// Indexed local reads only, for the bounded Home candidate window. All
-    /// share transports use the same profile/account-scoped watch store.
     func stampRecentlyAdded(_ items: [MediaItem]) async throws -> [MediaItem] {
         if let trackerWatchHistory, trackerWatchHistory.enabled { return items.map(trackerWatchHistory.project) }
         var result = items
@@ -189,7 +171,6 @@ struct ShareWatchStateService: Sendable {
         _ item: MediaItem, episodes: [[ShareWatchStore.Record]], keepingActiveRewatches: Bool = false
     ) -> MediaItem {
         guard !episodes.isEmpty else { return item }
-        // A completed alternate copy must not hide an active Recently Added rewatch.
         let played = episodes.filter { records in
             records.contains(where: \.played)
                 && (!keepingActiveRewatches || !records.contains { !$0.played && $0.position > 1 })
@@ -206,8 +187,6 @@ struct ShareWatchStateService: Sendable {
         return copy
     }
 
-    /// Apply a resolved record onto an item (pure). Exposed so Continue Watching,
-    /// which already folds all records itself, can stamp its rebuilt items.
     static func stamped(_ item: MediaItem, with record: ShareWatchStore.Record?) -> MediaItem {
         guard let record else { return item }
         var copy = item
@@ -216,8 +195,6 @@ struct ShareWatchStateService: Sendable {
         copy.resumePosition = (!record.played && record.position > 1) ? record.position : nil
         copy.lastPlayedAt = record.updatedAt
         if let duration = record.duration, duration.isFinite, duration > 0 {
-            // A canonical watch record can outlive the file. Keep catalog
-            // runtime when present and retain the UI fallback for untimed cards.
             if copy.runtime == nil { copy.runtime = duration }
             if !record.played, record.position > 1 {
                 copy.playedPercentage = min(max(record.position / duration, 0), 1)
@@ -228,7 +205,6 @@ struct ShareWatchStateService: Sendable {
 
     // MARK: Record lookup
 
-    /// Only hydrate the proposed successor, not every watched episode's art and metadata.
     func nextUp(from records: [String: ShareWatchStore.Record], ignoringBriefResumes: Bool = true) async throws -> [MediaItem] {
         guard usesCatalogClassification else { return [] }
         let completed = records.compactMap { $0.value.played ? $0.key : nil }
@@ -238,7 +214,6 @@ struct ShareWatchStateService: Sendable {
         for key in await catalog.seriesKeys(containingFiles: completed) {
             try Task.checkCancellation()
             let files = await catalog.episodeWatchIdentities(seriesKey: key)
-            // Resume the active file instead, including when the viewer has hidden it.
             var hasResume = false
             for file in files {
                 guard let record = records[file.fileID], !record.played, record.position > 1 else { continue }
@@ -246,8 +221,6 @@ struct ShareWatchStateService: Sendable {
                     hasResume = true
                     break
                 }
-                // Only an offset between the policy's floor and ceiling depends
-                // on runtime. Use the same catalog-first duration as the resume card.
                 var duration = record.duration
                 let bounds = ContinueWatchingPolicy.resumeThresholdBounds
                 if (bounds.lowerBound..<bounds.upperBound).contains(record.position) {
@@ -281,15 +254,12 @@ struct ShareWatchStateService: Sendable {
         return suggestions
     }
 
-    /// Full-history fold used only by Continue Watching, which inherently needs all
-    /// resumable state before sorting/limiting.
     func allCanonicalRecords() async -> [String: ShareWatchStore.Record] {
         await canonicalRecords(await watchStore.recordsSnapshot())
     }
 
     func confirmedCanonicalRecords() async throws -> [String: ShareWatchStore.Record] {
         let records = try await watchStore.confirmedRecordsSnapshot()
-        // A partially indexed share can't prove that a watched episode has no successor.
         if usesCatalogClassification, records.contains(where: { $0.value.played && ShareCatalogID.relPath(forFileID: $0.key) != nil }),
            !(await catalog().hasCompletePlayableInventory()) { throw AppError.invalidResponse }
         return await canonicalRecords(records)
@@ -308,10 +278,6 @@ struct ShareWatchStateService: Sendable {
                 canonical = await catalog.canonicalItemID(id)
             } else if let key = ShareCatalogID.movieKey(forMovieID: id),
                       let relPath = await catalog.defaultMovieRelPath(forKey: key) {
-                // Reclassifying an existing indexed share as Personal Videos must
-                // not strand its movie-level progress. The retained catalog path
-                // alias carries that state onto the raw file identity; new writes
-                // then stay raw.
                 canonical = ShareCatalogID.file(relPath)
             } else {
                 canonical = id
@@ -324,9 +290,6 @@ struct ShareWatchStateService: Sendable {
         return result
     }
 
-    /// Bounded watch lookup for normal item/page operations. The catalog returns
-    /// only aliases relevant to requested ids; the watch store then performs direct
-    /// dictionary lookups for that small set.
     func records(for itemIDs: [String]) async -> [String: ShareWatchStore.Record] {
         guard usesCatalogClassification else {
             let catalog = await self.catalog()
@@ -363,14 +326,7 @@ struct ShareWatchStateService: Sendable {
 
     // MARK: Writes
 
-    /// Persist live playback progress locally (a share has no server to report to).
     func recordPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async {
-        // A share reports `.stop` with the final position too (the outbox — which
-        // owns the played-vs-resume decision that needs duration — may not even
-        // target a local share), so `.stop` persists the resume directly here. A
-        // later `setPlayed(true)` drained from the outbox (newer `capturedAt`) still
-        // supersedes it and clears the resume, so a fully-watched title doesn't
-        // linger in Continue Watching.
         PlozzLog.playback.info("share.reportPlayback event=\(String(describing: event)) item=\(progress.itemID) pos=\(Int(progress.positionSeconds)) account=\(accountID)")
         guard await mayPersistWatchState(for: progress.itemID) else { return }
         switch event {
@@ -408,8 +364,6 @@ struct ShareWatchStateService: Sendable {
         if seconds == 0, usesCatalogClassification,
            ShareCatalogID.seriesKey(forSeriesID: itemID) != nil
             || ShareCatalogID.seasonComponents(forSeasonID: itemID) != nil {
-            // The outbox follows a played write with a resume clear. The episode
-            // batch already cleared progress; containers have no independent resume.
             PlozzLog.playback.debug("share.clearResume container already handled by episode watch state")
             return
         }

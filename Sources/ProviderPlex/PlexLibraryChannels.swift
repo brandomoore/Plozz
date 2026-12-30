@@ -10,7 +10,6 @@ extension PlexProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
         guard [.movie, .episode, .series].contains(kind), (1...500).contains(page.limit), page.startIndex >= 0 else {
             throw LibraryChannelError.invalidRecipe
         }
-        // PMS type=4 selects concrete episodes recursively, not type=2 shows.
         let result = try await client.sectionItems(
             sectionID: libraryID, type: kind == .movie ? 1 : (kind == .series ? 2 : 4),
             start: page.startIndex, size: page.limit, sort: page.sort, forLibraryChannels: true
@@ -50,9 +49,6 @@ extension PlexProvider: LibraryChannelCatalogProviding, LibraryChannelPlaybackPr
         guard item.library.accountID == accountID, item.serverID == session.server.id,
               item.userID == session.userID else { throw LibraryChannelError.authorizationChanged }
         let detail = try await client.metadata(ratingKey: item.itemID)
-        // Plex's plex-for-kodi PlexPlayer.buildDirectPlay uses the original part
-        // key; it is separate from timeline reporting and transcode lifecycle.
-        // https://github.com/plexinc/plex-for-kodi/blob/master/lib/_included_packages/plexnet/plexplayer.py
         let media = item.mediaSourceID.flatMap { id in detail.Media?.first { $0.id.map(String.init) == id } }
             ?? (item.mediaSourceID == nil ? detail.Media?.first : nil)
         guard let media, let parts = media.Part, parts.count == 1, let part = parts.first,

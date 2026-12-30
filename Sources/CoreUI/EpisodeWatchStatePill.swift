@@ -2,12 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// The shared resume/runtime chip overlay drawn on a landscape thumbnail — used
-/// identically by episode cards and immediate-play (Continue Watching / landscape
-/// library) cards so both read the same. A soft bottom-leading legibility scrim
-/// with the white play/progress/time chip (in progress) or plain runtime (not
-/// started), no solid capsule. Renders nothing when the item has no runtime to
-/// show. Callers gate it on artwork being visible (not blurred/hidden).
 public struct ResumeChipOverlay: View {
     private let item: MediaItem
     private let downloadState: MediaDownloadBadgeState?
@@ -40,20 +34,6 @@ public struct ResumeChipOverlay: View {
         return result
     }
 
-    /// - Parameters:
-    ///   - downloadState: optional trailing download affordance. `nil` renders the
-    ///     chip as before, so surfaces with no download concept are unaffected.
-    ///   - showsMenu: draws the visible "…" actions menu. A press-and-hold menu is
-    ///     discoverable on tvOS (cards focus before they're chosen) but hidden on a
-    ///     touch card, so touch surfaces opt in.
-    ///   - detailText: a short qualifier shown before the duration (e.g. `S4 E1`).
-    ///   - showsPlayGlyphWhenIdle: give the not-started form a play glyph and no
-    ///     progress bar.
-    ///   - bottomScrimStart: where the legibility scrim starts darkening, as a
-    ///     fraction of the artwork's height. `nil` keeps the shared default.
-    ///   - bottomScrimDepth: how dark that scrim gets at the bottom edge. `nil`
-    ///     keeps the shared default; a host that lays its own wash over the same
-    ///     region passes less, since the two compound.
     public init(
         item: MediaItem,
         downloadState: MediaDownloadBadgeState? = nil,
@@ -75,8 +55,6 @@ public struct ResumeChipOverlay: View {
     }
 
     public var body: some View {
-        // The scrim exists for the chrome's legibility, so with nothing to show
-        // there's nothing to darken — a card with no runtime stays clean.
         if hasBottomChrome || showsMenu {
             Color.clear
                 .overlay {
@@ -89,18 +67,6 @@ public struct ResumeChipOverlay: View {
                 }
             .allowsHitTesting(showsMenu)
             .overlay(alignment: .bottom) {
-                // The bar is sized against the CARD, not a constant. At its full
-                // width it fits a landscape thumbnail comfortably, but a poster in
-                // a dense grid can be ~86pt wide, where a fixed bar plus the time
-                // text would overflow the card. Reading the host's width keeps the
-                // wide cards pixel-identical and only shrinks where it must.
-                //
-                // On a card whose bar is flexible (see `flexesToFitRow`) this is a
-                // CEILING rather than the width: the label outranks the bar, so
-                // what it actually gets is whatever the label leaves, up to this.
-                // The ceiling itself stays the tuned width — a share of the card
-                // was tried instead and gave a gauge that ran most of the way
-                // across a wide tvOS card.
                 GeometryReader { geometry in
                     let spacingInset = compactHorizontalLayout
                         ? min(contentInset, geometry.size.width * 0.05) : contentInset
@@ -133,17 +99,8 @@ public struct ResumeChipOverlay: View {
                                 minimumBarWidth: prioritizesProgress ? min(barWidth, max(24, 4 * metrics.resumeChipBarHeight)) : nil
                             )
                             .font(.system(size: textSize, weight: .semibold))
-                            // The card grows with Dynamic Type to keep this label
-                            // whole (see `PlozzMetrics.continueWatchingWidth`),
-                            // but that growth is capped so a card can't outgrow a
-                            // phone. Past the cap this is what keeps "S1, E1 ·
-                            // 43m" readable instead of "S1, E1 · 4…": a smaller
-                            // label still says which episode, a truncated one
-                            // does not.
                             .minimumScaleFactor(0.6)
                         }
-                        // Keeps the download badge pinned trailing whether or not
-                        // the pill is present, so it never drifts to the leading edge.
                         if !stacksDownload {
                             Spacer(minLength: spacingInset * 0.5)
                         }
@@ -210,14 +167,10 @@ public struct ResumeChipOverlay: View {
         .extendingEdges(by: scrimOutset)
     }
 
-    /// Anything to draw along the bottom edge. Resume progress counts even with no
-    /// runtime text — see `EpisodeWatchStatePill.State.inProgress`.
     private var hasBottomChrome: Bool {
         item.cardRuntimeText != nil
             || item.resumeProgressFraction != nil
             || downloadState != nil
-            // A designation alone is worth a chip: on a series-artwork card it is
-            // the only thing naming the episode.
             || (showsPlayGlyphWhenIdle && detailText?.isEmpty == false)
     }
 

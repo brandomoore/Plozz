@@ -4,7 +4,6 @@ import MetadataKit
 
 public typealias OnlineTrailerResolving = @Sendable (MediaItem) async -> [MediaItem]
 
-/// Selects a metadata-supplied link, not an extracted or embed-verified stream.
 public typealias PlayableTrailerResolving = @Sendable ([String]) async -> String?
 
 enum OnlineTrailerSource {

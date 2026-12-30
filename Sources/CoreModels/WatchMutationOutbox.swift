@@ -1,24 +1,9 @@
 import Foundation
 
-/// A record of an **in-progress resume write** the reconciler applied to one server
-/// target, retained briefly so Home's Continue Watching overlay can undo a server's
-/// drain-time timestamp inflation.
-///
-/// Plex's `/:/progress` stamps its **own** server-side view timestamp and can't
-/// backdate it (see `PlexProvider.setResumePosition`), so an *offline-queued* resume
-/// write that drains late converges at the drain clock, not the play's real time —
-/// which re-floats a stale title to the top of Continue Watching on the next reload.
-/// This record carries both the play's true time (``capturedAt``) and when we wrote
-/// it (``appliedAt``) so the overlay can clamp the card's recency back down to the
-/// real play time — but only while the record is fresh, so it can never fight a
-/// genuine later play the user made on another client.
+/// Plex stamps progress with server time and cannot backdate it. Keep both times so a late offline
+/// write does not make an old play look recent.
 public struct AppliedResumeRecord: Codable, Sendable, Equatable {
-    /// The play's real time (the mutation's `capturedAt`) — what the row should
-    /// reflect, in preference to a server's inflated drain-time stamp.
     public var capturedAt: Date
-    /// When the reconciler actually applied the write (≈ the server's own stamp for
-    /// our write). The device-clock basis for the overlay's freshness gate, so a
-    /// stale record is pruned rather than left to override a later legitimate play.
     public var appliedAt: Date
     public var serverScope: WatchMutationServerScope?
 
@@ -29,14 +14,6 @@ public struct AppliedResumeRecord: Codable, Sendable, Equatable {
     }
 }
 
-/// The full persisted state of the watch-mutation outbox: the queue plus the two
-/// bookkeeping maps that make draining safe across relaunches.
-///
-/// Everything here is plain `Codable` value data so a brand-new install starts from
-/// a well-defined **empty** state (no force-unwraps, no migration) and a kill at any
-/// point leaves a recoverable file.
-/// Guarded mutations persist their requirement, never their runtime validator.
-/// Such intents fail closed after restoration rather than becoming ordinary writes.
 struct WatchOwnershipClock: Codable, Sendable, Equatable {
     var capturedAt: Date
     var identities: [MediaIdentity]
@@ -47,7 +24,6 @@ struct WatchOwnershipClock: Codable, Sendable, Equatable {
     var year: Int?
 
     func conflicts(with mutation: WatchMutation) -> Bool {
-        // Metadata corrections never reset ordering for the same physical source.
         if let originID, originID == mutation.optimisticTargets.first?.id { return false }
         return MediaItemIdentity.externalIdentitiesConflict(identities, mutation.identities)
             || MediaItemIdentity.titlesPlausiblyContradict(
@@ -60,30 +36,16 @@ struct WatchOwnershipClock: Codable, Sendable, Equatable {
 }
 
 public struct WatchOutboxState: Codable, Sendable, Equatable {
-    /// Pending mutations, in enqueue order (coalesced by ``WatchMutation/coalesceKey``).
     public var pending: [WatchMutation]
     public var trackerPlayback: [TrackerPlaybackDelivery]
-    /// Stale-write clock: highest `capturedAt` accepted per title (`coalesceKey`).
-    /// A new mutation older than this is a late/stale write and is dropped.
     public var clock: [String: Date]
     var ownershipClocks: [String: [WatchOwnershipClock]]
     var sourceClocks: [String: Date]
-    /// Trakt idempotency ledger: key → when we wrote it, pruned by TTL so our own
-    /// replays across relaunch don't re-post history.
     public var appliedTrakt: [String: Date]
-    /// Simkl idempotency ledger.
     public var appliedSimkl: [String: Date]
-    /// Successful WeTrakr completion writes, keyed by viewing session, not day.
     public var appliedWetrakr: [String: Date]
-    /// AniList idempotency ledger.
     public var appliedAniList: [String: Date]
-    /// MAL idempotency ledger.
     public var appliedMAL: [String: Date]
-    /// Recently-applied in-progress resume writes, keyed by ``WatchMutationTarget/id``
-    /// (`"accountID:itemID"`), used by Home's Continue Watching overlay to clamp a
-    /// server's drain-time timestamp inflation back down to the play's real time.
-    /// Pruned aggressively by ``AppliedResumeRecord/appliedAt`` so a stale entry can
-    /// never override a genuine later play (e.g. one made on another client).
     public var appliedRecency: [String: AppliedResumeRecord]
 
     public init(
@@ -163,17 +125,13 @@ extension WatchOutboxState: DurableLocalStateValue {
         "com.plozz.watch-outbox.v1"
 }
 
-/// Persistence seam for the outbox. Implementations are cold-start safe:
-/// ``load()`` returns ``WatchOutboxState/empty`` when no state exists. A durable
-/// implementation that cannot decode existing state must block later writes so
-/// corruption is never overwritten with an empty queue.
+/// A missing store starts empty, but a decode failure must block writes or the next save can erase
+/// the existing queue.
 public protocol WatchMutationStoring: Sendable {
     func load() -> WatchOutboxState
     func save(_ state: WatchOutboxState) throws
 }
 
-/// In-memory store for tests and previews — also the safe default so an outbox can
-/// always be constructed without touching disk.
 public final class InMemoryWatchMutationStore: WatchMutationStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var state: WatchOutboxState
@@ -193,8 +151,6 @@ public final class InMemoryWatchMutationStore: WatchMutationStoring, @unchecked 
     }
 }
 
-/// User-independent Keychain-backed watch outbox. There is intentionally no
-/// file-store migration: tester builds start with a fresh durable queue.
 public final class DurableWatchMutationStore:
     WatchMutationStoring,
     @unchecked Sendable

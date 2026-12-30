@@ -55,7 +55,6 @@ final class NativeGradientCardSurface {
                     .frame(width: size.width, height: size.height)
                     .environment(\.colorScheme, style.palette.isLight ? .light : .dark)
             )
-            // One small texture per page/palette; scrolling changes only each card's sampling rectangle.
             renderer.scale = min(1, 480 / max(size.width, size.height))
             guard let rendered = renderer.cgImage else {
                 PlozzLog.app.error("Could not render the native gradient card surface")

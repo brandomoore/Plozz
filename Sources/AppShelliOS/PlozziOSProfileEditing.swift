@@ -9,7 +9,6 @@ extension EnvironmentValues {
     @Entry var hasVisibleSettingsNavigationEntry = false
 
     var plozziOSUsesVerticalToolbar: Bool {
-        // SDK 27.1 introduced the native rail APIs; older SDKs keep their layout.
         #if canImport(SwiftUI, _version: 8.0.85)
         if #available(iOS 27.1, *) {
             return toolbarVerticalEdge != nil
@@ -79,12 +78,6 @@ struct PlozziOSSettingsToolbarItem<LeadingActions: View>: ToolbarContent {
     }
 }
 
-/// The settings entry point shown across the iOS app — Home, Search, Downloads
-/// and the empty-library shell. It renders the **active profile's real avatar**
-/// (borrowed photo, emoji, or symbol on its chosen colour, via the shared
-/// `ProfileAvatarView`) instead of a generic gear, so the control both opens
-/// Settings and shows "who's watching." Reads the active profile from the
-/// environment app model so any toolbar can drop it in with just an action.
 struct PlozziOSSettingsAvatarButton: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.themePalette) private var palette
@@ -184,7 +177,6 @@ private struct ProfileMenu: UIViewRepresentable {
             resource.locale = locale
             return String(localized: resource) // l10n:content - UIKit menu titles rebuild when the environment locale changes.
         }
-        // UIKit can place Edit directly over the avatar. A retry should leave the menu open.
         let edit = UIAction(
             title: localized(page.editTitle), image: UIImage(systemName: "pencil"), attributes: .keepsMenuPresented
         ) { [weak control] _ in
@@ -222,8 +214,6 @@ private struct ProfileMenu: UIViewRepresentable {
             return tap
         }()
 
-        // The menu receives the second touch, not the button. Observe UIKit's
-        // tap sequence without claiming touches or delaying other selections.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             isAvatarRetry = touch.tapCount > 1 && bounds.contains(touch.location(in: self))
             return false
@@ -257,17 +247,11 @@ private struct ProfileMenu: UIViewRepresentable {
     }
 }
 
-/// Thin host wrapping the shared `ProfileEditorView` for iOS create / edit /
-/// delete. All persistence flows through the single draft-based
-/// `PlozziOSAppModel.saveProfile(_:)` / `removeProfile(_:)` path — the same
-/// model and fields tvOS uses — so there's one source of truth for profile
-/// policy. Only the active viewer's editor can borrow its connected account photos.
 struct PlozziOSProfileEditorHost: View {
     let appModel: PlozziOSAppModel
     let editingProfile: Profile?
     let canDelete: Bool
     let onFinished: () -> Void
-    /// Whether a newly created profile should be a Kids Profile.
     var createsKidsProfile: Bool = false
     let onCreate: ((ProfileDraft) -> Void)?
 
@@ -321,13 +305,6 @@ struct PlozziOSProfileEditorHost: View {
     }
 }
 
-/// The profile's own name, avatar and colour as a PUSHED page that can dismiss
-/// itself.
-///
-/// `PlozziOSProfileEditorHost` reports completion through `onFinished`, which a
-/// navigation destination has no way to satisfy: the compact layout passed an
-/// empty closure, so Save persisted but never popped and Cancel did nothing at
-/// all. Owning `dismiss` here is what makes it work as a pushed page.
 struct PlozziOSProfileAppearancePage: View {
     let appModel: PlozziOSAppModel
     let profileID: String
@@ -343,7 +320,6 @@ struct PlozziOSProfileAppearancePage: View {
             PlozziOSProfileEditorHost(
                 appModel: appModel,
                 editingProfile: profile,
-                // Deleting is a parental control; this page is not.
                 canDelete: false,
                 onFinished: { dismiss() }
             )

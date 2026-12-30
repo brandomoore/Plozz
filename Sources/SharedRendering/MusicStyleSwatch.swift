@@ -19,7 +19,6 @@ public extension MusicPlayerAppearance {
     }
 }
 
-/// Shared preview content; each platform supplies its player background.
 public struct MusicPlayerPreview<Background: View>: View {
     private let isLight: Bool
     private let cornerRadius: CGFloat

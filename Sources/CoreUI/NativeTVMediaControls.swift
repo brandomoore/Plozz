@@ -44,8 +44,6 @@ final class NativeTVMediaCoordinator {
     }
 
     func requestFocusIfReady(in view: UIControl) {
-        // Layout runs for both ends of every native focus animation. A new
-        // command always supplies a fresh binding snapshot in update().
         guard focus.requestSnapshot.wantsFocus, !isRequestScheduled, hasPendingRequest,
               view.window != nil, view.isEnabled, view.canBecomeFocused, !view.bounds.isEmpty else { return }
         isRequestScheduled = true
@@ -162,11 +160,6 @@ struct NativeTVCard<Content: View>: UIViewRepresentable {
         let contentHeight = proposal.height.flatMap { height in
             height.isFinite ? max(0, height) : nil
         }
-        // An unspecified height is an intrinsic-height query, not a 10,000pt
-        // offer. Flexible rating labels otherwise stretch and inflate About's
-        // cross-column text measurements.
-        // Horizontal music rails propose no width. Measure their fixed artwork
-        // and captions instead of returning the native container's initial zero size.
         let size = content.systemLayoutSizeFitting(
             CGSize(width: width ?? 0, height: contentHeight ?? 0),
             withHorizontalFittingPriority: width == nil ? .fittingSizeLevel : .required,
@@ -176,7 +169,6 @@ struct NativeTVCard<Content: View>: UIViewRepresentable {
             PlozzLog.app.error("Native card content returned invalid fitting dimensions")
             return nil
         }
-        // SwiftUI probes several candidate sizes; none is necessarily the placed size.
         return CGSize(width: width ?? size.width, height: size.height)
     }
 
@@ -216,8 +208,6 @@ struct NativeTVCard<Content: View>: UIViewRepresentable {
                 card.contentSize = bounds.size
             }
             card.updateFocusSize()
-            // TVCardView reserves symmetric space for its focus expansion.
-            // Keep that invisible space outside the visible surface's layout slot.
             let intrinsic = card.intrinsicContentSize
             let horizontal = max(0, intrinsic.width - card.contentSize.width) / 2
             let vertical = max(0, intrinsic.height - card.contentSize.height) / 2
@@ -289,7 +279,6 @@ private struct NativeCardBackground: View {
 
     private var color: Color {
         guard gradientSurface else { return palette.raised.fill }
-        // TVUIKit's flat fill remains a fallback until the page-aligned surface is ready.
         return AmbientGradientBackground.meshColors(
             tint: settingsSurface == nil ? ambient?.colors : nil,
             palette: palette, tintSaturation: tintSaturation
@@ -315,7 +304,8 @@ enum NativePosterImageTreatment: Equatable {
 }
 
 enum LegacyTVFocusShape {
-    // On A8/A10X, tvOS 26 lifts a nearly square surface instead of rounding its corners.
+    // On A8 and A10X devices, tvOS 26 can lift a square-cornered surface unless the artwork
+    // supplies rounded corners.
     static let needsExplicitCorners: Bool = {
         if #available(tvOS 27, *) { return false }
         if #available(tvOS 26, *) {
@@ -332,12 +322,8 @@ enum LegacyTVFocusShape {
 
     @MainActor static func silhouette(for size: CGSize) -> UIImage {
         if let image = silhouettes[size] { return image }
-        // The reflection travels farther at the bottom. Compensate on its alpha
-        // surface only, not the artwork or the attached badge.
         let upper = PlozzTheme.Metrics.nativePosterArtworkCornerRadius + 4
         let lower = PlozzTheme.Metrics.nativePosterArtworkCornerRadius + 14
-        // A quarter-size landscape mask can distort the short axis enough
-        // for UIKit to project tilted badges past the artwork.
         let landscape = size.width > size.height
         let scale = min(landscape ? 1 : 0.25, 160 / max(size.width, size.height))
         let rounding: FloatingPointRoundingRule = landscape ? .toNearestOrAwayFromZero : .up
@@ -364,7 +350,6 @@ extension EnvironmentValues {
     @Entry package var showcasePosterFocus: ShowcasePosterFocus? = nil
 }
 
-/// Keep image preparation out of the focus engine's input pass.
 @MainActor
 package final class ShowcasePosterFocus {
     private var updates: UIUpdateLink?
@@ -395,8 +380,6 @@ package final class ShowcasePosterFocus {
                 self.pending = nil
                 self.arriving = nil
                 self.departing = nil
-                // Recheck reversals once at the window, not through each poster's
-                // nested hosting and scroll-view focus environments.
                 let window = pending?.window ?? arriving?.window ?? departing?.window
                 let focused = window.flatMap { UIFocusSystem.focusSystem(for: $0)?.focusedItem }
                 if let pending, pending.shelfFocus === self, let focused, pending.superview === focused {
@@ -430,12 +413,8 @@ final class NativePosterImageView: UIImageView {
     private var focusTransition: UInt64 = 0
     private var artworkFocused = false {
         didSet {
-            // Artwork can mount at its lifted size if armed before real focus,
-            // including opaque portrait cards in a lazy rail.
             if artworkFocused && !oldValue {
                 clipsToBounds = false
-                // The nearer live plane can extend past the image's alpha on legacy tvOS.
-                // Round that plane, not the image view's stationary bounds or shadow.
                 fullBleedOverlay?.clipsToBounds = true
                 guard !adjustsImageWhenAncestorFocused else { return }
                 if let artwork = image, let focusSilhouette {
@@ -462,16 +441,14 @@ final class NativePosterImageView: UIImageView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    // tvOS 26 samples the first alpha supplied when arming or refreshing
-    // native focus. Supply the shape and final pixels synchronously, without
-    // committing an intermediate frame or restarting the focus animation.
+    // tvOS 26 samples the first alpha mask when focus starts or refreshes. Supply the
+    // silhouette and final pixels synchronously.
     private var focusSilhouette: UIImage? {
         guard LegacyTVFocusShape.needsExplicitCorners, masksFocusEffectToContents,
               !preservesArtworkTransparency, !bounds.isEmpty else { return nil }
         return LegacyTVFocusShape.silhouette(for: bounds.size)
     }
 
-    // Only the focused card needs a shaped backing while loading or if no image resolves.
     private func focusedArtwork(_ artwork: UIImage) -> UIImage {
         guard artwork === NativePosterArtworkBitmap.placeholder else { return artwork }
         return NativePosterArtworkBitmap.placeholder(size: bounds.size, scale: 1)
@@ -551,8 +528,6 @@ final class NativePosterImageView: UIImageView {
     private func layoutIndicator() {
         guard let indicatorPlacement, let overlayView = indicatorView.superview,
               !overlayView.bounds.isEmpty, !bounds.isEmpty else { return }
-        // UIKit lifts overlays onto a nearer plane. Align only our badge to the
-        // destination artwork geometry, never a sampled in-flight transform.
         guard let projected = NativeFocusProjection.frame(
             of: overlayView.layer, in: layer, usePresentation: false
         ), projected.width > 0 else {
@@ -565,7 +540,6 @@ final class NativePosterImageView: UIImageView {
             ? NativePosterArtworkBitmap.focusCrop(for: size) : .zero
         let artworkScale = viewport.width / (size.width - 2 * crop.width)
         let scale = artworkScale / (projected.width / overlayView.bounds.width)
-        // The baked tile loses its top/trailing edges to the native crop.
         let trailingDirection: CGFloat = indicatorLayoutDirection == .leftToRight ? -1 : 1
         let center = CGPoint(
             x: overlayView.bounds.midX + trailingDirection * crop.width * scale / 2,
@@ -654,12 +628,9 @@ final class NativePosterButton: UIButton {
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        // Remote commands need the new card before the deferred visual update.
         let focused = context.nextFocusedItem === self
         onRailFocus?(focused)
         artworkView.updateFocus(focused, coordinator: coordinator)
-        // Let UIKit commit the vertical move before refreshing SwiftUI's
-        // caption and artwork. Never deliver a stale focus state on reversal.
         if let shelf = artworkView.shelfFocus, let scene = window?.windowScene,
            context.focusHeading == .up || context.focusHeading == .down {
             shelf.report(self, focused: focused, in: scene)
@@ -674,8 +645,6 @@ final class NativePosterButton: UIButton {
     }
 
     private func refreshArtwork() {
-        // Focus also triggers layout. Only a new presentation, size or
-        // attachment needs to look up the bitmap and its indicator again.
         guard window != nil, bounds.width > 0, bounds.height > 0, preparedSize != bounds.size else { return }
         preparedSize = bounds.size
         autoreleasepool {
@@ -725,9 +694,6 @@ private final class NativePosterBitmapKey: NSObject {
     }
 }
 
-/// Equatable key over all artwork-affecting inputs of ``NativeTVPoster`` so
-/// `Coordinator.needsArtworkReconfiguration(_:)` can skip redundant
-/// `configureArtwork` / `setNeedsLayout()` churn when nothing changed.
 struct NativePosterPresentationKey: Equatable {
     let artworkIdentity: String?
     let imageIdentity: ObjectIdentifier?
@@ -739,7 +705,6 @@ struct NativePosterPresentationKey: Equatable {
     let displayScale: CGFloat
     let colorScheme: ColorScheme
     let themePalette: ThemePalette
-    /// Inputs `configureArtwork` captures for the first-arrival reveal.
     let revealSubject: String?
     let artworkSourceReady: Bool
     let reduceMotion: Bool
@@ -803,12 +768,6 @@ struct NativePosterPresentationKey: Equatable {
     }
 }
 
-/// Caller-supplied value identity of a native poster's SwiftUI overlay.
-///
-/// Wraps any `Equatable` snapshot of the inputs the overlay draws from, so
-/// callers can describe overlays built from types that are not `Hashable`.
-/// Hashing is constant: equal tokens hash equally, and the coordinator only
-/// ever compares the last token with the next one.
 struct NativePosterOverlayContentToken: Hashable {
     @MainActor static let empty = NativePosterOverlayContentToken(EmptyToken())
     private struct EmptyToken: Equatable {}
@@ -825,9 +784,6 @@ struct NativePosterOverlayContentToken: Hashable {
     func hash(into hasher: inout Hasher) {}
 }
 
-/// Equatable key over all overlay-affecting inputs of ``NativeTVPoster`` so
-/// `Coordinator.needsOverlayReconfiguration(_:)` can skip redundant
-/// `UIHostingConfiguration` reassignments when overlay inputs are unchanged.
 struct NativePosterOverlayKey: Equatable {
     let clipsOverlayToArtwork: Bool
     let rasterizesOverlay: Bool
@@ -911,7 +867,6 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
     let treatment: NativePosterImageTreatment
     let aspectRatio: CGFloat
     let fallbackWidth: CGFloat
-    // Accessible metadata only. Visible captions must not inherit native image animation.
     let title: NativePosterText?
     let subtitle: String? // l10n:content — provider metadata and preformatted runtime
     let overlay: Overlay
@@ -923,10 +878,6 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
     var artworkBackground: NativePosterArtworkBackground = .init()
     var caption: AnyView? = nil
     var captionFocusOffset: CGFloat = 0
-    /// Value identity of everything `overlay` draws that the environment-derived
-    /// ``NativePosterOverlayKey`` cannot see. With a token (or an `EmptyView`
-    /// overlay) an unchanged update keeps the hosted overlay and its
-    /// rasterized layer; without one the overlay is re-hosted on every update.
     var overlayContentToken: NativePosterOverlayContentToken? = nil
     let focus: PlozzCardFocus.Binding
     var source: DetailTransitionSourceReference? = nil
@@ -1022,8 +973,6 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                     size: size, scale: scale, clipsToArtwork: preservesTransparency
                 )
             }
-            // Keep chrome updates and progressive upgrades visible. A new
-            // subject, spoiler treatment or geometry must still blank immediately.
             let sameArtwork = identity == presentationIdentity
                 && (presentationSource === image || identity != nil)
             if image != nil, sameArtwork,
@@ -1049,8 +998,6 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                 onReady?(cached)
                 return cached
             }
-            // Nonstandard crops and blurred portrait reflections still need
-            // the full SwiftUI renderer. A 16:9 image needs only a mirror.
             let mirror = treatment == .extended && image.map {
                 abs($0.size.width - $0.size.height * ContinueWatchingCardShape.artworkAspectRatio) * $0.scale <= 1
             } == true
@@ -1252,7 +1199,6 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         } else if let overlayContentToken {
             token = AnyHashable(overlayContentToken)
         } else {
-            // Opaque overlay content: always re-host, as before.
             token = AnyHashable(UUID())
         }
         return NativePosterOverlayKey(
@@ -1283,8 +1229,6 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         )
     }
 
-    /// Writes only real changes, so an update never invalidates the cached
-    /// rasterization of an unchanged overlay.
     static func applyRasterization(to layer: CALayer, rasterizes: Bool, scale: CGFloat) {
         if layer.shouldRasterize != rasterizes { layer.shouldRasterize = rasterizes }
         if layer.rasterizationScale != scale { layer.rasterizationScale = scale }
@@ -1443,7 +1387,6 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
         override var intrinsicContentSize: CGSize {
-            // SwiftUI must not round a fractional artwork height down into its caption.
             CGSize(width: poster.contentSize.width,
                    height: ceil(poster.contentSize.height) + captionHeight(for: poster.contentSize.width))
         }
@@ -1502,8 +1445,8 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             guard bounds.width > 0 else { return }
-            // SwiftUI probes lazy-row sizes before mounting them. Only the
-            // committed UIKit width may allocate artwork or change its size.
+            // SwiftUI probes lazy rows before mounting them. Size artwork from the
+            // committed UIKit bounds, not a tentative proposal.
             let intrinsic = CGSize(width: bounds.width, height: bounds.width / aspectRatio)
             poster.contentSize = intrinsic
             let size = CGSize(width: ceil(intrinsic.width), height: ceil(intrinsic.height))
@@ -1645,9 +1588,6 @@ struct NativeTVCardButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-/// A loading placeholder drawn by a real native poster of the card's shape, so
-/// it takes the same room and has the same corners as the poster that replaces it. The poster is
-/// disabled unless the caller supplies the explicit loading-entry focus binding.
 struct NativePosterPlaceholder: UIViewRepresentable {
     let aspectRatio: CGFloat
     let fallbackWidth: CGFloat
@@ -1679,8 +1619,6 @@ struct NativePosterPlaceholder: UIViewRepresentable {
     func updateUIView(_ container: Container, context: Context) {
         let poster = container.poster
         poster.updateImage(Self.blank(poster.contentSize, fill: fill))
-        // Shimmer is applied to the entire card. Only the loading indicator
-        // needs a separate SwiftUI host on the native focus plane.
         if !showsProgress {
             poster.hostedOverlay?.removeFromSuperview()
             poster.hostedOverlay = nil

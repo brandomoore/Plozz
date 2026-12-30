@@ -22,9 +22,6 @@ struct ShareArtworkNameFacts: Sendable, Equatable, Hashable {
     var isSpecialsSeason: Bool
 }
 
-/// Pure, listing-only parser for common Infuse/Kodi/Jellyfin/Emby/TMM artwork
-/// conventions. It deliberately does not infer a media owner; that needs the
-/// persisted catalog topology and is handled by the association policy.
 enum ShareArtworkNameParser {
     static let supportedExtensions: Set<String> = ["jpg", "jpeg", "png", "webp", "tbn"]
 
@@ -83,8 +80,6 @@ enum ShareArtworkNameParser {
                          season: season.number, isSpecialsSeason: season.specials)
         }
 
-        // An image with an otherwise unrecognised basename can still be an exact
-        // media-stem image. Association fails closed unless it exactly matches one.
         return .init(stem: name, role: .exactStem, explicitMediaStem: name,
                      numberedAlternative: numbered, language: language,
                      season: season.number, isSpecialsSeason: season.specials)
@@ -142,8 +137,6 @@ enum ShareArtworkInventoryPolicy {
         var output: [LocalArtworkCandidate] = []
         for entry in entries where entry.kind == .file {
             guard var facts = ShareArtworkNameParser.parse(entry.name) else { continue }
-            // Every still-looking image in these dedicated folders is a backdrop
-            // candidate; name validation/probing remains deferred.
             if isBackdropFolder, facts.role == .exactStem { facts.role = .backdrop }
             guard facts.role != .exactStem || facts.explicitMediaStem != nil else { continue }
             let relPath = parentDir.isEmpty ? entry.name : "\(parentDir)/\(entry.name)"

@@ -61,7 +61,6 @@ extension MacMetadataRuntime {
         }
         if item.locallyValidatedPlayableSource { return item.sourceAccountID != nil && !item.providerIDs.isEmpty }
 
-        // Saved catalog titles have an alias, not necessarily a library account or playback ID.
         guard item.watchlistAliasID != nil, item.isNotInLibraryDiscovery, root.universal != nil,
               item.kind == .movie || item.kind == .series else { return false }
         return !item.providerIDs.isEmpty || MediaAliasWeakEvidence(kind: item.kind, title: item.title, year: item.productionYear) != nil
@@ -148,7 +147,6 @@ struct MacHeroPicture {
     }
 }
 
-/// Keep Home's crop during navigation even when the picture can't be reused.
 struct MacHeroOpening {
     let seed: MacHeroSeed?
 
@@ -157,7 +155,6 @@ struct MacHeroOpening {
     }
 }
 
-/// A placeholder from the displayed slide, never a substitute for resolving the detail's own selection.
 struct MacHeroSeed {
     private let picture: MacHeroPicture
     private let subject: String
@@ -180,7 +177,6 @@ struct MacHeroSeed {
         case .movie, .series, .season:
             item = slide
         case .episode:
-            // MacEpisodeDestination opens the parent. An episode still must never stand in for it.
             guard slide.locallyValidatedPlayableSource, !session.spoilers.shouldHideThumbnail(for: slide),
                   slide.protectedSeriesArtworkReferences().contains(picture.reference),
                   let parent = SeriesEpisodeEntry.parent(for: slide, originAccountID: source.account.id) else { return nil }
@@ -254,7 +250,6 @@ struct MacArtworkLookup: Equatable {
         let runtime = session.metadata
         let preferences = session.viewer?.cards.artwork ?? .default
         let seriesLogo = placements == [.logo] && MacResumeSource.usesSeriesLogo(item, in: area)
-        // A library logo can decode successfully but contain no usable ink.
         guard placements == [.logo] || preferences.prefersOnlineArtwork(in: area, placement: placements.first) || local.isEmpty,
               seriesLogo || !session.spoilers.shouldHideThumbnail(for: item), item.supportsExternalArtworkLookup,
               runtime.mayResolveArtwork(item, in: session) else { return nil }

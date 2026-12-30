@@ -1,4 +1,3 @@
-/// A studio credited by the active server user in one movie library.
 public struct LibraryStudio: Hashable, Sendable {
     public let id: String
     public let name: String

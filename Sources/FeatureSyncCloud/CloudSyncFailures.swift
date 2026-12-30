@@ -1,7 +1,5 @@
 import CloudKit
 
-/// Completion events are not acknowledgements. Keep each failure until the
-/// corresponding operation succeeds, including across unrelated fetches/sends.
 struct CloudSyncFailures {
     struct LocalCaptureFailure: Error {
         let zoneID: CKRecordZone.ID

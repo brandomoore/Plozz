@@ -1,6 +1,5 @@
 import Foundation
 
-/// Scheduling state, not render state. Input must never invalidate Home.
 @MainActor
 package final class HomeNavigationActivity {
     package static let settleInterval: Duration = .milliseconds(800)

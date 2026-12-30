@@ -20,7 +20,6 @@ public struct LibraryPresentationRecommendations: Sendable {
     }
 }
 
-/// Settings consumes the same library discovery and recommendation pipeline as browsing.
 @MainActor
 public protocol LibraryPresentationLoading: Sendable {
     func libraries(accounts: [ResolvedAccount]) async -> LibraryPresentationDiscovery

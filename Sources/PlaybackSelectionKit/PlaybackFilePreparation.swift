@@ -1,10 +1,6 @@
 import CoreModels
 
-/// Which file Play would open, decided from a version list read ahead of time.
 public enum PlaybackFilePreparation {
-    /// - Parameter streaming: Nil where the app plays originals and offers no quality choice.
-    /// - Returns: Nil whenever Play could open something else: a converted stream,
-    ///   another app, a download, or a version the viewer is still going to choose.
     @MainActor
     public static func originalFile(
         for opened: MediaItem, in inventory: PreparedPlaybackInventory,
@@ -31,7 +27,6 @@ public enum PlaybackFilePreparation {
         )
     }
 
-    /// Play also reads these items' versions before it chooses.
     private static func hasOtherEditions(_ item: MediaItem) -> Bool {
         item.sources.contains {
             $0.accountID == item.sourceAccountID && $0.itemID != item.id
@@ -40,7 +35,6 @@ public enum PlaybackFilePreparation {
     }
 }
 
-/// The one rule for choosing a version, shared by Play and by preparation.
 enum PlaybackVersionDecision {
     case play(MediaItem)
     case ask(MediaItem, versions: [MediaVersion], selectedID: String?)

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Converts remote travel into whole steps while retaining fractional movement.
 struct SettingsAdjustmentSwipe {
     private static let pointsPerStep = 20.0
     private var lastTranslation: Double

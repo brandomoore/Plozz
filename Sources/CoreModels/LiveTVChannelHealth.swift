@@ -1,7 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// These values describe reachability, not decoder or entitlement support.
 public enum LiveTVChannelHealthStatus: String, Codable, Equatable, Sendable {
     case reachable
     case unavailable
@@ -27,8 +26,8 @@ public enum LiveTVChannelHealthReason: String, Codable, Equatable, Sendable {
     case requestLimit
 }
 
-/// Every identity component is hashed, including legacy channel IDs which may
-/// have been derived from a credential-bearing address. No locator is retained.
+/// Even a legacy channel ID can derive from a credential-bearing address, so hash every identity
+/// component.
 public struct LiveTVChannelHealthIdentity: Codable, Hashable, Sendable {
     public let profile: String
     public let source: String
@@ -45,7 +44,6 @@ public struct LiveTVChannelHealthIdentity: Codable, Hashable, Sendable {
     public static func digest(_ components: [String]) -> String {
         var hash = SHA256()
         for component in components {
-            // Length-prefixing prevents ambiguous concatenations.
             hash.update(data: Data("\(component.utf8.count):".utf8))
             hash.update(data: Data(component.utf8))
         }
@@ -97,8 +95,6 @@ public enum LiveTVChannelHealthStoreError: Error, Equatable, Sendable {
     case encodingFailed
 }
 
-/// Separate from favorites, mappings and manual hides. Corruption is surfaced,
-/// never silently replaced with an empty value.
 public final class LiveTVChannelHealthStore: LiveTVChannelHealthStoring, @unchecked Sendable {
     static let baseKey = "com.plozz.liveTV.channelHealth"
     private let defaults: UserDefaults

@@ -24,7 +24,8 @@ public struct LiveTVImportedPlaylistTransfer: Sendable {
     public var byteCount: Int { chunks.reduce(0) { $0 + $1.count } }
 }
 
-/// Only used by the encrypted source channel; never the portable metadata journal.
+/// This manifest belongs only in the encrypted source transfer, never in the portable metadata
+/// journal.
 public struct LiveTVSourceSyncManifest: Codable, Sendable {
     public struct File: Codable, Equatable, Sendable {
         public let chunks: Int

@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// A cold launch can supply a URL before the viewer or accounts are known.
-/// Once known, neither may be substituted while the link waits for presentation.
 public struct MediaLinkInbox {
     public struct Context: Equatable {
         public let viewer: String?

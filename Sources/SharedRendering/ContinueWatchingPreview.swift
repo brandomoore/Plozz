@@ -2,8 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// All platforms use the same sample pictures, layout and captions, with
-/// playback indicators supplied by the platform that renders the real card.
 package struct ContinueWatchingPreview<Chrome: View>: View {
     let style: ContinueWatchingArtworkStyle
     private var layout: ContinueWatchingCardLayout { style.layout }
@@ -61,7 +59,6 @@ package struct ContinueWatchingPreview<Chrome: View>: View {
     private func card(width: CGFloat, height: CGFloat, chromeScale: CGFloat) -> some View {
         let radius = min(cornerRadius, width * 0.06)
         #if os(tvOS)
-        // Keep miniature playback details legible at TV viewing distance.
         let chromeScale = chromeScale * 1.4
         #endif
         return ZStack {
@@ -82,10 +79,6 @@ package struct ContinueWatchingPreview<Chrome: View>: View {
         )
     }
 
-    /// The word itself, rather than an invented title: a plausible one is read as
-    /// *that* title's logo and leaves you wondering what it is, where "LOGO" is
-    /// instantly understood as "whatever your logo is". Still lettering, which is
-    /// the one unmistakable way to draw "a logo sits here".
     private static var logoPlaceholder: LocalizedStringResource {
         LocalizedStringResource(
             "continueWatchingArtwork.logoPlaceholder",
@@ -232,7 +225,6 @@ package struct ContinueWatchingPreview<Chrome: View>: View {
         }
     }
 
-    /// Optional title and detail lines, independent of artwork and playback chrome.
     private func caption(width: CGFloat, barHeight: CGFloat, spacing: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: spacing) {
             Capsule().fill(Color.primary.opacity(0.34))

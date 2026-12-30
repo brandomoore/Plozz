@@ -2,10 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// Fixed, theme-independent colours for a preview swatch. Deliberately NOT
-/// derived from `ThemePalette` or the environment colour scheme: a swatch is a
-/// *picture* of a theme, so it must always show that theme's own look no matter
-/// which theme is currently applied.
 struct ThemePreviewColors {
     let palette: ThemePalette
     let card: Color
@@ -14,8 +10,6 @@ struct ThemePreviewColors {
     let textSecondary: Color
     let accent: Color
 
-    /// One fixed accent for every swatch, so the graphics never pick up the
-    /// app's (theme-tinted) accent.
     static let accentBlue = Color(red: 0.20, green: 0.60, blue: 1.0)
 
     static let light = ThemePreviewColors(
@@ -44,7 +38,6 @@ struct ThemePreviewColors {
     )
 }
 
-/// A miniature Home screen for the larger onboarding and TV previews.
 private struct MiniPreview: View {
     let colors: ThemePreviewColors
 
@@ -61,12 +54,10 @@ private struct MiniPreview: View {
             let cardCorner = min(cardW, h) * 0.08
 
             VStack(alignment: .leading, spacing: titleGap) {
-                // Faux title bar.
                 HStack(spacing: w * 0.03) {
                     Capsule().fill(colors.accent).frame(width: w * 0.18, height: barH)
                     Capsule().fill(colors.textSecondary).frame(width: w * 0.30, height: barH)
                 }
-                // Two wide poster tiles that fill the remaining height.
                 HStack(spacing: gap) {
                     ForEach(0..<2, id: \.self) { index in
                         RoundedRectangle(cornerRadius: cardCorner, style: .continuous)
@@ -92,10 +83,6 @@ private struct MiniPreview: View {
     }
 }
 
-/// The per-theme preview graphic. Light, Dark, and Pure Black show their own fixed look;
-/// System splits the same graphic between light and dark to signal "follows your device." Fills whatever
-/// frame the caller gives it, so it scales for both the full onboarding card
-/// and the compact Settings card.
 public struct ThemeSwatch: View {
     private let theme: AppTheme
     private let cornerRadius: CGFloat
@@ -146,10 +133,6 @@ public struct ThemeSwatch: View {
         Group {
             switch theme {
             case .system:
-                // Both layers render the IDENTICAL full-width layout, then each is
-                // masked to its half so every element lines up exactly across the
-                // split. The light layer overruns the seam by 0.5pt (and sits under
-                // the dark layer) to avoid a hairline gap.
                 GeometryReader { geo in
                     ZStack {
                         preview(.light)

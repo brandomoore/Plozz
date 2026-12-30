@@ -3,11 +3,6 @@ import SwiftUI
 import CoreModels
 import FeatureAuthCore
 
-/// Authentication coordinator shown once a server is selected.
-///
-/// Quick Connect is the primary, default path. A low-emphasis secondary action
-/// lets users who prefer (or must, when Quick Connect is disabled) sign in with
-/// a username and password. Both paths produce the same `UserSession`.
 public struct AuthView: View {
     private let server: MediaServer
     private let deviceID: String

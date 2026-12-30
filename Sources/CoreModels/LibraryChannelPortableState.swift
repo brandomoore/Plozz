@@ -1,12 +1,8 @@
 import Foundation
 
-/// The exact reproducible inputs, with no credentials, playback locators,
-/// ordinary watch state or source-approval grants.
 public struct LibraryChannelPortableState: Codable, Equatable, Sendable {
     public static let maximumDefinitions = 100
     public static let maximumItems = 200_000
-    /// Sync may hold overlapping published revisions from two devices. This
-    /// allowance is not a larger provider query or channel-generation budget.
     public static let maximumSyncedItems = maximumItems * 2
     public let version: Int
     public let definitions: [LibraryChannelDefinition]
@@ -47,9 +43,8 @@ public struct LibraryChannelPortableState: Codable, Equatable, Sendable {
     }
 }
 
-/// The sync transport resolves record/tombstone ordering. This layer refuses
-/// revisions that would alter a locally published broadcast, even if the remote
-/// record is newer. Keep such a record pending instead of acknowledging it.
+/// Even a newer remote revision must stay pending if applying it would change a locally published
+/// broadcast.
 public enum LibraryChannelImportMerger {
     public static func merge(
         profileID: String,

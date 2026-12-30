@@ -1,11 +1,6 @@
 import Foundation
 import CoreModels
 
-/// Configuration for external ratings enrichment.
-///
-/// The OMDb API key is read from configuration only and is **never committed**.
-/// When no key resolves, OMDb enrichment is disabled and only the backend's
-/// native ratings are shown.
 public struct RatingsServiceConfig: Sendable {
     public var availableRatingSources: Set<RatingSource> {
         var sources: Set<RatingSource> = [.anilist]
@@ -14,14 +9,9 @@ public struct RatingsServiceConfig: Sendable {
         return sources
     }
 
-    /// OMDb API key, or `nil` when enrichment should be disabled.
     public var omdbAPIKey: String?
-    /// TMDb v4 read token, or `nil` when the TMDb tier is unavailable. Shares the
-    /// app's existing artwork credential — no separate key, no separate quota.
     public var tmdbBearerToken: String?
-    /// How long a cached rating set stays fresh.
     public var cacheTTL: TimeInterval
-    /// OMDb API base URL.
     public var omdbBaseURL: URL
 
     public init(
@@ -36,18 +26,12 @@ public struct RatingsServiceConfig: Sendable {
         self.omdbBaseURL = omdbBaseURL
     }
 
-    /// Resolves configuration from the app bundle's Info.plist (`OMDBAPIKey`,
-    /// `TMDBBearerToken`), falling back to the `OMDB_API_KEY` /
-    /// `TMDB_BEARER_TOKEN` process-environment variables (handy for
-    /// `swift test`/CI and local runs).
     public static func resolved(
         bundle: Bundle = .main,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> RatingsServiceConfig {
         let plistKey = bundle.object(forInfoDictionaryKey: "OMDBAPIKey") as? String
         let envKey = environment["OMDB_API_KEY"]
-        // Deliberately the same key the artwork tier reads. TMDb ratings ride the
-        // credential the app already ships rather than introducing a second one.
         let plistTMDb = bundle.object(forInfoDictionaryKey: "TMDBBearerToken") as? String
         let envTMDb = environment["TMDB_BEARER_TOKEN"]
         return RatingsServiceConfig(
@@ -56,8 +40,6 @@ public struct RatingsServiceConfig: Sendable {
         )
     }
 
-    /// Normalizes a raw key: trims whitespace and rejects empty strings and the
-    /// unsubstituted build-setting placeholder (`$(OMDB_API_KEY)`).
     private static func sanitize(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty,

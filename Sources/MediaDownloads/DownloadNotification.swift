@@ -1,6 +1,5 @@
 import Foundation
 
-/// A durable outbox entry committed with the terminal download state.
 public struct DownloadNotification: Codable, Equatable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable {
         case completed

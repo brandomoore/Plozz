@@ -9,7 +9,8 @@ extension LiveTVLibraryRuntime {
         engine: any LiveChannelEngine,
         onCompleted: @escaping @MainActor @Sendable (MediaItem, UUID) throws -> Void
     ) -> LibraryLiveChannelEngine {
-        // An authorized external player must retain its runtime after the guide leaves.
+        // The external player can outlive the guide and still needs this runtime to
+        // authorize playback.
         LibraryLiveChannelEngine(engine: engine) { [self] id, expectedAuthorization, decoder in
             guard let runtimeAuthorization = authorizationID else {
                 throw LibraryChannelError.authorizationChanged

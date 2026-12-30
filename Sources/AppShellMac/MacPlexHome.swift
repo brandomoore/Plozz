@@ -6,7 +6,6 @@ import ProviderPlex
 import SharedRendering
 import SwiftUI
 
-/// Never replace the household login in AccountStore with a Home user's credentials.
 struct MacPlexGrant {
     let source: Account
     let user: PlexHomeUser
@@ -23,8 +22,8 @@ struct MacPlexGrant {
         return account
     }
 
-    // As on TV and mobile, a confirmed empty share can only use the viewer's
-    // own cloud identity. It is not a server grant for local downloads.
+    // A confirmed empty Plex share allows the viewer's cloud identity but grants no server
+    // access for downloads.
     var session: UserSession { viewerAccount.session(token: serverToken ?? discoverToken) }
 }
 
@@ -61,7 +60,6 @@ final class MacPlexHome {
         return users
     }
 
-    /// Return the next required PIN. A previous approval belongs only to this switch.
     func advance(_ request: Switch, store: AccountStore, challenge: Account? = nil,
                  pin: String? = nil) async throws -> Account? {
         request.rejectedAccount = nil
@@ -82,7 +80,6 @@ final class MacPlexHome {
                 roster = try await users(for: account, store: store)
             } catch AppError.unauthorized {
                 try check()
-                // A rejected roster concerns the saved login, not a submitted Home PIN.
                 request.rejectedAccount = account
                 PlozzLog.auth.error("Mac Plex Home roster requires account sign-in")
                 throw AppError.unauthorized
@@ -220,7 +217,6 @@ struct MacPlexUnlock: View {
                     .padding(.horizontal, 36)
             }
             if running {
-                // Keep the portrait at its PIN position while Plex checks the selected viewer.
                 ProgressView()
                     .frame(height: chooser == nil ? nil : MacPINField.slotHeight)
             } else if let challenge {
@@ -268,7 +264,6 @@ struct MacPlexUnlock: View {
             do { challenge = try await session.advancePlexSwitch(request, challenge: challenge, pin: pin) }
             catch {
                 guard !Task.isCancelled, session.plexHome.pending === request else { return }
-                // A previous PIN may already have succeeded before a later server failed.
                 if request.pinUser == nil || request.rejectedAccount != nil {
                     challenge = nil
                     request.pinUser = nil

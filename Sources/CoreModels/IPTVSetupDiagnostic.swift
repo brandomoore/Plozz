@@ -1,6 +1,5 @@
 import Foundation
 
-/// Explicit setup attempts only. No field can hold an address, credential, name, or error description.
 public struct IPTVSetupDiagnostic: Equatable, Sendable {
     public enum Source: String, Sendable { case playlistURL, playlistFile, xtream }
     public enum Authentication: String, Sendable { case url, none, basic, bearer, customHeaders, xtream }
@@ -62,7 +61,6 @@ public struct IPTVSetupDiagnostic: Equatable, Sendable {
     }
 }
 
-/// The reporter installs a sink only while consent and the release channel allow it.
 public final class IPTVSetupDiagnostics: @unchecked Sendable {
     public typealias Sink = @Sendable (IPTVSetupDiagnostic) -> Void
     @TaskLocal public static var current: IPTVSetupAttempt?
@@ -139,7 +137,6 @@ public final class IPTVSetupAttempt: @unchecked Sendable {
     private var transportFailure: IPTVSetupDiagnostic.Failure?
     private var completedDiagnostic: IPTVSetupDiagnostic?
 
-    /// Owned by the initiating form, independently of remote telemetry consent.
     public var diagnostic: IPTVSetupDiagnostic? { lock.withLock { completedDiagnostic } }
 
     fileprivate init(
@@ -188,7 +185,6 @@ public final class IPTVSetupAttempt: @unchecked Sendable {
         }
     }
 
-    /// Called at parser/library completion, not once per byte or channel.
     public func record(entries: Int? = nil, playlistBytes: Int? = nil, skippedEntries: Int? = nil) {
         lock.withLock {
             guard !finished else { return }

@@ -5,7 +5,6 @@ struct PrototypeServerGuideRequest: Equatable {
     struct Channel: Equatable {
         let id: String
         let reference: LiveTVServerChannelReference
-        // A lineup reload can retire a pending guide even when every channel ID survives.
         let catalogRefresh: Date?
     }
 
@@ -60,7 +59,6 @@ struct PrototypeServerGuideRequest: Equatable {
     }
 }
 
-/// A row change replaces pending work, not a same-scope guide download already serving the grid.
 struct PrototypeServerGuideWork {
     struct Request: Equatable {
         let window: PrototypeServerGuideRequest

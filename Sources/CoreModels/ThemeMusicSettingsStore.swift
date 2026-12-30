@@ -18,7 +18,8 @@ public final class ThemeMusicSettingsStore: ThemeMusicSettingsStoring, @unchecke
     }
 
     public func load() -> ThemeMusicSettings {
-        // Either model may load first; migrate the paired background choice before volume.
+        // Either settings model can load first, but the background choice must migrate
+        // before the volume.
         _ = HeroBackgroundSettingsStore(defaults: defaults, namespace: namespace).load()
         guard let data = defaults.data(forKey: key),
               let settings = try? JSONDecoder().decode(ThemeMusicSettings.self, from: data) else {

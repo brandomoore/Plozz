@@ -37,7 +37,6 @@ package struct HomeRowPresetSelection: View {
 }
 
 package extension View {
-    // Attach to the persistent control, not the transient contents of its menu.
     func homeRowPresetConfirmation(
         _ visibility: HomeLibraryVisibilityModel, pending: Binding<HomeRowCustomization.Defaults?>
     ) -> some View {

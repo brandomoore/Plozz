@@ -63,7 +63,6 @@ struct SiloItem: Decodable, Sendable {
     let preview: SiloMarker?
 }
 
-/// Scheduling needs file identity and credits, not artwork, playback state or cast biographies.
 struct SiloChannelDetail: Decodable, Sendable {
     struct Credit: Decodable, Sendable {
         let name: String?

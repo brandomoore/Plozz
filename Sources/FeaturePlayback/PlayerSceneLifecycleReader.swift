@@ -2,7 +2,7 @@
 import SwiftUI
 import UIKit
 
-/// Full-screen UIKit hosts can retain a stale SwiftUI scenePhase environment.
+/// A full-screen UIKit host can leave SwiftUI's scene phase stale.
 struct PlayerSceneLifecycleReader: UIViewRepresentable {
     var onPhase: @MainActor (ScenePhase) -> Void
 

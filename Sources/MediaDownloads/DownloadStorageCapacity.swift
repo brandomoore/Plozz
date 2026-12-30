@@ -1,7 +1,5 @@
 import Foundation
 
-/// User-requested downloads may use space the OS can reclaim, just like the
-/// capacity shown in Downloads. tvOS does not expose important-usage capacity.
 public struct DownloadStorageCapacity: Sendable {
     private let readCapacity: @Sendable (URL, URLResourceKey) throws -> Int64?
 

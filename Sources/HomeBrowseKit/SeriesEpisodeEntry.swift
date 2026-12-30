@@ -9,8 +9,6 @@ public enum SeriesEpisodeEntry {
         return seriesSeed(from: child, seriesID: seriesID, sourceAccountID: child.sourceAccountID ?? originAccountID)
     }
 
-    /// A parent-page seed must never relabel episode/season prose or scores as
-    /// series metadata. Keep only known parent artwork and source-scoped prose.
     public static func seriesSeed(
         from child: MediaItem, seriesID: String, sourceAccountID: String?
     ) -> MediaItem {

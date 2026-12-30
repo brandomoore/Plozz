@@ -49,7 +49,6 @@ struct MacDownloadObservers: View {
     }
 }
 
-/// Only local provider values enter this split view. No server-backed details, artwork or search suggestions.
 struct MacOfflineBrowser: View {
     let library: MacLibrary
     @Environment(MacSession.self) private var session

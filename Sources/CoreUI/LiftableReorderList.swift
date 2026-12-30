@@ -2,38 +2,17 @@
 import SwiftUI
 import CoreModels
 
-/// The shared "reorder and hide" list control: one ordered list split by a
-/// **Disabled** divider, where moving a row across the divider is what turns it
-/// off. Backed by the app-wide ``OrderedVisibilityList`` model, so every surface
-/// that lets the viewer reorder-and-hide a collection (metadata providers, the
-/// navigation libraries, …) is the same control with the same muscle memory.
-///
-/// **tvOS interaction** — the whole row is the focus target (no per-row buttons):
-/// click to *lift* it, then d-pad Up/Down moves it while keeping native focus
-/// (crossing the divider enables/disables), and click again to drop it. Neighbours
-/// dim while a row is lifted, which is the tvOS Home-screen rearrange idiom.
-/// Hold a direction to repeat; press and hold Select for direct row actions.
-///
-/// **iOS/iPadOS interaction** — drag an item's handle or use its context menu.
-/// The divider and empty destination are not drag sources.
 public struct LiftableReorderList<Element: Hashable>: View {
     public enum VisibilityActions {
         case showHide, enableDisable
     }
 
-    /// What one row shows. Kept as a small value (rather than a `@ViewBuilder`) so
-    /// the row chrome — focus card, rank, handle, dim/lift treatment — is owned
-    /// here and can never drift between the surfaces that use this control.
     public struct Row {
         public var title: Text
-        /// Optional leading SF Symbol, e.g. a library's content-kind glyph.
         public var symbolName: String?
-        /// Optional provider brand mark. Takes precedence over `symbolName`.
         public var providerKind: ProviderKind?
-        /// Transport badge for a media-share provider mark.
         public var mediaShareTransport: MediaShareTransportKind?
         public var providerMarkInSubtitle: Bool
-        /// Optional trailing detail line, e.g. the server a library came from.
         public var detail: Text?
         public var subtitle: Text?
         #if os(iOS)
@@ -67,8 +46,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
     private let allowsHiding: Bool
     private let visibilityActions: VisibilityActions
     private let removeTitle: LocalizedStringResource
-    /// Mirrors "a row is currently lifted" outward so the host page can disable its
-    /// other controls while a reorder is in progress.
     @Binding private var isLifting: Bool
     private let onChange: (OrderedVisibilityList.Sections<Element>) -> Void
     private let onRemove: ((Element) -> Void)?
@@ -77,7 +54,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
     private let initialElement: Element?
     @AccessibilityFocusState private var accessibilityFocusedElement: Element?
 
-    /// The element currently "lifted" for reordering (nil = none lifted).
     @State private var liftedElement: Element?
     @State private var liftedSections: OrderedVisibilityList.Sections<Element>?
     @State private var pinnedFocusTarget: Element?
@@ -213,7 +189,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
         .contextMenu { rowMenu(element) }
     }
 
-    /// Click handler: lift the focused row, or drop it if it's already lifted.
     private func toggleLift(_ element: Element) {
         guard allowsHiding || sections.enabled.count > 1 else { return }
         liftedSections = liftedElement == element ? nil : sections
@@ -236,8 +211,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
         }
     }
 
-    /// Wait one run-loop turn for the reordered `ForEach` frames to settle before
-    /// asking the focus engine to follow the lifted row to its new slot.
     private func restoreFocusAfterLayout(to element: Element) {
         focusRestoreTarget = element
         focusRestoreRevision &+= 1
@@ -248,8 +221,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
     private var enabledOnly = false
     private var moreBefore: Element?
 
-    /// A visual overflow boundary is not a second reorder section. All items
-    /// on both sides stay enabled and share the same native drag destinations.
     public func mobileVisibilityButtons(enabledOnly: Bool = false, moreBefore: Element? = nil) -> Self {
         var copy = self
         copy.showsVisibilityButtons = true
@@ -295,8 +266,8 @@ public struct LiftableReorderList<Element: Hashable>: View {
     }
 
     #if os(iOS)
-    // SwiftUI's List.onMove also excludes immovable rows as drop targets.
-    // UITableView lets us constrain the source independently of the destination.
+    // SwiftUI's `onMove` excludes immovable rows as drop targets. UITableView lets us restrict
+    // drag sources without also restricting destinations.
     private struct VisibilityTable: UIViewRepresentable {
         typealias Item = OrderedVisibilityList.ListItem<Element>
         let owner: LiftableReorderList
@@ -381,7 +352,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
                         .overlay(alignment: .bottom) { if item.element != nil, separator { Divider() } }
                         .environment(\.self, environment)
                 }.margins(.all, 0)
-                // Hosting replaces contentView. Bind the menu to the hosted label, not the cell's drag grip.
                 cell.menu = item.element.map { element in
                     { [weak self] in self?.menu(for: element) }
                 }
@@ -439,7 +409,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
             .onMove { offsets, destination in move(offsets, to: destination, in: items) }
         }
         .listStyle(.plain)
-        // The enclosing Settings list spaces *cards*, not the rows inside this card.
         .listRowSpacing(0)
         .scrollContentBackground(.hidden)
         .contentMargins(.vertical, 0, for: .scrollContent)
@@ -667,8 +636,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
         #if os(tvOS)
         liftedElement = nil
         if action == .hide, edit.focusTarget != element {
-            // Keep the dismissed menu's old row out of the focus order until
-            // its replacement is focused, rather than chasing it at the bottom.
             pinnedFocusTarget = edit.focusTarget
         }
         var transaction = Transaction()
@@ -684,8 +651,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
     }
 }
 
-/// One focusable row in the ordered list. The **whole row** is the focus target.
-/// An always-visible reorder handle sits on the trailing edge.
 private struct LiftableRow: View {
     let title: Text
     let subtitle: Text?
@@ -697,10 +662,7 @@ private struct LiftableRow: View {
     let isEnabled: Bool
     let isLifted: Bool
     let isDimmed: Bool
-    /// 1-based priority rank when enabled; `nil` when disabled.
     let rank: Int?
-    /// Largest rank in the enabled section. Reserves one shared rank-column width
-    /// so crossing 9 → 10 never pushes logos and labels sideways.
     let maximumRank: Int
     let onPrimary: () -> Void
     let onFocus: () -> Void
@@ -779,10 +741,6 @@ private struct ReorderSubtitleProviderMark: View {
     }
 }
 
-/// Fixed-width rank slot derived from the largest enabled rank.
-///
-/// Disabled rows still reserve the slot with no visible number, keeping every
-/// provider mark and title on the same axis above and below the divider.
 private struct ReorderRank: View {
     let rank: Int?
     let maximumRank: Int
@@ -801,15 +759,9 @@ private struct ReorderRank: View {
     }
 }
 
-/// Row chrome using ONLY the existing Settings design language — no new colors. A
-/// lifted (grabbed) or focused row both render as the standard tvOS inverted card
-/// (white fill / black text in dark mode); "grabbed" is distinguished by the row's
-/// scale + shadow and its dimmed neighbors (the tvOS Home-screen rearrange idiom),
-/// not a tint. Foreground is set here so it always matches the fill.
 private struct LiftableRowButtonStyle: ButtonStyle {
     let isEnabled: Bool
     let isLifted: Bool
-    /// Only the lifted row highlights while the list owns directional input.
     let suppressFocusAppearance: Bool
     let onFocus: () -> Void
     @Environment(\.isFocused) private var isFocused
@@ -828,9 +780,6 @@ private struct LiftableRowButtonStyle: ButtonStyle {
         return configuration.label
             .settingsFormRowLayout()
             .foregroundStyle(foreground)
-            // ProviderBrandMark and other settings-row descendants use these
-            // values to choose focus-safe contrast. `inverted` includes a lifted
-            // row, which retains the same inverted card while its menu is open.
             .environment(\.settingsRowIsFocused, inverted)
             .environment(\.settingsRowFocusForeground, invertedText)
             .onChange(of: isFocused, initial: true) { _, focused in
@@ -842,7 +791,6 @@ private struct LiftableRowButtonStyle: ButtonStyle {
     }
 }
 
-/// The divider that separates enabled (above) from disabled (below).
 private struct ReorderDisabledDivider: View {
     let title: LocalizedStringResource
     let isDropTarget: Bool
@@ -863,8 +811,6 @@ private struct ReorderDisabledDivider: View {
     }
 }
 
-/// Shown in the disabled area when nothing is disabled, so the disable target stays
-/// discoverable: a lifted row moved down here becomes disabled.
 private struct ReorderDisabledPlaceholder: View {
     let message: LocalizedStringResource
     let isReordering: Bool

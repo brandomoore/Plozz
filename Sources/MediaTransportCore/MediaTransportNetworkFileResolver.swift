@@ -3,30 +3,16 @@ import Foundation
 
 public protocol MediaTransportNetworkFileResolving: Sendable {
     func resolve(_ locator: NetworkFileLocator) async throws -> MediaTransportResolvedSource
-    /// Optional, single-use preparation without playback admission. Retain the
-    /// handle until Play claims it, or cancel it when its browsing context ends.
     func prepare(_ locator: NetworkFileLocator) async throws -> MediaTransportPreparation
     func prepare(
         _ locator: NetworkFileLocator, startPosition: Double
     ) async throws -> MediaTransportPreparation
-    /// Opt-in pending ticket. Only this lane permits intentional interruption
-    /// of optional warming; opening and final playback validation still finish.
     func beginPreparation(
         _ locator: NetworkFileLocator, startPosition: Double
     ) throws -> MediaTransportPreparation
 
-    /// The same resolver, but WITHOUT playback admission.
-    ///
-    /// Acquiring a playback lease deliberately drains any running library scan —
-    /// correct when a movie starts, wrong for the lightweight reads that share the
-    /// playback resolver: a codec/Atmos probe, a trickplay thumbnail. Those fire
-    /// from ordinary browsing, so on a share they cancelled the in-flight scan on
-    /// every detail page open. A cancelled scan never stamps `last_full_scan_at`,
-    /// so `scanIfStale` saw it as stale and restarted a FULL walk — forever. That
-    /// loop, not the scan interval, was the app's battery drain.
-    ///
-    /// Defaulted to `self` so test doubles and resolvers with no admission concept
-    /// need not implement it.
+    /// Playback admission cancels the active library scan. Browsing probes that acquire it can
+    /// repeatedly restart a full scan before it records completion.
     func withoutPlaybackAdmission() -> any MediaTransportNetworkFileResolving
 }
 
@@ -50,8 +36,6 @@ public extension MediaTransportNetworkFileResolving {
         throw MediaTransportError.unsupportedCapability("interruptible network-file preparation")
     }
 
-    /// Preserve existing zero-position implementations without claiming they
-    /// support position-aware preparation.
     func prepare(
         _ locator: NetworkFileLocator, startPosition: Double
     ) async throws -> MediaTransportPreparation {
@@ -65,15 +49,10 @@ public extension MediaTransportNetworkFileResolving {
     }
 }
 
-/// Owns both an opened source and the resolver session that created it. The
-/// session remains pinned to the locator's credential revision until the final
-/// independent source cursor drains.
 public final class MediaTransportResolvedSource: @unchecked Sendable {
     public let sourceLease: MediaTransportSourceLease
-    /// Keep prepared and cold startup evidence separate.
     public let wasPrepared: Bool
 
-    /// The transport pinned by this resolved source's exact session.
     public var transportIdentifier: String { sessionLease.key.endpoint.transportIdentifier }
 
     private let sessionLease: MediaTransportResolverLease
@@ -130,14 +109,6 @@ public struct MediaTransportNetworkFileResolver: MediaTransportNetworkFileResolv
     public typealias PlaybackLeaseProvider = @Sendable (
         _ locator: NetworkFileLocator
     ) async throws -> MediaIOPlaybackLease?
-    /// Optional header/disc probing within the default 30-second preparation
-    /// budget, never playback or decoding. The
-    /// source is borrowed only for this call; closing it does not consume the
-    /// reservation. Retaining a reader does not extend its borrowed lifetime:
-    /// all borrowed reads are closed and drained before publication.
-    /// Throw MediaTransportPreparationIncomplete for expected optional coverage
-    /// limits. That source is discarded before Play may resolve normally; actual
-    /// transport, authorization and representation errors must not use that type.
     public typealias SourcePreparer = @Sendable (
         _ locator: NetworkFileLocator,
         _ startPosition: Double,
@@ -180,9 +151,6 @@ public struct MediaTransportNetworkFileResolver: MediaTransportNetworkFileResolv
         self.preparation = MediaTransportPreparationCoordinator(timing: preparationTiming)
     }
 
-    /// Drops playback admission only. The session identity/credential checks in
-    /// `resolve` are untouched, so a lightweight read is still bound to the same
-    /// account + credential revision as playback.
     public func withoutPlaybackAdmission() -> any MediaTransportNetworkFileResolving {
         var copy = self
         copy.usesPlaybackAdmission = false
@@ -193,8 +161,6 @@ public struct MediaTransportNetworkFileResolver: MediaTransportNetworkFileResolv
         try await prepare(locator, startPosition: 0)
     }
 
-    /// Position guides the bounded probe, not cache identity: every prepared
-    /// byte remains bound to the exact locator and can serve any playback seek.
     public func prepare(
         _ locator: NetworkFileLocator, startPosition: Double = 0
     ) async throws -> MediaTransportPreparation {
@@ -356,8 +322,6 @@ public struct MediaTransportNetworkFileResolver: MediaTransportNetworkFileResolv
 
         let sessionLease: MediaTransportResolverLease
         do {
-            // A cancelled preparation may have needed time to drain. Do not
-            // open against an identity captured before that suspension.
             if usesPlaybackAdmission {
                 let fresh = try await Self.validatedKey(for: locator, provider: sessionKeyProvider)
                 guard fresh == key else {

@@ -1,7 +1,5 @@
 import Foundation
 
-/// Xtream list endpoints are unpaged JSON arrays. Retain one object, not the
-/// entire response; punctuation inside quoted strings never changes nesting.
 struct IPTVJSONArrayStream {
     private var started = false
     private var ended = false

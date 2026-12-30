@@ -1,6 +1,5 @@
 import CoreModels
 
-/// Coordinates the bounded neighboring-season work chosen by the series view.
 @MainActor
 public enum SeasonPrewarmScheduler {
     public static func run(
@@ -28,9 +27,6 @@ public enum SeasonPrewarmScheduler {
         continuation: AsyncStream<String>.Continuation
     ) async {
         defer { continuation.finish() }
-        // Keep one speculative metadata request at a time, but never make it
-        // wait for images. The artwork consumer remains serial and starts as
-        // soon as the first neighboring list arrives.
         for seasonID in seasonIDs {
             guard !Task.isCancelled else { return }
             await loadEpisodes(seasonID)
@@ -41,8 +37,6 @@ public enum SeasonPrewarmScheduler {
 }
 
 public enum SeasonArtworkPrewarmWindow {
-    /// Cover the first viewport around the row's opening target, target first.
-    /// Do not decode whole seasons and evict the thumbnails the viewer needs next.
     public static func episodes(
         _ episodes: [MediaItem], targetID: String?, limit: Int
     ) -> [MediaItem] {

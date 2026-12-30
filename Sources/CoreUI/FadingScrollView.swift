@@ -1,16 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// A bounded-height vertical scroll area that fades an edge **only when there is
-/// more content to scroll toward in that direction** — a top fade appears once
-/// you've scrolled down, a bottom fade while more remains below, and neither
-/// shows when the content fits or you're parked at that end. It's a directional
-/// "keep scrolling" affordance, not a permanent edge vignette.
-///
-/// Horizontal content is never clipped (`scrollClipDisabled`), so a focused row's
-/// tvOS highlight/scale is free to bleed to the container's edge instead of being
-/// cut off at the sides; only the vertical extent is bounded, via a render-only
-/// mask that also draws the fades. The mask never affects hit-testing or focus.
 public struct FadingScrollView<Content: View>: View {
     private let maxHeight: CGFloat
     private let fadeLength: CGFloat
@@ -23,14 +13,6 @@ public struct FadingScrollView<Content: View>: View {
     @State private var viewportHeight: CGFloat = 0
     @State private var scrolled: CGFloat = 0
 
-    /// - Parameters:
-    ///   - maxHeight: The tallest the scroll area grows before it scrolls.
-    ///     Shorter content lays out at its natural height (no empty filler).
-    ///   - fadeLength: The height of each edge's fade band, in points.
-    ///   - verticalContentInset: Room for row focus effects; use zero when the
-    ///     surrounding layout already owns the gap to neighboring controls.
-    ///   - fadesTop: Whether to fade hidden content above the viewport. A caller
-    ///     can defer this until interaction when it positions an opening row.
     public init(
         maxHeight: CGFloat = 620,
         fadeLength: CGFloat = 34,
@@ -56,8 +38,6 @@ public struct FadingScrollView<Content: View>: View {
 
     public var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            // A little vertical breathing room so the first/last row's focus
-            // highlight sits inside the frame rather than flush against the fade.
             content
                 .padding(.vertical, verticalContentInset)
                 .background(
@@ -97,9 +77,6 @@ public struct FadingScrollView<Content: View>: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            // Extend the opaque mask well beyond the horizontal bounds so a
-            // focused row's highlight/scale (allowed to overflow via
-            // scrollClipDisabled) is never masked at the sides.
             .padding(.horizontal, -400)
         }
     }

@@ -10,8 +10,6 @@ public enum LiveTVChannelScanError: Error, Equatable, Sendable {
     case healthSaveFailed
 }
 
-/// A catalog entry that cannot be requested under the current transport policy.
-/// Its locator and headers are hashed, not retained in health/result data.
 public struct LiveTVChannelScanUnprobeable: Identifiable, Sendable {
     public let id: String
     public let name: String
@@ -47,8 +45,6 @@ extension LiveTVChannelScanUnprobeable: CustomStringConvertible, CustomDebugStri
 
 public struct LiveTVChannelScanSource: Sendable {
     public let id: String
-    /// Opaque catalog/stream revision. Change it when refreshing or editing a
-    /// source; stable content fingerprints also allow health across app launches.
     public let generation: String
     public let targets: [LiveTVChannelScanTarget]
     public let unprobeableChannels: [LiveTVChannelScanUnprobeable]
@@ -84,8 +80,6 @@ public struct LiveTVChannelScanSource: Sendable {
         )
     }
 
-    /// Build from an already-authorized imported catalog. Stable content, not
-    /// download timestamps or channel order, scopes durable reachability.
     public init(
         source: LiveTVPlaylistSource,
         channels: [LiveTVPrototypeChannel],
@@ -156,7 +150,6 @@ public struct LiveTVChannelScanProgress: Equatable, Sendable {
     public var fraction: Double { total == 0 ? 0 : Double(completed) / Double(total) }
 }
 
-/// Runtime presentation only; channel names and IDs never enter health storage.
 public struct LiveTVChannelScanRow: Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
@@ -204,8 +197,6 @@ public final class LiveTVChannelScanCoordinator {
 
     deinit { run?.cancel() }
 
-    /// Call before publishing any source/profile/catalog replacement. This
-    /// never reads or mutates the browser model, playback, favorites or mappings.
     public func bind(profileID: String, sources: [LiveTVChannelScanSource]) throws {
         do {
             try bind(Self.prepareCatalog(profileID: profileID, sources: sources))
@@ -292,7 +283,6 @@ public final class LiveTVChannelScanCoordinator {
         resultsRevision += 1
     }
 
-    /// Fence immediately when refresh/edit/removal starts, not when it finishes.
     public func invalidate(sourceID: String) {
         if progress?.sourceID == sourceID { cancel() }
         sources.removeValue(forKey: sourceID)
@@ -402,7 +392,6 @@ public final class LiveTVChannelScanCoordinator {
         await run?.value
     }
 
-    /// Restores only scanner state. A manually hidden favorite stays hidden.
     public func restore(channelID: String) {
         guard let profileID else { return }
         for source in sources.values {
@@ -472,7 +461,6 @@ public final class LiveTVChannelScanCoordinator {
         source: LiveTVChannelScanSource, profileID: String
     ) {
         let key = identity(profileID: profileID, source: source, target: target)
-        // Uncertainty is visible, not hidden by a prior scan's verdict.
         records[key] = LiveTVChannelHealthRecord(
             identity: key, status: result.status, reason: result.reason, checkedAt: now(),
             isScanHidden: result.status == .unavailable && !restoredDuringRun.contains(key)

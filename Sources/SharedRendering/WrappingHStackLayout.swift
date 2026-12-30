@@ -2,7 +2,6 @@
 import SwiftUI
 
 public struct WrappingHStackLayout: Layout {
-    /// Overrides the gap only when both neighboring subviews opt in.
     public struct AdjacentSpacing: LayoutValueKey {
         public static let defaultValue: CGFloat? = nil
     }
@@ -35,7 +34,8 @@ public struct WrappingHStackLayout: Layout {
         subviews: Subviews,
         cache: inout Void
     ) -> CGSize {
-        // Match makeRows' addition order so rounding cannot wrap a row at its own natural width.
+        // Sum in the same order as `makeRows` or floating-point rounding can wrap a row at
+        // its own natural width.
         let naturalWidth = subviews.indices.reduce(CGFloat.zero) {
             partial, index in
             partial
@@ -158,7 +158,6 @@ public struct WrappingHStackLayout: Layout {
         guard balancesLastRow, rows.count > 1 else { return rows }
         let last = rows[rows.count - 1]
         let previous = rows[rows.count - 2]
-        // Prefer 2+2 to 3+1 when an intact item can move without adding a row.
         if last.sizes.count == 1, previous.sizes.count > 2,
            let moved = previous.sizes.last,
            moved.width + spacing(before: last.startIndex, subviews: subviews) + last.width <= maxWidth {

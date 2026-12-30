@@ -72,7 +72,6 @@ public struct SeriesSeasonPicker<Style: ButtonStyle, ContextActions: View>: View
                     .padding(.horizontal, horizontalInset)
             }
         case .adaptive:
-            // One season never needs a menu, however long its name.
             tabs
         }
     }
@@ -91,8 +90,6 @@ public struct SeriesSeasonPicker<Style: ButtonStyle, ContextActions: View>: View
         .accessibilityIdentifier("series-season-tabs")
     }
 
-    /// The tabs' full width with every label at its selected weight, so choosing
-    /// another season can't move the row between tabs and a menu.
     private var tabsFootprint: some View {
         HStack(spacing: PlozzContentTabsLayout.spacing) {
             ForEach(seasons) { season in
@@ -113,9 +110,8 @@ public struct SeriesSeasonPicker<Style: ButtonStyle, ContextActions: View>: View
 
     private var menu: some View {
         Menu {
-            // Toggles rather than a Picker: choosing the season already on screen
-            // must still reach `onSelect`, as tapping its tab does, so an explicit
-            // choice survives a return refresh.
+            // A Picker misses reselection of the current season, which must count as an
+            // explicit choice across a refresh.
             ForEach(seasons) { season in
                 Toggle(isOn: Binding(
                     get: { season.id == selection },
@@ -133,7 +129,6 @@ public struct SeriesSeasonPicker<Style: ButtonStyle, ContextActions: View>: View
         .menuIndicator(.hidden)
         .contextMenu { contextActions(selection) }
         #endif
-        // Keep the server's season order when the menu opens upward.
         .menuOrder(.fixed)
         .accessibilityLabel("Season")
         .accessibilityValue(currentTitle)

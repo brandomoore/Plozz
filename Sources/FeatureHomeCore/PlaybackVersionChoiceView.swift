@@ -14,8 +14,7 @@ private struct PlaybackVersionChoicePresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(tvOS)
-        // The player is already a full-screen presentation. A second cover
-        // would disappear/cancel the playback owner while it waits for a choice.
+        // A second full-screen cover can cancel the player that is waiting for this choice.
         content
             .disabled(model.prompt != nil)
             .allowsHitTesting(model.prompt == nil)
@@ -34,7 +33,6 @@ private struct PlaybackVersionChoicePresentation: ViewModifier {
                             .plozzSurface(.overlay, cornerRadius: 32)
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("version-choice-dialog")
-                            // Bound the proposal without stretching the card's surface.
                             .frame(maxHeight: min(860, max(0, geometry.size.height - 64)))
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -101,8 +99,6 @@ public struct PlaybackVersionChoiceView: View {
 }
 
 #if os(iOS)
-/// The full-screen player can inherit a browsing NavigationStack. Keep its Close
-/// action inside the player rather than installing it on that stack's toolbar.
 public struct PlayerVersionChoiceOverlay: View {
     let model: PlaybackVersionChoiceModel
     @Environment(\.themePalette) private var palette

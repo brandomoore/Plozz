@@ -1,12 +1,6 @@
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// A compact, non-interactive HUD that surfaces live Home performance while you
-/// browse — so smoothness can be validated by eye on real (older) hardware. Reads
-/// a running ``HomePerfSampler``; shown only when the Settings toggle is on.
-///
-/// Purely decorative: never focusable, never hit-testable, so it can't interfere
-/// with the hero's focus/paging.
 struct HomePerfOverlay: View {
     let sampler: HomePerfSampler
 

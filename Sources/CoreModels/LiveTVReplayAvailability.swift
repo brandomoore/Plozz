@@ -1,9 +1,8 @@
 import Foundation
 
-/// Public lineup metadata only. No provider address, token or playlist template.
 public struct LiveTVReplayAvailability: Codable, Hashable, Sendable {
     public let retentionDays: Int
-    /// Xtream's timeshift path represents local wall-clock minutes, not UTC seconds.
+    /// Xtream timeshift paths use local wall-clock minutes, not UTC seconds.
     public let xtreamTimeZoneID: String?
 
     public init?(retentionDays: Int, xtreamTimeZoneID: String? = nil) {
@@ -23,7 +22,6 @@ public struct LiveTVReplayAvailability: Codable, Hashable, Sendable {
         self = valid
     }
 
-    /// A finite recording through tune time. Never shifts the original start to fit retention.
     public func playableInterval(start: Date, end: Date, at now: Date) -> DateInterval? {
         let first = start.timeIntervalSince1970, last = end.timeIntervalSince1970
         guard (1...365).contains(retentionDays), now.timeIntervalSince1970.isFinite,
@@ -37,7 +35,6 @@ public struct LiveTVReplayAvailability: Codable, Hashable, Sendable {
         let interval = DateInterval(start: start, duration: duration)
         guard let xtreamTimeZoneID else { return interval }
         guard let zone = TimeZone(identifier: xtreamTimeZoneID) else { return nil }
-        // A repeated minute in a fall-back transition has no unambiguous Xtream path.
         let offset = zone.secondsFromGMT(for: start)
         guard offset.isMultiple(of: 60) else { return nil }
         for delta: TimeInterval in [-86_400, 86_400] {

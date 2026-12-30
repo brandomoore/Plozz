@@ -3,8 +3,6 @@ import CoreNetworking
 import Foundation
 import ProviderJellyfin
 
-/// Connect credentials are used only for discovery. The rest of Plozz signs
-/// in as the linked local user, with that server's own access token.
 public struct EmbyConnectService: Sendable {
     public static let approvalURL = URL(string: "https://emby.media/pin")!
     private static let connectURL = URL(string: "https://connect.emby.media/service")!
@@ -37,7 +35,6 @@ public struct EmbyConnectService: Sendable {
     enum Failure: Error { case noUsableAddress }
 
     func begin() async throws -> PIN {
-        // Scope approval to this attempt, not another window or a cancelled PIN.
         let id = UUID().uuidString
         let pin: PIN = try await request("pin", form: ["deviceId": id])
         guard pin.DeviceId == id, !pin.Pin.isEmpty, !pin.IsExpired else { throw AppError.invalidResponse }
@@ -84,7 +81,6 @@ public struct EmbyConnectService: Sendable {
                 if error as? AppError == .conflict { mismatched.insert(address) }
                 continue
             }
-            // Never replay the exchange against another address or follow a redirect with the key.
             struct Exchange: Decodable { let LocalUserId, AccessToken: String }
             struct User: Decodable { let Id, Name: String }
             let headers = ["X-Emby-Authorization": profile.authorizationHeaderValue(), "X-Emby-Token": server.accessKey]
@@ -106,7 +102,6 @@ public struct EmbyConnectService: Sendable {
                 redirectPolicy: .doNotFollow, allowsAutomaticAddressRetry: false), baseURL: address)
             guard user.Id == local.LocalUserId else { throw AppError.conflict }
             try Task.checkCancellation()
-            // A manual alias can carry this exchange without becoming a permanent discovered route.
             let discovered = server.addresses.filter { !mismatched.contains($0) }
             let addresses = discovered.contains(address) ? [address] + discovered.filter { $0 != address }
                 : discovered

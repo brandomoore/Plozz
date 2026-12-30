@@ -2,11 +2,6 @@
 import SwiftUI
 import CoreModels
 
-/// Reusable container that renders the four canonical async states the same way
-/// everywhere: loading, empty, error (with retry), and loaded content.
-///
-/// Centralising this satisfies the "clear loading/error/empty states" UX
-/// requirement without each screen reinventing it.
 public struct ContentStateView<Value: Sendable, Content: View>: View {
     private let state: LoadState<Value>
     private let onRetry: () -> Void
@@ -15,9 +10,6 @@ public struct ContentStateView<Value: Sendable, Content: View>: View {
     private let errorMessage: LocalizedStringResource?
     private let errorServers: [MediaServer]
     private let errorReport: PlaybackDiagnosticReport?
-    /// Optional custom view for the `.idle`/`.loading` states. When `nil` the
-    /// default `LoadingMessagesView` (spinner → playful messages) is shown; Home
-    /// passes a 1:1 skeleton here so the loading state matches the loaded layout.
     private let loadingContent: (() -> AnyView)?
 
     public init(
@@ -39,8 +31,6 @@ public struct ContentStateView<Value: Sendable, Content: View>: View {
         self.loadingContent = nil
     }
 
-    /// Variant that renders a caller-supplied view while loading (e.g. a skeleton)
-    /// instead of the default spinner. Empty/error/loaded handling is unchanged.
     public init<Loading: View>(
         state: LoadState<Value>,
         emptyMessage: LocalizedStringResource = "Nothing here yet.",
@@ -130,7 +120,6 @@ public struct ContentStateView<Value: Sendable, Content: View>: View {
     }
 }
 
-/// Native recovery actions and the same optional details sheet used by playback and setup.
 public struct ContentFailureActions: View {
     private let report: PlaybackDiagnosticReport?
     private let onRetry: () -> Void

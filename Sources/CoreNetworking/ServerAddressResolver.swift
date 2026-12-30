@@ -5,8 +5,6 @@ import CoreModels
 import FoundationNetworking
 #endif
 
-/// Routes an already-authorized sign-in without changing its persistent identity.
-/// Probes must be credential-free; approving an address belongs to onboarding.
 public final class ServerAddressResolver: Sendable {
     public typealias Probe = @Sendable (URL) async throws -> Void
 
@@ -130,8 +128,6 @@ public final class ServerAddressResolver: Sendable {
             for address in candidates {
                 group.addTask { [probe] in
                     do {
-                        // Give a reachable LAN route a short head start, not a
-                        // full timeout that would delay every remote connection.
                         if candidates.count > 1, SourceLocalityClassifier.classify(url: address) != .local {
                             try await Task.sleep(for: .milliseconds(300))
                         }
@@ -161,8 +157,6 @@ public final class ServerAddressResolver: Sendable {
 
 }
 
-/// All API requests share the same selected route, including interactive reads.
-/// Mutations are never replayed after an ambiguous transport failure.
 public struct ServerAddressHTTPClient: HTTPClient {
     private let wrapped: any HTTPClient
     private let resolver: ServerAddressResolver
@@ -187,8 +181,9 @@ public struct ServerAddressHTTPClient: HTTPClient {
         do {
             address = try await resolver.resolved()
         } catch {
-            // Resolution sends no authenticated request. Preserve that proof
-            // for one-time exchanges such as Silo's rotating refresh token.
+            // Route resolution sends no authenticated request. Preserve proof of
+            // non-delivery so one-time exchanges such as Silo token rotation can retry
+            // safely.
             if request.reportsUndeliveredRequests {
                 if let failure = error as? AppError { throw HTTPRequestNotSentError(underlying: failure) }
                 if error is CancellationError { throw HTTPRequestNotSentError(underlying: .cancelled) }

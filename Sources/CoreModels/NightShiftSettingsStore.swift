@@ -3,22 +3,15 @@ import Observation
 
 // MARK: - Persisted settings
 
-/// All persisted Night Shift selections for one profile, stored as a single JSON
-/// blob under a per-profile-namespaced key (mirrors how the other settings stores
-/// scope by `Profile.id`). Transient runtime state (the live clock tick, the
-/// calibration/day previews) is **not** part of this — it lives on the model.
 public struct NightShiftSettings: Codable, Equatable, Sendable {
     public var isEnabled: Bool
-    /// IANA id of the chosen `NightShiftRegion` (solar schedule only).
     public var regionID: String
     public var warmth: NightShiftWarmth
     public var dimness: NightShiftDimness
     public var scheduleMode: NightShiftScheduleMode
-    /// Manual "turns on" / "turns off" clock times, minutes since local midnight
-    /// (0…1439). Only consulted when `scheduleMode == .manual`.
+    /// Both manual times count minutes since local midnight, from 0 to 1439.
     public var manualOnMinutes: Int
     public var manualOffMinutes: Int
-    /// How many minutes the wash takes to ramp from off to full (and back).
     public var fadeMinutes: Int
 
     public init(
@@ -41,8 +34,6 @@ public struct NightShiftSettings: Codable, Equatable, Sendable {
         self.fadeMinutes = fadeMinutes
     }
 
-    /// Off by default; sensible warm/dim levels and a sunset-driven schedule for
-    /// the device's best-guess region so turning it On just works.
     public static var `default`: NightShiftSettings {
         NightShiftSettings(
             isEnabled: false,
@@ -59,11 +50,6 @@ public struct NightShiftSettings: Codable, Equatable, Sendable {
 
 // MARK: - Store
 
-/// Persists `NightShiftSettings` across launches in standard `UserDefaults`.
-///
-/// Mirrors `ThemeSettingsStore` / `SpoilerSettingsStore`: a per-profile namespace
-/// scopes the key so each household profile keeps its own Night Shift state. The
-/// default/primary profile passes `namespace: nil` (un-suffixed key).
 public protocol NightShiftSettingsStoring: Sendable {
     func load() -> NightShiftSettings
     func save(_ settings: NightShiftSettings)
@@ -74,9 +60,6 @@ public final class NightShiftSettingsStore: NightShiftSettingsStoring, @unchecke
     private let defaults: UserDefaults
     private let key: String
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the legacy un-suffixed key; other profiles pass their
-    ///   `Profile.id`.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.key = SettingsKey.scoped(Self.storageKey, namespace: namespace)
@@ -98,35 +81,20 @@ public final class NightShiftSettingsStore: NightShiftSettingsStoring, @unchecke
 
 // MARK: - Observable model
 
-/// Owns the Night Shift settings for the active profile and computes the live
-/// per-channel multiply the overlay paints. Mirrors `ThemeSettingsModel`: it
-/// persists `settings` to its `NightShiftSettingsStore` and broadcasts changes
-/// via `@Observable`. A one-minute timer nudges `tick` so the intensity
-/// re-evaluates as the evening progresses.
 @MainActor
 @Observable
 public final class NightShiftSettingsModel {
-    /// The persisted selections. Mutating any field (directly or via a SwiftUI
-    /// binding) saves the whole blob.
     public var settings: NightShiftSettings {
         didSet { store.save(settings) }
     }
 
-    /// When true (set while the Night Shift settings screen calibrates), the ramp
-    /// is bypassed and the overlay paints at full strength so the user can see
-    /// what their chosen Dimness/Warmth looks like at deep night.
     public var isPreviewing: Bool = false
 
-    /// Simulated clock driven by `runDayNightPreview()`. While non-nil it overrides
-    /// the live time so the overlay sweeps a whole day → night → day in a few
-    /// seconds. `previewProgress` (0…1) tracks how far through that sweep we are.
     public var previewDate: Date?
     public var previewProgress: Double?
 
-    /// The set of fade durations (in minutes) the UI steps through.
     public static let fadeOptions: [Int] = [15, 30, 45, 60, 90, 120, 180, 240, 300]
 
-    /// Minute granularity the manual on/off time steppers nudge by.
     public static let manualStepMinutes = 15
     public static let manualClockOptions = Array(stride(from: 0, to: 1440, by: manualStepMinutes))
 
@@ -136,13 +104,10 @@ public final class NightShiftSettingsModel {
     }
 
     private let store: NightShiftSettingsStoring
-    /// Bumped by the timer so time-derived values recompute.
     private var tick: Date = .init()
 
-    /// Owns the live RunLoop timers off the actor so they can be torn down from
-    /// a `deinit` without touching main-actor-isolated state under strict
-    /// concurrency. A new model is built on every profile switch, so the timers
-    /// must not leak when the old model is discarded.
+    /// Timer teardown in deinit cannot access main-actor state, and switching profiles discards
+    /// the model while its run-loop timers may still be active.
     private final class TimerBox: @unchecked Sendable {
         var tick: Timer?
         var preview: Timer?
@@ -187,8 +152,6 @@ public final class NightShiftSettingsModel {
 
     // MARK: Transition timing
 
-    /// How long the wash takes to fade fully in after the on-event / out before
-    /// the off-event.
     private var transitionInterval: TimeInterval { Double(settings.fadeMinutes) * 60 }
 
     // MARK: Resolved values
@@ -197,8 +160,6 @@ public final class NightShiftSettingsModel {
         NightShiftRegion.region(id: settings.regionID) ?? NightShiftRegion.guessFromCurrentTimeZone()
     }
 
-    /// Time zone the schedule is reckoned in: the region's zone in Auto mode, the
-    /// device's local zone for manually-entered clock times.
     public var activeTimeZone: TimeZone {
         switch settings.scheduleMode {
         case .solar: return region.timeZone
@@ -206,13 +167,10 @@ public final class NightShiftSettingsModel {
         }
     }
 
-    /// Short human label for the current fade duration, e.g. "90m", "1h", "1.5h".
     public var fadeDescription: String {
         Self.fadeLabel(minutes: settings.fadeMinutes)
     }
 
-    /// Formatted by `Duration` rather than hand-built: "m" and "h" are English
-    /// abbreviations, and the decimal separator is a comma in most of Europe.
     public static func fadeLabel(
         minutes: Int,
         locale: Locale = .current
@@ -229,7 +187,6 @@ public final class NightShiftSettingsModel {
         )
     }
 
-    /// Formats a minutes-since-midnight value as a clock time in `timeZone`.
     public func clockLabel(
         minutes: Int,
         timeZone: TimeZone = .current,
@@ -247,9 +204,6 @@ public final class NightShiftSettingsModel {
         return formatter.string(from: date)
     }
 
-    /// 0…1 ramp for the current moment (0 by day, 1 deep at night). A running
-    /// day-preview sweep wins; otherwise full strength while calibrating in
-    /// Settings; otherwise the real schedule.
     public var currentIntensity: Double {
         guard settings.isEnabled else { return 0 }
         if let previewDate { return intensity(at: previewDate) }
@@ -257,8 +211,6 @@ public final class NightShiftSettingsModel {
         return intensity(at: tick)
     }
 
-    /// Simulated wall-clock label (in the active time zone) for the preview sweep,
-    /// e.g. "9:24 PM"; empty when no sweep is running.
     public var previewClockText: String {
         guard let previewDate else { return "" }
         let formatter = DateFormatter()
@@ -268,22 +220,14 @@ public final class NightShiftSettingsModel {
         return formatter.string(from: previewDate)
     }
 
-    /// Opacity of the **black dimming layer** right now (brightness reduction).
     public var currentDimOpacity: Double {
         currentIntensity * settings.dimness.peakOpacity
     }
 
-    /// Opacity of the **warm color layer** right now (hue cast).
     public var currentWarmOpacity: Double {
         currentIntensity * settings.warmth.peakOpacity
     }
 
-    /// The per-channel multiply scalars the overlay multiplies the whole app by
-    /// right now. White by day (×1, invisible), redder as night deepens.
-    ///
-    ///     r = 1 − dim
-    ///     g = (1 − dim) × (1 − warm × greenKill)
-    ///     b = (1 − dim) × (1 − warm)
     public var channelScalars: NightShiftChannelScalars {
         let dim = currentDimOpacity
         let warm = currentWarmOpacity
@@ -293,14 +237,10 @@ public final class NightShiftSettingsModel {
         return NightShiftChannelScalars(red: red, green: green, blue: blue)
     }
 
-    /// Whether the overlay is painting anything right now.
     public var isActiveNow: Bool { currentDimOpacity > 0.001 || currentWarmOpacity > 0.001 }
 
     // MARK: Day preview
 
-    /// Animate a full midnight → midnight day in `duration` seconds, sweeping the
-    /// overlay through the active schedule's ramp so the viewer can watch how it
-    /// warms and dims across a day, then return to live.
     public func runDayNightPreview(duration: TimeInterval = 9) {
         guard settings.isEnabled else { return }
         timers.preview?.invalidate()
@@ -335,7 +275,6 @@ public final class NightShiftSettingsModel {
 
     // MARK: Schedule summary
 
-    /// The saved window, independent of the master switch and calibration previews.
     public func scheduleMenuLabel(now: Date? = nil, locale: Locale = .current) -> LocalizedStringResource {
         switch settings.scheduleMode {
         case .alwaysOn:
@@ -354,9 +293,6 @@ public final class NightShiftSettingsModel {
         }
     }
 
-    /// A human-readable status line for Settings, covering both schedule modes.
-    /// City names and formatted clock times/percentages are content interpolated
-    /// into our own sentence copy.
     public func scheduleSummary(
         now: Date = Date(),
         locale: Locale = .current
@@ -433,14 +369,10 @@ public final class NightShiftSettingsModel {
         }
     }
 
-    /// Ramp driven by the viewer's two fixed clock times (local zone), handling
-    /// the usual case where the window wraps past midnight.
     private func manualIntensity(at date: Date) -> Double {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         let startOfToday = calendar.startOfDay(for: date)
-        // The active window may have started today or yesterday (when it wraps
-        // midnight), so test both candidate start days.
         for dayOffset in [0, -1] {
             guard
                 let base = calendar.date(byAdding: .day, value: dayOffset, to: startOfToday),
@@ -460,7 +392,6 @@ public final class NightShiftSettingsModel {
         return ramp(now: date, dusk: window.dusk, dawn: window.dawn)
     }
 
-    /// The current night before sunrise, otherwise the night beginning at today's sunset.
     private func solarWindow(at date: Date) -> (dusk: Date, dawn: Date)? {
         let region = self.region
         let tz = region.timeZone
@@ -482,10 +413,6 @@ public final class NightShiftSettingsModel {
             : (today.sunset, adjacent?.sunrise ?? today.sunrise.addingTimeInterval(86_400))
     }
 
-    /// Triangle-clamped ramp: 0 at `dusk`, up over `transitionInterval`, hold at
-    /// 1, down over `transitionInterval` to 0 at `dawn`. Taking the min of the two
-    /// legs also gracefully handles windows shorter than `2 × transitionInterval`
-    /// (the wash simply peaks below full strength).
     private func ramp(now: Date, dusk: Date, dawn: Date) -> Double {
         guard now > dusk, now < dawn else { return 0 }
         let interval = max(transitionInterval, 1)

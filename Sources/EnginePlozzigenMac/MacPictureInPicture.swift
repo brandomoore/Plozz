@@ -21,7 +21,6 @@ final class MacPictureInPicture: NSObject, @preconcurrency AVPictureInPictureCon
         guard routes == nil, !player.isMusic, AVPictureInPictureController.isPictureInPictureSupported() else { return }
         self.player = player
         let engine = player.engine
-        // Published route changes arrive before the engine replaces its layer.
         routes = engine.$currentAVPlayer.combineLatest(engine.$softwarePiPSource)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }

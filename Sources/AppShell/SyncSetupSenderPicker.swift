@@ -115,7 +115,6 @@ struct SyncSetupNearbyDeviceLabel: View {
                     .multilineTextAlignment(.leading)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
-                // Inherit the native button's foreground, including focus inversion.
                 Text(verbatim: SyncPairingCode.grouped(device.serviceName))
                     .font(.caption.monospacedDigit())
             }

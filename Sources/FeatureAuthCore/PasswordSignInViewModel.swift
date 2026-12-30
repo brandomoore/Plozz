@@ -2,11 +2,6 @@ import Foundation
 import Observation
 import CoreModels
 
-/// View model for the username/password sign-in screen.
-///
-/// Mirrors `QuickConnectViewModel`'s shape (a single `phase` the view renders,
-/// success handed back via `onAuthenticated`) so the two auth paths stay
-/// interchangeable for the parent coordinator.
 @MainActor
 @Observable
 public final class PasswordSignInViewModel {
@@ -36,12 +31,10 @@ public final class PasswordSignInViewModel {
         self.onAuthenticated = onAuthenticated
     }
 
-    /// A username is required; the submit button is disabled mid-request.
     public var canSubmit: Bool {
         !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && phase != .submitting
     }
 
-    /// Attempts sign-in with the current credentials.
     public func submit() {
         guard canSubmit else { return }
         task?.cancel()
@@ -60,7 +53,6 @@ public final class PasswordSignInViewModel {
                 }
                 self.phase = .success
             } catch is CancellationError {
-                // Cancelled (view dismissed); leave phase untouched.
             } catch let error as AppError {
                 if Task.isCancelled || error == .cancelled { return }
                 self.phase = .error(error.userMessage)
@@ -71,7 +63,6 @@ public final class PasswordSignInViewModel {
         }
     }
 
-    /// Cancels any in-flight request (Back button / view disappears).
     public func cancel() {
         task?.cancel()
         task = nil

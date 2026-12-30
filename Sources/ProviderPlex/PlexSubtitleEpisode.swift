@@ -1,6 +1,5 @@
 import Foundation
 
-/// Plex subtitle results expose release names rather than structured series/episode IDs.
 struct PlexSubtitleEpisode {
     enum Match { case confirmed, conflict, unknown }
 
@@ -34,7 +33,6 @@ struct PlexSubtitleEpisode {
         let releaseWords = Self.words(release)
         guard !releaseWords.isEmpty, !seriesWords.isEmpty else { return .unknown }
         if Self.matchesSeries(releaseWords, seriesWords) { return .confirmed }
-        // Releases may either split at an apostrophe or omit it entirely.
         return Self.matchesSeries(Self.words(release, elidingApostrophes: true),
                                   Self.words(series, elidingApostrophes: true)) ? .confirmed : .conflict
     }
@@ -42,7 +40,6 @@ struct PlexSubtitleEpisode {
     private static func matchesSeries(_ release: [String], _ series: [String]) -> Bool {
         guard !series.isEmpty else { return false }
         if release == series { return true }
-        // Release names often add the premiere year to distinguish reboots.
         guard let year = release.last, year.count == 4, Int(year) != nil else { return false }
         return release.dropLast().elementsEqual(series)
     }

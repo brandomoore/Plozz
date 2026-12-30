@@ -3,7 +3,7 @@ import CoreNetworking
 import CryptoKit
 import Foundation
 
-/// ETags describe a single page. Never skip another page because page 1 matches.
+/// Each ETag covers only one page. An unchanged first page says nothing about later pages.
 struct PublicMetaDBHistoryPages: Sendable {
     let watches: Pages<PublicMetaDB.Watch>
     let resumes: Pages<PublicMetaDB.Resume>

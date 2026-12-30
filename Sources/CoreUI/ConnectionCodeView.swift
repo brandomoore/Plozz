@@ -1,7 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// The same readable code surface for server sign-in and device setup.
 public struct ConnectionCodeView: View {
     @Environment(\.themePalette) private var palette
     @ScaledMetric private var size: CGFloat

@@ -35,8 +35,8 @@ public enum DiagnosticImageMap {
     private static let logger = Logger(subsystem: "com.plozz.app", category: "diagnostic-images")
     private static let registration: Void = {
         _ = Registry.shared
-        // dyld holds its image lock during callbacks, so headers cannot unload
-        // while being copied. No file I/O or logging runs under that lock.
+        // dyld holds its image lock during callbacks, keeping headers valid while copied.
+        // Avoid logging and file I/O under that lock.
         _dyld_register_func_for_add_image { header, slide in
             guard let header else { return }
             Registry.shared.add(header, slide: slide)

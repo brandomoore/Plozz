@@ -1,8 +1,5 @@
 import Foundation
 
-/// Shared input hints for negotiation and version selection with the linked
-/// Aether/FFmpeg build, not a decoder router or a playback guarantee.
-/// Keep containers, video and audio aligned; see docs/playback-engines.md.
 public enum PlozzigenMediaFormats {
     public static let containers = [
         "mp4", "m4v", "mov", "mkv", "matroska", "webm", "avi",

@@ -1,6 +1,5 @@
 import CoreModels
 
-/// Resolves persisted Random-source choices against Home's loaded library catalog.
 public enum HeroRandomLibrarySelection {
     public static func resolve(
         _ libraries: [AggregatedLibrary],

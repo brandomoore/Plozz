@@ -15,7 +15,6 @@ struct PlozziOSDownloadsView: View {
     @Bindable var model: PlozziOSDownloadsModel
     let appModel: PlozziOSAppModel
     let onShowSettings: () -> Void
-    // Only the rebuilt stack may consume the tap; the retiring view must not race it.
     var notificationPresentationID: UUID?
 
     @State private var pendingBulkDeletion: PlozziOSDownloadsBulkDeletion?
@@ -89,7 +88,6 @@ struct PlozziOSDownloadsView: View {
         .toolbar(sizeClass == .compact && !isOverflowDestination && !usesVerticalToolbar ? .hidden : .visible,
                  for: .navigationBar)
         .toolbar {
-            // Compose with the page's actions; a separate ancestor toolbar can be displaced.
             if isOverflowDestination, let overflowNavigation {
                 PlozziOSOverflowBackToolbarItem(action: overflowNavigation.returnToMore)
             }
@@ -406,10 +404,6 @@ struct PlozziOSDownloadSubtitleAction: View {
     }
 }
 
-/// A device storage capacity bar for the Downloads page: shows how much space
-/// Plozz downloads use relative to what's used by other apps and what's free,
-/// so "Delete All" sits next to a clear picture of the impact. Falls back to a
-/// plain size line when the volume capacity can't be read.
 struct PlozziOSDownloadsStorageBar: View {
     let downloadsBytes: Int64
 
@@ -477,8 +471,6 @@ struct PlozziOSDownloadsStorageBar: View {
     }
 }
 
-/// A single source of truth for status/size text so movie rows, episode rows,
-/// and show rows read identically.
 enum DownloadFormatting {
     static func status(for record: DownloadedMediaRecord) -> Text {
         let base = status(
@@ -486,7 +478,6 @@ enum DownloadFormatting {
             preparationFraction: record.preparationFraction,
             summary: Text(verbatim: byteText(record.bytesDownloaded))
         )
-        // Version labels are pinned so two offline copies remain distinguishable.
         guard let version = record.versionLabel, !version.isEmpty else {
             return base
         }
@@ -551,8 +542,6 @@ enum DownloadFormatting {
         record.status == .failed ? record.failureReason : nil
     }
 
-    /// Both forms are whole sentences so translators can reorder them, and both
-    /// counts are real placeholders so the catalog can carry plural variations.
     static func showSubtitle(
         episodeCount: Int,
         seasonCount: Int,
@@ -568,8 +557,6 @@ enum DownloadFormatting {
         bytes.formatted(.byteCount(style: .file))
     }
 
-    /// A compact episode label for rows inside a season section, e.g.
-    /// "E5 · The Battle" (the season is already the section header).
     static func episodeLabel(for record: DownloadedMediaRecord) -> String {
         if let episode = record.snapshot.episodeNumber {
             return "E\(episode) · \(record.snapshot.title)"
@@ -578,8 +565,6 @@ enum DownloadFormatting {
     }
 }
 
-/// Opens details when the record maps back to a live
-/// provider item; otherwise shows the content inert (e.g. a stale source).
 struct DownloadRowButton<Content: View>: View {
     let record: DownloadedMediaRecord
     let model: PlozziOSDownloadsModel
@@ -604,7 +589,6 @@ struct DownloadRowButton<Content: View>: View {
 struct DownloadRowContent: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.themePalette) private var palette
-    /// Media title and a formatted status line — both provider/derived content.
     let title: String   // l10n:content — media title from the server
     let subtitle: Text
     let status: DownloadStatus
@@ -688,7 +672,6 @@ private struct DownloadCompactCardSurface: ViewModifier {
     func body(content: Content) -> some View {
         if isFramed {
             content.plozzFramedMediaCard(innerCornerRadius: 8, glassAtRest: false)
-                // The frame surrounds the row without shifting its artwork off the list's content edge.
                 .padding(.horizontal, -metrics.cardInset)
         } else {
             content
@@ -812,7 +795,6 @@ struct PlozziOSActiveDownloadsSummary: View {
     }
 }
 
-// Keep live record observation out of the view that constructs native picker menus.
 private struct PlozziOSDownloadManagementSettings: View {
     let model: PlozziOSDownloadsModel
     @Binding var pendingBulkDeletion: PlozziOSDownloadsBulkDeletion?
@@ -1104,10 +1086,6 @@ struct DownloadArtwork: View {
     }
 }
 
-/// Loads a pinned local artwork file off the main thread and caches the decoded,
-/// display-ready image. A grid of download tiles re-renders on every download
-/// progress publish; decoding synchronously in `body` each time caused main-thread
-/// work per tile, so decoding is moved to a detached task and cached by file path.
 struct DownloadLocalArtwork<Placeholder: View>: View {
     let url: URL?
     @ViewBuilder var placeholder: () -> Placeholder
@@ -1148,8 +1126,6 @@ struct DownloadLocalArtwork<Placeholder: View>: View {
     }
 }
 
-/// Process-wide cache of decoded download artwork, keyed by file path, so the
-/// same pinned image isn't re-read/re-decoded on every re-render.
 enum DownloadArtworkCache {
     static let shared: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
@@ -1158,17 +1134,14 @@ enum DownloadArtworkCache {
     }()
 }
 
-/// Describes a confirmed bulk removal (a whole show, a whole season, all active
-/// transfers, or everything) routed through one confirmation dialog.
 struct PlozziOSDownloadsBulkDeletion: Identifiable {
     let id: String
     let title: LocalizedStringResource
     let message: LocalizedStringResource
     let confirmLabel: LocalizedStringResource
     let records: [DownloadedMediaRecord]
-    /// When true, the confirm handler should re-derive the currently-active
-    /// transfers instead of trusting `records` — so a download that completes
-    /// while the dialog is on screen is not deleted (honoring "completed kept").
+    /// A transfer can finish while the dialog is open. Recheck which transfers are active at
+    /// confirmation so completed copies survive.
     var reevaluatesActiveAtConfirm = false
 
     static func selection(_ records: [DownloadedMediaRecord]) -> Self {

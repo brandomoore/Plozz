@@ -1,11 +1,7 @@
 import Foundation
 import CoreModels
 
-/// Helpers for turning messy user/discovery input into a usable base URL.
 public enum ServerURLNormalizer {
-    /// Credential-free manual discovery only; never reinterpret saved routes.
-    /// Explicit HTTPS and ports are authoritative. Otherwise prefer HTTPS,
-    /// followed by the legacy HTTP address and the other conventional HTTP port.
     public static func manualConnectionCandidates(_ raw: String, defaultPort: Int = 8096) throws -> [URL] {
         guard let parsed = normalize(raw, defaultPort: nil),
               var components = URLComponents(url: parsed, resolvingAgainstBaseURL: false),
@@ -34,8 +30,6 @@ public enum ServerURLNormalizer {
         }
     }
 
-    /// Only credential-free discovery may resolve a new API base. Authenticated
-    /// requests continue to use the strict same-origin transport policy.
     public static func resolvedBaseURL(
         requested: URL, responseURL: URL?, endpointPath: String
     ) throws -> URL {
@@ -66,26 +60,11 @@ public enum ServerURLNormalizer {
         return resolved
     }
 
-    /// Normalises a user-entered host/URL into a canonical base `URL`.
-    ///
-    /// Rules:
-    ///  * adds a scheme (`http://`) when none is present;
-    ///  * defaults to `defaultPort` for scheme-less `http` hosts with no explicit
-    ///    port (e.g. Jellyfin's `8096`, Overseerr/Jellyseerr's `5055`);
-    ///  * strips trailing slashes;
-    ///  * returns `nil` for input that can't form a valid host.
-    ///
-    /// Examples (`defaultPort: 8096`):
-    ///  * `192.168.1.5`       → `http://192.168.1.5:8096`
-    ///  * `jelly.example.com` → `http://jelly.example.com:8096`
-    ///  * `https://m.tld/jf/` → `https://m.tld/jf`
     public static func normalize(_ raw: String, defaultPort: Int? = 8096) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
         let hadScheme = trimmed.contains("://")
-        // Preserve legacy normalization for saved addresses and service URLs.
-        // Manual connection discovery tries alternatives before sign-in.
         let withScheme = hadScheme ? trimmed : "http://\(trimmed)"
 
         guard var components = URLComponents(string: withScheme),
@@ -93,13 +72,10 @@ public enum ServerURLNormalizer {
             return nil
         }
 
-        // Apply the service's default port only when the user typed a bare host
-        // over plain http with no explicit port.
         if !hadScheme, components.port == nil, components.scheme == "http", let defaultPort {
             components.port = defaultPort
         }
 
-        // Strip trailing slash from the path for a canonical form.
         if components.percentEncodedPath.hasSuffix("/") {
             components.percentEncodedPath = String(components.percentEncodedPath.dropLast())
         }

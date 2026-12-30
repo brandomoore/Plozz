@@ -2,15 +2,6 @@ import Foundation
 import MediaTransportCore
 import TransportNFS
 
-/// A random-access, cursor-isolated byte source over NFSv3 `READ`.
-///
-/// Mirrors SMB's `SMBCursorIsolatedFileByteSource`: each cursor of the lease
-/// gets its OWN `NFSFileReader` (its own NFS connection), so a cancelled or
-/// failed read on one cursor tears down only that cursor's connection and never
-/// disturbs a sibling cursor cloned from the same lease (the engine clones
-/// cursors for independent/seek readers). NFSv3 `READ` is stateless, and each
-/// reader revalidates the file's size/mtime per read, so seek safety holds
-/// without a shared server-side handle.
 final class NFSByteSource: MediaTransportCursorIsolatedByteSource, @unchecked Sendable {
     let byteSize: Int64
 
@@ -33,8 +24,6 @@ final class NFSByteSource: MediaTransportCursorIsolatedByteSource, @unchecked Se
         guard offset >= 0, length > 0 else {
             throw MediaTransportError.invalidInput(reason: "invalid NFS byte range")
         }
-        // Reads at or past EOF are a normal end-of-stream signal (AVIO probes
-        // past the end), not an error.
         guard offset < byteSize else {
             return Data()
         }
@@ -68,8 +57,6 @@ final class NFSByteSource: MediaTransportCursorIsolatedByteSource, @unchecked Se
             do {
                 return try await reader.read(offset: offset, length: length)
             } catch {
-                // Tear down only this cursor's connection so a sibling cursor is
-                // unaffected; the next read on this cursor reopens a channel.
                 await discard(cursorID)
                 throw mapNFSError(error)
             }
@@ -94,16 +81,10 @@ final class NFSByteSource: MediaTransportCursorIsolatedByteSource, @unchecked Se
                 return reader
             }
             let reader = try await readerFactory()
-            // `shutdown()` can run during the `await` above and drain the map; if
-            // so, this freshly-opened reader would leak its connection (shutdown
-            // won't revisit it). Re-check and close it rather than insert.
             guard !isClosed else {
                 await reader.close()
                 throw MediaTransportError.cancelled
             }
-            // A concurrent read for the SAME cursor can't happen (the reader
-            // upstream serializes per cursor), but guard against a lost reader
-            // if the map changed while awaiting the factory.
             if let existing = readers[cursorID] {
                 await reader.close()
                 return existing

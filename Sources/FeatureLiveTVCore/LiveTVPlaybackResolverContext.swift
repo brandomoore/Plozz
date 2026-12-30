@@ -1,8 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Retained preparations follow newly connected accounts without rebuilding
-/// unrelated IPTV players or capturing the standalone entry's empty resolver.
 @MainActor
 public final class LiveTVPlaybackResolverContext: AuthenticatedHTTPResourceResolving {
     private var serverProviderResolver: LiveTVServerProviderResolver

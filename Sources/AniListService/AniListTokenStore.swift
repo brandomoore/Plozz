@@ -4,7 +4,6 @@ import CoreSecureStore
 import Security
 #endif
 
-/// Persists AniList OAuth tokens.
 public protocol AniListTokenStoring: Sendable {
     func load() -> AniListTokens?
     func save(_ tokens: AniListTokens) throws
@@ -13,10 +12,7 @@ public protocol AniListTokenStoring: Sendable {
 }
 
 #if canImport(Security)
-/// Keychain-backed token store for AniList.
 
-/// Keychain-backed token store for AniList, on the shared synced box so this
-/// sign-in reaches the account's other devices.
 public final class KeychainAniListTokenStore: AniListTokenStoring, @unchecked Sendable {
     private let box: SyncedTokenBox<AniListTokens>
 
@@ -39,7 +35,6 @@ public final class KeychainAniListTokenStore: AniListTokenStoring, @unchecked Se
 }
 #endif
 
-/// In-memory token store for tests/previews.
 public final class InMemoryAniListTokenStore: AniListTokenStoring, @unchecked Sendable {
     private var storage: [String: AniListTokens] = [:]
     private var namespace: String?

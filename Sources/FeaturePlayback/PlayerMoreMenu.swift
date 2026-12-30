@@ -54,7 +54,6 @@ public enum PlayerMenuSection: String, CaseIterable, Identifiable {
     }
 }
 
-/// A native menu's dismissal completion, not a timer, releases sheet requests.
 @MainActor @Observable
 public final class PlayerMenuPresentation {
     public private(set) var isPresented = false
@@ -79,7 +78,6 @@ public final class PlayerMenuPresentation {
     }
 
     fileprivate func optionsChanged(_ sections: [PlayerMenuSection]) {
-        // A late option in More must not tear down an independent, still-valid track menu.
         if !owners.isEmpty, owners.values.allSatisfy({ kind in
             switch kind {
             case .audio: sections.contains(.audio)
@@ -269,7 +267,6 @@ public enum PlayerMoreMenu {
                         actions.setVolumeBoost(boost, state.replacesSpatialAudio)
                     }
                 }
-                // UIKit's singleSelection would check a requested level before audio takes over.
                 audio.append(UIMenu(title: localized("Volume Boost"), identifier: .init("player.boost"), children: choices))
             }
             if model.engineCapabilities.contains(.audioDelay) {
@@ -342,8 +339,6 @@ public enum PlayerMoreMenu {
                          attributes: support.validationMessage(for: preset) == nil ? [] : .disabled,
                          state: preset == quality ? .on : .off) { _ in actions.setQuality(preset) }
             }
-            // An inline section adds separator padding above and below the presets,
-            // pushing Advanced out of the visible menu on compact landscape players.
             let menu = UIMenu(title: localized(PlayerMenuSection.quality.title),
                               children: choices + [destination("Advanced…", .quality)])
             menu.subtitle = localized(quality.title)
@@ -518,8 +513,6 @@ public struct PlayerMoreMenuButton: View {
                 PlayerGlassControlGroup { controls(sections, separateTracks: separateTracks) }
                     .background(alignment: .topTrailing) {
                         if !tabletop, separateTracks, sections.contains(where: { $0.kind == nil }) {
-                            // Keep the native menu's origin outside the glass capsule so
-                            // UIKit doesn't expand the menu over the whole control row.
                             PlayerOverflowSurface(origin: overflowOrigin)
                                 .frame(width: 1, height: 1)
                                 .offset(y: -9)

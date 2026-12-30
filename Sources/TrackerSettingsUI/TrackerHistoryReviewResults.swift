@@ -7,7 +7,6 @@ import CoreUI
 #endif
 import SwiftUI
 
-// Native dialogs can drop sibling message views; retain all paragraphs in one Text.
 package func publicMetaDBConfirmationMessage(_ first: Text, _ remaining: Text?...) -> Text {
     remaining.compactMap { $0 }.reduce(first) { $0 + Text(verbatim: "\n\n") + $1 }
 }
@@ -25,8 +24,6 @@ package struct PublicMetaDBWatchDateLabel: View {
 }
 
 extension View {
-    /// Read-only results are their own stops; selectable rows delegate focus
-    /// to the native switch rather than wrapping it in a disabled focus host.
     @ViewBuilder
     func trackerHistoryRowFocus(readOnly: Bool) -> some View {
         #if os(tvOS)
@@ -69,8 +66,6 @@ struct TrackerHistorySettingsStack<Content: View>: View {
     }
 }
 
-/// Filtering and paging only affect visibility. Selection belongs to the
-/// reviewed plan and never expands to include a filter or page.
 struct TrackerHistoryReviewResults<Row: Identifiable, Content: View, Action: View>: View where Row.ID == UUID {
     let rows: [Row]
     let selected: Set<UUID>

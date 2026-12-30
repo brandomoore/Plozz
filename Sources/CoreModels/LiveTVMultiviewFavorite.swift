@@ -54,8 +54,6 @@ public enum LiveTVMultiviewInsetSize: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// A profile-local composition, not a playback session. Channel IDs are in
-/// display order, with the main picture first; no URLs, credentials or leases.
 public struct LiveTVMultiviewFavorite: Codable, Equatable, Identifiable, Sendable {
     public static let maximumChannelCount = 4
     public let id: String

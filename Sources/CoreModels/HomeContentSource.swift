@@ -1,7 +1,5 @@
 import Foundation
 
-/// A feed reference, not a copy of its contents. Server feeds retain the viewer
-/// that selected them; shared feeds follow the currently active profile.
 public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
     public enum Feed: Codable, Hashable, Sendable {
         case collection(String)
@@ -48,7 +46,6 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         set { allTitles = isMDBList ? newValue : nil }
     }
 
-    /// Full inventories can amortize round trips; Home feeds retain their endpoint limits.
     var inventoryPageLimit: Int {
         switch feed {
         case .library, .collection, .playlist: return 200

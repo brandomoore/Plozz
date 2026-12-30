@@ -5,7 +5,6 @@ import Foundation
 import ImageIO
 import MediaDownloads
 
-/// One index per download catalog. Views read only the published snapshot.
 package actor DownloadArtworkIndex {
     package struct Entry: Sendable, Equatable {
         let createdAt: Date

@@ -25,9 +25,6 @@ public enum MediaShareTransportKind: String, Codable, CaseIterable, Hashable, Se
     case sftp
     case ftp
 
-    /// Maps a media-share base-URL scheme to its transport kind. `nil` for a
-    /// scheme that isn't a known file-share transport. Single source of truth so
-    /// the account store and the Settings UI don't each hard-code the mapping.
     public init?(mediaShareScheme scheme: String?) {
         switch scheme?.lowercased() {
         case "smb": self = .smb
@@ -39,9 +36,6 @@ public enum MediaShareTransportKind: String, Codable, CaseIterable, Hashable, Se
         }
     }
 
-    /// Short, user-facing label for the transport — shown as a badge on the
-    /// shared drive icon in the Servers list. Dedicated media servers
-    /// use their branded logo instead of a badge.
     public var badgeLabel: String {
         switch self {
         case .smb: return "SMB"
@@ -115,19 +109,10 @@ public struct SFTPTransportOptions: Hashable, Sendable {
 }
 
 public struct FTPTransportOptions: Hashable, Sendable {
-    /// How the FTP control + data channels are secured. FTP has no first-class
-    /// URL-scheme distinction for explicit vs implicit TLS, so the security
-    /// policy is carried here rather than inferred from the scheme alone.
+    /// An FTP URL scheme alone cannot distinguish explicit from implicit TLS.
     public enum Security: String, Hashable, Sendable {
-        /// FTPS explicit: plaintext connect on the FTP port, then upgrade with
-        /// `AUTH TLS` (`PBSZ 0` + `PROT P`). The modern default (RFC 4217).
         case explicitTLS
-        /// FTPS implicit: TLS from the first byte on the implicit-FTPS port
-        /// (conventionally 990). Legacy but still deployed.
         case implicitTLS
-        /// Plain FTP with no transport encryption. Credentials travel in the
-        /// clear — surfaced to the user with an insecure-credential warning,
-        /// mirroring WebDAV's `anonymousHTTP`.
         case plaintext
     }
 
@@ -138,7 +123,6 @@ public struct FTPTransportOptions: Hashable, Sendable {
     }
 }
 
-/// Typed, non-secret connection policy for a media-share endpoint.
 public enum MediaShareTransportOptions: Hashable, Sendable {
     case smb(SMBTransportOptions)
     case webDAV(WebDAVTransportOptions)
@@ -157,10 +141,8 @@ public enum MediaShareTransportOptions: Hashable, Sendable {
     }
 }
 
-/// Normalized, credential-free address and root for one filesystem source.
-///
-/// Host, port, and root are separate fields so credentials cannot be smuggled
-/// through URL userinfo or query items.
+/// Keep host, port and root separate so URL userinfo or query items cannot carry credentials into
+/// the endpoint.
 public struct MediaShareEndpoint: Hashable, Sendable {
     public let transport: MediaShareTransportKind
     public let host: String
@@ -219,7 +201,6 @@ public enum RemoteFileIdentityKind: String, Codable, Hashable, Sendable {
     case snapshot
 }
 
-/// Strongest transport-provided identity captured for one remote file.
 public struct RemoteFileIdentity: Codable, Hashable, Sendable {
     public let kind: RemoteFileIdentityKind
     public let value: String?
@@ -294,7 +275,6 @@ public struct MediaFormatHint: Hashable, Sendable {
     }
 }
 
-/// Credential-free identity for a file that a transport resolver can open.
 public struct NetworkFileLocator: Hashable, Sendable {
     public let accountID: String
     public let sourceID: String
@@ -366,8 +346,6 @@ public struct AuthenticatedHTTPQueryItem: Hashable, Sendable {
     }
 }
 
-/// A token-free provider resource path that can be rebound to the account's
-/// current server origin at the moment I/O begins.
 public struct AuthenticatedHTTPResource: Hashable, Sendable {
     public enum PathBase: String, Hashable, Sendable {
         case configuredBaseURL
@@ -418,7 +396,6 @@ public struct AuthenticatedHTTPResource: Hashable, Sendable {
     }
 }
 
-/// Credential-free instructions for resolving a managed provider's stream.
 public struct AuthenticatedHTTPPlaybackLocator: Hashable, Sendable {
     public let provider: ProviderKind
     public let accountID: String
@@ -468,8 +445,6 @@ public protocol AuthenticatedHTTPResourceResolving: Sendable {
     func resolve(_ locator: AuthenticatedHTTPPlaybackLocator) async throws -> URL
 }
 
-/// Optional provider capability for managed servers whose reachable origin can
-/// differ from the account's persisted primary URL.
 public protocol AuthenticatedHTTPOriginProviding: Sendable {
     var authenticatedHTTPOrigin: URL { get }
     func resolveAuthenticatedHTTPOrigin() async throws -> URL
@@ -481,7 +456,6 @@ public extension AuthenticatedHTTPOriginProviding {
     func resolveAuthenticatedHTTPToken(stored: String) async throws -> String { stored }
 }
 
-/// Scheme, host, and effective port accepted for one DLNA resource.
 public struct NetworkOrigin: Hashable, Sendable {
     public let scheme: String
     public let host: String
@@ -605,7 +579,6 @@ public struct DLNAResourceLocator: Hashable, Sendable {
     }
 }
 
-/// A validated public URL that cannot carry credentials or signed access.
 public struct SecretFreeURLSource: Hashable, Sendable {
     public let url: URL
 

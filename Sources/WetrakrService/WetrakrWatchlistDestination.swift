@@ -135,8 +135,9 @@ public actor WetrakrWatchlistDestination: WatchlistBatchApplying {
                 result.seen[row.entryID] = date
             }
             if !hasNext {
-                // Empty reads advance only to the server's visibility watermark,
-                // never last_activities, whose writes may not be visible yet.
+                // WeTrakr can advance `last_activities` before writes become
+                // visible, so an empty read can safely advance only to the
+                // visibility watermark.
                 result.cursor = journal.journal.isEmpty
                     ? max(newest, try WetrakrDate.parse(journal.visibleUntil)) : newest
                 result.seen = result.seen.filter { $0.value >= result.cursor.addingTimeInterval(-10) }
@@ -241,8 +242,6 @@ public actor WetrakrWatchlistDestination: WatchlistBatchApplying {
             }
             let absent = matching.isEmpty && sameKind.allSatisfy { entry in
                 if prepared.item.id != nil { return true }
-                // Missing catalogue IDs cannot prove absence. Let the service
-                // resolve such removals instead of silently dropping them.
                 return (prepared.item.ids?.externalIDs ?? []).allSatisfy { expected in
                     entry.externalIDs.contains {
                         $0.namespace == expected.namespace && $0.value != expected.value
@@ -275,8 +274,6 @@ public actor WetrakrWatchlistDestination: WatchlistBatchApplying {
             movies: movies.isEmpty ? nil : movies.map(\.item),
             shows: shows.isEmpty ? nil : shows.map(\.item)
         )
-        // A retry can omit titles proven present by a fresh read. Couple the key
-        // to that exact remaining payload, not merely the original queue batch.
         let key = WatchlistReconciliationIdentity.credential(
             idempotencyKey + "\u{0}" + (try encoder.encode(body)).base64EncodedString()
         )

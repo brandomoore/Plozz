@@ -3,11 +3,6 @@ import CoreModels
 import AetherEngine
 import MediaTransportCore
 
-/// Probes a network file's headers through the same transport resolver and
-/// representation-bound source used by playback.
-///
-/// Uses AetherEngine's combined bounded detail probe. This remains detail-only in
-/// production; browse scans never decode media.
 public struct PlozzigenNetworkFileStreamProber: NetworkFileStreamProbing {
     private let resolver: any MediaTransportNetworkFileResolving
 
@@ -83,15 +78,11 @@ public struct PlozzigenNetworkFileStreamProber: NetworkFileStreamProbing {
             case .packetSizeLimit:
                 throw MediaTransportPreparationIncomplete.packetSizeBudget
             case .timedOut:
-                // This is the native optional-work budget report, never a
-                // transport timeout or the resolver's preparation deadline.
                 throw MediaTransportPreparationIncomplete.timeBudget
             case .invalidLimits, .invalidReaderResult, .unsupportedURL, .sourceBusy:
                 throw reason
             }
         }
-        // Do not turn an already observed incomplete/failure report into a
-        // successful partial-cache handoff when Play cancels at this boundary.
         try Task.checkCancellation()
     }
 
@@ -128,8 +119,6 @@ public struct PlozzigenNetworkFileStreamProber: NetworkFileStreamProbing {
             reader: reader,
             formatHint: Self.formatHint(for: relativePath),
             requirements: requirements,
-            // This reader belongs only to the probe. Closing latches cancellation,
-            // including cancellation racing the start of its next async read.
             interrupt: { reader.close() },
             finalShutdown: { await reader.waitForFinalShutdown() },
             operation: operation

@@ -4,9 +4,6 @@ import CoreSecureStore
 import Security
 #endif
 
-/// Persists the Last.fm session key. Follows the same pattern as the other
-/// tracker token stores (per-profile namespacing so each household profile can
-/// link its own Last.fm account).
 public protocol LastFmTokenStoring: Sendable {
     func load() -> LastFmTokens?
     func save(_ tokens: LastFmTokens) throws
@@ -15,10 +12,7 @@ public protocol LastFmTokenStoring: Sendable {
 }
 
 #if canImport(Security)
-/// Keychain-backed token store for Last.fm.
 
-/// Keychain-backed token store for LastFm, on the shared synced box so this
-/// sign-in reaches the account's other devices.
 public final class KeychainLastFmTokenStore: LastFmTokenStoring, @unchecked Sendable {
     private let box: SyncedTokenBox<LastFmTokens>
 
@@ -41,7 +35,6 @@ public final class KeychainLastFmTokenStore: LastFmTokenStoring, @unchecked Send
 }
 #endif
 
-/// In-memory token store for tests/previews.
 public final class InMemoryLastFmTokenStore: LastFmTokenStoring, @unchecked Sendable {
     private var storage: [String: LastFmTokens] = [:]
     private var namespace: String?

@@ -24,16 +24,8 @@ struct PlozziOSServersSettingsView: View {
 struct PlozziOSMyLibrariesSettingsView: View {
     let appModel: PlozziOSAppModel
     let onAddServer: () -> Void
-    /// Signs an additional user in to an already-added server. Same capability as
-    /// the tvOS "Watching as" page, in the idiom iOS uses for this screen.
     var onAddUser: (MediaServer) -> Void = { _ in }
     var parentalAccess: () -> Bool = { false }
-    /// Where this screen is being shown. Shared with tvOS, which renders the same
-    /// page in both places for the same reason — see `ProfileLibrariesScope`.
-    ///
-    /// The controls are identical; only surrounding copy and presentation differ.
-    /// Add-account actions are supplied by whichever host owns the screen, so
-    /// they remain inside Settings or profile setup instead of escaping either.
     var presentation: ProfileLibrariesScope.Presentation = .settings
 
     var body: some View {
@@ -214,17 +206,8 @@ private struct PlozziOSMyLibrariesContent: View {
         .task(id: appModel.navigationLibrariesScopeKey) {
             await loadLibraries()
         }
-        // Asks who you are on a Plex server you just switched on — the same
-        // question setup asks, at the other moment it matters. Without it,
-        // enabling a server later silently plays (and imports a watchlist) as the
-        // account owner, which is the leak the setup step exists to prevent.
-        //
-        // Presented HERE, from the screen that owns the toggle, rather than from
-        // the root: this screen is already inside a presented Settings sheet, and
-        // SwiftUI won't show a second presentation from a view that's covered —
-        // asking from the root would silently never appear.
-        //
-        // Suppressed during setup, which asks the same question inline.
+        // Enabling Plex without choosing a user can expose the owner's watchlist. Present
+        // the chooser from Settings because its sheet covers the root presenter.
         .modifier(PlozziOSServerIdentityPresenter(
             appModel: appModel, isEnabled: presentation == .settings && appModel.isSettingsPresented
                 && providerSetupRouter?.reauthenticationAccount == nil
@@ -234,9 +217,6 @@ private struct PlozziOSMyLibrariesContent: View {
     @ViewBuilder
     private func serverGroup(_ group: ServerAccountGroup) -> some View {
         SettingsSectionGroup {
-            // The whole row is the master switch: provider brand + server name on
-            // the left, the On/Off switch on the right — matching tvOS, where the
-            // server's icon and name *are* the toggle.
             Toggle(
                 isOn: Binding(
                     get: { isWatching(group) },
@@ -278,13 +258,6 @@ private struct PlozziOSMyLibrariesContent: View {
                             .plozzForeground(.secondary)
                     }
                 } else {
-                    // Checkmarks, not switches. The server above IS a switch —
-                    // one thing, on or off — while these are a multi-select
-                    // subset of it, which is what a checkmark means everywhere
-                    // else in the app (Customize Home, Theme, Display Size).
-                    // tvOS already drew them this way; a column of identical
-                    // switches here made "watch this server" and "show this
-                    // library" look like the same kind of decision.
                     ForEach(librariesForActiveIdentity(in: group)) { library in
                         libraryCheckRow(
                             library,
@@ -341,7 +314,6 @@ private struct PlozziOSMyLibrariesContent: View {
         }
     }
 
-    /// One library, as a checkmark child of its server's master switch.
     private func libraryCheckRow(_ library: ProfileLibraryChoice, isSearchTarget: Bool) -> some View {
         ProfileLibraryCheckRow(
             library: library, visibility: appModel.settings.homeVisibility,
@@ -395,12 +367,6 @@ private struct PlozziOSMyLibrariesContent: View {
         addUserButton(group)
     }
 
-    /// Signs another user in to this server.
-    ///
-    /// Always shown, including when only one user is signed in — that's precisely
-    /// the case where you can't otherwise tell the person you want is missing,
-    /// and previously the only route was adding the whole server again from the
-    /// chooser. Matches the tvOS "Watching as" page.
     @ViewBuilder
     private func addUserButton(_ group: ServerAccountGroup) -> some View {
         if group.providerKind != .mediaShare, group.providerKind != .iptv,
@@ -534,8 +500,6 @@ private struct PlozziOSMyLibrariesContent: View {
         await appModel.refreshNavigationLibraries()
     }
 
-    /// Whether every account backing this server card failed its last library
-    /// fetch (offline / unreachable).
     private func isUnreachable(_ group: ServerAccountGroup) -> Bool {
         guard let account = activeAccount(in: group) else { return false }
         return unreachableAccountIDs.contains(account.id)

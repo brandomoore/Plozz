@@ -29,27 +29,7 @@ private final class BrowseDiagnosticsFileSink: @unchecked Sendable {
     }
 }
 
-/// On-device **library-browse performance** telemetry. Samples process memory,
-/// live playback-object counts, and SMB background scan/enrichment activity on a
-/// fixed interval while a browse grid is on screen, so scroll/navigation
-/// choppiness that only manifests on real hardware (and only against SMB shares)
-/// can be attributed to a *cause* — a climbing memory footprint (leak / pressure),
-/// a running background pass (CPU/pool starvation), or neither (pure render cost).
-///
-/// Every line is tagged `PLZXMEM` under subsystem `com.plozz.app`, category
-/// `browse`. Search `PLZXMEM` in Console.app, or launch with `PLZXMEM=1` in the
-/// environment (via `DEVICECTL_CHILD_PLZXMEM=1 devicectl device process launch
-/// --console`) to mirror each line to stdout for a live off-device stream.
-///
-/// Design constraints (must hold):
-///  - **Free when off.** Gated by `PLZXMEM=1`; the sampler task early-returns and
-///    never starts when the flag is absent, so shipped/normal runs stay silent.
-///  - **Never blocks UI.** Sampling is a cheap Mach `task_info` read plus counter
-///    loads on a detached timer; nothing feeds back into rendering.
-///  - **Secret-safe.** Only counts, byte totals, and timings — never URLs/tokens.
-///  - **Linux-safe.** `OSLog` is guarded so pure logic modules still compile on CI.
 public enum BrowseDiagnostics {
-    /// Whether browse telemetry is emitted (opt-in via `PLZXMEM=1`).
     public static let isEnabled: Bool =
         ProcessInfo.processInfo.environment["PLZXMEM"] == "1"
 
@@ -58,8 +38,6 @@ public enum BrowseDiagnostics {
     #endif
     private static let fileSink = BrowseDiagnosticsFileSink(enabled: isEnabled)
 
-    /// Emits one already-formatted telemetry line (the `PLZXMEM ` prefix is added).
-    /// No-op when disabled.
     public static func emit(_ line: String) {
         guard isEnabled else { return }
         #if canImport(OSLog)
@@ -76,11 +54,6 @@ public enum BrowseDiagnostics {
         return f
     }()
 
-    /// Emits a timestamped, self-describing `event` line so the log records the
-    /// full timeline WITHOUT the tester narrating: screen changes ("screen
-    /// Home"), scan lifecycle ("scan+ id=… active=…"), etc. The current live
-    /// scan/lister counts are appended so any event can be read in context.
-    /// No-op when disabled.
     public static func event(_ what: String) {
         guard isEnabled else { return }
         let s = ShareBackgroundActivity.snapshot()
@@ -90,12 +63,6 @@ public enum BrowseDiagnostics {
         ))
     }
 
-    /// Runs a fixed-interval sampler until the returned task is cancelled (call
-    /// `.cancel()` in the browse view's `onDisappear`). No-op — returns `nil` —
-    /// when disabled, so callers add nothing when the flag is off.
-    ///
-    /// `artworkCacheStats` (optional) lets a caller with access to CoreUI's decoded
-    /// and response-byte caches report their live usage.
     public static func startSampler(
         interval: TimeInterval = 2,
         label: String,  // l10n:content — developer-facing diagnostic (browse telemetry sampler tag)
@@ -135,16 +102,6 @@ public enum BrowseDiagnostics {
         }
     }
 
-    /// Continuously measures how long it takes to hop onto the **main actor** from
-    /// a background task — a direct proxy for main-thread busyness. When the main
-    /// thread is idle the hop is ~instant; when it's jammed (SwiftUI diffing under
-    /// CPU contention from a background scan) the hop stalls, which is exactly the
-    /// "the interface lags while shares scan" symptom.
-    ///
-    /// Emits a `hitch` line whenever a single hop exceeds `hitchThresholdMs`
-    /// (annotated with the live scan/lister counts so a stall can be pinned on an
-    /// active pass), plus a rolling `mainhop` max/hitch summary every 5s. Runs for
-    /// the app lifetime; gated by `PLZXMEM=1` so shipped runs never start it.
     public static func startMainThreadHitchProbe(
         sampleInterval: TimeInterval = 0.1,
         hitchThresholdMs: Double = 100
@@ -154,8 +111,6 @@ public enum BrowseDiagnostics {
             let clockFmt = DateFormatter()
             clockFmt.dateFormat = "HH:mm:ss"
             var windowStart = DispatchTime.now()
-            // Per-5s-window accumulators, so each summary line is self-describing
-            // (idle vs. interacting phases can be told apart purely from the log).
             var samples = 0
             var sumHopMs = 0.0
             var maxHopMs = 0.0
@@ -164,8 +119,6 @@ public enum BrowseDiagnostics {
             var maxListers = 0                 // peak concurrent listings this window
             while !Task.isCancelled {
                 let t0 = DispatchTime.now()
-                // Time from t0 (off-main) until this closure actually runs ON main
-                // = how long the main thread made us wait.
                 let hopMs: Double = await MainActor.run {
                     Double(DispatchTime.now().uptimeNanoseconds &- t0.uptimeNanoseconds) / 1_000_000
                 }
@@ -203,18 +156,11 @@ public enum BrowseDiagnostics {
     }
 }
 
-/// Process-wide counters for **SMB background passes** (scan + enrichment), so the
-/// browse sampler can correlate scroll/navigation choppiness with an active
-/// catalog pass grinding on the cooperative pool. Incremented around each pass in
-/// `ProviderShare`; read via `snapshot()`. Cheap atomic-ish counters under a lock.
 public enum ShareBackgroundActivity {
     public struct Snapshot: Sendable {
         public let scans: Int
         public let enrichPasses: Int
-        /// Directory listings in flight right now, across ALL shares.
         public let activeListers: Int
-        /// High-watermark of concurrent listings since launch — reveals the true
-        /// scan parallelism (e.g. 2 shares × 4-wide pools peaking near 8).
         public let peakListers: Int
         public let artworkAssociationPasses: Int
         public let artworkAssociationAssetRows: Int
@@ -235,8 +181,6 @@ public enum ShareBackgroundActivity {
     public static func enrichStarted() { lock.lock(); activeEnrichPasses += 1; lock.unlock() }
     public static func enrichFinished() { lock.lock(); activeEnrichPasses = max(0, activeEnrichPasses - 1); lock.unlock() }
 
-    /// Bracket one directory listing (across any share) so the diagnostics can
-    /// report live + peak concurrent listings. Cheap; safe to call unconditionally.
     public static func listStarted() {
         lock.lock()
         activeListers += 1

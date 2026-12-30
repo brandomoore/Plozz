@@ -1,9 +1,5 @@
 import Foundation
 
-/// One process-level application-activity transition.
-///
-/// Revisions are monotonic. Async consumers use them to reject stale work that
-/// returns after a newer scene transition.
 public struct ApplicationActivityTransition: Sendable, Equatable {
     public let isActive: Bool
     public let revision: UInt64
@@ -14,11 +10,7 @@ public struct ApplicationActivityTransition: Sendable, Equatable {
     }
 }
 
-/// Idempotent ownership for a finite background-execution assertion.
-///
-/// `expire()` runs its callback and consumes the end action synchronously. The
-/// end action may be installed after expiration; this covers APIs whose
-/// expiration callback can race the call that returns their identifier.
+/// The OS can call the expiration handler before returning the assertion ID needed to end it.
 @MainActor
 public final class ApplicationLifecycleLease {
     private let expiration: @MainActor @Sendable () -> Void
@@ -59,12 +51,6 @@ public final class ApplicationLifecycleLease {
     }
 }
 
-/// Aggregates all SwiftUI scenes and launches each process-level lifecycle
-/// transition independently.
-///
-/// Cancelling an older task never becomes a dependency of the next transition:
-/// cancellation-insensitive network cleanup may keep draining, while foreground
-/// admission resumes immediately under a newer revision.
 @MainActor
 public final class ApplicationSceneLifecycle {
     public typealias Operation =
@@ -104,8 +90,6 @@ public final class ApplicationSceneLifecycle {
     public var isActive: Bool { currentTransition.isActive }
     public var currentRevision: UInt64 { currentTransition.revision }
 
-    /// Reconciles one authoritative connected-scene snapshot without transient
-    /// inactive states when activity moves between windows in the same update.
     @discardableResult
     public func replaceScenes(_ scenes: [UUID: Bool]) -> ApplicationActivityTransition? {
         knownSceneIDs = Set(scenes.keys)
@@ -194,8 +178,6 @@ public final class ApplicationSceneLifecycle {
         currentTask = nil
         currentLease = nil
 
-        // Reissue the local-safety path independently. It must never wait for the
-        // cancelled transition, which may still be stuck in transport teardown.
         let expirationOperation = self.expirationOperation
         Task { @MainActor [weak self] in
             guard self?.isCurrent(transition) == true else { return }

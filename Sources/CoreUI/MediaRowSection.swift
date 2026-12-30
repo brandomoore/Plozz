@@ -98,8 +98,6 @@ struct MediaRowRefreshIndicator: View {
 }
 
 extension EnvironmentValues {
-    /// Extend the first movie row's native viewport above the fold without
-    /// changing its layout or exposing artwork on the resting hero.
     @Entry package var railTopFocusClearance: CGFloat = 0
 }
 
@@ -139,8 +137,6 @@ public struct MediaRowScroll<Content: View>: View {
             .padding(.leading, leadingInset)
             .padding(.trailing, trailingInset)
             #endif
-            // Callers cancel this clearance with the shared rail offsets in layout,
-            // while focused artwork and shadows retain room to draw.
             .padding(.vertical, metrics.railShadowClearance)
             #if os(tvOS)
             .padding(.top, topFocusClearance)
@@ -159,8 +155,6 @@ public struct MediaRowScroll<Content: View>: View {
 
     @ViewBuilder
     private func stack(spacing: CGFloat) -> some View {
-        // A bounded rail already owns its visible window. An outer lazy
-        // stack forces realization during UIKit's focus search.
         if windowed {
             HStack(spacing: spacing) { content }
         } else {
@@ -169,7 +163,6 @@ public struct MediaRowScroll<Content: View>: View {
     }
 }
 
-/// Shared rail chrome; scrolling cards and compact recovery content own their bodies.
 public struct MediaRowSection<Content: View>: View {
     private let title: Text?
     private let leadingInset: CGFloat

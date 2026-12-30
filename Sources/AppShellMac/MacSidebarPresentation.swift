@@ -26,9 +26,6 @@ final class MacSidebarPresentation {
         if fittingWidth != nil { settleAfterLayout(after: .milliseconds(50)) }
     }
 
-    // AppKit animates the divider independently of the SwiftUI transaction.
-    // If the split is constrained or never moves, release the estimate once
-    // geometry stops changing instead of waiting forever for an exact match.
     private func settleAfterLayout(after delay: Duration) {
         resizeSettlement?.cancel()
         resizeSettlement = Task { @MainActor [weak self] in
@@ -66,14 +63,12 @@ final class MacSidebarPresentation {
     @ObservationIgnored private var atEdge = false
 
     func toggle(reduceMotion: Bool = false) {
-        // AppKit ignores a second column change before the divider settles.
+        // AppKit ignores a second column change until the divider settles.
         if isPinning || fittingWidth != nil {
             queuedReduceMotion = queuedReduceMotion == nil ? reduceMotion : nil
             return
         }
         let target: NavigationSplitViewVisibility = columns == .detailOnly ? .all : .detailOnly
-        // AppKit moves both columns together. Fit Home cards once, not at every
-        // intermediate divider position, and let any live resize take over.
         if !reduceMotion, let full = windowWidth, let detailWidth, full > width {
             let end = target == .all ? full - width : full
             if abs(detailWidth - end) >= 0.5 {
@@ -82,11 +77,9 @@ final class MacSidebarPresentation {
             }
         }
         if isPeeking && !reduceMotion {
-            // Dock the visible panel while the split view makes room underneath it.
             withAnimation(.easeInOut(duration: Self.duration), completionCriteria: .removed) {
                 isPinning = true
             } completion: {
-                // Keep glass behind the list until the page has moved clear.
                 withAnimation(.easeOut(duration: 0.12), completionCriteria: .removed) {
                     self.isDocked = true
                 } completion: {
@@ -113,7 +106,6 @@ final class MacSidebarPresentation {
         } else if point.x > width + Self.inset {
             dismissPeek()
         }
-        // Escape at the edge must not reopen the panel on the next vertical move.
         atEdge = insideEdge
     }
 
@@ -151,7 +143,6 @@ struct MacSidebarDock: View {
     }
 }
 
-// Keep native keyboard selection, but let the row paint its own highlight on glass.
 struct MacSidebarSelectionStyle: NSViewRepresentable {
     func makeNSView(context: Context) -> Marker { Marker() }
     func updateNSView(_ view: Marker, context: Context) {}
@@ -238,7 +229,6 @@ struct MacSidebarHeader: View {
     }
 }
 
-// Keep the standard window actions and accessibility roles without reparenting titlebar views.
 struct MacSidebarWindowButton: NSViewRepresentable {
     let kind: NSWindow.ButtonType
 
@@ -247,7 +237,6 @@ struct MacSidebarWindowButton: NSViewRepresentable {
         guard let standard = NSWindow.standardWindowButton(kind, for: mask) else {
             preconditionFailure("Expected a standard titlebar button for \(kind)")
         }
-        // Standard window buttons can repaint their colored bezel when the window becomes key.
         let button = NSButton()
         button.isBordered = false
         button.title = ""
@@ -280,7 +269,6 @@ struct MacSidebarWindowButton: NSViewRepresentable {
     }
 }
 
-// Reserve titlebar space without covering the sidebar's own window buttons.
 struct MacSidebarToolbarInset: NSViewRepresentable {
     let width: CGFloat
     let search: MacSearchField?
@@ -294,7 +282,6 @@ struct MacSidebarToolbarInset: NSViewRepresentable {
         override func layout() {
             super.layout()
             guard let field, let window else { return }
-            // AppKit offsets leading accessories differently for each toolbar style.
             let center = convert(NSPoint(x: window.frame.width / 2, y: 0), from: nil)
             let height: CGFloat = 36
             field.frame = CGRect(x: center.x - fieldWidth / 2, y: (MacSidebarHeader.height - height) / 2,
@@ -305,8 +292,8 @@ struct MacSidebarToolbarInset: NSViewRepresentable {
             guard !forwardingHit, let hit = super.hitTest(point) else { return nil }
             guard hit === self else { return hit }
             guard let content = window?.contentView, let parent = superview else { return nil }
-            // AppKit can visit this accessory again while looking for the
-            // sidebar controls underneath it. Pass through on that second visit.
+            // AppKit can reenter this accessory while looking for the sidebar controls
+            // beneath it. Pass through on the second visit.
             forwardingHit = true
             defer { forwardingHit = false }
             return content.hitTest(parent.convert(point, to: content.superview))
@@ -339,7 +326,6 @@ struct MacSidebarToolbarInset: NSViewRepresentable {
                 accessory.layoutAttribute = .leading
                 accessory.view = spacer
             }
-            // Reattach to update the toolbar hit region, preserving the active editor.
             let editor = window.firstResponder as? NSTextView
             let field = editor?.delegate as? NSSearchField
             let selection = field?.isDescendant(of: spacer) == true ? editor?.selectedRange() : nil
@@ -419,7 +405,6 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
                     let fieldWidth = min(325, max(120, proxy.size.width - 2 * margin))
                     let field = MacSearchField(query: $search.query, focusRequest: search.focusRequest,
                                                prompt: prompt, size: .large, focusOnMount: search.query.isEmpty)
-                    // The unified toolbar supplies its own leading margin and tracks the pinned divider.
                     let inset = controlsWidth - MacSidebarHeader.leadingInset
                     MacSidebarToolbarInset(width: showsSearch ? (proxy.size.width + fieldWidth) / 2 : inset,
                                            search: showsSearch ? field : nil, fieldWidth: fieldWidth)
@@ -458,7 +443,6 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     }
 
     private func reveal(_ visible: Bool) {
-        // Keep the live list mounted until the slide finishes, including on Escape.
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22), completionCriteria: .removed) {
             revealed = visible
         } completion: {

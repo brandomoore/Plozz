@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Samples a bounded window, retaining the server's order within that window.
 public enum HeroCollectionLoader {
     public static func load(
         selection: HeroCollectionSelection,

@@ -5,9 +5,6 @@ import CoreUI
 import FeatureAuthCore
 import ProviderPlex
 
-/// TV-friendly Plex sign-in screen: shows the big link code with a live expiry
-/// timer, then (if the account has several servers) a server picker. Mirrors
-/// `QuickConnectView`'s structure so both providers feel consistent.
 public struct PlexLinkView: View {
     @State private var viewModel: PlexAuthViewModel
     private let onCancel: () -> Void
@@ -15,12 +12,7 @@ public struct PlexLinkView: View {
     @FocusState private var focused: Control?
     private enum Control: Hashable { case cancel, retry, continueServers }
 
-    /// Which servers are checked on the multi-select step. Lifted here (from the
-    /// old `ServerList`) so the Continue button can live beside Cancel in the
-    /// shared footer and share this focus scope.
     @State private var selectedServerIDs = Set<String>()
-    /// Drives the "start over?" confirmation before a cancel that would abandon
-    /// the in-progress sign-in.
     @State private var showCancelConfirm = false
 
     public init(
@@ -36,10 +28,6 @@ public struct PlexLinkView: View {
         onCancel()
     }
 
-    /// Cancel, but confirm first on the server-select step — the user has signed
-    /// in and picked servers there, so a stray Menu press / Cancel shouldn't
-    /// silently throw the sign-in away and start over. Earlier steps (waiting on
-    /// the code, loading) back out immediately.
     private func requestCancel() {
         if case .selectingServer = viewModel.phase {
             showCancelConfirm = true
@@ -53,8 +41,6 @@ public struct PlexLinkView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // As low as we can sit without entering tvOS's overscan/no-go zone:
-            // ~40pt above the inner edge of the safe area.
             controls
         }
         .padding(.horizontal, 60)
@@ -115,8 +101,6 @@ public struct PlexLinkView: View {
     @ViewBuilder
     private var controls: some View {
         if case let .selectingServer(servers) = viewModel.phase {
-            // Continue (default focus) stacked above Cancel, matching the other
-            // onboarding steps. Cancel here abandons the whole add, so confirm.
             VStack(spacing: 16) {
                 Button {
                     viewModel.selectServers(servers.filter { selectedServerIDs.contains($0.id) })
@@ -205,9 +189,6 @@ struct TVAccountLinkInstructions<Accessory: View>: View {
     }
 }
 
-/// Multi-select picker shown when a Plex account can reach more than one server.
-/// Mirrors the Settings checklist affordance: tap a row to toggle its checkmark.
-/// The Continue/Cancel buttons live in the hosting view's footer.
 private struct ServerList: View {
     let servers: [PlexServerCandidate]
     @Binding var selected: Set<String>
@@ -217,8 +198,6 @@ private struct ServerList: View {
             Text("Choose your servers")
                 .font(.title).bold()
 
-            // Clipped scroll wrapped in a card (matching Settings). Inner gutters
-            // give the row focus fill/shadow room so it isn't clipped by the card.
             PlozzScrollCard {
                 ScrollView {
                     VStack(spacing: 12) {
@@ -249,9 +228,6 @@ private struct ServerList: View {
     }
 }
 
-/// One selectable server row. The checkmark reads the shared row-focus
-/// environment so it inverts on a focused card (black check on the white dark
-/// mode card / white check on the black light mode card) instead of vanishing.
 private struct ServerCheckRow: View {
     let name: String
     let subtitle: String   // l10n:content — server description from plex.tv
@@ -285,6 +261,4 @@ private struct ServerCheckRow: View {
     }
 }
 
-/// Animated ring that depletes over the life of the current code, mirroring the
-/// Quick Connect countdown.
 #endif

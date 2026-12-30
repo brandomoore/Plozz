@@ -5,10 +5,6 @@ import CoreModels
 import FeatureHome
 import FeatureSettings
 
-/// Loads the full set of libraries across every active account for the Settings
-/// "Home Libraries" checklist. Lives in the composition root because it drives
-/// the provider-agnostic `HomeAggregator`; `FeatureSettings` only ever sees the
-/// resulting `[AggregatedLibrary]` data, never a provider.
 @MainActor
 @Observable
 final class LibraryDiscoveryModel {
@@ -20,8 +16,6 @@ final class LibraryDiscoveryModel {
     private var loadGeneration = UUID()
     private let navigationDiscovery = NavigationLibraryDiscovery()
 
-    /// Settings and navigation consume the same current-scope answer, without
-    /// making the Settings root observe the detail pages' loading state.
     func refreshNavigationLibraries(
         from accounts: [ResolvedAccount],
         expectedAccountIDs: Set<String> = [],
@@ -48,9 +42,6 @@ final class LibraryDiscoveryModel {
         return !navigation.contentLibraries.isEmpty || discovered.unreachableAccountIDs.isEmpty
     }
 
-    /// Discovers libraries across `accounts`, resiliently, WITHOUT publishing any
-    /// state, reporting which accounts were unreachable. The Settings path uses
-    /// this to write results into a `DiscoveredLibrariesStore`.
     func libraryDiscovery(
         from accounts: [ResolvedAccount], expectedAccountIDs: Set<String> = []
     ) async -> HomeAggregator.LibraryDiscovery {
@@ -63,17 +54,10 @@ final class LibraryDiscoveryModel {
         HomeAggregator.cachedLibraries(from: accounts)
     }
 
-    /// Discovers libraries across `accounts`, resiliently, WITHOUT publishing any
-    /// state. The Settings path uses this to write results into a
-    /// `DiscoveredLibrariesStore` instead — so a Settings-appearance reload never
-    /// churns an observable the Settings ROOT list reads (which, mid tab
-    /// focus-flip, caused the `setToViewXFlippedScreenShot:` use-after-free).
     func libraries(from accounts: [ResolvedAccount]) async -> [AggregatedLibrary] {
         await aggregator.libraries(from: accounts)
     }
 
-    /// Discovers libraries across `accounts`, resiliently. Always reloads so the
-    /// checklist reflects servers added/removed since it was last opened.
     func load(
         from accounts: [ResolvedAccount], expectedAccountIDs: Set<String> = [],
         isCurrent: () -> Bool = { true }

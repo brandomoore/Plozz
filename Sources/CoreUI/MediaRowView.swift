@@ -4,17 +4,7 @@ import SwiftUI
 import CoreModels
 import CoreNetworking
 
-/// A horizontally-scrolling, focusable row of media cards with a title.
-/// Reused by Home (Continue Watching, Latest) and detail (episodes, related).
-/// The one definition of a rail heading's type.
-///
-/// Shared so a skeleton standing in for a rail can reserve exactly the height the
-/// real heading will take. A placeholder that guesses is a placeholder that
-/// shifts the page when the content lands.
 public enum PlozzRailTitle {
-    /// The platform's own section header, not a tvOS size shrunk down.
-    /// tvOS metrics resolve viewing-distance sizing and system text size;
-    /// iOS uses its native Dynamic Type title.
     public static func font(sectionHeaderFontSize: CGFloat) -> Font {
         #if os(tvOS)
         return .system(size: sectionHeaderFontSize, weight: .bold)
@@ -29,12 +19,10 @@ private struct MediaRowHeaderTrailingInsetKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// One explicit entry request scoped to a single detail rail.
     @Entry package var firstCardFocusRequest: UUID?
 }
 
 public extension EnvironmentValues {
-    /// Title-safe space restored by a page whose artwork ignores the trailing safe area.
     var mediaRowHeaderTrailingInset: CGFloat {
         get { self[MediaRowHeaderTrailingInsetKey.self] }
         set { self[MediaRowHeaderTrailingInsetKey.self] = newValue }
@@ -131,8 +119,6 @@ extension EnvironmentValues {
     @Entry public var plozzStagedPosterShelf: StagedPosterShelf? = nil
 }
 
-/// One native row host, not a remembered card index. SwiftUI focus may briefly
-/// be nil on a fast hold, or return to a different index after vertical travel.
 @MainActor
 public final class StagedPosterShelf {
     private var physicalDirection: Int?
@@ -158,8 +144,8 @@ public final class StagedPosterShelf {
     public func record(
         _ heading: UIFocusHeading, from previous: (any UIFocusItem)?, to next: (any UIFocusItem)?, in shelf: UIView
     ) {
-        // At the lazy edge UIKit can transfer focus from a virtual item to its
-        // realized button before the row consumes the original heading.
+        // At a lazy edge UIKit can transfer focus from a virtual item to its button before
+        // the row consumes the original direction.
         if heading.isEmpty, physicalDirection != nil, let previous, let next,
            shelf.contains(previous), shelf.contains(next) { return }
         physicalDirection = nil
@@ -191,8 +177,6 @@ public struct MediaRowView: View {
     @Environment(\.plozzCardFocusStyle) private var focusStyle
     private var observesPosterFocus: Bool {
         #if os(tvOS)
-        // Callback-only Home rows can use the poster's existing focus event.
-        // A placeholder handoff or an explicit focus request needs a writable binding.
         isLegacyShowcase && !voiceOver && focusStyle.usesSystemEffect && cardStyle == .borderless
             && initialFocusID == nil && !tracksLoadingFocus && !usesFocusEntryGate
             && presentation != .episodeColumn && onRefocusComplete == nil
@@ -205,8 +189,8 @@ public struct MediaRowView: View {
     }
     private var usesResumeWindow: Bool {
         #if os(tvOS)
-        // Home opts into row browsing even without a See All card. On every
-        // hardware tier, recycling the button that began a hold ends native repeats.
+        // Recycling the button where a directional hold starts stops native repeats on
+        // every hardware tier.
         showsResumeChip && (usesRowBrowsing || isLegacyShowcase)
             && !voiceOver && !hasWidePersonalVideoSlots && defaultFocusID == nil
         #else
@@ -239,80 +223,28 @@ public struct MediaRowView: View {
         }
     }
 
-    /// Pre-built: a row heading is either a row-kind name (copy) or a library
-    /// name (provider content), and only the caller knows which. `nil` renders no
-    /// heading (previously spelled as an empty string).
     private let title: Text?
     private let onSeeAll: (() -> Void)?
     private let loadingPlaceholderCount: Int
-    /// Gives the first pending Home row a visible waiting destination. Other
-    /// skeletons stay inert; data arriving below must not choose initial focus.
     private let reservesLoadingFocus: Bool
     private let episodeEntry: MediaRowEpisodeEntry?
-    /// Row contents, guaranteed to hold each `id` once.
-    ///
-    /// `ForEach` over `Identifiable` requires unique ids; duplicates are
-    /// undefined behaviour and render as a blank slot where a card should be —
-    /// the row reserves space for the repeat and then draws nothing in it.
-    ///
-    /// This is reachable in normal use, not a theoretical guard. Two media shares
-    /// can point at the *same* storage — the same server over NFS and over SMB,
-    /// say — and identical relative paths then produce identical catalog ids.
-    /// Cross-server merging unions by external identity (TMDb and the like), so
-    /// until enrichment has supplied those ids it has nothing to match on and
-    /// both copies survive into the row.
+    /// Shares of the same storage can yield duplicate catalog IDs before enrichment supplies
+    /// IDs for merging. Duplicate ForEach IDs can leave blank slots.
     package let items: [MediaItem]
     private let liveChannels: [HomeLiveTVChannel]
     private let onLiveChannelFocused: ((HomeLiveTVChannel) -> Void)?
     private let presentation: Presentation
     private let artworkPolicy: CardArtworkPolicy
     private let spoilerSettings: SpoilerSettings
-    /// Identify each card by its show — the show's artwork with its logo over it
-    /// — rather than by the item's own thumbnail. Continue Watching opts in.
     private let showsSeriesArtwork: Bool
-    /// When set, the row scrolls to and moves focus onto the matching item the
-    /// first time it appears (used by series/season detail to surface the
-    /// "next up" episode). `nil` keeps the platform's default focus behaviour.
     private let initialFocusID: String?
     @Environment(\.firstCardFocusRequest) private var firstCardFocusRequest
-    /// When set, the row scrolls so the matching item is leading-aligned the first
-    /// time it appears, **without** moving focus onto it. Used when focus should
-    /// stay elsewhere (e.g. the hero's Play button) while the row is still
-    /// pre-positioned at a chosen episode. Ignored when `initialFocusID` is set.
     private let initialScrollID: String?
-    /// When set, the matching item becomes the row's *default focus* — the card
-    /// focus lands on when focus first moves **into** the row from outside (e.g.
-    /// pressing down from the hero Play button), regardless of which card is
-    /// geometrically nearest. Used so the episode the Play button resumes is the
-    /// one focused on entry, even when it's far down a long season.
     private let defaultFocusID: String?
-    /// Bumped by the parent whenever focus moves to a sibling control *above* the
-    /// row (e.g. the season tab bar). This is the deterministic signal that focus
-    /// has genuinely left the row, so the entry gate re-arms *only* here — never by
-    /// inferring "focus left" from a transient `nil`, which a fast horizontal hold
-    /// produces constantly (the focused card is recycled between frames) and which
-    /// would otherwise disable cards mid-browse and strand the focus indicator.
     private let focusResetToken: Int
-    /// Bumped to actively move focus back onto this row's gate target (the card
-    /// focus was last on). Used when returning from a pushed page: tvOS restores
-    /// focus by geometry and can land anywhere, so the row has to reclaim it
-    /// rather than merely re-arm its entry gate.
-    /// Whether another page is currently covering this row's page. On the way in
-    /// the row snapshots the card focus was on; on the way out it restores focus
-    /// to that snapshot, because tvOS hands focus to the page's hero instead and
-    /// can overwrite the row's live memory in the process.
     private let isCovered: Bool
-    /// Called once the row has finished reclaiming focus, so the caller can stop
-    /// suppressing the side effects of the system's own focus moves.
     private let onRefocusComplete: (() -> Void)?
-    /// Leading inset for the row's title and first card. Defaults to the standard
-    /// screen padding (Home rows); detail pages pass the larger hero leading
-    /// padding so the row aligns with the hero text above it.
     private let leadingInset: CGFloat
-    /// How far the navigation chrome insets page content. Added to `leadingInset`
-    /// so the row's FIRST card clears the rail, while the scroll viewport still
-    /// spans the full width — which is what lets cards scroll *under* the rail and
-    /// fade out there instead of being cut off at a narrowed viewport edge.
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     @Environment(\.plozzCardCaptionsHidden) private var captionsHidden
     @Environment(\.plozzContinueWatchingCaptionsHidden) private var continueWatchingCaptionsHidden
@@ -323,7 +255,6 @@ public struct MediaRowView: View {
         if showsSeriesArtwork { return !artworkCaptionsHidden }
         return !(presentationArtworkPolicy.area == .continueWatching ? continueWatchingCaptionsHidden : captionsHidden)
     }
-    /// Keeps branch-specific masking completely out of native navigation styles.
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
     #if os(tvOS)
     @Environment(\.mediaRowHeaderTrailingInset) private var pageTrailingSafeInset
@@ -332,10 +263,6 @@ public struct MediaRowView: View {
     @State private var trailingSafeInset: CGFloat = 0
     #endif
 
-    /// Extra scroll margin beyond the fade, so a FOCUSED card — which grows
-    /// outward past its layout frame — still parks entirely clear of the feather.
-    /// Parking a card exactly at the fade's end looks correct at rest and clipped
-    /// the moment it takes focus, which is the symptom this exists to prevent.
     private var focusLiftAllowance: CGFloat { 28 }
     private let onSelect: (MediaItem) -> Void
     #if os(iOS)
@@ -350,34 +277,16 @@ public struct MediaRowView: View {
     }
     #endif
     private let onPlay: ((MediaItem) -> Void)?
-    /// When `true`, selecting a card starts playback immediately, so its cards
-    /// show the resume chip (play glyph + progress bar + time). Threaded to
-    /// `PosterCardView.playsOnSelect`.
     private let playsOnSelect: Bool
-    /// Shows resume progress when selection opens details rather than playing.
     private let showsResumeChip: Bool
-    /// Called whenever focus moves onto a card (with that item). Used by series
-    /// detail to mirror the focused episode into the page hero. When set, every
-    /// card becomes individually focus-tracked.
     private let onFocusChange: ((MediaItem?) -> Void)?
-    /// Fires synchronously when focus reaches any card in the row. Unlike
-    /// `onFocusChange`, this is not settle-debounced and is intended for lightweight
-    /// cosmetic state such as the series hero recede.
     private let onFocusEntered: (() -> Void)?
-    /// Fires synchronously every time focus lands on a card, with no settle
-    /// debounce and no once-per-entry gate. For layout that has to follow focus
-    /// immediately, such as a Home that pins the focused row.
     private let onCardFocused: ((MediaItem) -> Void)?
     private let onItemExposed: ((MediaItem) -> Void)?
     private let isExposureActive: Bool
-    /// Optional cue drawn on selected card kinds (e.g. a Related row
-    /// marks sequels/spin-offs as "Continues"). The row owns card construction,
-    /// so callers need this seam rather than rebuilding the whole rail.
     private let statusCue: ((MediaItem) -> Text?)?
     private var captionSubtitle: ((MediaItem) -> LocalizedStringResource?)?
-    /// Cards retained by a stale Watchlist row after their removal was accepted.
     private let pendingRemovalIDs: Set<String>
-    /// Stable lookup tables so focus/prefetch hot paths avoid repeated linear scans.
     private let itemIDSet: Set<String>
     private let itemIndexByID: [String: Int]
     private let itemByID: [String: MediaItem]
@@ -388,18 +297,14 @@ public struct MediaRowView: View {
     private static let resumeWindowStep = 4
     private var resumeAnchorIndex: Int {
         guard let anchor = resumeWindowAnchor else { return 0 }
-        // Removing the anchor leaves the scroll offset in place. Keep its
-        // neighbours mounted there instead of rendering only the first screen.
         return itemIndexByID[anchor.id] ?? min(anchor.index, max(0, items.count - 1))
     }
     private var resumeWindowCenter: Int {
         let anchor = resumeAnchorIndex
-        // A history refresh can reorder the focused item while its detail is open.
         if let id = coveredFocusID ?? activity.lastFocusedID, let index = itemIndexByID[id],
            abs(index - anchor) >= Self.resumeWindowStep { return index }
         return anchor
     }
-    /// The card focus was on when this row's page was covered — see `isCovered`.
     @State private var coveredFocusID: String?
     @Namespace private var episodeEntrySpace
     @PlozzCardFocus private var entryPlaceholderFocused: Bool
@@ -576,11 +481,6 @@ public struct MediaRowView: View {
         self.showsResumeChip = showsResumeChip
         self.onPlay = onPlay
         self.onSelect = onSelect
-        // Every derived table is built from the DEDUPED array, never from the
-        // caller's. Building them from the original left indices pointing at
-        // pre-collapse offsets — with [A, A, B], B rendered at 1 but was recorded
-        // at 2, which aborted artwork prefetch — and `byID` holding the *discarded*
-        // duplicate, so focusing the surviving card reported the wrong item.
         self.itemIDSet = Set(uniqueItems.map(\.stablePresentationID))
         var indexByID: [String: Int] = [:]
         var byID: [String: MediaItem] = [:]
@@ -592,8 +492,6 @@ public struct MediaRowView: View {
         self.itemByID = byID
     }
 
-    /// Whether each card needs an individual focus binding installed — required
-    /// to move the resume window, drive initial/default focus or update the hero.
     private var tracksFocus: Bool {
         usesResumeWindow || tracksLoadingFocus || episodeEntry != nil || MediaRowFocusPolicy.observesFocus(
             initialFocusID: initialFocusID,
@@ -603,19 +501,10 @@ public struct MediaRowView: View {
         )
     }
 
-    /// Focus observation and directional entry gating are separate concerns.
-    /// A callback-only row needs per-card bindings, but must retain tvOS's normal
-    /// column-aligned navigation rather than becoming a remembered focus section.
     private var usesFocusEntryGate: Bool {
         episodeEntry != nil || MediaRowFocusPolicy.usesEntryGate(defaultFocusID: defaultFocusID)
     }
 
-    /// The card the entry gate targets: the card focus last settled on in this row
-    /// once the user has browsed (`entryTargetID`, synced from `lastFocusedID`
-    /// only when the gate is armed), otherwise the externally supplied
-    /// `defaultFocusID` (the resume/came-in episode). Reading `entryTargetID`
-    /// rather than `lastFocusedID` keeps horizontal browsing from invalidating
-    /// `MediaRowView.body` while the gate is inactive.
     private var gateTarget: String? {
         guard usesFocusEntryGate else { return nil }
         if episodeEntry != nil {
@@ -631,27 +520,13 @@ public struct MediaRowView: View {
         return defaultFocusID
     }
 
-    /// Whether the row restricts entry focus to a single target card — only when a
-    /// `gateTarget` is set *and* it exists in the row. We keep that card scrolled
-    /// into view whenever the row isn't engaged (see `handleFocusChange` /
-    /// `onChange(of: defaultFocusID)`), so it's always realised in the lazy stack
-    /// and the row never becomes unreachable while the others are disabled.
     private var gatesFocus: Bool {
         guard let gateTarget else { return false }
         return itemIDSet.contains(gateTarget)
     }
 
-    /// While the row is gated and not yet engaged, every card *except* the target
-    /// is removed from the focus system, so focus entering the row can only ever
-    /// land on the target — no transient highlight on the geometrically-nearest
-    /// card. `PosterCardView` ignores `isEnabled`, so this affects focusability
-    /// only, never appearance.
     private func cardIsDisabled(_ item: MediaItem) -> Bool {
         if episodeEntry?.isEnabled == false { return true }
-        // While the page is covered, the only focusable card is the one focus
-        // will be restored to. The system re-establishes focus by geometry as
-        // the page reappears, and leaving the other cards focusable let it land
-        // on one of them (or the row below) visibly before we corrected it.
         if let coveredFocusID {
             return item.stablePresentationID != coveredFocusID
         }
@@ -661,37 +536,12 @@ public struct MediaRowView: View {
                 return item.stablePresentationID != gateTarget
             }
         }
-        // The gate stops disabling cards for good once the row has been browsed.
-        //
-        // Disabling exists ONLY to avoid a transient highlight on the
-        // geometrically-nearest card as focus enters the row; the real targeting
-        // is `handleFocusChange` redirecting to `gateTarget`, which still runs on
-        // every re-entry. So the cost of dropping it is cosmetic, and the cost of
-        // keeping it turned out not to be.
-        //
-        // Keying it on `focusEngaged` was the bug. That flag is reset by
-        // `focusResetToken`, which the page bumps on season-bar and hero focus
-        // events — and during a fast horizontal hold `focusedID` blips to nil
-        // between cards (see `handleFocusChange`). A bump landing in one of those
-        // blips disabled every card but the target WHILE THE USER WAS BROWSING:
-        // tvOS lost its focus candidate, scrambled for focusable content, and the
-        // lazy stack realised from the beginning. Measured on device: holding LEFT
-        // from #114 walked to #109, then the row teleported to #0...#4 and the
-        // gate dragged it back — the "bounce".
-        //
-        // `hasBrowsedSinceTargetChange` only ever resets at the discrete moments
-        // the row is genuinely re-entered from scratch (a new `defaultFocusID`,
-        // i.e. season switch or open), so no token churn can revive the gate
-        // under the user.
         return gatesFocus
             && !activity.focusEngaged
             && !activity.hasBrowsedSinceTargetChange
             && item.stablePresentationID != gateTarget
     }
 
-    /// First occurrence wins, order otherwise preserved: callers have already
-    /// sorted these (Recently Added by date, Continue Watching by progress), so
-    /// the survivor must be the one the ordering chose.
     public static func uniqued(_ items: [MediaItem]) -> [MediaItem] {
         var seen = Set<String>()
         return items.filter {
@@ -699,9 +549,6 @@ public struct MediaRowView: View {
         }
     }
 
-    /// One stable collection for a row or grid boundary. Real items retain their
-    /// presentation identity, duplicates collapse first-wins, and placeholders are
-    /// siblings rather than being repeated once per item.
     public static func presentationElements(
         items: [MediaItem],
         loadingPlaceholderCount: Int
@@ -712,9 +559,6 @@ public struct MediaRowView: View {
         )
     }
 
-    /// Builds presentation elements from items that were already deduplicated
-    /// upstream (e.g. in `MediaRowView.init`), avoiding a redundant second
-    /// `uniqued(_:)` pass on every `body` evaluation.
     static func presentationElementsFromUniqueItems(
         _ uniqueItems: [MediaItem],
         loadingPlaceholderCount: Int
@@ -792,24 +636,16 @@ public struct MediaRowView: View {
                                 )
                                 .background { MediaRowPressOrigin(activity: activity) }
                             } else if usesResumeWindow {
-                                // Crossing a lazy group can consume a remote press on its
-                                // focus filler. Keep both neighbours in one stable stack
-                                // and reserve the exact scroll width of the omitted cards.
                                 let center = resumeWindowCenter
                                 let width = cardSlotWidth
                                 let spacing = layoutMetrics.cardSpacing
                                 let pitch = width + spacing
-                                // Keep a viewport on either side even just before a
-                                // window shift, when focus can reverse at either edge.
                                 let slots = MediaRailLayout.wholeCards(
                                     available: sizingViewportWidth ?? rowViewportWidth,
                                     preferredSlot: width, spacing: spacing, rounding: .up, peekWidth: 0
                                 )
                                 let radius = slots + Self.resumeWindowStep
                                 let start = max(0, center - radius)
-                                // Until the first horizontal shift there is no
-                                // reverse travel to cover. Include the clipped
-                                // poster and one real target just beyond it.
                                 let initial = max(Self.resumeWindowStep + 1, slots + 1)
                                 let end = min(elements.count, center == 0 && resumeWindowAnchor == nil
                                     ? initial : center + radius)
@@ -863,8 +699,9 @@ public struct MediaRowView: View {
                             * (cardSlotWidth + layoutMetrics.cardSpacing)
                     )
                     #if os(tvOS)
-                    // On tvOS 26, an underfilled RTL scroll view can report its content
-                    // width as the container width, shrinking the cards on every layout.
+                    // On tvOS 26 an underfilled right-to-left scroll view can
+                    // report content width as container width, shrinking cards
+                    // on each layout pass.
                     .onGeometryChange(for: CGFloat.self) { geometry in
                         geometry.size.width
                     } action: { _, width in
@@ -874,8 +711,6 @@ public struct MediaRowView: View {
                     #endif
                     #if os(tvOS)
                     .modifier(HomeRowPreviewScrollViewport())
-                    // Native Showcase posters report directly to their rail.
-                    // Keep Play/Pause on that same focus path, not the skipped card wrapper.
                     .onPlayPauseCommand(perform: observesPosterFocus && onPlay != nil ? playFocusedPoster : nil)
                     #endif
                     .padding(.top, layoutMetrics.railTopClearanceOffset)
@@ -941,51 +776,13 @@ public struct MediaRowView: View {
                         pendingEntryHandoff = false
                         activity.focusEngaged = false
                         alignedEntryTarget = nil
-                        // The next measured layout reveals an offscreen target.
-                        // Re-entry must not leading-align an already-visible card.
                     }
-                    // The navigation gutter is the scroll view's SAFE AREA — the
-                    // same mechanism that lets a row scroll under the system tab bar
-                    // on tvOS, and the reason that has never needed any of this.
-                    //
-                    // A safe area is the one inset the focus engine parks a focused
-                    // card against, while the viewport stays full width so the card
-                    // still DRAWS in the gutter on its way past and can be feathered
-                    // there. Padding inside the stack scrolls away; `contentMargins`
-                    // is ignored by focus scrolling (only the first card landed);
-                    // insetting the viewport puts the gutter outside the scroll view
-                    // entirely, so it either hard-cuts or the engine scrolls cards
-                    // back in. The safe area is the only one that does all three.
-                    // Section the whole rail VIEWPORT (the full-width horizontal
-                    // ScrollView) — NOT the scrolled inner LazyHStack — but ONLY for
-                    // the gated single-target flow (the episode rail). tvOS only enters
-                    // a focus section if part of its FRAME sits in the swipe's path, and
-                    // then forwards focus to the section's sole enabled focusable
-                    // regardless of where that card is scrolled. On the inner LazyHStack
-                    // the section only spanned the scrolled/visible cards, so pressing
-                    // DOWN from a horizontally-distant season chip found no rail geometry
-                    // in its corridor and either missed the target (landing on the cast
-                    // avatar below) or didn't move at all when the target was scrolled to
-                    // the opposite side. At the ScrollView level the section is the full,
-                    // static viewport width — directly below the season bar for every
-                    // chip position — so DOWN reliably reaches the gated target wherever
-                    // it sits (last far-right, first far-left, or middle), with no
-                    // repositioning. This mirrors the season bar's own ScrollView-level
-                    // `.focusSection()` (which makes UP work the same way) and the hero
-                    // action row (commit eddd937e). Ordinary rows leave this inner
-                    // viewport unsectioned so vertical navigation
-                    // keeps tvOS's column-aligned X-projection (the "focus jumps to the
-                    // opposite side" bug, commit f812fe64). Showcase bridges empty
-                    // gutters to the nearest edge card with native focus guides.
+                    // tvOS only enters a focus section in the swipe path. Put
+                    // it on the full viewport so Down from any season reaches
+                    // the gated episode, not on the moving stack.
                     .focusSectionIf(gatesFocus || episodeEntry != nil)
                     .navigationEntryFocus(reservesLoadingFocus && !items.isEmpty ? .content : nil)
                     .onAppear { applyInitialFocus(using: proxy) }
-                    // The opening alignment usually CAN'T run on first layout: a
-                    // season page loads its episodes asynchronously, so `onAppear`
-                    // fires with an empty row and the target not yet in `itemIDSet`.
-                    // Retry when the items land, otherwise the row simply opens
-                    // un-aligned and the target only snaps into place much later,
-                    // when focus leaves and the re-entry scroll runs.
                     .onChange(of: itemIDSet) { previous, _ in
                         if reservesLoadingFocus, previous.isEmpty, loadingCardFocused,
                            let first = items.first?.stablePresentationID {
@@ -997,10 +794,6 @@ public struct MediaRowView: View {
                         handleFocusChange(to: newValue, using: proxy)
                     })
                     .onChange(of: defaultFocusID) { _, newTarget in
-                        // The supplied target changed (e.g. switching seasons). Drop
-                        // any remembered focus from the previous set, re-arm the gate,
-                        // and bring the new target into view so it's realised and is
-                        // the only focusable card on the next entry.
                         let remembersCurrentRow = episodeEntry != nil
                             && activity.lastFocusedID.map(itemIDSet.contains) == true
                         if remembersCurrentRow, episodeEntry?.isActive == false { return }
@@ -1017,14 +810,6 @@ public struct MediaRowView: View {
                         if remembersCurrentRow { return }
                         guard let target = episodeEntry != nil ? gateTarget : newTarget,
                               itemIDSet.contains(target) else { return }
-                        // Hard-align rather than going through `scrollToIfNeeded`.
-                        // The caller only re-points this at discrete moments — open,
-                        // season change, cross-server switch — never while browsing,
-                        // so there is no snap to protect against here. The "already
-                        // visible, skip it" shortcut actively breaks these cases: the
-                        // lazy stack has usually "appeared" the target already, off to
-                        // the right, so the row would open (or switch seasons) with the
-                        // episode stranded mid-row instead of leading.
                         activity.didApplyInitialFocus = true
                         scrollToInitialPosition(target, using: proxy)
                     }
@@ -1033,26 +818,14 @@ public struct MediaRowView: View {
                             reclaimFocusAfterCovering(using: proxy)
                             return
                         }
-                        // Snapshot on the way IN. Reading the live value on the
-                        // way out is too late: the system's own focus moves can
-                        // land on another card first and overwrite it.
                         coveredFocusID = activity.focusEngaged ? activity.lastFocusedID : nil
                         pendingEntryHandoff = false
                     }
-                    // Does the ITEMS ARRAY change mid-browse? If it does, the
-                    // LazyHStack rebuilds and the scroll offset resets to the
-                    // start — which would explain the row teleporting to #0
-                    // without any scroll call of ours.
                     .onChange(of: items.count) { old, new in
                     }
                     .onChange(of: itemIDSet) { _, _ in
                     }
                     .onChange(of: focusResetToken) { _, _ in
-                        // Focus genuinely left the row for a sibling above (the season
-                        // bar told us). Re-arm the entry gate so the next down-press
-                        // lands on the episode you were last on (`lastFocusedID`, kept
-                        // so re-entry returns there — not the came-in episode), and
-                        // make sure it's realised/in view for the gate to target.
                         if activity.focusEngaged { activity.focusEngaged = false }
                         activity.syncEntryTarget()
                         if episodeEntry != nil {
@@ -1097,19 +870,8 @@ public struct MediaRowView: View {
     }
     }
 
-    /// The card, plus whatever it takes to select it on this platform.
-    ///
-    /// tvOS drives selection through the card's own `.focusable` + tap, which
-    /// `focusableCard` installs — deliberately not a `Button`, because a Button
-    /// paints the system focus platter behind it. That branch does nothing off
-    /// tvOS, though: it applies a content shape and no gesture, because every
-    /// other iOS surface wraps its cards in a `NavigationLink` and supplies the
-    /// tap that way. This row does not — it takes an `onSelect` closure — so its
-    /// cards did nothing at all when tapped.
-    ///
-    /// Wrapped HERE rather than fixed in `focusableCard`, which those
-    /// NavigationLink surfaces also use: a tap gesture added there would sit
-    /// inside the link's label and could swallow the link's own tap.
+    /// On iOS a gesture in `focusableCard` can swallow taps inside a NavigationLink. Only this
+    /// row needs its own tap handler.
     @ViewBuilder
     private func tappableCard(for item: MediaItem) -> some View {
         #if os(tvOS)
@@ -1130,7 +892,6 @@ public struct MediaRowView: View {
             .buttonStyle(.plain)
         #else
         Button { onSelect(item) } label: { card(for: item) }
-            // Plain, so the card keeps its own colours and chrome.
             .buttonStyle(.plain)
         #endif
     }
@@ -1183,9 +944,6 @@ public struct MediaRowView: View {
                     item: item,
                     spoilerSettings: spoilerSettings
                 ) { onSelect(item) }
-                // Skips the body when the card's inputs are unchanged. Without
-                // it the stored `action` closure makes every card compare
-                // unequal, so the whole rail re-rendered on each parent update.
                 .equatable()
                 .environment(\.plozzMetrics, .standard),
                 for: item
@@ -1195,21 +953,7 @@ public struct MediaRowView: View {
 
     @ViewBuilder
     private func trackedCard<Card: View>(_ content: Card, for item: MediaItem) -> some View {
-        // Pin every card to its true rendered width so a `LazyHStack` can compute
-        // the offset of a far-off initial-focus target (e.g. episode 132 of a long
-        // season) without first realising every card in between — which is what
-        // made focusing the "next up" episode lag on huge seasons.
-        //
-        // The pinned width must equal the card's *glass surface* width, not just
-        // its artwork width, or the layout slot is narrower than what's drawn and
-        // the surfaces overhang into the inter-card gap. A poster's artwork is
-        // flexible, so its glass equals `posterWidth`. A landscape card's artwork
-        // is fixed and sits inside a `cardInset` glass margin, so its glass
-        // is `landscapeWidth + 2 * cardInset` — pin to that so `cardSpacing`
-        // is a real gap and adjacent cards never overlap at rest.
         let card = content
-            // Hide only the card drawing: the lazy stack and target measurement
-            // must remain live while the transparent loading overlay is present.
             .opacity(showsEntryPlaceholder ? 0 : 1)
             .accessibilityHidden(showsEntryPlaceholder)
             .frame(width: hasWidePersonalVideoSlots && item.isPersonalVideo ? landscapeSlotWidth : cardSlotWidth)
@@ -1248,8 +992,6 @@ public struct MediaRowView: View {
         }
     }
 
-    /// Where the first card's slot starts, so its visible edge lines up with the
-    /// row's title.
     private var cardsLeadingInset: CGFloat {
         guard presentation != .episodeColumn else { return leadingInset }
         #if os(iOS)
@@ -1262,8 +1004,6 @@ public struct MediaRowView: View {
 
     private var cardsTrailingInset: CGFloat {
         #if os(tvOS)
-        // Full-bleed artwork still needs a scrollable tail for the last card's
-        // native focus lift. A parent may already have consumed the safe area.
         PlozzTheme.Metrics.screenPadding + max(trailingSafeInset, pageTrailingSafeInset)
         #elseif os(iOS)
         presentation == .poster ? cardsLeadingInset : PlozzTheme.Metrics.screenPadding
@@ -1271,9 +1011,6 @@ public struct MediaRowView: View {
         PlozzTheme.Metrics.screenPadding
         #endif
     }
-
-    /// The layout width reserved for one card in the rail — its full glass-surface
-    /// width, so `cardSpacing` lands as a true visible gap between cards.
 
     private var cardSlotWidth: CGFloat {
         switch presentation {
@@ -1326,8 +1063,6 @@ public struct MediaRowView: View {
     private func skeletonPlaceholder(
         isFocused: Bool = false, showsProgress: Bool = false, focus: PlozzCardFocus.Binding? = nil
     ) -> some View {
-        // The same shape and caption the real cards will have, so nothing in
-        // the row moves when they arrive.
         switch presentation {
         case .poster:
             SkeletonCardView(
@@ -1446,8 +1181,6 @@ public struct MediaRowView: View {
         .padding(.top, layoutMetrics.railTopClearanceOffset)
         .padding(.bottom, layoutMetrics.railBottomClearanceOffset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // Focus lift and halo deliberately overflow this viewport, just like
-        // the real episode cards. The overlay must not crop them at its edge.
         .focusSectionIf(true)
     }
 
@@ -1466,8 +1199,6 @@ public struct MediaRowView: View {
               let target = gateTarget, itemIDSet.contains(target), !isCovered else { return }
         if MediaRowEpisodeEntryPolicy.targetReady(target, layout: layout) {
             guard pendingEntryHandoff, episodeEntry?.isEnabled != false else { return }
-            // The real target is already laid out. Remove the loading leaf and
-            // assign its replacement in one update, not after focusing a neighbor.
             pendingEntryHandoff = false
             onFocusEntered?()
             activity.requestFocus(target)
@@ -1481,12 +1212,6 @@ public struct MediaRowView: View {
         }
     }
 
-    /// Warms the decoded-image cache in the direction the row is moving.
-    ///
-    /// A 181-poster Watchlist is much larger than the 96 MB decoded cache. By the
-    /// far right, early posters have correctly been evicted. The old prefetcher
-    /// only looked toward larger indexes and remembered every card forever, so the
-    /// return trip did no work until an evicted card was already visible.
     private func prefetchArtwork(around item: MediaItem, browseDirection: Int? = nil) {
         #if canImport(UIKit)
         guard let index = itemIndexByID[item.stablePresentationID] else {
@@ -1519,8 +1244,6 @@ public struct MediaRowView: View {
         }
         for i in fullIndices {
             let candidate = items[i]
-            // Realised posters already own their preview and full display requests.
-            // Do not claim them: after recycling they may need a later warm.
             if browseDirection != nil, activity.visibleIDs.contains(candidate.stablePresentationID) { continue }
             if presentation == .episodeColumn {
                 if activity.prefetchedIDs.insert(candidate.stablePresentationID).inserted {
@@ -1546,9 +1269,6 @@ public struct MediaRowView: View {
                 showsSeriesArtwork: showsSeriesArtwork,
                 artworkPolicy: artworkPolicy, policy: presentationArtworkPolicy
             )
-            // Queue a tiny nearest-first frame before this card's heavier full
-            // decode. One preview candidate is enough; if the primary is invalid,
-            // the full two-candidate ladder below still handles the fallback.
             if style == .poster,
                let preview = candidates.first,
                MediaArtworkPrefetchPolicy.claimPreview(
@@ -1620,14 +1340,8 @@ public struct MediaRowView: View {
         }
     }
 
-    /// Scrolls to and focuses `initialFocusID`, or — when only `initialScrollID`
-    /// is set — scrolls to the target without moving focus onto it. Runs exactly
-    /// once, after the row first lays out. The focus assignment is deferred a
-    /// runloop tick so SwiftUI has installed the focusable cards before we move
-    /// focus onto one.
     private func applyInitialFocus(using proxy: ScrollViewProxy) {
         guard !isCovered else { return }
-        // Entrance gates restrict focus, not the unfocused episode preview.
         if initialFocusID != nil, episodeEntry?.isEnabled == false { return }
         if episodeEntry != nil, initialFocusID != nil,
            !activity.didApplyInitialFocus, showsEntryPlaceholder {
@@ -1647,42 +1361,19 @@ public struct MediaRowView: View {
            !activity.didApplyInitialFocus,
            itemIDSet.contains(target) {
             activity.didApplyInitialFocus = true
-            // Defer a tick so the LazyHStack has realised enough cards to compute
-            // the target's offset before we scroll; focus is deliberately left
-            // wherever it currently is (typically the hero Play button).
             DispatchQueue.main.async { scrollToInitialPosition(target, using: proxy) }
         }
     }
 
-    /// The one-shot opening scroll, which must ALWAYS align the target to the
-    /// leading edge — unlike `scrollToIfNeeded`, which skips the work when the
-    /// target is already on screen.
-    ///
-    /// That skip is right for re-entry (it's what stops the row snapping while you
-    /// browse) but wrong here. `visibleIDs` is fed by the LazyHStack's `onAppear`,
-    /// which fires for a buffer of cards beyond the viewport, so an early episode
-    /// counts as "visible" while still sitting mid-row. The opening scroll was
-    /// therefore skipped and the row opened un-aligned; the episode only snapped
-    /// into first position later, when focus left the row and the re-entry scroll
-    /// finally ran with the target genuinely off screen. That's the "teleport".
+    /// LazyHStack calls `onAppear` for offscreen buffer cards, so `visibleIDs` cannot tell
+    /// whether the opening target is aligned.
     private func scrollToInitialPosition(_ target: String, using proxy: ScrollViewProxy) {
         proxy.scrollTo(target, anchor: .leading)
     }
 
-    /// Responds to focus moving onto a card (`newValue` non-nil) or off the row
-    /// (`nil`). When focus *enters* the row and a gate target is set, the first
-    /// card tvOS picks (the geometrically-nearest one) is overridden by moving
-    /// focus to the target — the episode you came in on, or the one you last
-    /// looked at — so down-from-the season tabs always lands on the right episode
-    /// regardless of geometry. Once engaged, normal left/right browsing is
-    /// untouched; leaving the row (debounced) re-arms entry targeting on the card
-    /// you were last on.
     private func handleFocusChange(to newValue: String?, using proxy: ScrollViewProxy) {
-        // A fast horizontal hold constantly blips focus to `nil` between cards (the
-        // focused card is recycled out of the lazy stack for a frame). Ignore it
-        // entirely: re-arming here is what used to disable every card mid-scroll and
-        // strand the focus indicator. The gate now re-arms only on `focusResetToken`
-        // (focus actually left the row, up to the season bar).
+        // During a horizontal hold, recycling can briefly set focus to nil. Re-arming the
+        // gate then disables cards mid-scroll and strands focus.
         guard let newValue else { return }
         if usesResumeWindow, let index = itemIndexByID[newValue],
            abs(index - resumeAnchorIndex) >= Self.resumeWindowStep
@@ -1701,9 +1392,6 @@ public struct MediaRowView: View {
            let target = gateTarget,
            newValue != target,
            itemIDSet.contains(target) {
-            // Safety net: if focus somehow lands on a non-target card while gated
-            // (e.g. a frame before `.disabled` applied), redirect to the target and
-            // don't report the transient card to the hero.
             activity.focusEngaged = true
             activity.recordFocusedCard(target, gateActive: false)
             redirectFocus(to: target, using: proxy)
@@ -1713,13 +1401,8 @@ public struct MediaRowView: View {
         scheduleFocusReport(for: newValue)
     }
 
-    /// Restores focus to the card the row was on before its page was covered.
-    ///
-    /// Claimed immediately so the target is focused in the same frame the page
-    /// reappears — deferring it entirely let the system's own restoration land
-    /// visibly first (on the cast row, or the wrong card) before jumping. It is
-    /// then re-asserted once, because that restoration can still arrive after
-    /// ours and overwrite it.
+    /// Claim focus immediately to avoid flashing the wrong card, then reassert it once because
+    /// tvOS restoration can arrive later and override it.
     private func reclaimFocusAfterCovering(using proxy: ScrollViewProxy) {
         guard let target = coveredFocusID, itemIDSet.contains(target) else {
             coveredFocusID = nil
@@ -1728,9 +1411,6 @@ public struct MediaRowView: View {
         }
         scrollToIfNeeded(target, using: proxy)
         claimFocus(target)
-        // Hold the other cards non-focusable across the system's own restoration
-        // (`coveredFocusID` still set), then release them. Re-asserting after it
-        // has already moved focus is what produced the visible jump.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             claimFocus(target)
             coveredFocusID = nil
@@ -1745,50 +1425,19 @@ public struct MediaRowView: View {
         if !activity.focusEngaged { activity.focusEngaged = true }
     }
 
-    /// Coalesces hero updates: each focus change schedules a deferred report and
-    /// cancels the previous one, so blasting RIGHT through a long season rebuilds
-    /// the hero once — when focus settles — instead of once per card passed.
     private func scheduleFocusReport(for id: String) {
         let item = itemByID[id]
         activity.pendingReport?.cancel()
         let work = DispatchWorkItem {
-            // Only report the card focus actually settled on, skipping every card
-            // blown past during a rapid hold.
             guard (observesPosterFocus ? activity.focusedPosterID : activity.focus?.wrappedValue) == id else { return }
             prefetchHeroPreview(for: item)
             onFocusChange?(item)
         }
         activity.pendingReport = work
-        // On A10X, a repeat can arrive after 80 ms. Coalesce the hero work,
-        // not the native focus change or selection of the current card.
         let delay = Self.focusReportMilliseconds(legacyShowcase: isLegacyShowcase)
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay), execute: work)
     }
 
-    /// Warms the focused card's DETAIL BACKDROP at preview size, so opening it
-    /// paints a real image on the first frame instead of a scrim.
-    ///
-    /// The forward-window prefetch above warms each card's own artwork — a poster,
-    /// at poster size. A detail page's hero wants a different image entirely, so
-    /// none of that helps it and every open started cold.
-    ///
-    /// Three things keep this from becoming the kind of unbounded work that
-    /// overheats the device: it runs only for the card focus SETTLES on (the same
-    /// coalescing the hero report uses, so holding RIGHT through a row warms
-    /// one image rather than fifty), only at `.heroPreview` — 768px, a fraction of
-    /// the 2000px the page eventually shows — and only once per card. The cache
-    /// itself also skips anything already resident or in flight, and decodes off
-    /// the main thread.
-    ///
-    /// Deliberately no TMDb fallback here: that is a network round trip to decide
-    /// what to fetch, which is far too much to spend on a card the viewer may
-    /// simply be scrolling past. A title with no local backdrop keeps the
-    /// progressive load it already had.
-    ///
-    /// Only the FIRST reference is warmed, while the hero picks the first that is
-    /// also ≤ 3:1 once loaded. A server backdrop is 16:9, so these agree in
-    /// practice; when they don't, the hero simply loads as it did before — a miss
-    /// costs nothing, where warming every candidate would cost on every card.
     private func prefetchHeroPreview(for item: MediaItem?) {
         #if canImport(UIKit)
         guard artworkPolicy == .standard,
@@ -1797,8 +1446,6 @@ public struct MediaRowView: View {
             return
         }
         #if os(tvOS)
-        // Movie/show cards warm the policy-selected backdrop themselves. Do not
-        // compete with that request by also warming a different library image.
         if item.kind == .movie || item.kind == .series { return }
         #endif
         let references = presentationArtworkPolicy.forArea(.details)
@@ -1809,15 +1456,11 @@ public struct MediaRowView: View {
         #endif
     }
 
-    /// Scrolls the target card into view (realising it in the lazy stack if needed)
-    /// then moves focus onto it a runloop tick later, once it exists.
     private func redirectFocus(to target: String, using proxy: ScrollViewProxy) {
         scrollToIfNeeded(target, using: proxy, animated: true)
         DispatchQueue.main.async { activity.requestFocus(target) }
     }
 
-    /// Avoids unnecessary `scrollTo` calls when the target is already realised and
-    /// visible in the row, eliminating jumpy re-entry and extra layout churn.
     private func scrollToIfNeeded(
         _ target: String,
         using proxy: ScrollViewProxy,
@@ -1883,8 +1526,6 @@ private struct MediaRowFocusObserver: ViewModifier {
     private func posterFocusChanged(_ id: String, focused: Bool) {
         if focused {
             activity.focusedPosterID = id
-            // The button gets focus before its shelf records the direction.
-            // Commands need the ID now; consume the heading after both callbacks.
             DispatchQueue.main.async {
                 guard activity.focusedPosterID == id else { return }
                 onChange(id)
@@ -1931,14 +1572,8 @@ final class MediaRowActivity {
     #if os(tvOS)
     @ObservationIgnored let exposure = MediaRowExposureTracker()
     #endif
-    // Only gated episode rows render these values. Ordinary Home rows report
-    // focus without rebuilding every card and its context menu.
     var focusEngaged = false
-    /// Unobserved live memory of the focused card. Mutating this during normal
-    /// horizontal browsing never invalidates `MediaRowView.body`.
     @ObservationIgnored var lastFocusedID: String?
-    /// Observed entry-gate target, synced from `lastFocusedID` only when the
-    /// focus-entry gate is active (re-armed / not engaged).
     var entryTargetID: String?
     var hasBrowsedSinceTargetChange = false
 
@@ -2035,9 +1670,6 @@ public enum MediaArtworkPrefetchPolicy {
         artworkPolicy: CardArtworkPolicy = .standard,
         policy: ArtworkPresentationPolicy = .init()
     ) -> [URL] {
-        // Series-artwork mode paints show art on every card regardless of watch
-        // state, so warm that rather than a thumbnail the card will never draw.
-        // Movies and series keep their own art — they already *are* the show.
         if showsSeriesArtwork {
             guard item.kind == .episode else {
                 return item.artworkCandidates(for: style, artworkPolicy: artworkPolicy, policy: policy)
@@ -2047,30 +1679,11 @@ public enum MediaArtworkPrefetchPolicy {
         if item.kind == .episode,
            spoilerSettings.shouldHideThumbnail(for: item),
            spoilerSettings.mode == .placeholder || style == .poster {
-            // Mirrors `PosterCardView`'s two spoiler-safe paths: `.placeholder`
-            // mode on any shape, and every poster-shaped episode card regardless
-            // of mode (see `showsSpoilerSafePoster` — those draw series art sharp
-            // rather than blurring it). Series-level art only, ordered for the
-            // card's shape. Kept in step with that ladder so the image warmed here
-            // is the one the card actually paints — warming only
-            // `fallbackArtworkURL` meant Plex and direct-share cards prefetched
-            // nothing at all, since neither ever set it.
-            //
-            // The `.episode` test is redundant today (`shouldHideThumbnail` only
-            // ever answers true for an episode) and is here anyway, because the
-            // view's `showsSpoilerSafePoster` checks it independently. Without it
-            // the two sides are only correct by coupling: widen the spoiler rule
-            // to another kind — as `shouldHideRatings` was widened to series and
-            // seasons — and this would warm series art for a movie whose own
-            // poster the card is still drawing.
             return seriesArtworkCandidates(for: item, style: style)
         }
         return item.artworkCandidates(for: style, artworkPolicy: artworkPolicy, policy: policy)
     }
 
-    /// Spoiler-safe show art for an episode, ordered for the card's shape: a wide
-    /// card wants the show's backdrop, a poster card its vertical poster, each
-    /// keeping the other as a last resort.
     private static func seriesArtworkCandidates(
         for item: MediaItem,
         style: PosterCardView.Style
@@ -2083,8 +1696,6 @@ public enum MediaArtworkPrefetchPolicy {
 }
 
 private extension View {
-    // Listening makes SwiftUI fold the preference across the entire rail,
-    // even on Home shelves that have no episode-entry measurements.
     @ViewBuilder
     func observeEpisodeEntryLayout(_ enabled: Bool, action: @escaping (MediaRowEntryLayout) -> Void) -> some View {
         if enabled {
@@ -2094,10 +1705,6 @@ private extension View {
         }
     }
 
-    /// Applies `.focusSection()` only when `enabled`. Used so the gated episode
-    /// rail keeps its single-section entry behavior while ordinary rows stay plain
-    /// focusable scrollers whose vertical navigation is column-aligned by tvOS's
-    /// geometric X-projection (no per-section last-focus memory).
     @ViewBuilder
     func focusSectionIf(_ enabled: Bool) -> some View {
         #if os(tvOS)

@@ -8,8 +8,6 @@ import Observation
 import UIKit
 #endif
 
-/// Plays a detail page's theme without publishing Now Playing information or
-/// claiming remote commands from video and full music playback.
 @MainActor
 @Observable
 public final class ThemeMusicController: ThemeMusicPreviewControlling {
@@ -185,7 +183,6 @@ public final class ThemeMusicController: ThemeMusicPreviewControlling {
             stop()
             return
         }
-        // Release ownership before fading so a late lookup cannot revive this page.
         detailOwner = nil
         detailPlaybackID = nil
         currentPlaybackID = nil
@@ -447,7 +444,6 @@ public final class ThemeMusicController: ThemeMusicPreviewControlling {
 
     deinit {
         fadeOutTask?.cancel()
-        // Capture resources, not self, to avoid isolated-deinit back deployment.
         let cleanup: @MainActor @Sendable () -> Void = {
             [player, lifecycleObservers, endObserver, fadeTimeObserver, sampleURL] in
             for observer in lifecycleObservers { NotificationCenter.default.removeObserver(observer) }

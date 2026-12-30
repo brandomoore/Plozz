@@ -20,8 +20,6 @@ public enum SubtitleSystemFonts {
         Entry(id: .caption($0), name: Text($0.displayName), descriptor: captionDescriptor($0))
     }
 
-    /// Use the installed font registry, not a hardcoded list from one OS release.
-    /// Bundled Plozz faces stay in the main picker rather than appearing twice.
     public static let installedFonts: [Entry] = {
         let bundled = Set(SubtitleFontFamily.allCases.filter { !$0.usesSystemFont && $0 != .avenirNext }.map(\.displayName))
         return UIFont.familyNames.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -85,7 +83,6 @@ public enum SubtitleSystemFonts {
         guard let descriptor = descriptor(for: snapshot) else { return nil }
         var traits = descriptor.object(forKey: .traits) as? [UIFontDescriptor.TraitKey: Any] ?? [:]
         traits[.weight] = uiWeight(weight)
-        // A bold symbolic trait must not pin a selected lighter weight.
         var symbolic = descriptor.symbolicTraits
         symbolic.remove(.traitBold)
         if weight == .bold { symbolic.insert(.traitBold) }
@@ -98,7 +95,6 @@ public enum SubtitleSystemFonts {
         attributes[.visibleName] = nil
         let variationKey = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
         if var variations = attributes[variationKey] as? [NSNumber: NSNumber] {
-            // "wght" is the edited axis. Width/optical-size/custom axes survive.
             variations.removeValue(forKey: NSNumber(value: 0x77676874))
             attributes[variationKey] = variations
         }

@@ -1,7 +1,6 @@
 import CoreModels
 import SwiftUI
 
-/// Native symbol images keep layout previews usable inside system menus and labels.
 public struct MultiviewLayoutSymbol {
     static let bundle = Bundle.module
     public let layout: LiveTVMultiviewLayout

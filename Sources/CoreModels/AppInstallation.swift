@@ -1,6 +1,5 @@
 import Foundation
 
-/// First-run cases use separate app/Keychain identities and cloud zones, never a reset of real data.
 public enum AppInstallation: Equatable, Sendable {
     case standard
     case firstRun(UUID)

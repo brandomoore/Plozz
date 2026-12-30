@@ -1,28 +1,13 @@
 import Foundation
 
-/// Real, per-file technical facts obtained by PROBING a file's own headers —
-/// independent of any provider/server metadata. This is how the app gets accurate
-/// resolution / dynamic range / audio for SMB shares, which carry no server-side
-/// description. Codable so it can be persisted in the per-file cache.
-///
-/// Every field is optional and asserted only when the probe actually resolved it:
-/// a `nil` means "not known", and the UI must render nothing for it rather than
-/// guessing. Notably, the Dolby Vision *profile number* is NOT carried here (the
-/// engine's header probe can say "this is Dolby Vision" but does not reliably
-/// resolve profile 5 vs 8.1), so DoVi is surfaced for DISPLAY only, never fed into
-/// playback-compatibility prediction.
+/// The header probe cannot reliably distinguish Dolby Vision profiles 5 and 8.1, so its Dolby
+/// Vision result is for display, not playback compatibility.
 public struct ProbedStreamFacts: Codable, Hashable, Sendable {
     public var videoWidth: Int?
     public var videoHeight: Int?
-    /// Provider-agnostic dynamic-range token (matches Jellyfin's vocabulary the rest
-    /// of the app uses): "SDR" / "HDR10" / "HDR10Plus" / "HLG" / "DOVI". nil = unknown.
     public var videoRangeType: String?
-    /// Positive HDR10+ metadata evidence, independent of the primary range.
-    /// Dolby Vision remains DOVI even when the same file also carries HDR10+.
-    /// nil (including in older persisted facts) means unconfirmed, not absent.
     public var carriesHDR10PlusMetadata: Bool?
     public var videoCodec: String?
-    /// Demuxer stream index for the probed/default audio track.
     public var audioTrackID: Int?
     public var audioCodec: String?
     public var audioChannels: Int?
@@ -55,9 +40,8 @@ public struct ProbedStreamFacts: Codable, Hashable, Sendable {
 }
 
 public extension ProbedStreamFacts {
-    /// Combines independent inspections of the same file representation. A
-    /// bounded unknown/negative scan cannot erase a positive confirmation.
-    /// Audio evidence from a different track cannot relabel the default track.
+    /// A bounded scan can miss confirmed metadata, and evidence from a different audio track
+    /// must not relabel the default track.
     func merging(_ newer: ProbedStreamFacts) -> ProbedStreamFacts {
         var copy = self
         copy.videoWidth = newer.videoWidth ?? videoWidth
@@ -78,9 +62,6 @@ public extension ProbedStreamFacts {
         return copy
     }
 
-    /// Merges authoritative probe output into existing source metadata. Unknown
-    /// fields remain untouched and a negative Atmos result never clears a profile
-    /// previously confirmed by a provider.
     func applying(to metadata: MediaSourceMetadata? = nil) -> MediaSourceMetadata {
         var copy = metadata ?? MediaSourceMetadata()
         if videoCodec != nil || videoWidth != nil || videoHeight != nil || videoRangeType != nil {
@@ -126,7 +107,6 @@ public extension ProbedStreamFacts {
 }
 
 public extension MediaSourceMetadata {
-    /// Additively records an authoritative Atmos confirmation.
     func confirmingAtmos() -> MediaSourceMetadata {
         ProbedStreamFacts(audioIsAtmos: true).applying(to: self)
     }
@@ -138,8 +118,6 @@ public extension MediaSourceMetadata {
 }
 
 public extension MediaItem {
-    /// Applies authoritative delayed probe output to the item and the version the
-    /// user will play so detail, picker, and playback surfaces agree.
     func applyingSupplementalStreamFacts(_ facts: ProbedStreamFacts) -> MediaItem {
         var copy = self
         copy.mediaInfo = facts.applying(to: copy.mediaInfo)
@@ -165,10 +143,9 @@ public extension MediaItem {
             if let audioCodec = facts.audioCodec { version.audioCodec = audioCodec }
             if let audioChannels = facts.audioChannels { version.audioChannels = audioChannels }
             if facts.audioIsAtmos { version.audioProfile = "Dolby Atmos" }
-            // `technicalBadges` reads a version's metadata in preference to its
-            // flattened fields, so metadata a probe creates starts from those
-            // fields. Created holding only the probed range, it dropped the
-            // resolution and audio badges when HDR10 upgraded to HDR10+ (#58).
+            // Badges prefer source metadata over flat fields. Seed new metadata from
+            // those fields so a range-only probe cannot erase resolution and audio
+            // badges.
             let versionMetadata = version.sourceMetadata.map {
                 ProbedStreamFacts(videoRangeType: version.videoRange).applying(to: $0)
             } ?? version.flattenedSourceMetadata
@@ -178,7 +155,6 @@ public extension MediaItem {
         return copy
     }
 
-    /// Additively records an authoritative Atmos confirmation.
     func confirmingAtmos() -> MediaItem {
         applyingSupplementalStreamFacts(ProbedStreamFacts(audioIsAtmos: true))
     }
@@ -190,7 +166,6 @@ public extension MediaItem {
 }
 
 extension MediaVersion {
-    /// The version's own flattened stream facts, as the metadata a probe adds to.
     var flattenedSourceMetadata: MediaSourceMetadata {
         MediaSourceMetadata(
             video: .init(codec: videoCodec, width: width, height: height, videoRangeType: videoRange),
@@ -203,13 +178,8 @@ public struct SupplementalStreamProbeRequirements: OptionSet, Sendable, Hashable
     public init(rawValue: UInt8) { self.rawValue = rawValue }
     public static let atmos = Self(rawValue: 1 << 0)
     public static let hdr10Plus = Self(rawValue: 1 << 1)
-    /// Network-file header metadata, independently of either packet scan.
-    /// Every network probe reads headers; this also permits a headers-only probe.
     public static let streamDetails = Self(rawValue: 1 << 2)
 
-    /// Shares have no authoritative server stream description. Inspect missing
-    /// headers and independently request eligible audio/video confirmations;
-    /// Aether, not the provider, decides which video codecs it can scan.
     public static func missingNetworkFileFacts(in metadata: MediaSourceMetadata?) -> Self {
         var result: Self = []
         let audioCodec = metadata?.audio?.codec?
@@ -245,15 +215,8 @@ public struct SupplementalStreamProbeRequirements: OptionSet, Sendable, Hashable
     }
 }
 
-/// Probes a credential-free network file's headers for real stream facts.
-/// Implemented by the engine layer and injected into providers so transport
-/// packages never depend on the demuxer. Must run off the main actor.
 public protocol NetworkFileStreamProbing: Sendable {
-    /// Resolve `locator`, read its headers, and return the probed facts — or nil
-    /// if the probe failed/timed out (the caller then shows nothing, never a guess).
     func probe(locator: NetworkFileLocator) async -> ProbedStreamFacts?
-    /// Packet scans are independently selectable; `.streamDetails` asks only
-    /// for headers. Implementations must preserve the file's default audio track.
     func probe(
         locator: NetworkFileLocator, requirements: SupplementalStreamProbeRequirements
     ) async -> ProbedStreamFacts?
@@ -267,9 +230,6 @@ public extension NetworkFileStreamProbing {
     }
 }
 
-/// Probes a managed provider's credential-free authenticated HTTP locator.
-/// Implementations resolve credentials only at the I/O boundary; the locator
-/// and returned facts remain secret-free.
 public protocol AuthenticatedHTTPStreamProbing: Sendable {
     func probe(locator: AuthenticatedHTTPPlaybackLocator) async -> ProbedStreamFacts?
     func probe(
@@ -285,8 +245,6 @@ public extension AuthenticatedHTTPStreamProbing {
     }
 }
 
-/// Optional provider capability for delayed, authoritative stream inspection.
-/// Detail pages invoke this only after first paint and never await it for Play.
 public protocol SupplementalStreamFactsProviding: Sendable {
     func supplementalStreamFacts(for item: MediaItem) async -> ProbedStreamFacts?
 }

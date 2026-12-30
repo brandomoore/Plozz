@@ -196,7 +196,6 @@ final class MacSetupPairing: Identifiable {
         start { model in
             switch invitation {
             case .receive(let source): await model.startReceiving(sourceInvite: source)
-            // A saved QR can be forwarded, just like a link. Always compare the codes.
             case .send(let target): await model.send(deepLink: target.encoded())
             }
         }

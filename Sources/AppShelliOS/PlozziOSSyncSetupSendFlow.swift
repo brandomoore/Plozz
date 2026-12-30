@@ -5,8 +5,6 @@ import FeatureSettings
 import FeatureSyncSetup
 import SwiftUI
 
-/// Retain the accepted offer through progress, failure and completion, including
-/// when another root presentation becomes eligible while setup is in flight.
 @MainActor
 struct PlozziOSSyncSetupOfferPresenter: ViewModifier {
     let appModel: PlozziOSAppModel
@@ -114,7 +112,6 @@ struct PlozziOSSyncSetupSendFlow: View {
         case .localNetworkDenied:
             VStack(spacing: 16) {
                 PlozziOSLocalNetworkRecovery()
-                // A Settings round trip isn't consent to send saved credentials.
                 Button("Try Again", action: retrySending)
                     .disabled(!model.canSend)
                     .syncPrimaryButtonStyle()

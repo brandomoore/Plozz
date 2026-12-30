@@ -2,7 +2,8 @@ import CoreSecureStore
 import CryptoKit
 import Foundation
 
-/// CloudKit encrypted fields are plaintext again in the local ledger.
+/// CloudKit returns encrypted fields as plaintext to the local ledger, so credential channels still
+/// need protection on disk.
 public struct CloudSyncStateCodec: Sendable {
     enum Failure: Error { case invalidEnvelope, invalidKey, keyUnavailable, tooLarge, unavailable }
     static let maximumBytes = 256 * 1_024 * 1_024

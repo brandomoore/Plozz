@@ -1,63 +1,17 @@
 import Foundation
 import CoreModels
 
-/// Local, on-device watch state for media shares and Plex extras.
-///
-/// Plex/Jellyfin keep watched/resume state on the server, but a plain file share
-/// has no such backend — so the app is the source of truth. This actor persists a
-/// bounded durable record per playable item (keyed by its share item id, e.g.
-/// `"f:TV Shows/Show/S01E01.mkv"`) so a share can answer "resume from here" and
-/// "already watched" across relaunches, and surface a Continue Watching row.
-///
-/// It is written from two seams that already exist in the app:
-///  * the durable cross-server **watch outbox**, which drains `setResumePosition`
-///    / `setPlayed` to whichever provider owns the played item (a share included,
-///    now that `ShareProvider` conforms to the capability protocols). These are
-///    authoritative — the outbox has already factored playback *duration* into the
-///    played-vs-resume decision (≥90% ⇒ played).
-///  * the live `reportPlayback` progress ticks, which persist the current position
-///    mid-play so a hard app kill still leaves a usable resume point.
-///
-/// Writes are ordered by `capturedAt`: an older (e.g. late-draining queued) write
-/// never clobbers a newer one, so a stale resume can't resurrect an item a newer
-/// `setPlayed` marked finished.
-///
-/// Scope: one Keychain envelope per account, Plozz profile, and optional record
-/// identity. Plex extras use a server/viewer record identity and refresh on access
-/// so credential-refresh providers share ordered state. This history is device-local.
 public actor LocalMediaWatchStore {
-    /// One item's persisted watch state.
     public struct Record: Codable, Sendable, Equatable {
-        /// Resume position in seconds (`0` ⇒ start / cleared).
         public var position: TimeInterval
-        /// Whether the item is fully watched.
         public var played: Bool
-        /// When the play that produced this state happened (ordering + recency).
         public var updatedAt: Date
-        /// Total media duration in seconds, captured during playback, so a
-        /// Continue Watching card can render a progress bar (`position / duration`).
-        /// `nil` for records written before duration was known (a bare resume drain
-        /// with no live player) — the bar is simply omitted until the next play
-        /// re-learns it. Missing in legacy JSON decodes to `nil` automatically.
         public var duration: TimeInterval?
-        /// Legacy and metadata-only durations have no file revision and remain display-only.
+        /// Without a file revision, duration is for display only and cannot establish a
+        /// measurement for the current file.
         public var measuredFileRevision: String?
-        /// When the viewer took this title off Continue Watching, if they have.
-        ///
-        /// Kept **alongside** the position rather than replacing it. A share's
-        /// watch state is Plozz's own — there is no server to tell — so hiding a
-        /// title costs nothing here: the row stops showing it and playing it again
-        /// still resumes where they were. That is the behaviour a managed server
-        /// only gets when it has a real dismissal action of its own.
-        ///
-        /// Compared against ``updatedAt`` rather than simply being cleared: a play
-        /// AFTER the dismissal means the viewer changed their mind, so the title
-        /// belongs back on the row without anything having to remember to reset
-        /// this. Missing in legacy JSON decodes to `nil` — never dismissed.
         public var dismissedAt: Date?
 
-        /// Whether this record should be kept off Continue Watching: dismissed, and
-        /// not played since.
         public var isDismissedFromContinueWatching: Bool {
             guard let dismissedAt else { return false }
             return dismissedAt >= updatedAt
@@ -155,14 +109,10 @@ public actor LocalMediaWatchStore {
 
     // MARK: - Reads
 
-    /// The stored state for an item id, or `nil` when it was never played.
     public func record(for itemID: String) -> Record? {
         loaded()[itemID]
     }
 
-    /// Immutable snapshot for batch canonicalization. A share page can stamp all
-    /// cards with one disk/load read, then fold legacy file ids in memory instead
-    /// of issuing catalog queries per visible item.
     public func recordsSnapshot() -> [String: Record] {
         loaded()
     }
@@ -175,9 +125,6 @@ public actor LocalMediaWatchStore {
         return snapshot
     }
 
-    /// Selected records without copying/iterating the whole watch history at the
-    /// provider layer. Used by grid/detail stamping after the catalog supplies the
-    /// small set of canonical + legacy aliases relevant to those items.
     public func records<S: Sequence>(for itemIDs: S) -> [String: Record] where S.Element == String {
         let all = loaded()
         var result: [String: Record] = [:]
@@ -187,8 +134,6 @@ public actor LocalMediaWatchStore {
         return result
     }
 
-    /// The resumable items — started but not finished — newest first, capped at
-    /// `limit`. Backs the share's Continue Watching row.
     public func resumable(limit: Int) -> [(itemID: String, record: Record)] {
         guard limit > 0 else { return [] }
         let entries = loaded()
@@ -200,10 +145,6 @@ public actor LocalMediaWatchStore {
 
     // MARK: - Writes
 
-    /// Persist a resume position. A newer positive position marks the item
-    /// in-progress (un-plays a previously-finished item that's being re-watched);
-    /// a position of `0` clears the resume point without changing played state.
-    /// Ignored when an existing record is *newer* than `capturedAt` (stale drain).
     public func setResume(
         _ seconds: TimeInterval, itemID: String, capturedAt: Date, duration: TimeInterval? = nil,
         measuredFileRevision: String? = nil
@@ -213,18 +154,12 @@ public actor LocalMediaWatchStore {
             if let existing = all[itemID], capturedAt < existing.updatedAt { return }
             let position = max(0, seconds)
             let played = position > 1 ? false : (all[itemID]?.played ?? false)
-            // Keep a previously-learned duration when this write doesn't carry one (a
-            // resume drained from the outbox has no live player), so the progress bar
-            // survives resume ticks that lack duration.
             let newDuration = duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
             all[itemID] = Record(
                 position: position,
                 played: played,
                 updatedAt: capturedAt,
                 duration: newDuration ?? all[itemID]?.duration,
-                // Carried, not cleared: `isDismissedFromContinueWatching` compares it
-                // against `updatedAt`, so this write un-hides the title by being newer
-                // — while an out-of-order drain of an OLDER play cannot.
                 dismissedAt: all[itemID]?.dismissedAt,
                 measuredFileRevision: newDuration == nil ? all[itemID]?.measuredFileRevision : measuredFileRevision
             )
@@ -232,16 +167,9 @@ public actor LocalMediaWatchStore {
         }
     }
 
-    /// Takes a title off Continue Watching while keeping the viewer's place.
-    ///
-    /// A share's watch state is Plozz's own, so hiding costs nothing: there is no
-    /// server to tell and no other client to disagree. Playing it again resumes
-    /// where they were, and does so without anything having to remember to undo
-    /// this — the record simply becomes newer than the dismissal.
     public func dismissFromContinueWatching(itemID: String, at date: Date = Date()) {
         Self.persistenceLock.withLock {
             var all = loaded()
-            // An unstarted Next Up suggestion has no watch record yet.
             var record = all[itemID] ?? Record(position: 0, played: false, updatedAt: .distantPast)
             record.dismissedAt = date
             all[itemID] = record
@@ -249,16 +177,10 @@ public actor LocalMediaWatchStore {
         }
     }
 
-    /// Mark an item played / unplayed. Either way the resume point is cleared
-    /// (a finished item resumes from the start; an explicitly-unwatched one too).
-    /// Keep the measured duration for later resume compatibility checks.
-    /// Ignored when an existing record is *newer* than `capturedAt`.
     public func setPlayed(_ played: Bool, itemID: String, capturedAt: Date) {
         setPlayed(played, itemIDs: [itemID], capturedAt: capturedAt)
     }
 
-    /// Apply a container action in one persistence operation, retaining the
-    /// timestamp guard and learned duration independently for every episode file.
     public func setPlayed(_ played: Bool, itemIDs: [String], capturedAt: Date) {
         Self.persistenceLock.withLock {
             var all = loaded()
@@ -289,8 +211,8 @@ public actor LocalMediaWatchStore {
                 PersistedState.self,
                 for: durableKey
             )?.records ?? [:]
-            // Credential refresh can leave an older provider alive. Merge its
-            // memory state with durable state before the next ordered write.
+            // Credential refresh can leave two providers alive. Merge their cached and
+            // persisted records before writing so newer playback survives.
             if refreshOnAccess, let records {
                 for (id, cached) in records where loaded[id].map({ $0.updatedAt < cached.updatedAt }) ?? true {
                     loaded[id] = cached

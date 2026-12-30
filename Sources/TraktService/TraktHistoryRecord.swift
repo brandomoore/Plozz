@@ -45,7 +45,6 @@ final class TraktHistoryReadAttempt {
     func pause(after delay: TimeInterval?) async throws {
         let until = cooldown.block(seconds: delay)
         let remaining = until.timeIntervalSinceNow
-        // Only one short, server-directed retry per snapshot. Never restart pagination.
         guard !retried, delay != nil, remaining <= 15 else { throw AppError.rateLimited(retryAfter: remaining) }
         retried = true
         TrackerHistoryReadDetail.report?(.waiting(until: until))
@@ -81,8 +80,8 @@ extension TraktClient {
         guard let boundary = boundary ?? calendar.dateInterval(of: .year, for: Date())?.start else {
             throw TrackerHistoryError.incompleteSnapshot
         }
-        // Open-ended halves cover all dates. Overlap by a second so boundary inclusivity
-        // cannot drop a play. Only identical copies of the same play may overlap.
+        // Overlap by one second so an exclusive boundary cannot drop a play, and accept
+        // duplicates only when both copies agree.
         let start = boundary.addingTimeInterval(-1)
         var verified: [Int: TraktHistoryRecord] = [:]
         for (field, cutoff) in [("end_at", boundary), ("start_at", start)] {
@@ -133,7 +132,6 @@ struct TraktHistoryRecord: Codable, Equatable, Sendable {
             guard let progress, let pausedAt, let date = TraktClient.parseTimestamp(pausedAt) else {
                 throw TrackerHistoryError.invalidObservation
             }
-            // Catalog runtimes cannot establish the duration of the played file.
             fact = .pausedProgress(progress, at: date)
         } else {
             guard let action, ["watch", "scrobble", "checkin"].contains(action),

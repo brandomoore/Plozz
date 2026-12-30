@@ -3,7 +3,6 @@ import CoreModels
 import CoreNetworking
 import SwiftUI
 
-/// Mounted only after the user opens version selection.
 struct MediaVersionInventoryContent<Content: View>: View {
     let versions: [MediaVersion]
     let loadVersions: MediaVersionInventoryLoader?

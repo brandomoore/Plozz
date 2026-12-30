@@ -7,18 +7,11 @@ import FeatureSyncSetup
 import SwiftUI
 import UIKit
 
-/// iOS/iPadOS "Set up this device from another" screen: this device advertises and
-/// shows a QR + short code. A device that's already signed in (another phone/tablet
-/// or an Apple TV) scans/enters it and transfers servers + profiles, so this device
-/// is signed in with no typing.
 @MainActor
 struct PlozziOSSyncSetupReceiveView: View {
     @Environment(\.themePalette) private var palette
     let appModel: PlozziOSAppModel
     let onClose: () -> Void
-    /// When set, this device only wants ONE server signed in (from the per-server
-    /// "set up with other device" entry): advertise just that server so the source
-    /// transfers only it and names it in its confirm prompt.
     let requestedServer: SyncedAccountDescriptor?
     let sourceInvite: SyncSetupSourceInvite?
     @State private var model: SyncSetupPairingModel
@@ -148,8 +141,6 @@ struct PlozziOSSyncSetupReceiveView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            // Manual fallback, visually demoted into its own card so the automatic
-            // path above reads as the primary action.
             VStack(spacing: 16) {
                 QRCodeView(invite.encoded())
                     .frame(width: 176, height: 176)
@@ -179,7 +170,6 @@ struct PlozziOSSyncSetupReceiveView: View {
     }
 
     // MARK: Verification code (SAS) — the receiver shows the number so the user can
-    // confirm it matches the sending device before trusting the transfer.
 
     private func sasCompare(_ code: String) -> some View {
         SetupCodeComparisonView(code: SyncPairingSAS.grouped(code))
@@ -189,8 +179,8 @@ struct PlozziOSSyncSetupReceiveView: View {
 
     @ViewBuilder
     private func appliedSummary(_ received: SyncSetupService.ReceivedSetup) -> some View {
-        // For a per-server request, only surface the one server the user asked for,
-        // even if an older/manual source happened to send the whole household.
+        // An older sender can return the whole household even when pairing requests only
+        // one server.
         let servers = received.config.accounts.filter { account in
             requestedServer == nil || account.id == requestedServer?.id
         }
@@ -210,9 +200,6 @@ struct PlozziOSSyncSetupReceiveView: View {
             didApply = true
             let outcome = appModel.applyReceivedSetup(received, restrictToAccountID: requestedServer?.id)
             model.recordApplication(outcome)
-            // For a per-server request, success means that one server actually
-            // signed in. For a whole-device transfer, success means at least one
-            // credential stuck (the existing gate).
             let failed = requestedServer != nil && pendingIDs.isEmpty
                 ? outcome.addedCredentialed == 0
                 : outcome.isTotalCredentialFailure

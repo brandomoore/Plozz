@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Both adapters return their native, cache-backed logo only after preparing its ink.
 package enum LogoResolver {
     package enum Attempt<Logo: Sendable>: Sendable {
         case ready(Logo)
@@ -45,7 +44,6 @@ package enum LogoResolver {
     }
 }
 
-/// A disappearing view must not wait for a provider that ignores cancellation.
 package enum FirstPaintWait {
     package static func value<Value: Sendable>(
         _ operation: @escaping @Sendable () async -> Value?

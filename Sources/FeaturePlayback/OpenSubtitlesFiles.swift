@@ -4,7 +4,6 @@ import CryptoKit
 import Foundation
 import OpenSubtitlesService
 
-/// Scope cached files to the authorized viewer and actual edition, not a transient play session.
 struct OpenSubtitlesPlayback: Sendable {
     let query: OpenSubtitlesClient.Query
     let scope: String
@@ -67,8 +66,8 @@ actor OpenSubtitlesFiles {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         guard inFlight.insert(url).inserted else { throw RemoteSubtitleError.uncertainDownload }
         defer { inFlight.remove(url) }
-        // A ticket can spend quota even if its response or the subsequent GET is lost.
-        // Reserve before POST; never automatically replay an ambiguous mutation.
+        // A ticket POST can consume quota even if the response or download is lost. Reserve
+        // before posting and never retry an uncertain result automatically.
         let marker = dir.appending(path: "automatic-ticket")
         if automatic {
             do { try Data().write(to: marker, options: .withoutOverwriting) }

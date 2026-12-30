@@ -1,24 +1,11 @@
 import Foundation
 
-/// How media cards (posters, landscape thumbnails) are presented (pure data model).
-///
-/// A per-profile display preference that sits alongside `UIDensity`: it doesn't
-/// change *how big* cards are, only whether they wear the liquid-glass card
-/// frame. Persisted **per profile** (each profile keeps its own style) like
-/// `UIDensity` / `AppTheme`; the concrete rendering lives in `CoreUI`
-/// (`PosterCardView`), so this stays Foundation-only and the Settings screen can
-/// edit it without importing SwiftUI.
 public enum CardStyle: String, CaseIterable, Identifiable, Codable, Sendable {
-    /// No card background at all — just the artwork and its sub-text. The image
-    /// fills the whole slot (so it reads larger), is rounded at the card's outer
-    /// radius, and gains the same focus glass halo the artist/cast tiles use.
     case borderless
-    /// Artwork nested inside a liquid-glass card surface.
     case framed
 
     public var id: String { rawValue }
 
-    /// Short, user-facing option label for the Settings picker.
     public var displayName: LocalizedStringResource {
         switch self {
         case .framed:
@@ -36,8 +23,6 @@ public enum CardStyle: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// Tiny line shown beneath the picker, updated live as focus moves. Kept
-    /// deliberately minimal — a few words is enough to disambiguate the two looks.
     public var detail: LocalizedStringResource {
         switch self {
         case .framed:

@@ -6,7 +6,6 @@ import Darwin
 import Glibc
 #endif
 
-/// Immutable temporary bytes backed by an unlinked file, reclaimed with the last Data owner.
 public enum TemporaryMappedData {
     private static let logger = Logger(subsystem: "com.plozz.app", category: "temporary-storage")
 
@@ -18,8 +17,6 @@ public enum TemporaryMappedData {
         return try writer.finish()
     }
 
-    /// A single-owner spool. Finishing closes the writer and transfers immutable
-    /// mapped storage to Data; partial downloads disappear when the writer dies.
     public final class Writer {
         private var descriptor: Int32
         private let maximumBytes: Int

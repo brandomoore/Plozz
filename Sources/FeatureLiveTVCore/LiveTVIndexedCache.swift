@@ -35,11 +35,6 @@ public enum LiveTVCacheError: Error, Equatable, Sendable {
     case unavailable, invalidRecord, tooLarge, invalidRange, authorizationScopeMismatch
 }
 
-/// IPTV-only cache: use a stable profile namespace and schema-authority label, not
-/// a rotating server session. Callers admit only currently authorized, enabled sources.
-/// Restores require current source URLs (and imported-file content); guide documents
-/// also validate retention, provider and manual mappings. Identity history is profile-scoped
-/// independently of downloaded generations. URLs/headers/artwork remain authenticated ciphertext.
 public actor LiveTVIndexedCache: ApplicationStorageParticipant {
     public static let maximumWindowChannels = 200
     public static let maximumWindowPrograms = 20_000
@@ -120,7 +115,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
 
         var reusableState: LiveTVGuideIndexState? {
             guard var state = index else { return nil }
-            // Rebuild old zero-row indexes once to establish the source count.
             if let guide, guide.sourceProgramCount == nil, guide.programCount == 0 { return nil }
             if guide?.sourceProgramCount == 0, let checkedAt = state.cacheMetadata?.checkedAt {
                 state.expiresAt = min(state.expiresAt, checkedAt.addingTimeInterval(XMLTVGuideCacheMetadata.emptyResultMaximumAge))
@@ -426,8 +420,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         }
     }
 
-    /// Input comes from the existing authenticated, per-profile portable sync
-    /// adapter. Missing/ambiguous native identities are never inferred by name.
     public func applyPortableIdentityHints(_ changes: [String: LiveTVPortableChannelIdentityHint?]) throws {
         let records: [PortableIdentityRecord] = try readPartitioned("portable-identities")
         var hints = Dictionary(uniqueKeysWithValues: records.map { ($0.channelID, $0.hint) })
@@ -448,8 +440,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         }, name: "portable-identities")
     }
 
-    /// Only successfully resolved IDs may be acknowledged by the portable journal.
-    /// `configuration` has already been filtered through fresh local source approval.
     @discardableResult
     public func applyPortableGuideMappings(
         _ changes: [String: LiveTVPortableGuideMapping?],
@@ -557,7 +547,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         try storePlaylist(playlist, sourceID: source.id, now: now, sourceURL: source.playlistURL)
     }
 
-    /// Omitting the URL writes an unbound fixture record, never accepted by a source-bound restore.
     public func storePlaylist(
         _ playlist: LiveTVPlaylistImport, sourceID: String, now: Date, sourceURL: URL? = nil
     ) throws {
@@ -608,7 +597,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         return try playlist(sourceID: source.id, sourceURL: source.playlistURL)
     }
 
-    /// Internal fixture/implementation reader; production admission requires the source descriptor.
     func playlist(sourceID: String, sourceURL: URL? = nil) throws -> LiveTVPlaylistImport? {
         let db = try database()
         let binding = try sourceBinding(kind: "playlist", sourceID: sourceID, url: sourceURL)
@@ -634,8 +622,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         return result
     }
 
-    /// The additional field is read and written only inside the source-bound sealed channel row.
-    /// Flat encoding leaves old rows readable without guessing playback metadata.
     private struct SavedPlaylistChannel: Codable {
         let channel: LiveTVPrototypeChannel
         let replay: M3UReplayTemplate?
@@ -694,10 +680,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         openedGuide = nil
     }
 
-    /// XML parser calls the sink synchronously inside this actor's transaction.
-    /// No programme array or million-element deduplication set crosses to the main actor.
-    /// Account indexes omit standalone search/mapping tables; station metadata
-    /// remains in the atomic document for request-time matching.
     public func importGuide(
         data: Data, sourceID: String, channels: [LiveTVPrototypeChannel],
         provider: LiveTVGuideProvider?, now: Date,
@@ -778,8 +760,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         }
         openedGuide = nil
         guard let result else { throw LiveTVCacheError.invalidRecord }
-        // A source may finish loading after sync already attempted its pending
-        // mappings. Retry from the durable journal, not from a stale importer.
         if channels.contains(where: { pendingPortableGuideChannelIDs.contains($0.id) }) {
             NotificationCenter.default.post(name: .plozzLiveTVPortableStateDidChange, object: nil)
         }
@@ -791,8 +771,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         let binding = try sourceBinding(kind: "guide", sourceID: sourceID, url: sourceURL)
         try db.checkFileIdentity()
         let key = try guideMemoKey(sourceID: sourceID, binding: binding, database: db)
-        // Metadata alone is linearized at the version sample; there is no second SQL
-        // snapshot to reconcile. The programme read checks eligibility again.
         if let openedGuide, openedGuide.key == key {
             try db.checkFileIdentity()
             return openedGuide.document.reusableState
@@ -828,8 +806,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
             }
             return try body(&candidate)
         }
-        // A concurrent commit doesn't invalidate a coherent cold snapshot, but
-        // we can't associate what it read with the *new* token.
         let version = try db.dataVersion()
         try db.checkFileIdentity()
         try Task.checkCancellation()
@@ -845,8 +821,8 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         try db.checkFileIdentity()
         try db.transaction {
             try db.checkFileIdentity()
-            // The HTTP request ran outside this transaction. Even the same
-            // generation may have acquired different validators in the meantime.
+            // Validators can change within the same generation while the HTTP request
+            // runs outside the transaction.
             guard var document = try readGuideDocument(sourceID: sourceID, binding: binding, database: db),
                   document.reusableState == previous else { throw LiveTVGuideIndexError.generationChanged }
             document.index?.expiresAt = state.expiresAt
@@ -890,9 +866,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
             )
             var result: [LiveTVPrototypeProgram] = []
             var textBytes = 0
-            // With trusted IDs a channel may be offered several spellings of its station.
-            // Its own spelling is read first, and a later one is used only if no earlier
-            // one had listings, so the same programme is never returned twice.
             let reads = LiveTVGuideMatcher.stationReads(matches: matches, trustsGuideIDs: trustsGuideIDs)
             var served = Set<String>()
             for (guideID, channels) in reads {
@@ -943,9 +916,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
             try beforeSnapshot?()
             #endif
             let speculative = Result { try db.readTransaction { try read(&candidate) } }
-            // BEGIN is deferred in WAL mode, and data_version inside a read
-            // transaction can describe its pinned snapshot. Sample after COMMIT
-            // (or rollback) to catch a writer between memo lookup and first read.
             let version = try db.dataVersion()
             try db.checkFileIdentity()
             try Task.checkCancellation()
@@ -1063,7 +1033,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         return Dictionary(uniqueKeysWithValues: records.map { ($0.channelID, $0.mapping) })
     }
 
-    /// Check publication generations, not the downloaded channels or guide payloads.
     public func portableSyncRevision(configuration: LiveTVSourcesConfiguration) throws -> UUID {
         let db = try database()
         try db.checkFileIdentity()
@@ -1278,8 +1247,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         }
         let manifest = try JSONEncoder().encode(Manifest(generation: generation, count: count))
         try secureStore.setString(String(decoding: manifest, as: UTF8.self), for: secureName(name))
-        // Commit manifest before pruning superseded records; a failed refresh
-        // never points at a partial generation.
         if let old {
             for index in 0..<old.count {
                 try secureStore.removeValue(for: secureName(name + "." + old.generation + ".\(index)"))
@@ -1327,7 +1294,6 @@ private struct LiveTVCacheRow {
     }
 }
 
-/// Follows the existing CatalogConnection ownership pattern without importing ProviderShare.
 private final class LiveTVCacheConnection {
     static let guideDocumentSelect = "SELECT payload FROM documents WHERE kind='guide' AND source=?"
     static let accountProgrammePageSelect =

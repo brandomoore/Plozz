@@ -172,7 +172,6 @@ public struct LiveTVPrototypeProgram: Codable, Identifiable, Equatable, Sendable
 }
 
 extension LiveTVPrototypeChannel {
-    /// The channel as the player lists it.
     public func playerItem(program: LiveChannelProgramInfo?) -> LiveChannelOnNowItem {
         LiveChannelOnNowItem(
             channelID: id, channelName: name, number: number, logoURL: logoURL,
@@ -183,7 +182,6 @@ extension LiveTVPrototypeChannel {
 }
 
 extension LiveTVPrototypeProgram {
-    /// The programme as the player shows it.
     public var playerInfo: LiveChannelProgramInfo {
         LiveChannelProgramInfo(
             title: title,
@@ -377,8 +375,6 @@ public final class LiveTVPrototypeModel {
         }
     }
 
-    /// Whether the guide opens with a Recently watched row. Recents are still
-    /// recorded while it is off, so turning it back on restores the row.
     public var showsRecentChannels = true {
         didSet {
             guard showsRecentChannels != oldValue else { return }
@@ -431,8 +427,6 @@ public final class LiveTVPrototypeModel {
             return LiveTVBrowseCategory(name: name, channelCount: count)
         }
     }
-    /// Category counts to show while only the rows last on screen have been published.
-    /// They describe the whole lineup those rows came from.
     public private(set) var provisionalBrowse: LiveTVBrowseSummary? {
         get { organizationState.provisionalBrowse }
         set { organizationState.provisionalBrowse = newValue }
@@ -458,8 +452,6 @@ public final class LiveTVPrototypeModel {
     public private(set) var guideChannels: [LiveTVGuideChannel] = [] {
         didSet { lineupRevisions.guideChannelsRevision &+= 1 }
     }
-    /// Monotonic token incremented whenever `guideChannels` is replaced so SwiftUI observers can
-    /// react without deep-diffing tens of thousands of guide rows on every body pass.
     public var guideChannelsRevision: Int { lineupRevisions.guideChannelsRevision }
     @ObservationIgnored private var orderedGuideRowIDs: [LiveTVGuideRowID] = []
     @ObservationIgnored private var guideEntries = LiveTVCatalogIndex<LiveTVGuideChannel>()
@@ -473,7 +465,6 @@ public final class LiveTVPrototypeModel {
         return guideEntries[row]
     }
 
-    /// A removed section occurrence falls back to the first remaining occurrence.
     public func guideRowIndex(near row: LiveTVGuideRowID?) -> Int? {
         _ = guideChannels
         guard let row else { return nil }
@@ -496,10 +487,7 @@ public final class LiveTVPrototypeModel {
             lineupRevisions.includesLibraryChannels = channels.contains { $0.source == .plozz }
         }
     }
-    /// Monotonic token incremented whenever `channels` is replaced so SwiftUI observers can
-    /// react without deep-diffing tens of thousands of channel structs on every body pass.
     public var channelsRevision: Int { lineupRevisions.channelsRevision }
-    /// Precomputed flag so sidebar views never scan tens of thousands of channels on every redraw.
     public var includesLibraryChannels: Bool { lineupRevisions.includesLibraryChannels }
     public private(set) var catalogRevision = 0
     public private(set) var favoriteIDs: Set<String> {
@@ -604,8 +592,6 @@ public final class LiveTVPrototypeModel {
         refreshCategories()
         refreshVisibleChannels()
     }
-    /// Source authorization is enforced when admitting the catalog. Picker results
-    /// exclude hidden channels but never depend on the main guide's browse filters.
     public var unhiddenCatalogChannels: [LiveTVPrototypeChannel] {
         let hidden = effectiveHiddenChannelIDs
         return channels.filter { !hidden.contains($0.id) }
@@ -613,8 +599,6 @@ public final class LiveTVPrototypeModel {
 
     package enum ChannelList: Hashable { case all, favorites, recent, hidden }
 
-    /// Account pages share guide search and ordering without changing the saved
-    /// filters of the combined guide or another window's search.
     package func channelIDs(sourceID: String, list: ChannelList, query: String) async throws -> [String] {
         guard preferencesIssue == nil else { return [] }
         let filter = BrowseFilter(query: query, playlistSourceID: sourceID, favoritesOnly: list == .favorites,
@@ -640,8 +624,8 @@ public final class LiveTVPrototypeModel {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    /// Apply the current profile's IPTV approval and optional scan exclusions.
-    /// Server/library catalogs must already have passed their provider authorization.
+    /// This authorization covers IPTV only. Server and library catalogs must already have
+    /// passed their own provider checks.
     public func catalogChannels(
         authorizedBy authorization: LiveTVSourceAuthorization, excluding additionalHiddenIDs: Set<String> = []
     ) -> [LiveTVPrototypeChannel] {
@@ -672,7 +656,6 @@ public final class LiveTVPrototypeModel {
     @ObservationIgnored private var isBatchingFilterChanges = false
     @ObservationIgnored private var suppliedChannels: [LiveTVPrototypeChannel]?
     @ObservationIgnored private var preparedBuild: CatalogBuild?
-    /// How many publications installed a background build rather than deriving on the main actor.
     @ObservationIgnored private(set) var preparedInstallCount = 0
     @ObservationIgnored private let preferencesStore: (any LiveTVPreferencesStoring)?
     @ObservationIgnored private var preferencesLoaded = false
@@ -831,8 +814,6 @@ public final class LiveTVPrototypeModel {
         }
     }
 
-    /// Called only after deliberate watching has presented live video.
-    /// A stale-source confirmation is rejected without changing the lineup.
     @discardableResult
     public func recordWatched(_ id: String) -> Bool {
         guard id == playingChannelID, channelsByID[id] != nil else { return false }
@@ -849,8 +830,6 @@ public final class LiveTVPrototypeModel {
         return true
     }
 
-    /// Hides every rendered occurrence of a channel while retaining its
-    /// favorite, recent, guide, and source records for later restoration.
     @discardableResult
     public func hideChannel(_ channel: LiveTVPrototypeChannel) -> Bool {
         let current = currentPreferences
@@ -869,7 +848,6 @@ public final class LiveTVPrototypeModel {
     }
 
     private func savedName(for channel: LiveTVPrototypeChannel) -> String {
-        // Recovery labels must remain reversible even while the source is unavailable.
         channelOverrides[channel.id]?.name
             ?? suppliedChannels?.first(where: { $0.id == channel.id })?.name
             ?? channel.name
@@ -967,9 +945,6 @@ public final class LiveTVPrototypeModel {
         reloadPreferences()
     }
 
-    /// Reloads profile-scoped preferences after Settings may have restored
-    /// channels. A failed pending mutation is retried first so re-entry never
-    /// silently discards it.
     public func reloadPreferences() {
         let previousInputs = suppliedChannels.flatMap(catalogInputs(supplied:))
         if let pendingPreferences, let preferencesStore {
@@ -982,7 +957,6 @@ public final class LiveTVPrototypeModel {
         } else {
             loadPreferences()
         }
-        // Returning to Live TV with nothing changed keeps the lists already derived.
         if let previousInputs, let suppliedChannels, preparedBuild == nil,
            previousInputs == catalogInputs(supplied: suppliedChannels) { return }
         rebuildCatalog()
@@ -1084,7 +1058,8 @@ public final class LiveTVPrototypeModel {
         let multiviews = latest.favoriteMultiviews.filter {
             !removedMultiviews.contains($0.id) && !changedIDs.contains($0.id)
         } + changedMultiviews
-        // Retry only the failed changes; Settings may have restored channels meanwhile.
+        // Settings can restore channels between a failed write and its retry, so replay
+        // only the failed changes.
         return LiveTVPreferences(
             favoriteIDs: favorites, recentChannelIDs: recent, hiddenChannels: hidden,
             favoriteOrder: pending.favoriteOrder == base.favoriteOrder ? latest.favoriteOrder : pending.favoriteOrder,
@@ -1127,8 +1102,6 @@ public final class LiveTVPrototypeModel {
         return candidates.filter { $0.start > (current?.start ?? now) }.min { $0.start < $1.start }
     }
 
-    /// What aired on the channel before the current programme, newest last,
-    /// reaching back `hours`: the player splits its rewind window at these.
     public func earlierPrograms(for channelID: String, hours: Int = 4) -> [LiveTVPrototypeProgram] {
         let current = currentProgram(for: channelID)
         let boundary = current?.start ?? now
@@ -1147,7 +1120,6 @@ public final class LiveTVPrototypeModel {
               hasGuide(for: channel)
         else { return [] }
 
-        // A week matches the guide cache's lookahead; the browsable guide grows past a day.
         let boundedHours = min(hours, 7 * 24)
         let requestedEnd = date.addingTimeInterval(TimeInterval(boundedHours) * 3_600)
         if usesPublicStreams {
@@ -1185,7 +1157,6 @@ public final class LiveTVPrototypeModel {
     }
     #endif
 
-    /// Invalid channel IDs report through `tuneFailed` without changing the stream.
     public func tune(_ id: String) {
         guard channelsByID[id] != nil else {
             tuneFailed = true
@@ -1307,7 +1278,6 @@ public final class LiveTVPrototypeModel {
         var sort: LiveTVPrototypeSort
     }
 
-    /// Everything a lineup's derived lists are computed from.
     private struct CatalogInputs: Equatable, Sendable {
         var supplied: [LiveTVPrototypeChannel]
         var cleanNames: Bool
@@ -1338,9 +1308,7 @@ public final class LiveTVPrototypeModel {
         )
     }
 
-    /// `nil` when the lists depend on state a background build cannot see.
     private func catalogInputs(supplied: [LiveTVPrototypeChannel]) -> CatalogInputs? {
-        // Guide-only browsing follows listings that keep arriving; filter batches defer their refresh.
         guard !guideOnly, !isBatchingFilterChanges, !isLargeCatalog else { return nil }
         return CatalogInputs(
             supplied: supplied, cleanNames: cleanChannelNames, overrides: channelOverrides,
@@ -1350,9 +1318,6 @@ public final class LiveTVPrototypeModel {
         )
     }
 
-    /// Derives a lineup's lists off the main actor, so that publishing it only installs them.
-    /// A large lineup otherwise holds the main actor for the whole derivation. The result is
-    /// used only if nothing it was derived from has changed by the time the lineup is published.
     public func prepareCatalog(channels: [LiveTVPrototypeChannel]) async {
         guard suppliedChannels != channels, let inputs = catalogInputs(supplied: channels) else { return }
         let build = await Task.detached(priority: .userInitiated) { Self.build(inputs) }.value
@@ -1387,7 +1352,6 @@ public final class LiveTVPrototypeModel {
         )
     }
 
-    /// The same assignments, in the same order, as a rebuild on the main actor.
     private func install(_ build: CatalogBuild) {
         channels = build.channels
         channelsByID = build.index
@@ -1475,7 +1439,6 @@ public final class LiveTVPrototypeModel {
             var normalizedCounts: [String: Int] = [:]
             var eligibleCategories = Set<String>()
             total = 0
-            // A large lineup repeats a few hundred category names; fold each one once.
             var normalizedNames: [String: String] = [:]
             func normalizedName(_ category: String) -> String {
                 if let known = normalizedNames[category] { return known }
@@ -1500,7 +1463,6 @@ public final class LiveTVPrototypeModel {
             })
         }
 
-        // Category/query changes reuse counts and the category index, even for large lineups.
         let candidates = selectedCategory.map { categoryIndices[$0] ?? [] } ?? Array(channels.indices)
         let visibleChannels = candidates.compactMap {
             index -> (index: Int, rank: Int, number: Int, id: String, name: String)? in
@@ -1512,7 +1474,6 @@ public final class LiveTVPrototypeModel {
                 }
             }
 
-            // Normalize once per match, not on every comparison of a large lineup.
             let name = sort == .name || !normalizedQuery.isEmpty ? Self.normalized(channel.name) : ""
             guard !normalizedQuery.isEmpty else { return (index, 0, channel.number, channel.id, name) }
             let number = channel.displayNumber
@@ -1674,7 +1635,6 @@ public final class LiveTVPrototypeModel {
         for channel in hiddenChannels where channelsByID[channel.id] == nil {
             entries.append(.init(id: channel.id, name: channel.name, reason: .channel))
         }
-        // Sort keys are derived once: a rule's identifier is a digest, not a stored value.
         return OrganizationResult(
             favorites: favorites, hidden: hidden,
             summaries: summaries.values.map { value in
@@ -1700,7 +1660,6 @@ public final class LiveTVPrototypeModel {
         ))
     }
 
-    /// Reordering the recent prefix does not require rebuilding every channel's ordinal.
     private func refreshRecentGuideRows() {
         guard showsRecentChannels else { return }
         let newRecentChannels = recentChannelIDs.compactMap {
@@ -1736,7 +1695,6 @@ public final class LiveTVPrototypeModel {
 
     private func install(_ result: GuideRows) {
         orderedGuideRowIDs = result.ids
-        // Share the row array with presentation; the lookup retains only offsets.
         guideEntries = result.index
         guideChannels = result.rows
     }
@@ -1776,9 +1734,9 @@ public final class LiveTVPrototypeModel {
     }
 
     private func hasGuide(for channel: LiveTVPrototypeChannel) -> Bool {
-        // Imported channels use only provider listings, never synthetic schedules.
         if usesPublicStreams {
-            // Filtering must not hide channels before demand loading can discover their guide.
+            // Hiding channels with pending listings prevents demand loading from ever
+            // discovering their programmes.
             return knownGuideChannelIDs.contains(channel.id) || guideState.pendingChannelIDs.contains(channel.id)
                 || importedPrograms[channel.id]?.isEmpty == false
         }
@@ -1922,7 +1880,6 @@ public final class LiveTVPrototypeModel {
     #endif
 }
 
-/// Catalog task identity stays stable when a hidden preload becomes visible.
 public struct LiveTVCatalogActivation: Sendable {
     public let isActive: Bool
     public let hasBeenActive: Bool
@@ -1953,7 +1910,6 @@ public struct LiveTVCatalogActivation: Sendable {
     }
 }
 
-/// Pure policy governing when Live TV may pre-warm provider HTTP/auth connections.
 public enum LiveTVConnectionWarmupPolicy {
     public static func shouldWarm(
         activation: LiveTVCatalogActivation,

@@ -242,7 +242,8 @@ private struct OpaqueNavigationBridge: UIViewControllerRepresentable {
             if !backItems.isEmpty, let navigation, navigation.viewControllers.count > 1,
                let item = navigation.topViewController?.navigationItem,
                !item.hidesBackButton {
-                // UIKit caches the rendered Back background even after its item is restored.
+                // UIKit caches the Back button background even after its item is
+                // restored, so force layout while it is hidden.
                 item.setHidesBackButton(true, animated: false)
                 navigation.navigationBar.layoutIfNeeded()
                 item.setHidesBackButton(false, animated: false)
@@ -289,7 +290,8 @@ private struct OpaqueNavigationBridge: UIViewControllerRepresentable {
             }
 
             func apply() {
-                // UIKit ignores hidesSharedBackground for a multi-item group.
+                // UIKit ignores `hidesSharedBackground` on groups with multiple
+                // items.
                 replacements = zip(originals, buttons).flatMap { group, items in
                     items.count <= 1 ? [group] : items.map {
                         UIBarButtonItemGroup(barButtonItems: [$0], representativeItem: nil)

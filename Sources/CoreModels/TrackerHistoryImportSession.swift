@@ -14,12 +14,10 @@ public extension TrackerHistoryReading {
 
 @MainActor
 public protocol TrackerHistorySyncReading: TrackerHistoryReading, TrackerActivationControlling {
-    /// Changes on resume; work admitted before a pause must not restart.
     var historyActivationID: String? { get }
     var historySyncTrackerID: String { get }
     var historySyncNamespace: String? { get }
     var historySyncCategories: Set<TrackerHistorySyncCategory> { get }
-    /// Revoke the old connection's permission before removing or replacing its credential.
     var onHistorySyncDisconnect: (@MainActor () throws -> Void)? { get set }
 }
 
@@ -27,7 +25,6 @@ public extension TrackerHistorySyncReading {
     var historySyncCategories: Set<TrackerHistorySyncCategory> { [.watched, .resume] }
 }
 
-/// One visible comparison/approval session. Closing it revokes undelivered work.
 @MainActor
 @Observable
 public final class TrackerHistoryImportSession {
@@ -178,8 +175,6 @@ public final class TrackerHistoryImportSession {
     ) async {
         guard purpose == .transfer else { error = TrackerHistoryError.invalidSelection; return }
         guard !isBusy else { return }
-        // A queued, unconfirmed mutation from the preceding batch must never
-        // become authorized again while delivering a different batch.
         generation = UUID()
         let current = generation
         let sync = ongoingSync
@@ -257,8 +252,6 @@ public final class TrackerHistoryImportSession {
                 return (observation.recordID, observation)
             })
         }
-        // Include competing records for selected titles, not just the chosen
-        // play ID. A newly added resume can invalidate an older watched preview.
         guard relevant(plan.snapshot) == relevant(latest) else { throw TrackerHistoryError.stalePreview }
     }
 
@@ -293,8 +286,6 @@ public final class TrackerHistoryImportSession {
                 if case .resume = change { resumed.insert(target) }
             }
         }
-        // Home may already be visible when a foreground sync finishes. Reload
-        // from the share stores once per batch, not from the tracker response.
         if !resumed.isEmpty {
             try requireCurrent(generation)
             MediaItemMutation(itemIDs: Set(resumed.map(\.itemID)), scopedItemIDs: Set(resumed.map(\.id)),
@@ -345,8 +336,6 @@ public final class TrackerHistoryImportSession {
             }
         }
         var result: [TrackerServerHistoryCandidate] = []
-        // Share parent metadata only inside this comparison. Dispatch and
-        // readback still load the parent freshly through freshItem.
         var seriesItems: [WatchMutationTarget: MediaItem] = [:]
         for target in targets.sorted(by: { $0.id < $1.id }) {
             try requireCurrent(generation)

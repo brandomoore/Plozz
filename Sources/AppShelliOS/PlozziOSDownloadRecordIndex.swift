@@ -19,7 +19,6 @@ final class PlozziOSDownloadRecordIndex {
     private(set) var library = PlozziOSDownloadLibrary(movies: [], shows: [])
     @ObservationIgnored private var keysBySourceID: [String: [String]] = [:]
 
-    // Lookup routing observes membership; only the selected entry observes progress.
     var isEmpty: Bool { entries.isEmpty }
 
     func fallbackKeys(forSourceID id: String) -> [String] {
@@ -56,7 +55,6 @@ final class PlozziOSDownloadRecordIndex {
                 if let id = record.snapshot.sourceItemID {
                     routes[id, default: []].append(record.identityKey)
                 }
-                // An old account-scoped key can survive missing or repaired snapshot metadata.
                 if case let .external(source, id) = record.identity,
                    source.hasPrefix(DownloadMediaIdentity.accountSourcePrefix), id != record.snapshot.sourceItemID {
                     routes[id, default: []].append(record.identityKey)

@@ -3,17 +3,6 @@ import Foundation
 import MediaTransportCore
 import MediaTransportHTTP
 
-/// A random-access byte source over WebDAV/HTTP `Range` reads.
-///
-/// Reads outside the validated opening prefix use bounded GETs gated on its ETag
-/// (`If-Match`) or Last-Modified (`If-Unmodified-Since`). Changed or missing
-/// validators fail closed; date-based detection has one-second precision.
-/// The delivery URL and validator remain fixed for this lease, even on expiry.
-/// Reads are stateless (no server-side cursor/handle), so —
-/// unlike SMB's channel-per-cursor source — no per-cursor isolation is needed:
-/// a cancelled read cancels only its own `URLSessionTask`, and the owning
-/// ``WebDAVMediaTransportSession`` drains the shared ephemeral session on
-/// shutdown.
 final class WebDAVByteSource: MediaTransportPreparationFinalizingByteSource, MediaTransportWholeFileByteSource, @unchecked Sendable {
     struct PreparedRange: Sendable {
         let offset: Int64
@@ -148,8 +137,6 @@ final class WebDAVByteSource: MediaTransportPreparationFinalizingByteSource, Med
             var offset = window.lowerBound
             while offset < window.upperBound {
                 try Task.checkCancellation()
-                // Commit complete responses incrementally, never a partial body
-                // of a larger HTTP range. Short cached reads are normal here.
                 let length = Int(min(1024 * 1024, window.upperBound - offset))
                 let data = try await source.read(at: offset, length: length)
                 guard !data.isEmpty, data.count <= length else {
@@ -164,9 +151,6 @@ final class WebDAVByteSource: MediaTransportPreparationFinalizingByteSource, Med
         guard offset >= 0, length > 0 else {
             throw MediaTransportError.invalidInput(reason: "invalid WebDAV byte range")
         }
-        // Reads at or past EOF are a normal end-of-stream signal (AVIO probes
-        // past the end), not an error — return empty rather than asking the
-        // server for an unsatisfiable range (which would be a 416).
         guard offset < byteSize else {
             return Data()
         }
@@ -184,8 +168,6 @@ final class WebDAVByteSource: MediaTransportPreparationFinalizingByteSource, Med
                 url: resourceURL, start: offset, end: end, representation: representation,
                 sessionKey: sessionKey, credential: credential, trustPolicy: trustPolicy
             )
-            // A completed, validated response remains useful if Play interrupts
-            // its borrower immediately afterwards. Sealing still rejects writes.
             preparedCache?.insert(data, at: offset)
             try Task.checkCancellation()
             return data
@@ -210,9 +192,5 @@ final class WebDAVByteSource: MediaTransportPreparationFinalizingByteSource, Med
 
     func shutdown() async {
         preparedCache?.clear()
-        // The ephemeral URLSession is owned by the transport registry and drained
-        // when that session shuts down. Deterministic teardown is therefore the
-        // session's responsibility; a cancelled in-flight read is torn down at
-        // the URLSessionTask level by structured cancellation.
     }
 }

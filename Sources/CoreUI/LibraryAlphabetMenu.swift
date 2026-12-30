@@ -7,8 +7,6 @@ import UIKit
 #if os(tvOS)
 #endif
 
-/// Uses the root's existing watchlist/status toast, without adding another host
-/// or focus target. A completed jump can only dismiss its own status generation.
 public struct LibraryAlphabetFeedback: View {
     @Environment(\.transientStatusPresenter) private var presenter
     @State private var presentedGeneration: UInt64?

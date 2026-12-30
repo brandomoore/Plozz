@@ -22,7 +22,6 @@ public enum HeaderRatingLimit: Int, Codable, CaseIterable, Sendable {
     }
 }
 
-/// The compact detail header is a preview; complete ratings remain in title information.
 public struct DetailPageSettings: Codable, Equatable, Sendable {
     public var logoSize: HeroLogoSize
     public var textSize: HeroTextSize
@@ -30,7 +29,6 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     public var showsHeaderRatings: Bool
     public var showsHeaderFamilyGuidance: Bool
     public var headerRatingLimit: HeaderRatingLimit
-    // Sparse overrides inherit pre-existing profile choices, including an empty selection.
     fileprivate var ratingChoices: [String: [String: Bool]] = [:]
     fileprivate var providerOrder: [String] = []
     public var ratingSourceOrder: [RatingSource]
@@ -109,12 +107,10 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
             guard choices[Self.retiredAverage.key] != nil else { return choices }
             return choices.count == 1 ? nil : choices.filter { $0.key != Self.retiredAverage.key }
         }
-        // Earlier builds saved the baseline even when only an unrelated setting changed.
         let wasCurated = enabledRatingSources == Self.default.enabledRatingSources.subtracting([.metacritic])
         if legacy && (enabledRatingSources == Set(RatingSource.allCases) || wasCurated) {
             enabledRatingSources = Self.default.enabledRatingSources
             ratingChoices = Self.default.ratingChoices
-            // Don't add Metacritic to a customized selection, including one with every switch off.
             if wasCurated {
                 for category in [RatingCategory.movies, .shows] where stored[category.rawValue]?.isEmpty == false {
                     setEnabled(false, provider: .init(.metacritic), for: category)
@@ -143,7 +139,6 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
         ratingChoices[category.rawValue, default: [:]][provider.key] = enabled
     }
 
-    /// Shares rating selection, order and limit while keeping this surface's display switches.
     public func sharingRatingSources(of shared: DetailPageSettings) -> DetailPageSettings {
         var copy = self
         copy.headerRatingLimit = shared.headerRatingLimit
@@ -171,7 +166,6 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
 
     public mutating func setProviderOrder(_ providers: [RatingProviderID]) {
         let keys = providers.map(\.key)
-        // Keep positions for services that aren't available on this device.
         let visible = Set(keys)
         var remaining = keys.makeIterator()
         providerOrder = providerOrder.map { visible.contains($0) ? remaining.next() ?? $0 : $0 }
@@ -207,7 +201,6 @@ public struct DetailPageSettings: Codable, Equatable, Sendable {
     package func orderedRatings(_ ratings: [ExternalRating], limit: HeaderRatingLimit = .unlimited) -> [ExternalRating] {
         let scores = Dictionary(ratings.map { (RatingProviderID($0), $0) }, uniquingKeysWith: { first, _ in first })
         let ranked = orderedProviders(Array(scores.keys)).compactMap { scores[$0] }
-        // Priority decides which scores fit. A server may specify their presentation order.
         let visible = limit.applying(to: ranked)
         if visible.contains(where: { $0.providerDisplay?.order != nil }) {
             return visible.sorted { $0.sortRank < $1.sortRank }
@@ -226,7 +219,6 @@ public protocol DetailPageSettingsStoring: Sendable {
     func save(_ settings: DetailPageSettings)
 }
 
-/// The season picker belongs to this device; the rest of the profile's detail settings travel.
 public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecked Sendable {
     public static let baseKey = "com.plozz.detailPageSettings"
     private let defaults: UserDefaults
@@ -271,7 +263,6 @@ public final class DetailPageSettingsStore: DetailPageSettingsStoring, @unchecke
     public func save(_ settings: DetailPageSettings) {
         if defaults.string(forKey: pickerKey) != settings.seasonPickerStyle.rawValue {
             defaults.set(settings.seasonPickerStyle.rawValue, forKey: pickerKey)
-            // A picker-only change must not publish a new record of default ratings.
             if load() == settings { return }
         }
         defaults.set([

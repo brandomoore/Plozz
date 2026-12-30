@@ -3,8 +3,6 @@ import CoreModels
 import SwiftUI
 import UIKit
 
-/// The scroll surface shared by sparse libraries and already materialized shelves.
-/// The data source owns the meaning of a slot; the grid only owns its geometry.
 package final class TVMediaGridView: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegate {
     private let flow = UICollectionViewFlowLayout()
     private let header = UIHostingController(rootView: AnyView(EmptyView()))
@@ -108,7 +106,6 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
             headerHeight = header.sizeThatFits(in: proposal).height
         }
         if hasFooter, needsFooterMeasurement || measuredWidth != bounds.width {
-            // An empty footer isn't mounted, so it cannot report the next loading/error state itself.
             footerHeight = footer.sizeThatFits(in: proposal).height
             needsFooterMeasurement = false
         }
@@ -157,8 +154,6 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
         }
     }
 
-    // A shelf can remove or reorder earlier titles while a card is focused.
-    // Sparse libraries instead keep their absolute slots through page fills.
     fileprivate func updateShelf(from previous: [MediaItem], to items: [MediaItem], placeholders: Int) {
         let count = items.count + placeholders
         guard total > 0, !items.isEmpty else {
@@ -213,7 +208,8 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
         onScroll?(offset)
     }
 
-    // UIKit can retain a focused item outside the viewport while scrolling.
+    // UIKit can retain a focused cell outside the viewport, so cell presence alone doesn't
+    // establish visibility.
     package var visibleRange: ClosedRange<Int>? {
         guard let attributes = flow.layoutAttributesForElements(in: bounds) else { return nil }
         var first = Int.max
@@ -301,7 +297,6 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
     }
 }
 
-/// Native surfaces resolve actions on long press, not when a card comes onscreen.
 @MainActor
 final class TVMediaMenu {
     private var pendingNavigation: (() -> Void)?
@@ -359,7 +354,6 @@ final class TVMediaMenu {
     }
 }
 
-/// A materialized shelf needs no sparse slots or per-cell loading tasks.
 package struct TVMediaGrid: UIViewControllerRepresentable {
     let items: [MediaItem]
     let placeholders: Int

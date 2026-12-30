@@ -3,7 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Equal-weight native choices keep every presentation visible without a separate layout control.
 struct ContinueWatchingArtworkPicker: View {
     @Binding var style: ContinueWatchingArtworkStyle
     var playbackDetails: ContinueWatchingPlaybackDetails = .default

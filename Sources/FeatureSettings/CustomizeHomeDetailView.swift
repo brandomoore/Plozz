@@ -3,7 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Library availability belongs to Libraries; this screen only configures Home.
 struct CustomizeHomeDetailView: View {
     let discoveredLibraries: LoadState<[AggregatedLibrary]>
     let homeVisibility: HomeLibraryVisibilityModel

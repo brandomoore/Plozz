@@ -6,8 +6,6 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Static mesh design adapted from tresby's Ambient theme (Plozz PR #75).
-/// Only palette changes crossfade; there is no display-clock or drifting mesh.
 public struct AmbientGradientBackground: View {
     public static let fullscreenHeroTintSaturation = 0.5
     let palette: ThemePalette
@@ -46,9 +44,6 @@ public struct AmbientGradientBackground: View {
                 }
             }
             #endif
-            // Legacy hardware renders the static mesh once per palette change:
-            // an animated crossfade re-rasterizes the full-screen 3×3 mesh on
-            // every frame for 0.8 s, competing with focus and row motion.
             .animation(
                 Self.animatesPaletteChange(
                     restoresWithoutAnimation: restoresPaletteWithoutAnimation,
@@ -206,12 +201,10 @@ extension EnvironmentValues {
 }
 
 public extension View {
-    /// Share only Home's existing artwork palette with companion screens in this account/profile scope.
     func homeAmbientGradientScope(_ key: String) -> some View {
         modifier(HomeAmbientGradientScope(key: key))
     }
 
-    /// Scope the tint and its cache to one page identity, never the app root.
     func artworkGradientBackground(
         scope: ObjectIdentifier, isVisible: Bool, tintSaturation: Double = 1, isHome: Bool = false
     ) -> some View {
@@ -228,7 +221,6 @@ private struct HomeAmbientGradientScope: ViewModifier {
     }
 }
 
-/// A quietly drifting version of the active Home palette, without requesting an image or starting Home.
 public struct HomeAmbientMeshBackground: View {
     let isActive: Bool
     @Environment(\.homeAmbientBackdrop) private var home
@@ -323,20 +315,9 @@ private struct ArtworkGradientPaint: View {
 
     var body: some View {
         if enabled {
-            // Hold the last resolved palette while the surface is off screen.
-            // `tint: isVisible ? model.colors : nil` cleared it, so every return — a
-            // background reopen or a navigation pop — animated the whole-screen
-            // background to the stock palette and then back to the artwork tint:
-            // two 0.8s crossfades the viewer reads as "the page rendered again".
-            // The tint is presentation, not a live readout, so it is held until a
-            // different slide is actually displayed.
             AmbientGradientBackground(palette: palette, tint: model.colors)
                 #if canImport(UIKit)
                 .task(id: Request(model: ObjectIdentifier(model), key: isVisible ? artwork?.displayed?.key : nil)) {
-                    // Do not sample — or clear — while the surface is covered. On the
-                    // phone each slide's backdrop arrives separately, so re-sampling
-                    // per visibility change also re-tinted the page once per artwork
-                    // that landed while it was being dismissed.
                     guard isVisible, let displayed = artwork?.displayed else { return }
                     await model.update(owner: owner, key: displayed.key) {
                         await AmbientPaletteSampler.sample(displayed)

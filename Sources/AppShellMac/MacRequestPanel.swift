@@ -52,8 +52,6 @@ final class MacRequestState {
         defer { if refreshID == token { refreshing = false } }
         let result = await discovery.seer.requestAvailability(for: item)
         guard discovery.allowsRequest(for: item, scope: scope), token == refreshID else { return }
-        // An immediate read can lag behind the successful submission. A later
-        // manual refresh is authoritative, including a removed request.
         if submitting && hasProvisionalMovieRequest && result?.status.isRequestable != false { return }
         refreshFailed = result == nil
         if let result {
@@ -104,8 +102,6 @@ final class MacRequestState {
         episodeRevision = revision
     }
 
-    // Local content excludes a season from bulk requests. Only a matching roster
-    // can establish missing episodes for a single-season request.
     func canRequestGaps(in row: SeriesDownloadSeason, discovery: MacDiscovery) -> Bool {
         row.hasLibraryContent && row.requestState?.isRequestable == true && row.id == episodeSeasonID
             && discovery.root?.revision == episodeRevision && episodeList?.coverage?.hasGapsOtherThanUnaired == true
@@ -165,7 +161,6 @@ final class MacRequestState {
 struct MacRequestAction: View {
     let discovery: MacDiscovery
     let item: MediaItem
-    // Only discovery has no library catalog. An empty, loaded catalog is still a library detail.
     let children: [MediaItem]?
     var episodes: MacSeriesEpisodes?
     @State private var state = MacRequestState()
@@ -240,8 +235,6 @@ struct MacRequestAction: View {
     }
 }
 
-// Present confirmation, destination choices and failures from the window that
-// initiated the request (the movie page or the series sheet).
 private struct MacRequestForm<Content: View>: View {
     let state: MacRequestState
     let discovery: MacDiscovery

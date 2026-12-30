@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Source-private delivery information; persist only inside an authenticated, encrypted record.
 public struct M3UReplayTemplate: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     private enum Mode: String, Codable { case `default`, append }
     private let mode: Mode
@@ -65,7 +64,6 @@ public struct M3UReplayTemplate: Codable, Equatable, Sendable, CustomStringConve
                   Set(appended.map(\.name)).count == appended.count,
                   Set(appended.map(\.name)).isDisjoint(with: (parts.queryItems ?? []).map(\.name)),
                   let encoded = query.percentEncodedQuery else { return nil }
-            // Preserve signed query item order and encoding.
             let prefix = parts.percentEncodedQuery.flatMap { $0.isEmpty ? nil : $0 + "&" } ?? ""
             parts.percentEncodedQuery = prefix + encoded
             url = parts.url

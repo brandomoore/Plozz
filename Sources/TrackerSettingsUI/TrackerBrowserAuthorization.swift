@@ -49,7 +49,8 @@ package final class TrackerBrowserAuthorization: NSObject, ASWebAuthenticationPr
                     }
                 }
                 session.presentationContextProvider = self
-                // Household profiles must choose their own tracker identity.
+                // Each household profile must choose its own tracker identity
+                // rather than inherit another viewer’s browser session.
                 session.prefersEphemeralWebBrowserSession = true
                 self.session = session
                 if Task.isCancelled {

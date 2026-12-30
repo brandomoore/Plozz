@@ -13,7 +13,6 @@ public struct LiveTVChannelScanTarget: Identifiable, Sendable {
     public let streamIdentity: String
     public let hasCredentialedSourceContext: Bool
 
-    /// Only imported IPTV entries with a configured playlist identity qualify.
     public init(
         channel: LiveTVPrototypeChannel, policy: LiveTVScanOriginPolicy, sourceIdentity: String = "",
         hasCredentialedSourceContext: Bool = false
@@ -54,7 +53,6 @@ enum LiveTVScanCredentialContext {
         if url.query != nil || url.user != nil || url.password != nil { return true }
         let parts = url.pathComponents.filter { $0 != "/" }.map { $0.lowercased() }
         for (index, part) in parts.enumerated() {
-            // Xtream-style URLs put account and password in path components.
             if ["live", "movie", "series"].contains(part), parts.count >= index + 4 { return true }
             if ["token", "auth", "authorization", "signature", "sig", "key", "apikey", "api-key", "session"].contains(part),
                index + 1 < parts.count { return true }
@@ -136,7 +134,6 @@ private struct LiveTVScanProbeOperation {
         do {
             var first = try await inspect(target.streamURL, depth: 0, isRoot: true)
             if first.reason == .repeatedlyMissing {
-                // A provider may mask expired account/path credentials as 404.
                 guard !target.missingResponseIsAmbiguous else {
                     return result(.uncertain, .authorizationRequired)
                 }
@@ -146,8 +143,8 @@ private struct LiveTVScanProbeOperation {
                 return result(second.status, second.reason)
             }
             if first.reason == .expiredSegment || first.reason == .staleManifest {
-                // Reload the manifest instead of repeatedly fetching an expired
-                // segment. Even repeated expiry is uncertain, never auto-hidden.
+                // An expired segment URL does not prove a channel is down. Retry
+                // from the manifest and never auto-hide on expiry alone.
                 try await Task.sleep(for: limits.retryDelay)
                 first = try await inspect(target.streamURL, depth: 0, isRoot: true)
             }
@@ -284,12 +281,10 @@ private struct LiveTVScanProbeOperation {
 
     static func hasMediaEvidence(_ data: Data) -> Bool {
         let bytes = [UInt8](data.prefix(1_024))
-        // Three MPEG-TS packet sync bytes, or a recognized ISO media box.
         if bytes.count >= 377 && bytes[0] == 0x47 && bytes[188] == 0x47 && bytes[376] == 0x47 { return true }
         if bytes.count >= 12,
            let box = String(bytes: bytes[4..<8], encoding: .ascii),
            ["ftyp", "styp", "moof", "mdat"].contains(box) { return true }
-        // ADTS audio, or a framed MPEG audio header. No decoder is allocated.
         if bytes.count >= 16 && bytes[0] == 0xff && (bytes[1] & 0xf6) == 0xf0 { return true }
         return false
     }

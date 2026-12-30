@@ -46,7 +46,6 @@ public struct HomeCollectionRow: Equatable, Sendable {
         force: Bool = false, serverInfo: [String: SourceServerInfo] = [:],
         identitySources: (MediaItem) -> [MediaSourceRef] = { _ in [] }
     ) -> Self {
-        // A cold row has no usable preview until all of its own sources settle.
         guard force || !isLoading || !items.isEmpty else { return self }
         let canReconstruct = !definition.sources.isEmpty && definition.sources.allSatisfy {
             guard let kind = $0.home, home[kind] != nil else { return false }

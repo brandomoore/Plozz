@@ -11,9 +11,6 @@ import MediaTransportSFTP
 import MediaTransportFTP
 import MediaTransportNFS
 
-/// The finished configuration for an NFS export, handed back to
-/// `AppState.didConfigureNFSShare`. The export remains the mount boundary while
-/// `subpath` scopes the library below it.
 public struct NFSShareConfiguration: Equatable {
     public let host: String
     public let port: Int?
@@ -39,9 +36,6 @@ public struct NFSShareConfiguration: Equatable {
     }
 }
 
-/// The finished configuration for an SFTP share, handed back to
-/// `AppState.didConfigureSFTPShare`. Carries the host key captured (and pinned)
-/// during onboarding — the vault mandates it.
 public struct SFTPShareConfiguration: Equatable {
     public let host: String
     public let port: Int?
@@ -73,9 +67,6 @@ public struct SFTPShareConfiguration: Equatable {
     }
 }
 
-/// The finished configuration for an FTP/FTPS share, handed back to
-/// `AppState.didConfigureFTPShare`. `baseURL` carries the real scheme (`ftp` /
-/// `ftps`).
 public struct FTPShareConfiguration: Equatable {
     public let baseURL: URL
     public let auth: MediaShareFTPAuth
@@ -98,9 +89,6 @@ public struct FTPShareConfiguration: Equatable {
     }
 }
 
-/// A completed add-a-share result for the credential-envelope transports the
-/// unified flow drives through one callback (NFS/SFTP/FTP), keeping SMB and
-/// WebDAV on their existing dedicated callbacks.
 public enum MediaShareOnboardingResult: Equatable {
     case nfs(NFSShareConfiguration)
     case sftp(SFTPShareConfiguration)
@@ -108,24 +96,6 @@ public enum MediaShareOnboardingResult: Equatable {
 }
 
 
-/// Drives the ONE unified "Add a Media Share" flow for every transport, as
-/// approved in `docs/discovery-ux-proposal.md`:
-///
-///  1. **Choose device** — devices discovered on the LAN (all transports, grouped
-///     per box, with a curated port sweep filling in non-advertised doors), plus
-///     an "enter an address" path.
-///  2. **Connect** — one form: Protocol → Address + Port → Username/Password
-///     (blank = guest where allowed; WebDAV also offers a Token toggle). Driven by
-///     the `TransportOnboardingDescriptor`.
-///  3. **Verify** — a generic TOFU fingerprint screen when the descriptor needs a
-///     pin (WebDAV self-signed TLS today).
-///  4. **Pick location** — choose an SMB share or NFS export, then browse folders
-///     below it; WebDAV/SFTP/FTP browse directly from their entered root.
-///  5. **Save** — hands back the existing `ShareDraft` / `WebDAVShareConfiguration`
-///     so `AppState` persistence is unchanged.
-///
-/// Every implemented transport uses its production transport semantics through
-/// an injectable onboarding probe, so both platform shells share one state machine.
 @MainActor
 @Observable
 public final class UnifiedAddShareModel {
@@ -138,10 +108,8 @@ public final class UnifiedAddShareModel {
         case comingSoon(MediaShareTransportKind)
     }
 
-    /// A credential control mode on the Connect form.
     public enum AuthMode: Equatable { case usernamePassword, token }
 
-    /// One selectable root or folder at the pick-location step.
     public struct LocationItem: Identifiable, Equatable {
         public let name: String
         public let path: String
@@ -163,9 +131,6 @@ public final class UnifiedAddShareModel {
     public private(set) var step: Step = .chooseDevice
 
     // MARK: Connect form
-    /// The chosen transport on the Connect form. Always a concrete protocol —
-    /// there is no "auto-detect". Defaults to a sensible protocol and is set to
-    /// the best detected door when a device is opened.
     public var selectedTransport: MediaShareTransportKind = .smb
     public var address = ""
     public var portText = ""
@@ -175,8 +140,6 @@ public final class UnifiedAddShareModel {
     public var authMode: AuthMode = .usernamePassword
     public private(set) var detecting = false
     public private(set) var connectError: LocalizedStringResource?
-    /// Doors detected for the box currently being connected (for the Protocol
-    /// dropdown's "Detected" group and per-door port prefill).
     public private(set) var detectedDoors: [DiscoveredMediaShareBox.Door] = []
 
     // MARK: Location
@@ -204,13 +167,10 @@ public final class UnifiedAddShareModel {
         }
     }
 
-    // Resolved connection for the active attempt.
     private var resolvedHost = ""
     private var resolvedPort: Int?
     private var webDAVProbeResult: (host: String, port: Int, scheme: String)?
 
-    /// Known WebDAV scheme from Bonjour, the protocol-confirming sweep, an
-    /// explicit manual URL, or scheme probing.
     var webDAVScheme: String? {
         guard selectedTransport == .webDAV else { return nil }
         if let scheme = explicitScheme(from: address) ?? detectedWebDAVScheme { return scheme }
@@ -221,11 +181,8 @@ public final class UnifiedAddShareModel {
     private var trust: WebDAVOnboardingTrust = .system
     private var approvedPin: Data?
 
-    // Outputs
     public var onSMBConfigured: (ShareDraft) -> Void = { _ in }
     public var onWebDAVConfigured: (WebDAVShareConfiguration) -> Void = { _ in }
-    /// The credential-envelope transports (NFS/SFTP/FTP) report through one
-    /// callback; SMB/WebDAV keep their dedicated ones above.
     public var onMediaShareConfigured: (MediaShareOnboardingResult) -> Void = { _ in }
 
     private let discovery: BonjourServiceDiscovery
@@ -239,8 +196,6 @@ public final class UnifiedAddShareModel {
     private var scanTask: Task<Void, Never>?
     private var workTask: Task<Void, Never>?
     private var detectedHost: String?
-    /// Every detected door per host, keeping ALL ports (advertised + swept) so a
-    /// specific configured port like WebDAV :8384 is never lost to de-duplication.
     private var fullDoorsByHost: [String: [DiscoveredMediaShareBox.Door]] = [:]
 
     private struct BrowseContext: Equatable {
@@ -264,8 +219,6 @@ public final class UnifiedAddShareModel {
         get { browseContext.selectedNFSExport }
         set { browseContext.selectedNFSExport = newValue }
     }
-    /// The shallowest folder the user may navigate above. A manually-entered path
-    /// is a boundary, not permission to browse the rest of the server.
     private var minimumBrowsePath: String {
         get { browseContext.minimumPath }
         set { browseContext.minimumPath = newValue }
@@ -274,10 +227,7 @@ public final class UnifiedAddShareModel {
         get { browseContext.canReturnToRootList }
         set { browseContext.canReturnToRootList = newValue }
     }
-    /// The SFTP host key captured during the connect probe, awaiting the user's
-    /// approval on the verify step.
     private var pendingSFTPHostKey: Data?
-    /// The SFTP host key the user approved, pinned into the saved account.
     private var approvedHostKeyPin: Data?
 
     public init(
@@ -342,8 +292,6 @@ public final class UnifiedAddShareModel {
         scanning = true
         fullDoorsByHost = [:]
         scanTask = Task {
-            // Opening a device, rescanning or dismissing the sheet must also
-            // cancel outstanding confirmations, not just Bonjour enumeration.
             await withTaskGroup(of: Void.self) { group in
                 var seen = Set<String>()
                 var advertised: [DiscoveredNetworkService] = []
@@ -365,10 +313,6 @@ public final class UnifiedAddShareModel {
         }
     }
 
-    /// Records detected doors for a host, keeping EVERY port we found (a NAS can
-    /// expose one transport on several ports — we never throw a detected port
-    /// away). The per-box row label only needs the distinct transports, but the
-    /// Connect form needs the exact ports so it can prefill and offer chips.
     private func recordDoors(host: String, _ doors: [DiscoveredMediaShareBox.Door]) {
         let key = host.lowercased()
         var list = fullDoorsByHost[key] ?? []
@@ -393,23 +337,17 @@ public final class UnifiedAddShareModel {
 
     // MARK: - Entering the Connect form
 
-    /// Open the Connect form pre-filled from a discovered device. Its doors were
-    /// already gathered during discovery (Bonjour + the curated sweep), so the
-    /// best one is pre-selected and its port prefilled.
     public func openConnect(for box: DiscoveredMediaShareBox) {
         stopScan()
         resetForm()
         address = ShareProvider.bracketedHostIfIPv6(box.host)
         detectedHost = address
-        // Use the FULL detected-door set (all ports), not the row's deduped list.
         detectedDoors = fullDoorsByHost[box.host.lowercased()] ?? box.doors
         let best = MediaShareTransportCatalog.preferredKind(among: detectedDoors.map(\.transport)) ?? .smb
         applyTransport(best)
         step = .connect
     }
 
-    /// Open the Connect form blank for a typed address. No auto-detect — the user
-    /// picks a protocol explicitly; it defaults to the most common (SMB).
     public func openManualConnect() {
         stopScan()
         resetForm()
@@ -442,9 +380,6 @@ public final class UnifiedAddShareModel {
         approvedHostKeyPin = nil
     }
 
-    /// Whether a protocol root has been chosen and the current directory can be
-    /// saved. SMB and NFS first show their share/export lists, so they do not show
-    /// folder controls until one of those roots is open.
     public var showsCurrentFolder: Bool {
         switch selectedTransport {
         case .smb:
@@ -489,10 +424,6 @@ public final class UnifiedAddShareModel {
             && (selectedTransport == .smb || selectedTransport == .nfs)
     }
 
-    /// Set the chosen protocol and prefill the port from what we DETECTED for that
-    /// protocol. When a device answered on a specific (non-default) port — e.g.
-    /// WebDAV on :8384 — we use that exact port, because it's the one the user
-    /// configured. We never discard a detected port in favour of the default.
     public func applyTransport(_ kind: MediaShareTransportKind, doors: [DiscoveredMediaShareBox.Door]? = nil) {
         if selectedTransport != kind {
             workTask?.cancel()
@@ -507,14 +438,9 @@ public final class UnifiedAddShareModel {
         guard let descriptor = descriptor(kind) else { portText = ""; return }
         let door = isDiscoveredAddress ? bestDetectedDoor(for: kind, descriptor: descriptor) : nil
         portText = String(door?.port ?? descriptor.defaultPort)
-        // Token mode only exists for WebDAV; reset otherwise.
         if !descriptor.authModes.contains(.token) { authMode = .usernamePassword }
     }
 
-    /// The port to prefill for a transport, from the detected doors: prefer a
-    /// specific (non-default) port the device answered on — that's the meaningful
-    /// find — and take the highest one if several. Returns nil when the only
-    /// detection is on the default port (then the default is used implicitly).
     private func bestDetectedDoor(
         for kind: MediaShareTransportKind,
         descriptor: TransportOnboardingDescriptor
@@ -531,7 +457,6 @@ public final class UnifiedAddShareModel {
         }
     }
 
-    /// All distinct ports detected for a transport (drives the port chips).
     public func detectedPorts(for kind: MediaShareTransportKind) -> [Int] {
         let descriptor = descriptor(kind)
         let ports = detectedDoors
@@ -573,7 +498,6 @@ public final class UnifiedAddShareModel {
         return true
     }
 
-    /// The plaintext-credential warning to show for the current form, if any.
     public var plaintextWarning: LocalizedStringResource? {
         guard let descriptor = descriptor(selectedTransport) else { return nil }
         switch descriptor.plaintextCredentialRisk {
@@ -604,8 +528,6 @@ public final class UnifiedAddShareModel {
         connectError = nil
         let host = normalizedHost(address)
         let kind = selectedTransport
-        // Port comes from the Port field; if the user pasted host:port into the
-        // address, honour that inline port too.
         let port = effectivePort(for: kind, rawAddress: address)
 
         guard let descriptor = descriptor(kind) else { return }
@@ -745,10 +667,6 @@ public final class UnifiedAddShareModel {
 
     // MARK: - NFS / SFTP / FTP (path-entry transports)
 
-    /// Extracts the literal, decoded root path a user typed in the address
-    /// (`host/movies`, `nfs://host/export`, `sftp://host:22/media`). Unlike the
-    /// WebDAV path helper this keeps the path literal (filesystem transports
-    /// address by decoded names), defaulting to `/` when none is given.
     private func filesystemPath(from raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespaces)
         let candidate = trimmed.contains("://") ? trimmed : "file://\(trimmed)"
@@ -760,9 +678,8 @@ public final class UnifiedAddShareModel {
         return normalizedAbsolutePath(String(trimmed[slash...]))
     }
 
-    /// SFTP first-connect: capture the server's host key with no user credential,
-    /// then route to explicit approval. Real authentication happens only on the
-    /// pinned reconnect after approval.
+    /// Send no credentials while collecting the SSH host key. Authenticate only on a reconnect
+    /// pinned to the key the user approved.
     private func beginSFTP(host: String, port: Int) {
         workTask?.cancel()
         detecting = true
@@ -790,9 +707,6 @@ public final class UnifiedAddShareModel {
         }
     }
 
-    /// Lists the child directories of the current SFTP path so the user can drill
-    /// into a subfolder before saving. Reuses the captured + approved host key and
-    /// the form credentials; reconnects per call (onboarding is low-frequency).
     public func loadSFTPFolders(path: String) async {
         guard let pin = approvedHostKeyPin else { return }
         let path = normalizedAbsolutePath(path)
@@ -829,9 +743,8 @@ public final class UnifiedAddShareModel {
         }
     }
 
-    /// NFS first-connect: try to list the server's advertised exports so the user
-    /// can pick a real export path. Falls back to a manual export-path field when
-    /// the server blocks `showmount`/EXPORT (common) — surfaced via a failed load.
+    /// NFS servers can block export enumeration even when they allow mounts, so a failed
+    /// listing must leave manual entry available.
     private func beginNFSBrowse() {
         step = .pickLocation
         workTask?.cancel()
@@ -880,8 +793,8 @@ public final class UnifiedAddShareModel {
         }
     }
 
-    /// Open a chosen NFS export so the user can select the export itself or drill
-    /// into a subfolder without assuming the server permits subtree mounts.
+    /// NFS servers may refuse subtree mounts. Keep the export as the mount point even when the
+    /// library starts in a subfolder.
     public func chooseNFSExport(_ path: String) {
         guard hasValidPathComponents(path) else { return }
         let normalized = normalizedAbsolutePath(path)
@@ -892,7 +805,6 @@ public final class UnifiedAddShareModel {
         workTask = Task { await self.loadNFSFolders(path: normalized) }
     }
 
-    /// Save a manually-typed NFS export path when browsing is unavailable.
     public func chooseNFSManualExport() {
         let trimmed = manualShare.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, hasValidPathComponents(trimmed) else { return }
@@ -938,11 +850,6 @@ public final class UnifiedAddShareModel {
         }
     }
 
-    /// FTP first-connect: attempt the initial listing WHILE STILL ON THE CONNECT
-    /// PAGE (with a spinner). Only advance to the folder browser on success; a
-    /// rejected login stays on Connect with a clear credential error, instead of
-    /// jumping ahead and reporting "needs a username and password" on the next
-    /// screen (which looks like the credentials were never entered).
     private func beginFTPBrowse() {
         workTask?.cancel()
         detecting = true
@@ -984,9 +891,6 @@ public final class UnifiedAddShareModel {
         }
     }
 
-    /// Lists the child directories of the current FTP path. Reconnects per call
-    /// (onboarding is low-frequency), mirroring the WebDAV/SFTP browsers. Used for
-    /// drilling AFTER the first connect already validated credentials.
     public func loadFTPFolders(path: String) async {
         let path = normalizedAbsolutePath(path)
         guard isSameOrDescendant(path, of: minimumBrowsePath) else { return }
@@ -1037,12 +941,9 @@ public final class UnifiedAddShareModel {
         let lower = raw.trimmingCharacters(in: .whitespaces).lowercased()
         if lower.hasPrefix("ftps://") { return "ftps" }
         if lower.hasPrefix("ftp://") { return "ftp" }
-        // Implicit-FTPS default control port; otherwise plain FTP.
         return port == 990 ? "ftps" : "ftp"
     }
 
-    /// Confirms the reviewed root and hands the completed configuration back for
-    /// persistence. NFS/FTP build here; SFTP reuses the captured + approved pin.
     public func chooseFilesystemRoot() {
         let name = displayName.trimmingCharacters(in: .whitespaces)
         let path = confirmedPath
@@ -1265,10 +1166,8 @@ public final class UnifiedAddShareModel {
         return comps.url
     }
 
-    /// Manual WebDAV entry without a scheme: confirm HTTPS first, then HTTP.
-    /// The probe is credential-free. If an insecure HTTP endpoint is found while
-    /// credentials are already filled, stop on the form so the warning is visible
-    /// before any credential is sent.
+    /// Probe without credentials. If detection finds only HTTP, show the plaintext warning
+    /// before sending any credentials already on the form.
     private func detectWebDAVScheme(
         host: String,
         port: Int?,
@@ -1336,7 +1235,6 @@ public final class UnifiedAddShareModel {
         detecting = true
         workTask = Task {
             defer { self.detecting = false }
-            // Preflight TLS on https so a self-signed cert is approved first.
             if url.scheme?.lowercased() == "https" {
                 let preflight = await self.webDAVProbe.preflightTrust(url: url)
                 if Task.isCancelled { return }
@@ -1362,10 +1260,6 @@ public final class UnifiedAddShareModel {
 
     public func approveTrust() {
         guard case .verifyTrust(let sha256) = step else { return }
-        // SFTP: the fingerprint is an SSH host key already captured by the connect
-        // probe. Approving pins it and opens a folder browser rooted at the typed
-        // path (or `/`), so the user can drill into a subfolder to use as the share
-        // root. That pinned reconnect is the first time real credentials are sent.
         if let hostKey = pendingSFTPHostKey {
             pendingSFTPHostKey = nil
             approvedHostKeyPin = hostKey
@@ -1376,7 +1270,6 @@ public final class UnifiedAddShareModel {
             workTask = Task { await self.loadSFTPFolders(path: start) }
             return
         }
-        // WebDAV: the fingerprint is a TLS leaf cert; pin it and browse.
         guard let url = pendingWebDAVURL else { return }
         trust = .pinnedLeaf(sha256: sha256)
         approvedPin = sha256
@@ -1470,8 +1363,6 @@ public final class UnifiedAddShareModel {
 
     // MARK: - Saving
 
-    /// Confirm an SMB share or nested path. The first component is the SMB tree;
-    /// the remaining exact-case components scope the library below it.
     public func chooseSMBShare(_ path: String) {
         guard hasValidPathComponents(path) else { return }
         let normalized = normalizedRelativePath(path)
@@ -1498,7 +1389,6 @@ public final class UnifiedAddShareModel {
         ))
     }
 
-    /// Confirm the current WebDAV folder as the share root.
     public func chooseWebDAVFolder(_ path: String) {
         guard let origin = webDAVOriginURL,
               var comps = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { return }

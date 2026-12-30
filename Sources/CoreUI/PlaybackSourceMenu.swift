@@ -3,8 +3,6 @@ import SwiftUI
 import CoreModels
 import Observation
 
-/// A provider-neutral action that can share the compact overflow panel with
-/// server/version choices.
 public struct PlaybackSourceMenuAction: Identifiable, Hashable, Sendable {
     public let id: String
     public let title: LocalizedStringResource
@@ -16,15 +14,12 @@ public struct PlaybackSourceMenuAction: Identifiable, Hashable, Sendable {
         self.systemImage = systemImage
     }
 
-    // `LocalizedStringResource` is Equatable but NOT Hashable, so the synthesized
-    // conformance no longer compiles once `title` is localized. Hashing on `id`
-    // alone is the right answer regardless: identity must not depend on displayed
-    // text, or an action's identity would change with the user's language.
     public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
-/// Keep this owner above adaptive action rows so relayout cannot dismiss a menu.
+/// Keep the menu owner above adaptive rows so replacing a row during layout cannot dismiss an open
+/// menu.
 @MainActor @Observable
 public final class PlaybackSourceMenuState {
     public var isPresented = false
@@ -88,12 +83,9 @@ public extension View {
     }
 }
 
-/// Standalone source selector. Adaptive rows use a trigger and a stable owner instead.
 public struct PlaybackSourceMenuButton<Label: View>: View {
     private let sources: [MediaSourceRef]
     private let selectedSourceID: String?
-    /// Accounts that are currently offline / unreachable — shown greyed with an
-    /// "Offline" tag and not selectable.
     private let offlineSourceAccountIDs: Set<String>
     private let versions: [MediaVersion]
     private let selectedVersionID: String?
@@ -171,24 +163,12 @@ private struct PlaybackSourceMenuPresentation: ViewModifier {
                 iosPresentation
                 #endif
             }
-            // Kill the cover's own bottom-up slide: this is a menu anchored to a
-            // button, not a drawer. The panel fades/scales in from the trigger
-            // instead (see `iosPresentation`).
             .transaction(value: state.isPresented) { $0.disablesAnimations = true }
     }
 
     #if !os(tvOS)
-    /// iOS/iPadOS presentation. Deliberately NOT `.sheet` or `.popover`: both
-    /// own a surface of their own (so our panel nests inside a second one), and
-    /// neither can animate its own height. This mirrors the tvOS player's
-    /// subtitle panel — a plain overlay anchored to the trigger, so the panel is
-    /// the one and only surface and its height is an ordinary animatable frame.
     private var iosPresentation: some View {
         GeometryReader { proxy in
-            // Lay the menu out inside the SAFE AREA, not the raw screen, so it
-            // can never reach into the status bar / notch or the home indicator.
-            // The trigger frame is captured in global space, so shift it into
-            // this safe-area-relative space before using it.
             let insets = proxy.safeAreaInsets
             let screen = proxy.size
             let anchor = state.triggerFrame
@@ -196,12 +176,6 @@ private struct PlaybackSourceMenuPresentation: ViewModifier {
             let margin: CGFloat = 16
             let gap: CGFloat = 12
             let width = min(390, screen.width - margin * 2)
-            // Computed fresh every layout pass, NOT captured once on appear:
-            // the first pass inside a freshly presented cover can report
-            // incomplete geometry, and freezing that snapshot left the panel
-            // mispositioned until it was reopened. Safe to recompute because the
-            // placement depends only on the trigger and the window — never on
-            // the panel's height — so a growing page can't move it.
             let side = PlaybackSourceMenuSide.choose(
                 trigger: trigger,
                 screen: screen,
@@ -216,9 +190,6 @@ private struct PlaybackSourceMenuPresentation: ViewModifier {
                 gap: gap,
                 margin: margin
             )
-            // Align to the edge that touches the button so the layout system
-            // holds it. The panel's height is then the ONLY thing animating, and
-            // the pinned edge physically cannot move while it does.
             ZStack(alignment: layout.pinsBottom ? .bottomLeading : .topLeading) {
                 Color.black.opacity(0.001)
                     .ignoresSafeArea()
@@ -229,12 +200,9 @@ private struct PlaybackSourceMenuPresentation: ViewModifier {
                     .frame(width: width)
                     .padding(.leading, layout.x)
                     .padding(layout.pinsBottom ? .bottom : .top, layout.inset)
-                    // Placement must never interpolate. The first layout pass in
-                    // a freshly presented cover can report incomplete geometry,
-                    // and the corrected position lands around the same time as
-                    // the fade-in's transaction — which would otherwise animate
-                    // it, so the panel appeared to fly in from somewhere else on
-                    // the first open. Only the height animates.
+                    // A new cover can report incomplete geometry. Animating its
+                    // correction during fade-in makes the panel slide from the
+                    // wrong position.
                     .animation(nil, value: layout.x)
                     .animation(nil, value: layout.inset)
                     .animation(nil, value: layout.pinsBottom)
@@ -242,18 +210,10 @@ private struct PlaybackSourceMenuPresentation: ViewModifier {
                     .opacity(appeared ? 1 : 0)
             }
             .frame(width: screen.width, height: screen.height)
-            // Placement changes must never interpolate — including the ZStack's
-            // alignment, which is a PARENT property that a child's
-            // .animation(nil:) can't cover. Flipping it under an ambient
-            // transaction slides the panel between the top- and bottom-pinned
-            // positions, which reads as the panel flying in.
             .animation(nil, value: layout.pinsBottom)
             .animation(nil, value: layout.inset)
             .animation(nil, value: layout.x)
             .onAppear {
-                // Let the panel measure and snap to its natural size before it
-                // becomes visible, so the fade-in never shows the placeholder
-                // size (or the position derived from it).
                 DispatchQueue.main.async {
                     withAnimation(.easeOut(duration: 0.18)) { appeared = true }
                 }
@@ -343,8 +303,6 @@ private struct PlaybackSourceMenuPresentation: ViewModifier {
 
 struct PlaybackSourceMenuPanel: View {
     @Binding var page: PlaybackSourceMenuButtonPage
-    /// Ceiling imposed by the room available on the trigger's chosen side.
-    /// Past this the rows scroll rather than the panel running off screen.
     #if os(tvOS)
     var maxHeight: CGFloat = 820
     #else
@@ -372,9 +330,6 @@ struct PlaybackSourceMenuPanel: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var navDirection: Edge = .trailing
     @State private var contentHeight: CGFloat = 220
-    /// The page the current `contentHeight` was measured for. Height changes
-    /// only animate when this differs from the page on screen (a real drill-in);
-    /// a re-measure of the same page is a geometry correction and snaps.
     @State private var measuredPage: PlaybackSourceMenuButtonPage?
     #endif
     var body: some View {
@@ -382,39 +337,23 @@ struct PlaybackSourceMenuPanel: View {
             #if os(tvOS)
             .frame(width: min(PlaybackSourceMenuMetrics.panelWidth(for: page), maxWidth))
             .frame(height: min(panelHeight, maxHeight), alignment: .top)
-            // Page content swaps immediately; only the glass container morphs.
             .animation(nil, value: page)
-            // tvOS presents the panel bare inside a full-screen cover, so it has
-            // to draw its own glass surface.
             .plozzGlassPanel(cornerRadius: 32, scrimOpacity: 0.08)
             #else
-            // The panel is presented as a bare overlay (no sheet, no popover), so
-            // it owns the ONE surface and an explicit, animatable height. Width
-            // comes from the presenter.
             .frame(height: contentHeight, alignment: .top)
             .onPreferenceChange(PlaybackSourceMenuContentHeightKey.self) { measurements in
-                // Read only the page being shown: during the push the outgoing
-                // page is still reporting, and letting it win pins the panel at
-                // the wrong height for the whole transition (which is what made
-                // the height look like it wasn't animating at all).
+                // Both pages report heights during a push. The outgoing measurement
+                // can pin the panel to the wrong height for the entire transition.
                 guard let measured = measurements.first(where: { $0.page == page })?.height,
                       measured > 0 else { return }
                 let total = min(measured, maxHeight)
                 guard abs(total - contentHeight) > 0.5 else { return }
                 if let measuredPage, measuredPage != page {
-                    // The page changed → this is a real drill-in, so morph the
-                    // container.
                     self.measuredPage = page
                     withAnimation(.easeInOut(duration: 0.3)) {
                         contentHeight = total
                     }
                 } else {
-                    // Either the first measurement of this presentation, or the
-                    // SAME page re-measuring because the available height
-                    // changed — which happens when the cover's first layout pass
-                    // reported incomplete geometry and the corrected pass lands
-                    // afterwards. Neither is a content change, so snap: animating
-                    // them moves the free edge and the panel appears to fly in.
                     measuredPage = page
                     var snap = Transaction()
                     snap.disablesAnimations = true
@@ -445,13 +384,9 @@ struct PlaybackSourceMenuPanel: View {
                     .padding(14)
             }
             .scrollIndicators(.hidden)
-            // A shorter page must not inherit the outgoing page's native offset.
             .id(page)
         }
         #else
-        // Pages slide horizontally as you drill in/out. The column scrolls
-        // because the panel has an explicit (animating) height, so a page taller
-        // than the cap stays reachable.
         ScrollView {
             pageColumn(for: page)
                 .transition(.push(from: navDirection))
@@ -462,20 +397,12 @@ struct PlaybackSourceMenuPanel: View {
     }
 
     #if !os(tvOS)
-    /// One page of the menu, built for an explicit page value so the instance
-    /// left behind by the push transition keeps rendering — and reporting the
-    /// height of — *its own* content.
     @ViewBuilder
     private func pageColumn(for pageValue: PlaybackSourceMenuButtonPage) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if pageValue != .root {
                 header(for: pageValue)
             }
-            // Deliberately NOT lazy: during the horizontal push the incoming
-            // page starts off-screen, so a LazyVStack only materialises the
-            // row the focus lands on and the rest pop in on arrival instead
-            // of travelling with the transition. A menu is a handful of rows,
-            // so eager layout costs nothing and animates as one page.
             VStack(spacing: 0) { rows(for: pageValue) }
         }
         .padding(14)
@@ -543,9 +470,6 @@ struct PlaybackSourceMenuPanel: View {
                     ?? Text("Choose a server", comment: "Placeholder shown in Settings when no server is selected yet."),
                 destination: .servers
             ) {
-                // Carry the active server's provider brand up to the summary row
-                // so the collapsed menu already says "this is a Jellyfin server"
-                // — the same mark you'd see one level deeper in the list.
                 if let provider = selectedSource?.providerKind {
                     ProviderBrandMark(
                         provider: provider,
@@ -614,10 +538,6 @@ struct PlaybackSourceMenuPanel: View {
         }
     }
 
-    /// A non-selectable, greyed server row with an "Offline" tag, shown for a
-    /// server whose alternate-source fetch failed (unreachable). It's rendered as
-    /// plain (non-button) content so the tvOS focus engine skips it entirely — you
-    /// can't land on or pick a server that can't load.
     @ViewBuilder
     private func offlineServerRow(_ source: MediaSourceRef) -> some View {
         serverRowLabel(source, isOffline: true)
@@ -702,10 +622,6 @@ struct PlaybackSourceMenuPanel: View {
         }
     }
 
-    /// Renders a `MediaVersion` title: the joined technical facts (or provider
-    /// name) verbatim when known, otherwise our own generic "Version" copy —
-    /// kept as a real resource here rather than baked into a `String` so it
-    /// translates like everything else.
     private func versionTitleText(_ displayLabel: String?) -> Text {
         if let displayLabel {
             return Text(verbatim: displayLabel)
@@ -793,9 +709,6 @@ struct PlaybackSourceMenuPanel: View {
     }
 
     #if !os(tvOS)
-    /// A hairline divider between flat rows on iOS/iPadOS. The rows sit directly
-    /// on the single glass panel (no per-row card), so a leading-inset separator
-    /// gives the grouped-list feel without nesting cards inside the panel.
     private var rowSeparator: some View {
         Rectangle()
             .fill(Color.primary.opacity(0.08))
@@ -829,10 +742,8 @@ struct PlaybackSourceMenuPanel: View {
     }
 
     private func focusFirstRow() {
-        // tvOS only: the focus engine needs an explicit landing row per page.
-        // On iOS/iPadOS programmatically focusing a row inside the ScrollView
-        // makes UIKit scroll that row into view mid-transition, which is what
-        // made the selected server behave differently from its siblings.
+        // On iOS, setting row focus makes UIKit scroll the selected row into view
+        // mid-transition.
         #if os(tvOS)
         focusedRowID = initialRowID
         resetFocus(in: panelFocusScope)
@@ -841,8 +752,6 @@ struct PlaybackSourceMenuPanel: View {
 
     private func navigate(to destination: PlaybackSourceMenuButtonPage) {
         #if !os(tvOS)
-        // Deeper (root → servers/versions) slides in from the trailing edge; going
-        // back to root slides in from the leading edge.
         navDirection = destination == .root ? .leading : .trailing
         #endif
         withAnimation(.easeInOut(duration: 0.28)) {
@@ -974,7 +883,6 @@ private struct PlaybackSourceMenuSummaryFacts: View {
         ViewThatFits(in: .horizontal) {
             Text(verbatim: facts.map(\.text).joined(separator: " · "))
                 .fixedSize()
-            // Separators belong only to a complete inline group, never a line edge.
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(facts, id: \.id) { fact in
                     Text(verbatim: fact.text)
@@ -999,7 +907,6 @@ private struct PlaybackSourceMenuRowHeight: ViewModifier {
     }
 }
 
-// The generic button's nested type cannot be named in a non-generic panel.
 enum PlaybackSourceMenuButtonPage: Hashable {
     case root
     case servers
@@ -1007,23 +914,11 @@ enum PlaybackSourceMenuButtonPage: Hashable {
 }
 
 #if !os(tvOS)
-/// Where the menu panel sits relative to its trigger. Derived from the trigger
-/// and the window only — deliberately NOT from the panel's height — so it stays
-/// put as the panel grows and can be recomputed on any layout pass. Drives
-/// placement, the height cap, and the growth anchor.
 struct PlaybackSourceMenuSide: Equatable {
     enum Side { case trailing, leading, above, below }
     let side: Side
-    /// For a side placement: whether the panel hangs upward from the trigger's
-    /// bottom edge rather than downward from its top edge. Chosen from where the
-    /// room actually is, so a button near the bottom of the window opens into the
-    /// space above it instead of being squeezed against the bottom edge.
     let growsUp: Bool
 
-    /// Prefer sitting beside the button — that's where a menu reads as attached
-    /// to its trigger, and beside it the panel can use the window's full height
-    /// because it doesn't have to clear the button. Fall back to above/below,
-    /// whichever has more room, only when neither side fits the panel's width.
     static func choose(
         trigger: CGRect,
         screen: CGSize,
@@ -1031,8 +926,6 @@ struct PlaybackSourceMenuSide: Equatable {
         gap: CGFloat,
         margin: CGFloat
     ) -> PlaybackSourceMenuSide {
-        // Beside the trigger, the usable column runs from the trigger's top edge
-        // down, or from its bottom edge up. Take whichever is taller.
         let roomDown = screen.height - margin - trigger.minY
         let roomUp = trigger.maxY - margin
         let growsUp = roomUp > roomDown
@@ -1050,18 +943,6 @@ struct PlaybackSourceMenuSide: Equatable {
         return .init(side: roomAbove >= roomBelow ? .above : .below, growsUp: false)
     }
 
-    /// Where the panel goes, and how tall it may grow before its rows scroll.
-    ///
-    /// Returns an INSET FROM A PINNED EDGE rather than a top-left origin: the
-    /// caller aligns the panel to that edge, so the edge touching the button is
-    /// held by the layout system and only the far edge moves when the height
-    /// changes. Computing a top-left origin from the height instead meant the
-    /// height and the offset were two separate animations, and any drift between
-    /// them showed up as the pinned edge drifting too — the panel overshooting
-    /// and settling back.
-    ///
-    /// `available` is always the room in the chosen direction, so the panel can
-    /// never grow off screen.
     func layout(
         trigger: CGRect,
         screen: CGSize,
@@ -1096,7 +977,6 @@ struct PlaybackSourceMenuSide: Equatable {
         }
     }
 
-    /// Scale the opening panel out of the corner/edge pinned to the button.
     var growthAnchor: UnitPoint {
         switch side {
         case .trailing: growsUp ? .bottomLeading : .topLeading
@@ -1109,12 +989,6 @@ struct PlaybackSourceMenuSide: Equatable {
 #endif
 
 #if !os(tvOS)
-/// Each rendered page's natural height, tagged with the page it belongs to.
-/// During the push transition the outgoing and incoming pages are both on
-/// screen and both report; an untagged `max()` reduce would hold the taller of
-/// the two for the whole transition, so the sheet jumped to its new height at
-/// one end instead of easing. Tagging lets the panel read only the page it is
-/// currently showing.
 private struct PlaybackSourceMenuPageHeight: Equatable {
     let page: PlaybackSourceMenuButtonPage
     let height: CGFloat

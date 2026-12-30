@@ -5,9 +5,6 @@ import FeatureLiveTVCore
 import SwiftUI
 import UIKit
 
-/// Unified pure-UIKit EPG controller shared across tvOS and iOS.
-/// Owns the pinned time ruler, fixed-height virtualized `UICollectionView`, vertical & horizontal
-/// edge fades, and synchronized horizontal timeline scrolling without hosting SwiftUI inside cells.
 @MainActor
 final class UIKitGuideViewController: UIViewController,
     UICollectionViewDataSource,
@@ -536,7 +533,6 @@ final class UIKitGuideViewController: UIViewController,
            isItemInsideCollectionView(context.previouslyFocusedItem),
            !isItemInsideCollectionView(context.nextFocusedItem) {
             guard timelineAtLeadingEdge && !isOffsetFromNow else {
-                // Never jump to the category menu (or back to Now) on Left while scrolled in the future.
                 return false
             }
             if leadingExitEnabled {
@@ -635,8 +631,6 @@ final class UIKitGuideViewController: UIViewController,
         timelineOffset = clamped
         updateTimelineBuckets(metrics: currentMetrics)
 
-        // Update the active row's mounted tile window without touching its contentOffset,
-        // and sync the time ruler + all follower rows synchronously in UIKit at 60/120 fps.
         cell.updateTimelineWindow(timelinePage: timelinePage, atLeadingEdge: timelineAtLeadingEdge)
         timeRulerView.setTimelineOffset(clamped)
         for case let other as UIKitGuideRowCell in collectionView.visibleCells where other !== cell {
@@ -757,7 +751,6 @@ extension UIKitGuideViewController: HorizontalNavigationInputOwning, UIGestureRe
 }
 #endif
 
-/// SwiftUI bridge hosting the unified pure-UIKit EPG (`UIKitGuideViewController`) on both tvOS and iOS.
 struct PrototypeUIKitGuide: UIViewControllerRepresentable {
     let rows: [LiveTVGuideRowID]
     let start: Date
@@ -789,8 +782,6 @@ struct PrototypeUIKitGuide: UIViewControllerRepresentable {
         handle.controller = controller
         #if os(tvOS)
         controller.requestNativeFocus = context.environment.plozzNativeControlFocusRequest
-        // A newly watched channel can insert a Recent section while the guide slides away.
-        // Apply the newest rows when it returns, not underneath its dismissal animation.
         if context.environment.liveTVPreviewHandoff == .dismissingGuide { return }
         #endif
         let env = UIKitGuideEnvironment(

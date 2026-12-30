@@ -80,8 +80,6 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         offsets = Array(repeating: 0, count: loaders.count)
         let isPaged = contentPager != nil || !loaders.isEmpty
         hasMore = isPaged
-        // A Home preview can be filtered or merged across servers. It is display
-        // data, not a fetched page or a count of consumed provider records.
         openingPreview = isPaged && !snapshot.isEmpty ? snapshot : nil
         var ranks = [String: Int]()
         if isPaged && query.sort == nil {
@@ -119,7 +117,6 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         }
     }
 
-    /// A detail can open before Home has discovered this viewer's libraries.
     package static func tagged(
         _ tag: String, excluding subject: MediaItem, accounts: [ResolvedAccount],
         disabledKeys: Set<String>, identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
@@ -201,7 +198,6 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     private nonisolated static func forEachPresentationKey(of item: MediaItem, _ visit: (String) -> Void) {
         visit(item.stablePresentationID)
         guard item.watchlistAliasID == nil, item.sourceAccountID != nil else { return }
-        // A richer copy may become the primary when a merged Home row is expanded.
         for source in item.sources where source.kind == item.kind {
             visit("account:\(source.accountID):\(source.itemID)")
         }
@@ -231,15 +227,12 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         do {
             try await project(query: appliedQuery, generation: generation, isMutation: true)
         } catch is CancellationError {
-            // A newer projection retains the mutation and owns publication.
         } catch {
             self.error = (error as? AppError) ?? .unknown("Home row could not be updated")
             PlozzLog.app.error("Home row mutation projection failed")
         }
     }
 
-    /// Alternate ordering/filtering operates on the complete shelf, never just
-    /// the first loaded page. Default server order remains incrementally loaded.
     public func load() async {
         guard isCurrent() else { invalidate(); return }
         generation += 1
@@ -283,8 +276,6 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
                     completeShelves[index] = nil
                 }
             }
-            // An empty inventory window is not a visible page. Keep the opening
-            // placeholder mounted instead of relying on a footer appearance to resume.
             let scansInventory = contentPager?.filtersInventory == true
                 || contentPager?.sources.contains(where: \.isMDBList) == true
             repeat {
@@ -296,7 +287,6 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
             if !requested.isDefault, let error { throw error }
             try await project(query: requested, generation: token)
             appliedQuery = requested
-            // Finish paging reachable libraries before offering to rediscover a missing server.
             if let discoveryError, !hasMore {
                 error = discoveryError
             }
@@ -325,8 +315,6 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
                         if index.isMultiple(of: 256) { try Task.checkCancellation() }
                         var card = item
                         var dismissed = false
-                        // A fresh server play supersedes the dismissal and earlier
-                        // local watch updates, but not independent favorite changes.
                         let supersededThrough = preservesNextUp && item.lastPlayedAt != nil
                             ? mutations.lastIndex { $0.canUpdateHistory(of: item) && $0.historyDismissal?.includes(item) == false && $0.targets(item) }
                             : nil
@@ -355,7 +343,6 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
                 var all = merge(updated)
                 try Task.checkCancellation()
                 if query.sort == nil, !positions.isEmpty {
-                    // Keep the rail's order, but use only current, admitted cards and their fresh metadata.
                     var prefix: [(Int, MediaItem)] = []
                     all.removeAll { item in
                         var rank: Int?

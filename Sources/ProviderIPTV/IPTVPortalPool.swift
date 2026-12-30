@@ -2,14 +2,8 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Tracks health and latency across an IPTV provider account's primary and backup server URLs.
-///
-/// - **Performance**: `warmConnection` probes non-stream endpoints in parallel across all
-///   configured server addresses to rank by RTT and keep the fastest server's TCP/TLS socket warm
-///   in the pooled playback `URLSession` (0 media stream slots consumed).
-/// - **Reliability (1-stream safe)**: API/playlist calls and live media stream opens fail over strictly
-///   sequentially, never racing concurrent media streams, and never failing over on auth,
-///   rate-limit, or connection-limit refusals.
+/// Only bare-origin probes can race. Opening media streams in parallel can exceed an account's
+/// single-stream limit.
 actor IPTVPortalPool {
     struct ProbeResult: Sendable {
         let portal: URL
@@ -66,10 +60,6 @@ actor IPTVPortalPool {
         orderedPortals().first ?? portals[0]
     }
 
-    /// Returns all configured portals in try order: healthy portals ranked by latency
-    /// (with a small hysteresis favoring the current preferred portal), followed by
-    /// unmeasured healthy portals in configured order, and finally degraded portals
-    /// oldest-failure-first as a last resort if every portal is degraded.
     func orderedPortals() -> [URL] {
         guard portals.count > 1 else { return portals }
         let now = uptime()
@@ -95,8 +85,6 @@ actor IPTVPortalPool {
 
         var ordered: [URL] = measuredHealthy.map(\.portal) + unmeasuredHealthy.map(\.portal)
 
-        // Keep the current preferred portal at the head unless another healthy portal is
-        // meaningfully faster (beyond hysteresis) or preferred has no RTT while another does.
         if let preferred = preferredPortal, let prefIndex = ordered.firstIndex(of: preferred), prefIndex > 0 {
             if let prefRTT = health[preferred]?.measuredRTT,
                let bestRTT = measuredHealthy.first?.rtt {
@@ -156,8 +144,6 @@ actor IPTVPortalPool {
         return best
     }
 
-    /// Rewrites `url` from `sourcePortal` to `targetPortal` preserving the relative path
-    /// and percent-encoded query. Returns `nil` when `url` does not belong to `sourcePortal`.
     static func rewriting(_ url: URL, from sourcePortal: URL, to targetPortal: URL) -> URL? {
         guard IPTVCredential.sameOrigin(sourcePortal, url),
               let urlParts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -186,9 +172,6 @@ actor IPTVPortalPool {
         return targetParts.url
     }
 
-    /// Only transport/DNS/TLS/timeout and transient server errors trigger failover.
-    /// Auth refusals (401/403), expired accounts, 404, 451, rate limits (429/509),
-    /// and 503 connection-limit conflicts (`AppError.conflict`) never fail over.
     static func shouldFailOver(after error: any Error, httpStatus: Int? = nil) -> Bool {
         if error is CancellationError { return false }
         let nsError = error as NSError

@@ -12,7 +12,8 @@ package enum TrackerPairingLink {
         if host == "simkl.com", components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "pin" {
             components.path = "/pin/\(code)"
         } else {
-            // Trakt drops `code` during sign-in. WeTrakr expects that exact spelling.
+            // Trakt drops `code` during sign-in and needs `user_code`, while WeTrakr
+            // requires `code`.
             let isTrakt = host == "auth.trakt.tv" || host == "trakt.tv"
             let parameter = isTrakt ? "user_code" : "code"
             var items = components.queryItems ?? []

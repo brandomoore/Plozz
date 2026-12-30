@@ -3,7 +3,7 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Bootstrap authority only. Profile PIN proofs are deliberately not transferable.
+/// A synced login can authorize enrollment, but profile PIN proofs do not transfer between devices.
 public struct SiloSyncCredential: Codable, Sendable, Equatable {
     public let accountID: String
     public let profileID: String
@@ -26,8 +26,6 @@ public enum SiloDeviceEnrollmentError: Error {
 }
 
 extension SiloAuthentication {
-    /// Use a synced login only to approve a new, independently revocable session.
-    /// Never installs or refreshes the source device's saved credential.
     public func enrollDevice(
         using credential: SiloSyncCredential, serverID: String,
         serverName: String, deviceID: String, platform: String = ClientDevice.current.platform
@@ -47,7 +45,6 @@ extension SiloAuthentication {
         if credential.expiresAt <= Date().addingTimeInterval(60) {
             struct Body: Encodable { let refresh_token: String }
             struct Refreshed: Decodable { let access_token: String }
-            // Silo checks session standing; refresh does not consume the old JWT.
             let refreshed: Refreshed = try await request(
                 "/auth/refresh", method: .post,
                 body: Body(refresh_token: credential.refreshToken))
@@ -102,7 +99,6 @@ extension SiloAuthentication {
                 throw SiloDeviceEnrollmentError.identityMismatch
             }
             try Task.checkCancellation()
-            // Re-read the PIN requirement in the new session, not its source proof.
             let currentProfiles = try await self.profiles(token: tokens.access_token)
             guard let current = currentProfiles.first(where: { $0.id == credential.profileID }) else {
                 throw SiloDeviceEnrollmentError.identityMismatch

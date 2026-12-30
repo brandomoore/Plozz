@@ -3,23 +3,13 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Creates or replaces the household's Parental PIN: enter it, then enter it
-/// again.
-///
-/// Simpler than ``ProfileLockSetupView`` on purpose. That screen also has to ask
-/// whether the PIN is the same as a Plex Home user's, because a profile can be
-/// bound to one. A Parental PIN belongs to the household rather than to any
-/// server identity, so there is nothing to reconcile — and adding the question
-/// would only suggest there is.
 public struct ParentalPINSetupView: View {
     private let isReplacing: Bool
     private let onComplete: (ParentalPIN) -> Void
     private let onCancel: () -> Void
 
-    /// - Parameter isReplacing: whether a PIN already exists, which only changes
-    ///   the title. The old PIN isn't asked for: reaching this screen already
-    ///   required it (from inside a Kids Profile) or a grown-up profile the
-    ///   child can't open.
+    /// This screen does not verify the old PIN. Only allow replacement after parental
+    /// authorization or from a grown-up profile the child cannot open.
     public init(
         isReplacing: Bool = false,
         onComplete: @escaping (ParentalPIN) -> Void,
@@ -30,11 +20,6 @@ public struct ParentalPINSetupView: View {
         self.onCancel = onCancel
     }
 
-    /// The first entry, held while the second is collected.
-    ///
-    /// Kept in its own state rather than doubling as the "which step am I on"
-    /// flag — deriving presentation from the stored digits is what made the
-    /// profile lock setup lose a confirmed PIN mid-flow.
     @State private var firstEntry: String?
     @State private var errorMessage: LocalizedStringResource?
 
@@ -48,10 +33,6 @@ public struct ParentalPINSetupView: View {
             subtitle: firstEntry == nil ? KidsProfileCopy.parentalPINExplanation : nil,
             name: Text(KidsProfileCopy.parentalPIN),
             errorMessage: errorMessage,
-            // No `sequenceStep` here. That rail means "PIN 1 of 2" — two
-            // DIFFERENT PINs in a chained gate, like a profile lock followed by
-            // a Plex PIN. Confirming one PIN is not that, and labelling it so
-            // told people they were about to set up two.
             onSubmit: submit,
             onCancel: onCancel
         ) {

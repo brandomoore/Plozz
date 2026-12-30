@@ -88,8 +88,8 @@ extension MALClient {
         guard data.count <= 1_024 * 1_024, status.status == "completed", status.is_rewatching == false else {
             throw TrackerHistoryExportError.uncertainWrite
         }
-        // MAL's acknowledgement has no owner or title ID. The session must
-        // independently read the exact authenticated target after dispatch.
+        // MAL's write acknowledgement identifies neither owner nor title, so verify the
+        // exact target with an authenticated read.
     }
 
     private static func exportID(_ item: MediaItem) -> Int? {
@@ -119,8 +119,8 @@ extension MALClient {
         if detail.hasListStatus {
             observations = try detail.observation().map { [$0] } ?? []
         } else {
-            // An omitted optional field is not proof of absence. Fall back to
-            // the complete authenticated list, never to an assumed empty entry.
+            // MAL can omit the optional field even for a listed title. Only the
+            // complete authenticated list can confirm absence.
             let snapshot = try await historySnapshot(
                 accessToken: accessToken, connectionID: "list-target", expectedOwner: owner.id,
                 target: (id, detail.media_type), validateScope: validateScope

@@ -1,7 +1,5 @@
 import Foundation
 
-/// Some providers own transport even for a request without a managed streaming
-/// rendition. Closing it must not require sending a fabricated playback position.
 public protocol VideoPlaybackSessionReleasing: MediaProvider {
     func releaseVideoPlaybackSession(itemID: String, sessionID: String) async throws
 }
@@ -9,8 +7,6 @@ public protocol VideoPlaybackSessionReleasing: MediaProvider {
 private struct VideoHistoryDisabled: Error {}
 
 public extension MediaProvider {
-    /// Music uses the ordinary reporting API; the profile's tracker-only setting
-    /// governs video. Keep this gate separate from tracker scrobbling.
     func reportVideoPlayback(
         _ progress: PlaybackProgress, event: PlaybackEvent, permitsSourceHistory: Bool = true
     ) async throws {
@@ -31,7 +27,6 @@ public extension MediaProvider {
                 }
                 return
             } catch is VideoHistoryDisabled {
-                // A credential, route, or metadata lookup suspended before dispatch.
             }
         }
         if event == .stop, let sessionID = progress.playSessionID, !sessionID.isEmpty,

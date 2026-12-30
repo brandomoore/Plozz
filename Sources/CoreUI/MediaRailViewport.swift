@@ -1,8 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Geometry of a specialty shelf. Width starts at the first *slot*, so the
-/// same shelf can fit framed artwork or an avatar with invisible focus room.
 public struct MediaRailViewport: Equatable, Sendable {
     public var width: CGFloat
     public var spacing: CGFloat
@@ -48,9 +46,8 @@ private struct SpecialtyRailSizing: ViewModifier {
 public extension View {
     func mediaRailViewportWidth(_ width: Binding<CGFloat>, horizontalContentMargins: CGFloat = 0) -> some View {
         #if os(tvOS)
-        // tvOS excludes explicit scroll-content margins from containerSize.
-        // Recover those margins (not inherited sidebar/safe-area insets) before
-        // the rail measures from its first artwork to its physical trailing edge.
+        // tvOS excludes explicit scroll content margins from `containerSize`. Add back only
+        // those margins, not sidebar or safe-area insets.
         onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width + horizontalContentMargins } action: { _, value in
             width.wrappedValue = value
         }
@@ -59,7 +56,6 @@ public extension View {
         #endif
     }
 
-    /// Measure the scroll container once per resize, never its offset or each cell.
     func fittingSpecialtyMediaRail(leadingInset: CGFloat = 0, spacing: CGFloat, horizontalContentMargins: CGFloat = 0) -> some View {
         modifier(SpecialtyRailSizing(leadingInset: leadingInset, spacing: spacing, horizontalContentMargins: horizontalContentMargins))
     }

@@ -2,7 +2,6 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Orchestrates the MAL OAuth authorization-code-with-PKCE flow.
 public struct MALAuthService: Sendable {
     private let client: MALClient
 
@@ -18,7 +17,6 @@ public struct MALAuthService: Sendable {
         try await client.requestToken(authorizationCode: code, codeVerifier: codeVerifier).tokens
     }
 
-    /// Refreshes an expired access token.
     public func refresh(_ refreshToken: String) async throws -> MALTokens {
         try await client.refreshToken(refreshToken).tokens
     }

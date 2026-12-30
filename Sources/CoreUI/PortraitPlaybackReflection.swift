@@ -5,7 +5,6 @@ private struct PlaybackReflectionColorSchemeKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// The surrounding page's appearance, independent of dark video controls.
     var playbackReflectionColorScheme: ColorScheme {
         get { self[PlaybackReflectionColorSchemeKey.self] }
         set { self[PlaybackReflectionColorSchemeKey.self] = newValue }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// A closed vocabulary: never include profile IDs, source names, URLs or error descriptions.
 public struct LiveTVSyncDiagnostic: Equatable, Sendable {
     public enum Operation: String, Sendable { case capture, apply }
     public enum Stage: String, Sendable {
@@ -42,7 +41,6 @@ public struct LiveTVSyncDiagnostic: Equatable, Sendable {
     }
 }
 
-/// Failure-only measurements from existing guards; never serialize inputs for diagnostics.
 public struct LiveTVSyncLimitDiagnostic: Equatable, Sendable {
     public enum Limit: String, Sendable, CaseIterable {
         case libraryDefinitions, librarySnapshots, libraryItems

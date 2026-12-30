@@ -3,8 +3,8 @@
 import CoreModels
 import Foundation
 
-/// Native log getters can block in the media service. Never wait for them on the
-/// UI actor, or admit unlimited readers when that service stops responding.
+/// Native log getters can block indefinitely in the media service. Keep them off the UI actor and
+/// bound concurrent reads.
 public final class NativePlaybackFailureCapture: @unchecked Sendable {
     public static let shared = NativePlaybackFailureCapture()
     private let lock = NSLock()

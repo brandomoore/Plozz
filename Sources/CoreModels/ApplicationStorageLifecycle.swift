@@ -5,8 +5,6 @@ public protocol ApplicationStorageParticipant: AnyObject, Sendable {
     func prepareForSuspension() async
 }
 
-/// Process-wide admission for actor-confined stores. Register before opening a
-/// connection, and check admission before each new operation or lazy reopen.
 public final class ApplicationStorageLifecycle: Observable, @unchecked Sendable {
     public static let shared = ApplicationStorageLifecycle()
 
@@ -24,7 +22,6 @@ public final class ApplicationStorageLifecycle: Observable, @unchecked Sendable 
 
     public var isActive: Bool { lock.withLock { active } }
 
-    /// UI tasks observe admission; SQLite progress handlers use the untracked fast path.
     public var acceptsCatalogLoads: Bool {
         observation.access(self, keyPath: \.acceptsCatalogLoads)
         return isActive

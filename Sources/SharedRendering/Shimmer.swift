@@ -2,28 +2,13 @@
 import SwiftUI
 
 public extension EnvironmentValues {
-    /// Eager scroll layouts can retain placeholders without animating offscreen rows.
     @Entry var plozzShimmerEnabled = true
 }
 
-/// A reusable shimmer overlay for placeholder/skeleton content: a soft, slow
-/// sheen drifts across the view to gently signal "loading" — deliberately
-/// understated (low intensity, wide feathered band, eased timing with an
-/// off-screen pause between passes) so it reads as modern and calm rather than a
-/// bright sweeping flash.
-///
-/// Accessibility: respects **Reduce Motion** — when set, the sweep is replaced by
-/// a static dim so the placeholder still reads as inactive but nothing animates.
 private struct ShimmerModifier: ViewModifier {
     var active: Bool
-    /// One full sweep duration (slower = calmer).
     var duration: Double = 2.3
-    /// Highlight strength in light mode — the card placeholders are a light gray
-    /// on a light background, so a white plusLighter sheen needs more punch to be
-    /// visible at all.
     var lightIntensity: Double = 0.45
-    /// Highlight strength in dark and Pure Black mode — on near-black the same sheen reads
-    /// strongly, so it's kept very low to stay barely-there.
     var darkIntensity: Double = 0.035
 
     @Environment(\.colorScheme) private var colorScheme
@@ -56,15 +41,9 @@ private struct ShimmerModifier: ViewModifier {
                             startPoint: .leading,
                             endPoint: .trailing
                         )
-                        // A wide, soft band that travels well past both edges, so
-                        // it's off-screen for part of each cycle — that gap is what
-                        // gives the calm "breathe in / pause / breathe in" feel
-                        // instead of a relentless strobe.
                         .frame(width: max(width, 1) * 0.95)
-                        // Keep the gradient raster stable while only its translation animates.
                         .drawingGroup()
                         .offset(x: phase * max(width, 1) * 2.0)
-                        // Keep the repeat off transactions used to mount unrelated native content.
                         .animation(
                             .easeInOut(duration: duration).repeatForever(autoreverses: false),
                             value: phase
@@ -87,7 +66,6 @@ private struct ShimmerAnimationsEnabledKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
-    /// Covered pages retain placeholder geometry without offscreen shimmer rendering.
     var shimmerAnimationsEnabled: Bool {
         get { self[ShimmerAnimationsEnabledKey.self] }
         set { self[ShimmerAnimationsEnabledKey.self] = newValue }
@@ -95,8 +73,6 @@ public extension EnvironmentValues {
 }
 
 public extension View {
-    /// Overlays an animated shimmer used by skeleton placeholders. Pass
-    /// `active: false` to disable (e.g. once real content has loaded).
     func shimmering(active: Bool = true) -> some View {
         modifier(ShimmerModifier(active: active))
     }

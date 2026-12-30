@@ -9,7 +9,6 @@ import UIKit
 enum HomeEditCardLayout {
     static let contentInset = PlozzTheme.Spacing.medium
     static let gap = PlozziOSPageHeaderLayout.horizontalInset
-    // Leave space inside the row for the remove button's full hit target.
     static let top = PlozzTheme.Spacing.medium
     static let bottom = gap - top
     static let previewInset = PlozziOSPageHeaderLayout.horizontalInset + contentInset
@@ -40,8 +39,6 @@ struct HomeEditMotion: GeometryEffect {
 
     func effectValue(size: CGSize) -> ProjectionTransform {
         guard let time else { return ProjectionTransform(CGAffineTransform.identity) }
-        // The three measured widget oscillations drift independently. Sample
-        // elapsed time rather than rounding half-cycles to display frames.
         func wave(_ frequency: Double, shift: Int) -> Double {
             let phase = Double((seed >> shift) & 0xffff) / 65536
             return sin(2 * .pi * (frequency * time + phase))
@@ -49,7 +46,6 @@ struct HomeEditMotion: GeometryEffect {
         let x = 0.4 * wave(3.726, shift: 0)
         let y = 0.4 * wave(3.515, shift: 16)
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        // Cap the edge travel at 1.5 points on wider tablet cards.
         let angle = min(0.00747, 1.5 / max(1, center.x)) * wave(3.9, shift: 32)
         return ProjectionTransform(CGAffineTransform(translationX: center.x + x, y: center.y + y)
             .rotated(by: angle)
@@ -74,7 +70,6 @@ struct HomeHeroMatch: ViewModifier {
     func body(content: Content) -> some View {
         if let namespace {
             if destination {
-                // Only move the preview. Moving the live logo too doubles it during the handoff.
                 content.background {
                     Color.clear.matchedGeometryEffect(id: part, in: namespace, properties: .position)
                 }
@@ -108,7 +103,6 @@ struct HomeEditorTransition: Transition {
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         let leaving = phase == .didDisappear
-        // Let the card cover the live posters while their sizes differ.
         let fade = leaving ? Animation.easeIn(duration: 0.14).delay(0.32) : .easeOut(duration: 0.1)
         return content
             .environment(\.usesHomeRailWidth, !phase.isIdentity)
@@ -129,13 +123,10 @@ struct HomeRowMotion: ViewModifier {
 
     func body(content: Content) -> some View {
         if let namespace {
-            // Match the rail's origin, not the remove badge or the outer card.
             let x = HomeEditCardLayout.previewInset - HomeEditCardLayout.railInset(
                 featured: featured, sizeClass: sizeClass, metrics: metrics
             )
             let y = HomeEditCardLayout.top + HomeEditCardLayout.contentInset
-            // Move the clip and the horizontal scroll viewport with the posters.
-            // The matched leading edge also travels x points toward the page edge.
             let expansion = x + PlozziOSPageHeaderLayout.horizontalInset + toolbarInset
             content
                 .padding(.trailing, usesHomeRailWidth ? -expansion : 0)
@@ -242,8 +233,6 @@ struct PlozziOSHomeEditCard<Preview: View, Actions: View>: View {
     }
 }
 
-/// A sheet and its presenter have separate SwiftUI trees. Carry just the visible
-/// preview above the dismissing sheet, in the window that owns the source.
 @MainActor
 final class HomeRowLanding {
     let origins = HomeRowAddOrigins()
@@ -273,7 +262,6 @@ final class HomeRowLanding {
         self.window = window
         self.snapshot = snapshot
         isPreview = marker.section != nil
-        // The sheet rail includes a page gutter; the editor card supplies its own.
         if let section = marker.section {
             let inset = HomeEditCardLayout.railInset(
                 featured: section.cardStyle == .featured, sizeClass: sizeClass, metrics: metrics
@@ -298,7 +286,6 @@ final class HomeRowLanding {
                                       y: origin.y + (frame.midY - origin.y) * 0.3)
         } completion: { [weak self] _ in
             guard let self, self.snapshot === snapshot else { return }
-            // Use the measured destination after the lazy stack has replaced its estimates.
             self.settle(snapshot, in: destination(), impact: impact)
         }
     }
@@ -345,8 +332,6 @@ struct PlozziOSHomeHeroPreview: View {
     }
 }
 
-/// Keep the live row's card type and spoiler policy, but never mount a trailer
-/// or an interactive browse action under the editor's tap target.
 struct PlozziOSHomeRowPreview: View {
     @Environment(\.usesHomeRailWidth) private var usesHomeRailWidth
     @Environment(\.homeRailToolbarInset) private var toolbarInset
@@ -364,7 +349,6 @@ struct PlozziOSHomeRowPreview: View {
     var body: some View {
         Group {
             if let presentation, presentation.showsHomeMedia {
-                // Choose columns at Home width, then fit the peek to the card edge.
                 let inset = HomeEditCardLayout.railInset(
                     featured: presentation.appearance.style == .featured, sizeClass: sizeClass, metrics: metrics
                 )

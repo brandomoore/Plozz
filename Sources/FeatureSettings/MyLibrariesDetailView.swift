@@ -3,23 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// Settings → ‹Profile› → **Libraries**.
-///
-/// The per-profile half of the "mirror model". *Everyone › Sources*
-/// manages the household's sign-ins (the global inventory); this screen is
-/// personal. Every signed-in server appears here in one list, each with a
-/// **master on/off toggle** for this profile. When a server is on, its card
-/// expands to pick:
-///  - **who it is** on that server ("Watching as" — a Plex Home user, or one of
-///    the server's Jellyfin sign-ins), and
-///  - **which libraries** are on, as checkmark children of the master toggle.
-///
-/// Nothing here is global: the master toggle is the profile's active-account set
-/// (never a household sign-out), identity is a per-profile binding, and library
-/// visibility is profile-namespaced. "Sign in to another server" is the only
-/// action that touches the household — it adds a brand-new server for everyone.
-///
-/// (The type + `.myLibraries` route keep their earlier names.)
 public struct MyLibrariesDetailView: View {
     public let scope: ProfileLibrariesScope
 
@@ -38,13 +21,8 @@ private struct MyLibrariesContentView: View {
     @Environment(\.managedProviderSetupRouter) private var providerSetupRouter
     @Environment(SettingsSearchRequest.self) private var searchRequest: SettingsSearchRequest?
 
-    /// Bumped on every server/identity mutation so the pushed view re-renders
-    /// immediately and re-reads live state through `context`'s closures. This is
-    /// what makes the master switch move the instant it's pressed: the settings
-    /// screen is a cached navigation destination, so it does NOT otherwise re-run
-    /// its body when `AppState.activeAccountIDs` changes underneath it. Reading a
-    /// snapshot value here (a copied `Set`) went stale for the same reason — hence
-    /// a local revision counter driving live re-reads instead.
+    /// A cached navigation destination does not automatically reread account state behind
+    /// context closures when the active accounts change.
     @State private var revision = 0
     #if os(tvOS)
     @Environment(\.settingsInWorkspace) private var inWorkspace
@@ -69,10 +47,6 @@ private struct MyLibrariesContentView: View {
         group.accounts.contains { scope.isAccountIncludedInActiveProfile($0.id) }
     }
 
-    /// The server's master on/off for this profile: on ⇒ watch it (include a
-    /// sign-in), off ⇒ stop watching (drop all its sign-ins from the profile).
-    /// The server itself is never removed here — that's a household sign-out on
-    /// Everyone › Sources.
     private func toggleWatching(_ group: ServerAccountGroup) {
         let was = isWatching(group)
         was ? stopWatching(group) : startWatching(group)
@@ -151,21 +125,12 @@ private struct MyLibrariesContentView: View {
 
     // MARK: - Per-server card
 
-    /// One server, toggled on/off for this profile by its header switch. When on,
-    /// the card expands to who you watch as + its libraries; when off it collapses
-    /// to just the header, staying in the list so nothing reads as "removed".
     private func serverCard(
         _ group: ServerAccountGroup,
         scrollProxy: ScrollViewProxy
     ) -> some View {
-        // `rowContentPadding` + `flushLeading: false` rows make every focus card
-        // inside nest concentrically with this panel's border.
         SettingsPanel(contentPadding: .settingsPanelRowContent) {
             VStack(alignment: .leading, spacing: 18) {
-                // The whole header row is the master switch: brand + server name
-                // on the left, the On/Off switch on the right. A Button (not a
-                // Toggle) so the tvOS press reliably fires the side-effectful
-                // watch/unwatch action.
                 SettingsSwitchButton(
                     isOn: isWatching(group),
                     flushLeading: false,
@@ -189,8 +154,6 @@ private struct MyLibrariesContentView: View {
                 )
 
                 if isWatching(group) {
-                    // A media share has no watcher identity, so it skips "Watching
-                    // as" (and the divider that would head it) and shows libraries.
                     if group.providerKind != .mediaShare && group.providerKind != .iptv {
                         PlozzDivider()
                         watchingAs(group)
@@ -242,9 +205,6 @@ private struct MyLibrariesContentView: View {
 
     // MARK: - Watching as (identity)
 
-    /// Who this profile is on the server. Shown only while the server is on and
-    /// only when it has a watcher identity (Plex Home users / Jellyfin sign-ins) —
-    /// the card gates media shares out before calling this.
     @ViewBuilder
     private func watchingAs(_ group: ServerAccountGroup) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -266,19 +226,12 @@ private struct MyLibrariesContentView: View {
         }
     }
 
-    /// Trailing accessory for a "Watching as" selector row.
     private enum IdentityAccessory {
-        /// Jellyfin single-select: green check when this sign-in is the chosen one.
         case selected(Bool)
-        /// Plex drill-in to the Home-user picker.
         case chevron
-        /// Informational only (a lone Jellyfin sign-in — nothing to choose).
         case none
     }
 
-    /// Shared chrome for a "Watching as" selector row so it's the SAME height as a
-    /// secondary library checkmark (via ``SettingsRowMetrics``) and focuses
-    /// concentrically inside the card. Leading avatar + name + trailing accessory.
     private func identityRow<Avatar: View>(
         title: String,   // l10n:content — Plex/Jellyfin user name
         @ViewBuilder avatar: () -> Avatar,
@@ -306,8 +259,6 @@ private struct MyLibrariesContentView: View {
         .contentShape(Rectangle())
     }
 
-    /// Plex identity = a Home user, chosen on a drill-in screen (distinct from
-    /// the single shared sign-in).
     private func plexIdentityLink(_ account: Account) -> some View {
         let binding = scope.activeProfile.homeUserBinding(forPlexAccount: account.id)
             ?? ownerBinding(for: account)
@@ -321,13 +272,8 @@ private struct MyLibrariesContentView: View {
         .buttonStyle(SettingsFocusButtonStyle())
     }
 
-    /// Jellyfin/Emby identity is one of the server's sign-ins, so it always
-    /// drills into its own page — even with a single user.
-    ///
-    /// The single-user case used to render a plain, unfocusable row. But you
-    /// can't tell the person you want is missing until you look, and "sign in as
-    /// someone else" lives on that page, so a row that doesn't open leaves no way
-    /// to reach it.
+    /// Even with one Jellyfin or Emby sign-in, the identity page must remain reachable because
+    /// it also lets the viewer add another user.
     private func jellyfinIdentity(_ group: ServerAccountGroup) -> some View {
         let selected = group.accounts.first {
             scope.isAccountIncludedInActiveProfile($0.id)
@@ -357,15 +303,8 @@ private struct MyLibrariesContentView: View {
 
     // MARK: - Add a source
 
-    /// Adding a source is a device-wide action (it affects every profile), so it
-    /// lives canonically on Sources; this mirror of it is styled
-    /// identically to that page's add row and says "this Apple TV" to
-    /// make the device scope obvious next to the per-profile toggles above.
     @ViewBuilder
     private var addServerSection: some View {
-        // Signing a new server in to the whole device is a trip out of the
-        // profile-setup flow (and a dead end inside a cover), so it's offered
-        // only from Settings.
         if scope.presentation == .settings {
             SettingsPanel {
             Button(action: scope.onAddAccount) {
@@ -382,8 +321,6 @@ private struct MyLibrariesContentView: View {
     }
 
     private func startWatching(_ group: ServerAccountGroup) {
-        // Default to a single identity (the first sign-in); the user can change
-        // "Watching as" once the server appears above.
         guard let first = group.accounts.first else { return }
         for account in group.accounts {
             scope.onSetAccountIncluded(account.id, account.id == first.id)
@@ -419,11 +356,6 @@ private struct MyLibrariesContentView: View {
                     libraryStatusMessage(for: group)
                 }
             } else {
-                // The shared multi-select checklist (same `SettingsCheckableRow` +
-                // trailing checkmark as Customize Home / Theme / Display Size), so
-                // libraries read as consistent checkmark children of the master
-                // toggle — no one-off control. `bordered: false`: it already sits
-                // inside the server card under the "Libraries" caption.
                 SettingsCheckList(
                     options: libs,
                     title: { $0.library.displayName },
@@ -456,9 +388,6 @@ private struct MyLibrariesContentView: View {
         }
     }
 
-    /// Whether every account backing this server card failed its last library
-    /// fetch (server offline / unreachable). Distinguishes a server we couldn't
-    /// reach from one that's reachable but genuinely has no libraries.
     private func isUnreachable(_ group: ServerAccountGroup) -> Bool {
         let ids = group.accounts.filter { scope.isAccountIncludedInActiveProfile($0.id) }.map(\.id)
         return !ids.isEmpty && ids.allSatisfy {
@@ -466,9 +395,6 @@ private struct MyLibrariesContentView: View {
         }
     }
 
-    /// The status shown when a server card has no libraries to list: a clear
-    /// "can't reach this server" (with Retry) when it's offline/unreachable, or
-    /// the plain "no libraries" when the server is reachable but empty.
     @ViewBuilder
     private func libraryStatusMessage(for group: ServerAccountGroup) -> some View {
         if isUnreachable(group) {
@@ -551,7 +477,6 @@ private struct MyLibrariesContentView: View {
 }
 
 #if os(tvOS)
-/// Observe scan ticks here, not in the surrounding library list.
 struct SettingsLibraryUpdateStatus: View {
     let shareIDs: Set<String>
     @Environment(ShareScanStatusModel.self) private var status: ShareScanStatusModel?

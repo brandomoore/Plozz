@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// A title action must target the item itself, never the parent show or a title search result.
 public struct MDBListTitleIdentity: Sendable, Hashable {
     public let tmdbID: Int
     public let kind: MediaItemKind

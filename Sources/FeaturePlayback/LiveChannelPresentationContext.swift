@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// Shell-owned native presentation controls for an already-retained engine.
 @MainActor
 public struct LiveChannelPresentationContext {
     public let engine: any LiveChannelEngine
@@ -11,10 +10,7 @@ public struct LiveChannelPresentationContext {
     public let isVisible: Bool
     public let showsControls: Bool
     public let intendsPlayback: Bool
-    /// True while the channel is playing sound only (radio). There is no video
-    /// to show in a Picture in Picture window, so it must never start one.
     public let isAudioOnly: Bool
-    /// The profile's "Automatic Picture in Picture" setting.
     public let automaticPictureInPictureEnabled: Bool
     public let automaticPiP: AutomaticPictureInPictureHandoff
     public let hasSelectedSubtitle: Bool

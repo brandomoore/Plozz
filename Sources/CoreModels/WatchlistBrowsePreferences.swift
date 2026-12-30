@@ -44,7 +44,6 @@ public struct WatchlistBrowsePreferences: Codable, Equatable, Sendable {
                 case (_?, nil): return true
                 case (nil, _?): return false
                 default:
-                    // Missing/tied Watchlist dates retain the provider's order.
                     return lhs.offset < rhs.offset
                 }
             }

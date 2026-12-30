@@ -7,7 +7,6 @@ import UIKit
 import AppKit
 #endif
 
-/// Shared by the Upcoming rail and the standalone widget extension.
 public struct ReleaseDayMark: View {
     #if canImport(UIKit)
     private typealias SystemFont = UIFont
@@ -45,7 +44,6 @@ public struct ReleaseDayMark: View {
     private func line(_ value: String, font: SystemFont) -> some View {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: [.font: font]))
         let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        // Align the visible ink, not the side bearing of the last digit.
         let bearing = direction == .rightToLeft ? ink.minX : CTLineGetTypographicBounds(line, nil, nil, nil) - ink.maxX
         return Text(verbatim: value).font(Font(font)).padding(.trailing, -bearing)
     }

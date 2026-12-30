@@ -49,7 +49,6 @@ extension EnvironmentValues {
         set { self[MediaBadgeScaleKey.self] = newValue }
     }
 
-    /// Scales text and its badge artwork together, independently of compact badge styling.
     public var metadataTextScale: CGFloat {
         get { self[MetadataTextScaleKey.self] ?? 1 }
         set { self[MetadataTextScaleKey.self] = newValue }
@@ -83,7 +82,6 @@ public struct MediaBadgeRow: View {
     }
 }
 
-/// Compact capability marks that grow with the subheadline metadata beside them.
 public struct MetadataMediaBadgeChip: View {
     private let badge: MediaBadge
     private let adjacentSpacing: CGFloat?
@@ -124,7 +122,6 @@ public struct MetadataMediaBadgeChip: View {
     }
 }
 
-/// Porcelain: filled resolution badges, tinted range capsules, and outlined audio.
 public struct MediaBadgeChip: View {
     private let badge: MediaBadge
     private let adjacentSpacing: CGFloat?

@@ -1,8 +1,5 @@
 import CoreModels
 
-/// Explicit Watchlist membership is an eligibility rule, not a novelty refresh.
-/// Losing that membership retires a slide only when no other enabled source can
-/// supply its title. Missing rows or a failed discovery fetch are not evidence.
 public struct HeroSourceEligibility: Sendable {
     public static let unrestricted = HeroSourceEligibility(
         settings: .default, removedFromWatchlist: []
@@ -51,8 +48,6 @@ public struct HeroSourceEligibility: Sendable {
         excludedWatchlistGroups = Array(exclusions.suffix(128))
         excludedWatchlistTokens = excludedWatchlistGroups.reduce(into: Set<String>()) { $0.formUnion($1.tokens) }
         self.randomLibraries = settings.isEnabled(.randomFromLibrary) ? randomLibraries : []
-        // Supporting sources matter only for an explicit removal. Do not index
-        // entire Home rows on every render when there is nothing to exclude.
         guard !excludedWatchlistTokens.isEmpty else {
             otherSourceTokens = []
             return
@@ -60,9 +55,8 @@ public struct HeroSourceEligibility: Sendable {
         otherSourceTokens = supportingTokens()
     }
 
-    /// `nil` membership means the durable membership authority is not ready.
-    /// Keep prior explicit evidence through that uncertainty, but let a restored
-    /// membership undo a failed removal/re-add. The closure is never retained.
+    /// Nil membership means the durable store is not ready, not that the viewer removed the
+    /// title.
     @MainActor
     public static func capture(
         settings: HeroSettings?,
@@ -79,8 +73,6 @@ public struct HeroSourceEligibility: Sendable {
             supportingIndex?.reset()
             return .unrestricted
         }
-        // Removed slides no longer appear among visible candidates. Keep their
-        // bounded representatives queryable so a failed removal can roll back.
         let rechecked = previous.excludedWatchlistGroups.map(\.representative) + candidates
         let membership = rechecked.map {
             (item: $0, state: watchlistMembership($0))
@@ -90,8 +82,6 @@ public struct HeroSourceEligibility: Sendable {
             let tokens = HeroDedupe.tokens(for: entry.item)
             groups.removeAll { !$0.tokens.isDisjoint(with: tokens) }
         }
-        // A pending removal on one edition outranks a stale positive answer for
-        // another edition in the same pass.
         for entry in membership where entry.state == false {
             Self.addExclusion(HeroDedupe.tokens(for: entry.item), representative: entry.item, to: &groups)
         }
@@ -145,8 +135,6 @@ public struct HeroSourceEligibility: Sendable {
         return items.filter(allows)
     }
 
-    /// A title may remain via Featured/Random while its Watchlist provenance is
-    /// removed. Persisting the stale Watchlist bucket would bring it back later.
     public func filtering(_ pool: HeroFreshnessCandidatePool) -> HeroFreshnessCandidatePool {
         guard !excludedWatchlistTokens.isEmpty else { return pool }
         return HeroFreshnessCandidatePool(buckets: pool.buckets.map { bucket in
@@ -198,9 +186,6 @@ public struct HeroSourceEligibility: Sendable {
     }
 }
 
-/// Memoizes only supporting-source identities, never Watchlist membership.
-/// Unchanged arrays share their storage, so equality avoids re-tokenizing Home
-/// during layout. Full values, not item IDs/counts, invalidate ownership changes.
 @MainActor
 public final class HeroSupportingSourceIndex {
     private var rows: [[MediaItem]]?

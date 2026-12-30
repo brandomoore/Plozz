@@ -81,8 +81,8 @@ struct HomeEditorAutosavingNameInput: View {
     }
 }
 
-// Remote focus remains on the field when the TV keyboard closes. Observe
-// native editing, not focus loss; Back does not send SwiftUI's onSubmit.
+// Closing the tvOS keyboard leaves focus on the field, and Back skips onSubmit. Observe native
+// editing to catch both dismissal paths.
 private struct NameEditingObserver: UIViewRepresentable {
     let began: () -> Void
     let ended: (String) -> Void
@@ -126,8 +126,8 @@ private struct NameEditingObserver: UIViewRepresentable {
                   input.window === window,
                   input.convert(input.bounds, to: self).contains(CGPoint(x: bounds.midX, y: bounds.midY))
             else { return }
-            // SwiftUI's identifier belongs to its accessibility proxy, not
-            // the backing UITextField. Match the field under this background.
+            // SwiftUI puts the identifier on an accessibility proxy, not the backing
+            // UITextField.
             field = input
             began?()
         }

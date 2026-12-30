@@ -3,10 +3,6 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// The compact Settings picker keeps the selection treatment of the onboarding cards.
-///
-/// The swatches are theme-independent graphics, so this needs no device colour
-/// scheme — it simply binds the selection.
 public struct CompactThemePicker: View {
     @Binding var selection: AppTheme
     @Environment(\.themePalette) private var palette

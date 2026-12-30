@@ -2,7 +2,6 @@ import CoreModels
 import Foundation
 import Synchronization
 
-/// All app-owned HTTP sessions use the same explicit offline admission rule.
 public enum OfflineNetworkSession {
     private final class WeakSession: @unchecked Sendable {
         weak var value: URLSession?
@@ -17,7 +16,6 @@ public enum OfflineNetworkSession {
         delegate: (any URLSessionDelegate)? = nil,
         delegateQueue: OperationQueue? = nil
     ) -> URLSession {
-        // Background transfers are admitted and cancelled by DownloadQueue.
         if configuration.identifier == nil {
             configuration.protocolClasses = [OfflineURLProtocol.self] + (configuration.protocolClasses ?? [])
         }

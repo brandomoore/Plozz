@@ -1,22 +1,12 @@
 import CoreModels
 
-/// Home's live rows and the subset that survives a launch.
 public struct HomeContent: Equatable, Sendable, Codable {
     public var continueWatching: [MediaItem]
     public var latest: [MediaItem]
-    /// Unfiltered overflow for Home only; hero and Top Shelf keep `latest`.
     public var recentlyAddedCandidates: [MediaItem]?
-    /// The unified Watchlist row, merged across `WatchlistProviding` accounts.
     public var watchlist: [MediaItem]
-    /// Every discovered library (unfiltered), tagged with its owning account.
     public var libraries: [AggregatedLibrary]
-    /// Whether Home is in merged mode. `true` (default) uses the classic
-    /// cross-server rows (`latest`/`libraries`); `false` means the profile
-    /// turned off "Merge libraries on Home" and `librarySections` carries the
-    /// per-library blocks instead.
     public var mergeLibraries: Bool = true
-    /// Per-library section blocks — populated only in unmerged mode. Each
-    /// library's own Continue Watching / Recently Added / discovery-hub rows.
     public var librarySections: [HomeLibrarySectionGroup] = []
     public var serverRows: [HomeServerRow] = []
     public var collectionRows: [HomeCollectionRow] = []
@@ -44,12 +34,6 @@ public struct HomeContent: Equatable, Sendable, Codable {
         self.recentlyAddedCandidates = recentlyAddedCandidates
     }
 
-    // The launch snapshot persists only the merged-mode rows plus the merge
-    // flag. `librarySections` (the unmerged per-library blocks) are deliberately
-    // NOT Codable-persisted — they'd force Codable onto the whole provider-
-    // agnostic section model for little gain, and the silent refresh repopulates
-    // them within the first appearance. The instant paint still shows the global
-    // rows, the Libraries tiles, and the correct merged/unmerged layout.
     private enum CodingKeys: String, CodingKey {
         case continueWatching, latest, watchlist, libraries, mergeLibraries, recentlyAddedCandidates
     }
@@ -60,9 +44,6 @@ public struct HomeContent: Equatable, Sendable, Codable {
             && sectionIssues.isEmpty
     }
 
-    /// Bounds discovery previews for launch persistence, not Continue Watching.
-    /// The complete resume row must survive a relaunch or failed refresh.
-    /// Watchlist likewise keeps its separate full-browsing budget.
     package func bounded(perRow: Int, watchlistLimit: Int) -> Self {
         Self(
             continueWatching: continueWatching,
@@ -101,8 +82,6 @@ public struct HomeContent: Equatable, Sendable, Codable {
         )
     }
 
-    /// Removes credentials from every URL that crosses the Home-snapshot
-    /// persistence boundary.
     func sanitizedForPersistence() -> Self {
         var libraries = libraries.filter { !$0.isRetiredCollectionShortcut }
         for index in libraries.indices {
@@ -149,8 +128,6 @@ public struct HomeContent: Equatable, Sendable, Codable {
 }
 
 public extension HomeContent {
-    /// Watch-history cards (Continue Watching and Next Up) without the shows the
-    /// viewer dropped. Every other row keeps them.
     func excludingDroppedShows(_ isDropped: (MediaItem) -> Bool) -> Self {
         var content = self
         content.continueWatching.removeAll(where: isDropped)
@@ -168,7 +145,6 @@ public extension HomeContent {
 }
 
 public extension Array where Element == HomeRow {
-    /// The Continue Watching row without the shows the viewer dropped.
     func excludingDroppedShows(_ isDropped: (MediaItem) -> Bool) -> Self {
         map { row in
             guard row.kind == .continueWatching else { return row }

@@ -3,16 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Full-page lock offer shown as the last step of new-profile setup.
-///
-/// This belongs in the flow, not in an alert over Home. At this point the app has
-/// already switched to the new profile, so dismissing the theme screen exposed
-/// Home and then floated an onboarding question over unrelated content. Keeping
-/// the offer full-screen preserves the sequence: libraries, theme, lock, Home.
-///
-/// The offer and PIN setup live in ONE cover. Presenting a second cover from the
-/// first one's action is unreliable in SwiftUI, and briefly showing Home between
-/// them makes the two screens feel unrelated.
 public struct ProfileLockOfferView: View {
     private let profile: Profile
     private let syncEnabled: Bool
@@ -55,8 +45,6 @@ public struct ProfileLockOfferView: View {
                     syncEnabled: syncEnabled,
                     validatePlexPIN: validatePlexPIN,
                     onComplete: onComplete,
-                    // Backing out of the keypad returns to the offer rather than
-                    // ending setup, so a mistaken tap is not a dead end.
                     onCancel: { isChoosingPIN = false }
                 )
             } else {

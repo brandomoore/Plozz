@@ -1,10 +1,8 @@
 import Foundation
 
-/// One Home/profile generation. Never persist or share this across Home owners.
 public final class HomeRecommendationScope: Sendable {
     @TaskLocal public static var current: HomeRecommendationScope?
     @TaskLocal public static var refreshRequested = false
-    /// Artwork and hero metadata reads don't render episode-count badges.
     @TaskLocal package static var isPreparingHero = false
     public let id = UUID()
     package let mdbListHome: MDBListHomeContext?
@@ -23,8 +21,6 @@ public final class HomeRecommendationScope: Sendable {
         pendingMDBListHome = nil
     }
 
-    /// A new catalog reader must not cancel in-flight server recommendations.
-    /// Both readers still retire together when the viewer leaves.
     package init(
         sharingLifetimeOf owner: HomeRecommendationScope, mdbListHome: MDBListHomeContext? = nil,
         pendingMDBListHome: (@MainActor @Sendable () async throws -> MDBListHomeContext?)? = nil
@@ -37,7 +33,6 @@ public final class HomeRecommendationScope: Sendable {
     public var revision: UUID { state.lock.withLock { state.revision } }
     public var isActive: Bool { state.lock.withLock { state.active } }
 
-    /// Also fences in-flight reads when history or library access changes.
     public func refresh() { state.lock.withLock { state.revision = UUID() } }
 
     public func invalidate() {

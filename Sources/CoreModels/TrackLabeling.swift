@@ -2,30 +2,14 @@ import Foundation
 
 // MARK: - Human-friendly track labels + menu ordering
 
-/// Provider-agnostic, pure (Foundation-only) helpers that turn raw `MediaTrack`
-/// facts (language code, codec, forced/default flags, a possibly-generic
-/// `displayTitle`) into a clean menu label, and order a list of tracks so the
-/// viewer's preferred languages come first.
-///
-/// Kept in `CoreModels` and AVFoundation/SwiftUI-free so it's unit-testable and
-/// usable from both the in-player menu and any provider. The player adds an
-/// opportunistic *content-based* language guess (e.g. `NLLanguageRecognizer`
-/// over parsed cues) on top, passed in via `detectedLanguage`.
 public enum TrackLabeling {
 
-    /// A localized, Title-cased language **name** for an ISO-639 code
-    /// (`"en"`/`"eng"` → `"English"`). `nil` for nil/empty/unresolvable codes.
-    /// - Parameter locale: the language to name the track IN. Defaults to the
-    ///   device's, but the caller should pass the app's effective locale — a
-    ///   viewer who set Plozz to Spanish expects "Japonés", not "Japanese".
-    ///   `Locale.current` is the SYSTEM language and does not follow an in-app
-    ///   override, which is why this is a parameter rather than a lookup.
     public static func languageName(forCode code: String?, in locale: Locale = .current) -> String? {
         guard let normalized = LanguageMatch.normalized(code), !normalized.isEmpty else { return nil }
         guard let name = locale.localizedString(forLanguageCode: normalized),
               !name.isEmpty,
-              // Locale echoes the code back for unknown languages; reject that so
-              // we fall through to the provider title instead of showing "Qaa".
+              // Locale can echo an unknown language code instead of returning nil, so
+              // reject that result to allow the provider title fallback.
               name.lowercased() != normalized.lowercased() else { return nil }
         return name.prefix(1).uppercased() + name.dropFirst()
     }
@@ -42,8 +26,6 @@ public enum TrackLabeling {
         }
         guard let code, let base = LanguageMatch.normalized(code),
               let baseName = languageName(forCode: code, in: locale) else { return nil }
-        // Locale extensions (calendar, numbering system, private use) are not
-        // track-language distinctions. Keep explicitly supplied language subtags.
         let parts = code.replacingOccurrences(of: "_", with: "-").split(separator: "-")
             .prefix { $0.count > 1 }
         let suffix: [String] = parts.dropFirst().map { String($0) }
@@ -53,8 +35,6 @@ public enum TrackLabeling {
                 ?? locale.localizedString(forIdentifier: canonical),
               !name.isEmpty, name.caseInsensitiveCompare(tag) != .orderedSame else { return baseName }
         let display = name.prefix(1).uppercased() + name.dropFirst()
-        // Some system locale tables collapse a specific language (cmn) into a
-        // macrolanguage (zh). Retain the supplied tag rather than lose that fact.
         if display == baseName,
            tag != base || LanguageMatch.normalized(canonical) != base {
             return "\(display) (\(tag))"
@@ -62,11 +42,6 @@ public enum TrackLabeling {
         return display
     }
 
-    /// A short uppercase format hint for an image/subtitle codec token, or `nil`
-    /// when nothing useful can be said. Text codecs return `nil` (the language is
-    /// the useful fact); image codecs surface their family so a bitmap track
-    /// reads as "Spanish (PGS)" rather than a bare "Track 8". Menu collision
-    /// resolution can opt into text formats to distinguish SRT from ASS, etc.
     public static func subtitleFormatHint(
         codec: String?, isImageBased: Bool, includesTextFormats: Bool = false
     ) -> String? {
@@ -75,8 +50,6 @@ public enum TrackLabeling {
         if token.contains("vob") { return "VobSub" }
         if token.contains("dvd") { return "DVD" }
         if token.contains("dvb") { return "DVB" }
-        // Unknown image codec: still signal it's a bitmap so the viewer knows
-        // why there's no language and that it can't be restyled.
         if isImageBased { return "Image" }
         if includesTextFormats {
             switch token {
@@ -93,24 +66,17 @@ public enum TrackLabeling {
         return nil
     }
 
-    /// Whether a provider/demuxer title looks *generic* — i.e. carries no real
-    /// information beyond an index/codec ("Track 8", "Subtitle 3 (pgssub)",
-    /// "subrip"). Such titles are dropped in favour of a resolved language name
-    /// or a clean "Track N".
     public static func isGenericTitle(_ title: String?) -> Bool {  // l10n:content — `title` is a provider/demuxer track title
         guard let raw = title?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return true }
         var token = raw.lowercased()
-        // Strip a trailing "(codec)" annotation, e.g. "track 8 (pgssub)".
         if let paren = token.firstIndex(of: "(") {
             token = String(token[..<paren]).trimmingCharacters(in: .whitespaces)
         }
-        // Drop leading "track"/"subtitle"/"stream"/"sub"/"audio" + number/codec.
         for prefix in ["track", "subtitle", "stream", "audio", "sub"] where token.hasPrefix(prefix) {
             let rest = token.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
             if rest.isEmpty || rest.allSatisfy({ $0.isNumber }) { return true }
         }
         if token.isEmpty || token.allSatisfy({ $0.isNumber }) { return true }
-        // A bare codec token on its own carries no language/intent.
         let codecTokens: Set<String> = [
             "subrip", "srt", "ass", "ssa", "webvtt", "vtt", "mov_text", "text", "ttml",
             "subviewer", "sami", "smi", "pgssub", "hdmv_pgs_subtitle", "dvd_subtitle",
@@ -119,7 +85,6 @@ public enum TrackLabeling {
         return codecTokens.contains(token)
     }
 
-    /// Hearing-impaired / SDH heuristic from a provider title (we have no flag).
     public static func isHearingImpaired(_ title: String?) -> Bool {  // l10n:content — `title` is a provider track title
         let token = (title ?? "").lowercased()
         let words = token.split { !$0.isLetter && !$0.isNumber }
@@ -128,10 +93,6 @@ public enum TrackLabeling {
             || phrase.contains("hearing impaired") || phrase.contains("hard of hearing")
     }
 
-    /// A short, human audio **format** hint from codec + channel layout, e.g.
-    /// "DTS 7.1", "Dolby TrueHD Atmos", or "AAC Stereo". Lets an
-    /// untagged track read as "Track 1 (DTS 7.1)" instead of a bare "Track 1".
-    /// Returns `nil` only when neither codec nor channel count is known.
     public static func audioFormatHint(
         codec: String?, channels: Int?, isAtmos: Bool, profile: String? = nil, isDTSX: Bool = false
     ) -> String? {  // l10n:content — composed source-format names, never translated
@@ -171,7 +132,6 @@ public enum TrackLabeling {
         return (name, false)
     }
 
-    /// Recognizable display name for a libavcodec/container audio codec token.
     private static func audioCodecName(_ codec: String?) -> String? {  // l10n:content — codec brand names ("Dolby Digital", "DTS", ...), never translated
         guard let token = codec?.lowercased(), !token.isEmpty else { return nil }
         switch token {
@@ -194,12 +154,6 @@ public enum TrackLabeling {
         }
     }
 
-    /// Friendly channel-layout label for a channel count (`2` → "Stereo",
-    /// `6` → "5.1"). `nil`, `0`, or a count with no named convention (9+
-    /// channels — no consumer file has ever actually hit this) yields no label;
-    /// callers that need to say something for that rare case use
-    /// `TrackLabel.Qualifier.channelCount` instead of hand-abbreviating "N ch"
-    /// here, since that would be a hand-built, unlocalized number format.
     private static func channelLayoutName(_ channels: Int?) -> String? {  // l10n:content — technical channel-layout token (e.g. "5.1"), never translated
         guard let channels, channels > 0 else { return nil }
         switch channels {
@@ -215,20 +169,6 @@ public enum TrackLabeling {
         }
     }
 
-    /// Builds the subtitle menu label for a track. Prefers a resolved language
-    /// name (provider language first, else a content-detected guess), then a
-    /// meaningful provider title, else "Track N". Retains explicit regional
-    /// language details and source-authored version tags alongside Forced, SDH,
-    /// image-format hints, and "auto" for content-detected languages.
-    ///
-    /// Returns a structured ``TrackLabel`` rather than an assembled `String` —
-    /// the base can be resolved *content* (a language name or a provider title)
-    /// while the qualifiers are our *own words* ("Forced"/"SDH"/"Commentary"/
-    /// "auto") or brand/format content ("PGS"). CoreModels can't import SwiftUI,
-    /// so the caller (`FeaturePlayback/TrackMenuBuilder`, which can) composes the
-    /// final `Text`, choosing `Text(verbatim:)` for content pieces and a real
-    /// localized `Text` for the copy pieces — never joining them into one string
-    /// first, which would hide the copy from the catalog forever.
     public static func subtitleLabel(
         displayTitle: String,
         sourceTitle: String? = nil,
@@ -257,7 +197,6 @@ public enum TrackLabeling {
 
         var qualifiers = versionQualifiers(in: displayTitle, excluding: base)
         if isForced { qualifiers.append(.forced) }
-        // Prefer the reliable container flag; fall back to the title-text heuristic.
         if isHearingImpaired || Self.isHearingImpaired(displayTitle) { qualifiers.append(.hearingImpaired) }
         if isCommentary { qualifiers.append(.commentary) }
         if let hint = subtitleFormatHint(codec: codec, isImageBased: isImageBased) {
@@ -265,8 +204,6 @@ public enum TrackLabeling {
         }
         if providerName == nil, detectedName != nil { qualifiers.append(.autoDetected) }
 
-        // A server may tag a stream just "fr" but name it "French (France) SDH".
-        // Use the region as detail, and let the existing localized flag say SDH once.
         if let providerName, let title = sourceTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
            let open = title.firstIndex(of: "("), let close = title[open...].firstIndex(of: ")") {
             let languagePrefix = title[..<open].trimmingCharacters(in: .whitespaces)
@@ -283,7 +220,6 @@ public enum TrackLabeling {
                     if languagePrefix.caseInsensitiveCompare(providerName) == .orderedSame {
                         return TrackLabel(base: .content(regionalTitle), qualifiers: qualifiers)
                     }
-                    // Preserve an authored descriptor in its original language.
                     return TrackLabel(base: base, qualifiers: [.title(regionalTitle)] + qualifiers)
                 }
             }
@@ -310,8 +246,6 @@ public enum TrackLabeling {
         return versionTags(in: title).filter { !retained.contains($0) }.map(TrackLabel.Qualifier.version)
     }
 
-    /// Retain explicit container-version tags when a server or engine supplies
-    /// a less descriptive title. Existing title tags win over conflicting hints.
     public static func trackDisplayTitle(_ title: String, sourceTitles: [String?]) -> String { // l10n:content - source-authored track version tags.
         guard versionTags(in: title).isEmpty else { return title }
         for source in sourceTitles.compactMap({ $0 }) {
@@ -323,18 +257,6 @@ public enum TrackLabeling {
         return title
     }
 
-    /// Builds the audio menu label. Leads with the resolved **language** (like
-    /// Plex's "Japanese (OPUS 5.1)") because provider audio titles are often a
-    /// release/encoder tag that omits the language entirely ("[HR] 5.1 Channels
-    /// (Doc_Ramen)") — returning such a title wholesale would hide the language.
-    /// A provider title that already *names* the language is kept, with missing
-    /// format details appended; otherwise the
-    /// language leads and is annotated with the audio format ("DTS 7.1") and a
-    /// Commentary marker. Falls back to a meaningful title, then "Track N", only
-    /// when no language resolves.
-    ///
-    /// Returns a structured ``TrackLabel`` for the same reason as
-    /// `subtitleLabel` — see that method's doc comment.
     public static func audioLabel(
         displayTitle: String,
         sourceTitle: String? = nil,
@@ -358,8 +280,6 @@ public enum TrackLabeling {
         let format = audioFormatHint(
             codec: codec, channels: channels, isAtmos: isAtmos, profile: profile, isDTSX: isDTSX
         )
-        // Compare compact container names against the actual stream, not a guess
-        // based on the name. Keep unknown additions and contradictory layouts.
         let compactName = sourceTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? title
         let compactTokens = compactName.uppercased().split(whereSeparator: \.isWhitespace)
         let hasBTM = compactTokens.first == "BTM"
@@ -368,8 +288,6 @@ public enum TrackLabeling {
         let matchesDDP = audioCodecName(codec) == "Dolby Digital+" && ddp.map {
             description == $0 || (source.objectBased && description == $0 + " ATMOS")
         } == true
-        // Some servers concatenate the authored name, language and format with " - ".
-        // Only discard that generated display title when every segment is accounted for.
         let knownSegments = [compactName, language, baseLanguageNm, languageName(forCode: language, in: Locale(identifier: "en")),
                              format, "Dolby Digital Plus", "Dolby Digital+", "Default",
                              source.objectBased ? "Dolby Digital Plus + Dolby Atmos" : nil]
@@ -412,12 +330,6 @@ public enum TrackLabeling {
            !audioTitleContainsFormat(baseTitle, codec: codec, channels: channels, source: source) {
             qualifiers.append(.format(format))
         }
-        // `audioFormatHint`/`channelLayoutName` say nothing for a channel count
-        // with no named convention (9+ channels — vanishingly rare, no known
-        // file has ever hit this) rather than hand-abbreviating "N ch", which
-        // would be an unlocalized number format. Surface it as its own
-        // count-bearing qualifier instead, resolved into a real resource by the
-        // caller, so the fact isn't silently dropped for the rare file that does.
         if !source.objectBased, channelLayoutName(channels) == nil, let channels, channels > 0 {
             qualifiers.append(.channelCount(channels))
         }
@@ -438,8 +350,6 @@ public enum TrackLabeling {
         guard let title = sourceTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty else { return nil }
         if !isGenericTitle(title) { return title }
-        // The generic display-title detector strips parentheses as codec hints.
-        // An explicitly authored name may instead put its distinction there.
         if let start = title.firstIndex(of: "(") {
             let detail = String(title[title.index(after: start)...])
                 .trimmingCharacters(in: CharacterSet(charactersIn: "()").union(.whitespacesAndNewlines))
@@ -448,7 +358,6 @@ public enum TrackLabeling {
         return nil
     }
 
-    /// Generated language and format labels are weaker mix identifiers than an authored dub name.
     static func isDistinctiveAudioTitle(
         _ title: String, language: String?, codec: String?, channels: Int?, // l10n:content - provider or container track title.
         profile: String? = nil, isAtmos: Bool = false, isDTSX: Bool = false
@@ -470,8 +379,6 @@ public enum TrackLabeling {
         func words(_ value: String) -> [String] {
             value.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         }
-        // Language/version/format-only names are already represented. Compare
-        // English server labels as well as the app locale without translating names.
         var represented = [
             base, language ?? "",
             languageName(forCode: language, in: locale) ?? "",
@@ -529,8 +436,6 @@ public enum TrackLabeling {
             && (layouts.isEmpty || layouts.contains(where: contains))
     }
 
-    /// Match only titles completely described by known format facts; never
-    /// erase commentary, edition, or custom names because they contain a codec.
     private static func isAudioFormatTitle(
         _ title: String, languageName: String?, codec: String?, channels: Int?, format: String?, // l10n:content - provider track title and format facts.
         profile: String?
@@ -556,57 +461,21 @@ public enum TrackLabeling {
     }
 }
 
-/// A structured, unformatted track menu label: a base name plus an ordered list
-/// of qualifiers meant to be shown in parentheses after it.
-///
-/// Kept in `CoreModels` (Foundation-only) so `TrackLabeling` can stay
-/// unit-testable without SwiftUI, but the label is never assembled into one
-/// `String` here — `base`, `.title`, `.format`, and `.version` are resolved *content*
-/// (a language name, a provider title, a codec or version token) while the other
-/// qualifiers are Plozz's *own words* ("Forced", "SDH", "Commentary", "auto").
-/// Joining those into a single `String` up front would permanently hide the
-/// copy from the localization catalog. The caller (`TrackMenuBuilder`, in
-/// `FeaturePlayback`, which can import SwiftUI) composes the final `Text`,
-/// using `Text(verbatim:)` for content and a real localized `Text` for copy.
 public struct TrackLabel: Equatable, Sendable {
-    /// The lead segment of the label.
     public enum Base: Equatable, Sendable {
-        /// A resolved language name, or a provider/demuxer title that already
-        /// reads as a complete, meaningful label — content, rendered verbatim.
         case content(String)
-        /// No usable language or title; Plozz's own numbered fallback wording,
-        /// e.g. "Track 4" — copy, count-bearing (needs plural variations).
         case trackNumber(Int)
     }
 
-    /// A qualifier appended in parentheses after the base, in a fixed,
-    /// caller-defined order, joined with ", ".
     public enum Qualifier: Equatable, Sendable {
-        /// Original container track name — content.
         case title(String)
-        /// "Forced" — copy.
         case forced
-        /// "SDH" — copy (Plozz's own wording for a hearing-impaired track; not
-        /// a code/token from the file).
         case hearingImpaired
-        /// "Commentary" — copy.
         case commentary
-        /// "Audio Description" — copy for an explicitly flagged audio track.
         case audioDescription
-        /// "auto" — copy, appended when the language came only from on-device
-        /// content detection rather than a provider/container tag.
         case autoDetected
-        /// A pre-composed brand/format hint — a codec name, a standard
-        /// channel-layout token ("Stereo", "5.1", "7.1"), a subtitle image
-        /// format ("PGS", "VobSub", "Image"), or "Dolby Atmos" — content, never
-        /// translated, rendered verbatim.
         case format(String)
-        /// Explicit source-authored audio/subtitle version tag (e.g. VFQ), not a codec
-        /// or an inferred regional language.
         case version(String)
-        /// Fallback wording for an audio track whose channel count has no named
-        /// layout convention (9+ channels; no known file has ever hit this) —
-        /// copy, count-bearing (needs plural variations).
         case channelCount(Int)
     }
 
@@ -622,24 +491,10 @@ public struct TrackLabel: Equatable, Sendable {
 // MARK: - Enriching demuxer tracks with provider metadata
 
 public extension MediaTrack {
-    /// Flags and explicit track titles both describe accessibility; a missing
-    /// server flag must not discard a container's SDH label.
     var isSDHSubtitle: Bool {
         kind == .subtitle && (isHearingImpaired || TrackLabeling.isHearingImpaired(displayTitle))
     }
 
-    /// Returns a copy of this demuxer/engine track enriched with metadata from a
-    /// matching provider track (the media server's probe of the *same* file).
-    ///
-    /// The advanced engine demuxes tracks straight from the container, so an
-    /// untagged file yields bare names ("Track 8") and a `nil` language. The
-    /// provider (Plex/Jellyfin) frequently probes the same streams with richer
-    /// tags. We trust the engine wherever it already has a value and only *fill
-    /// gaps* from the provider — never overwriting real engine data — so an
-    /// already-labelled track keeps its title, with missing explicit version
-    /// tags appended when the languages agree. Callers match the provider track
-    /// by stream `id`; when the two id spaces don't line up there is simply no
-    /// match (`provider == nil`) and nothing changes.
     func enriched(withProvider provider: MediaTrack?) -> MediaTrack {
         guard let provider else { return self }
         var merged = self
@@ -663,8 +518,6 @@ public extension MediaTrack {
            language == nil || provider.language == nil || LanguageMatch.matches(language, provider.language) {
             merged.sourceTitle = provider.sourceTitle
         }
-        // Only adopt the provider's title to replace a *generic* engine title,
-        // and only when the provider's own title actually says something.
         if TrackLabeling.isGenericTitle(merged.displayTitle),
            !TrackLabeling.isGenericTitle(provider.displayTitle) {
             merged.displayTitle = provider.displayTitle
@@ -681,12 +534,6 @@ public extension MediaTrack {
 // MARK: - Preferred-language menu ordering
 
 public extension Array where Element == MediaTrack {
-    /// Returns the tracks reordered so any whose language matches the viewer's
-    /// `preferredLanguages` (in priority order) sort to the top, preserving the
-    /// original relative order within each rank (stable). Tracks with no
-    /// preferred-language match keep their provider order after the preferred
-    /// ones. Pass the resolved preferred language first, then fallbacks (e.g. the
-    /// device language).
     func sortedByPreferredLanguage(_ preferredLanguages: [String?]) -> [MediaTrack] {
         let prefs = preferredLanguages.compactMap { $0 }
         guard !prefs.isEmpty else { return self }

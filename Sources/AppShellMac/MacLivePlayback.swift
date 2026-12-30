@@ -6,8 +6,6 @@ import FeatureLiveTVCore
 import Foundation
 import Observation
 
-/// The shared coordinator owns tuning. Keep one native renderer for each committed stream,
-/// including the original single-channel player before and after Multiview.
 @MainActor @Observable
 final class MacLivePlayback {
     let catalog: MacLiveCatalog
@@ -80,7 +78,6 @@ final class MacLivePlayback {
         guard let session, session.livePlayback === self, let root = session.library,
               coordinator.panes.count == 1, coordinator.isEnabled, catalog.model.favoriteMultiviews.contains(favorite),
               !session.switchingProfile, !Task.isCancelled else { return }
-        // Home only imports a bounded preview. A saved station can be outside that preview.
         for owner in root.liveTVAccounts {
             if favorite.channelIDs.allSatisfy({ catalog.model.channel(id: $0) != nil }) { break }
             guard !Task.isCancelled, session.livePlayback === self, !session.switchingProfile else { return }
@@ -131,8 +128,6 @@ final class MacLivePlayback {
                 coordinator.playbackFailed(pane.id, preparedID: stream.id)
             }
         }
-        // Restore selects the saved main picture before its preparation task starts.
-        // Don't steal that selection for a side channel that already has a renderer.
         if let audible = coordinator.audiblePane, audible.preparation.current == nil,
            audible.requestedChannel == nil || audible.preparation.failure != nil,
            let next = coordinator.panes.first(where: { $0.preparation.current != nil }) {

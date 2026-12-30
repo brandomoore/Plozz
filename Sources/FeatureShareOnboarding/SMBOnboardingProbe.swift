@@ -6,8 +6,6 @@ import ProviderShare
 
 public struct SMBOnboardingLocation: Sendable, Equatable {
     public let name: String
-    /// A share name for a top-level location, or a path relative to the selected
-    /// share for a directory.
     public let path: String
 
     public init(name: String, path: String) {
@@ -43,8 +41,6 @@ public protocol SMBOnboardingProbing: Sendable {
     ) async -> SMBOnboardingListing
 }
 
-/// Uses the same SMB adapter as scanning and playback for folder browsing, so
-/// onboarding cannot drift onto different authentication or path semantics.
 public struct SMBOnboardingProbe: SMBOnboardingProbing {
     public init() {}
 

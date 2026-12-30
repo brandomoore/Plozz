@@ -120,17 +120,12 @@ struct PlozziOSLibraryGridView: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var accessiblePosterWidth: CGFloat = 116
-    /// Per-profile card presentation. Decides how far a grid card insets its
-    /// artwork, which is what the banner's edges have to match.
     @Environment(\.plozzCardStyle) private var cardStyle
     @State private var viewModel: LibraryBrowseViewModel
     @State private var selectedRecommendedItem: PlozziOSArtworkItemRoute?
     private let title: String   // l10n:content — library name from the server
     private let provider: any MediaProvider
     private let settings: PlozziOSSettingsModel
-    /// App-wide media-share scan/enrich status, feeding the banner above the grid.
-    /// Passed rather than read from the environment so the pushed destination
-    /// carries it explicitly, like every other dependency on this route.
     private let scanStatus: ShareScanStatusModel?
     private let isCombinedLibrary: Bool
     private let libraryKey: String?
@@ -217,8 +212,6 @@ struct PlozziOSLibraryGridView: View {
                 }
                 .padding(.top, isPinnedLibrary ? 0 : 8)
                 .padding(.bottom, 24)
-                // Include the top padding so changing modes returns to the true
-                // scroll edge instead of moving the header and navigation chrome.
                 .id("library-top")
             }
             .accessibilityIdentifier("library-page")
@@ -510,7 +503,6 @@ struct PlozziOSLibraryGridView: View {
             }
             if viewModel.browseScope == .library, settings.density.density == .standard,
                UIDevice.current.userInterfaceIdiom == .phone, horizontalSizeClass == .compact, verticalSizeClass == .regular {
-                // Fit three whole columns from a 375-point phone up, keeping both artwork keylines.
                 let gap: CGFloat = 12
                 let minimum = (375 - 2 * gridInset - 2 * gap) / 3
                 return [GridItem(.adaptive(minimum: minimum), spacing: gap)]
@@ -527,15 +519,6 @@ struct PlozziOSLibraryGridView: View {
         return [GridItem(.adaptive(minimum: metrics.usesDesktopSizing ? max(minimum, desktopMinimum) : minimum), spacing: 16)]
     }
 
-    /// Live scan/enrich progress for the media share backing THIS library, above
-    /// the grid so it explains a wall that's short or still growing. Renders
-    /// nothing for a server-backed library or an idle share, and does its own
-    /// status lookup so progress ticks never reach the grid.
-    ///
-    /// Horizontally it lines up with the poster ARTWORK below it, not the grid's
-    /// column edges: a card insets its artwork inside its own surface, so matching
-    /// only the grid padding leaves the banner overhanging every poster by that
-    /// inset. Matches the tvOS treatment exactly.
     @ViewBuilder
     private var scanBanner: some View {
         if viewModel.isMediaShare {
@@ -547,7 +530,6 @@ struct PlozziOSLibraryGridView: View {
         }
     }
 
-    /// How far a grid card insets its artwork inside its own footprint.
     private var posterArtworkInset: CGFloat {
         cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
     }

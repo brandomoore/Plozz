@@ -37,8 +37,6 @@ extension VideoNowPlayingHost {
 
     var nowPlayingCanPause: Bool {
         #if os(tvOS)
-        // MediaRemote can keep routing the Siri Remote button to Pause while it is enabled.
-        // Use intent, not the zero playback rate during a seek or buffering.
         !nowPlayingPaused
         #else
         true
@@ -50,8 +48,6 @@ extension PlayerViewModel {
     var nowPlayingArtworkPolicy: ArtworkPresentationPolicy { controls.artworkPolicy }
 }
 
-/// System transport follows the shared player lifecycle, not the visibility of
-/// either platform's overlay. Artwork and clock tasks never retain the player.
 @MainActor
 final class VideoNowPlayingCoordinator {
     typealias ArtworkLoader = @MainActor (
@@ -97,8 +93,8 @@ final class VideoNowPlayingCoordinator {
             artworkIsComplete = false
             cancelArtwork()
         }
-        // A fallback may finish loading after another player took ownership.
-        // Only a new session or an explicit Play may reclaim system controls.
+        // A fallback can finish loading after another session takes system controls. Only a
+        // new session or explicit Play may reclaim them.
         if (firstStart && !initialActivationDeferred) || publisher.isActive {
             activate()
         }
@@ -227,7 +223,8 @@ final class VideoNowPlayingCoordinator {
             if host.nowPlayingCanPlay { host.nowPlayingSetPaused(false) }
         case .pause:
             #if os(tvOS)
-            // tvOS can send Pause for both presses even after Pause is disabled.
+            // tvOS can send Pause for both presses even when the Pause command is
+            // disabled.
             if host.nowPlayingPaused {
                 guard host.nowPlayingCanPlay, host.nowPlayingReady, !host.nowPlayingSeeking,
                       host.canResumeFromRepeatedPause else { return }

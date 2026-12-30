@@ -1,5 +1,3 @@
-/// Visibility may yield to one authorized external presentation, never to a
-/// profile or network-policy failure.
 public struct LiveTVPlaybackActivity: Equatable, Sendable {
     public let isPlaybackActive: Bool
     public let acceptsInteraction: Bool

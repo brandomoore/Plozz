@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// A retained browsing-session clock, independent of Home's content task keys.
 @MainActor
 @Observable
 public final class HeroFreshnessRefreshDriver {

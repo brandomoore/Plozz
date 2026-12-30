@@ -15,8 +15,8 @@ public extension ToolbarContent {
     }
 }
 
-// Keep SwiftUI's availability-dependent builder type inside CoreUI. Exposing it
-// to other modules leaves an unresolved opaque type descriptor in iOS archives.
+// Exposing this availability-dependent SwiftUI builder type across modules can leave an unresolved
+// opaque type descriptor in iOS archives.
 private struct PlozziOSPageActions<Content: ToolbarContent>: ToolbarContent {
     let content: Content
 
@@ -130,8 +130,6 @@ public enum PlozziOSMediaRailLayout {
         metrics.usesDesktopSizing ? metrics.cardSpacing : visibleSpacing
     }
 
-    /// Standalone tiles (cast, libraries, episode stills) fill their slot;
-    /// unlike poster cards they have no invisible slot margins.
     public static func tileWidth(
         viewport: CGFloat, leadingInset: CGFloat, preferred: CGFloat, spacing: CGFloat, peekWidth: CGFloat? = nil
     ) -> CGFloat {
@@ -145,7 +143,6 @@ public enum PlozziOSMediaRailLayout {
         pageInset - (cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin)
     }
 
-    /// Release cards have no frame or invisible side margins; use the same painted gap as Continue Watching.
     public static func continueWatchingRail(
         in width: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle, isPhone: Bool
     ) -> (metrics: PlozzMetrics, artworkGap: CGFloat) {
@@ -158,7 +155,6 @@ public enum PlozziOSMediaRailLayout {
         return (fitted, spacing + 2 * margin)
     }
 
-    /// Exclude the card's invisible side margins from the visible artwork gap.
     public static func stackSpacing(
         metrics: PlozzMetrics, cardStyle: CardStyle,
         visibleSpacing: CGFloat? = nil
@@ -178,8 +174,6 @@ public struct PlozziOSPosterGridLayout {
     public let metrics: PlozzMetrics
     public let spacing: CGFloat
 
-    /// The compact agenda's existing preferred size selects whole grid columns.
-    /// Do not use a horizontal rail's scroll/peek breakpoints to lay out a grid.
     public static func compactAgendaMetrics(
         viewport: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle
     ) -> PlozzMetrics {
@@ -249,16 +243,11 @@ public struct PlozziOSMediaSection<Content: View>: View {
                     else { title }
                 }
                     .font(PlozziOSMediaRailLayout.headingFont)
-                    // Resolve from the active theme, not the hosting view's
-                    // inherited primary colour: the offscreen Mac snapshot hosted
-                    // this section with a light primary while the rest of the page
-                    // was dark, leaving the heading nearly invisible.
                     .foregroundStyle(palette.primaryText)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                    // Reserve the control's width, not its tap-target height, in the title line.
                     .padding(.trailing, hasStatusSlot ? MediaRowRefreshIndicator.size + MediaRowRefreshIndicator.headingSpacing : 0)
                     .overlay(alignment: .trailing) { MediaRowRefreshIndicator(compact: !metrics.usesDesktopSizing) }
                 if onBrowse == nil, let onSeeAll {
@@ -281,7 +270,6 @@ public struct PlozziOSMediaSection<Content: View>: View {
 
 public extension View {
     func plozziOSMediaRailClearance() -> some View {
-        // Preserve shadow/press-effect room without inflating visible section gaps.
         contentMargins(.vertical, PlozziOSMediaRailLayout.shadowClearance, for: .scrollContent)
             .padding(.vertical, -PlozziOSMediaRailLayout.shadowClearance)
             .scrollIndicators(.hidden)
@@ -365,12 +353,10 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
             return desktop.fittingDesktopRail(in: width, cardStyle: cardStyle)
         }
         let padding = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
-        // The frame starts before the keyline; the painted picture starts on it.
         let available = width - inset
         let spacing = PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
         guard available.isFinite, available > spacing else { return metrics }
         let artworkGap = spacing + 2 * padding
-        // The toolbar underlap fits another poster beyond the safe-area columns.
         let pageWidth = columnViewport ?? width
         let safeWidth = pageWidth - toolbarInset
         let minimumColumns: CGFloat = safeWidth < 375 ? 2 : 3

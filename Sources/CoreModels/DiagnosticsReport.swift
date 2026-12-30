@@ -1,6 +1,5 @@
 import Foundation
 
-/// A short lookup label, not a credential or proof of delivery.
 public struct DiagnosticReference: Equatable, Sendable {
     public let code: String
 
@@ -17,7 +16,6 @@ public struct DiagnosticReference: Equatable, Sendable {
     }
 }
 
-/// Secret-free environment context and prefilled GitHub issue URL.
 public struct DiagnosticsReport {
     public let appVersion: String
     public let appBuild: String
@@ -60,7 +58,6 @@ public struct DiagnosticsReport {
         return model.isEmpty ? "Apple device" : model
     }
 
-    /// The hardware model identifier (for example `AppleTV6,2`), empty if unknown.
     public static let machineIdentifier: String = {
         var info = utsname()
         uname(&info)
@@ -123,7 +120,6 @@ public struct DiagnosticsReport {
         _Environment (auto-filled by Plozz — please keep):_
         \(environmentBlock)
         """
-        // Use the QR's limited scan area for the relevant selection instead of a generic log tail.
         if let episodeRail {
             body += "\n\n```\n\(episodeRail.supportText)\n```"
         } else if !recentLogTail.isEmpty {

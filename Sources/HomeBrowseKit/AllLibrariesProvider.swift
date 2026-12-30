@@ -1,6 +1,5 @@
 import CoreModels
 
-/// All shells use the same source inventory, per-library kinds and merge policy.
 public func resolveAllLibrariesBrowse(
     libraries: [AggregatedLibrary],
     in accounts: [ResolvedAccount],
@@ -34,8 +33,6 @@ public func resolveAllLibrariesBrowse(
     )
 }
 
-/// Rebuild retained browse state when source membership or container kinds change,
-/// but not when discovery merely returns the same libraries in a different order.
 public func allLibrariesSourceSignature(_ libraries: [AggregatedLibrary]) -> String {
     libraries
         .filter { !$0.library.isMusic }

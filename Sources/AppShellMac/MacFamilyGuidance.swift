@@ -99,8 +99,6 @@ private struct MacFamilyGuidanceSheet: View {
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
-                // A full review can insert topics before the selected summary row.
-                // Replace the menu as a unit rather than reentering AppKit's selection delegate.
                 .id(pages)
                 .frame(width: 340)
                 Divider()

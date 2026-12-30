@@ -1,6 +1,5 @@
 import Foundation
 
-/// Only the public owner/slug survives a paste or Home settings sync.
 public struct MDBListPublicPath: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: String
 
@@ -58,7 +57,6 @@ public struct MDBListTitle: Codable, Hashable, Sendable {
 
 public struct MDBListPage: Codable, Equatable, Sendable {
     public let items: [MDBListTitle]
-    /// Raw continuation before library filtering or deduplication.
     public let nextOffset: Int?
 
     public init(items: [MDBListTitle], nextOffset: Int?) {
@@ -72,8 +70,6 @@ public protocol MDBListReading: Sendable {
 }
 
 public extension Profile {
-    /// Unmapped Plex owners use their own login. A linked Home user needs
-    /// explicit evidence that they aren't managed, including after migration.
     func allowsMDBListDiscovery(on accounts: [Account]) -> Bool {
         guard !isKids, !accounts.isEmpty else { return false }
         return accounts.allSatisfy { account in
@@ -84,7 +80,6 @@ public extension Profile {
     }
 }
 
-/// One authorized Home generation. The runtime owns catalog-to-library proof.
 public struct MDBListHomeContext: Sendable {
     package static let refreshInterval: TimeInterval = 12 * 60 * 60
 

@@ -156,7 +156,6 @@ actor PublicMetaDBPlaybackReporter {
         try store.save(receipt, for: key)
         do { _ = try await client.saveResume(desired) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // The receipt remains attempted until an independent read proves the result.
         } catch {
             receipt.resumeAttempt = nil
             try store.save(receipt, for: key)
@@ -205,7 +204,6 @@ actor PublicMetaDBPlaybackReporter {
             try confirmWatch(history, at: attempted, receipt: &receipt, key: key)
             return
         }
-        // A server plugin or another client may already have reported this viewing.
         guard !history.contains(where: { $0.value.watchedAt.map { $0 >= startedAt } ?? false }) else {
             throw TrackerPlaybackDeliveryError.remoteConflict
         }
@@ -214,7 +212,6 @@ actor PublicMetaDBPlaybackReporter {
         try store.save(receipt, for: key)
         do { _ = try await client.recordWatch(receipt.content, at: .known(completedAt)) }
         catch PublicMetaDB.Failure.uncertainWrite {
-            // Never replay an attempted watched POST, even after process death.
         } catch {
             receipt.watchAttemptedAt = nil
             receipt.baselineWatchIDs = nil

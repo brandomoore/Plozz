@@ -3,16 +3,6 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
-/// Full-page server-import invitation — the promoted, full-screen version of the
-/// mid-session new-server drawer. Shown on a fresh launch ONLY when we detected
-/// household servers that genuinely need bringing over (see
-/// `PlozziOSAppModel.pendingServersNeedingSetup` — in practice Apple-TV-origin
-/// servers, since iOS→iOS logins auto-connect silently and never reach here).
-///
-/// The app leads with what it already knows: instead of the plain provider chooser,
-/// a returning user sees their own setup and one tap to bring it over. A quiet
-/// "Import later in Settings" defers these offers on this device. Adaptive: two columns when
-/// wide (iPad landscape), stacked when narrow (iPhone / iPad portrait).
 @MainActor
 struct PlozziOSDetectedSetupView: View {
     @Environment(\.themePalette) private var palette
@@ -20,10 +10,7 @@ struct PlozziOSDetectedSetupView: View {
     @Environment(\.locale) private var locale
     let appModel: PlozziOSAppModel
     let servers: [SyncedAccountDescriptor]
-    /// Bring everything over from the detected device (runs the receive/pairing flow,
-    /// seamless on the same iCloud account).
     let onSetUpFromDevice: () -> Void
-    /// Keep setup available in Settings without prompting again.
     let onSetUpLater: () -> Void
 
     private var serverGroups: [SyncedServerAccountGroup] {
@@ -56,7 +43,6 @@ struct PlozziOSDetectedSetupView: View {
         return names.isEmpty ? nil : names.formatted(.list(type: .and).locale(locale))
     }
 
-    /// SF Symbol for the origin device kind, matching the new-server drawer's mapping.
     private var originIcon: String {
         let kinds = Set(servers.compactMap(\.originDeviceKind))
         switch kinds.count == 1 ? kinds.first : nil {
@@ -175,10 +161,6 @@ struct PlozziOSDetectedSetupView: View {
         .padding(.vertical, 14)
     }
 
-    /// Returns `Text`, not a `String`: this is app copy wrapped around provider
-    /// content, and a concatenated `String` reaching `Text` renders verbatim and
-    /// is never translated. Names are joined with a list format style so the
-    /// separator and final conjunction follow the reader's language.
     private func userSummary(for group: SyncedServerAccountGroup) -> Text {
         let names = group.userNames
         guard !names.isEmpty else { return Text(verbatim: group.provider.displayName) }

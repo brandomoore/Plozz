@@ -1,4 +1,3 @@
-// Older Xcodes still build the text-based intents for the original deployment targets.
 #if canImport(MediaIntents, _version: 3610.6.1)
 import AppIntents
 import AppRuntime
@@ -11,8 +10,8 @@ private func representation(_ entry: SiriVideoCatalog.Entry) -> DisplayRepresent
     return .init(title: mediaValue(entry.item.title), subtitle: mediaValue(subtitle))
 }
 
-// The video schema requires artwork and credits types, even when the app doesn't
-// export them. Never donate provider artwork URLs, private biographies, or trailer URLs.
+// The video schema requires artwork and credits types even without exports. Never donate provider
+// artwork URLs, private biographies or trailer URLs.
 @available(iOS 27.3, tvOS 27.3, *)
 @AppEnum(schema: .video.imageType)
 enum PlozzVideoImageType: String {

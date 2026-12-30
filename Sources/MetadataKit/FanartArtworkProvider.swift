@@ -90,7 +90,6 @@ actor FanartArtworkProvider: ArtworkProvider {
                 retryAfter = Date().addingTimeInterval(max(60, seconds))
                 return nil
             case 200:
-                // The response mixes image arrays with scalar title and identifier fields.
                 return try JSONDecoder().decode(Payload.self, from: data).images
             default:
                 PlozzLog.app.error("Fanart.tv artwork request failed (\(response.statusCode))")

@@ -1,27 +1,7 @@
 import CoreModels
 import Foundation
 
-/// Tells "the hero has run out of content" apart from "a fetch failed", which an
-/// empty curation looks identical to.
-///
-/// The distinction decides whether an empty result clears the carousel or leaves
-/// it alone (see ``HeroLiveMerge``), and getting it wrong is visible either way:
-/// blanking a good hero on a momentary outage, or leaving a dead one after the
-/// viewer hid every library.
-///
-/// The signal is the **candidate pool**, not the result. Home's own loader
-/// already refuses to publish an empty aggregate over good content when a fetch
-/// failed, so a still-populated pool means the world is fine and an empty
-/// curation must have another explanation — a broken backdrop, a filter, a slow
-/// source — none of which justify tearing the carousel down. An empty pool, on
-/// the other hand, is the answer: there is nothing for the enabled sources to
-/// draw from.
 public enum HeroEmptyCuration {
-    /// Whether an empty curation is the answer rather than a failure: no enabled
-    /// source had anything left to offer.
-    ///
-    /// Takes the rows rather than `HomeViewModel.Content` so it stays free of the
-    /// main actor and testable on its own, exactly like ``HeroCurator``.
     public static func isAuthoritative(
         settings: HeroSettings,
         continueWatching: [MediaItem],
@@ -46,9 +26,6 @@ public enum HeroEmptyCuration {
             case .collection:
                 if !settings.collections.isEmpty, collectionState != .empty { return false }
             case .featured:
-                // An enabled external feed may be empty or temporarily failing.
-                // Only an explicitly empty feed selection grants authority.
-                // Legacy callers still use their Seerr connection as that signal.
                 if featuredDiscoveryEnabled ?? seerConnected { return false }
             }
         }

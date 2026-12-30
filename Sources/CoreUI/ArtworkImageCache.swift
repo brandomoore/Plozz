@@ -4,19 +4,6 @@ import ImageIO
 import CoreModels
 import CoreNetworking
 
-/// Process-wide, in-memory cache of *decoded* artwork images, keyed by source URL
-/// and target variant.
-///
-/// `URLCache.shared` keeps recently-fetched image *bytes* warm, but reading and
-/// decoding those bytes is still asynchronous, so a card scrolled into view would
-/// render a gray placeholder for a frame or two before its image appears — most
-/// visible while holding RIGHT to blast through an episode rail. This cache lets a
-/// card read its already-decoded image *synchronously* on first render (no async
-/// hop, no gray frame), and lets a rail prefetch/decode upcoming cards ahead of
-/// scroll so their art is ready the instant they appear.
-///
-/// Images are force-decoded off the main thread (`preparingForDisplay`) before
-/// being stored, so handing one to SwiftUI never triggers a main-thread decode.
 public final class ArtworkImageCache: NSObject, @unchecked Sendable {
     public static let shared = ArtworkImageCache(derivedCache: LocalArtworkDerivedCache())
 
@@ -48,8 +35,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             case let .url(url):
                 return variant.cacheKey(for: url) as NSString
             case let .network(reference):
-                // This decoded-memory key contains no transport path. Source
-                // revision changes naturally invalidate the image.
                 return Self.networkKey(reference, variant, revision: reference.sourceRevision) as NSString
             }
         }
@@ -61,14 +46,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Identity of a piece of artwork that survives credential/source revisions.
-    ///
-    /// The cache key deliberately includes `credentialRevision` and `sourceRevision`
-    /// so a server switch invalidates bytes. The side effect is that a token refresh
-    /// (or a catalogue re-stamp) makes an *already decoded* image a miss: the card
-    /// goes black and re-downloads, which is the reported "card goes black, then fixes
-    /// itself". This key ignores the revisions, so the image already in memory is
-    /// reused for the same file.
     private struct StableNetworkIdentity: Hashable {
         let accountID: String
         let artworkID: String
@@ -102,14 +79,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
     private let lock = NSLock()
     private let decodedIndexLock = NSLock()
 
-    /// Live decoded-cache accounting (diagnostic). Tracks resident image count and
-    /// approximate decoded byte cost so the browse memory sampler can separate
-    /// "the decoded-image cache is growing" from "render surfaces / view backing
-    /// stores are growing" — the two have completely different fixes. Updated on
-    /// store (+) and on NSCache eviction (via `NSCacheDelegate`, -). Gated by
-    /// `BrowseDiagnostics.isEnabled` (the `PLZXMEM` dev flag) so the accounting is
-    /// entirely free — no lock, no counters — in a normal/shipped run; it only
-    /// tracks while the on-device memory sampler is active during development.
     nonisolated(unsafe) private static var liveCount = 0
     nonisolated(unsafe) private static var liveCostBytes = 0
     private static let statsLock = NSLock()
@@ -119,7 +88,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         statsLock.lock(); defer { statsLock.unlock() }
         return CacheStats(count: liveCount, costMB: Double(liveCostBytes) / (1024 * 1024))
     }
-    /// Instance convenience for callers holding `.shared`.
     public func currentStats() -> CacheStats { Self.cacheStats() }
     private static func noteStored(cost: Int) {
         guard statsEnabled else { return }
@@ -129,38 +97,20 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         guard statsEnabled else { return }
         statsLock.lock(); liveCount = max(0, liveCount - 1); liveCostBytes = max(0, liveCostBytes - cost); statsLock.unlock()
     }
-    /// Reset accounting to empty — used by the memory-warning flush, which calls
-    /// `removeAllObjects()` (NSCache does not fire `willEvictObject:` for that).
     private static func noteFlushedAll() {
         guard statsEnabled else { return }
         statsLock.lock(); liveCount = 0; liveCostBytes = 0; statsLock.unlock()
     }
-    // The first 4K TV schedules three cores. Decoding and poster composition
-    // run concurrently; two workers in each lane can crowd out remote input.
     static let artworkWorkersPerLane = HardwarePerformanceTier.resolve().isLegacy ? 1 : 2
 
-    /// Dedicated, bounded queue for the *synchronous* image decode
-    /// (`CGImageSourceCreateThumbnailAtIndex` / `preparingForDisplay`). This work
-    /// is CPU-bound, and running it inside `Task.detached` executes it directly on
-    /// Swift's small cooperative thread pool (only ~2-3 threads on tvOS). A scroll
-    /// burst through a library — especially thumbnail-less cells that try several
-    /// candidate URLs — would then fire many concurrent decodes that occupy every
-    /// cooperative thread, starving unrelated `async` continuations (a foreground
-    /// `provider.item`/cross-server `search`, even `Task.sleep` timeouts) for
-    /// seconds. Moving decode onto its own bounded `OperationQueue` keeps that CPU
-    /// off the cooperative pool entirely, so artwork can never freeze the app.
-    /// Foreground decode lane for artwork the user is actually looking at (a
-    /// visible card or the detail hero awaiting `image(for:)`). Runs at
-    /// `.userInitiated` so it is scheduled ahead of background warming.
+    /// Synchronous image decoding in detached tasks can exhaust the tvOS cooperative pool and
+    /// stall unrelated continuations, including timeouts.
     private static let decodeQueueFG: OperationQueue = {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = artworkWorkersPerLane
         queue.qualityOfService = .userInitiated
         return queue
     }()
-    /// Background decode lane for prefetch/warm work (rail prewarm, season
-    /// still prefetch). Kept fully separate from the foreground lane so a
-    /// prewarm storm can never make a visible card's decode wait behind it.
     private static let decodeQueueBG: OperationQueue = {
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = artworkWorkersPerLane
@@ -172,10 +122,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         case finished(UIImage?)
     }
 
-    /// One coalesced load of a single URL+variant. Every caller gets its own
-    /// continuation so cancelling one waiter returns immediately without cancelling
-    /// a transfer another visible/background consumer still needs. When the final
-    /// waiter leaves, the shared download/decode is cancelled as before.
     private final class ImageLoad: @unchecked Sendable {
         var task: Task<Void, Never>!
         var state: ImageLoadState = .pending
@@ -203,10 +149,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         case waiting(ImageWaiter, isNew: Bool)
     }
 
-    /// Cancellation-aware bridge around ImageIO's synchronous thumbnail decode.
-    /// Cancelling before this operation starts removes it from the queue entirely;
-    /// cancelling after it starts resumes the async caller immediately and discards
-    /// the unavoidable synchronous result when ImageIO returns.
     private final class DecodeJob: @unchecked Sendable {
         private let lock = NSLock()
         private let decode: () -> UIImage?
@@ -263,10 +205,8 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             return operation
         }
 
-        /// Only the operation currently owned by this job may enter ImageIO. A
-        /// foreground promotion replaces a queued background operation; this claim
-        /// closes the race where the canceled operation begins while its replacement
-        /// is being enqueued, so the bitmap is still decoded exactly once.
+        /// A canceled background operation can start during foreground promotion. Check
+        /// ownership before entering ImageIO to avoid decoding twice.
         private func claim(_ operation: BlockOperation) -> Bool {
             lock.lock()
             defer { lock.unlock() }
@@ -320,9 +260,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
                 lock.unlock()
                 return
             }
-            // `claim` checks operation identity under this same lock. Replacing the
-            // identity before unlocking guarantees the old block can no longer enter
-            // ImageIO, even if OperationQueue marks it executing concurrently.
             oldOperation.cancel()
             let replacement = makeOperation(foreground: true)
             operation = replacement
@@ -350,8 +287,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             backgroundQueue.addOperation(replacement)
         }
     }
-    /// In-flight image loads keyed by URL+variant so a card's own load and the
-    /// rail's prefetch never decode the same target twice.
     private var inFlight: [CacheKey: ImageLoad] = [:]
     private var decodedNetworkKeys = Set<CacheKey>()
     private var accountInvalidationGenerations: [String: UInt64] = [:]
@@ -364,8 +299,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
     private var backgroundGeneration: UInt64 = 0
     private let derivedCache: LocalArtworkDerivedCache
     private let warmLimiter: ConcurrencyLimiter
-    /// `StableNetworkIdentity` -> the most recent primary key that produced it, so a
-    /// revision change can serve the decoded image instead of blanking the card.
     private let stableIdentities = NSCache<NSString, NSString>()
     private let remoteDataLoader: @Sendable (URL) async -> Data?
     private let loadDeadlineScheduler: LoadDeadlineScheduler
@@ -392,17 +325,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
         super.init()
         cache.delegate = self
-        // Cap retained pixels so the cache stays bounded on long seasons (NSCache
-        // evicts under memory pressure regardless). The budget holds a returning
-        // Browse traversal at 2x on Apple TV 4K.
         cache.totalCostLimit = ArtworkMemoryBudget.current.decodedBytes
-        // Belt-and-suspenders: NSCache already evicts under pressure, but a decoded
-        // poster/hero wall can spike the footprint faster than that fires. Purge the
-        // decoded cache on a real memory warning so we shed the biggest reclaimable
-        // allocation immediately instead of risking a jettison (tvOS limits are
-        // tight; a browse session that opens several 4K-source heroes can climb
-        // hundreds of MB before the OS reclaims). Bytes stay warm in `URLCache`, so
-        // re-decode is cheap.
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
@@ -415,10 +338,8 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
                     self.decodedNetworkKeys.removeAll()
                 }
             }
-            // NSCache does NOT call `willEvictObject:` for `removeAllObjects()`
-            // (only for automatic cost/pressure eviction), so reset the diagnostic
-            // accounting directly here — otherwise the PLZXMEM sampler would stay
-            // over-counted after a memory warning.
+            // NSCache does not send eviction callbacks for removeAllObjects(), so reset
+            // the counters explicitly.
             Self.noteFlushedAll()
             Task { @MainActor in ArtworkSeedMemo.removeAll() }
             Task { [weak self] in
@@ -429,8 +350,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Configured once at the app composition boundary. `CoreUI` never imports the
-    /// transport implementation or has access to media-share credentials.
     public func configure(networkFileService: ArtworkNetworkFileService?) {
         lock.withLock { self.networkFileService = networkFileService }
     }
@@ -470,18 +389,14 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         await derivedCache.setBackgroundWorkAllowed(allowed, revision: revision)
     }
 
-    /// Current size in bytes of the derived-artwork cache (Step 6 diagnostics).
     public func derivedArtworkCacheByteSize() async -> Int {
         await derivedCache.currentByteSize()
     }
 
-    /// Applies a user-chosen byte budget to the derived-artwork cache and trims
-    /// immediately (Step 6 cache-budget control).
     public func setDerivedArtworkCacheByteCap(_ bytes: Int) async {
         await derivedCache.setByteCap(bytes)
     }
 
-    /// Removes every derived-artwork entry (Step 6 "Clear cache now").
     public func clearDerivedArtworkCache() async {
         await derivedCache.clear()
     }
@@ -517,13 +432,10 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         )
     }
 
-    /// The decoded image for `url`+`variant` if one is already resident, read
-    /// synchronously.
     public func cachedImage(for url: URL, variant: ArtworkImageVariant = .original) -> UIImage? {
         cache.object(forKey: CacheKey(url: url, variant: variant).cacheKey)?.image
     }
 
-    /// Synchronous decoded-cache lookup for a direct-share reference.
     public func cachedImage(
         for reference: ArtworkReference,
         variant: ArtworkImageVariant = .original
@@ -537,8 +449,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             rememberStableIdentity(network, variant: variant, key: key)
             return image
         }
-        // A revision bumped under a card that is already on screen: reuse the decoded
-        // image for the same file rather than showing a placeholder and re-downloading.
         let stable = stableIdentityKey(network, variant: variant)
         if let previous = stableIdentities.object(forKey: stable),
            let image = cache.object(forKey: previous)?.image {
@@ -565,10 +475,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         stableIdentities.setObject(key.cacheKey, forKey: stableIdentityKey(network, variant: variant))
     }
 
-    /// Returns the decoded image for `url`+`variant`, serving a cached copy
-    /// immediately when present and otherwise downloading + decoding it once
-    /// (coalescing concurrent callers). Result is stored for synchronous reuse via
-    /// `cachedImage(for:variant:)`.
     @discardableResult
     public func image(for url: URL, variant: ArtworkImageVariant = .original, background: Bool = false) async -> UIImage? {
         if let cached = cachedImage(for: url, variant: variant) { return cached }
@@ -581,8 +487,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         background: Bool,
         expectedBackgroundGeneration: UInt64? = nil
     ) async -> UIImage? {
-        // Admit a preview/full pair per share before starting load deadlines. The
-        // remaining visible tiles should not all time out behind a slow listing.
         if case .network(let file) = key.source, file.isFolderCover {
             let queue = lock.withLock {
                 let account = file.accountID as NSString
@@ -627,9 +531,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Loads one ordered reference. Remote URLs intentionally keep their existing
-    /// ArtworkSession path; direct-share references use the injected narrow model
-    /// abstraction and report terminal failures for their exact fingerprint.
     @discardableResult
     public func image(
         for reference: ArtworkReference,
@@ -649,10 +550,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Warms the cache for `url`+`variant` without awaiting the result —
-    /// fire-and-forget prefetch used by rails to decode upcoming cards ahead of
-    /// scroll. Bounded by the shared background-warm limiter so a prewarm/scroll
-    /// burst can't flood the artwork connection pool and starve foreground art.
     @discardableResult
     public func prefetch(
         _ url: URL,
@@ -689,7 +586,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Prepared work for an owned lookahead window, which acquires the warm permit.
     public func prefetchRequest(
         for url: URL,
         variant: ArtworkImageVariant = .original
@@ -806,7 +702,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         return credentialRevision == nil || reference.credentialRevision == credentialRevision
     }
 
-    /// Must be called while `lock` is held.
+    /// The caller must hold the cache lock while reading the invalidation token.
     private func networkInvalidationToken(for key: CacheKey) -> NetworkInvalidationToken? {
         guard case let .network(reference) = key.source else { return nil }
         let scope = NetworkRevisionScope(
@@ -832,7 +728,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Must be called while `lock` is held.
     private func networkArtworkIsAdmittedLocked(_ reference: NetworkArtworkReference) -> Bool {
         let scope = NetworkRevisionScope(
             accountID: reference.accountID,
@@ -842,7 +737,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             && purgingRevisionCounts[scope, default: 0] == 0
     }
 
-    /// Must be called while `lock` is held.
     private func networkArtworkIsAdmittedLocked(for key: CacheKey) -> Bool {
         guard case let .network(reference) = key.source else { return true }
         return networkArtworkIsAdmittedLocked(reference)
@@ -859,8 +753,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             if let expectedBackgroundGeneration,
                expectedBackgroundGeneration != backgroundGeneration { return nil }
             guard networkArtworkIsAdmittedLocked(for: key) else { return nil }
-            // Admission can follow an arbitrarily long warm-queue wait. Serialize
-            // this lookup with store/registration so a completed foreground load wins.
             if let image = cache.object(forKey: key.cacheKey)?.image { return .cached(image) }
             let waiterID = UUID()
             if let existing = inFlight[key] {
@@ -874,7 +766,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             let load = ImageLoad(networkInvalidationToken: networkInvalidationToken(for: key))
             load.waiterIsForeground[waiterID] = !background
             load.foregroundWaiterCount = background ? 0 : 1
-            // Downloads remain cancellable; synchronous decode stays off the cooperative pool.
             let priority: TaskPriority = background ? .utility : .userInitiated
             load.task = Task<Void, Never>.detached(priority: priority) { [weak self, weak load] in
                 guard let self, let load else { return }
@@ -919,7 +810,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             if waiter.load.waiterIsForeground[waiter.id] != nil {
                 waiter.load.continuations[waiter.id] = continuation
             } else {
-                // Cancellation won before the continuation was installed.
                 immediateResult = (true, nil)
             }
         }
@@ -1046,7 +936,8 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
                 await service.failureReporter?.reportArtworkFailure(failure, for: reference)
                 return nil
             }
-            // A retry can select another file. Never persist it under the failed file's identity.
+            // A folder-cover retry can select a different file. Do not cache its bytes
+            // under the failed file's revision.
             if reference.isFolderCover, await service.loader.artworkCacheRevision(reference) != revision {
                 return (data, nil)
             }
@@ -1077,7 +968,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             lock.unlock()
             return false
         }
-        // Optional disk persistence must not discard pixels already decoded under this lease.
         if expiring { deliveredImage = load.decodedImage }
         load.decodedImage = nil
         load.state = .finished(deliveredImage)
@@ -1143,11 +1033,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         return data
     }
 
-    /// Runs the synchronous decode on a dedicated bounded queue instead of the
-    /// Swift cooperative pool, bridging back via a continuation. Foreground
-    /// decodes (visible card / detail hero) use the higher-priority lane so they
-    /// never wait behind a background prewarm storm. Keeps artwork CPU off the
-    /// cooperative pool so it can't starve unrelated `async` continuations.
     private func decodeImageOffPool(
         from data: Data,
         variant: ArtworkImageVariant,
@@ -1188,15 +1073,11 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
     private static func decodeImage(from data: Data, variant: ArtworkImageVariant) -> UIImage? {
         guard validateStillImage(data) else { return nil }
         if let maxPixelSize = variant.maxPixelSize {
-            // `kCGImageSourceShouldCacheImmediately` already materializes the
-            // thumbnail's pixels. Calling `preparingForDisplay()` again here creates
-            // a redundant second prepared image and repeats work on the hot path.
             return downsampledImage(from: data, maxPixelSize: maxPixelSize)
         }
 
         let image = UIImage(data: data)
         guard let image else { return nil }
-        // Force-decode now (off the main thread) so the cached image is render-ready.
         return image.preparingForDisplay() ?? image
     }
 
@@ -1206,8 +1087,6 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
 
     private static func downsampledImage(from data: Data, maxPixelSize: Int) -> UIImage? {
         let sourceOptions: [CFString: Any] = [
-            // Do not let ImageIO inflate/cache the full source before producing the
-            // thumbnail; only the bounded destination bitmap should be materialized.
             kCGImageSourceShouldCache: false
         ]
         guard let source = CGImageSourceCreateWithData(
@@ -1226,22 +1105,12 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         return UIImage(cgImage: cgImage)
     }
 
-    /// Shared ImageIO downsample for callers that decode outside the cache but
-    /// still must not inflate a full-size bitmap (e.g. the hero logo pipeline,
-    /// which needs the pixels for its own halo/contrast analysis). Decodes only a
-    /// thumbnail whose longest edge is `maxPixelSize`, preserving alpha. Never
-    /// upscales. Returns `nil` if the data isn't a decodable image.
     public static func downsample(_ data: Data, maxPixelSize: Int) -> UIImage? {
         downsampledImage(from: data, maxPixelSize: maxPixelSize)
     }
 }
 
 extension ArtworkImageCache: NSCacheDelegate {
-    /// NSCache is about to drop `obj` (cost-limit or memory-pressure eviction).
-    /// Decrement the live accounting by the same cost formula `store` used, so the
-    /// diagnostic count/cost track the real resident set. NOTE: this does NOT fire
-    /// for `removeAllObjects()` — the memory-warning flush resets the counters
-    /// itself via `noteFlushedAll()`.
     public func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject obj: Any) {
         guard let entry = obj as? CachedImageEntry else { return }
         if case .network = entry.key.source {

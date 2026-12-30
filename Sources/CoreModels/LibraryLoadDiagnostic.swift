@@ -1,6 +1,5 @@
 import Foundation
 
-/// Only allowlisted response facts may enter a user-shared library report.
 public struct ResponseDecodingDiagnostic: Encodable, Equatable, Sendable {
     public enum Route: String, Encodable, Sendable {
         case movieRecommendations, libraryHubs, other
@@ -51,7 +50,8 @@ public struct ResponseDecodingDiagnostic: Encodable, Equatable, Sendable {
             expected = nil
             keys = []
         }
-        // Dynamic dictionary keys and decoder descriptions can contain credentials.
+        // Dynamic dictionary keys and decoder descriptions can expose credentials in shared
+        // reports.
         let fields: Set<String> = [
             "Items", "Id", "Name", "Type", "RecommendationType", "CategoryId", "BaselineItemName",
             "TotalRecordCount", "UserData", "MediaSources", "MediaStreams", "ProviderIds",

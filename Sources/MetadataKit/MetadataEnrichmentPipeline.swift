@@ -3,10 +3,6 @@ import CoreModels
 import CoreNetworking
 
 public extension MetadataQuery {
-    /// A stable, whole-item cache identity for pipeline/provider result caching:
-    /// includes the complete known identity, otherwise a normalized title+year.
-    /// Child scope separates series, seasons and episodes, including unnumbered
-    /// children. Distinct from ``cacheKey(for:)`` which is per-``ArtworkKind``.
     var enrichmentCacheKey: String {
         var ids: [String] = []
         if let anilist = animeIDs.anilist { ids.append("anime-anilist:\(anilist)") }
@@ -37,11 +33,6 @@ public extension MetadataQuery {
         return parts.joined(separator: "|")
     }
 
-    /// A copy with `additionalIDs` merged into ``providerIDs``, **without overwriting
-    /// ids the query already carries** (a local/NFO/server id is authoritative and
-    /// keeps priority). Used by the pipeline to thread ids a provider just resolved
-    /// down to later providers, so an exact-id lookup can replace a fuzzy title
-    /// search.
     func mergingProviderIDs(_ additionalIDs: [String: String]) -> MetadataQuery {
         guard !additionalIDs.isEmpty else { return self }
         var merged = providerIDs
@@ -102,21 +93,6 @@ public extension MetadataQuery {
     }
 }
 
-/// The single front door for resolving external metadata (ids, canonical text,
-/// artwork, ratings) for one item.
-///
-/// The pipeline is **capability- and gap-driven**: given the fields an item still
-/// needs (`requesting`) and the fields a higher-priority local/server source already
-/// supplied (`present`), it visits the configured providers in priority order, asks
-/// each to fill **only** the fields it can that are still missing, threads any ids a
-/// provider resolves down to the next, and **stops the moment every requested field
-/// is filled**. Winners are merged with their provenance intact (Step 2/3), and wide
-/// backdrops are kept as an ordered candidate set so one response serves both the
-/// home hero and the detail backdrop.
-///
-/// It performs no network work of its own and never throws — each provider is
-/// best-effort. Provider outage handling (circuit breakers, cache) layers in later
-/// phases *inside* the providers and the shared cache, leaving this driver stable.
 public actor MetadataEnrichmentPipeline {
     private let providers: [MetadataSource: any MetadataEnrichmentProvider]
     private let config: MetadataEnrichmentConfig
@@ -132,27 +108,8 @@ public actor MetadataEnrichmentPipeline {
         self.config = config
     }
 
-    /// The provider ids registered with this pipeline, for diagnostics/tests.
     public var registeredSources: Set<MetadataSource> { Set(providers.keys) }
 
-    /// Resolve `requesting` for `query`, skipping fields already in `present`.
-    ///
-    /// The pipeline honors each field's configured priority chain independently: a
-    /// field is only ever offered to the **highest-priority source that has not yet
-    /// been tried for it**. A provider is asked (in one call) for exactly the batch of
-    /// still-missing fields for which it is currently that frontmost source — never for
-    /// a field a higher-priority source should own — so a multi-capability source
-    /// (e.g. TheTVDB) can't grab a field (e.g. TV `overview`) that the policy assigns
-    /// to another source (TVmaze). If a source fails to fill a field it was asked for,
-    /// that field falls through to the next source in its chain on a later round.
-    ///
-    /// - Parameters:
-    ///   - query: The normalized item to enrich.
-    ///   - present: Fields a higher-priority source already filled; never requested
-    ///     and never overwritten.
-    ///   - requesting: The fields the caller wants filled.
-    ///   - tier: The work tier; a provider is skipped when it is not eligible for it.
-    /// - Returns: An enrichment containing whatever of `requesting` could be resolved.
     public func enrich(
         _ query: MetadataQuery,
         present: Set<MetadataField> = [],
@@ -163,9 +120,6 @@ public actor MetadataEnrichmentPipeline {
         var remaining = requested.subtracting(present)
         guard !remaining.isEmpty else { return result }
 
-        // Per-field record of which sources have already had their chance at it, so a
-        // field falls through its chain on successive rounds and no source is asked
-        // twice for the same field.
         var triedForField: [MetadataField: Set<MetadataSource>] = [:]
 
         while !remaining.isEmpty, !Task.isCancelled {
@@ -175,8 +129,6 @@ public actor MetadataEnrichmentPipeline {
             for field in round.fields { triedForField[field, default: []].insert(round.source) }
             guard let provider = providers[round.source] else { break }
 
-            // Thread already-resolved ids downstream so an exact-id lookup replaces a
-            // fuzzy title search (no duplicate work).
             let threaded = query.mergingProviderIDs(result.externalIDs.mapValues(\.value))
             var enrichment: MetadataEnrichment
             if query.scheduleStartDate != nil, round.fields.contains(.nextAiringEpisode) {
@@ -215,14 +167,6 @@ public actor MetadataEnrichmentPipeline {
         return result
     }
 
-    /// The next provider to call and the batch of fields it currently owns.
-    ///
-    /// For each still-missing field it finds the frontmost source that is registered,
-    /// eligible for `tier`, and not yet tried for that field, tagged with the field's
-    /// rank (position in its priority chain). It then picks the source owning the
-    /// globally-lowest-rank field (ties broken deterministically) and batches every
-    /// remaining field for which that same source is currently frontmost — so a source
-    /// that is the top choice for several fields is asked for all of them at once.
     private func nextRound(
         remaining: Set<MetadataField>,
         query: MetadataQuery,
@@ -258,7 +202,6 @@ public actor MetadataEnrichmentPipeline {
     private static let localizedTextFields: Set<MetadataField> = [.title, .overview, .genres, .taglines]
 
     private static func supportsTextLanguage(_ query: MetadataQuery, source: MetadataSource) -> Bool {
-        // English-only adapters participate after all applicable translated sources.
         Locale.Language(identifier: query.metadataLanguage).languageCode?.identifier == "en"
             || [.tmdb, .tvdb, .wikipedia, .server, .localNFO].contains(source)
     }

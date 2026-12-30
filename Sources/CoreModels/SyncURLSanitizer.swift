@@ -1,27 +1,8 @@
 import Foundation
 
 // MARK: - Sync URL sanitizer (strip credentials before anything is synced)
-//
-// CloudKit records must NEVER carry a token/secret. Several URLs the app stores —
-// most notably Jellyfin avatar image URLs — embed the bearer token as a query
-// parameter (`?api_key=…`) or occasionally as URL user-info (`user:pass@host`).
-// If such a URL were placed in a synced descriptor or profile record it would
-// publish a live credential to iCloud.
-//
-// This sanitizer removes credential-bearing user-info and a denylist of known
-// auth query parameters from any URL before it enters a synced representation.
-// It is:
-//   • DETERMINISTIC and IDEMPOTENT — sanitize(sanitize(x)) == sanitize(x) — so a
-//     device that captures its own (tokenized) URL and a peer that receives the
-//     already-stripped URL both converge on identical bytes (the capture==apply
-//     invariant the sync ledger relies on).
-//   • NON-DESTRUCTIVE to the resource identity — scheme, host, port, and path are
-//     preserved, so the receiving device can re-sign the URL with ITS OWN token
-//     at render time.
 public enum SyncURLSanitizer {
 
-    /// Query parameter names (compared case-insensitively) that carry credentials.
-    /// Anything matching is dropped from a synced URL.
     static let sensitiveQueryKeys: Set<String> = [
         "api_key", "apikey",
         "token", "access_token", "accesstoken", "id_token", "refresh_token",
@@ -32,8 +13,6 @@ public enum SyncURLSanitizer {
         "awsaccesskeyid", "key-pair-id", "policy",
     ]
 
-    /// Return a copy of `url` with credential user-info and sensitive query
-    /// parameters removed. Non-URL-decomposable strings are returned unchanged.
     public static func sanitize(_ url: URL) -> URL {
         guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         var changed = false
@@ -55,16 +34,8 @@ public enum SyncURLSanitizer {
                     continue
                 }
 
-                // Plex's photo transcoder carries the resource it will fetch in
-                // a `url=` query item, and that inner URL has its OWN
-                // `X-Plex-Token`. Filtering only the outer query persisted a live
-                // credential inside an apparently harmless value:
-                //
-                //   /photo/:/transcode?url=/library/…?X-Plex-Token=SECRET
-                //
-                // It also left the saved URL unusable — the outer request had no
-                // token — which is why a relaunch fell through to external art.
-                // Sanitize that nested URL exactly like a top-level one.
+                // Plex's photo transcoder can embed a second X-Plex-Token inside
+                // the url query value, beyond the outer query's credential fields.
                 if item.name.lowercased() == "url",
                    let value = item.value,
                    let nestedURL = URL(string: value) {
@@ -89,38 +60,23 @@ public enum SyncURLSanitizer {
         return out
     }
 
-    /// Optional-URL convenience.
     public static func sanitize(_ url: URL?) -> URL? {
         url.map(sanitize)
     }
 
-    /// String convenience for stored URL strings (e.g. `Profile.avatarImageURL`).
-    /// A value that isn't a decomposable URL is returned unchanged.
     public static func sanitize(string: String?) -> String? {
         guard let string, !string.isEmpty else { return string }
         guard let url = URL(string: string) else { return string }
         let cleaned = sanitize(url)
-        // Nothing stripped → return the ORIGINAL string verbatim (don't re-encode a
-        // value that only round-tripped through URLComponents), so a plain string is
-        // untouched and the transform stays idempotent.
         return cleaned == url ? string : cleaned.absoluteString
     }
 
-    /// True if the URL carries anything this sanitizer would strip — used by tests
-    /// and by apply-side "should I keep the local tokenized URL?" comparisons.
     public static func containsCredential(_ url: URL) -> Bool {
         sanitize(url) != url
     }
 }
 
 public extension MediaItem {
-    /// A copy safe for durable presentation caches.
-    ///
-    /// Provider URLs are request capabilities: Plex/Jellyfin put credentials in
-    /// their query strings, and Plex's transcoder puts another token inside its
-    /// nested `url=` value. Home snapshots need the resource identity but must
-    /// never become a second credential store. The active provider re-signs owned
-    /// watchlist art from `(account, item id)` before render.
     func sanitizingArtworkCredentials() -> Self {
         var copy = mappingArtworkURLs { SyncURLSanitizer.sanitize($0) }
         copy.discoveryURLs = HeroDiscoverySource.validatedURLs(discoveryURLs)
@@ -146,8 +102,8 @@ public extension MediaItem {
         return copy
     }
 
-    /// Restore only resources the original artwork owner recognizes. Never
-    /// attach another server's credentials to a merged title's fallback art.
+    /// Fallback art on a merged title can belong to a different server. Only the artwork owner
+    /// may attach credentials.
     func restoringArtwork(using providers: [String: any MediaProvider]) -> Self {
         mappingArtworkURLs { url in
             guard let owner = artworkSourceAccountID(for: url) ?? sourceAccountID,

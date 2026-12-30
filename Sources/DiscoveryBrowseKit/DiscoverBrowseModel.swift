@@ -170,8 +170,6 @@ public final class DiscoverBrowseModel {
             let items: [MediaItem]
             let openingCount = 4
             if prioritizesOpeningCards, feed == .trending, page == 1, result.items.count > openingCount {
-                // Verify a screenful before the rest of the page, without exposing
-                // unverified badges or committing a partial pagination cursor.
                 let prefix = try await verified(Array(result.items.prefix(openingCount)))
                 pending += await pendingWatchedStates()
                 try Task.checkCancellation()
@@ -191,10 +189,8 @@ public final class DiscoverBrowseModel {
             var seen = Set(rows[index].items.map(\.stablePresentationID))
             let added = items.filter { seen.insert($0.stablePresentationID).inserted }
             rows[index].items += applyingWatchedStates(added, pending: pending)
-            // A repeated upstream page must not become an endless Load More loop.
             rows[index].nextPage = !result.items.isEmpty && added.isEmpty ? nil : result.nextPage
         } catch is CancellationError {
-            // Cancelled rows remain retryable; cancellation is not an empty feed.
         } catch {
             guard !Task.isCancelled, token == generation, isCurrent() else { return }
             PlozzLog.app.error("Discover feed failed: \(feed.rawValue)")
@@ -218,7 +214,6 @@ public final class DiscoverBrowseModel {
               let page = rows[index].nextPage {
             await loadMore(feed)
             guard token == generation, rows[index].nextPage != page else { return }
-            // A filtered or unmappable page does not move the rail's trailing edge.
             if rows[index].items.filter(filters.includes).map(\.stablePresentationID) != visibleIDs {
                 return
             }
@@ -245,7 +240,6 @@ public final class DiscoverBrowseModel {
         var offset = 0
         for index in rows.indices {
             let count = snapshot[index].items.count
-            // Pagination or a watched mutation may have changed a row while resolving.
             if rows[index].items == snapshot[index].items {
                 for (old, new) in zip(snapshot[index].items, refreshed[offset..<(offset + count)]) {
                     guard old.kind == .series, let account = old.sourceAccountID,
@@ -299,7 +293,6 @@ public final class DiscoverBrowseModel {
                 let sources = item.sources.filter {
                     mutation.matches(accountID: $0.accountID, itemID: $0.itemID)
                 }
-                // Servers need not echo synthetic completion percentages or cleared resume values.
                 return sources.isEmpty ? item.isPlayed == played : sources.allSatisfy { $0.isPlayed == played }
             }
         }

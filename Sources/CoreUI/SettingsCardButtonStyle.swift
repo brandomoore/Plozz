@@ -1,11 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// Button style for large tappable **cards** (e.g. the add-account provider
-/// tiles) that matches the shared read-only-card Liquid Glass lift.
-///
-/// Lives in CoreUI so surfaces outside FeatureSettings (which owns the
-/// equivalent `FocusableSettingsPanel`) can adopt the identical look.
 public struct SettingsCardButtonStyle: ButtonStyle {
     public init() {}
 

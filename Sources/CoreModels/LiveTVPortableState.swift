@@ -1,8 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// The choice belongs to this installation. Rejoin receipts, unlike the choice,
-/// identify a particular account epoch and Plozz profile.
 public enum DeviceSyncCategory: String, Sendable {
     case channelSchedules
 
@@ -41,7 +39,6 @@ public enum DeviceSyncCategory: String, Sendable {
         )
     }
 
-    /// Only server evidence counts; an unsent schedule in the local journal is not history.
     public func noteSharedSchedules(for profiles: Set<String>, defaults: UserDefaults = .standard) {
         let epoch = LiveTVPortableSyncPreferenceStore.storageEpoch(defaults: defaults)
         for id in profiles {
@@ -64,8 +61,6 @@ public enum DeviceSyncCategory: String, Sendable {
     }
 }
 
-/// Serializes the short, final local guide swap with a new transport baseline.
-/// Decoding, staging snapshots and journal I/O happen outside this lock.
 public final class ScheduleJoinBaseline: @unchecked Sendable {
     public let profiles: Set<String>
     public let records: [SyncRecordID: Data]
@@ -109,8 +104,6 @@ public struct LiveTVPortableSyncPreferenceStore: Sendable {
         )
     }
 
-    /// Device-local activation/replay fence, never a portable preference.
-    /// Production composition keeps activation aligned with the main sync switch.
     public var isEnabled: Bool {
         get {
             let epoch = Self.storageEpoch(defaults: defaults)
@@ -132,7 +125,6 @@ public struct LiveTVPortableSyncPreferenceStore: Sendable {
         }
     }
 
-    /// Local replay fence, not portable consent or a parental authorization.
     public var consentRevision: String? {
         guard isEnabled, let value = defaults.string(forKey: key + ".consentRevision") else { return nil }
         return UUID(uuidString: value)?.uuidString
@@ -143,8 +135,8 @@ public struct LiveTVPortableSyncPreferenceStore: Sendable {
         return UUID(uuidString: stored)?.uuidString ?? "invalid"
     }
 
-    /// Invalidates consent for every profile, including one not yet present in a
-    /// hydrating roster. New-account captures cannot open the previous journal.
+    /// Changing the storage epoch invalidates consent even for profiles that have not loaded
+    /// and prevents the new account from reopening the previous journal.
     public static func accountDidChange(defaults: UserDefaults = .standard) {
         defaults.set(UUID().uuidString, forKey: epochKey)
         NotificationCenter.default.post(name: .plozzLiveTVPortableStateDidChange, object: nil)
@@ -217,7 +209,6 @@ public struct LiveTVPortableRecordKey: Hashable, Sendable {
     }
 }
 
-/// No recents, stream addresses, presentation/focus state or inferred authority.
 public struct LiveTVPortableChannel: Codable, Equatable, Sendable {
     public var isFavorite: Bool
     public var hiddenName: String?
@@ -248,8 +239,6 @@ public struct LiveTVPortableChannel: Codable, Equatable, Sendable {
     }
 }
 
-/// Only a unique, non-URL provider station identifier can connect independently
-/// imported playlist IDs. Locator HMACs and their keys are deliberately excluded.
 public struct LiveTVPortableChannelIdentityHint: Codable, Equatable, Sendable {
     public let sourceID: String
     public let nativeID: String
@@ -278,9 +267,6 @@ public struct LiveTVPortableGuideMapping: Codable, Equatable, Sendable {
         self.guideChannelID = guideChannelID
     }
 
-    /// Portable feed identity, not a device's configured/discovered guide ID.
-    /// Exact addresses include credential changes; neither addresses nor local
-    /// HMAC keys leave the device. Older unbound mappings remain pending.
     public static func boundSourceID(playlist: LiveTVPlaylistSource, guideURL: URL) -> String {
         "feed-v1-" + LiveTVChannelHealthIdentity.digest([
             "live-tv-portable-guide-v1", playlist.id, playlist.playlistURL.absoluteString,
@@ -297,8 +283,8 @@ public struct LiveTVPortableGuideMapping: Codable, Equatable, Sendable {
         }
     }
 
-    /// Arbitrary XMLTV IDs may contain addresses. Only station-ID tokens cross
-    /// the non-secret channel; unsupported mappings remain in the local cache.
+    /// XMLTV IDs can contain addresses, so only station tokens may cross the non-secret sync
+    /// channel.
     public var isSafe: Bool {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.:@+"))
         return [guideSourceID, guideChannelID].allSatisfy {
@@ -309,8 +295,6 @@ public struct LiveTVPortableGuideMapping: Codable, Equatable, Sendable {
     }
 }
 
-/// A playlist descriptor cannot enroll a source on a different device. Addresses
-/// may carry path/query credentials and remain in its profile-scoped secure store.
 public struct LiveTVPortableSource: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable { case playlist, importedPlaylist, server }
     public var kind: Kind
@@ -344,7 +328,6 @@ public struct LiveTVPortableSource: Codable, Equatable, Sendable {
     }
 }
 
-/// Full immutable revision inputs are partitioned, not regenerated from a recipe.
 public struct LiveTVPortableSnapshotPart: Codable, Equatable, Sendable {
     public let snapshotID: UUID
     public let part: Int
@@ -500,7 +483,6 @@ public struct LiveTVPortableRecord: Codable, Equatable, Sendable {
         guard value.utf8.allSatisfy({ $0 < 128 }) else {
             return !value.contains("://") && !value.contains("?") && !value.contains("\n")
         }
-        // Portable snapshots repeat these checks for every item's server/user IDs.
         var schemePrefix = 0
         for byte in value.utf8 {
             switch byte {
@@ -520,7 +502,6 @@ public enum LiveTVPortableSnapshots {
     public static func partition(_ snapshot: LibraryChannelSnapshot) throws -> [LiveTVPortableSnapshotPart] {
         try snapshot.validate()
         let digest = try contentDigest(snapshot)
-        // Adaptive packing bounds records even when upstream titles are unusually long.
         var groups: [[LibraryChannelItem]] = []
         var current: [LibraryChannelItem] = []
         var bytes = 0

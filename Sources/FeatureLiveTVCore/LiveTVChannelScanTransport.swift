@@ -35,8 +35,8 @@ public struct LiveTVChannelScanLimits: Equatable, Sendable {
     }
 }
 
-/// All additional origins must come from user approval/source policy, never
-/// from a manifest. Credentials are only attached to their original origin.
+/// A manifest cannot authorize another origin. Additional origins require source policy or user
+/// approval, and credentials stay on their original origin.
 public struct LiveTVScanOriginPolicy: Sendable {
     public let rootOrigin: NetworkOrigin
     public let allowedOrigins: Set<NetworkOrigin>
@@ -143,8 +143,8 @@ extension LiveTVScanHTTPResponse: CustomStringConvertible, CustomDebugStringConv
     public var debugDescription: String { description }
 }
 
-/// Implementations must not follow redirects, exceed the byte/time limits, or
-/// consult a playback engine. Test fixtures inject this boundary.
+/// Scan transports must not follow redirects, exceed byte or time limits, or invoke a playback
+/// engine.
 public protocol LiveTVScanHTTPTransport: Sendable {
     func fetch(_ request: URLRequest, maximumBytes: Int, acceptsPrefix: Bool) async throws -> LiveTVScanHTTPResponse
 }
@@ -248,7 +248,6 @@ private final class LiveTVScanNoRedirectDelegate: NSObject, URLSessionTaskDelega
     }
 }
 
-/// Host limits apply to segment/variant/redirect hosts too, not just lineup URLs.
 actor LiveTVScanRequestPermits {
     private struct Waiter {
         let id: UUID

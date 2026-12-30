@@ -85,8 +85,6 @@ struct LibraryChannelAutomaticCatalog: Sendable {
             case failure(LibraryChannelSourceFailure)
         }
         let servers = contexts.map { $0.provider.session.server }
-        // Serialize aliases of one server as well as separate accounts on one origin.
-        // Unknown origins share a slot rather than getting independent request budgets.
         let origins = servers.map { try? LiveTVScanOriginPolicy.origin($0.baseURL) }
         return try await withThrowingTaskGroup(of: (Int, Source).self) { group in
             var catalog = Self()
@@ -135,8 +133,6 @@ struct LibraryChannelAutomaticCatalog: Sendable {
                     guard catalog.queriedItemCount <= LibraryChannelPortableState.maximumItems else {
                         throw LibraryChannelError.catalogTooLarge
                     }
-                    // A fully malformed catalog still counts against the scan budget,
-                    // but is not evidence that the account's saved channels were deleted.
                     if value.entries.isEmpty && value.invalidMetadataItemCount > 0 {
                         results[index] = .failure(LibraryChannelSourceFailure(
                             accountID: contexts[index].accountID, serverName: servers[index].name,
@@ -267,7 +263,6 @@ struct LibraryChannelAutomaticCatalog: Sendable {
                         }
                         if media.parentTitle == nil { media.parentTitle = parent.title }
                         if media.productionYear == nil { media.productionYear = parent.year }
-                        // A series' director is not necessarily the episode's director.
                     }
                     guard let runtime = media.runtime, runtime.isFinite, (1...604_800).contains(runtime) else {
                         invalidDurations += 1
@@ -353,7 +348,6 @@ enum LibraryChannelAutomaticPlanner {
             guard buckets[key] != nil || buckets.count < policy.maximumMetadataGroups
                     || !["genre", "studio", "director"].contains(category) else { return }
             if buckets[key] == nil { buckets[key] = Bucket(label: label, category: category) }
-            // Stable spelling even when different servers capitalize the same tag differently.
             if label < buckets[key]!.label { buckets[key]!.label = label }
             buckets[key]!.indices.append(index)
             buckets[key]!.titles.insert(titleID)
@@ -379,10 +373,8 @@ enum LibraryChannelAutomaticPlanner {
             for (category, values) in [("genre", entry.genres), ("studio", entry.studios), ("director", entry.directors)] {
                 for label in labels(values, policy: policy) {
                     let key = normalized(label)
-                    // A genre called "Kids" or "Family" is not an age rating.
                     guard !audienceNames.contains(key) else { continue }
                     if category == "genre", animationNames.contains(key) {
-                        // The inclusive Animation group must own this name regardless of genre rank.
                         animated = true
                         continue
                     }
@@ -430,9 +422,6 @@ enum LibraryChannelAutomaticPlanner {
             result.append(try group(key: "v1/tv", name: persistedName("TV Shows"),
                                     items: episodes, catchall: true, symbol: "tv"))
         }
-        // Resolve collisions before rotating categories: a change in genre rank must not
-        // hand a channel's name to a studio or its lineup to a different automatic key.
-        // Every bucket receives distinct indices in the same item-ID order.
         var memberships = Set([movieIndices, episodeIndices])
         var names = Set(result.map { normalized($0.recipe.name) })
         let animationIndices = buckets["v1/animation"]?.indices

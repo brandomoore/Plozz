@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// The app supplies its Settings form so error surfaces don't depend on the reporting SDK.
 @MainActor public protocol DiagnosticSubmissionFormProviding {
     var isConfigured: Bool { get }
     func form(for report: PlaybackDiagnosticReport) -> AnyView
@@ -14,7 +13,6 @@ public extension EnvironmentValues {
 }
 
 public struct PlaybackDiagnosticDetailsView: View {
-    // Keep the error paired with the draft even if its source refreshes while Details is open.
     @State private var report: PlaybackDiagnosticReport
     private let fallbackMessage: LocalizedStringResource?
     private let onRetry: (() -> Void)?
@@ -41,7 +39,6 @@ public struct PlaybackDiagnosticDetailsView: View {
                         VStack(spacing: 12) { actions }
                     }
                     if let submission, submission.isConfigured {
-                        // Keep the draft and any in-flight submission alive when folded.
                         submission.form(for: report)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(height: expanded ? nil : 0, alignment: .top)

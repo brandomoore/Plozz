@@ -8,8 +8,6 @@ import FeatureProfiles
 import FeatureSettings
 import SwiftUI
 
-/// A new profile starts at the first-run provider chooser. Profiles that
-/// already have sources review them in the existing Libraries screen.
 struct PlozziOSProfileSetupView: View {
     let appModel: PlozziOSAppModel
     let onDone: () -> Void
@@ -62,9 +60,6 @@ struct PlozziOSProfileSetupView: View {
             .presentationSizing(.page)
         }
 
-        // These belong to the setup cover, not the app root. Keeping them here
-        // prevents Home appearing between account/user selection, Plex PIN and
-        // the libraries step.
         .plozzSheet(item: .constant(appModel.plexHomeUsers.pendingPlexUserSelection)) { selection in
             PlozziOSPlexUserSelectionView(
                 appModel: appModel,
@@ -195,10 +190,6 @@ struct PlozziOSServerIdentityPresenter: ViewModifier {
     }
 }
 
-/// Reuses the Home-user page from Settings, which is already the screen for this
-/// question on iOS — the difference is only that here it's asked rather than
-/// gone looking for. See `ProfileServerIdentityPromptView` for why enabling a
-/// server later has to ask at all.
 struct PlozziOSServerIdentityPromptView: View {
     let appModel: PlozziOSAppModel
     let account: Account
@@ -212,16 +203,8 @@ struct PlozziOSServerIdentityPromptView: View {
         }
     }
 }
-/// The whole new-profile setup sequence, in ONE cover.
-///
-/// One cover switching its content rather than a cover per step: presenting on
-/// the step itself would tear the cover down and put a new one up each time, and
-/// SwiftUI drops a presentation requested while another is still dismissing —
-/// which is exactly how the theme step went missing before.
-///
-/// A view of its own rather than inline in each presenter: both root and the
-/// Settings shell present this (see `ProfileOnboardingOrigin`), and the
-/// iOS root's body is already at the type-checker's budget.
+/// SwiftUI can drop a presentation requested while another cover dismisses. Switch setup steps
+/// inside one cover.
 struct PlozziOSProfileOnboardingCover: View {
     let appModel: PlozziOSAppModel
     @Environment(\.themePalette) private var palette
@@ -235,7 +218,6 @@ struct PlozziOSProfileOnboardingCover: View {
             appModel.advanceProfileOnboarding()
         }
         ZStack {
-            // Never expose the profile picker / tab shell between setup pages.
             AppBackground(palette: palette).ignoresSafeArea()
             switch step {
             case .details:
@@ -300,7 +282,6 @@ struct PlozziOSProfileOnboardingCover: View {
                         )
                     }
                 } else {
-                    // The profile was deleted underneath the flow.
                     Color.clear.onAppear {
                         appModel.advanceProfileOnboarding()
                     }

@@ -3,7 +3,6 @@ import CryptoKit
 import FeatureAuthCore
 import Foundation
 
-/// Device-local proof of a successful online Home-user sign-in. Never synced.
 public struct OfflinePlexSignInStore {
     struct Entry: Codable {
         let profile: AutomaticSignInStore.Session.ProfileAccess

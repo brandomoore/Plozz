@@ -5,8 +5,6 @@ import Network
 import SwiftUI
 import UIKit
 
-/// Run only on a visible, failed Plex library load, after the provider's normal failover.
-/// A private address identifies a candidate, not the user's permission or current LAN.
 enum PlexLocalNetworkCheck {
     enum Result: Sendable { case denied, timedOut, reachable, other }
 
@@ -21,8 +19,8 @@ enum PlexLocalNetworkCheck {
                   let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
                   let number = UInt16(exactly: url.port ?? (scheme == "https" ? 443 : 80)),
                   number != 0, let port = NWEndpoint.Port(rawValue: number) else { continue }
-            // Plex's TLS hostname encodes the LAN address. This is a TCP-only check,
-            // not an HTTP request: no DNS rebinding dependency, credentials or payload.
+            // Plex encodes the LAN address in its TLS hostname. Probe TCP directly
+            // without sending credentials or an HTTP payload.
             let ip = SourceLocalityClassifier.leadingIPv4(host)
             guard ip?.first != 127 else { continue }
             let endpoint = NWEndpoint.hostPort(host: .init(ip?.map(String.init).joined(separator: ".") ?? host), port: port)
@@ -124,7 +122,8 @@ enum LocalNetworkSettingsTrip {
 
     mutating func returned(in phase: ScenePhase) -> Bool {
         switch (self, phase) {
-        // Settings can take focus without backgrounding Plozz in iPad multitasking.
+        // Opening Settings in iPad multitasking can make the app inactive without sending
+        // it to the background.
         case (.opening, .inactive), (.opening, .background): self = .away
         case (.away, .active):
             self = .idle

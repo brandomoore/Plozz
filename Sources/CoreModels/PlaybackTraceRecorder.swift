@@ -1,6 +1,6 @@
 import Foundation
 
-/// Local debug evidence only; never included in automatic diagnostic uploads.
+/// Local playback traces must not be included in automatic diagnostic uploads.
 final class PlaybackTraceRecorder: @unchecked Sendable {
     static let segmentBytes = 1_024 * 1_024
     static let segmentCount = 4
@@ -84,7 +84,6 @@ final class PlaybackTraceRecorder: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Existing consumers keep a 64 KiB tail rather than exporting the whole archive.
     func snapshot() -> String {
         queue.sync {
             drain()
@@ -122,7 +121,6 @@ final class PlaybackTraceRecorder: @unchecked Sendable {
                 size += entry.data.count
                 if entry.failure {
                     let evidence = try tail(maximumBytes: failureLimit)
-                    // A timeout and its typed failure describe the same attempt.
                     if entry.attempt == nil || entry.attempt != lastFailureAttempt {
                         try rotate(prefix: "playback-failure", count: Self.failureCount)
                     }
@@ -153,7 +151,6 @@ final class PlaybackTraceRecorder: @unchecked Sendable {
         do {
             let end = try file.seekToEnd()
             if end > UInt64(limit) {
-                // Discard only the oversized current segment from an older configuration.
                 try file.truncate(atOffset: 0)
                 try file.seek(toOffset: 0)
                 size = 0

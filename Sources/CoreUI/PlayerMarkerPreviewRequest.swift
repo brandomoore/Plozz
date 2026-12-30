@@ -1,7 +1,6 @@
 import Foundation
 import CoreModels
 
-/// Process-scoped access to the local marker comparison, never a saved setting.
 public enum PlayerMarkerPreviewRequest {
     public static let notification = Notification.Name("com.plozz.debug.markerPreview")
 

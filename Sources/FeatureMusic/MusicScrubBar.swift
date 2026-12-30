@@ -42,30 +42,18 @@ struct MusicFormatBadge: View {
     }
 }
 
-/// Observable scrub state shared between the UIKit gesture surface (which writes
-/// it) and the SwiftUI bar (which only reads it). Keeping the gesture handling in
-/// UIKit is the only reliable way to get **analog** touch-surface scrubbing on
-/// tvOS — the SwiftUI `onMoveCommand` API only yields discrete left/right steps,
-/// which is what made the first pass feel jagged.
 @MainActor
 @Observable
 final class MusicScrubModel {
-    /// Live track length / position, pushed in from the playback controller.
     var duration: TimeInterval = 0
     var currentSeconds: TimeInterval = 0
 
-    /// True while a finger is dragging the scrub head; `scrubSeconds` is the
-    /// previewed position. The head follows the finger and ignores live time so
-    /// the engine's catch-up never snaps it back.
     var isScrubbing = false
     var scrubSeconds: TimeInterval = 0
-    /// Whether the surface owns Siri-Remote focus (drives the bar's grow/glow).
     var isFocused = false
 
-    /// Called on lift with the final scrub destination, so the owner can seek.
     var onCommit: ((TimeInterval) -> Void)?
 
-    /// Where the head renders: the scrub target while scrubbing, else live time.
     var displaySeconds: TimeInterval { isScrubbing ? scrubSeconds : currentSeconds }
 
     var progressFraction: Double {
@@ -74,9 +62,6 @@ final class MusicScrubModel {
     }
 }
 
-/// Pure transfer function turning a horizontal pan into scrub movement, with
-/// pointer-style acceleration: slow drags stay 1:1 precise, fast flicks fling
-/// further along a smoothstep curve. Mirrors the video player's scrubber feel.
 private enum MusicScrubGeometry {
     static func accelerationMultiplier(speed: Double) -> Double {
         let onset = 500.0, saturation = 3500.0, maxMultiplier = 5.0
@@ -85,9 +70,6 @@ private enum MusicScrubGeometry {
         return 1 + (maxMultiplier - 1) * smooth
     }
 
-    /// Seconds the head moves for one pan sample of `dx` points at `speed` pts/s.
-    /// `baseSecondsPerPoint` scales with track length so a swipe covers a similar
-    /// *fraction* of any track.
     static func advance(
         scrubSeconds: TimeInterval,
         dx: Double,
@@ -101,9 +83,6 @@ private enum MusicScrubGeometry {
     }
 }
 
-/// A focusable, transparent UIKit surface that captures indirect-touch pans from
-/// the Siri Remote and translates them into analog scrubbing. The visible bar is
-/// drawn in SwiftUI on top, reading `MusicScrubModel`.
 struct MusicScrubSurface: UIViewRepresentable {
     let model: MusicScrubModel
 
@@ -182,23 +161,11 @@ struct MusicScrubSurface: UIViewRepresentable {
     }
 }
 
-/// The visible Liquid Glass scrub bar: a glass track, a bright played fill, and a
-/// knob that grows when the surface is focused. The `MusicScrubSurface` overlay
-/// supplies the analog pan input; the bar itself is purely presentational.
 struct MusicScrubBar: View {
     let model: MusicScrubModel
-    /// While the control bar is sliding on/off screen, the played fill and knob
-    /// must ride that slide as one with the glass track — so suppress the
-    /// progress (`knobX`) spring, which would otherwise fire on every playback
-    /// tick mid-slide and give the fill/knob a different easing than the track.
     var suppressProgressAnimation: Bool = false
-    /// Gates the focusable scrub surface. While `false` (the transport bar is
-    /// hidden, and briefly during its reveal) the `MusicScrubSurface` is removed
-    /// from the hierarchy entirely — not merely marked non-focusable — because on
-    /// tvOS an off-screen / zero-opacity view can still win a *directional-click*
-    /// focus move. With the surface absent, a down-click on the hidden player has
-    /// no focus neighbour, so `.onMoveCommand` fires and reveals the controls with
-    /// the pause button focused instead of the click jumping onto the scrubber.
+    /// An invisible or offscreen scrubber can still receive directional clicks on tvOS, so
+    /// remove it until focus settles.
     var isFocusable: Bool = true
 
     var body: some View {

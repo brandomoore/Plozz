@@ -1,13 +1,6 @@
 import Foundation
 import Observation
 
-/// Persists the selected `NavigationStyle` and tvOS exit behavior across
-/// launches in standard `UserDefaults`.
-///
-/// Mirrors `MusicPlayerSettingsStore`: both preferences are stored **per profile**
-/// with namespace-scoped keys. The primary profile keeps the legacy un-suffixed
-/// navigation-style key so existing installs upgrade cleanly and inherit the
-/// choice they already made while it was an app-wide setting.
 public protocol NavigationStyleSettingsStoring: Sendable {
     func load() -> NavigationStyle
     func save(_ style: NavigationStyle)
@@ -24,9 +17,6 @@ public final class NavigationStyleSettingsStore: NavigationStyleSettingsStoring,
     private let preventsAccidentalExitKey: String
     private let discoverKey: String
 
-    /// - Parameter namespace: per-profile scope. `nil` (the default/primary
-    ///   profile) uses the legacy un-suffixed key (`NavigationStyle.storageKey`);
-    ///   other profiles pass their `Profile.id`.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.styleKey = SettingsKey.scoped(NavigationStyle.storageKey, namespace: namespace)
@@ -66,14 +56,6 @@ public final class NavigationStyleSettingsStore: NavigationStyleSettingsStoring,
     }
 }
 
-/// Observable wrapper so SwiftUI settings screens can two-way bind and have the
-/// chosen navigation chrome persisted + broadcast to the view tree. Mirrors
-/// `CardStyleSettingsModel`.
-///
-/// Owns all navigation preferences — which chrome, whether Back may leave the app
-/// from top-level navigation, and how destinations are arranged in every style.
-/// Keeping them together lets every shell and the Settings page share
-/// one profile-scoped model.
 @MainActor
 @Observable
 public final class NavigationStyleSettingsModel {
@@ -81,14 +63,10 @@ public final class NavigationStyleSettingsModel {
         didSet { store.save(style) }
     }
 
-    /// Consumes short Back presses in the tvOS sidebar or tab bar without
-    /// changing Back navigation inside content or system Home controls.
     public var preventsAccidentalExit: Bool {
         didSet { store.savePreventsAccidentalExit(preventsAccidentalExit) }
     }
 
-    /// Which optional destinations and libraries navigation shows, plus the library
-    /// order. Persisted regardless of style so switching chrome never loses it.
     public private(set) var libraryLayout: NavigationLibraryLayout
 
     public var automaticallyHiddenKeys: Set<String> = []
@@ -101,7 +79,6 @@ public final class NavigationStyleSettingsModel {
 
     public var allowsDiscover: Bool { discoveryAllowed() }
 
-    // Hiding the retired Discover tab was a layout choice, not a Search opt-out.
     private var discoverInSearchPreference: Bool
     public var showsDiscoverInSearch: Bool {
         get { allowsDiscover && discoverInSearchPreference }
@@ -138,12 +115,10 @@ public final class NavigationStyleSettingsModel {
             hidden: resolvedHiddenKeys(additionallyHiddenKeys),
             retainingWatchlist: retainingWatchlist
         )
-        // A child restriction wins over explicit Show and synced layout intent.
         if !allowsDiscover { layout.hiddenKeys.insert(NavigationLibraryLayout.discoverKey) }
         return layout
     }
 
-    /// Ordering hints for library cards outside navigation; their visibility remains independent.
     public var libraryOrderingKeys: [String] {
         libraryLayout.order + contentLibraries.map(\.key)
     }
@@ -216,7 +191,6 @@ public final class NavigationStyleSettingsModel {
         #endif
     }
 
-    /// The editable enabled/hidden split for the Settings reorder control.
     public func librarySections(
         available: [String], automaticallyHiddenKeys additionalHiddenKeys: Set<String> = []
     ) -> OrderedVisibilityList.Sections<String> {
@@ -225,7 +199,6 @@ public final class NavigationStyleSettingsModel {
         )
     }
 
-    /// Applies an edit from the reorder control and persists it.
     public func applyLibrarySections(
         _ sections: OrderedVisibilityList.Sections<String>,
         available: [String],
@@ -249,7 +222,6 @@ public final class NavigationStyleSettingsModel {
         layoutStore.save(next)
     }
 
-    /// Restores every destination's default visibility and order.
     public func resetLibraryLayout() {
         var next = NavigationLibraryLayout.default
         for (key, name) in libraryLayout.customNames { next.setCustomName(name, for: key) }

@@ -2,30 +2,15 @@ import Foundation
 import OSLog
 import Security
 
-/// Shared constants and deep-link helpers that bridge the main app and the Top
-/// Shelf extension. Both targets compile this file.
 public enum TopShelf {
-    /// App Group shared between the app and the Top Shelf extension. Must match
-    /// the `com.apple.security.application-groups` entitlement on both targets.
     public static let appGroupID = "group.com.thatcube.Plozz"
 
-    /// File name of the snapshot inside the shared container.
     public static let snapshotFileName = "topshelf-snapshot.json"
 
-    /// Custom URL scheme Plozz registers for deep links.
     public static let deepLinkScheme = "plozz"
 
-    /// Deep-link host used for "play this item" links.
     public static let itemHost = "item"
 
-    /// A title addressed by a deep link: the server's local id plus **which**
-    /// server it came from.
-    ///
-    /// The account matters. A bare item id is unique only within one server — Plex
-    /// ratingKeys are small per-server integers — so a link carrying only an id can
-    /// open the wrong title, or nothing at all, on a device signed in to more than
-    /// one server. The app is multi-account by design, so the account travels with
-    /// the link.
     public struct ItemReference: Hashable, Sendable {
         public enum Action: String, Hashable, Sendable {
             case play
@@ -43,8 +28,6 @@ public enum TopShelf {
         }
     }
 
-    /// Builds the deep link that launches Plozz straight into an item.
-    /// Example: `plozz://item/abc123?account=jf-1`.
     public static func itemDeepLink(
         id: String, accountID: String? = nil, action: ItemReference.Action = .play
     ) -> URL {
@@ -61,12 +44,8 @@ public enum TopShelf {
         return components.url ?? URL(string: "\(deepLinkScheme)://\(itemHost)/\(id)")!
     }
 
-    /// Query-item name carrying the owning account in an item deep link.
     public static let accountQueryItem = "account"
 
-    /// Extracts the title a deep link addresses, or `nil` if the URL is not a
-    /// recognised item link. Links written by older builds carry no account and
-    /// decode with `accountID == nil`.
     public static func itemReference(from url: URL) -> ItemReference? {
         guard let id = itemID(from: url) else { return nil }
         let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -89,8 +68,6 @@ public enum TopShelf {
         )
     }
 
-    /// Extracts the item id from a deep link, or `nil` if the URL is not a
-    /// recognised item link.
     public static func itemID(from url: URL) -> String? {
         guard url.scheme?.lowercased() == deepLinkScheme,
               url.host?.lowercased() == itemHost
@@ -103,7 +80,6 @@ public enum TopShelf {
     }
 }
 
-/// Reads and writes the Top Shelf snapshot in the shared App Group container.
 public enum TopShelfStore {
     private static var containerURL: URL? {
         FileManager.default.containerURL(
@@ -111,24 +87,13 @@ public enum TopShelfStore {
         )
     }
 
-    /// Directory inside the shared container where the snapshot lives.
-    ///
-    /// tvOS keeps the App Group container *root* read-only — only
-    /// subdirectories such as `Library/Caches` are writable. Writing the
-    /// snapshot to the root fails with `NSFileWriteNoPermissionError` (513), so
-    /// it is stored under `Library/Caches` instead. Both the app and the
-    /// extension resolve the same path through this property.
+    /// The tvOS App Group root is read-only, but its Library/Caches directory is writable.
     private static var snapshotDirectoryURL: URL? {
         containerURL?
             .appendingPathComponent("Library", isDirectory: true)
             .appendingPathComponent("Caches", isDirectory: true)
     }
 
-    /// Directory holding composited Continue-Watching posters (poster art with
-    /// the progress bar burned in — see `TopShelfPosterComposer`). Lives beside
-    /// the snapshot under the writable `Library/Caches` subtree so both the app
-    /// (which writes) and the extension (which loads the files referenced by the
-    /// snapshot) resolve the same absolute paths.
     @TaskLocal static var publicationArtworkDirectory: URL?
     public static var artworkDirectoryURL: URL? {
         publicationArtworkDirectory ?? files?.artworkDirectory(for: nil)
@@ -144,9 +109,8 @@ public enum TopShelfStore {
         }
     }
 
-    // Both targets can use their App Group as a Keychain access group. Unlike
-    // the household sign-in, this one random, device-local value belongs to the
-    // current tvOS user. The extension must never mint it or guess a default.
+    // This device-local ID belongs to the current tvOS user, not the household. The extension
+    // must never create it or assume a default.
     private static func systemUserID(create: Bool) throws -> (id: UUID, created: Bool)? {
         let key: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -203,8 +167,6 @@ public enum TopShelfStore {
         }
     }
 
-    /// The extension never falls back to another user, an unowned legacy snapshot,
-    /// or the last readable snapshot when the current viewer's grant is missing.
     public static func load() -> TopShelfSnapshot? { files?.load() }
 
     public static func isAuthorized(_ snapshot: TopShelfSnapshot) -> Bool {
@@ -247,7 +209,6 @@ public enum TopShelfStore {
             if let selection = try? JSONDecoder().decode(Selection.self, from: grant) {
                 return selection.owner == owner && selection.authorization == id
             }
-            // An installed previous build may already have published this user's shelf.
             return grant == Data(id.uuidString.utf8)
         }
 
@@ -306,15 +267,12 @@ public enum TopShelfStore {
             return try? decoder.decode(TopShelfSnapshot.self, from: data)
         }
 
-        /// App-side only: a saved shelf is not itself a grant to display it.
         func cached(for owner: Data) -> TopShelfSnapshot? {
             guard !owner.isEmpty, let snapshot = decode(at: snapshotURL(for: owner)),
                   snapshot.displayOwner == owner, snapshot.authorizationID != nil else { return nil }
             return snapshot
         }
 
-        /// App-only, once, for the verified Plozz viewer. Never adopt the
-        /// former container-wide selection or guess a viewer from its files.
         func importLegacyViewer(_ owner: Data, from legacy: Self) throws {
             guard var shelf = legacy.cached(for: owner) ?? legacy.load(), shelf.displayOwner == owner else { return }
             let manager = FileManager.default

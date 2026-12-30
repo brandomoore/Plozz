@@ -136,8 +136,6 @@ struct PublicMetaDBDetailLink<Destination: View>: View {
     }
 }
 
-/// Catalog labels start a lookup on appearance. Keep long results lazy inside
-/// their Settings group rather than starting every title lookup at once.
 struct PublicMetaDBCatalogRows<Rows: View>: View {
     @ViewBuilder let rows: () -> Rows
 

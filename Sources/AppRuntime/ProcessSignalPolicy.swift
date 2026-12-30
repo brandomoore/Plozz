@@ -1,14 +1,9 @@
 import CoreNetworking
 import Darwin
 
-/// App-owned signal policy, installed before networking or crash reporting starts.
 public enum ProcessSignalPolicy {
-    /// A disconnected socket/pipe must fail its write with EPIPE, not terminate
-    /// the app. Some descriptors belong to native dependencies, so per-socket
-    /// SO_NOSIGPIPE alone cannot enforce this across the process.
-    ///
-    /// Install before Sentry starts: it preserves an existing SIG_IGN, including
-    /// across crash-reporting opt-out/restart. Do not tie this to reporting consent.
+    /// Native dependencies own some sockets, so per-socket flags cannot prevent every SIGPIPE.
+    /// Install SIG_IGN before Sentry starts so it preserves the disposition across restarts.
     @discardableResult
     public static func ignoreBrokenPipe() -> Bool {
         var action = sigaction()

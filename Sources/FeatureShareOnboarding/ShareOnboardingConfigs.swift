@@ -3,11 +3,6 @@ import ShareRuntimeCore
 import CoreModels
 import FeatureAuthCore
 
-// Completed add-a-share configurations handed back from the unified onboarding
-// flow to each platform's persistence layer. Extracted from the tvOS shell so the
-// shared `UnifiedAddShareModel` (and both the tvOS + iOS views) can use them.
-
-/// The values collected when adding an SMB media share.
 public struct ShareDraft: Equatable {
     public var host: String
     public var port: Int?
@@ -39,7 +34,6 @@ public struct ShareDraft: Equatable {
     }
 }
 
-/// The finished configuration for a WebDAV share.
 public struct WebDAVShareConfiguration: Equatable {
     public let baseURL: URL
     public let auth: MediaShareWebDAVAuth

@@ -4,14 +4,6 @@ import Foundation
 import CoreModels
 import CoreUI
 
-/// Picker for the app's own UI language.
-///
-/// The option list is built from `AppLanguage.available()`, which reads what the
-/// bundle actually ships — so a newly translated language appears here on its own,
-/// and a non-source language can never be offered without strings behind it.
-/// English is always offered because it is the source/development localization and
-/// Xcode may omit it from `Bundle.localizations` when no `en.lproj` is needed. In
-/// DEBUG this also offers in-progress languages for review.
 struct AppLanguagePicker: View {
     @Bindable var model: AppLanguageSettingsModel
     var isCategoryRow = false
@@ -23,9 +15,6 @@ struct AppLanguagePicker: View {
 
     private var languages: [AppLanguage] { AppLanguage.available() }
 
-    /// The language currently drawn on screen, not merely the picker's stored
-    /// override. In System mode the OS can select a bundled localization while
-    /// `model.language == .system`; that user still needs the correction link.
     private var displayedLanguageCode: String? {
         if case let .explicit(code) = model.language { return code }
         let preferred = Bundle.preferredLocalizations(
@@ -38,9 +27,6 @@ struct AppLanguagePicker: View {
         return preferred
     }
 
-    /// A correction path that needs no translation-platform account. The issue
-    /// starts with the language and asks GitHub for the screen/current/better
-    /// wording; native speakers can report one bad phrase without editing JSON.
     private var translationIssueURL: URL? {
         guard let code = displayedLanguageCode else { return nil }
         var components = URLComponents(
@@ -63,17 +49,6 @@ struct AppLanguagePicker: View {
         return components?.url
     }
 
-    /// A native pop-up menu rather than an inline list.
-    ///
-    /// Every release-ready language is offered, and as a
-    /// list that is a settings page you scroll for several screens to reach the
-    /// one control on it. The same call was already made one file over for the
-    /// audio-language preference ("too long for the inline pill picker"); this is
-    /// the same list, only longer.
-    ///
-    /// The menu collapses it to a single row showing the current choice, and the
-    /// platform gets to present the options the way it presents every other long
-    /// menu — which on tvOS is a scrollable overlay the remote is already good at.
     @ViewBuilder
     private var languageMenu: some View {
         #if os(tvOS)
@@ -105,7 +80,6 @@ struct AppLanguagePicker: View {
         #if os(tvOS)
         if isCategoryRow, translationIssueURL != nil {
             Button("Send Feedback") {
-                // Keep other categories from taking focus as the sheet closes.
                 navigation?.select(.language)
                 navigation?.restoringSidebar = true
                 showingFeedback = true
@@ -123,14 +97,6 @@ struct AppLanguagePicker: View {
         }
     }
 
-    /// An endonym ("Español") is a proper noun and must read identically whatever
-    /// the UI language is, so it is verbatim. "System" is the one row that is
-    /// genuinely copy, so it stays a resource and re-resolves with the injected
-    /// locale.
-    ///
-    /// A DEBUG build offers languages that are still being translated, so say
-    /// which those are — otherwise a half-English screen reads as a bug rather
-    /// than as work in progress. Never shown in a release build.
     private func label(for language: AppLanguage) -> Text {
         guard let endonym = language.endonym else {
             return Text(AppLanguage.systemOptionTitle)

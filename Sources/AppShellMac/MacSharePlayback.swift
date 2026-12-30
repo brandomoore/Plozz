@@ -3,8 +3,6 @@ import CoreModels
 import EnginePlozzigenMac
 import MediaTransportCore
 
-/// A disc can open another file long after the initial playback negotiation.
-/// Keep the viewer check even when a child reader skips playback admission.
 struct MacShareResolver: MediaTransportNetworkFileResolving {
     let base: any MediaTransportNetworkFileResolving
     let accountID: String

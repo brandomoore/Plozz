@@ -1,32 +1,12 @@
 import Foundation
 
-/// The primary call-to-action a Home **hero** slide offers for a title, derived
-/// purely from the title's discovery-backend `availability` (Seerr/Overseerr) and
-/// live `downloadProgress`, plus whether Seerr is currently connected.
-///
-/// Kept in `CoreModels` (Foundation-only, no SwiftUI, no Seerr import) so the
-/// decision is exhaustively unit-testable and the UI never reaches into the Seerr
-/// module to figure out which button to show.
 public enum HeroCTA: Equatable, Sendable {
-    /// Play/Resume — an ordinary library item, or a featured title already
-    /// available (fully or partially) in the library.
     case play
-    /// A one-tap "Request" — a featured title that isn't in the library yet and
-    /// can be requested, shown only while Seerr is connected.
     case request
-    /// The title has an approved request that's **actively downloading** — there's
-    /// a real item in the Radarr/Sonarr queue. `progress` is the aggregate fetched
-    /// fraction (`0..<1`). Approved-but-not-yet-downloading (no queue item, e.g.
-    /// still searching for a release) is reported as ``requested``, not this.
     case downloading(progress: Double)
-    /// Submitted or approved, without a more specific confirmed status.
     case requested
     case awaitingApproval
-    /// An approved request for a future release, without library or queue evidence.
     case awaitingRelease
-    /// No Play/Request button: no verified playable copy, and requesting is
-    /// unavailable or the server already reports availability. The title remains
-    /// navigable without offering an unverified Play or a redundant Request.
     case unavailable
 
     public var requestStatusTitle: LocalizedStringResource {
@@ -76,7 +56,6 @@ public extension MediaItem {
             : "Play"
     }
 
-    /// The hero primary CTA for this item given the current Seerr connection.
     func heroCTA(
         seerConnected: Bool, now: Date = Date(), calendar: Calendar = .current
     ) -> HeroCTA {
@@ -91,17 +70,6 @@ public extension MediaItem {
         )
     }
 
-    /// Whether this is a Seerr **discovery** title that isn't in the library — it
-    /// carries a discovery `availability` that is requestable or in-flight
-    /// (`unknown`/`pending`/`processing`/`deleted`), as opposed to an *owned*
-    /// discovery title (`available`/`partiallyAvailable`, which still resolves to a
-    /// real library copy via the identity index) or an ordinary library item (no
-    /// `availability`).
-    ///
-    /// Drives request-focused detail routing and the suppression of library
-    /// actions (Play / Watchlist / Watched / Refresh) that can't apply to a title
-    /// with no resolvable library id. Owned featured titles are deliberately
-    /// excluded so their working Play/Watchlist affordances are preserved.
     var isNotInLibraryDiscovery: Bool {
         guard let availability else { return false }
         switch availability {
@@ -110,22 +78,12 @@ public extension MediaItem {
         }
     }
 
-    /// Whether this is a schedule-derived placeholder for an episode that has not
-    /// aired yet, and so exists in no library on any server.
-    ///
-    /// Like ``isNotInLibraryDiscovery`` it stays focusable and navigable — you can
-    /// browse the rest of a season's run and read what's coming — but every action
-    /// that needs a real file (Play, Watched, Download) is suppressed, because
-    /// there is nothing to act on yet.
     var isUpcomingUnaired: Bool { scheduledAirDate != nil }
 
-    /// Whether this item resolves to a real playable library record. Only explicit
-    /// local validation or a source supplied by the active identity index counts.
-    /// `sourceAccountID`, global provider ids, and synced binding hints do not.
     func hasPlayableLibraryTarget(additionalSources: [MediaSourceRef] = []) -> Bool {
         if locallyValidatedPlayableSource { return true }
-        // Discovery feeds undergo explicit active-profile/library verification.
-        // An index hint cannot override a rejection from that verification.
+        // An index hint cannot override a discovery item’s failed library check for the
+        // active profile.
         guard discoverySources.isEmpty else { return false }
         return additionalSources.contains {
             $0.kind == nil || $0.kind == kind
@@ -142,12 +100,6 @@ public extension MediaItem {
         )
     }
 
-    /// Pure decision used by ``heroCTA(seerConnected:)`` and directly by the hero
-    /// (which may apply a just-tapped optimistic `availability` override).
-    ///
-    /// Verified library copies offer Play. Server availability alone cannot
-    /// establish access for this profile, but must not offer a duplicate request.
-    /// Other request states require a connected Seerr service.
     static func heroCTA(
         availability: MediaAvailabilityStatus?,
         requestOverride: MediaAvailabilityStatus? = nil,
@@ -161,8 +113,6 @@ public extension MediaItem {
     ) -> HeroCTA {
         if hasValidatedPlayableSource { return .play }
         guard seerConnected else { return .unavailable }
-        // A local pending override also covers submissions with no returned status.
-        // Once Seerr reports a tracked title, its live state supersedes the override.
         let status = availability?.isRequestable == false ? availability : requestOverride ?? availability
         switch status {
         case .pending:

@@ -24,8 +24,6 @@ enum StreamingMediaPlaylist {
         return singleMediaURL(in: text, masterURL: responseURL)
     }
 
-    /// Bypass only a single, self-contained server rendition. Do not choose an
-    /// adaptive variant, discard external tracks, or invent a new transcode URL.
     static func singleMediaURL(in text: String, masterURL: URL) -> URL? {
         guard text.utf8.count <= maximumBytes, let acceptedOrigin = origin(masterURL) else { return nil }
         let lines = text.components(separatedBy: .newlines)

@@ -2,7 +2,6 @@ import Foundation
 import AetherEngine
 import CoreModels
 
-/// Positive-only source enrichment off the UI/playback critical path.
 public struct PlozzigenAuthenticatedHTTPStreamProber: AuthenticatedHTTPStreamProbing {
     private let resolver: any AuthenticatedHTTPResourceResolving
     private let operation: PlozzigenStreamProbeExecutor.Operation
@@ -85,7 +84,6 @@ public struct PlozzigenAuthenticatedHTTPStreamProber: AuthenticatedHTTPStreamPro
             facts.audioIsAtmos = audio?.isAtmos ?? false
             if facts.audioIsAtmos { facts.audioTrackID = audio?.id }
         }
-        // Base `.sdr` and unresolved detail flags never replace server metadata.
         return facts
     }
 }

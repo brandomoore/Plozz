@@ -1,22 +1,11 @@
 import CoreModels
 import Foundation
 
-/// Which transport family a download is served over. Determines the engine that
-/// fetches the bytes and whether the OS can continue the transfer while the app
-/// is suspended.
 public enum DownloadSourceKind: String, Codable, Sendable, Hashable {
-    /// Direct network share (SMB/NFS/WebDAV/SFTP/FTP): read via the transport
-    /// cursor byte API. Requires foreground or an owned system background
-    /// execution lease; resumes by byte offset.
     case directShare
-    /// Managed provider (Jellyfin/Emby/Plex) over HTTP: eligible for a background
-    /// `URLSession` transfer that survives suspension.
     case managedHTTP
 }
 
-/// Provider-neutral rendition intent. Managed providers translate constrained
-/// qualities into their native offline-transcode request; direct shares support
-/// only ``original``.
 public enum DownloadQuality: Codable, Sendable, Hashable {
     case original
     case constrained(DownloadRenditionConstraint)
@@ -42,8 +31,6 @@ public enum DownloadQuality: Codable, Sendable, Hashable {
     }
 
     public init(from decoder: any Decoder) throws {
-        // v1 stored a single string. Preserve original and map the never-wired
-        // data-saver placeholder onto the agreed 480p preset.
         if let legacy = try? decoder.singleValueContainer().decode(String.self) {
             self = legacy == "dataSaver" ? .sd480 : .original
             return
@@ -98,24 +85,14 @@ public enum DownloadBatchKind: String, Codable, Sendable, Hashable {
     case show
 }
 
-/// The lifecycle of a single downloaded item.
 public enum DownloadStatus: String, Codable, Sendable, Hashable {
-    /// Enqueued, no bytes fetched yet.
     case queued
-    /// The server is preparing a reduced offline rendition.
     case preparing
-    /// Actively fetching bytes.
     case downloading
-    /// Interrupted with a recoverable partial file (user pause, cancellation,
-    /// or a network gate closing). Resumable from `bytesDownloaded`.
     case paused
-    /// Failed with a fatal (non-retryable) error; needs user action.
     case failed
-    /// Fully downloaded and pinned; the local file is playable offline.
     case completed
 
-    /// Whether more bytes are expected for this item (it belongs in the active
-    /// drain set).
     public var isActive: Bool {
         switch self {
         case .queued, .preparing, .downloading: return true

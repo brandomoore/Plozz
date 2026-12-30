@@ -45,8 +45,8 @@ public final class ExternalMediaOpening {
             guard generation == current, !Task.isCancelled, isAuthorized() else { return }
             var options: [UIApplication.OpenExternalURLOptionsKey: Any] = [:]
             #if os(tvOS)
-            // tvOS also routes official title URLs through its system link handler.
-            // Universal-links-only rejects Apple TV titles even with the TV app installed.
+            // On tvOS, universal-links-only rejects Apple TV title URLs even when the
+            // TV app is installed.
             if link.service != .appleTV && link.service != .netflix {
                 options[.universalLinksOnly] = true
             }

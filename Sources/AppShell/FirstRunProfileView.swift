@@ -4,18 +4,6 @@ import CoreModels
 import CoreUI
 import FeatureProfiles
 
-/// One-time first-run step on a brand-new install. The always-present default
-/// profile has already been seeded with the signed-in identity (name + photo);
-/// this lets the user keep it ("Looks good") or open the shared editor to
-/// change the name/avatar.
-///
-/// Profiles are always on, so there is no opt-in gate in front of this screen.
-/// Confirming is the only job here; the fact that more profiles exist is a
-/// single quiet line UNDER the actions, because it's an aside, not a decision.
-///
-/// It never appears again once completed — signing out of everything and
-/// re-adding a server skips straight into the app (see
-/// `AppState.confirmFirstRunProfile()` / `ProfilesModel.markFirstRunProfileSetupComplete()`).
 struct FirstRunProfileView: View {
     @Bindable var appState: AppState
     @State private var editing = false
@@ -73,11 +61,7 @@ struct FirstRunProfileView: View {
         .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .defaultFocus($focus, .confirm)
-        // tvOS's defaultFocus can miss when this screen appears right after the
-        // profile is seeded, so land focus on "Looks good" explicitly too.
         .onAppear { focus = .confirm }
-        // Pressing Menu on this one-time setup screen accepts the seeded profile
-        // and continues, so the app never suspends from here.
         .onExitCommand { appState.confirmFirstRunProfile() }
         .plozzSheet(isPresented: $editing) {
             ProfileEditorView(
@@ -98,8 +82,6 @@ struct FirstRunProfileView: View {
         }
     }
 
-    /// Text rather than a resource: the profile's own name is content, and only
-    /// the unnamed fallback is copy.
     private var displayName: Text {
         let name = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? Text("Your Profile") : Text(verbatim: name)

@@ -19,8 +19,6 @@ public extension View {
 public enum MediaRailLayout {
     public static let peekFraction: CGFloat = 0.25
 
-    /// Measure from the leading edge of the first visible card surface. The
-    /// peek is a fraction of the next surface unless the page supplies a shared width.
     public static func slotWidth(
         available: CGFloat, count: Int, spacing: CGFloat, sideMargin: CGFloat = 0, peekWidth: CGFloat? = nil
     ) -> CGFloat {
@@ -29,7 +27,6 @@ public enum MediaRailLayout {
         return max(1, (available - whole * spacing + peekFraction * 2 * sideMargin) / (whole + peekFraction))
     }
 
-    /// At larger text sizes, prefer fewer columns over squeezing their content.
     public static func wholeCards(
         available: CGFloat, preferredSlot: CGFloat, spacing: CGFloat, sideMargin: CGFloat = 0,
         rounding: FloatingPointRoundingRule = .toNearestOrAwayFromZero, peekWidth: CGFloat? = nil
@@ -44,7 +41,6 @@ public enum MediaRailLayout {
         maximumArtworkWidth: CGFloat?, peekWidth: CGFloat? = nil
     ) -> Int {
         guard let maximumArtworkWidth else { return preferred }
-        // Add a whole column rather than clamping the final width and losing the peek.
         return max(preferred, wholeCards(
             available: available, preferredSlot: maximumArtworkWidth + 2 * sideMargin,
             spacing: spacing, sideMargin: sideMargin, rounding: .up, peekWidth: peekWidth
@@ -55,8 +51,6 @@ public enum MediaRailLayout {
         available: CGFloat, preferredCount: Int, spacing: CGFloat, maximumArtworkWidth: CGFloat?,
         peekWidth: CGFloat?, featured: Bool
     ) -> (count: Int, width: CGFloat, spacing: CGFloat) {
-        // Select Featured columns with their own quarter-card reveal. A smaller
-        // Home peek can widen those cards or their gaps, not add another column.
         let count = fittingCount(
             preferredCount, available: available, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth,
             peekWidth: featured ? nil : peekWidth
@@ -76,7 +70,6 @@ public enum DesktopMediaRailLayout {
     public static let landscapeMaximum: CGFloat = 360
     public static let castMaximum: CGFloat = 160
 
-    /// Fit complete cards and the trailing peek within the width limit.
     public static func width(
         in viewportWidth: CGFloat, maximum: CGFloat,
         leadingInset: CGFloat = pageInset, spacing: CGFloat, peekWidth: CGFloat? = nil

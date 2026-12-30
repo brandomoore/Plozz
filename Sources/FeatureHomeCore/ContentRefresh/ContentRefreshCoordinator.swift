@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-/// Owned by a mounted page, including while its navigation stack retains it.
-/// Two pages for the same title must not consume each other's refresh requests.
 @MainActor
 public final class ContentRefreshRegistration {
     public let id = UUID()
@@ -67,7 +65,6 @@ public final class ContentRefreshCoordinator {
         if wasTop, let revealed = visible.last { refreshReturningSurface(revealed) }
     }
 
-    /// Invalidates requests without pretending a backgrounded app became active.
     public func reset() {
         visible.removeAll()
         pendingForegroundAbsence = nil

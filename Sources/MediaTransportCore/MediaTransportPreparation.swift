@@ -1,15 +1,13 @@
 import CoreModels
 import Foundation
 
-/// Describes optional warming, not decoded coverage or playback readiness.
 public enum MediaTransportPreparationWarmupOutcome: Sendable, Equatable {
     case completed
     case interruptedForPlayback
 }
 
-/// An optional probe ended without establishing its requested coverage. This is
-/// not a transport failure or a usable reservation: discard and drain the source,
-/// then let actual Play resolve afresh. Real borrowed-read failures take precedence.
+/// A real read failure takes precedence over an optional probe's coverage limit, which would let
+/// Play reopen the source.
 public enum MediaTransportPreparationIncomplete: Error, Sendable, Equatable {
     case inputBudget
     case packetBudget
@@ -19,9 +17,6 @@ public enum MediaTransportPreparationIncomplete: Error, Sendable, Equatable {
     case seekUnavailable
 }
 
-/// Keep this handle only while the initiating detail/profile context is valid.
-/// Cancellation (including deinitialization) affects only this reservation, never
-/// a replacement or a source already claimed by playback.
 public final class MediaTransportPreparation: Sendable {
     private let cancellation: @Sendable () -> Void
     private let consumption: @Sendable () -> Bool
@@ -43,28 +38,18 @@ public final class MediaTransportPreparation: Sendable {
         self.outcome = outcome
     }
 
-    /// True only after a fully revalidated source was transferred to resolve().
-    /// This does not claim the engine opened a cursor or playback began.
     public var wasConsumed: Bool { consumption() }
 
-    /// Nil until the source has successfully drained and sealed. Historical
-    /// evidence only: an expired or consumed reservation cannot be claimed again.
     public var warmupOutcome: MediaTransportPreparationWarmupOutcome? { outcome() }
 
-    /// Only pending tickets from beginPreparation can interrupt warming.
-    /// This does not cancel opening, acquire playback admission or claim a source.
     public func requestPlaybackHandoff() { handoff() }
 
-    /// Waits for successful sealing, including an intentional interrupted warmup.
-    /// Does not claim the source. Cancellation cancels this ticket's generation.
     public func waitUntilReady() async throws { try await readiness() }
 
     public func cancel() { cancellation() }
     deinit { cancellation() }
 }
 
-/// Cancels only the optional borrower. The preparation worker keeps the original
-/// source/session ownership and joins both callback and reads before publication.
 final class MediaTransportPreparationWarmup: @unchecked Sendable {
     private let lock = NSLock()
     private var requested = false
@@ -119,8 +104,6 @@ final class MediaTransportPreparationWarmup: @unchecked Sendable {
             outcomeStorage = requested ? .interruptedForPlayback : .completed
             return requested
         }
-        // A callback may translate a read failure to cancellation or swallow it.
-        // Preserve the actual transport failure observed by the borrowed source.
         if let failure = borrowed.firstFailure { throw failure }
         if case .failure(let error) = result {
             guard interrupted, isPreparationCancellation(error) else { throw error }
@@ -141,8 +124,6 @@ fileprivate final class PreparationConsumption: @unchecked Sendable {
 }
 
 struct MediaTransportPreparationTiming: Sendable {
-    /// Deadline for opening and read-only position-aware probing, not the TTL.
-    /// Timeout cancels work; cleanup still waits for in-flight reads to drain.
     static let defaultTimeout: Duration = .seconds(30)
 
     var lifetime: Duration = .seconds(30)
@@ -151,8 +132,6 @@ struct MediaTransportPreparationTiming: Sendable {
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 }
 
-/// Multiple Play/prepare callers can observe completion without owning its
-/// resource. Resolving a signal never transfers a lease.
 private final class PreparationSignal<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Value?
@@ -181,8 +160,8 @@ private final class PreparationSignal<Value: Sendable>: @unchecked Sendable {
     }
 }
 
-/// Separate ownership from the resolved object so transferring an unclaimed
-/// source cannot trigger an old resolved object's close-on-deinit.
+/// Keep ownership separate so deinitializing the old resolved object cannot close a source
+/// transferred to playback.
 final class MediaTransportPreparedResource: @unchecked Sendable {
     private struct Ownership {
         let source: MediaTransportSourceLease
@@ -248,10 +227,8 @@ final class MediaTransportPreparedResource: @unchecked Sendable {
     func waitForDisposition() async { await disposition.wait() }
 }
 
-/// One reservation across resolver copies. Superseded operations drain before
-/// the next preparation opens; a late completion can only dispose its own source.
 final class MediaTransportPreparationCoordinator: @unchecked Sendable {
-    /// Accessed only under the coordinator lock, including after entry removal.
+    /// The coordinator lock protects this state even after its entry leaves the coordinator.
     private final class Status: @unchecked Sendable {
         var error: Error?
         var expired = false
@@ -353,17 +330,12 @@ final class MediaTransportPreparationCoordinator: @unchecked Sendable {
         )
     }
 
-    /// Taking a reservation is single-use. The caller now owns cleanup through
-    /// validation, admission and transfer; the browsing handle can no longer
-    /// close it. Probe resolvers never call this method.
     func claim(_ locator: NetworkFileLocator) async throws -> MediaTransportPreparedResource? {
         let candidate = lock.withLock { () -> Entry? in
             guard entry?.locator == locator else { return nil }
             return entry
         }
         guard let candidate else {
-            // A previous cancelled open must drain before an ordinary open can
-            // race it. A ready reservation for a different file is left alone.
             let drain = lock.withLock { cancelledDrain }
             await drain?.value
             try Task.checkCancellation()
@@ -374,8 +346,6 @@ final class MediaTransportPreparationCoordinator: @unchecked Sendable {
             do {
                 try await candidate.ready.wait().get()
             } catch {
-                // Only an explicit optional-probe disposition permits a fresh
-                // open; real failures remain terminal for this exact Play.
                 let incomplete = error is MediaTransportPreparationIncomplete
                 let reopen = try lock.withLock {
                     if incomplete, let current = entry, current.id != candidate.id {
@@ -486,8 +456,6 @@ final class MediaTransportPreparationCoordinator: @unchecked Sendable {
                 current.status.error = error
                 cancelledDrain = current.drained
                 if current.warmup != nil, !(error is MediaTransportPreparationIncomplete) {
-                    // Resource-free and bounded; cancellation/supersession or
-                    // the first claim removes this failed pending ticket.
                     current.expiresAt = timing.now().advanced(by: timing.lifetime)
                     current.timer = timer(
                         after: timing.lifetime, id: id, error: .cancelled, expired: true

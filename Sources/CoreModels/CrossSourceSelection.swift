@@ -1,8 +1,5 @@
 import Foundation
 
-/// A concrete "play this, from here" choice across every server that holds a
-/// merged title: which server (``source``) and, within it, which file
-/// (``version``, `nil` = that server's default).
 public struct CrossSourceSelection: Sendable, Hashable {
     public var source: MediaSourceRef
     public var version: MediaVersion?
@@ -13,30 +10,6 @@ public struct CrossSourceSelection: Sendable, Hashable {
     }
 }
 
-/// Picks the best server+version to play **by default** for a merged title.
-///
-/// It extends the single-server smart default
-/// (``Swift/Array/recommendedSelection(for:engine:)``) across servers: each
-/// source's best version is evaluated for this device and engine, not resolved delivery:
-/// providers and Plozzigen may play/remux/decode more than the flattened facts
-/// can prove. Every other server remains available as an explicit pick/fallback.
-///
-/// Ranking (highest first):
-/// - **Playable media before external links**, regardless of server locality.
-/// 0. **Local beats remote** — a copy on the same LAN as the Apple TV always
-///    wins over one reached over the internet / a Tailscale tunnel, *before*
-///    quality is even considered: a local 1080p that streams instantly is a
-///    better default than a remote 4K that buffers over a relay. Sources of
-///    unknown locality sit between known-local and known-remote so an
-///    unclassifiable host never loses to a known-remote server.
-/// 1. **Managed server before file share** — within the same locality tier,
-///    Plex/Emby/Jellyfin provide the richer and more reliable series page.
-/// 2. **Known engine input** — decoder-backed inputs beat unconfirmed ones.
-/// 3. **Known beats unknown** — a source whose versions are loaded beats one
-///    whose file list hasn't been fetched yet.
-/// 4. **Higher estimated quality** — engine-aware score, including usable HDR.
-/// 5. **Primary first** — stable tie-break so a file mirrored identically on two
-///    servers deterministically resolves to the primary source.
 public enum CrossSourceSelector {
     private struct Candidate {
         var order: Int
@@ -47,13 +20,9 @@ public enum CrossSourceSelector {
         var hasVersions: Bool
         var qualityScore: Int
         var isPreferred: Bool
-        /// Managed server vs plain file share; see `metadataRichnessRank`.
         var richnessRank: Int
     }
 
-    /// The default server+version to play for `item`, or `nil` when `item` has no
-    /// `sources` (a single-server item — callers fall back to
-    /// `item.versions.recommendedSelection(for:)`).
     public static func bestSelection(
         for item: MediaItem,
         capabilities: MediaCapabilities,
@@ -62,15 +31,6 @@ public enum CrossSourceSelector {
         bestSelection(from: item.sources, capabilities: capabilities, engine: engine)
     }
 
-    /// The default server+version to play across `sources`, or `nil` when empty.
-    ///
-    /// `preferring` is a **soft** origin/library hint used only as the *last*
-    /// tie-break (after locality, provider tier, engine input, known versions, and
-    /// quality): when the item was opened from a particular server's library tile,
-    /// that server wins **only** among otherwise-equal candidates. It never overrides
-    /// locality — a local copy still beats a remote/Tailscale origin — so the
-    /// "play from the closest server" guarantee holds while a genuine tie
-    /// resolves to the browsed library deterministically.
     public static func bestSelection(
         from sources: [MediaSourceRef],
         capabilities: MediaCapabilities,
@@ -78,9 +38,6 @@ public enum CrossSourceSelector {
         excluding excludedAccountIDs: Set<String> = [],
         engine: PlaybackEngineKind = .plozzigen
     ) -> CrossSourceSelection? {
-        // Drop sources on servers already attempted (failover). Done first so an
-        // empty remainder returns `nil` (true exhaustion) rather than re-selecting
-        // a server that just failed.
         let pool = excludedAccountIDs.isEmpty
             ? sources
             : sources.filter { !excludedAccountIDs.contains($0.accountID) }
@@ -127,9 +84,7 @@ public enum CrossSourceSelector {
             }
             if lhs.hasVersions != rhs.hasVersions { return !lhs.hasVersions && rhs.hasVersions }
             if lhs.qualityScore != rhs.qualityScore { return lhs.qualityScore < rhs.qualityScore }
-            // Soft origin/library preference: only breaks an otherwise-exact tie.
             if lhs.isPreferred != rhs.isPreferred { return !lhs.isPreferred && rhs.isPreferred }
-            // Lower order (primary) should win the tie → it must be the "max".
             return lhs.order > rhs.order
         }
 

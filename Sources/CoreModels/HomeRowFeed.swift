@@ -1,23 +1,18 @@
 import Foundation
 
-/// Grouped, limit-only feeds whose results are not stable offset pages.
 package protocol HomeLatestSnapshotProviding: MediaProvider {
     func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem]
 }
 
-/// A complete read of the same grouped Recent shelf, not the library catalog.
 package protocol HomeGroupedRecentShelfProviding: MediaProvider {
     func completeRecentShelf(in libraryID: String, feed: HomeContentSource.Feed)
         -> (@Sendable () async throws -> [MediaItem])?
 }
 
-/// Complete native library shelf for an explicit sort/filter, never a bounded preview.
 package protocol HomeLibraryRecentInventoryProviding: MediaProvider {
     func libraryRecentInventory(in libraryID: String, kind: MediaItemKind) async throws -> HomeRowInventory
 }
 
-/// Some providers must enumerate a whole directory or history before they can
-/// serve even the first page. Pin that enumeration to one authorized traversal.
 package protocol HomeRowInventoryProviding: MediaProvider {
     func homeRowInventoryLoader(for source: HomeContentSource) -> (@Sendable () async throws -> HomeRowInventory)?
 }
@@ -49,10 +44,9 @@ public enum HomeRowFeed: Sendable {
 public struct HomeRowPage: Sendable {
     public let items: [MediaItem]
     public let nextOffset: Int?
-    /// Scheduling hint only: providers may estimate totals. Returned offsets
-    /// remain authoritative, including after filtering or server-side page caps.
+    /// Providers may estimate totals or cap pages. Use the returned offset, not the total or
+    /// filtered item count, to advance.
     public let totalCountHint: Int?
-    /// Only stable offset-based shelves can read ahead; a total does not make grouped prefixes stable.
     package var allowsParallelShelfPages = false
 
     public init(items: [MediaItem], nextOffset: Int?, totalCountHint: Int? = nil) {
@@ -71,8 +65,6 @@ public struct HomeRowPage: Sendable {
         totalCountHint = page.totalCount
     }
 
-    /// Limit-only feeds are extended on demand; a fixed server shelf ends when
-    /// it returns no lookahead item. Never substitute a different library query.
     public static func prefix(_ items: [MediaItem], startIndex: Int, limit: Int) -> Self {
         let end = startIndex + limit
         return Self(

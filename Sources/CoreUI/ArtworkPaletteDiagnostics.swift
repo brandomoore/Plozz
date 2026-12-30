@@ -4,7 +4,6 @@ import CryptoKit
 import SwiftUI
 import UIKit
 
-/// Opt-in evidence for the image-to-palette chain, using the existing hero-art trace.
 public enum ArtworkPaletteDiagnostics {
     private actor Worker {
         func record(_ image: UIImage, reference: ArtworkReference, id: String, event: String, time: TimeInterval) {
@@ -43,7 +42,6 @@ public enum ArtworkPaletteDiagnostics {
         }.joined(separator: ",") + "]"
     }
 
-    // Called only off the main actor, and only while tracing. No full-image encoding.
     static func imageSummary(_ image: UIImage) -> String { // l10n:content - developer-facing artwork trace, not UI copy.
         guard let cgImage = image.cgImage else { return "pixels=unavailable" }
         let size = 24

@@ -21,7 +21,6 @@ package extension EnvironmentValues {
     @Entry var versionBadgeColors = false
 }
 
-/// Resolution, range and sound share one silhouette and scale across platforms.
 package struct MediaFormatBadge: View {
     let badge: MediaBadge
     let scale: CGFloat

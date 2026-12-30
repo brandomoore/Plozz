@@ -1,32 +1,12 @@
 import Foundation
 
-/// How the app's top-level navigation chrome is presented (pure data model).
-///
-/// A **per-profile** display preference (each profile keeps its own choice) like
-/// `AppTheme` / `CardStyle`: persisted via `NavigationStyleSettingsStore`
-/// (namespace-scoped) and rebuilt on profile switch in
-/// `AppState.rebuildSettingsModels()`. `MainTabView` reads the model to pick the
-/// shell chrome and the Settings ▸ Appearance screen writes it. Foundation-only
-/// so it can live in `CoreModels` and be edited without importing SwiftUI.
-///
-/// `.sidebar` is the native tvOS `TabView` presentation. `.tabBar` is a custom
-/// scrolling horizontal strip with a separate profile action. `.rail` is a
-/// collapsed icon rail that expands over stationary content, lists the viewer's
-/// libraries as first-class destinations, and disappears entirely on a detail page.
 public enum NavigationStyle: String, CaseIterable, Identifiable, Codable, Sendable {
-    /// Plozz's custom collapsible left rail. Collapsed to icons until focus enters
-    /// it, then expands over stationary content; libraries are top-level
-    /// destinations and Settings is pinned to the bottom.
     case rail
-    /// The native collapsible left sidebar (`.sidebarAdaptable`): tabs collapse
-    /// to a rail and expand on left-focus, matching the system TV app.
     case sidebar
-    /// Custom horizontal navigation. Keep the historical raw value for saved preferences.
     case tabBar
 
     public var id: String { rawValue }
 
-    /// Short, user-facing option label for the Settings picker.
     public var displayName: LocalizedStringResource {
         switch self {
         case .tabBar:
@@ -50,7 +30,6 @@ public enum NavigationStyle: String, CaseIterable, Identifiable, Codable, Sendab
         }
     }
 
-    /// SF Symbol shown next to the option in Settings.
     public var symbolName: String {
         switch self {
         case .tabBar: return "rectangle.topthird.inset.filled"
@@ -59,8 +38,6 @@ public enum NavigationStyle: String, CaseIterable, Identifiable, Codable, Sendab
         }
     }
 
-    /// One-line explanation shown live beneath the picker as focus moves across
-    /// it (mirrors `TransparencyPreference.detail`).
     public var detail: LocalizedStringResource {
         switch self {
         case .tabBar:
@@ -84,9 +61,6 @@ public enum NavigationStyle: String, CaseIterable, Identifiable, Codable, Sendab
         }
     }
 
-    /// Whether this chrome sits along the **leading edge** of the screen, so views
-    /// that reach the left edge (the Home hero carousel) hand a Left press to the
-    /// chrome instead of wrapping.
     public var hasLeadingEdgeChrome: Bool {
         switch self {
         case .sidebar, .rail: return true
@@ -94,11 +68,7 @@ public enum NavigationStyle: String, CaseIterable, Identifiable, Codable, Sendab
         }
     }
 
-    /// Profiles without a saved choice start with Plozz's pinned sidebar.
     public static let `default`: NavigationStyle = .rail
 
-    /// Persistence key base shared by `MainTabView` (reads the model to choose the
-    /// tab style) and Settings (writes it). Per-profile: the default profile reuses
-    /// this un-suffixed key; other profiles namespace it via `SettingsKey.scoped`.
     public static let storageKey = "navigationStyle"
 }

@@ -5,8 +5,6 @@ import FeatureSettings
 import SwiftUI
 import FeatureSyncSetup
 
-/// Dedicated Sync & Setup settings page. The device-setup flow lives directly on
-/// this page (no extra tap): opening it starts discovering nearby devices to pair.
 @MainActor
 struct PlozziOSSyncSetupSettingsView: View {
     @Environment(\.themePalette) private var palette

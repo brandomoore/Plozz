@@ -20,8 +20,6 @@ package struct TrackerAccountContent: View {
     let services: TrackerServices
     let makeSession: @MainActor (any TrackerHistorySyncReading) -> TrackerHistoryImportSession
 
-    /// Mac groups a lone connect action with the service introduction. Keep
-    /// the same button and search anchor as the regular account section.
     package var showsConnectOnly: Bool {
         #if os(macOS)
         page != .publicMetaDB && services.rowPhase(for: page) == .disconnected
@@ -579,7 +577,6 @@ private struct MALSettingsContent: View {
 }
 
 private extension View {
-    /// When account controls don't exist yet, reveal their connection prerequisite instead.
     func trackerConnectionSearchTarget(_ page: SettingsSearchPage) -> some View {
         settingsSearchAnchor("connect-\(page.rawValue)", fallbackFor: SettingsSearchCatalog.targets(on: page))
     }

@@ -189,7 +189,6 @@ public struct MediaVersionChoiceButton: View {
     }
 }
 
-/// A sheet entry point shared by player and context-menu version actions.
 public struct MediaVersionPicker: View {
     private let onClose: (() -> Void)?
     private let versions: [MediaVersion]

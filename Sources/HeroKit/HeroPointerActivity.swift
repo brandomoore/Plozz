@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// Holds carousel progress during pointer movement without controlling the player.
 @MainActor
 @Observable
 public final class HeroPointerActivity {
@@ -9,7 +8,6 @@ public final class HeroPointerActivity {
 
     public private(set) var frozenGauge: HeroGaugeState?
     public private(set) var pauseID: UUID?
-    // Mouse events extend the deadline without invalidating the hero on every pixel.
     @ObservationIgnored public private(set) var resumeDeadline: Date?
     @ObservationIgnored private var pauseStarted: Date?
     @ObservationIgnored private var deferredAdvance = false

@@ -2,34 +2,18 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-/// Community-sourced skip markers, layered under the server's own
-/// (Plex markers / Jellyfin media segments) as a backup.
-///
-/// Two keyless public databases:
-///  * **IntroDB** (introdb.app) — `GET https://api.introdb.app/segments`, keyed
-///    by IMDb id (+ season/episode). Returns intro, recap and outro (credits).
-///  * **TheIntroDB** (theintrodb.org) — `GET https://api.theintrodb.org/v4/media`,
-///    keyed by TVDB id (TMDB and IMDb accepted as fallbacks). Returns
-///    intro, recap, credits and preview.
-///
-/// For an episode both expect the **series** id plus season/episode numbers.
-/// Every lookup is best-effort: any failure (offline, 404, rate limit, decode)
-/// just yields no markers.
+/// For episode lookups, both skip-marker services expect the series ID alongside the season and
+/// episode numbers.
 public struct CommunitySkipMarkerQuery: Sendable, Equatable {
     public var isMovie: Bool
-    /// The movie's IMDb id, or the episode's **series** IMDb id.
     public var imdbID: String?
-    /// The movie's TMDB id, or the episode's **series** TMDB id.
     public var tmdbID: String?
-    /// The movie's TVDB id, or the episode's **series** TVDB id.
     public var tvdbID: String?
     public var tvdbEpisodeID: String?
     public var episodeName: String?
     public var episodeOrdering: EpisodeOrdering?
     public var season: Int?
     public var episode: Int?
-    /// The item's runtime in seconds, used to resolve open-ended ("runs to the
-    /// end") segments. Segments that need it are dropped when it's unknown.
     public var duration: TimeInterval?
 
     public init(
@@ -56,10 +40,6 @@ public struct CommunitySkipMarkerQuery: Sendable, Equatable {
         self.episodeOrdering = episodeOrdering
     }
 
-    /// Builds a query for `item`, or `nil` when it isn't a movie/episode or lacks
-    /// the ids and episode numbers the databases need. For an episode the series
-    /// ids are read from `item`, then from `series` (the owning series item, which
-    /// callers fetch when the episode doesn't carry them).
     public init?(item: MediaItem, series: MediaItem? = nil, duration: TimeInterval? = nil) {
         let series = series.flatMap {
             $0.kind == .series && $0.id == item.seriesID ? $0 : nil
@@ -89,8 +69,6 @@ public struct CommunitySkipMarkerQuery: Sendable, Equatable {
         }
     }
 
-    /// Whether an episode query still lacks series ids that fetching the series
-    /// item could supply.
     public static func needsSeriesIDs(_ item: MediaItem) -> Bool {
         item.kind == .episode
             && item.providerID(.seriesImdb) == nil
@@ -98,7 +76,6 @@ public struct CommunitySkipMarkerQuery: Sendable, Equatable {
             && item.providerID(.seriesTvdb) == nil
     }
 
-    /// A normalised `tt…` IMDb id, or `nil` when absent/malformed.
     var normalizedIMDbID: String? {
         guard let raw = imdbID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
               raw.hasPrefix("tt"), (9...10).contains(raw.utf8.count),
@@ -106,7 +83,6 @@ public struct CommunitySkipMarkerQuery: Sendable, Equatable {
         return raw
     }
 
-    /// A numeric TMDB id, or `nil` when absent/malformed.
     var normalizedTMDbID: String? {
         Self.numericID(tmdbID, maximum: 10_000_000)
     }
@@ -134,7 +110,6 @@ public struct CommunitySkipMarkerQuery: Sendable, Equatable {
     }
 }
 
-/// Which community databases to consult.
 public struct CommunitySkipMarkerSources: OptionSet, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
@@ -143,15 +118,10 @@ public struct CommunitySkipMarkerSources: OptionSet, Sendable {
     public static let theIntroDB = CommunitySkipMarkerSources(rawValue: 1 << 1)
 }
 
-/// Seam over the community databases so the player can be tested without network.
 public protocol CommunitySkipMarkerFetching: Sendable {
     func segments(for query: CommunitySkipMarkerQuery, sources: CommunitySkipMarkerSources) async -> [MediaSegment]
 }
 
-/// Asks the enabled community databases in turn: IntroDB first, then TheIntroDB
-/// only when IntroDB lacks an intro or credits marker, filling the kinds it lacks.
-/// One at a time rather than both at once, so a title IntroDB already covers is
-/// never sent to TheIntroDB too.
 public struct CommunitySkipMarkerService: CommunitySkipMarkerFetching {
     public init() {}
 
@@ -186,7 +156,6 @@ enum IntroDBClient {
     static func url(for query: CommunitySkipMarkerQuery) -> URL? {
         guard let imdb = query.normalizedIMDbID else { return nil }
         if !query.isMovie, let order = query.episodeOrdering, order != .aired {
-            // IntroDB has no order-conversion API. Let TheIntroDB resolve these.
             return nil
         }
         var components = URLComponents(url: baseURL.appendingPathComponent("segments"), resolvingAgainstBaseURL: false)
@@ -234,9 +203,7 @@ enum TheIntroDBClient {
 
     struct Response: Decodable {
         struct Segment: Decodable {
-            /// `nil` = from the very start of the item.
             let start_ms: Double?
-            /// `nil` = to the very end of the item.
             let end_ms: Double?
         }
         let intro: [Segment]?
@@ -252,8 +219,8 @@ enum TheIntroDBClient {
         let exactEpisode = query.normalizedTVDBEpisodeID
         let needsTMDBCoordinates = !query.isMovie && query.episodeOrdering == .tmdb
         let needsTVDBMapping = !query.isMovie && query.mapping != nil
-        // The deployed API ignores mapping with TMDB addressing and does not
-        // reliably prioritize episode IDs. Keep the caller's coordinate namespace.
+        // The API ignores mapping for TMDb lookups and does not reliably prioritize episode
+        // IDs, so preserve the caller's numbering scheme.
         if let tvdb = query.normalizedTVDBID, !needsTMDBCoordinates {
             items = [URLQueryItem(name: "tvdb_id", value: tvdb)]
         } else if let tmdb = query.normalizedTMDbID, !needsTVDBMapping {
@@ -315,10 +282,9 @@ enum TheIntroDBClient {
         return groups.flatMap { kind, segments -> [MediaSegment] in
             (segments ?? []).enumerated().compactMap { index, segment in
                 let start = (segment.start_ms ?? 0) / 1000
-                // An open end means "to the end of the item", which is only true
-                // for closing credits. An intro/recap/preview with a missing end
-                // would otherwise become [start, duration] and an auto-skip would
-                // jump to the next episode instead of past the opening.
+                // Only credits can safely default a missing end to the runtime.
+                // Doing so for an intro, recap or preview can skip the rest of the
+                // episode.
                 let resolvedEnd: TimeInterval?
                 if let endMS = segment.end_ms {
                     resolvedEnd = endMS / 1000

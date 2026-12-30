@@ -1,6 +1,5 @@
 import Foundation
 
-/// User-visible Plozz releases are independent of Apple's version series.
 public struct AppVersionIdentity: Equatable, Sendable {
     public let marketingVersion: String
     public let build: String

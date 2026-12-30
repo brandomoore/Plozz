@@ -42,7 +42,6 @@ public struct SeasonEpisodeCoverageHeader: View {
     }
 }
 
-/// One request action for the season, never one request per missing episode.
 public struct SeasonEpisodeRequestControls: View {
     private let state: MediaSeasonRequestState?
     private let hasUnavailableEpisodes: Bool

@@ -1,7 +1,6 @@
 import Foundation
 import Synchronization
 
-/// Explicit downloaded-only mode, not a conclusion drawn from internet reachability.
 public final class OfflineMode: Sendable {
     public static let shared = OfflineMode()
     public static let preferenceKey = "plozz.device.offlineMode"

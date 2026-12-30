@@ -1,12 +1,9 @@
 import Foundation
 
-/// Original-file facts retained for previews and source metadata. The selected
-/// PlaybackRequest source, not this descriptor, owns the playback rendition.
 public struct LocalRemuxSourceDescriptor: Hashable, Sendable {
     public var itemID: String
     public var mediaSourceID: String?
     public var provider: ProviderKind
-    /// Credential-free original range-readable media bytes.
     public var originalSource: PlaybackSource
     public var referencePlaybackSource: PlaybackSource?
     public var durationSeconds: TimeInterval?
@@ -33,8 +30,6 @@ public struct LocalRemuxSourceDescriptor: Hashable, Sendable {
         self.sourceMetadata = sourceMetadata
     }
 
-    /// Explicit provider metadata wins. A display-only DOVI label does not
-    /// establish a profile; only the provider's specific VideoRangeType does.
     public var normalizedDolbyVisionProfile: Int? {
         if let explicit = sourceMetadata.video?.dolbyVisionProfile { return explicit }
         switch (sourceMetadata.video?.videoRangeType ?? "").uppercased() {

@@ -11,8 +11,6 @@ import AniListService
 import MALService
 import LastFmService
 
-/// Bundle of the user-scoped sync + external-ratings services threaded down the
-/// tab hierarchy so `MainTabView` can pass them as one value.
 struct SyncServices {
     let ratingsProvider: any ExternalRatingsProviding
     let trakt: TraktService

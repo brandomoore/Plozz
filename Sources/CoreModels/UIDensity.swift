@@ -1,27 +1,11 @@
 import Foundation
 
-/// User-selectable UI density (pure data model).
-///
-/// A single knob that scales the whole media UI — card sizes, grid column
-/// counts and the gaps between media — so a household can tune Plozz from a
-/// tight power-user wall to a low-vision "extra large" layout. Persisted **per
-/// profile** (each profile keeps its own density) like `AppTheme`; the concrete
-/// point values it resolves to live in `CoreUI` (`PlozzMetrics`), so this stays
-/// Foundation-only and the Settings screen can edit it without importing SwiftUI.
 public enum UIDensity: String, CaseIterable, Identifiable, Codable, Sendable {
-    /// Tightest layout of all — the most columns, smallest cards and tightest
-    /// gaps. For power users who want to pack the absolute maximum on screen.
     case micro
-    /// Very tight — lots of columns, small cards, tight gaps.
     case extraCompact
-    /// Tighter than the default — more columns, smaller cards, tighter gaps.
     case compact
-    /// The default, balanced layout.
     case standard
-    /// Roomier — fewer columns, larger cards, more breathing room.
     case spacious
-    /// Largest layout — fewest columns, big cards. Tuned for low-vision viewers
-    /// who need media to be large.
     case extraLarge
 
     public var id: String { rawValue }
@@ -67,7 +51,6 @@ public enum UIDensity: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// Short helper line shown under each option in Settings.
     public var detail: LocalizedStringResource {
         switch self {
         case .micro:
@@ -109,8 +92,6 @@ public enum UIDensity: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// SF Symbol shown next to the option in Settings. Reads as a coarse → fine
-    /// "grid density" ramp (fewer, bigger cells → more, smaller cells).
     public var symbolName: String {
         switch self {
         case .micro: return "square.grid.4x3.fill"
@@ -122,9 +103,6 @@ public enum UIDensity: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// Multiplier applied to media card sizes and the gaps between them. `1.0`
-    /// is standard density. Card artwork, inter-card spacing and vertical row
-    /// rhythm all scale by this factor.
     public var scale: Double {
         switch self {
         case .micro: return 0.6
@@ -136,9 +114,6 @@ public enum UIDensity: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    /// Number of columns in the shared dense poster "Browse" wall (library +
-    /// search). Fewer columns means each flexible tile is wider, so this is the
-    /// main lever that makes posters visibly bigger at higher densities.
     public var posterGridColumns: Int {
         switch self {
         case .micro: return 10

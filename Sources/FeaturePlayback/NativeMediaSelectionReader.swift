@@ -3,9 +3,7 @@
 import CoreNetworking
 import Foundation
 
-/// Bounded native selection IPC for the host's caption and audio controls.
 public final class NativeMediaSelectionReader: @unchecked Sendable {
-    /// An immutable option descriptor; nil means a confirmed empty selection.
     public struct Snapshot: @unchecked Sendable {
         public let option: AVMediaSelectionOption?
     }
@@ -16,7 +14,8 @@ public final class NativeMediaSelectionReader: @unchecked Sendable {
     private var loggedUnavailable = false
     private static let deadlines = DispatchQueue(label: "Plozz.native-selection-deadlines")
 
-    /// A nil snapshot means the service was unavailable, not that subtitles were turned off.
+    /// A nil snapshot means the service is unavailable. Only a snapshot with a nil option
+    /// confirms subtitles are off.
     @MainActor
     public func read(item: AVPlayerItem, group: AVMediaSelectionGroup) async -> Snapshot? {
         await read(timeout: 0.5) {
@@ -39,7 +38,9 @@ public final class NativeMediaSelectionReader: @unchecked Sendable {
                 Self.deadlines.asyncAfter(deadline: .now() + timeout) { completion.finish(nil) }
                 let worker = Thread { [self] in
                     let value = query()
-                    // Timeout/cancellation only releases the waiter, never a blocked native lane.
+                    // Timeout and cancellation release the waiter, not the
+                    // blocked native reader. Count the lane as occupied until
+                    // the read returns.
                     lock.withLock { running -= 1 }
                     completion.finish(value)
                 }

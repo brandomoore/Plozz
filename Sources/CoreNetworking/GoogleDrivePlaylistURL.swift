@@ -1,6 +1,5 @@
 import Foundation
 
-/// Resolves public file links without fetching a viewer page or accepting a download warning.
 public enum GoogleDrivePlaylistURL {
     public static func downloadURL(for url: URL) -> URL {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),

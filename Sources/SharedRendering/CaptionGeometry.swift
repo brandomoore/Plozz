@@ -187,12 +187,6 @@ public enum CaptionGeometry {
         )
     }
 
-    /// Top-left of a source-anchored cue. The box's `alignment` point sits on
-    /// `anchor` (top-left for ASS `\an7` or WebVTT `line:` with left alignment,
-    /// top-centre for a centred WebVTT cue), and the result is kept inside
-    /// `limits`, as WebVTT keeps positioned cues inside the title area. A source
-    /// box width only sets where the text wraps: the text is justified to the
-    /// same edge the box is pinned by, so that edge lands on the anchor either way.
     public static func anchoredOrigin(
         anchor: CGPoint, alignment: SubtitleAlignment,
         contentSize: CGSize, videoRect: CGRect, limits: CGRect
@@ -222,12 +216,6 @@ public enum CaptionGeometry {
         )
     }
 
-    /// Widest a source-anchored cue may wrap to without its pinned edge having to
-    /// move: the room between the anchor and the `limits` edge(s) its text grows
-    /// towards. A left-pinned roll-up line then grows rightwards only, however
-    /// long the next row is, and only a centred cue grows both ways. An anchor
-    /// too close to an edge to hold readable text keeps `minimum` and is clamped
-    /// back inside instead.
     public static func anchoredWrapWidth(
         anchor: CGPoint, alignment: SubtitleAlignment, preferred: CGFloat,
         videoRect: CGRect, limits: CGRect, minimum: CGFloat
@@ -351,8 +339,6 @@ package struct SubtitleLaneHeight: LayoutValueKey {
     package static let defaultValue: CGFloat = 0
 }
 
-/// Anchors the visible text block while retaining empty dual-subtitle lanes.
-/// Measuring the outer ink edges separately keeps lane padding off screen edges.
 package struct SubtitlePositionLayout: Layout {
     let verticalPosition: Double
     let verticalAnchor: SubtitleStyle.VerticalAnchor
@@ -389,7 +375,6 @@ package struct SubtitlePositionLayout: Layout {
     package func blockOrigin(height: CGFloat, in bounds: CGRect) -> CGFloat {
         let travel = bounds.height - height
         if verticalPosition < 0 {
-            // Continue smoothly below 0% regardless of the selected anchor.
             return travel - bounds.height * verticalPosition
         }
         let anchored = bounds.height * (1 - verticalPosition) - height * anchorFraction

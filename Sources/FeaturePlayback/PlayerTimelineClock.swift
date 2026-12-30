@@ -45,8 +45,6 @@ public struct PlayerClockTimes {
         endTime = Self.estimatedEnd(now: now, position: position, duration: duration, speed: speed)
             .map { $0.formatted(format) }
         end = endTime.map(endLabel)
-        // Reserve both day periods and two hour digits so a clock rollover cannot
-        // move the touch scrubber, including while its labels show the seek target.
         currentWidthSamples = Self.clockWidthSamples(locale: locale)
         endWidthSamples = currentWidthSamples.map(endLabel)
     }
@@ -59,7 +57,6 @@ public struct PlayerClockTimes {
     }
 }
 
-/// Mounts the wall clock only on demand, keeping its ticks out of the player root.
 public struct PlayerClockTimeline<Content: View>: View {
     let model: PlayerControlsModel
     let enabled: Bool

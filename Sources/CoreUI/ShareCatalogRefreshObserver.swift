@@ -2,7 +2,6 @@
 import CoreModels
 import SwiftUI
 
-/// Observes catalog changes without subscribing the entire grid to scan ticks.
 public struct ShareCatalogRefreshObserver: View {
     private let shareID: String
     private let status: ShareScanStatusModel?
@@ -26,8 +25,6 @@ public struct ShareCatalogRefreshObserver: View {
                 if let change { pendingChange = change }
             }
             .onChange(of: status?.byShare[shareID]?.lastScanAt) { _, completion in
-                // Even an unchanged scan restores the inventory proof required
-                // to replace physical folders with their catalog titles.
                 if let completion { pendingChange = completion }
             }
             .task(id: pendingChange) {

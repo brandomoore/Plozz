@@ -1,7 +1,7 @@
 import CoreModels
 import Foundation
 
-/// Emby's audio endpoint honors the selected container index. Jellyfin's does not.
+/// Emby's audio endpoint honors the selected container index; Jellyfin's ignores it.
 public enum EmbyOfflineDownloadURLBuilder {
     public static func makeURL(
         from playbackURL: URL, itemID: String, mediaSourceID: String,

@@ -64,8 +64,6 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         let client = try IPTVClient(
             credential: credential, directory: cacheDirectory, configuration: configuration, progress: progress
         )
-        // A playlist import validates the response itself. Probing it first
-        // makes slow providers generate the same large playlist twice.
         do {
             if credential.mode != .playlist { try await client.authenticate() }
             for library in credential.mode == .xtream ? ["live", "movies", "series"] : ["live"] {
@@ -292,7 +290,6 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
     public func updateSavedLiveTVGuide() async throws -> Date? {
         guard let guideIndex else { return nil }
         var next: Date?
-        // The lineup first, so the guide is matched against current channels.
         if let interval = guideIndex.updateInterval {
             next = try await client.refreshSavedLiveLineup(olderThan: interval)
         }
@@ -355,7 +352,6 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 metrics: .init(bytes: counts?.bytes, rows: partial?.programmes.count, requests: counts?.requests)
             )
             if let refusal = error as? IPTVError, refusal == .authentication || refusal == .expired {
-                // A fresh saved index must not immediately resurrect listings after denial.
                 await client.discardGuideAnswers()
                 await guideIndex?.invalidate()
                 throw refusal == .authentication ? ServerLiveTVError.permissionDenied : .subscriptionRequired
@@ -394,7 +390,6 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         func result() -> [ServerLiveTVProgramme] {
             requestedIDs.flatMap { byChannel[$0] ?? [] }
         }
-        // Native listings use stream IDs, even when the channel has no XMLTV guide ID.
         var preview = onPreview
         for id in requestedIDs where !covered.contains(id) {
             try Task.checkCancellation()
@@ -443,8 +438,6 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         return answered >= to
     }
 
-    /// Some native tables begin at "now" even when XMLTV still contains earlier airings.
-    /// Prefer the native airing on overlaps, without discarding the other source's history.
     private static func fillingGuideGaps(
         in native: [ServerLiveTVProgramme], with other: [ServerLiveTVProgramme]
     ) -> [ServerLiveTVProgramme] {
@@ -541,7 +534,6 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 if urls.contains(fallback) {
                     if firstFailure == nil { firstFailure = AppError.notFound }
                 } else {
-                    // Use one whole-guide endpoint, never a per-channel recovery fan-out.
                     diagnostics.fallback(.unavailable, channels: remaining.count)
                     do {
                         result += try await loadXMLTVGuide(
@@ -558,7 +550,6 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 firstFailure = AppError.notFound
             }
         }
-        // Neither a complete nor a partial XMLTV answer may publish rows from a superseded lineup.
         if !usesPerChannelLiveTVGuide, !result.isEmpty, let indexedCatalog,
            !(try await client.guideLineupStillMatches(indexedCatalog)) {
             throw CancellationError()
@@ -738,8 +729,6 @@ extension IPTVProvider: ExternalPlaybackProviding {
             throw ExternalPlayerError.unsupportedSource
         }
         let delivery = try await client.delivery(itemID)
-        // App-link APIs do not carry arbitrary HTTP headers. Never silently drop
-        // authentication, referer or user-agent requirements, or export the proxy.
         guard delivery.headers.isEmpty, ExternalPlayerURL.isSupportedMediaURL(delivery.url, player: player) else {
             throw ExternalPlayerError.unsupportedSource
         }
@@ -781,8 +770,6 @@ private actor IPTVPlaybackSessions {
     }
     private let client: IPTVClient
     private let configuration: URLSessionConfiguration?
-    /// Per-account pooled playback HTTP client so channel switches reuse DNS, TCP sockets,
-    /// and TLS session tickets on the same IPTV origin without sharing state across accounts.
     private var sharedPlaybackHTTP: IPTVHTTP?
     private var lastWarmedAt: TimeInterval?
     private var warmupTask: Task<Void, Never>?
@@ -810,9 +797,6 @@ private actor IPTVPlaybackSessions {
         return http
     }
 
-    /// Probes configured IPTV server origins in parallel (0 stream slots) on bare origins without
-    /// credentials or redirects to rank by RTT, keep the fastest healthy server's TCP/TLS
-    /// connection warm, and pre-authenticate account-based providers before the first channel tune.
     func warmConnection() async {
         guard !isClosed, !Task.isCancelled else { return }
         if warmupTask == nil {

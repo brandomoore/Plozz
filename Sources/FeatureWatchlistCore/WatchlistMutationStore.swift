@@ -48,8 +48,6 @@ public struct WatchlistMutation: Codable, Hashable, Sendable {
     public var nextAttemptAt: Date?
     public var phase: WatchlistMutationPhase
     public var lastFailureClass: WatchlistMutationFailureClass?
-    /// Target identity plus destination account/user scope. Optional for state
-    /// written before destination-scoped confirmations existed.
     public var confirmationIdentity: String?
     public var deliveryID: UUID?
     public var writePolicyVersion: Int?
@@ -107,22 +105,12 @@ public struct WatchlistDestinationReconciliationState: Codable, Hashable, Sendab
     public var explicitRemovalPending: Bool
     public var observedAbsenceAfterRemoval: Bool
     public var lastConfirmedAt: Date?
-    /// What this destination was last confirmed to hold, and the identity it was
-    /// confirmed under. Without this the queue has no memory that a destination
-    /// already agrees, so every identity refresh re-sends the whole watchlist.
-    /// Optional so records written before this existed still decode.
     public var lastConfirmedState: WatchlistDesiredState?
     public var lastConfirmedIdentity: String?
-    /// An exact target read found a protected non-planning entry. It settles
-    /// replay of this Add, but never establishes prior planning membership.
     public var preservedAdd: Bool?
-    /// A successful read observed a previously confirmed add missing. Kept until
-    /// durable local intent records the removal so overlapping refreshes can
-    /// report the same signal rather than consuming it.
     public var nativeRemovalObservedAt: Date?
-    /// First post-removal read that still found the title present. A second,
-    /// later read is required before treating that as a native re-add because
-    /// provider watchlists can remain eventually consistent after a delete.
+    /// Provider lists can still show a deleted title. Require a second, later read before
+    /// treating it as a native re-add.
     public var nativeAdditionCandidateReadAt: Date?
 
     public init(
@@ -251,8 +239,6 @@ public struct WatchlistNativeObservationRequest: Sendable {
     public let localDesiredState: WatchlistDesiredState
     public let confirmationIdentity: String?
     public let nativeReadStartedAt: Date?
-    /// True only when capabilities plus current binding/identity evidence make
-    /// this destination a real target. Existing queued/prior state also targets.
     public let isEligibleTarget: Bool
 
     public init(
@@ -399,12 +385,8 @@ public actor DurableWatchlistMutationStore {
                     writePolicyVersion: request.writePolicyVersion,
                     createdAt: now
                 )
-            // Re-enqueueing is not the same as changing your mind. A periodic
-            // sync sweep re-offers every entry it already knows about; blindly
-            // resetting retry state there wiped every backoff, cooldown and
-            // authentication park on each wave, so a disconnected or
-            // rate-limited destination was hammered forever. Only a genuinely
-            // new intent — a different desired state — earns a clean slate.
+            // Periodic sweeps enqueue unchanged intents too. Resetting retries on every
+            // enqueue bypasses rate limits and authentication waits.
             let isNewIntent = existing.map { $0.desiredState != request.desiredState }
                 ?? true
             let targetChanged = existing.map {
@@ -428,13 +410,10 @@ public actor DurableWatchlistMutationStore {
                 mutation.phase = .queued
                 mutation.lastFailureClass = nil
             } else if recoverFailure {
-                // Current intent explicitly re-offered to a corrected writer.
-                // Preserve attempts/cooldown; consume the recovery durably once.
                 mutation.updatedAt = now
                 mutation.phase = .queued
                 mutation.lastFailureClass = nil
             } else if targetChanged, mutation.phase == .waitingForIdentity {
-                // Better ids arrived, so the reason it was parked may be gone.
                 mutation.updatedAt = now
                 mutation.nextAttemptAt = nil
                 mutation.phase = .queued
@@ -442,11 +421,6 @@ public actor DurableWatchlistMutationStore {
             }
             mutationsByKey[key] = mutation
 
-            // Removal bookkeeping and the durable confirmation share this record.
-            // Queueing an add used to clear the whole thing, which threw away the
-            // memory of what the destination already holds — so the next resync
-            // saw no confirmation, queued the write again, and the watchlist
-            // re-sent itself indefinitely instead of settling.
             if request.desiredState == .absent {
                 var reconciliation = state.reconciliationStates[key] ?? .init()
                 reconciliation.preservedAdd = nil
@@ -460,9 +434,6 @@ public actor DurableWatchlistMutationStore {
                 reconciliation.observedAbsenceAfterRemoval = false
                 reconciliation.nativeRemovalObservedAt = nil
                 reconciliation.nativeAdditionCandidateReadAt = nil
-                // Keep the record only for what outlives this queue entry. A
-                // plain add records nothing, so it must not leave one behind —
-                // the map has to track the watchlist, not every write ever made.
                 state.reconciliationStates[key] =
                     reconciliation.lastConfirmedState == nil ? nil : reconciliation
             }
@@ -470,14 +441,9 @@ public actor DurableWatchlistMutationStore {
         state.mutations = mutationsByKey.values.sorted { $0.key < $1.key }
     }
 
-    /// Counts confirmations rejected purely because the identity fingerprint
-    /// moved. A steady stream means identity is churning between launches, which
-    /// would silently re-send the whole watchlist every session.
     public private(set) var staleIdentitySuppressions = 0
     public private(set) var forgottenConfirmations = 0
 
-    /// Whether a destination is already known to hold `desiredState` for this
-    /// target under the same identity, making a write a no-op.
     public func isAlreadyConfirmed(
         _ key: WatchlistMutationKey,
         desiredState: WatchlistDesiredState,
@@ -493,8 +459,6 @@ public actor DurableWatchlistMutationStore {
             staleIdentitySuppressions += 1
             return false
         }
-        // A pending removal is unfinished business regardless of what was last
-        // confirmed, so never suppress a write while one is outstanding.
         return !reconciliation.explicitRemovalPending
     }
 
@@ -508,10 +472,6 @@ public actor DurableWatchlistMutationStore {
         return isAlreadyConfirmed(key, desiredState: desiredState, target: target, confirmationIdentity: confirmationIdentity)
     }
 
-    /// Drop confirmations for titles the watchlist no longer tracks.
-    ///
-    /// The map is keyed by (alias, destination), so without this it would grow
-    /// with every title ever watchlisted rather than with the watchlist itself.
     @discardableResult
     public func forgetConfirmations(
         profileID: String,
@@ -542,12 +502,6 @@ public actor DurableWatchlistMutationStore {
         destinationID: WatchlistDestinationID? = nil,
         desiredState: WatchlistDesiredState? = nil
     ) -> [WatchlistMutation] {
-        // Selected by index rather than by filtering and sorting the whole
-        // array. `WatchlistMutation` is a large struct, so the old form copied
-        // every pending mutation twice per call — with a few hundred queued and
-        // the scheduler draining continuously, copying them dominated the app's
-        // CPU time. `limit` is tiny, so an insertion-select is O(n · limit) and
-        // copies only what it returns.
         let capacity = max(0, limit)
         guard capacity > 0 else { return [] }
         var chosen: [Int] = []
@@ -613,8 +567,6 @@ public actor DurableWatchlistMutationStore {
         reconciliation.lastConfirmedIdentity =
             mutation.confirmationIdentity ?? mutation.target.identityFingerprint
         if mutation.desiredState == .present {
-            // An add settles any pending-removal bookkeeping, but the
-            // confirmation itself is kept so a later resync knows to stay quiet.
             reconciliation.explicitRemovalPending = false
             reconciliation.observedAbsenceAfterRemoval = false
             reconciliation.nativeRemovalObservedAt = nil
@@ -643,14 +595,6 @@ public actor DurableWatchlistMutationStore {
         }
     }
 
-    /// Push back **every** pending mutation for one destination.
-    ///
-    /// A destination-wide rejection (notably HTTP 429) is a property of the
-    /// destination, not of the title that happened to be first in the queue.
-    /// Backing off only that one title lets the rest of the queue march straight
-    /// into the same limit, which is what turned a 19-title Plex sync into a
-    /// self-sustaining retry storm. Only ever pushes an attempt later, never
-    /// earlier, so it cannot shorten an existing backoff.
     @discardableResult
     public func deferDestination(
         _ destinationID: WatchlistDestinationID,
@@ -749,13 +693,6 @@ public actor DurableWatchlistMutationStore {
         return keys.count
     }
 
-    /// Park every still-queued mutation for a destination that just reported it
-    /// is not authenticated.
-    ///
-    /// Like a rate limit, missing authentication is a fact about the destination,
-    /// not about one title — without this, a disconnected tracker is contacted
-    /// once per queued title (observed: 73 pointless Trakt calls). `resume`
-    /// un-parks them by phase, so this stays symmetric with reconnecting.
     @discardableResult
     public func parkDestinationForAuthentication(
         _ destinationID: WatchlistDestinationID
@@ -821,9 +758,6 @@ public actor DurableWatchlistMutationStore {
                 state.mutations[index].target = target
                 changed = true
             }
-            // Only better ids can change whether a destination can resolve this
-            // title. Re-queueing on an identical refresh meant a destination
-            // that will never resolve it was retried on every identity wave.
             if targetChanged, state.mutations[index].phase == .waitingForIdentity {
                 state.mutations[index].phase = .queued
                 state.mutations[index].nextAttemptAt = nil
@@ -1006,8 +940,6 @@ public actor DurableWatchlistMutationStore {
             if matchesIntent, pendingMatches,
                let identity = request.confirmationIdentity,
                !reconciliation.explicitRemovalPending {
-                // A complete, same-account read can settle work without a write,
-                // but never an intent that changed after that read began.
                 reconciliation.lastConfirmedAt = now
                 reconciliation.lastConfirmedState = request.localDesiredState
                 reconciliation.preservedAdd = nil
@@ -1018,11 +950,6 @@ public actor DurableWatchlistMutationStore {
                 changed = true
             }
 
-            // Removal bookkeeping is transient; the confirmation of what a
-            // destination holds is not. Clearing the whole record here erased
-            // that memory on every native import, so the next resync re-sent
-            // the entire watchlist. Keep the confirmation, drop only the
-            // bookkeeping.
             if reconciliation.explicitRemovalPending
                 || reconciliation.observedAbsenceAfterRemoval
                 || reconciliation.nativeRemovalObservedAt != nil
@@ -1037,8 +964,6 @@ public actor DurableWatchlistMutationStore {
             results.append(.init(key: key, observation: observation))
         }
 
-        // Observation bookkeeping is not a semantic tombstone. Drop obsolete
-        // confirmed states once no queued mutation or absence boundary needs them.
         state.mutations = mutationsByKey.values.sorted { $0.key < $1.key }
         let liveKeys = Set(mutationsByKey.keys)
         let obsolete = state.reconciliationStates.filter {

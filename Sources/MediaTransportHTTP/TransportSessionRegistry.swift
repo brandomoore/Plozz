@@ -5,8 +5,6 @@ import CoreNetworking
 import FoundationNetworking
 #endif
 
-/// A single managed ephemeral session: the `URLSession` plus the delegate
-/// object that stays alive for the session's lifetime.
 final class TransportSession: @unchecked Sendable {
     let key: TransportSessionKey
     let session: URLSession
@@ -95,16 +93,12 @@ final class TransportSession: @unchecked Sendable {
         } else {
             seconds = 5
         }
-        // An unrepresentably distant retry date remains blocked for this session.
         let deadline = ContinuousClock.now.advanced(by: .seconds(min(seconds, 31_536_000_000)))
         lifecycleLock.withLock {
             retryAfter = max(retryAfter ?? deadline, deadline)
         }
     }
 
-    /// Cancels all outstanding tasks immediately and invalidates the
-    /// session. Use when the key's credential/trust is being replaced and
-    /// in-flight requests must not be allowed to complete.
     func invalidateAndCancel() {
         lifecycleLock.lock()
         guard acceptsNewTasks else {
@@ -116,9 +110,6 @@ final class TransportSession: @unchecked Sendable {
         lifecycleLock.unlock()
     }
 
-    /// Lets outstanding tasks finish, then invalidates. Use for graceful
-    /// shutdown (e.g. app backgrounding) where an in-flight read shouldn't
-    /// be torn down mid-response.
     func finishTasksAndInvalidate() {
         lifecycleLock.lock()
         guard acceptsNewTasks else {
@@ -155,13 +146,6 @@ private final class URLSessionTaskBox: @unchecked Sendable {
     }
 }
 
-/// Hands out one ephemeral `URLSession` per ``TransportSessionKey`` and
-/// nothing more — no session, auth state, cookie, or cache is ever reused
-/// across two keys that differ in *any* dimension (account, credential
-/// revision, origin, trust revision, or role).
-///
-/// An `actor` so concurrent callers (a scanner and a playback reader firing
-/// at once) can't race on the backing dictionary.
 public actor TransportSessionRegistry {
     private enum SessionIdentity: Hashable {
         case account(TransportSessionKey)
@@ -177,39 +161,16 @@ public actor TransportSessionRegistry {
     private var sessions: [SessionIdentity: TransportSession] = [:]
     private let testProtocolClasses: [AnyClass]
 
-    /// Max simultaneous connections one managed session opens to its host.
-    ///
-    /// The parallel share scanner (`ShareScanner`) runs a pool of independent
-    /// listers (default 4) that all share ONE scanner-role session per account.
-    /// SMB needs a separate socket per lister because its client is serial per
-    /// connection — but HTTP has no such limit: a single `URLSession` is built
-    /// to fan concurrent requests across a per-host connection pool. Capping
-    /// this at 1 would silently serialize the whole scan onto one connection
-    /// (making a WebDAV first-scan ~Nx slower than the equivalent SMB walk), so
-    /// we allow enough connections to cover the scan pool plus a little headroom
-    /// for an overlapping interactive read. Each playback reader has at most one
-    /// active range request; independent preview readers retain their own cursors.
     static let maxConnectionsPerHost = 6
 
     public init() {
         self.testProtocolClasses = []
     }
 
-    /// Test-only seam: installs additional `URLProtocol` classes (e.g. a
-    /// loopback/stub protocol) on every ephemeral session this registry
-    /// creates, so integration tests can exercise the real challenge/
-    /// redirect delegate without a real network. Never used by production
-    /// call sites.
-    ///
     init(testProtocolClasses: [AnyClass]) {
         self.testProtocolClasses = testProtocolClasses
     }
 
-    /// Returns the existing session for `key` if one is live, or creates a
-    /// brand-new ephemeral one. Two calls with an *equal* key intentionally
-    /// share the same session (that's not "reuse across a dimension" — the
-    /// key hasn't changed); two calls whose keys differ in any field always
-    /// get distinct sessions, because they're distinct dictionary entries.
     func session(
         for key: TransportSessionKey,
         credential: WebDAVCredential,
@@ -230,8 +191,8 @@ public actor TransportSessionRegistry {
         return created
     }
 
-    /// Delivery grants never share cookies, credentials or a certificate override
-    /// with the DAV session, including a redirect that returns to its origin.
+    /// Delivery grants must stay isolated from DAV cookies, credentials and certificate
+    /// overrides even when a redirect returns to the DAV origin.
     func mediaSession(for sourceKey: TransportSessionKey, origin: TransportOrigin) throws -> TransportSession {
         let identity = SessionIdentity.media(source: sourceKey, origin: origin)
         if let existing = sessions[identity] { return existing }
@@ -249,23 +210,16 @@ public actor TransportSessionRegistry {
         return created
     }
 
-    /// Immediately cancels and removes the session for `key`, if any.
     public func invalidate(_ key: TransportSessionKey) {
         invalidateAll { $0 == key }
     }
 
-    /// Cancels and removes every session whose key matches `predicate` —
-    /// e.g. every session for a given `accountID` when an account is
-    /// removed, regardless of which origins/roles/revisions it spun up.
     public func invalidateAll(where predicate: (TransportSessionKey) -> Bool) {
         for key in Array(sessions.keys) where predicate(key.sourceKey) {
             sessions.removeValue(forKey: key)?.invalidateAndCancel()
         }
     }
 
-    /// Gracefully invalidates and drops every managed session (e.g. on app
-    /// termination/backgrounding). Uses `finishTasksAndInvalidate` so
-    /// in-flight reads complete rather than being cut off mid-response.
     public func drainAll() {
         for session in sessions.values {
             session.finishTasksAndInvalidate()
@@ -273,9 +227,6 @@ public actor TransportSessionRegistry {
         sessions.removeAll()
     }
 
-    /// Current count of live sessions — test/diagnostic use only, so tests
-    /// can assert session-key separation without reaching into private
-    /// state.
     public var liveSessionCount: Int { sessions.count }
 
     private func makeSession(
@@ -288,17 +239,12 @@ public actor TransportSessionRegistry {
             throw TransportError.invalidOrigin(reason: "session key is not an HTTP endpoint")
         }
         let configuration = URLSessionConfiguration.ephemeral
-        // Belt-and-suspenders on top of `.ephemeral`: explicit, so the
-        // no-reuse guarantee doesn't silently depend on a platform default
-        // that could change.
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
-        // Allow the shared scanner session to parallelize across the scan pool;
-        // see `maxConnectionsPerHost`. (Was 1, which serialized WebDAV scans.)
         configuration.httpMaximumConnectionsPerHost = Self.maxConnectionsPerHost
         if !testProtocolClasses.isEmpty {
             configuration.protocolClasses = testProtocolClasses

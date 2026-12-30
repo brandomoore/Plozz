@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 
-/// Older requests cannot overwrite a newer answer in the current authorization scope.
 @MainActor
 public final class NavigationLibraryDiscovery {
     private var nextRequest = 0
@@ -23,7 +22,8 @@ public final class NavigationLibraryDiscovery {
             from: accounts, expectedAccountIDs: expectedAccountIDs
         )
         guard !Task.isCancelled, request > publishedRequest, isCurrent() else { return nil }
-        // Starting a cancellable Settings refresh must not invalidate a live shell request.
+        // Advance the token only on publication so a cancelled Settings refresh cannot
+        // invalidate a pending shell request.
         publishedRequest = request
         navigation.updateContentLibraries(
             discovery.libraries,

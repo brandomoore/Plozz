@@ -17,7 +17,6 @@ public struct PublicMetaDBWatchlistSelection: Codable, Equatable, Sendable {
     }
 }
 
-/// Consent is local to this device and profile; synchronized credentials alone grant no writes.
 struct PublicMetaDBWatchlistStore {
     let defaults: UserDefaults
     let namespace: String?

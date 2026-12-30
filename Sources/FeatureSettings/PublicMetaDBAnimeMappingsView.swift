@@ -204,7 +204,6 @@ private struct PublicMetaDBAnimeReviewView: View {
         GroupedSettingsPage(title: "Review anime mapping", backIdentifier: "publicmetadb.anime.review.back") {
             SettingsSectionGroup("Logical season \(String(mapping.seasonNumber)) · TMDB \(String(mapping.tmdbID))") {
                 if let name = mapping.seasonName { Text(verbatim: name) }
-                // The immutable reviewed array has no editable per-row state.
                 ForEach(Array(mapping.chunks.enumerated()), id: \.offset) { _, chunk in
                     PublicMetaDBAnimeChunkLabel(chunk: chunk, anchorID: mapping.tmdbID)
                 }

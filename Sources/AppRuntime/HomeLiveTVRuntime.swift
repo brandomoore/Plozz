@@ -21,8 +21,6 @@ public enum HomeLiveTVRuntime {
         }
     }
 
-    /// Hydrates only the small local metadata file. Never creates
-    /// LiveTVCatalogStorage, initializes portable sync, or touches a provider.
     public static func model(profileID: String) -> HomeLiveTVModel {
         if let model = models[profileID] { return model }
         let model = HomeLiveTVModel(profileID: profileID, store: HomeLiveTVSnapshotStore(
@@ -34,23 +32,19 @@ public enum HomeLiveTVRuntime {
 
     static func applyPortableStateChange(_ notification: Notification, to model: HomeLiveTVModel) -> Bool {
         guard notification.object as? String == model.profileID else { return false }
-        // Channel-ID migrations must be republished by this profile's catalog owner.
         model.publish(.empty)
         model.cancelRequest()
         return true
     }
 
     static func approvalContext(for profileID: String, profiles: ProfilesModel, isAuthorized: Bool) -> LiveTVSourceApprovalContext? {
-        // An unreadable roster supplies a display-only fallback with no durable identity.
         guard isAuthorized, profiles.activeProfileID == profileID,
               profiles.profiles.contains(where: { $0.id == profileID }) else { return nil }
         return LiveTVSourceApprovalContext(profiles: profiles)
     }
 
-    /// Runtime Plex override revisions are deliberately ephemeral. A durable
-    /// card scope uses persisted account credential revisions instead. The
-    /// source-approval identity separately fences the selected Plex Home user.
-    /// No token (or token-derived hash) enters the persisted scope.
+    /// Plex Home override revisions are temporary. Use persisted credential revisions and
+    /// separate viewer approval, never tokens or their hashes, in the saved card scope.
     public static func authorizationID(
         profileID: String, accounts: AccountsProvidersModel?
     ) -> String? {
@@ -62,8 +56,6 @@ public enum HomeLiveTVRuntime {
         let key = ObjectIdentifier(accounts)
         var credentialIDs = Set<String>()
         for account in active where account.server.provider != .mediaShare && account.server.provider != .silo {
-            // Credential resolvers already cache local reads. Never memoize a
-            // positive credential presence after it has been removed or locked.
             guard accounts.tokenResolver(account.id)?.isEmpty == false else {
                 authorizations[key] = nil
                 return nil
@@ -131,7 +123,6 @@ public enum HomeLiveTVRuntime {
                preferences.organization.hiddenReason(channelID: route.channelID, metadata: metadata) != nil {
                 return false
             }
-            // Older cached IPTV cards have no classification to evaluate.
             if card.organizationMetadata == nil, route.accountID == nil,
                preferences.organization.hasVisibilityRules {
                 return false
@@ -199,7 +190,6 @@ private struct HomeLiveTVScope: ViewModifier {
             .environment(\.isPreparingHomeLiveTV, current.approval != nil && current.serverAuthorizationID != nil
                          && presentedIdentity != current && !model.snapshot.channels.isEmpty)
             .environment(\.openHomeLiveTV, { route in
-                // Recheck local authority at the press, not only at last paint.
                 refresh()
                 guard isAuthorized(), model.request(route, in: snapshot(for: identity)) else { return }
                 if !navigate() { model.cancelRequest() }

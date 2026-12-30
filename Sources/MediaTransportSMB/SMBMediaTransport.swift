@@ -76,8 +76,8 @@ public struct SMBMediaTransportAdapter: MediaTransportAdapter, Sendable {
             throw MediaTransportError.unsupportedCapability("minimum SMB 3 dialect")
         }
         if configuration.options.requiresEncryption {
-            // The pinned SMB client does not expose negotiated encryption state,
-            // so Plozz cannot honestly enforce a required-encryption policy yet.
+            // The SMB client does not expose negotiated encryption state, so it cannot
+            // verify a required-encryption policy.
             throw MediaTransportError.unsupportedCapability("SMB encryption policy")
         }
         if configuration.options.requiresSigning,
@@ -223,8 +223,6 @@ private final class SMBMediaTransportSession: MediaTransportSession, @unchecked 
         case .timeout:
             return true
         case .transport(let code):
-            // mapSMBError preserves raw NTSTATUS values, including missing-file
-            // and auth errors. Only connection/session loss retires their reuse.
             guard code >= 0x80000000 else { return true }
             return isSMBSessionLossStatus(code)
         default:
@@ -232,12 +230,6 @@ private final class SMBMediaTransportSession: MediaTransportSession, @unchecked 
         }
     }
 
-    /// A root `stat` over the live SMB session. SMB is stateful — session id,
-    /// tree id, signing keys and file ids are all bound to the TCP session, and
-    /// `SMBClientBackend.connect` refuses to run twice — so a dropped socket can
-    /// NOT be healed in place the way NFS's stateless handles allow. Reporting
-    /// the death here is the recovery: the registry evicts this session and the
-    /// adapter builds a fresh, fully re-authenticated one.
     func isHealthy() async -> Bool {
         do {
             _ = try await backend.stat(path: rootPath)
@@ -335,9 +327,6 @@ private final class SMBMediaTransportFileSystem: MediaTransportFileSystem, @unch
                 return try entry.remoteEntry(relativePath: path)
             }
         } catch {
-            // Some servers don't implement FileAllInformation. Its read-only
-            // share mode can also conflict with an existing writer. Fall back
-            // to ordinary playback metadata, never to a synthesized revision.
             switch mapSMBError(error) {
             case .unsupportedCapability, .transport(code: 0xC0000002), .transport(code: 0xC0000003), // not implemented / invalid info class
                  .transport(code: 0xC000000D), .transport(code: 0xC0000010), // invalid parameter / device request
@@ -426,8 +415,8 @@ struct SMBBackendEntry: Sendable, Equatable {
         self.changeToken = changeToken
     }
 
-    /// Keep the raw 100 ns FILETIMEs for comparison. `Date` is only for the
-    /// existing playback stat contract; at modern dates it loses low-order bits.
+    /// Converting modern 100 ns FILETIME values to `Date` loses low bits that can distinguish
+    /// file revisions.
     init?(
         name: String, regularFile: Bool, fileIndex: UInt64, changeTime: UInt64,
         lastWriteTime: UInt64, creationTime: UInt64, endOfFile: UInt64
@@ -858,8 +847,6 @@ private final class SMBCursorIsolatedFileByteSource:
                     let lost = mayReconnect && channels[cursorID]?.id == entry.id && isLostSMBReadChannel(error)
                     await discard(entry, for: cursorID)
                     guard lost, !isClosed, !Task.isCancelled else { throw mapSMBError(error) }
-                    // The cursor survived suspension but its SMB session didn't. The factory
-                    // revalidates the original file before replaying this same byte range once.
                     mayReconnect = false
                     HandoffDiagnostics.emit("smb read reconnect error=\(mapSMBError(error))")
                 }

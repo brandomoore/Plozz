@@ -1,10 +1,7 @@
 import Foundation
 
-/// Facts read from the active rendition, never copied from the original file
-/// or inferred from a requested quality/codec preference.
 public struct PlaybackStreamDetails: Equatable, Sendable {
     public var metadata: MediaSourceMetadata
-    /// HLS variant's advertised bitrate, not measured network throughput.
     public var declaredBitrate: Double?
 
     public init(metadata: MediaSourceMetadata = .init(), declaredBitrate: Double? = nil) {

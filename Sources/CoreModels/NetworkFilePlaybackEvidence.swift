@@ -1,7 +1,7 @@
 import Foundation
 
-/// Closed-vocabulary evidence for one network-file playback attempt. Never store
-/// request URLs, validator values, response bodies, or server error messages.
+/// Never record request URLs, validators, response bodies or server error messages in playback
+/// evidence.
 public struct NetworkFilePlaybackEvidence: Codable, Equatable, Sendable {
     public enum Stage: String, Codable, Sendable { case resolve, read, engine }
     public enum Prefix: String, Codable, Sendable {
@@ -111,8 +111,6 @@ public struct NetworkFilePlaybackEvidence: Codable, Equatable, Sendable {
     }
 }
 
-/// One resolver invocation or byte read, never shared across speculative reads,
-/// retries, accounts or playback attempts. Delegates may finish on another queue.
 public final class NetworkFileRequestCapture: @unchecked Sendable {
     @TaskLocal public static var current: NetworkFileRequestCapture?
     private let lock = NSLock()

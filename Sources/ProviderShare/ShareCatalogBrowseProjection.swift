@@ -3,13 +3,6 @@ import SQLite3
 import CoreModels
 import MetadataKit
 
-/// Catalog-backed projection for one live share-directory listing.
-///
-/// The live browser owns hierarchy and availability. This helper resolves files
-/// and adds logical catalog entities only when persisted path evidence proves a
-/// one-to-one identity. Unproven folders keep their navigation and may borrow
-/// artwork from structurally matching catalog content. Queries are batched and
-/// bounded; no network work occurs here.
 struct ShareCatalogBrowseProjection {
     private struct AssetRow {
         var relPath: String
@@ -138,10 +131,6 @@ struct ShareCatalogBrowseProjection {
         return result
     }
 
-    /// Known mixed/unclassified content keeps folder navigation. Identity uses
-    /// the retained catalog, not scan stamps: starting or cancelling maintenance
-    /// must not turn an established title back into a folder. Newly added files
-    /// remain reachable through the title's explicit file-browser route.
     private func loadProjectionSafeFolderPaths(_ paths: [String]) -> Set<String> {
         guard !paths.isEmpty else { return [] }
         var result = Set<String>()
@@ -218,8 +207,6 @@ struct ShareCatalogBrowseProjection {
         evidence: FolderEvidence,
         associatedMovieNFOGroups: Set<String>
     ) -> String? {
-        // A title folder need only contain one movie, not every copy of that
-        // movie elsewhere on the share. Its explicit file route stays local.
         guard evidence.movieCount == evidence.assetCount,
               evidence.movieGroupCount == 1,
               evidence.nullMovieGroupCount == 0,
@@ -241,8 +228,6 @@ struct ShareCatalogBrowseProjection {
             && evidence.nullMovieKeyCount == 0
             && evidence.movieKey == folderKey
             && !folderName.isEmpty
-        // The indexed file owns the identity. Folder labels can use a different
-        // release year, including numeric titles such as "300 (2006)".
         let parsedFolder = ShareMediaParser.parseMovie(stem: folderName, parentFolder: nil)
         let normalizedFolderTitle = ShareCatalogID.seriesKey(fromTitle: folderName)
         let parsedFolderTitle = ShareCatalogID.seriesKey(fromTitle: parsedFolder.title)
@@ -390,8 +375,6 @@ struct ShareCatalogBrowseProjection {
         return result
     }
 
-    /// A physical season folder is promoted only when it contains the complete
-    /// catalog season, not a disc/release subset of that season.
     private func loadCompleteSeasonRoots(_ candidates: [SeasonCandidate]) -> [SeasonCandidate: Bool] {
         guard !candidates.isEmpty else { return [:] }
         var result: [SeasonCandidate: Bool] = [:]
@@ -477,8 +460,6 @@ struct ShareCatalogBrowseProjection {
         return item
     }
 
-    /// Appearance is not proof of complete contents. Keep the raw folder identity
-    /// and action so pending scans and unclassified extras stay fully browsable.
     private static func decoratingFolder(_ live: MediaItem, with catalog: MediaItem) -> MediaItem {
         let placement: ArtworkPlacement = catalog.kind == .season ? .seasonPoster : .poster
         let posterReferences = catalog.artworkReferences(for: placement)
@@ -520,8 +501,6 @@ struct ShareCatalogBrowseProjection {
                 ))
             }
         }
-        // The catalog resolver already applied provider enablement. Preserve its
-        // attribution without recasting external artwork as a library selection.
         let liveURLs = [
             live.posterURL, live.seriesPosterURL, live.backdropURL,
             live.heroBackdropURL, live.fallbackArtworkURL, live.logoURL

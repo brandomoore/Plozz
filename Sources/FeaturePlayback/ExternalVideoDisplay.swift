@@ -45,8 +45,6 @@ public final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDeleg
     }
 }
 
-/// Only the frontmost eligible player owns the non-interactive display. The
-/// scene never becomes key and never creates a second playback session.
 @MainActor @Observable
 final class ExternalVideoDisplay {
     static let shared = ExternalVideoDisplay()
@@ -89,8 +87,8 @@ extension View {
     }
 }
 
-/// A scene can disappear when the device sleeps without the cable being unplugged.
-/// Only bridge that gap for the same wired output, never the phone speaker or a new route.
+/// Sleep can disconnect the scene without unplugging the cable. Continue playback only on the same
+/// wired output.
 struct WiredDisplayContinuation {
     private var outputID: String?
 
@@ -182,8 +180,8 @@ struct ExternalVideoSurface<Picture: View>: View {
     }
 }
 
-// On iOS 27 the manifest alone no longer connects an external scene. Keep the
-// registration in the device hierarchy even while its picture is elsewhere.
+// On iOS 27 the manifest alone cannot connect an external scene. Registration must stay in the
+// device hierarchy even when video moves off-device.
 @available(iOS 27, *)
 private struct ExternalDisplayRegistration: UIViewControllerRepresentable {
     let player: UUID

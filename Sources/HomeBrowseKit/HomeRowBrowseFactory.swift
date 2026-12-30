@@ -66,7 +66,6 @@ public enum HomeRowBrowseFactory {
                !readsList || showsCatalog || shelf.section.items.allSatisfy(\.locallyValidatedPlayableSource) {
                 preview = shelf.section.items
             } else {
-                // A merged preview cannot be attributed to just the remaining sources.
                 preview = []
             }
             return renewable(HomeRowBrowseModel(
@@ -190,12 +189,9 @@ public enum HomeRowBrowseFactory {
             isContinueWatching = section.id == "continueWatching"
                 || row.choice.serverRow?.section.kind == .continueWatching
             isNextUp = section.id == "nextUp" || row.choice.serverRow?.section.kind == .nextUp
-            // Collection-cover shape reflects its artwork and cover preference,
-            // not the special presentation of a history or collection-member rail.
             if CollectionCoverLayout.isCollectionGroup(section.items) {
                 style = section.style
             } else if section.id != "continueWatching" {
-                // The Home rail's explicit shape does not change its destination grid.
                 style = .poster.forMediaGroup(section.items)
             }
             title = section.title

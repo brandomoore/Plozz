@@ -4,9 +4,6 @@ import CoreUI
 import FeaturePlayback
 import SwiftUI
 
-/// This node stays mounted when controls hide; it never creates a player.
-///
-/// Drawn as VOD's top bar: one glass group beside the separate close button.
 struct PlozziOSLivePresentationControls: View {
     let context: LiveChannelPresentationContext
     @StateObject private var pictureInPicture = PlozziOSPictureInPictureController()
@@ -60,9 +57,6 @@ struct PlozziOSLivePresentationControls: View {
         }
     }
 
-    /// Leaving the app moves live video into a Picture in Picture window only
-    /// while it is playing inline, with the setting on. A radio channel has no
-    /// picture to show, and a paused or multiview player has nothing to carry on.
     private var automaticStartEligible: Bool {
         context.automaticPictureInPictureEnabled && context.permitsExternalPresentation && context.intendsPlayback
             && !context.isAudioOnly

@@ -31,8 +31,6 @@ public enum UpcomingHomeCategory: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// An announced release, not a promise that the media is in a server library.
-/// `item` is always the real title used by the existing detail navigation.
 public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
     public let id: String
     public let titleKey: String
@@ -43,7 +41,6 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
     public var interests: Set<UpcomingInterest>
     public let episodes: [UpcomingEpisode]
     public let regionCode: String?
-    // Scoped to this season/day batch, not the series. The calendar keeps every episode.
     private var excludedHomeNumbers: Set<Int>?
 
     public init(
@@ -205,7 +202,6 @@ public enum UpcomingReleaseBuilder {
         for release in releases {
             let key = release.kind == .digital ? "\(release.titleKey)|digital" : release.id
             if var existing = merged[key] {
-                // Prefer provider history over saved/requested metadata, regardless of arrival order.
                 if !existing.interests.contains(.watching), release.interests.contains(.watching) {
                     existing.item = release.item
                 }
@@ -284,7 +280,6 @@ public struct UpcomingHomeReleases: Sendable {
     private let limit: Int
 
     public var upcoming: [UpcomingRelease] { releases(including: UpcomingHomeCategory.all) }
-    // Previously saved custom collection sources may still reference Coming Soon.
     public var comingSoon: [UpcomingRelease] { releases(including: [.movies, .seriesPremieres, .seasonPremieres]) }
 
     public func sourceItems(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) -> [MediaItem] {
@@ -310,7 +305,6 @@ public struct UpcomingHomeReleases: Sendable {
             return release.homeRelease(now: now)
         }
         candidates = eligible.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }.filter { release in
-            // Excluding premieres must not surface episode two of a show that hasn't premiered.
             let isNext = seenTitles.insert(release.titleKey).inserted
             return isNext || release.homeCategory != .otherEpisodes
         }
@@ -326,7 +320,6 @@ public struct UpcomingHomeReleases: Sendable {
         return result
     }
 
-    /// Date-only listings have no broadcast time: recheck on entering and leaving their local air day.
     public func nextEpisodeBoundary(
         after now: Date, including categories: Set<UpcomingHomeCategory>, calendar: Calendar = .current
     ) -> Date? {

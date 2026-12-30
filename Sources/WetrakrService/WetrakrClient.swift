@@ -62,7 +62,6 @@ actor WetrakrRequestGate {
     }
 
     private func scope(clientID: String, accessToken: String?, application: Bool = false) -> String {
-        // Opaque storage keys only; neither these fingerprints nor credentials are logged.
         WatchlistReconciliationIdentity.credential(
             (application ? "app" : "credential") + "\u{0}" + clientID + "\u{0}" + (accessToken ?? "")
         )
@@ -100,7 +99,6 @@ actor WetrakrRequestGate {
             .flatMap(Self.httpDate).map { max(0, $0.timeIntervalSince(serverNow)) }
         let delay: TimeInterval
         if daily {
-            // X-Quota-Reset is a duration, not a Unix timestamp.
             let midnight = (floor(serverNow.timeIntervalSince1970 / 86_400) + 1) * 86_400
             let reset = seconds(response, "X-Quota-Reset") ?? (midnight - serverNow.timeIntervalSince1970)
             delay = min(86_400, max(1, reset, retry ?? 0))

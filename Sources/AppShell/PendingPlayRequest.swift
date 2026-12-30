@@ -3,22 +3,6 @@ import Observation
 import TopShelfKit
 import CoreModels
 
-/// A Top Shelf deep link (`plozz://item/<id>`) waiting for the signed-in UI to
-/// open it.
-///
-/// This exists as its own object purely so it can be passed **by reference**.
-/// The obvious shape — a `String?` on `AppState`, threaded down as a
-/// `Binding` — makes every view that stores the binding a subscriber of the
-/// source, so each publish invalidates it whether or not the value moved.
-/// Measured on the Apple TV: `HomeTab.body` re-evaluated 1,619 times in 50
-/// seconds while the id stayed `nil` the entire time, rebuilding its
-/// `NavigationStack` and every pushed destination on each pass, until the
-/// watchdog terminated the app.
-///
-/// A stored `let` reference to this object is stable across `body` passes, so
-/// intermediate views (`MainTabView`, `HomeTab`) can carry it without becoming
-/// subscribers. Only the small leaf that reads ``request`` — the deep-link
-/// router — is invalidated, and its body is empty.
 @MainActor
 @Observable
 public final class PendingPlayRequest {
@@ -52,7 +36,6 @@ public final class PendingPlayRequest {
     @ObservationIgnored private let isAuthorized: @MainActor () -> Bool
     @ObservationIgnored private let currentScope: @MainActor (String) -> Scope?
 
-    /// Keep locked-profile links queued without waking navigation or playback.
     public var request: Request? { isAuthorized() ? pendingRequest : nil }
 
     public convenience init(isAuthorized: @escaping @MainActor () -> Bool = { true }) {
@@ -88,7 +71,6 @@ public final class PendingPlayRequest {
 
     func scope(for home: String) -> Scope? { currentScope(home) }
 
-    /// Bind a cold-start request only once the authorized Home scope is ready.
     func beginMedia(_ expected: Request, scope: String) -> Scope? {
         guard request == expected, let current = currentScope(scope) else { return nil }
         if let mediaScope, mediaScope != current {
@@ -99,12 +81,10 @@ public final class PendingPlayRequest {
         return current
     }
 
-    /// Still valid after consumption (a chooser or deferred player handoff).
     func allowsPresentation(_ expected: Request, scope: String) -> Bool {
         latestID == expected.id && mediaScope?.home == scope && isAuthorized() && currentScope(scope) == mediaScope
     }
 
-    /// A completed fetch cannot consume a newer action, even for the same title.
     public func consume(_ expected: Request) -> Bool {
         guard request == expected else { return false }
         pendingRequest = nil

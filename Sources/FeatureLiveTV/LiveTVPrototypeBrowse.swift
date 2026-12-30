@@ -241,7 +241,6 @@ struct PrototypeBrowser: View {
                 guideWidth = new
                 timeline.pageWidth = PrototypeLayout.timelineWidth(for: new)
                 timeline.pageSeconds = PrototypeLayout.viewportSeconds(for: new)
-                // Keep the same programme time at the leading edge.
                 let seconds = (old > 0 ? timeline.offset : timelineOffset)
                     / PrototypeLayout.timelineX(1, for: old > 0 ? old : new)
                 let adjustedOffset = max(0, PrototypeLayout.timelineX(seconds.isFinite ? seconds : 0, for: new))
@@ -266,7 +265,6 @@ struct PrototypeBrowser: View {
             guideHours = PrototypeLayout.hoursCoveringTimelineOffset(timelineOffset, for: guideWidth)
         }
         .onChange(of: timelineOffset, initial: true) { _, value in
-            // Now, guide time and bookmarks move the guide from outside.
             if abs(timeline.offset - value) >= 1 {
                 guideHours = max(guideHours, PrototypeLayout.hoursCoveringTimelineOffset(value, for: guideWidth))
                 timeline.offset = value
@@ -327,7 +325,6 @@ struct PrototypeBrowser: View {
                 restrictDirectionalEntry = true
                 railActive = false
                 if isRestoringFocus, target == returnTarget {
-                    // Native focus can land before the restoration task starts.
                     if restoresPlaybackFocus { resetTimelineToNow() }
                     focusRestored(restoreFocusRequest)
                 }
@@ -335,8 +332,6 @@ struct PrototypeBrowser: View {
         }
         #if os(iOS)
         .onChange(of: selectedRowID) { _, row in
-            // A tapped cell is already on screen; only follow selections made
-            // elsewhere (search, playback return) so the guide stays put.
             guard row != confirmedFocus?.rowID else { return }
             scrollID = row
             if let row { uikitGuide.scrollTo(row, anchor: .center) }
@@ -393,8 +388,6 @@ struct PrototypeBrowser: View {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, serverGuideWork.begin(scheduled) else { return }
             let guideRequest = scheduled.window
-            // Block by block, so extending the guide fetches only the new hours
-            // instead of re-requesting the whole span as one partly loaded chunk.
             var blockStart = guideRequest.from
             let force = appliedPreparationRevision != scheduled.preparationRevision
             while blockStart < guideRequest.to, !Task.isCancelled {
@@ -513,9 +506,6 @@ struct PrototypeBrowser: View {
         )
     }
 
-    /// Listings are loaded for the six-hour block being viewed and the blocks
-    /// either side, not the whole browsable span, so a long guide keeps a
-    /// bounded amount of data live and each move loads only what it reaches.
     private var dataRange: DateInterval {
         let step = Self.guideStepSeconds
         let end = guideStart.addingTimeInterval(guideSpan)
@@ -583,7 +573,6 @@ struct PrototypeBrowser: View {
         pendingFocus = nil
     }
 
-    /// On touch, the last thing tapped is the selection the info bar shows.
     private var touchSelection: PrototypeBrowseFocus? {
         #if os(iOS)
         confirmedFocus
@@ -640,7 +629,6 @@ struct PrototypeBrowser: View {
         guard !Task.isCancelled else { return }
         if confirmedFocus != fallback {
             HandoffDiagnostics.emit("LIVE_TV event=guideFocusRestore result=unconfirmed")
-            // A failed handoff must not strand directional focus on the sidebar.
             restrictDirectionalEntry = false
         }
         railActive = false
@@ -666,8 +654,6 @@ struct PrototypeBrowser: View {
 
     private var guideSpan: TimeInterval { TimeInterval(guideHours) * 3_600 }
 
-    /// Adds the next six hours once the viewer is within a screen of the end,
-    /// so listings are requested before they are reached.
     private static func extendGuideIfNeeded(at offset: CGFloat, width: CGFloat, hours: Binding<Int>) {
         let span = TimeInterval(hours.wrappedValue) * 3_600
         guard width > 0, span < PrototypeLayout.maximumTimelineSpanSeconds else { return }
@@ -678,8 +664,6 @@ struct PrototypeBrowser: View {
             hours.wrappedValue + Int(Self.guideStepSeconds / 3_600))
     }
 
-    /// Moves the rows and the owner's committed offset together, so a pending
-    /// scroll commit can't restore where the guide was.
     private func setTimelineOffset(_ offset: CGFloat) {
         timeline.offset = offset
         timelineOffset = offset
@@ -768,11 +752,9 @@ struct PrototypeTimeRuler: View {
                 let tickWidth = geometry.size.width * 1_800 / PrototypeLayout.viewportSeconds(for: width)
                 let ticks = visibleTicks(tickWidth: tickWidth)
                 HStack(spacing: 0) {
-                    // Only labels around the visible time are built; the rest is space.
                     Color.clear.frame(width: CGFloat(ticks.lowerBound) * tickWidth)
                     ForEach(ticks, id: \.self) { tick in
                         let time = start.addingTimeInterval(TimeInterval(tick * 1_800))
-                        // Midnight carries the new day's name.
                         Text(time, format: calendar.startOfDay(for: time) == time
                             ? .dateTime.weekday(.abbreviated).hour().minute()
                             : .dateTime.hour().minute())
@@ -794,7 +776,6 @@ struct PrototypeTimeRuler: View {
                 trailingStrength: horizontalFade.trailing
             )
             .overlay(alignment: .leading) {
-                // Once browsing leaves today, the day stays pinned at the start.
                 if let visibleDay, !isLoading {
                     Text(visibleDay, format: .dateTime.weekday(
                         PrototypeLayout.isCompact(width) ? .abbreviated : .wide))
@@ -821,7 +802,6 @@ struct PrototypeTimeRuler: View {
         .foregroundStyle(palette.primaryText)
     }
 
-    /// Half-hour ticks from a screen before the visible time to a screen after it.
     private func visibleTicks(tickWidth: CGFloat) -> Range<Int> {
         let count = Int(span / 1_800)
         guard tickWidth > 0, count > 0 else { return 0..<0 }
@@ -831,7 +811,6 @@ struct PrototypeTimeRuler: View {
         return lower..<min(count, first + perScreen * 2 + 1)
     }
 
-    /// The day at the visible timeline's leading edge, when it isn't today.
     private var visibleDay: Date? {
         let seconds = timelineOffset / PrototypeLayout.timelineX(1, for: width)
         let leading = start.addingTimeInterval(seconds.isFinite ? TimeInterval(seconds) : 0)
@@ -849,8 +828,6 @@ struct PrototypeTimeRuler: View {
 
 struct PrototypeNowMarker: View {
     #if os(iOS)
-    // Small enough to sit inside the touch ruler, under its times, instead of
-    // hanging down over the first row.
     static let size = CGSize(width: 12, height: 7)
     static let rulerOffset: CGFloat = 0
     #else
@@ -867,7 +844,6 @@ struct PrototypeNowMarker: View {
 
     var body: some View {
         GeometryReader { geometry in
-            // Use the row's time scale, not the ruler's in-flight presentation width.
             let x = timelineWidth * now.timeIntervalSince(start) / viewportSeconds - timelineOffset
             if x >= 0, x <= geometry.size.width {
                 Image(systemName: "arrowtriangle.down.fill")
@@ -875,7 +851,6 @@ struct PrototypeNowMarker: View {
                     .foregroundStyle(palette.primaryText)
                     .frame(width: Self.size.width, height: Self.size.height)
                     .shadow(color: .black.opacity(contrast == .increased ? 0.95 : 0.65), radius: 1, y: 1)
-                    // The guide animates its origin. Don't interpolate this local offset a second time.
                     .transformEffect(CGAffineTransform(translationX: x - Self.size.width / 2, y: 0))
             }
         }
@@ -958,7 +933,6 @@ struct PrototypeGuideRow: View {
     var openLibraryItem: ((LibraryChannelItem) -> Void)?
     var focusPolicy: LiveTVGuideRowFocusPolicy?
     var horizontalNavigation: () -> Void = {}
-    /// What the viewer picked by touch, which has no focus to show it with.
     var selectedTarget: PrototypeBrowseFocus?
     var selectForPreview: (() -> Void)?
     @ScaledMetric(relativeTo: .subheadline) private var scaledRowHeight: CGFloat = PrototypeLayout.rowHeight
@@ -976,8 +950,6 @@ struct PrototypeGuideRow: View {
 
     private func isFocusDisabled(_ target: PrototypeBrowseFocus) -> Bool {
         #if os(iOS)
-        // Directional-entry gates exist for the remote; disabling cells here
-        // would silently swallow taps after the toolbar or search had focus.
         return false
         #else
         if railActive { return returnTarget != target }
@@ -1016,8 +988,6 @@ struct PrototypeGuideRow: View {
                     maximumOffset: PrototypeLayout.maximumTimelineOffset(for: width, span: span),
                     horizontalNavigation: horizontalNavigation
                 ) {
-                    // Only programmes near the viewport are built. A lazy stack
-                    // can't be used: focus can't move to cells it hasn't made.
                     HStack(spacing: 0) {
                         ForEach(timelineItems) { item in
                             if let slot = item.slot {
@@ -1116,9 +1086,6 @@ struct PrototypeGuideRow: View {
         let width: CGFloat
     }
 
-    /// The row's slots within a screen either side of the visible one, with
-    /// the rest collapsed into spacers. The window moves a screen at a time,
-    /// so scrolling rebuilds rows only when it crosses into the next screen.
     private var timelineItems: [TimelineItem] {
         let slots = LiveTVGuideTimeline.slots(programs: programs, from: start, to: start.addingTimeInterval(span))
         guard timeline.pageWidth > 0 else {
@@ -1128,9 +1095,6 @@ struct PrototypeGuideRow: View {
         var windowEnd = start.addingTimeInterval(Double(timeline.page + 3) * viewportSeconds)
         #if os(tvOS)
         if timeline.atLeadingEdge, !railActive, focusPolicy?.usesNativeNavigation == false {
-            // Vertical browsing stays at Now. Keep one offscreen candidate
-            // for the first horizontal move, not two extra screens of menus.
-            // Spatial navigation, VoiceOver and focus handoffs keep their window.
             let visibleEnd = start.addingTimeInterval(viewportSeconds)
             windowEnd = slots.first(where: { $0.start >= visibleEnd })?.end ?? visibleEnd
         }
@@ -1139,7 +1103,6 @@ struct PrototypeGuideRow: View {
         var skipped: CGFloat = 0
         for slot in slots {
             let nearby = slot.end > windowStart && slot.start < windowEnd
-            // The current programme is where vertical moves and restoration land.
             let current = slot.start <= now && now < slot.end
             if nearby || current {
                 if skipped > 0 {
@@ -1172,9 +1135,6 @@ struct PrototypeGuideRow: View {
             tune()
             #endif
         } label: {
-            // Fill the proposed button bounds. Freezing a second copy of the
-            // timeline width inside the native label centers it at the *new*
-            // width while its station is still moving.
             Color.clear.frame(height: rowHeight).overlay(alignment: .leading) {
                 PrototypeGuideGap(channelName: channel.name, height: rowHeight)
                     #if os(iOS)
@@ -1241,8 +1201,6 @@ struct PrototypeGuideRow: View {
         PrototypeLayout.timelineWidth(for: width)
     }
 
-    /// Touch selects the info bar and starts the channel's inline preview.
-    /// Explicit Watch and the remote's Select still open fullscreen.
     private func activate(_ program: LiveTVPrototypeProgram) {
         if program.end <= now, let replay, channel.canReplay(program, at: now) {
             replay(program)
@@ -1477,25 +1435,16 @@ struct PrototypeGuideGap: View {
     }
 }
 
-/// The guide's live horizontal position. Rows and the ruler observe it
-/// directly, so a scroll frame reaches only them instead of re-rendering the
-/// whole guide; the owner's binding is committed once scrolling settles.
 @MainActor
 @Observable
 final class PrototypeTimelineScroll {
     var offset: CGFloat { didSet { updatePage() } }
-    /// Which screen-width of the timeline the leading edge is on. Rows build
-    /// their cells around it, so they rebuild per screen rather than per frame.
     private(set) var page = 0
     private(set) var atLeadingEdge = true
-    /// The visible timeline's width; zero builds every cell.
     @ObservationIgnored var pageWidth: CGFloat = 0 { didSet { updatePage() } }
-    /// Programme time one page spans.
     @ObservationIgnored var pageSeconds: TimeInterval = 0 { didSet { updatePage() } }
-    /// Which six-hour block the leading edge is in; guide listings load around it.
     private(set) var block = 0
     @ObservationIgnored var settled: ((CGFloat) -> Void)?
-    /// Called on every scroll a row makes, while it is still moving.
     @ObservationIgnored var moved: ((CGFloat) -> Void)?
     @ObservationIgnored private var commit: Task<Void, Never>?
 
@@ -1514,7 +1463,6 @@ final class PrototypeTimelineScroll {
         if nextBlock != block { block = nextBlock }
     }
 
-    /// Records a scroll made in a row and commits it after the movement stops.
     func scrolled(to value: CGFloat) {
         offset = value
         moved?(value)
@@ -1534,8 +1482,6 @@ final class PrototypeTimelineScroll {
     }
 }
 
-/// Reads the live offset in its own view, keeping the dependency out of the
-/// caller's body.
 struct PrototypeTimelineReader<Content: View>: View {
     let timeline: PrototypeTimelineScroll
     @ViewBuilder let content: (CGFloat) -> Content
@@ -1543,10 +1489,6 @@ struct PrototypeTimelineReader<Content: View>: View {
     var body: some View { content(timeline.offset) }
 }
 
-/// Each virtualized row keeps its station outside the horizontal scroller.
-/// Only the focused/dragged row publishes movement; followers never feed back.
-/// Per-frame values stay out of this view's body so scrolling never rebuilds
-/// the row's programmes.
 private struct PrototypeSynchronizedTimeline<Content: View>: View {
     let timeline: PrototypeTimelineScroll
     let isFocusedRow: Bool

@@ -2,20 +2,6 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Reads AniList's Planning list and applies local watchlist changes only
-/// to absent or planning entries; playback and history have separate rules.
-///
-/// Anime-only by construction rather than by a special case: ``resolve(_:)``
-/// answers `nil` unless the title carries an AniList or MyAnimeList id, and the
-/// reconciler already treats an unresolvable target as "this destination has
-/// nothing to say about this title". So watchlisting Dune never touches AniList,
-/// and watchlisting Frieren does — without anywhere in the app having to hold an
-/// opinion about what counts as anime.
-///
-/// That only became possible once ``WatchlistExternalID`` learned the anime
-/// namespaces. The identity layer had carried AniList/MAL/AniDB ids all along;
-/// the watchlist target was dropping them on the way through, which is why this
-/// destination could not previously be written at all.
 public actor AniListWatchlistDestination:
     WatchlistDestination, WatchlistReconciliationScopedApplying {
     public nonisolated let id: WatchlistDestinationID
@@ -25,14 +11,8 @@ public actor AniListWatchlistDestination:
         } ?? "disconnected"
         return id.rawValue + "#" + identity
     }
-    /// No IMDb/TMDb/TVDb: AniList cannot look a title up by them, and offering an
-    /// identity it cannot use would only mint bindings that resolve to nothing.
-    ///
-    /// AniDB **is** accepted even though AniList's API has no AniDB lookup,
-    /// because ``AnimeIDMapper`` translates it — and that matters more than it
-    /// sounds. Jellyfin and Plex anime libraries (Shoko especially) usually tag
-    /// only AniDB, so without this the destination would decline nearly every
-    /// anime the viewer actually owns while appearing to work.
+    /// AniList cannot look up AniDB IDs directly, but AnimeIDMapper translates them for
+    /// libraries that supply no other anime ID.
     public nonisolated let capabilities = WatchlistDestinationCapabilities(
         readable: true,
         writable: true,
@@ -44,8 +24,6 @@ public actor AniListWatchlistDestination:
     private let client: AniListClient
     private let tokenStore: AniListTokenStoring
     private let activation: TrackerActivationStore
-    /// The viewer's AniList user id, needed to read or delete a list entry.
-    /// Resolved once and kept: it cannot change without the token changing too.
     private var cachedUserID: Int?
     private var cachedUserCredentialIdentity: String?
 
@@ -84,10 +62,6 @@ public actor AniListWatchlistDestination:
     public func resolve(
         _ target: WatchlistMutationTarget
     ) async throws -> WatchlistDestinationBinding? {
-        // Series only. AniList lists anime films too, but they are catalogued as
-        // their own works and a film in the viewer's library rarely carries an
-        // AniList id — so a movie reaching here is far more likely to be a
-        // mismatch than a genuine anime film.
         guard target.kind == .series else { return nil }
         guard let external = target.externalIDs.first(where: {
             capabilities.globalIdentityNamespaces.contains($0.namespace)
@@ -170,8 +144,6 @@ public actor AniListWatchlistDestination:
         } catch AppError.unauthorized {
             throw WatchlistDestinationError.authenticationRequired
         } catch AppError.rateLimited(let retryAfter) {
-            // Answering a throttle with more requests is the one response
-            // guaranteed to make it worse; this parks the whole destination.
             throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
         } catch {
             throw WatchlistDestinationError.transient
@@ -216,8 +188,6 @@ public actor AniListWatchlistDestination:
         } catch AppError.unauthorized {
             throw WatchlistDestinationError.authenticationRequired
         } catch AppError.rateLimited(let retryAfter) {
-            // Answering a throttle with more requests is the one response
-            // guaranteed to make it worse; this parks the whole destination.
             throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
         } catch {
             throw WatchlistDestinationError.transient
@@ -247,9 +217,6 @@ public actor AniListWatchlistDestination:
               ) else {
             throw WatchlistDestinationError.transient
         }
-        // English where the viewer's catalogue would use it, romaji otherwise —
-        // this is only a presentation fallback for a title the library has not
-        // matched, so the readable one wins.
         let title = media.title?.english ?? media.title?.romaji
         guard let entry = WatchlistDestinationEntry(
             kind: .series,
@@ -317,8 +284,6 @@ extension AniListWatchlistDestination: DroppedShowDestination {
         }
     }
 
-    /// Marks the anime Dropped, or puts a dropped one back on Watching
-    /// (Planning when nothing has been watched).
     public func applyDropped(
         _ dropped: Bool, to binding: WatchlistDestinationBinding, expectedReconciliationScope: String
     ) async throws {

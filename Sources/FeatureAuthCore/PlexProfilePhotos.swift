@@ -3,7 +3,6 @@ import CoreNetworking
 import Foundation
 import ProviderPlex
 
-/// Fetches cosmetic identities without switching Plex users or granting playback access.
 @MainActor
 package enum PlexProfilePhotos {
     package static func refresh(
@@ -69,7 +68,8 @@ package enum PlexProfilePhotos {
             }
         }
 
-        // A server-scoped token can be refused by plex.tv. That is not proof of removal.
+        // plex.tv can reject a server-scoped token even when the profile photo still
+        // exists.
         @MainActor func restoreSaved(includeHome: Bool) async throws {
             for (source, url) in saved(account: account, profiles: profiles)
                 where (source.homeUserID != nil ? includeHome : needsSavedAccountPhoto) && requested?.contains(source) != false {

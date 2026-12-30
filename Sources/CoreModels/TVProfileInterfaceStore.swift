@@ -2,17 +2,14 @@
 import Foundation
 import OSLog
 
-/// tvOS restarts the app with a different defaults domain when the system user
-/// changes. Keep the existing settings stores and cloud paths reading that domain,
-/// but restore the household's interface choices before building any view models.
+/// tvOS switches defaults domains and restarts the app on system user changes. Restore household
+/// interface settings before constructing view models.
 @MainActor
 final class TVProfileInterfaceStore {
     nonisolated static let storageKey = "com.plozz.profiles.interface.v1"
     private static let pendingKey = storageKey + ".pending"
     private static let logger = Logger(subsystem: "com.plozz.app", category: "profiles")
 
-    // Deliberately independent of cross-device transfer. TV navigation and
-    // density belong here; account grants, cached content and Top Shelf do not.
     private static let baseKeys = [
         NavigationStyle.storageKey, "com.plozz.navigationLibraryLayout", "preventsAccidentalExit",
         NavigationStyleSettingsStore.discoverInSearchKey, "com.plozz.homeLibraryVisibility",
@@ -26,8 +23,8 @@ final class TVProfileInterfaceStore {
         DetailPageSettingsStore.baseKey, LibraryPresentationSettingsStore.storageKey, "com.plozz.musicLandingLayout"
     ]
 
-    // A missing entry can still migrate from another user's legacy defaults.
-    // An empty array is an explicit reset and must win over a stale local value.
+    // An empty array explicitly resets the setting. Only an absent entry permits migration from
+    // another user's defaults.
     private typealias Settings = [String: [NSObject]]
     private var saved: [String: Settings] = [:]
     private var keys: [String: [String: String]] = [:]
@@ -73,8 +70,8 @@ final class TVProfileInterfaceStore {
                 guard !pending.contains(key) else { continue }
                 let local = defaults.object(forKey: key) as? NSObject
                 guard let entry = saved[profile.id]?[base] else {
-                    // After a household erase, another system user's old defaults
-                    // must not seed the new household a second time.
+                    // After a household erase, another system user's stale
+                    // defaults must not seed the replacement household.
                     if migrated && local != nil { defaults.removeObject(forKey: key) }
                     continue
                 }
@@ -130,7 +127,6 @@ final class TVProfileInterfaceStore {
                 defaults.removeObject(forKey: Self.pendingKey)
             }
         } catch {
-            // Do not let an older household value undo a failed edit on relaunch.
             if pending != changed {
                 pending = changed
                 defaults.set(changed.sorted(), forKey: Self.pendingKey)

@@ -5,7 +5,6 @@ import FeatureLiveTVCore
 import Foundation
 import Observation
 
-/// One activation's server-backed channels. Standalone playlist grants are never inferred.
 @MainActor @Observable
 final class MacLiveCatalog: AuthenticatedHTTPResourceResolving {
     private weak var root: MacLibrary?
@@ -157,7 +156,6 @@ final class MacLiveCatalog: AuthenticatedHTTPResourceResolving {
         guard current(), !loaded() else { return }
         do {
             let snapshot = try await preview(from: owner, source: source)
-            // A full guide may have arrived while this source's bounded preview was loading.
             guard current(), !loaded() else { return }
             try await publish(snapshot, from: owner, source: source)
         } catch {
@@ -224,7 +222,6 @@ final class MacLiveCatalog: AuthenticatedHTTPResourceResolving {
         if let problem = status.guideFailure ?? status.failure { throw problem }
     }
 
-    // Rendering reads activation state only. Selection rechecks secure storage.
     private func displayProvider(_ id: String) -> LiveTVAuthorizedServerProvider? {
         guard let owner = root?.source(id), !owner.liveTVHidden, owner.liveTV?.supportsPlayback == true,
               let kind = LiveTVPrototypeSource(rawValue: owner.provider.kind.rawValue),

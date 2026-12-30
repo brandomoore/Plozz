@@ -40,8 +40,8 @@ enum PlaybackAudioOutputReader {
     }
 
     private static func connection(_ port: AVAudioSession.Port) -> PlaybackDiagnostics.AudioOutput.Label? {
-        // Port names and UIDs can contain personal device names. Only fixed types
-        // cross this boundary; channel counts cannot establish Atmos or speakers.
+        // Port names and UIDs can reveal personal device names. Report only fixed port
+        // types.
         switch port {
         case .HDMI: .format("HDMI")
         case .airPlay: .format("AirPlay")

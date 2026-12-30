@@ -1,18 +1,7 @@
 import Foundation
 import CoreModels
 
-/// The accumulated, provenance-carrying result of running an item through the
-/// ``MetadataEnrichmentPipeline``.
-///
-/// Every value is a ``SourcedValue`` so the exact provider that supplied it is
-/// retained for the Step 2/3 provenance + sourced-field priority path — the pipeline
-/// never launders attribution. Artwork the pipeline may need for two different
-/// screens (home hero vs detail backdrop) is kept as an **ordered candidate set**
-/// (``backdropCandidates``) so a single provider response serves both without a
-/// second search.
 public struct MetadataEnrichment: Sendable, Equatable, Codable {
-    /// Strong external ids keyed by canonical namespace (`Imdb`, `Tvdb`, `Tmdb`,
-    /// `AniList`, `Mal`, …), each with the source that resolved it.
     public var externalIDs: [String: SourcedValue<String>]
     public var title: SourcedValue<String>?
     public var overview: SourcedValue<String>?
@@ -23,37 +12,25 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
     public var episodeStillURL: SourcedValue<URL>?
     public var bannerURL: SourcedValue<URL>?
     public var score: SourcedValue<Double>?
-    /// Ordered wide-backdrop candidates, best first. Retained as a set (not one URL)
-    /// so both ``homeHero`` and ``detailBackdrop`` can be served from one response.
     public var backdropCandidates: [SourcedValue<URL>]
-    /// A series-level upcoming-episode schedule (Step 8). Self-sourced (it carries
-    /// its own ``UpcomingEpisode/source``), so it is stored directly rather than as a
-    /// ``SourcedValue``. Filled only when a caller requests ``MetadataField/nextAiringEpisode``.
     public var upcomingEpisode: UpcomingEpisode?
-    /// Every known future episode, oldest first, when the provider lists more than
-    /// the next one (TheTVDB). Empty for single-next providers (AniList, TVmaze).
     public var upcomingEpisodes: [UpcomingEpisode]
-    /// Calendar-only completeness: true includes successful empty listings;
-    /// false means the attempted listing was unavailable and must remain retryable.
+    /// An empty calendar can be a successful lookup. False means the listing is unavailable and
+    /// must remain retryable.
     public var calendarScheduleAvailable: Bool?
-    /// A full calendar listing, unlike AniList's single next-episode answer.
     public var calendarScheduleComplete: Bool?
     public var calendarScheduleNotFound: Bool?
-    /// Billed cast, best-first, independent of the crew groups.
     public var cast: SourcedValue<[MediaPerson]>?
     public var directors: SourcedValue<[MediaPerson]>?
     public var writers: SourcedValue<[MediaPerson]>?
     public var producers: SourcedValue<[MediaPerson]>?
     public var composers: SourcedValue<[MediaPerson]>?
-    /// Complete scoped credit evidence, including roles the server already supplies.
-    /// Supports cross-source portrait reconciliation without replacing server credits.
     public var creditReferences: SourcedValue<[MediaPerson]>?
     public var studios: SourcedValue<[String]>?
     public var originalLanguage: SourcedValue<String>?
     public var seriesStatus: SourcedValue<MediaSeriesStatus>?
     public var catalogSeasonCount: SourcedValue<Int>?
     public var catalogEpisodeCount: SourcedValue<Int>?
-    /// The provider-stated release cadence, when reported. Never inferred.
     public var cadence: AirCadence?
 
     public init(
@@ -123,18 +100,12 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
             && catalogSeasonCount == nil && catalogEpisodeCount == nil
     }
 
-    /// The best backdrop for the full-bleed home hero (the top-ranked candidate).
     public var homeHero: SourcedValue<URL>? { backdropCandidates.first }
 
-    /// The backdrop for the detail page. Prefers a *second, distinct* candidate so
-    /// the two screens don't show the identical image when more than one exists;
-    /// falls back to the top candidate when only one is available.
     public var detailBackdrop: SourcedValue<URL>? {
         backdropCandidates.count >= 2 ? backdropCandidates[1] : backdropCandidates.first
     }
 
-    /// Every ``MetadataField`` this enrichment currently supplies. Drives the
-    /// pipeline's "stop once all requested fields are filled" decision.
     public var filledFields: Set<MetadataField> {
         var fields: Set<MetadataField> = []
         for key in externalIDs.keys { fields.insert(.providerID(key)) }
@@ -148,13 +119,8 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
         if !backdropCandidates.isEmpty {
             fields.formUnion([.backdropURL, .homeHero, .detailBackdrop])
         }
-        // A schedule request wants the whole upcoming run, so the single next
-        // episode is only a partial answer and the field stays open for a provider
-        // that can list. This matters most for anime: AniList leads that chain and
-        // reports an absolute episode number with no season, which can't be placed
-        // in a season's rail — leaving the field open lets TVmaze, which numbers
-        // per season, still be asked. When no provider can list, every one is tried
-        // once (`triedForField` prevents repeats) and the singular survives.
+        // AniList's next episode has an absolute number but no season. Keep the schedule
+        // request open for a provider that can place episodes in a season.
         if !upcomingEpisodes.isEmpty || calendarScheduleComplete == true { fields.insert(.nextAiringEpisode) }
         if cast != nil { fields.insert(.cast) }
         if directors != nil { fields.insert(.directors) }
@@ -169,12 +135,6 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
         return fields
     }
 
-    /// Folds newly-resolved values from `other` into this accumulator, **filling
-    /// only fields that are still empty** and are not in `present` (values the
-    /// caller already knows from a higher-priority local/server source). Because the
-    /// pipeline visits providers in configured priority order, the first provider to
-    /// supply a field wins — so this is a monotonic, priority-respecting merge that
-    /// never demotes an earlier, higher-priority value.
     public mutating func fillMissing(
         from other: MetadataEnrichment,
         skipping present: Set<MetadataField> = []
@@ -202,14 +162,9 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
         fill(&seriesStatus, from: other.seriesStatus, field: .seriesStatus, present: present)
         fill(&catalogSeasonCount, from: other.catalogSeasonCount, field: .catalogSeasonCount, present: present)
         fill(&catalogEpisodeCount, from: other.catalogEpisodeCount, field: .catalogEpisodeCount, present: present)
-        // Banner and score have no dedicated MetadataField (bonus art/metadata);
-        // still first-writer-wins, and never blocked by `present`.
         if bannerURL == nil { bannerURL = other.bannerURL }
         if score == nil { score = other.score }
-        // Schedule: first provider (in configured order) to report a next episode
-        // wins, mirroring the priority-respecting merge used for fields above.
         if !present.contains(.nextAiringEpisode) {
-            // Only a complete listing can supersede another provider's failed calendar request.
             if other.calendarScheduleAvailable == true,
                calendarScheduleAvailable != false || other.calendarScheduleComplete == true {
                 calendarScheduleAvailable = true
@@ -224,10 +179,6 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
                 upcomingEpisode = other.upcomingEpisode
                 cadence = other.cadence
             } else if !other.upcomingEpisodes.isEmpty, upcomingEpisodes.isEmpty {
-                // A provider that lists the whole run supersedes one that reported
-                // only the next episode. Its singular is taken too: the list and the
-                // next episode must describe the same source, or a per-season run
-                // would be paired with an absolute-numbered next episode.
                 upcomingEpisodes = other.upcomingEpisodes
                 upcomingEpisode = other.upcomingEpisode ?? upcomingEpisode
                 cadence = other.cadence ?? cadence
@@ -236,8 +187,6 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
                 cadence = other.cadence
             }
         }
-        // Keep the first non-empty candidate set (one response serves both screens),
-        // unless the caller already has a backdrop from a higher-priority source.
         if backdropCandidates.isEmpty,
            !present.contains(.backdropURL),
            !other.backdropCandidates.isEmpty {

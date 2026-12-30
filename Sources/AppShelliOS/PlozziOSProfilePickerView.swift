@@ -6,8 +6,6 @@ import SwiftUI
 import CoreUI
 import UIKit
 
-/// Keeps selection and authorization in one presentation, including while Plex
-/// checks the current PIN requirement. Only a completed selection closes it.
 struct PlozziOSProfileSelectionView: View {
     let appModel: PlozziOSAppModel
     var onSelectionStarted: () -> Void = {}
@@ -34,8 +32,6 @@ struct PlozziOSProfileSelectionView: View {
             || appModel.plexHomeUsers.pendingPlexPINRequest != nil
     }
 
-    // A live Plex check blocks Home, but isn't a reason to move the avatar
-    // onto a PIN page. Keep an already-presented local PIN in place when chained.
     private var isCheckingOnPicker: Bool {
         pendingTap == nil && selectedProfileID != nil && !hasPresentedAuthorization
             && appModel.parentalSwitch == nil && appModel.lockedSwitch == nil
@@ -93,8 +89,6 @@ struct PlozziOSProfileSelectionView: View {
                     return
                 }
                 onSelectionStarted()
-                // Activation changes recency immediately; keep the tapped
-                // tile in place through verification and cancellation.
                 profileOrder = displayedProfiles.map(\.id)
                 selectionAllowsManagement = !appModel.managementRequiresParentalPIN
                 selectedProfileID = profile.id
@@ -127,8 +121,6 @@ struct PlozziOSProfileSelectionView: View {
         .background { AppBackground(palette: palette).ignoresSafeArea() }
         .background {
             if let tap = pendingTap {
-                // Commit the tile transform before synchronous profile activation
-                // can occupy the main thread. Don't wait for the animation to end.
                 ProfilePickerPresentationObserver(startsDuringPresentation: false) {
                     guard pendingTap == tap else { return }
                     pendingTap = nil
@@ -144,8 +136,6 @@ struct PlozziOSProfileSelectionView: View {
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.48), value: presentsAuthorization)
         .onChange(of: presentsAuthorization) { _, presented in
-            // Home can become ready after authorization finishes. Keep the last
-            // PIN screen in place until the host dismisses this picker.
             if presented { hasPresentedAuthorization = true }
         }
         .onChange(of: selectionCompleted) { _, completed in
@@ -157,31 +147,12 @@ struct PlozziOSProfileSelectionView: View {
     }
 }
 
-/// "Who's watching?" — the one screen for choosing a profile, and for changing
-/// or adding one.
-///
-/// Used both at launch and as the switcher reached from Settings, so switching
-/// looks the same wherever you start. That mirrors the tvOS picker, which has
-/// always carried Add and Edit alongside the tiles.
-///
-/// Editing has two ways in, because touch has no focused-tile affordance to hang
-/// an Edit button on: **long-press a profile**, or turn on **Edit Profiles** and
-/// tap. The first is fast, the second is findable.
 struct PlozziOSProfilePickerView: View {
     let profiles: [Profile]
     let activeProfileID: String
     let onSelect: (Profile) -> Void
-    /// Supplied only when profile management is authorized. Its presence turns
-    /// on Add and Edit at launch as well as in the switcher.
-    ///
-    /// The picker drives those flows through its OWN navigation stack instead of
-    /// handing them back to the caller. A second presentation from the same host
-    /// as this cover is the arrangement SwiftUI drops silently, and the caller
-    /// (the tab shell) already owns the Settings sheet.
     var manager: PlozziOSAppModel?
-    /// Closes the picker. `nil` at launch, where there's nothing to go back to.
     var onCancel: (() -> Void)?
-    /// Cancels only the in-flight selection, never the picker itself.
     var onCancelVerification: (() -> Void)?
     var identityNamespace: Namespace.ID?
     var selectedProfileID: String?
@@ -207,7 +178,6 @@ struct PlozziOSProfilePickerView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// What the picker has pushed on top of itself.
     private enum Route: Hashable, Identifiable {
         case add(isKids: Bool)
         case edit(profileID: String)
@@ -271,7 +241,6 @@ struct PlozziOSProfilePickerView: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     }
-                    // Retire the source tiles before revealing Home, including rows under the safe area.
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.36)) { content in
                         content.opacity(centersSelection && hasFlight ? 0 : 1)
                     }
@@ -279,7 +248,6 @@ struct PlozziOSProfilePickerView: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .accessibilityHidden(centersSelection)
                 .overlay {
-                    // An uncaptured tile moves within the grid's coordinate space.
                     if !hasFlight { centeredCaption }
                 }
             }
@@ -353,8 +321,6 @@ struct PlozziOSProfilePickerView: View {
         }
         .overlay {
             if identityNamespace != nil {
-                // Cover the navigation chrome and any grid scrolling under the home indicator
-                // with the same compositor layer. Only the flight ignores the safe area.
                 PlozziOSAvatarFlightSurface(flight: avatarFlight, selected: selectedProfileID,
                     showing: centersSelection, backdrop: UIColor(palette.backgroundBase), reduceMotion: reduceMotion)
                     .accessibilityHidden(true)
@@ -381,7 +347,6 @@ struct PlozziOSProfilePickerView: View {
         }
     }
 
-    /// Reserve the snapshot's destination without loading or drawing a second avatar.
     private struct PlozziOSCenteredProfileCaption: View {
         let profile: Profile
         let showsLock: Bool
@@ -459,9 +424,6 @@ struct PlozziOSProfilePickerView: View {
                     createsKidsProfile: isKids
                 ) {
                     self.route = nil
-                    // Close the whole picker: a brand-new profile owes its setup
-                    // pass, and that cover is presented by the root — which can't
-                    // while this one is up.
                     onCancel?()
                 }
             case let .edit(profileID):
@@ -514,8 +476,6 @@ private struct PlozziOSProfilePickerGrid: View {
                     } else if selectedProfileID == nil {
                         flight?.prepare(profileID: profile.id, avatarSize: layout.avatarSize,
                                       targetSize: identity.avatarSize, reduceMotion: reduceMotion) { width in
-                            // Render only the selected name, with a transparent background.
-                            // A window crop would carry a rectangle of the old theme behind it.
                             let renderer = ImageRenderer(content:
                                 ProfileNameLabel(profile: profile, showsLock: showsLock)
                                     .modifier(PlozziOSPickerTileCaption())
@@ -536,8 +496,6 @@ private struct PlozziOSProfilePickerGrid: View {
                             )
                             .opacity(centered ? 0 : 1)
                     ) {
-                        // If the source is clipped/unavailable, place the same
-                        // artwork at the endpoint without another photo load.
                         GeometryReader { slot in
                             let frame = staticFallback ? slot.frame(in: .global) : .zero
                             ProfileAvatarView(profile: profile, size: layout.avatarSize)
@@ -730,8 +688,6 @@ struct ProfilePickerPresentationObserver: UIViewControllerRepresentable {
                 displayLink = nil
                 return
             }
-            // A display-link callback precedes drawing. Let one frame commit
-            // the hidden starting state before starting the entrance clock.
             displayedFrames += 1
             if displayedFrames == 2 { startEntrance() }
         }
@@ -839,8 +795,6 @@ struct PlozziOSProfilePickerEntrance: ViewModifier {
         self.position = position
         self.profileCount = profileCount
         self.reduceMotion = reduceMotion
-        // Cells first realized after the entrance (scrolling a large household)
-        // are immediately available instead of waiting through offscreen slots.
         _isInteractive = State(initialValue: isPresented || reduceMotion)
     }
 
@@ -860,8 +814,6 @@ struct PlozziOSProfilePickerEntrance: ViewModifier {
             .task(id: isPresented) {
                 guard isPresented else { isInteractive = false; return }
                 guard !isInteractive else { return }
-                // Only input admission waits on a task. Avatar animations are
-                // scheduled together from the grid-reveal transaction.
                 if !reduceMotion {
                     do {
                         try await Task.sleep(for: .seconds(delay))
