@@ -77,8 +77,14 @@ schemes:
             (root / "Tests/Shared.swift").write_text("final class FocusTests: XCTestCase {\n    func testMove() {}\n}")
             folder = root / "docs/features"
             folder.mkdir(parents=True)
-            (folder / "README.md").write_text("[Example](browse.md)")
-            (folder / "browse.md").write_text("""```bash
+            (folder / "README.md").write_text("| [Browse](browse.md) | Browse titles |")
+            (folder / "browse.md").write_text("""# Browse
+
+**Goal:** Find a title.
+**Route:** Open Browse.
+**Check:** Select a title and check its details.
+
+```bash
 tools/xcbuild.sh tvos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
 tools/xcbuild.sh macos -scheme Desktop test -only-testing:DesktopTests/WindowTests/testOpen
 tools/xcbuild.sh macos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
@@ -100,7 +106,7 @@ tools/xcbuild.sh macos -scheme Desktop test -only-testing:DesktopTests/FocusTest
             (root / "project.yml").write_text("targets: {}\nschemes: {Mobile: {}}\n")
             folder = root / "docs/features"
             folder.mkdir(parents=True)
-            (folder / "README.md").write_text("[Map](listen.md)")
+            (folder / "README.md").write_text("| [Listen](listen.md) | Play music |")
             (folder / "missing.md").write_text("# Other")
             (folder / "listen.md").write_text("""# Listen
 
@@ -123,6 +129,22 @@ Mute audio.
             for expected in ("exactly once: missing.md", "unique", "missing heading", "missing check",
                              "Missing AGENTS.md route"):
                 self.assertIn(expected, errors)
+
+    def test_index_links_use_the_feature_name_in_the_first_column(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "AGENTS.md").write_text("")
+            (root / "project.yml").write_text("targets: {}\nschemes: {}\n")
+            folder = root / "docs/features"
+            folder.mkdir(parents=True)
+            (folder / "README.md").write_text("""| [Map](search.md) | Find titles |
+| Watchlist | Save titles | [Example](watchlist.md) |
+""")
+            (folder / "search.md").write_text("# Search\n")
+            (folder / "watchlist.md").write_text("# Watchlist\n")
+            errors = "\n".join(guard.check_local(root))
+            self.assertIn("search.md: link the feature by its page title", errors)
+            self.assertIn("exactly once: watchlist.md (links: 0)", errors)
 
     def test_upstream_change_or_removal_requires_review(self):
         pins = dict.fromkeys(guard.PSTACK, "old")

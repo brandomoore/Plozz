@@ -148,16 +148,25 @@ def check_local(root: Path) -> list[str]:
         errors.append("Register each surface once in the verification skill's driver table")
     folder = root / "docs/features"
     index = (folder / "README.md").read_text()
-    entries = re.findall(r"\[(Map|Example)\]\(([\w-]+\.md)\)", index)
+    entries = re.findall(r"^\| *\[([^]]+)\]\(([\w-]+\.md)\) *\|", index, re.M)
     counts = Counter(name for _, name in entries)
     pages = {p.name for p in folder.glob("*.md")} - {"README.md"}
     for name in sorted(pages | counts.keys()):
         if name not in pages or counts[name] != 1:
             errors.append(f"Index each existing feature file exactly once: {name} (links: {counts[name]})")
     ids: set[str] = set()
-    for kind, name in entries:
-        if name in pages and kind == "Map":
-            errors.extend(f"{name}: {error}" for error in check_page((folder / name).read_text(), ids, drivers))
+    for title, name in entries:
+        if name not in pages:
+            continue
+        text = (folder / name).read_text()
+        if not text.startswith(f"# {title}\n"):
+            errors.append(f"{name}: link the feature by its page title, not '{title}'")
+        # Older pages cover a single journey until their full feature is mapped.
+        if not re.search(r"^## ", text, re.M) and all(
+            f"**{field}:** " in text for field in ("Goal", "Route", "Check")
+        ):
+            continue
+        errors.extend(f"{name}: {error}" for error in check_page(text, ids, drivers))
     if not ids:
         errors.append("No mapped sub-features")
 

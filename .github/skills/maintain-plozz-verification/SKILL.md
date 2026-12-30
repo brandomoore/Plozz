@@ -6,7 +6,7 @@ description: Create or update a Plozz feature map when a user journey changes, a
 # Maintain Plozz verification
 
 **Change:** Review affected journeys across surfaces. **Audit:** Review
-every linked page, including examples, and look for missing features in
+every linked page, including partial journeys, and look for missing features in
 recent changes. For new maps, audits or process changes, start with
 [Lauren Tan's talk and pstack skills](#upstream-review).
 
@@ -24,7 +24,8 @@ Only the coordinator drives the app.
 Follow [Search](../../../docs/features/search.md): one user goal, capabilities
 with stable IDs, all entry points, actions with exact commands and observable
 outcomes, then gotchas. Include failure cases. Keep source citations in review
-notes. Index a single journey as `Example`, not `Map`.
+notes. Link the feature name directly to its page in the index. A single
+journey doesn't describe the whole feature.
 
 Write the shared expectation once. Under **Driving it with Plozz**, give
 each [surface](../plozz-verification/SKILL.md#choose-drivers) a `###` heading.
