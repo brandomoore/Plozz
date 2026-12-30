@@ -123,7 +123,7 @@ final class SeekScrubCoordinator {
     /// and `.exact` for the final settle. The `pendingSeekTarget` flag pins
     /// the on-screen position so the refresh loop can't snap the bar backward
     /// to a stale `engine.currentTime` while the seek resolves.
-    func requestSeek(to seconds: TimeInterval) {
+    func requestSeek(to seconds: TimeInterval, immediately: Bool = false) {
         let target = clampedSeekTarget(seconds)
         lastRequestedTarget = target
         requestRevision &+= 1
@@ -150,7 +150,12 @@ final class SeekScrubCoordinator {
         // target. The on-screen position + skip hint already moved above, so the
         // delay is invisible. A loop already draining picks up the new target on
         // its own, so `scheduleSeekCommit` only starts one when idle.
-        scheduleSeekCommit()
+        if immediately {
+            cancelSeekCommit()
+            if seekTask == nil { startSeekLoop() }
+        } else {
+            scheduleSeekCommit()
+        }
     }
 
     /// Classifies a committed seek's landing relative to the skippable segments so
