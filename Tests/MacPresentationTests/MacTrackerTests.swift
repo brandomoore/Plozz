@@ -1564,6 +1564,7 @@ final class MacTrackerTests: XCTestCase {
             "movie":{"title":"Fixture movie","year":2021,"ids":{"tmdb":123}}}]}
             """)
         fixture.simkl.stub(pathSuffix: "/sync/all-items/shows/plantowatch", json: #"{"shows":[]}"#)
+        fixture.simkl.stub(pathSuffix: "/sync/all-items/anime/plantowatch", json: #"{"anime":[]}"#)
         await runtime.start()
         let items = runtime.resolvedUniversalWatchlistItems(candidates: [])
         XCTAssertEqual(items.map(\.title), ["Fixture movie"])

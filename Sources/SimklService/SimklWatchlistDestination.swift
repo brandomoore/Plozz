@@ -53,6 +53,10 @@ public actor SimklWatchlistDestination:
             type: "shows",
             accessToken: token, validate: validate
         )
+        let anime = try await client.planToWatch(
+            type: "anime",
+            accessToken: token, validate: validate
+        )
         try await validate()
         let movieValues = movies.movies ?? []
         let showValues = shows.shows ?? []
@@ -70,7 +74,14 @@ public actor SimklWatchlistDestination:
                 providerOrder: $0.offset
             )
         }
-        return (movieEntries + showEntries).sorted {
+        let animeEntries = try ((anime.anime ?? []) + (anime.shows ?? [])).enumerated().map {
+            try orderedEntry(
+                kind: $0.element.animeType == "movie" ? .movie : .series,
+                from: $0.element,
+                providerOrder: showValues.count + $0.offset
+            )
+        }
+        return (movieEntries + showEntries + animeEntries).sorted {
             switch ($0.addedAt, $1.addedAt) {
             case let (left?, right?) where left != right:
                 return left > right
@@ -157,13 +168,10 @@ public actor SimklWatchlistDestination:
         }
         let ids = Self.ids(parsed.externalID)
         guard !ids.isEmpty else { throw WatchlistDestinationError.permanent }
-        let entry = SimklListMutationEntry(
-            ids: ids,
-            to: desiredState == .present ? SimklWatchlistStatus.planToWatch : nil
+        let body = Self.body(
+            ids: ids, to: desiredState == .present ? SimklWatchlistStatus.planToWatch : nil,
+            isMovie: parsed.kind == .movie
         )
-        let body = parsed.kind == .movie
-            ? SimklListMutationBody(movies: [entry], shows: nil)
-            : SimklListMutationBody(movies: nil, shows: [entry])
         let token = try accessToken()
         let validate: @Sendable () async throws -> Void = { [self] in
             guard tokenStore.authorizationGeneration == generation,
@@ -172,28 +180,61 @@ public actor SimklWatchlistDestination:
                   tokenStore.authorizationGeneration == generation else { throw AppError.unauthorized }
         }
         do {
-            let current = try await client.watchlistStatus(
-                ids: ids, isMovie: parsed.kind == .movie, accessToken: token, validate: validate
-            )
-            let isPlanned = current.list == SimklWatchlistStatus.planToWatch
-            switch desiredState {
-            case .present:
-                // Adding would move a title out of Watching, Completed, On Hold or Dropped.
-                if current.list != nil { return isPlanned ? .confirmed : .preservedNonMember }
-                try await client.addToList(body: body, accessToken: token, validate: validate)
-            case .absent:
-                guard isPlanned else { return .confirmed }
-                guard current.lastWatchedAt == nil else { return .preservedNonMember }
-                try await client.removeFromLibrary(body: body, accessToken: token, validate: validate)
+            return try await client.gate.mutations.runUnlessCancelled { [self] in
+                let current = try await currentStatus(ids: ids, target: parsed, token: token, validate: validate)
+                let isPlanned = current.list == SimklWatchlistStatus.planToWatch
+                switch desiredState {
+                case .present:
+                    // Adding would move a title out of Watching, Completed, On Hold or Dropped.
+                    if current.list != nil { return isPlanned ? .confirmed : .preservedNonMember }
+                    try await client.addToList(body: body, accessToken: token, validate: validate)
+                case .absent:
+                    guard isPlanned else { return .confirmed }
+                    if current.lastWatchedAt == nil {
+                        try await client.removeFromLibrary(body: body, accessToken: token, validate: validate)
+                    } else {
+                        // Removing a planned rewatch would delete the earlier watch.
+                        try await client.addToList(
+                            body: Self.body(ids: ids, to: "hold", isMovie: parsed.kind == .movie),
+                            accessToken: token, validate: validate
+                        )
+                    }
+                }
+                return .confirmed
             }
-            return .confirmed
+        } catch let error as WatchlistDestinationError {
+            throw error
         } catch AppError.unauthorized {
             throw WatchlistDestinationError.authenticationRequired
+        } catch AppError.notFound {
+            throw WatchlistDestinationError.permanent
         } catch AppError.rateLimited(let retryAfter) {
             throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
         } catch {
             throw WatchlistDestinationError.transient
         }
+    }
+
+    private static func body(ids: SimklIDs, to list: String?, isMovie: Bool) -> SimklListMutationBody {
+        let entry = SimklListMutationEntry(ids: ids, to: list)
+        return isMovie ? .init(movies: [entry], shows: nil) : .init(movies: nil, shows: [entry])
+    }
+
+    private func currentStatus(
+        ids: SimklIDs, target: (kind: MediaItemKind, externalID: WatchlistExternalID), token: String,
+        validate: @escaping @Sendable () async throws -> Void
+    ) async throws -> SimklWatchlistStatus {
+        let types = switch target.externalID.namespace {
+        case .aniList, .myAnimeList, .aniDB: ["anime"]
+        default: [target.kind == .movie ? "movie" : "show", "anime"]
+        }
+        for type in types {
+            let status = try await client.watchlistStatus(
+                ids: ids, type: type, accessToken: token, validate: validate
+            )
+            if status.isKnown { return status }
+        }
+        throw WatchlistDestinationError.permanent
     }
 
     private func accessToken() throws -> String {
@@ -366,6 +407,8 @@ extension SimklWatchlistDestination: DroppedShowDestination {
             try await client.addToList(body: body, accessToken: token, validate: validate)
         } catch AppError.unauthorized {
             throw WatchlistDestinationError.authenticationRequired
+        } catch AppError.notFound {
+            throw WatchlistDestinationError.permanent
         } catch AppError.rateLimited(let retryAfter) {
             throw WatchlistDestinationError.rateLimited(retryAfter: retryAfter)
         } catch {

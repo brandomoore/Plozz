@@ -17,7 +17,8 @@ final class SimklWatchlistDestinationTests: XCTestCase {
         http: HTTPClient,
         tokens: SimklTokens? = SimklTokens(accessToken: "acc")
     ) -> SimklWatchlistDestination {
-        SimklWatchlistDestination(
+        (http as? RecordingHTTPClient)?.stub(pathSuffix: "/sync/all-items/anime/plantowatch", json: "{}")
+        return SimklWatchlistDestination(
             config: configured(),
             http: http,
             tokenStore: InMemorySimklTokenStore(tokens: tokens)
@@ -88,6 +89,24 @@ final class SimklWatchlistDestinationTests: XCTestCase {
             ($0.json?["shows"] as? [[String: Any]])?.first?["to"] as? String
         }
         XCTAssertEqual(lists, ["dropped", "watching"])
+    }
+
+    func testReadsPlannedAnimeSeriesAndMovies() async throws {
+        let http = RecordingHTTPClient()
+        http.stubEmpty(pathSuffix: "/sync/all-items/movies/plantowatch")
+        http.stubEmpty(pathSuffix: "/sync/all-items/shows/plantowatch")
+        http.stub(pathSuffix: "/sync/all-items/anime/plantowatch", json: """
+        {"anime":[
+          {"anime_type":"tv","show":{"title":"Frieren","ids":{"simkl":6,"mal":52991}}},
+          {"anime_type":"movie","show":{"title":"Your Name.","ids":{"simkl":7,"mal":32281}}}
+        ]}
+        """)
+
+        let entries = try await makeDestination(http: http).fetchEntries()
+
+        XCTAssertEqual(Set(entries.map(\.kind)), [.series, .movie])
+        XCTAssertEqual(entries.first { $0.kind == .series }?.presentation?.title, "Frieren")
+        XCTAssertEqual(entries.first { $0.kind == .movie }?.presentation?.title, "Your Name.")
     }
 
     func testNewerShowSortsBeforeOlderMovie() async throws {
@@ -220,6 +239,8 @@ final class SimklWatchlistDestinationTests: XCTestCase {
                 {"movies":[{"added_to_watchlist_at":"2026-01-01T00:00:00Z",
                   "movie":{"title":"Movie","ids":{"imdb":"tt1"}}}]}
                 """
+            } else if endpoint.path.contains("/anime/") {
+                json = "{}"
             } else {
                 json = """
                 {"shows":[{"added_to_watchlist_at":"2026-01-02T00:00:00Z",
@@ -336,12 +357,87 @@ final class SimklWatchlistDestinationTests: XCTestCase {
         let (rewatch, requests) = try await outcome(
             .absent, status: Self.status(list: "plantowatch", lastWatchedAt: "2026-05-15T00:35:15Z")
         )
-        XCTAssertEqual(rewatch, .preservedNonMember)
-        XCTAssertEqual(requests.count, 1, "Removing would delete the recorded watch")
+        XCTAssertEqual(rewatch, .confirmed)
+        let move = try XCTUnwrap(requests.last)
+        XCTAssertTrue(move.path.hasSuffix("/sync/add-to-list"), "Removing would delete the recorded watch")
+        XCTAssertEqual((move.json?["shows"] as? [[String: Any]])?.first?["to"] as? String, "hold")
+    }
+
+    func testWatchFinishedDuringRemovalWaitsForIt() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/watched", json: Self.status(list: "plantowatch"))
+        http.stubEmpty(pathSuffix: "/sync/history/remove")
+        http.stubEmpty(pathSuffix: "/sync/history")
+        let looking = expectation(description: "removal has started")
+        let gate = SimklRequestGate(sleep: { _ in
+            looking.fulfill()
+            try await Task.sleep(for: .milliseconds(200))
+        })
+        let client = SimklClient(config: configured(), http: http, gate: gate)
+        looking.assertForOverFulfill = false
+        let destination = SimklWatchlistDestination(
+            client: client, tokenStore: InMemorySimklTokenStore(tokens: SimklTokens(accessToken: "acc"))
+        )
+        let binding = try XCTUnwrap(WatchlistDestinationBinding(
+            destinationID: destination.id, opaqueValue: "movie|imdb|tt1160419"
+        ))
+        async let removal: Void = destination.apply(.absent, to: binding)
+        await fulfillment(of: [looking], timeout: 10)
+        try await client.addToHistory(body: SimklHistoryBody(movies: [], shows: nil), accessToken: "acc")
+        try await removal
+        XCTAssertEqual(http.sentPaths, ["/sync/watched", "/sync/history/remove", "/sync/history"])
+    }
+
+    func testChangeSimklDidNotMatchIsNotReportedAsDone() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/watched", json: Self.status(list: nil))
+        http.stub(pathSuffix: "/sync/add-to-list", json: """
+        {"added":{"movies":[],"shows":[]},"not_found":{"movies":[{"ids":{"imdb":"tt1160419"}}],"shows":[]}}
+        """, status: 201)
+        let destination = makeDestination(http: http)
+        let binding = try XCTUnwrap(WatchlistDestinationBinding(
+            destinationID: destination.id, opaqueValue: "movie|imdb|tt1160419"
+        ))
+        do {
+            try await destination.apply(.present, to: binding)
+            XCTFail("Expected the unmatched title to be reported")
+        } catch {
+            XCTAssertEqual(error as? WatchlistDestinationError, .permanent)
+        }
+    }
+
+    func testTitleSimklDoesNotKnowIsLeftAlone() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/watched", json: #"[{"result":"not_found"}]"#)
+        let destination = makeDestination(http: http)
+        let binding = try XCTUnwrap(WatchlistDestinationBinding(
+            destinationID: destination.id, opaqueValue: "series|tvdb|371980"
+        ))
+        do {
+            try await destination.apply(.present, to: binding)
+            XCTFail("Expected an unsupported title")
+        } catch {
+            XCTAssertEqual(error as? WatchlistDestinationError, .permanent)
+        }
+        XCTAssertEqual(http.sentPaths, ["/sync/watched", "/sync/watched"], "Checks shows, then anime")
+    }
+
+    func testAnimeStatusIsFoundWhenTheShowCatalogDoesNotKnowIt() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/watched", json: #"[{"result":"not_found"}]"#)
+        http.stub(pathSuffix: "/sync/watched", json: Self.status(list: "watching"))
+        let destination = makeDestination(http: http)
+        let binding = try XCTUnwrap(WatchlistDestinationBinding(
+            destinationID: destination.id, opaqueValue: "series|tvdb|371980"
+        ))
+        let outcome = try await destination.applyReportingMembership(
+            .present, to: binding, expectedReconciliationScope: destination.reconciliationScope
+        )
+        XCTAssertEqual(outcome, .preservedNonMember)
     }
 
     func testUnclearStatusSendsNoWatchlistChange() async throws {
-        for status in ["[]", "[{}]", "null"] {
+        for status in ["[]", "[{}]", "null", #"[{"result":true,"list":"plantowatch"}]"#, #"[{"result":true,"last_watched_at":null}]"#] {
             for state in [WatchlistDesiredState.present, .absent] {
                 do {
                     _ = try await outcome(state, status: status)

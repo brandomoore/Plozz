@@ -5,6 +5,9 @@ import Foundation
 actor SimklRequestGate {
     static let shared = SimklRequestGate(defaults: .standard)
     private let limiter = ConcurrencyLimiter(limit: 1)
+    /// Holds a status lookup and the write that depends on it together, so a finished
+    /// playback can't record a watch in between and have it deleted.
+    nonisolated let mutations = ConcurrencyLimiter(limit: 1)
     private let defaults: UserDefaults?
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (TimeInterval) async throws -> Void

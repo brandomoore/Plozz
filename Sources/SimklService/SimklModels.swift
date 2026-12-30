@@ -148,11 +148,13 @@ struct SimklListEntry: Decodable, Equatable {
     var movie: Title?
     var show: Title?
     var addedToWatchlistAt: String?
+    var animeType: String?
 
     var title: Title? { movie ?? show }
 
     enum CodingKeys: String, CodingKey {
         case movie, show
+        case animeType = "anime_type"
         case addedToWatchlistAt = "added_to_watchlist_at"
     }
 }
@@ -191,6 +193,19 @@ struct SimklListMutationEntry: Encodable, Equatable {
     var to: String?
 }
 
+struct SimklMutationResult: Decodable {
+    private struct Item: Decodable {}
+    private struct Unmatched: Decodable {
+        let movies: [Item]?
+        let shows: [Item]?
+    }
+
+    private let unmatched: Unmatched?
+    var unmatchedCount: Int { (unmatched?.movies?.count ?? 0) + (unmatched?.shows?.count ?? 0) }
+
+    private enum CodingKeys: String, CodingKey { case unmatched = "not_found" }
+}
+
 struct SimklStatusLookup: Encodable, Equatable {
     var ids: SimklIDs
     /// TMDB reuses IDs across movies and shows.
@@ -200,6 +215,7 @@ struct SimklStatusLookup: Encodable, Equatable {
 struct SimklWatchlistStatus: Decodable, Equatable {
     static let planToWatch = "plantowatch"
 
+    let isKnown: Bool
     let list: String?
     let lastWatchedAt: String?
 
@@ -210,10 +226,21 @@ struct SimklWatchlistStatus: Decodable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        guard container.contains(.result) else {
-            throw DecodingError.keyNotFound(CodingKeys.result, .init(
-                codingPath: container.codingPath, debugDescription: "Missing Simkl lookup result"
-            ))
+        // Simkl returns a boolean, or "not_found" when it doesn't know the title.
+        if (try? container.decode(Bool.self, forKey: .result)) != nil {
+            isKnown = true
+            for key in [CodingKeys.list, .lastWatchedAt] where !container.contains(key) {
+                throw DecodingError.keyNotFound(key, .init(
+                    codingPath: container.codingPath, debugDescription: "Incomplete Simkl status"
+                ))
+            }
+        } else {
+            guard try container.decode(String.self, forKey: .result) == "not_found" else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .result, in: container, debugDescription: "Unknown Simkl lookup result"
+                )
+            }
+            isKnown = false
         }
         list = try container.decodeIfPresent(String.self, forKey: .list)
         lastWatchedAt = try container.decodeIfPresent(String.self, forKey: .lastWatchedAt)

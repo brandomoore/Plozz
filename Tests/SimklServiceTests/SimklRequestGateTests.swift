@@ -59,7 +59,9 @@ final class SimklRequestGateTests: XCTestCase {
             let http = RecordingHTTPClient()
             http.stub(
                 pathSuffix: "/sync/watched",
-                json: #"[{"result":true,"list":"plantowatch","last_watched_at":null}]"#
+                json: desiredState == .present
+                    ? #"[{"result":false,"list":null,"last_watched_at":null}]"#
+                    : #"[{"result":true,"list":"plantowatch","last_watched_at":null}]"#
             )
             let destination = SimklWatchlistDestination(
                 client: .init(config: .init(clientID: "fixture"), http: http, gate: gate), tokenStore: tokens
@@ -68,14 +70,13 @@ final class SimklRequestGateTests: XCTestCase {
                 destinationID: destination.id, opaqueValue: "movie|tmdb|550"
             ))
             let scope = destination.reconciliationScope
-            try await destination.apply(.present, to: binding, expectedReconciliationScope: scope)
             do {
                 try await destination.apply(desiredState, to: binding, expectedReconciliationScope: scope)
                 XCTFail("Queued mutation must be rejected")
             } catch {
                 XCTAssertEqual(error as? WatchlistDestinationError, .authenticationRequired)
             }
-            XCTAssertEqual(http.sent.count, 1, "Only the first, authorized request may reach HTTP")
+            XCTAssertEqual(http.sent.count, 1, "The credentials changed after the lookup, so the write must not be sent")
         }
     }
 

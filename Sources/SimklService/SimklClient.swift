@@ -150,7 +150,7 @@ struct SimklClient: Sendable {
     ) async throws {
         let endpoint = try Endpoint(method: .post, path: "/sync/history", headers: headers(accessToken: accessToken))
             .jsonBody(body)
-        _ = try await send(endpoint, validate: validate)
+        _ = try await gate.mutations.runUnlessCancelled { try await send(endpoint, validate: validate) }
     }
 
     // MARK: - Watchlist ("plan to watch")
@@ -190,18 +190,18 @@ struct SimklClient: Sendable {
             path: "/sync/add-to-list",
             headers: headers(accessToken: accessToken)
         ).jsonBody(body)
-        _ = try await send(endpoint, validate: validate)
+        try rejectUnmatched(try await send(endpoint, validate: validate).0)
     }
 
     func watchlistStatus(
-        ids: SimklIDs, isMovie: Bool, accessToken: String,
+        ids: SimklIDs, type: String, accessToken: String,
         validate: @escaping @Sendable () async throws -> Void = {}
     ) async throws -> SimklWatchlistStatus {
         let endpoint = try Endpoint(
             method: .post,
             path: "/sync/watched",
             headers: headers(accessToken: accessToken)
-        ).jsonBody([SimklStatusLookup(ids: ids, type: isMovie ? "movie" : "show")])
+        ).jsonBody([SimklStatusLookup(ids: ids, type: type)])
         let statuses = try await decode([SimklWatchlistStatus].self, endpoint: endpoint, validate: validate)
         guard statuses.count == 1 else { throw AppError.invalidResponse }
         return statuses[0]
@@ -218,7 +218,13 @@ struct SimklClient: Sendable {
             path: "/sync/history/remove",
             headers: headers(accessToken: accessToken)
         ).jsonBody(body)
-        _ = try await send(endpoint, validate: validate)
+        try rejectUnmatched(try await send(endpoint, validate: validate).0)
+    }
+
+    /// Simkl answers 201 even when it matched nothing and changed nothing.
+    private func rejectUnmatched(_ data: Data) throws {
+        guard let result = try? JSONDecoder().decode(SimklMutationResult.self, from: data) else { return }
+        if result.unmatchedCount > 0 { throw AppError.notFound }
     }
 
     // MARK: - Real-time scrobble
@@ -239,7 +245,7 @@ struct SimklClient: Sendable {
             ],
             headers: headers(accessToken: accessToken)
         ).jsonBody(body)
-        let (data, _) = try await send(endpoint, validate: validate)
+        let (data, _) = try await gate.mutations.runUnlessCancelled { try await send(endpoint, validate: validate) }
         return String(data: data, encoding: .utf8) ?? ""
     }
 }
