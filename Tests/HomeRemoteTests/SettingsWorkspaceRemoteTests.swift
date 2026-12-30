@@ -1860,7 +1860,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             let origin = section(route, in: app)
             try focus(origin, in: app)
             XCTAssertTrue(origin.isSelected)
-            XCTAssertFalse(settingsNavigationIsVisible(style: "tabBar", in: app))
+            XCTAssertFalse(try settingsNavigationIsVisible(style: "tabBar", in: app))
             let originY = origin.frame.minY
             capture("deep-settings-before-\(route)", in: app)
             XCUIRemote.shared.press(.select)
@@ -1873,7 +1873,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             waitForCategoryFocus(route, in: app)
             XCTAssertEqual(origin.frame.minY, originY, accuracy: 1,
                            "Back must preserve the scrolled category's position.")
-            XCTAssertFalse(settingsNavigationIsVisible(style: "tabBar", in: app))
+            XCTAssertFalse(try settingsNavigationIsVisible(style: "tabBar", in: app))
             XCTAssertFalse(hasFocus(section("myLibraries", in: app)))
             capture("deep-settings-return-\(route)", in: app)
         }
@@ -1962,7 +1962,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         let navigation = settingsNavigationItem(style: style, in: app)
         let initialRootTop = app.buttons["settings-profile-switch"].frame.minY
         capture("root-navigation-\(style)", in: app)
-        XCTAssertTrue(settingsNavigationIsVisible(style: style, in: app),
+        XCTAssertTrue(try settingsNavigationIsVisible(style: style, in: app),
                       "Root Settings keeps its navigation affordance visible.")
         if style == "tabBar" {
             XCTAssertGreaterThanOrEqual(
@@ -1970,37 +1970,61 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
                 "Settings foreground must clear the top navigation."
             )
         }
-        try focus(section("screensNavigation", in: app), in: app)
+        let origin = section("screensNavigation", in: app)
+        try focus(origin, in: app)
+        // The Top Bar and native sidebar indicator can scroll away with the root list.
+        var originY = origin.frame.minY
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let y = origin.frame.minY
+            defer { originY = y }
+            return y == originY && origin.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed)
+        let expectsNavigationOnReturn = try settingsNavigationIsVisible(style: style, in: app)
         XCUIRemote.shared.press(.select)
         let page = app.buttons["settings-page-navigation"]
         try focus(page, in: app)
         capture("category-navigation-hidden-\(style)", in: app)
-        XCTAssertFalse(settingsNavigationIsVisible(style: style, in: app), "Categories hide app navigation.")
+        XCTAssertFalse(try settingsNavigationIsVisible(style: style, in: app), "Categories hide app navigation.")
         assertCenteredSettingsColumn(in: app)
         XCUIRemote.shared.press(.select)
         let option = app.buttons[choice]
         try focus(option, in: app)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(hasFocus(option), "Changing style must not recreate or steal focus from its picker.")
-        XCTAssertFalse(settingsNavigationIsVisible(style: style, in: app), "Nested Settings pages keep navigation hidden.")
+        XCTAssertFalse(try settingsNavigationIsVisible(style: style, in: app), "Nested Settings pages keep navigation hidden.")
         capture("nested-navigation-hidden-\(style)", in: app)
         XCUIRemote.shared.press(.menu)
         waitForEnabled(page)
         XCTAssertTrue(hasFocus(page), "Back must restore the originating Settings row.")
-        XCTAssertFalse(settingsNavigationIsVisible(style: style, in: app))
+        XCTAssertFalse(try settingsNavigationIsVisible(style: style, in: app))
         XCUIRemote.shared.press(.menu)
         waitForCategoryFocus("screensNavigation", in: app)
-        XCTAssertTrue(settingsNavigationIsVisible(style: style, in: app),
-                      "Root return restores the mounted navigation without reparenting Settings.")
+        XCTAssertEqual(origin.frame.minY, originY, accuracy: 1)
+        XCTAssertEqual(try settingsNavigationIsVisible(style: style, in: app), expectsNavigationOnReturn,
+                       "Root return must preserve navigation at the original scroll position.")
         capture("root-navigation-return-\(style)", in: app)
         let rootEntryAfterBack = style == "tabBar"
             && app.buttons["settings-profile-switch"].frame.minY < initialRootTop - 1
             ? "playback" : "screensNavigation"
+        if style == "sidebar", !expectsNavigationOnReturn {
+            // Native Back first reveals the collapsed sidebar at the top of the list.
+            XCUIRemote.shared.press(.menu)
+            let returnedToTop = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                abs(app.buttons["settings-profile-switch"].frame.minY - initialRootTop) <= 1
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [returnedToTop], timeout: 5), .completed, app.debugDescription)
+            XCTAssertTrue(try settingsNavigationIsVisible(style: style, in: app))
+        }
         XCUIRemote.shared.press(.menu)
         let focused = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in self.hasFocus(navigation) }, object: nil
         )
         XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, app.debugDescription)
+        if style == "tabBar" {
+            XCTAssertTrue(navigation.isHittable)
+            XCTAssertEqual(app.buttons["settings-profile-switch"].frame.minY, initialRootTop, accuracy: 1)
+        }
         XCTAssertTrue(app.buttons["settings-section-screensNavigation"].exists,
                       "Root Back focuses app navigation instead of dismissing Settings.")
         XCUIRemote.shared.press(.select)
@@ -2024,7 +2048,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [leftSettings], timeout: 5), .completed, app.debugDescription)
         try openSettingsIfNeeded(in: app)
-        XCTAssertTrue(settingsNavigationIsVisible(style: nextStyle, in: app),
+        XCTAssertTrue(try settingsNavigationIsVisible(style: nextStyle, in: app),
                       "The saved navigation style takes effect after leaving Settings.")
         capture("root-navigation-new-\(nextStyle)", in: app)
         #else
@@ -2040,12 +2064,9 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         return app.buttons.matching(NSPredicate(format: "label == %@", "Settings")).firstMatch
     }
 
-    private func settingsNavigationIsVisible(style: String, in app: XCUIApplication) -> Bool {
+    private func settingsNavigationIsVisible(style: String, in app: XCUIApplication) throws -> Bool {
         if style == "sidebar" {
-            // The collapsed native sidebar is a noninteractive indicator; Menu
-            // expands its actual controls, which the lifecycle test also exercises.
-            let indicator = app.images["chevron.compact.backward"]
-            return indicator.exists && indicator.isHittable
+            return try app.screenshot().showsNativeSidebar(in: app.frame)
         }
         let item = settingsNavigationItem(style: style, in: app)
         return item.exists && item.isHittable

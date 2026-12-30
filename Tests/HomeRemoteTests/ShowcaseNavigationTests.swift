@@ -1118,34 +1118,8 @@ final class ShowcaseNavigationTests: XCTestCase {
         tree.name = "\(name)-hierarchy"
         tree.lifetime = .keepAlways
         add(tree)
-        let image = try XCTUnwrap(screenshot.image.cgImage)
-        let scale = CGFloat(image.width) / app.frame.width
-        let region = CGRect(x: 20 * scale, y: 20 * scale, width: 480 * scale, height: 140 * scale)
-        let crop = try XCTUnwrap(image.cropping(to: region))
-        let visiblePixels = try brightPixelCount(in: crop)
-        if visible {
-            XCTAssertGreaterThan(visiblePixels, 100,
-                                 "The native sidebar label must be visibly painted, not merely present in accessibility.")
-        } else {
-            XCTAssertLessThanOrEqual(visiblePixels, 100,
-                                     "Preserve native chrome auto-hiding when browsing below the first row.")
-        }
-    }
-
-    private func brightPixelCount(in crop: CGImage) throws -> Int {
-        var bytes = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
-        return try bytes.withUnsafeMutableBytes { buffer -> Int in
-            let context = try XCTUnwrap(CGContext(
-                data: buffer.baseAddress, width: crop.width, height: crop.height,
-                bitsPerComponent: 8, bytesPerRow: crop.width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            ))
-            context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
-            return stride(from: 0, to: buffer.count, by: 4).filter {
-                min(buffer[$0], buffer[$0 + 1], buffer[$0 + 2]) > 160
-            }.count
-        }
+        XCTAssertEqual(try screenshot.showsNativeSidebar(in: app.frame), visible,
+                       "The native sidebar label should be painted only at the top of Home.")
     }
 
     func testScheduleBadgeClearsTallLogoDuringHorizontalNavigation() throws {

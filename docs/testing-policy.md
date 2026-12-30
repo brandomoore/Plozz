@@ -34,8 +34,8 @@ in a checkout. Keep playback muted.
 - For hosted checks use `tools/xcbuild.sh` with `test` and
   `-only-testing:Target/Class/Method`. Choose the scheme in [project.yml](../project.yml).
   Use the [platform drivers](../.github/skills/plozz-verification/SKILL.md#choose-drivers)
-  for host setup and the feature's exact command for each affected surface.
-
+  for host setup. Use a feature's example only if it exercises the affected
+  path. Group related selectors in one invocation for the same host.
 - For tooling, run the affected host tests. For CI changes check
   `actionlint .github/workflows/ci.yml` and
   `python3 -m unittest discover -s tools/tests -p 'test_ci_pipeline.py'`.

@@ -26,8 +26,9 @@ window; a full-width result doesn't cover the transition.
 
 ## Interaction
 
-After boot, the map's `ios` command builds and launches the presentation
-host. Wait for the named card, field or control to be hittable. Tap, hold
+After boot, `tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test`
+with the selected `-only-testing:Target/Class/Method` builds and launches
+the presentation host. Wait for the named control to be hittable. Tap, hold
 or type and confirm the destination. For [probes](../../../docs/agent-device-debugging.md#warm-ui-sessions)
 choose `iphone` or `ipad` to match the device. Check [evidence](apple.md#evidence)
 and exit the shell before switching devices.

@@ -1,7 +1,11 @@
 # Plozz feature map
 
-Choose a feature to see how to use it. Features without links don't have
-their own page yet.
+Choose a feature to see how to use it. Routes use the default names, not
+fixed screen positions. If a shortcut is missing or renamed, see
+[Navigation](navigation.md). If the same page looks different, see
+[Appearance & Customization](appearance.md).
+
+Features without links don't have their own page yet.
 
 ## Connect and personalize
 
@@ -10,7 +14,9 @@ their own page yet.
 | Setup & sources | Connect servers, music accounts and file shares; choose libraries and manage access |
 | [Profiles](profiles.md) | Create, customize, protect and switch viewers; choose accounts and server users |
 | Sync & recovery | Restore profiles, preferences and supported connections with iCloud; resolve sign-in gaps |
-| Settings & navigation | Find controls, arrange tabs and libraries, adjust themes, text and accessibility |
+| Settings | Find controls and manage preferences for the current viewer or household |
+| [Navigation](navigation.md) | Switch pages, choose a navigation style and arrange or rename shortcuts |
+| [Appearance & Customization](appearance.md) | Choose a theme, adjust card size and tailor individual screens |
 | [Card Appearance](card-appearance.md) | Change style, size, focus, labels, watch indicators and progress |
 | [Artwork & Logos](artwork-and-logos.md) | Choose image sources, language and fallbacks by view |
 | Diagnostics & updates | Check versions, share diagnostics and update direct Mac builds |
@@ -48,6 +54,8 @@ their own page yet.
 Follow [Lauren Tan's approach](https://youtu.be/O_zcc6Xl12g?t=613):
 [describe the feature](../../.github/skills/maintain-plozz-verification/SKILL.md)
 in the viewer's words and [verify the actual task](../../.github/skills/plozz-verification/SKILL.md).
+**Driving it with Plozz** gives you a way to check the behavior, not a
+checklist to run for every edit. Pick the path that could break.
 For example, to prove Search combines servers, find a title unique to each
 and one shared title with both copies. A keyboard check can't prove that.
 

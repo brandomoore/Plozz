@@ -1,8 +1,9 @@
 # Mac
 
 Follow [Apple setup](apple.md) **without** the simulator step. Check
-`sw_vers -productVersion` and `uname -m` (Apple silicon). Run the map's
-`macos -scheme PlozzMac` command. It builds the test host and runs
+`sw_vers -productVersion` and `uname -m` (Apple silicon). For hosted tests,
+use `tools/xcbuild.sh macos -scheme PlozzMac test` with the selected
+`-only-testing:Target/Class/Method`. It builds the test host and runs
 `PlozzMacTests` with isolated fixtures, not an installed copy of Plozz.
 
 Confirm the [hosted window](../../../Sources/AppShellMac/README.md) has

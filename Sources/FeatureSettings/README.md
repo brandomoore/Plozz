@@ -1259,8 +1259,8 @@ watch history and planning-list behavior are documented in
   highlight the affected captions on that page, without a duplicate status table.
 - **App navigation** on TV automatically includes enabled, discovered library shortcuts.
   Top Bar scrolls horizontally without an item cap, beside a fixed profile
-  button. Settings opens from the profile picker instead. Both sidebars retain
-  all items and Settings.
+  button. Settings stays at the right unless moved or hidden, and remains
+  available from the profile picker. Both sidebars retain Settings.
   Manual hides and ordering stay
   profile-scoped. Refreshing Libraries also updates the main navigation inventory;
   unchanged results must not invalidate the navigation chrome during Settings entry.

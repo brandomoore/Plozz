@@ -16,7 +16,7 @@ class FeatureMapTests(unittest.TestCase):
         recipe = "# Listen\n\nPlay a song.\n\n## Driving it with Plozz\n\nPreconditions: Music\n\n```bash\nplay\n```"
         self.assertTrue(guard.check_page(recipe, set(), {"Mac": "macos"}))
 
-    def test_shared_recipe_still_requires_each_surface(self):
+    def test_shared_journey_needs_no_platform_inventory(self):
         drivers = {"iPhone": "ios", "iPad": "ios", "Apple TV": "tvos", "Mac": "macos"}
         page = """# Browse
 
@@ -28,26 +28,26 @@ Find a title.
 Select Browse.
 ## Driving it with Plozz
 Preconditions: A library
-### iPhone and iPad
-Manual: Tap a poster and check the title.
-### Apple TV
-```bash
-tools/xcbuild.sh tvos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
-```
-### Mac
-Unavailable: No Browse page.
+
+Open a poster and check the title.
 ## Gotchas
 Check the active viewer.
 """
         self.assertEqual(guard.check_page(page, set(), drivers), [])
-        missing = page.replace("### iPhone and iPad", "### iPhone")
-        self.assertIn("exactly once: iPad", "\n".join(guard.check_page(missing, set(), drivers)))
-        wrong = page.replace("xcbuild.sh tvos", "xcbuild.sh ios")
-        self.assertIn("Apple TV: wrong runner ios", guard.check_page(wrong, set(), drivers))
         drivers["New surface"] = "new"
-        for note in ("Manual: Open Search and check the field.", "Unavailable: No library access."):
-            extended = page.replace("## Gotchas", f"### New surface\n\n{note}\n\n## Gotchas")
-            self.assertEqual(guard.check_page(extended, set(), drivers), [])
+        self.assertEqual(guard.check_page(page, set(), drivers), [])
+        empty = page.replace("Open a poster and check the title.", "")
+        self.assertTrue(guard.check_page(empty, set(), drivers))
+        exception = page.replace("## Gotchas", """### Apple TV
+```bash
+TEST_RUNNER_PLOZZ_SETTINGS_REVIEW=1 tools/xcbuild.sh tvos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
+```
+## Gotchas""")
+        self.assertEqual(guard.check_page(exception, set(), drivers), [])
+        wrong = exception.replace("xcbuild.sh tvos", "xcbuild.sh ios")
+        self.assertIn("Apple TV: wrong runner ios", guard.check_page(wrong, set(), drivers))
+        unknown = exception.replace("### Apple TV", "### Unknown")
+        self.assertIn("unknown or repeated surface: Unknown", guard.check_page(unknown, set(), drivers))
 
     def test_checks_selector_against_the_scheme_platform_and_declared_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -88,7 +88,7 @@ schemes:
 tools/xcbuild.sh tvos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
 tools/xcbuild.sh macos -scheme Desktop test -only-testing:DesktopTests/WindowTests/testOpen
 tools/xcbuild.sh macos -scheme TVFixture test -only-testing:RemoteTests/FocusTests/testMove
-tools/xcbuild.sh tvos -scheme Desktop test -only-testing:RemoteTests/FocusTests/testRemoved
+TEST_RUNNER_PLOZZ_SETTINGS_REVIEW=1 tools/xcbuild.sh tvos -scheme Desktop test -only-testing:RemoteTests/FocusTests/testRemoved
 tools/xcbuild.sh macos -scheme Desktop test -only-testing:DesktopTests/FocusTests/testMove
 ```
 """)

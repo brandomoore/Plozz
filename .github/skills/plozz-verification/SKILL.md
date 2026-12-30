@@ -13,6 +13,8 @@ If not, drive the missing step or report the gap.
 ## Choose drivers
 
 Check the affected routes, viewers, providers and platforms in this checkout.
+Use the [smallest check](../../../docs/testing-policy.md#which-check) that
+can expose the failure. The feature page isn't a list of required runs.
 Run a shared recipe separately on each affected surface, including iPhone
 and iPad. An unmapped route still needs verification.
 
@@ -25,7 +27,13 @@ and iPad. An unmapped route still needs verification.
 
 ## Launch and drive
 
-Follow the driver's setup, then the feature's recipe in the same shell.
+For repeated UI checks, start a [warm probe](../../../docs/agent-device-debugging.md#warm-ui-sessions)
+when its fixture supports the task. Build once, group related actions and
+read back each result. Use [streaming](../../../docs/agent-device-debugging.md#fast-commands)
+for a longer interaction. Don't reuse a session across changed binaries or
+when a cold start is the point of the check.
+
+Follow the driver's setup for the chosen path, then the feature's steps.
 Before input and after surprises, confirm the revision, target, viewer,
 source and starting control. A running process isn't readiness. Never drive
 a shared instance concurrently. Mute playback.

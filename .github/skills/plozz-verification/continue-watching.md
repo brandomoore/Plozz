@@ -46,13 +46,26 @@ Dismiss, reopen, then use a non-destructive action to identify the destination.
 Repeat after scrolling to another card and while the row refreshes. Check the
 original card retains focus or position and no ordinary tap or play fires.
 
-- **iPhone and iPad:** With `PLOZZ_SIM_ID` set to each owned simulator, run
-  the [Home menu check](../../../docs/features/continue-watching.md#driving-it-with-plozz).
-  This covers fully visible movie and episode cards. Separately hold on the
-  visible part of a clipped card and on untouched Next Up.
-- **Apple TV:** Use the [TV driver](tv.md) and [movie menu check](../../../docs/features/continue-watching.md#apple-tv).
-  For episodes repeat with
-  `PlozzHomeRemoteTests/ProductionHomeNavigationTests/testContinueWatchingEpisodeContextMenuAcrossLayoutsAndFocusStyles`.
+- **iPhone and iPad:** With [mobile setup](mobile.md), check that **Go to
+  Show** and **Go to Movie** open the right details. This covers fully
+  visible cards, not the clipped case.
+
+```bash
+tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
+  -only-testing:PlozziOSInteractionTests/ContinueWatchingDetailsInteractionTests/testHomeContinueWatchingMenusReopenOnTheSelectedCard
+```
+
+- **Apple TV:** With [FocusHost](tv.md), Back should restore focus to the
+  same card. Short Select follows the preference; Play/Pause targets the
+  focused movie, not the hero. This checks the action, not the resume time.
+
+```bash
+tools/xcbuild.sh tvos -scheme PlozzHomeFixtureTests test \
+  -only-testing:PlozzHomeRemoteTests/ProductionHomeNavigationTests/testContinueWatchingContextMenuAcrossCardAndFocusStyles \
+  -only-testing:PlozzHomeRemoteTests/ProductionHomeNavigationTests/testContinueWatchingEpisodeContextMenuAcrossLayoutsAndFocusStyles \
+  -only-testing:PlozzHomeRemoteTests/ProductionHomeNavigationTests/testContinueWatchingPlayPauseAlwaysPlaysWhileSelectFollowsPreference
+```
+
 - **Mac:** Right-click the actual row and dismiss with Escape. Repeat on a
   different card. `MacContinueWatchingActionTests` checks actions, not clicks.
 

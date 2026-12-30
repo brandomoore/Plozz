@@ -4,7 +4,7 @@
 changing other views. Logos use the preferred source first, then the
 alternative if available.
 
-**Route:** Settings → Appearance → Artwork → Customize by view →
+**Route:** Settings → [Appearance](appearance.md) → Artwork → Customize by view →
 **Continue Watching rows**. Choose the source here; choose **Artwork + logo** in
 [Continue Watching](continue-watching.md) to see the logo over the backdrop.
 

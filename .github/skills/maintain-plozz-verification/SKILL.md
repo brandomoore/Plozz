@@ -21,28 +21,31 @@ For audits, use independent read-only readers per feature where available.
 Each returns capabilities, source locations, discrepancies and a live recipe.
 Only the coordinator drives the app.
 
-Follow [Search](../../../docs/features/search.md): one user goal, capabilities
-with stable IDs, all entry points, actions with exact commands and observable
-outcomes, then gotchas. Include failure cases. Keep source citations in review
-notes. Link the feature name directly to its page in the index. A single
-journey doesn't describe the whole feature.
+Follow [Search](../../../docs/features/search.md): viewer goal, capabilities
+with stable IDs, entry points, how to check the result, then gotchas.
+Link the feature by name in the index. Describe the whole feature, not just
+the regression. Use destination names rather than positions. Link to
+[Navigation](../../../docs/features/navigation.md) and
+[Appearance](../../../docs/features/appearance.md) for shared choices;
+explain only what changes this task.
 
-Write the shared expectation once. Under **Driving it with Plozz**, give
-each [surface](../plozz-verification/SKILL.md#choose-drivers) a `###` heading.
-Join names with ` and ` only for identical recipes; run them separately.
-State what each command proves. Without automation, give `Manual:` steps
-and an observable result, or `Unavailable:` and the reason. Neither is a pass.
+Keep **Driving it with Plozz** short: prerequisites, a real action and a
+visible result that distinguishes success from failure. Include or link
+the relevant command when automated. Write shared steps once. Call out
+different controls, missing capabilities or prerequisites where they matter.
+Don't copy the test inventory or require a command per platform.
 
-When a new surface ships, link its driver in the skill's table and cover it
-in each map. Reuse existing harnesses. Document launch, readiness, input,
-evidence and teardown; prove one journey end to end before relying on it.
-Keep runner-specific checks out of the shared workflow.
+When a new surface ships, add its [driver](../plozz-verification/SKILL.md#choose-drivers)
+and review the routes it supports. Reuse existing harnesses. Keep launch,
+readiness, input, evidence and teardown with the driver. Prove one journey
+end to end before relying on it.
 
 ## Prove and reconcile
 
 Follow [plozz-verification](../plozz-verification/SKILL.md) even when the
-source looks right. Exercise each feature in scope on the affected surfaces.
-Reuse healthy instances serially. Record the attempted route and any missing
+source looks right. For a change, exercise the affected paths. For a full
+audit, exercise every feature at least once, not every bullet. Group related
+checks in one healthy session. Record the attempted route and any missing
 prerequisite. One working entry point doesn't verify the others.
 
 - Stale map: correct the description. Broken driver: repair and rerun it.

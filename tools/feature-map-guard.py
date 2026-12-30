@@ -18,6 +18,7 @@ SKILLS = (".github/skills/plozz-verification", ".github/skills/maintain-plozz-ve
 PSTACK = {"create-verification-skill", "maintain-verification-skill", "principle-encode-lessons-in-structure"}
 SECTIONS = ["Sub-features", "How to get to it (user POV)", "Driving it with Plozz", "Gotchas"]
 BASH = re.compile(r"^```bash\n(.*?)^```", re.M | re.S)
+XCBUILD = re.compile(r"^[ \t]*(?:\w+=\S+[ \t]+)*(?:\./)?tools/xcbuild\.sh\b(.*)", re.M)
 
 
 def reviewed_revision(text: str) -> str:
@@ -53,24 +54,26 @@ def check_page(text: str, ids: set[str], drivers: dict[str, str]) -> list[str]:
     if not keys or len(keys) != len(set(keys)) or ids.intersection(keys):
         errors.append("sub-features need unique `short-ids`")
     ids.update(keys)
-    if not drive.strip().startswith("Preconditions:"):
-        errors.append("include Preconditions: before the platform checks")
+    setup, _, steps = drive.strip().partition("\n\n")
+    if not re.match(r"Preconditions:\s+\S", setup) or not steps.strip():
+        errors.append("include Preconditions: followed by a separate journey")
+    # Shared steps apply across platforms. Check only explicit platform exceptions.
     seen = Counter()
     for section in re.split(r"^### ", drive, flags=re.M)[1:]:
         heading, _, body = section.partition("\n")
         surfaces = heading.split(" and ")
         seen.update(surfaces)
         recipes = BASH.findall(body)
-        if not any(recipe.strip() for recipe in recipes):
-            if not re.match(r"(Manual|Unavailable): \S", body.strip()):
-                errors.append(f"{heading}: include a bash recipe, Manual: steps or Unavailable: reason")
+        if not body.strip():
+            errors.append(f"{heading}: describe the platform difference")
         for recipe in recipes:
-            for runner in re.findall(r"^[ \t]*(?:\./)?tools/xcbuild\.sh[ \t]+(\S+)", recipe, re.M):
+            for arguments in XCBUILD.findall(recipe):
+                runner = arguments.strip().partition(" ")[0]
                 if any(drivers.get(name) != runner for name in surfaces):
                     errors.append(f"{heading}: wrong runner {runner}")
-    for name in sorted(set(drivers) | seen.keys()):
+    for name in sorted(seen):
         if name not in drivers or seen[name] != 1:
-            errors.append(f"cover each registered surface exactly once: {name}")
+            errors.append(f"unknown or repeated surface: {name}")
     return errors
 
 
@@ -105,14 +108,12 @@ def check_recipe(recipe: str, project: dict, methods: Callable[[str], set[str]])
     if syntax.returncode:
         return [syntax.stderr.strip()]
     errors = []
-    for line in recipe.replace("\\\n", " ").splitlines():
-        if not re.match(r"^\s*(?:\./)?tools/xcbuild\.sh\b", line):
-            continue
-        args = shlex.split(line, comments=True)
-        if len(args) < 2 or "-scheme" not in args[:-1]:
+    for arguments in XCBUILD.findall(recipe.replace("\\\n", " ")):
+        args = shlex.split(arguments, comments=True)
+        if "-scheme" not in args[1:-1]:
             errors.append("specify a platform and -scheme for xcbuild.sh")
             continue
-        runner = args[1]
+        runner = args[0]
         scheme = args[args.index("-scheme") + 1]
         if scheme not in project["schemes"]:
             errors.append(f"unknown scheme {scheme}")

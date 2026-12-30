@@ -2,7 +2,7 @@
 
 **Goal:** Search beyond the current guide category without losing your place.
 
-**Route:** Open Live TV (under More on iPhone if needed). Choose a source with
+**Route:** Open Live TV from [navigation](navigation.md). Choose a source with
 guide listings, open a category and note the visible channels. Open the
 guide's Search, not the main [Search](search.md) page.
 
