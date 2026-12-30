@@ -109,7 +109,6 @@ public enum SettingsRowMetrics {
         horizontalPadding + iconColumnWidth + iconTitleSpacing
     }
 
-    public static var leadingPull: CGFloat { horizontalPadding }
 }
 
 public struct SettingsFocusButtonStyle: ButtonStyle {

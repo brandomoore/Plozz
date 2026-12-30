@@ -111,10 +111,6 @@ public enum PlozzFrostedSurface {
 
     public static let borderColor = Color.white.opacity(0.16)
 
-    public static let dividerColor = borderColor
-    public static func dividerColor(hdrDisplayActive: Bool) -> Color {
-        borderColor(hdrDisplayActive: hdrDisplayActive)
-    }
     public static let dividerHeight: CGFloat = borderWidth
 }
 

@@ -248,37 +248,6 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
         #endif
     }
 
-    func updateFocusPolicyInPlace(_ policy: LiveTVGuideRowFocusPolicy, gatesFocus: Bool, returnTarget: LiveTVGuideFocusTarget?) {
-        guard let snapshot, let environment else { return }
-        let updated = UIKitGuideRowSnapshot(
-            rowID: snapshot.rowID,
-            channel: snapshot.channel,
-            section: snapshot.section,
-            showsSectionHeader: snapshot.showsSectionHeader,
-            programs: snapshot.programs,
-            favorite: snapshot.favorite,
-            playing: snapshot.playing,
-            gapState: snapshot.gapState,
-            selectionAction: snapshot.selectionAction,
-            selectionMarked: snapshot.selectionMarked,
-            canHide: snapshot.canHide,
-            canOfferReplay: snapshot.canOfferReplay,
-            gatesFocus: gatesFocus,
-            returnTarget: returnTarget,
-            focusPolicy: policy,
-            selectedTarget: snapshot.selectedTarget,
-            start: snapshot.start,
-            span: snapshot.span,
-            now: snapshot.now
-        )
-        self.snapshot = updated
-        stationButton.updateFocusGate(snapshot: updated, environment: environment)
-        fullRowGapButton.updateFocusGate(snapshot: updated, environment: environment)
-        for tile in tilesBySlotID.values {
-            tile.updateFocusGate(snapshot: updated, environment: environment)
-        }
-    }
-
     func updateTouchSelectionInPlace(_ selectedTarget: LiveTVGuideFocusTarget?) {
         #if os(iOS)
         fullRowGapButton.updateTouchSelection(selectedTarget == fullRowGapButton.target)

@@ -912,18 +912,6 @@ public final class LiveTVModel {
     }
 
     @discardableResult
-    public func setFavoriteOrder(_ ids: [String]) -> Bool {
-        guard Set(ids) == preferences.favoriteIDs, ids.count == preferences.favoriteIDs.count else { return false }
-        guard persistPreferences(LiveTVPreferences(
-            favoriteIDs: preferences.favoriteIDs, recentChannelIDs: recentChannelIDs, hiddenChannels: hiddenChannels,
-            favoriteOrder: ids, favoriteChannels: favoriteChannels, channelOverrides: channelOverrides,
-            browse: browsePreferences, favoriteMultiviews: favoriteMultiviews, organization: organization
-        )) else { return false }
-        refreshGuideChannels()
-        return true
-    }
-
-    @discardableResult
     public func setMetadataOverride(_ value: LiveTVChannelMetadataOverride?, channelID: String) -> Bool {
         if let value {
             guard [value.name, value.category, value.language, value.country].compactMap({ $0 }).allSatisfy({

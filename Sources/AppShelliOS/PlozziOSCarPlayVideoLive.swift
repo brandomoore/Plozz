@@ -333,12 +333,6 @@ final class CarPlayLiveCatalog {
 
     private static let guideLookaheadSeconds: TimeInterval = 6 * 3_600
 
-    func loadPrograms(start: Int, count: Int) async throws {
-        guard start < channels.count else { return }
-        let visible = Array(channels[start..<min(start + count, channels.count)].filter(allows))
-        try await loadPrograms(for: visible)
-    }
-
     func loadPrograms(for targetChannels: [LiveTVChannel]) async throws {
         let visible = targetChannels.filter(allows)
         guard !visible.isEmpty else { return }

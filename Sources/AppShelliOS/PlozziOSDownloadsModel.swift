@@ -973,10 +973,6 @@ final class PlozziOSDownloadsModel {
         PlozziOSDownloadArtwork.references(for: item, policy: policy)
     }
 
-    static func artworkPlacements(for item: MediaItem) -> [ArtworkPlacement] {
-        PlozziOSDownloadArtwork.placements(for: item)
-    }
-
     static func artworkLookup(for item: MediaItem, router: ArtworkRouter = .shared) async -> URL? {
         await PlozziOSDownloadArtwork.lookup(for: item, router: router)
     }
@@ -1411,10 +1407,6 @@ final class PlozziOSDownloadsModel {
     func remove(_ record: DownloadedMediaRecord) async {
         try? await queue?.cancelAndRemove(identityKey: record.identityKey)
         await reload()
-    }
-
-    var totalBytesDownloaded: Int64 {
-        records.reduce(0) { $0 + $1.bytesDownloaded }
     }
 
     var transferSummary: DownloadTransferSummary {

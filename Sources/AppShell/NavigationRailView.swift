@@ -64,7 +64,6 @@ enum NavigationRailMetrics {
     static let edgeSpacerHeight: CGFloat = 10
     static let listEdgeFade: CGFloat = 44
     static let listFadeHorizontalOverhang: CGFloat = 40
-    static let dividerHorizontalInset: CGFloat = 20
     static let expandAnimationDuration: Double = 0.22
     static let expandAnimation = Animation.easeOut(duration: expandAnimationDuration)
 }

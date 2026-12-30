@@ -221,10 +221,6 @@ public final class LiveTVSourceApprovalStore: @unchecked Sendable {
         try update { $0.receipts.removeValue(forKey: sourceID) }
     }
 
-    public func revokeAll() throws {
-        try update { $0.receipts.removeAll() }
-    }
-
     public func invalidateChangedSources(
         previous: LiveTVSourcesConfiguration, updated: LiveTVSourcesConfiguration
     ) throws {

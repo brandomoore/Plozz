@@ -153,18 +153,6 @@ struct LocalArtworkRepository {
         return result
     }
 
-    func staleAssociatedItemIDs(scanID: Int64) -> Set<String> {
-        var ids = Set<String>()
-        connection.query("""
-        SELECT DISTINCT a.item_id FROM local_artwork_associations a
-        JOIN local_artwork_files f ON f.rel_path=a.artwork_rel_path
-        WHERE f.last_scan<>?;
-        """, bind: { sqlite3_bind_int64($0, 1, scanID) }) {
-            if let id = CatalogConnection.columnText($0, 0) { ids.insert(id) }
-        }
-        return ids
-    }
-
     func pendingArtworkFiles(limit: Int, maxAttempts: Int) -> [PendingLocalArtworkFile] {
         guard limit > 0 else { return [] }
         var files: [PendingLocalArtworkFile] = []

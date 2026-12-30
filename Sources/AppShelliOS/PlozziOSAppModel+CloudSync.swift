@@ -246,10 +246,6 @@ extension PlozziOSAppModel {
 
     var offersRemoveEverywhere: Bool { SyncSetupFeatureFlag().isEnabled }
 
-    var hasOtherHouseholdDevices: Bool {
-        !HouseholdDevicesStore().otherDevices(excluding: deviceID).isEmpty
-    }
-
     var pendingServersNeedingSetup: [SyncedAccountDescriptor] {
         pendingSyncedServers.filter { !hasPortableCredential($0.id) }
     }

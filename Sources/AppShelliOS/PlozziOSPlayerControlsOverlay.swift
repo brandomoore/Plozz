@@ -853,15 +853,6 @@ private struct PlozziOSPlayerTopBar: View {
 }
 
 private extension View {
-    /// A frame on Button enlarges its layout slot, not its hit target. Size and shape the label
-    /// so taps near the glyph don't dismiss the controls behind it.
-    func playerTransportGlyph(font: Font = .title3) -> some View {
-        self
-            .font(font)
-            .foregroundStyle(.white)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-    }
 }
 
 struct PlozziOSPlayerTransport<PlaybackControls: View>: View {

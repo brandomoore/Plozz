@@ -107,10 +107,6 @@ public struct DroppedShowTrackerSync {
         return report
     }
 
-    public func removeBaselines(destinationIDs: [WatchlistDestinationID], namespace: String?) {
-        for id in destinationIDs { defaults.removeObject(forKey: Self.storageKey(id, namespace: namespace)) }
-    }
-
     static func widen(_ identities: [DroppedShowIdentity], bridge: AnimeIDBridge?) -> [DroppedShowIdentity] {
         guard let bridge, !bridge.isEmpty else { return identities }
         let known: [(namespace: ProviderIDNamespace, value: String)] = identities.compactMap { identity in

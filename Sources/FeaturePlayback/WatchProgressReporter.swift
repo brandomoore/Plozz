@@ -250,10 +250,6 @@ final class WatchProgressReporter {
         )
     }
 
-    func watchedPercentNow() -> Double {
-        watchedPercent(at: host?.reporterEngineCurrentTime ?? 0)
-    }
-
     func watchedPercent(at position: TimeInterval) -> Double {
         WatchProgressMath.watchedPercent(
             position: position,

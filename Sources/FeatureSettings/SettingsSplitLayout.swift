@@ -73,12 +73,6 @@ struct SettingsSplitRow: Identifiable {
         return row
     }
 
-    func compactRow() -> Self {
-        var row = self
-        row.presentation = .compactRow
-        return row
-    }
-
     func labeledControl() -> Self {
         var row = self
         row.presentation = .labeledControl

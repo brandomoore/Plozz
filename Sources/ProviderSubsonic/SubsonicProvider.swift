@@ -365,7 +365,6 @@ public final class SubsonicProvider: MediaProvider, MusicSearchProvider, Capabil
         }
     }
 
-    public func musicImageURL(id: String, maxWidth: Int?) -> URL? { artwork(id, size: maxWidth) }
     public func ownsPersistedImageURL(_ persistedURL: URL) -> Bool {
         AuthenticatedArtworkReference(url: persistedURL)?.accountID == context.accountID
     }

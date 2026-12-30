@@ -377,10 +377,6 @@ extension AppState {
 
     public var offersRemoveEverywhere: Bool { SyncSetupFeatureFlag().isEnabled }
 
-    public var hasOtherHouseholdDevices: Bool {
-        !HouseholdDevicesStore().otherDevices(excluding: accountsProviders.accountStore.deviceID()).isEmpty
-    }
-
     func heartbeatHouseholdPresence() {
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
         HouseholdDevicesStore().heartbeat(

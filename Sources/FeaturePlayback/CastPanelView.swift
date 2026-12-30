@@ -132,10 +132,6 @@ struct CastPanelView: View {
         return cardFrames[person.id]
     }
 
-    private var originOfOpenedCard: CGPoint {
-        openedCardFrame?.origin ?? .zero
-    }
-
     private var collapsedHeadshotFrame: CGRect? {
         guard let person = detailPerson else { return nil }
         guard let measured = photoFrames[person.id] else {

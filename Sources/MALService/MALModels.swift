@@ -40,18 +40,6 @@ public struct MALTokens: Codable, Sendable, Equatable {
 
 // MARK: - OAuth authorization-code DTOs
 
-public struct MALAuthorizationRequest: Sendable, Equatable {
-    public let authorizationURL: String
-    public let codeVerifier: String
-    public let redirectURI: String
-
-    public init(authorizationURL: String, codeVerifier: String, redirectURI: String) {
-        self.authorizationURL = authorizationURL
-        self.codeVerifier = codeVerifier
-        self.redirectURI = redirectURI
-    }
-}
-
 public struct MALTokenResponse: Decodable, Sendable, Equatable {
     public let accessToken: String
     public let refreshToken: String

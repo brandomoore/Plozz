@@ -201,17 +201,6 @@ public enum ProfileLockCopy {
         comment: "Explains why a PIN is being asked for before adding a profile. Only shown for adding — editing a locked profile asks for that profile's own PIN, which needs no explanation."
     )
 
-    public static let forgotPIN = LocalizedStringResource(
-        "settings.profileLock.forgot",
-        defaultValue: "Forgot PIN?",
-        comment: "Button offering a way out when the user can't remember their Profile Lock PIN."
-    )
-
-    public static let forgotPINDetail = LocalizedStringResource(
-        "settings.profileLock.forgot.detail",
-        defaultValue: "Removing the lock from another signed-in device, or signing out and setting Plozz up again, will clear it.",
-        comment: "Explains how to recover from a forgotten Profile Lock PIN. There is no email reset because Plozz has no account of its own."
-    )
 }
 
 public enum KidsProfileCopy {
@@ -325,12 +314,6 @@ public enum KidsProfileCopy {
         "settings.parentalControls.manageProfile",
         defaultValue: "Manage Profile",
         comment: "Row inside Parental Controls leading to this profile's own management page."
-    )
-
-    public static let profileManagementDetail = LocalizedStringResource(
-        "settings.parentalControls.profileDetail",
-        defaultValue: "Name, avatar, lock, and Kids Profile",
-        comment: "Subtitle of the Manage Profile row. Lists what the page holds; must not repeat the row's own title."
     )
 
     public static let addTile = LocalizedStringResource(

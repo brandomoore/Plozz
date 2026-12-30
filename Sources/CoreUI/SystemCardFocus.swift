@@ -152,10 +152,6 @@ public extension View {
         modifier(CardArtworkClip(shape: shape))
     }
 
-    func plozzNativeMediaButtonStyle() -> some View {
-        modifier(NativeMediaButtonStyle())
-    }
-
     func plozzCardFocusButtonStyle<Style: ButtonStyle>(
         _ fallback: Style, cornerRadius: CGFloat, contentSuppliesProjection: Bool = false
     ) -> some View {
@@ -299,18 +295,6 @@ struct NativeInformationCardStyle: ViewModifier {
     }
 }
 #endif
-
-private struct NativeMediaButtonStyle: ViewModifier {
-    @Environment(\.plozzCardStyle) private var cardStyle
-
-    func body(content: Content) -> some View {
-        #if os(tvOS)
-        content.buttonStyle(NativeTVCardButtonStyle())
-        #else
-        content
-        #endif
-    }
-}
 
 private struct CardArtworkClip<S: Shape>: ViewModifier {
     let shape: S

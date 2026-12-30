@@ -524,8 +524,6 @@ public actor IdentityIndex {
 
     public func isWarm(_ accountID: String) -> Bool { warmAccounts.contains(accountID) }
 
-    public func builtAt(_ accountID: String) -> Date? { builtAtByAccount[accountID] }
-
     public func staleAccounts(olderThan ttl: TimeInterval) -> Set<String> {
         let cutoff = now().addingTimeInterval(-ttl)
         return warmAccounts.filter { (builtAtByAccount[$0] ?? .distantPast) < cutoff }

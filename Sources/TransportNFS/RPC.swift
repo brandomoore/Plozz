@@ -10,13 +10,8 @@ enum RPCConstants {
     static let messageDenied: UInt32 = 1
 
     static let success: UInt32 = 0
-    static let programUnavailable: UInt32 = 1
-    static let programMismatch: UInt32 = 2
-    static let procedureUnavailable: UInt32 = 3
-    static let garbageArgs: UInt32 = 4
     static let systemError: UInt32 = 5
 
-    static let rpcMismatch: UInt32 = 0
     static let authError: UInt32 = 1
 
     static let authNone: UInt32 = 0

@@ -118,10 +118,6 @@ public extension View {
         ))
     }
 
-    func heroPlaybackPreparation(for item: MediaItem?) -> some View {
-        modifier(HeroPlaybackPreparationModifier(item: item, unavailableMovie: nil))
-    }
-
     package func heroPlaybackPreparation(
         for item: MediaItem?, unavailableMovie: Binding<DetailInventoryTarget.ID?>
     ) -> some View {

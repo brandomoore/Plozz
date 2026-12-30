@@ -135,10 +135,6 @@ public extension PublicMetaDBClient {
         )
     }
 
-    func watchedShows(page: Int = 1, perPage: Int = 100) async throws -> PublicMetaDB.Page<PublicMetaDB.ShowTotal> {
-        try await self.page(PublicMetaDB.ShowTotal.self, path: "/watched/shows", page: page, perPage: perPage)
-    }
-
     func recordWatch(
         _ content: PublicMetaDB.Content, at date: PublicMetaDB.WatchDate
     ) async throws -> PublicMetaDB.Record<PublicMetaDB.Watch> {
@@ -180,10 +176,6 @@ public extension PublicMetaDBClient {
 
     func deleteWatch(id: String) async throws {
         try await acknowledge(path: "/watched/\(Self.component(id))")
-    }
-
-    func deleteWatches(matching content: PublicMetaDB.Content) async throws {
-        try await acknowledge(path: "/watched", query: content.query)
     }
 
     func dropped(page: Int = 1, perPage: Int = 100) async throws -> PublicMetaDB.Page<PublicMetaDB.Record<PublicMetaDB.Content>> {

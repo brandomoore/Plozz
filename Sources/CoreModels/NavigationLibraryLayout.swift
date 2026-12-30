@@ -186,10 +186,6 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         }
     }
 
-    public mutating func enforceRequiredVisibility() {
-        hiddenKeys.remove(Self.settingsKey)
-    }
-
     /// All Libraries also appears in library-only layouts, so it cannot identify a saved
     /// whole-navigation arrangement.
     private static var destinationKeys: Set<String> {

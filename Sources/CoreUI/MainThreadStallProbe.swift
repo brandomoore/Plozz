@@ -168,8 +168,5 @@ public extension View {
         ))
     }
 
-    func plozzStallContext(_ name: String) -> some View {
-        onAppear { MainThreadStallProbe.context = name }
-    }
 }
 #endif

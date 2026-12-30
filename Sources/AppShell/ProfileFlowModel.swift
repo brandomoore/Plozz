@@ -612,13 +612,6 @@ public final class ProfileFlowModel {
     @ObservationIgnored private var profileAwaitingAppearancePick: Profile?
     @ObservationIgnored private var profileAwaitingLockOffer: Profile?
 
-    public func presentPostSetupStep() {
-        guard let profile = profileAwaitingAppearancePick else { return }
-        profileAwaitingAppearancePick = nil
-        profileAwaitingLockOffer = profile
-        isPickingAppearanceForNewProfile = true
-    }
-
     public func presentPostAppearanceStep() {
         guard let profile = profileAwaitingLockOffer else { return }
         profileAwaitingLockOffer = nil

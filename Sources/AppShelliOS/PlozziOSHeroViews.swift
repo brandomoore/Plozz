@@ -243,10 +243,6 @@ enum PlozziOSPageLayout {
         min(style == .compactPortrait ? 330 : 520, heroTextMaxWidth(for: style))
     }
 
-    static func heroLogoMaxHeight(for style: HeroArtworkStyle) -> CGFloat {
-        style == .compactPortrait ? 95 : 130
-    }
-
     /// HeroLogoFit can draw a wide wordmark beyond its proposed box. Cap the drawn width or the
     /// overhang shifts the entire centered column.
     static func heroLogoBox(

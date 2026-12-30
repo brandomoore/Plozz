@@ -11,10 +11,6 @@ public enum TopShelfContentBuilder {
         var authorizationID: UUID?
     }
 
-    public static func currentContent() -> (any TVTopShelfContent)? {
-        read().content
-    }
-
     static func read(files: () -> TopShelfStore.SnapshotFiles? = { TopShelfStore.files }) -> Response {
         guard let source = files() else { return Response(status: .noContainer, directory: nil) }
         guard let snapshot = source.load() else {

@@ -119,12 +119,6 @@ public struct FeaturedCardArtwork<Video: View>: View {
         self.video = video()
     }
 
-    public func pictureOnly() -> Self {
-        var copy = self
-        copy.isPictureOnly = true
-        return copy
-    }
-
     private var title: Text {
         spoilerSettings.shouldHideText(for: item)
             ? Text(spoilerSettings.maskedTitle(for: item)) : Text(verbatim: item.title)

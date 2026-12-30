@@ -159,18 +159,6 @@ public struct MetadataProvenance: Codable, Hashable, Sendable {
         }
     }
 
-    public mutating func mergeMissing(from other: MetadataProvenance) {
-        for (field, attribution) in other.storage where storage[field] == nil {
-            storage[field] = attribution
-        }
-    }
-
-    public mutating func mergeReplacing(from other: MetadataProvenance) {
-        for (field, attribution) in other.storage {
-            storage[field] = attribution
-        }
-    }
-
     private struct DynamicCodingKey: CodingKey {
         var stringValue: String
         var intValue: Int? { nil }

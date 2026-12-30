@@ -6,7 +6,6 @@ import MetadataKit
 
 struct InfoPanelView: View {
 
-    static var thumbHeight: CGFloat { PlayerCardMetrics.platformDefault.contentHeight }
     static var contentPadding: CGFloat { PlayerCardMetrics.platformDefault.contentPadding }
     static var cardHeight: CGFloat { PlayerCardMetrics.platformDefault.cardHeight }
 

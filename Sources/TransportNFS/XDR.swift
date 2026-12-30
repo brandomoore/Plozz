@@ -80,18 +80,10 @@ struct XDRDecoder {
         return value
     }
 
-    mutating func decodeInt32() throws -> Int32 {
-        Int32(bitPattern: try decodeUInt32())
-    }
-
     mutating func decodeUInt64() throws -> UInt64 {
         let high = try decodeUInt32()
         let low = try decodeUInt32()
         return (UInt64(high) << 32) | UInt64(low)
-    }
-
-    mutating func decodeInt64() throws -> Int64 {
-        Int64(bitPattern: try decodeUInt64())
     }
 
     mutating func decodeBool() throws -> Bool {
@@ -122,14 +114,6 @@ struct XDRDecoder {
             throw NFSError.malformedResponse
         }
         return string
-    }
-
-    mutating func skipOpaqueBytes(_ count: Int) throws {
-        guard count >= 0, cursor + count <= bytes.count else {
-            throw NFSError.malformedResponse
-        }
-        cursor += count
-        try skipPadding(for: count)
     }
 
     private mutating func skipPadding(for length: Int) throws {

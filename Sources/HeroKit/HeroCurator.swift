@@ -561,9 +561,6 @@ enum HeroArtworkEligibility {
         return eligible
     }
 
-    /// The candidate's ordered hero backdrop URLs, mirroring the view's
-    /// `primaryBackdropURLs`: server hero art, then wide backdrop, then the
-    /// parent/fallback backdrop an episode borrows from its series.
     private static func heroArtworkURLs(for item: MediaItem) -> [URL] {
         [item.heroBackdropURL, item.backdropURL, item.fallbackArtworkURL].compactMap { $0 }
     }

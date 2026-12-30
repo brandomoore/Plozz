@@ -1056,8 +1056,6 @@ struct PlayerControls: View {
 
     // MARK: Formatting
 
-    static let speedPresets: [Double] = [1.0, 1.25, 1.5, 1.75, 2.0]
-
     static let speedStepMin = 0.25
     static let speedStepMax = 2.0
     static let speedStep = 0.05

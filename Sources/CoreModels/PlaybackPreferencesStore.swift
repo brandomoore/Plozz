@@ -5,7 +5,6 @@ public enum PlayerVolumeBoost: Int, CaseIterable, Sendable {
     case extra150 = 150, extra200 = 200, extra250 = 250, extra300 = 300
 
     public var amplitude: Float { 1 + Float(rawValue) / 100 }
-    public var gainDB: Double { 20 * log10(Double(amplitude)) }
 }
 
 public protocol PlaybackPreferencesStoring: Sendable {

@@ -33,7 +33,6 @@ public struct SyncPairingInvite: Codable, Hashable, Sendable {
             .replacingOccurrences(of: "=", with: "")
     }
 
-    public static let universalLinkPrefix = "https://plozz.app/pair#"
     public static let legacyScheme = "plozz-pair://"
 
     public static func decode(

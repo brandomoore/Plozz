@@ -226,13 +226,6 @@ final class UIKitGuideControllerHandle {
         controller?.applyExternalTimelineOffset(offset, animated: animated)
     }
 
-    var currentTimelineOffset: CGFloat {
-        controller?.timelineOffset ?? 0
-    }
-
-    var isRowMounted: (LiveTVGuideRowID) -> Bool {
-        { [weak self] row in self?.controller?.isRowMounted(row) ?? false }
-    }
 }
 
 enum UIKitGuideLocalization {

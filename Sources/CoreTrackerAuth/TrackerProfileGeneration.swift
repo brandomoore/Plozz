@@ -17,17 +17,6 @@ public final class TrackerProfileGeneration: @unchecked Sendable {
         return value
     }
 
-    public func performIfCurrent(
-        _ generation: UInt64,
-        operation: () -> Void
-    ) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard generation == storage else { return false }
-        operation()
-        return true
-    }
-
     public var current: UInt64 {
         lock.lock()
         defer { lock.unlock() }

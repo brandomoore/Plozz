@@ -167,10 +167,6 @@ public final class NightShiftSettingsModel {
         }
     }
 
-    public var fadeDescription: String {
-        Self.fadeLabel(minutes: settings.fadeMinutes)
-    }
-
     public static func fadeLabel(
         minutes: Int,
         locale: Locale = .current

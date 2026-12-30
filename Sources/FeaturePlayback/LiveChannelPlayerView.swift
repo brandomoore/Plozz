@@ -3531,19 +3531,6 @@ enum LiveChannelPlaybackPhase: Equatable {
         }
     }
 
-    func statusColor(isAtLiveEdge: Bool) -> Color {
-        switch self {
-        case .playing where isAtLiveEdge:
-            return .green
-        case .failed, .ended:
-            return .red
-        case .paused:
-            return .yellow
-        case .loading, .buffering, .seeking, .reconnecting, .playing, .completed:
-            return .white.opacity(0.82)
-        }
-    }
-
     var activityLabel: LocalizedStringResource {
         switch self {
         case .seeking: "Seeking…"

@@ -1357,22 +1357,6 @@ public final class LiveTVImportModel {
         await reload(into: model)
     }
 
-    public func recoverUnavailableFavorite(previousID: String, channelID: String) async throws {
-        guard catalogIsAuthorized(), let cache, let model = publishedModel, model.favoriteIDs.contains(previousID),
-              model.channel(id: previousID) == nil, let channel = model.channel(id: channelID),
-              let sourceID = playlistSourceIDByChannel[channelID],
-              configuration.playlists.contains(where: { $0.id == sourceID && $0.isEnabled }),
-              !model.effectiveHiddenChannelIDs.contains(channel.id) else {
-            throw LiveTVSourceImportError.invalidPlaylist
-        }
-        let request = revision
-        try await cache.associateLegacyID(sourceID: sourceID, channelID: channelID, legacyID: previousID)
-        guard request == revision, !Task.isCancelled, ensureCatalogAuthorization(into: model) else {
-            throw CancellationError()
-        }
-        guard model.migrateChannelIDs([previousID: channelID]) else { throw LiveTVSourceImportError.cacheFailed }
-    }
-
     public func guideChannelOptions(sourceID: String, query: String = "") async throws -> [LiveTVGuideChannelOption] {
         guard catalogIsAuthorized() else { throw CancellationError() }
         let request = revision

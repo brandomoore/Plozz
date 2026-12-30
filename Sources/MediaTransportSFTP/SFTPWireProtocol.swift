@@ -163,13 +163,6 @@ extension SFTP {
         return frame(type: .stat, body: body, allocator: allocator)
     }
 
-    static func encodeLStat(id: UInt32, path: String, allocator: ByteBufferAllocator) -> ByteBuffer {
-        var body = allocator.buffer(capacity: path.utf8.count + 8)
-        body.writeInteger(id)
-        body.writeSSHString(path)
-        return frame(type: .lstat, body: body, allocator: allocator)
-    }
-
     static func encodeFStat(id: UInt32, handle: ByteBuffer, allocator: ByteBufferAllocator) -> ByteBuffer {
         var body = allocator.buffer(capacity: handle.readableBytes + 8)
         body.writeInteger(id)

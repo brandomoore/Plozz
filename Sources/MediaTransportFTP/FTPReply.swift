@@ -9,12 +9,8 @@ public struct FTPReply: Equatable, Sendable {
         self.text = text
     }
 
-    public var isPositivePreliminary: Bool { (100...199).contains(code) }
     public var isPositiveCompletion: Bool { (200...299).contains(code) }
     public var isPositiveIntermediate: Bool { (300...399).contains(code) }
-    public var isTransientNegative: Bool { (400...499).contains(code) }
-    public var isPermanentNegative: Bool { (500...599).contains(code) }
-    public var isNegative: Bool { code >= 400 }
 }
 
 public struct FTPReplyParser {
@@ -22,8 +18,6 @@ public struct FTPReplyParser {
     private var multilineCode: Int?
 
     public init() {}
-
-    public var pendingCode: Int? { multilineCode }
 
     public mutating func consume(line: String) throws -> FTPReply? {
         lines.append(line)

@@ -107,9 +107,6 @@ public extension ProbedStreamFacts {
 }
 
 public extension MediaSourceMetadata {
-    func confirmingAtmos() -> MediaSourceMetadata {
-        ProbedStreamFacts(audioIsAtmos: true).applying(to: self)
-    }
 
     func confirmingHDR10Plus() -> MediaSourceMetadata {
         guard SourceDynamicRange.providerHint(from: self) != .dolbyVision else { return self }

@@ -1228,11 +1228,6 @@ public struct SettingsView: View {
 
     // MARK: - Helpers
 
-    private var householdServersSummary: Text {
-        if accounts.isEmpty { return Text(SettingsCopy.addSource) }
-        return Text(verbatim: Set(accounts.map { $0.server.id }).count.formatted())
-    }
-
     private var knownServerHosts: [String] {
         var seen = Set<String>()
         var hosts: [String] = []
@@ -1263,29 +1258,6 @@ public struct SettingsView: View {
         route: SettingsRoute
     ) -> some View {
         navRow(Text(title), icon: icon, assetIcon: assetIcon, value: value, route: route) { EmptyView() }
-    }
-
-    private func navRow(
-        verbatim title: String,   // l10n:content — deliberately verbatim (brand names)
-        icon: String,
-        assetIcon: String? = nil,
-        value: Text?,
-        route: SettingsRoute
-    ) -> some View {
-        navRow(Text(verbatim: title), icon: icon, assetIcon: assetIcon, value: value, route: route) { EmptyView() }
-    }
-
-    @ViewBuilder
-    private func navRow<Secondary: View>(
-        _ title: LocalizedStringResource,
-        icon: String,
-        assetIcon: String? = nil,
-        value: Text?,
-        route: SettingsRoute,
-        @ViewBuilder secondary: () -> Secondary
-    ) -> some View {
-        navRow(Text(title), icon: icon, assetIcon: assetIcon,
-               value: value, route: route, secondary: secondary)
     }
 
     private func navRow<Secondary: View>(

@@ -81,7 +81,6 @@ public enum PlozzTheme {
         public static let captionCornerClearanceFactor: CGFloat = 0.8
         public static let touchCaptionHorizontalInset: CGFloat = 4
         public static let cardCaptionSpacing: CGFloat = 8
-        public static let captionTopClearanceFactor: CGFloat = 0.5
         public static let cardSubtitleFontSize: CGFloat = 20
         public static let cardStatusCueFontSize: CGFloat = 18
         public static let cardStatusCueMinFontSize: CGFloat = 16
@@ -102,7 +101,6 @@ public enum PlozzTheme {
         public static let artworkMenuGlyphSize: CGFloat = 26
         public static let artworkMenuTargetSize: CGFloat = 52
         public static let artworkMenuInset: CGFloat = 10
-        public static let cardTitleFontSizeFallback: CGFloat = 29
         public static let sectionHeaderFontSize: CGFloat = 32
         public static let headerScaleDamping: CGFloat = 0.5
         public static let rowSpacingDamping: CGFloat = 0.35

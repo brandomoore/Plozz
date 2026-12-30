@@ -75,13 +75,6 @@ public protocol MetadataEnrichmentProvider: Sendable {
 public extension MetadataEnrichmentProvider {
     func supports(_ field: MetadataField, at tier: MetadataWorkTier) -> Bool { true }
 
-    func serviceableFields(from missing: Set<MetadataField>) -> Set<MetadataField> {
-        missing.filter { field in
-            guard let capability = MetadataCapability.covering(field) else { return false }
-            return capabilities.contains(capability)
-        }
-    }
-
     func enrichReporting(_ query: MetadataQuery, missing: Set<MetadataField>) async -> ProviderResponse {
         let enrichment = await enrich(query, missing: missing)
         if enrichment.calendarScheduleAvailable == false {

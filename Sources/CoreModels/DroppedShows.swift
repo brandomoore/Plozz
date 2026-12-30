@@ -310,10 +310,6 @@ public final class DroppedShowsModel {
         return record(for: item)?.isDropped == true
     }
 
-    public nonisolated static func canDrop(_ item: MediaItem) -> Bool {
-        !DroppedShowIdentity.show(for: item).isEmpty
-    }
-
     // MARK: Deciding
 
     @discardableResult

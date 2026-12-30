@@ -731,13 +731,6 @@ public actor DurableWatchlistMutationStore {
         return resumed
     }
 
-    public func refreshTarget(
-        profileID: String,
-        target: WatchlistMutationTarget
-    ) throws {
-        try refreshTargets(profileID: profileID, targets: [target])
-    }
-
     public func refreshTargets(
         profileID: String,
         targets: [WatchlistMutationTarget]
@@ -1018,17 +1011,6 @@ public actor DurableWatchlistMutationStore {
 
     public func allMutations() -> [WatchlistMutation] {
         state.mutations
-    }
-
-    public func reconciliationState(
-        for key: WatchlistMutationKey
-    ) -> WatchlistDestinationReconciliationState {
-        state.reconciliationStates[key] ?? .init()
-    }
-
-    public func isTargeted(_ key: WatchlistMutationKey) -> Bool {
-        state.reconciliationStates[key] != nil
-            || state.mutations.contains { $0.key == key }
     }
 
     public func targetedKeys(

@@ -108,8 +108,6 @@ public actor MetadataEnrichmentPipeline {
         self.config = config
     }
 
-    public var registeredSources: Set<MetadataSource> { Set(providers.keys) }
-
     public func enrich(
         _ query: MetadataQuery,
         present: Set<MetadataField> = [],

@@ -320,10 +320,6 @@ final class UIKitGuideViewController: UIViewController,
         scheduleTopRowReport()
     }
 
-    func isRowMounted(_ row: LiveTVGuideRowID) -> Bool {
-        mountedRowIDs.contains(row)
-    }
-
     func applyExternalTimelineOffset(_ offset: CGFloat, animated: Bool) {
         guard let currentMetrics = metrics else {
             let clamped = max(0, offset)

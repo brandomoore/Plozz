@@ -570,10 +570,6 @@ extension JellyfinProvider: MusicSearchProvider {
 
     // MARK: Images
 
-    public func musicImageURL(id: String, maxWidth: Int?) -> URL? {
-        client.imageURL(itemID: id, kind: .primary, maxWidth: maxWidth)
-    }
-
     // MARK: - Mapping
 
     private func mapArtist(_ dto: BaseItemDto) -> MusicArtist {

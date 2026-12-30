@@ -1642,13 +1642,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
     }
 }
 
-private func versionTitleText(_ displayLabel: String?) -> Text {
-    if let displayLabel {
-        return Text(verbatim: displayLabel)
-    }
-    return Text("Version", comment: "Generic label for a playback version/source with no distinguishing facts (resolution, edition, etc.) known.")
-}
-
 struct PlozziOSVersionPickerPopover: View {
     let versions: [MediaVersion]
     let selectedVersionID: String
@@ -4022,32 +4015,6 @@ struct PlozziOSInlineEpisodeEntry: View {
                 }
             } label: {
                 Label(action.title, systemImage: action.systemImage)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var downloadMenuAction: some View {
-        switch currentDownloadRecord?.status {
-        case .queued, .preparing, .downloading:
-            Button("Pause Download", systemImage: "pause.circle") {
-                Task { await pauseDownload() }
-            }
-        case .paused, .failed:
-            Button("Resume Download", systemImage: "arrow.clockwise.circle") {
-                Task { await resumeDownload() }
-            }
-        case .completed:
-            Button(
-                "Remove Download",
-                systemImage: "trash",
-                role: .destructive
-            ) {
-                Task { await removeDownload() }
-            }
-        case nil:
-            Button("Download Episode", systemImage: "arrow.down.circle") {
-                Task { await startDownload() }
             }
         }
     }

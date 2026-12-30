@@ -178,14 +178,6 @@ public struct VerticalEdgeFadeMask: View {
     private let bottomStrength: CGFloat
     private let horizontalOverhang: CGFloat
 
-    public init(fadeHeight: CGFloat, horizontalOverhang: CGFloat = 0) {
-        topFadeHeight = fadeHeight
-        bottomFadeHeight = fadeHeight
-        topStrength = 1
-        bottomStrength = 1
-        self.horizontalOverhang = horizontalOverhang
-    }
-
     public init(topFade: CGFloat, bottomFade: CGFloat, horizontalOverhang: CGFloat = 0) {
         topFadeHeight = topFade
         bottomFadeHeight = bottomFade
@@ -239,17 +231,6 @@ public struct VerticalEdgeFadeMask: View {
 }
 
 public extension View {
-    func verticalEdgeFadeMask(
-        fadeHeight: CGFloat,
-        horizontalOverhang: CGFloat = 0
-    ) -> some View {
-        mask {
-            VerticalEdgeFadeMask(
-                fadeHeight: fadeHeight,
-                horizontalOverhang: horizontalOverhang
-            )
-        }
-    }
 
     func verticalEdgeFadeMask(
         topFade: CGFloat,

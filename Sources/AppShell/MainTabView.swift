@@ -828,20 +828,6 @@ struct MainTabView: View {
         )
     }
 
-    /// A merged discovery result cannot distinguish an unreachable server from one with no
-    /// libraries. Only a server that answers can confirm its libraries are gone.
-    static func reconcileRailLibraries(
-        discovered: [AggregatedLibrary],
-        unreachableAccountIDs: Set<String>,
-        remembered: [AggregatedLibrary]
-    ) -> [AggregatedLibrary] {
-        NavigationContentAvailability.reconcileLibraries(
-            discovered: discovered,
-            unreachableAccountIDs: unreachableAccountIDs,
-            remembered: remembered
-        )
-    }
-
     private var railLibrariesKey: String {
         let ids = accounts.map(\.account.connectionScopeKey).sorted()
         let disabled = homeVisibility.visibility.disabledKeys.sorted()

@@ -10,13 +10,6 @@ import MetadataKit
 extension HomeHeroView {
     // MARK: - Backdrop
 
-    func primaryBackdropURLs(for item: MediaItem) -> [URL] {
-        primaryBackdropReferences(for: item).compactMap {
-            if case .remote(let url) = $0 { return url }
-            return nil
-        }
-    }
-
     /// A warmed external URL must pass the current provider policy again; treating it as
     /// library artwork bypasses that check.
     func primaryBackdropReferences(for item: MediaItem) -> [ArtworkReference] {

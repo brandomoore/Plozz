@@ -3,10 +3,6 @@ import AetherEngine
 import CoreModels
 
 enum PlozzigenStreamProbeExecutor {
-    private static let headerQueue = DispatchQueue(
-        label: "com.thatcube.Plozz.stream-probe.header",
-        qos: .utility
-    )
     private static let detailQueue = DispatchQueue(
         label: "com.thatcube.Plozz.stream-probe.detail",
         qos: .utility
@@ -22,16 +18,6 @@ enum PlozzigenStreamProbeExecutor {
             source: source, detecting: detail, atmosDetection: atmos,
             hdr10PlusDetection: hdr, limits: limits, cancellation: cancellation
         )
-    }
-
-    static func runHeaderProbe(
-        _ operation: @escaping @Sendable () -> SourceProbe?
-    ) async -> SourceProbe? {
-        await withCheckedContinuation { continuation in
-            headerQueue.async {
-                continuation.resume(returning: operation())
-            }
-        }
     }
 
     static func details(for requirements: SupplementalStreamProbeRequirements) -> ProbeDetail {

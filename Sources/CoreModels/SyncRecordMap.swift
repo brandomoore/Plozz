@@ -18,8 +18,6 @@ public struct SyncRecordKey: Hashable, Sendable {
         self.kind = kind; self.id = id; self.subkey = subkey
     }
 
-    public static let defaultProfileToken = "__default__"
-
     public var recordName: String {
         switch kind {
         case .setting: return "setting:\(id):\(subkey)"

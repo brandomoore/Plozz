@@ -209,15 +209,6 @@ public final class LiveTVPlaybackPreparation {
         }
     }
 
-    public func setResolvers(
-        serverProviderResolver: @escaping LiveTVServerProviderResolver,
-        authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
-    ) {
-        stop()
-        self.serverProviderResolver = serverProviderResolver
-        self.authenticatedHTTPResolver = authenticatedHTTPResolver
-    }
-
     /// Capture the initiating profile ID by value but check live source and profile membership
     /// after each await. Visible guide rows are not proof of authorization.
     @discardableResult

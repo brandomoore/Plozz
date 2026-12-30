@@ -18,10 +18,6 @@ public enum SeriesPlayResolution: Equatable, Sendable {
         return false
     }
 
-    public var failedSeasonID: String? {
-        if case let .failed(seasonID) = self { return seasonID }
-        return nil
-    }
 }
 
 @MainActor

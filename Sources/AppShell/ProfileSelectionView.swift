@@ -73,11 +73,6 @@ struct ProfileSelectionView: View {
         let action: ManagementAction
         let gatekeeper: Profile
 
-        var isEditingGatekeeper: Bool {
-            if case let .edit(profile) = action { return profile.id == gatekeeper.id }
-            return false
-        }
-
         var id: String {
             switch action {
             case let .add(isKids): return "add.\(isKids)"

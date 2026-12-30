@@ -19,8 +19,6 @@ public enum MediaItemIdentity {
         (.aniDB, "anidb")
     ]
 
-    public static let strongExternalSources = strongExternalNamespaces.map(\.canonical)
-
     public static func externalIdentitiesConflict(
         _ lhs: [MediaIdentity],
         _ rhs: [MediaIdentity]

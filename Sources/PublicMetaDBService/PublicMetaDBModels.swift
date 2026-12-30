@@ -303,15 +303,6 @@ public enum PublicMetaDB {
         }
     }
 
-    public struct ShowTotal: Decodable, Sendable {
-        public let tmdbID: Int
-        public let watchedEpisodes: Int
-        public let lastWatchedAt: Date?
-        enum CodingKeys: String, CodingKey {
-            case tmdbID = "tmdb_id", watchedEpisodes = "watched_episodes", lastWatchedAt = "last_watched_at"
-        }
-    }
-
 }
 
 extension PublicMetaDB.Record: Equatable where Value: Equatable {}

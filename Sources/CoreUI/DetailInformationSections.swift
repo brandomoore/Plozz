@@ -940,10 +940,6 @@ public struct DetailInformationSections: View {
         DetailInformationLayout.gutter
     }
 
-    private var informationGroupSpacing: CGFloat {
-        DetailInformationLayout.headingSpacing
-    }
-
     private var cardPadding: CGFloat {
         DetailInformationLayout.cellPadding
     }

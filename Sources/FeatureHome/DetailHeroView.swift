@@ -245,8 +245,6 @@ struct DetailHeroView: View, Equatable {
         watchedActionCandidates.first { $0 == .markWatched || $0 == .markUnwatched }
     }
 
-    private var heroOffersRefresh: Bool { heroActions.contains(.refreshMetadata) }
-
     private var heroMenuActions: [MediaItemAction] {
         var seen = Set<MediaItemAction>()
         return (heroActions
@@ -1337,31 +1335,6 @@ struct DetailHeroView: View, Equatable {
         .accessibilityIdentifier("detail-hero-watched")
         .accessibilityLabel(action.title)
         .accessibilityValue(watchedActionItem.isPlayed ? "Watched" : "Not watched")
-    }
-
-    @ViewBuilder
-    private var refreshIcon: some View {
-        Group {
-            switch refreshPhase {
-            case .idle:
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: heroGlyphSize))
-            case .refreshing:
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .tint(.primary)
-                    .scaleEffect(0.9)
-            case .success:
-                Image(systemName: "checkmark")
-                    .font(.system(size: heroGlyphSize))
-                    .foregroundStyle(refreshButtonHasFocus
-                        ? Color(red: 0.0, green: 0.4, blue: 0.07)
-                        : .green)
-            }
-        }
-        .id(refreshPhase)
-        .transition(.scale(scale: 0.4).combined(with: .opacity))
-        .frame(width: heroIconSize, height: heroIconSize)
     }
 
     private func titleText(hideText: Bool) -> some View {

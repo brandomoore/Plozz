@@ -211,16 +211,6 @@ public final class SyncSetupPairingModel {
 
     // MARK: Source-side auto-discovery (tap-to-pair, no code)
 
-    /// Do not auto-adopt for credential transfers. A shared Apple ID can authenticate the
-    /// recipient's key without establishing the sender's consent.
-    @discardableResult
-    public func autoAdoptOfferedRendezvous() async -> Bool {
-        guard case .idle = phase else { return false }   // don't interrupt an active flow
-        guard let target = service.discoverRendezvousTarget() else { return false }
-        await adopt(target)
-        return true
-    }
-
     public func adopt(_ rendezvous: SyncPairingRendezvous) async {
         guard rendezvous.isUsable() else {
             failValidation(route: .automatic, reason: .expired)

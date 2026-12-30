@@ -83,7 +83,4 @@ public final class CacheBudgetSettingsModel {
         self.settings = store.load()
     }
 
-    public func resetToDefaults() {
-        settings = .default
-    }
 }

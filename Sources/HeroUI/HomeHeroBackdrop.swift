@@ -462,13 +462,6 @@ public enum HeroBackdropArtworkPolicy {
         return false
     }
 
-    static func hasUsableCachedArtwork(for urls: [URL]) -> Bool {
-        hasUsableCachedArtwork(for: urls.map(ArtworkReference.remote))
-    }
-
-    static func warmFirstUsablePreview(for urls: [URL]) async -> Bool {
-        await warmFirstUsablePreview(for: urls.map(ArtworkReference.remote))
-    }
 }
 
 private struct WipeImageView: UIViewRepresentable {

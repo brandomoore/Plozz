@@ -6,11 +6,6 @@ public protocol SystemProfileBridging: Sendable {
     var mayRememberProfileSelection: Bool { get }
 }
 
-public struct AppOwnedProfileBridge: SystemProfileBridging {
-    public init() {}
-    public var mayRememberProfileSelection: Bool { true }
-}
-
 #if canImport(TVServices)
 import TVServices
 

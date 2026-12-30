@@ -557,27 +557,6 @@ actor ShareCatalogStore {
         )
     }
 
-    func preserveMovieAliasesBeforePrune(scanGeneration: UUID? = nil) {
-        ensureOpen()
-        guard admits(scanGeneration), db != nil else { return }
-        _ = connection.withImmediateTransaction {
-            exec("""
-            INSERT INTO movie_alias(alias_id, group_key)
-            SELECT movie_key, COALESCE(movie_group_key, movie_key)
-            FROM assets
-            WHERE library='movies' AND kind='movie' AND movie_key IS NOT NULL
-            ON CONFLICT(alias_id) DO UPDATE SET group_key=excluded.group_key;
-            """)
-                && exec("""
-                INSERT INTO movie_alias(alias_id, group_key)
-                SELECT 'f:' || rel_path, COALESCE(movie_group_key, movie_key)
-                FROM assets
-                WHERE library='movies' AND kind='movie' AND movie_key IS NOT NULL
-                ON CONFLICT(alias_id) DO UPDATE SET group_key=excluded.group_key;
-                """)
-        }
-    }
-
     private func persistMovieAliases(
         _ aliases: [ScanCatalogWriter.MovieAlias],
         scanGeneration: UUID?,
@@ -1591,59 +1570,6 @@ actor ShareCatalogStore {
             }
             index = end
             if index < sidecars.count { await yieldAtWriteChunkBoundary() }
-        }
-    }
-
-    func pruneSidecarsNotSeen(inScan scanID: Int64, scanGeneration: UUID? = nil) async {
-        ensureOpen()
-        guard admits(scanGeneration), db != nil else { return }
-        var stalePaths: [String] = []
-        var affectedItemIDs = Set<String>()
-        query("SELECT rel_path, associated_item_id FROM local_metadata_files WHERE last_scan <> ?;",
-              bind: { sqlite3_bind_int64($0, 1, scanID) }) { stmt in
-            if let p = self.columnText(stmt, 0) { stalePaths.append(p) }
-            if let itemID = self.columnText(stmt, 1) { affectedItemIDs.insert(itemID) }
-        }
-        guard !stalePaths.isEmpty else { return }
-        let committed = connection.withImmediateTransaction {
-            var del: OpaquePointer?
-            guard sqlite3_prepare_v2(
-                db,
-                "DELETE FROM local_metadata_files WHERE last_scan <> ?;",
-                -1,
-                &del,
-                nil
-            ) == SQLITE_OK else { return false }
-            sqlite3_bind_int64(del, 1, scanID)
-            let inventoryDeleted = sqlite3_step(del) == SQLITE_DONE
-            sqlite3_finalize(del)
-            guard inventoryDeleted else { return false }
-
-            let placeholders = Array(
-                repeating: "?",
-                count: stalePaths.count
-            ).joined(separator: ",")
-            var delValues: OpaquePointer?
-            guard sqlite3_prepare_v2(
-                db,
-                """
-                DELETE FROM local_metadata_file_values
-                WHERE rel_path IN (\(placeholders));
-                """,
-                -1,
-                &delValues,
-                nil
-            ) == SQLITE_OK else { return false }
-            for (offset, path) in stalePaths.enumerated() {
-                bindText(delValues, Int32(offset + 1), path)
-            }
-            let valuesDeleted = sqlite3_step(delValues) == SQLITE_DONE
-            sqlite3_finalize(delValues)
-            return valuesDeleted
-        }
-        guard committed else { return }
-        for itemID in affectedItemIDs {
-            _ = materializeCachedLocalMetadata(itemID: itemID)
         }
     }
 
@@ -2798,10 +2724,6 @@ actor ShareCatalogStore {
     @discardableResult
     private func exec(_ sql: String) -> Bool { connection.exec(sql) }
 
-    private func hasColumn(table: String, column: String) -> Bool {
-        connection.hasColumn(table: table, column: column)
-    }
-
     private func query(_ sql: String, bind: (OpaquePointer?) -> Void = { _ in }, row: (OpaquePointer?) -> Void) {
         connection.query(sql, bind: bind, row: row)
     }
@@ -3203,20 +3125,6 @@ extension ShareCatalogStore {
             sqlite3_bind_int(stmt, 3, Int32(relPath.utf8.count + 2))
         }
         _ = sqlite3_step(stmt)
-    }
-
-    /// An in-place sidecar edit can preserve size and mtime, and some SMB or NFS servers do not
-    /// update the directory mtime when artwork is deleted.
-    func directoriesRequiringRelist() -> Set<String> {
-        ensureOpen()
-        guard db != nil else { return [] }
-        var out: Set<String> = []
-        for table in ["local_metadata_files", "local_artwork_files"] {
-            query("SELECT DISTINCT parent_dir FROM \(table);") { stmt in
-                if let dir = self.columnText(stmt, 0) { out.insert(dir) }
-            }
-        }
-        return out
     }
 
     func pruneDirectoryStateNotSeen(inScan scanID: Int64, scanGeneration: UUID? = nil) {

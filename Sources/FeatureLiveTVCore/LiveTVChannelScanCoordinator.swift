@@ -441,7 +441,6 @@ public final class LiveTVChannelScanCoordinator {
         return probed + unprobeable
     }
 
-    public func dismissIssue() { issue = nil }
     public func retrySaving() { flush() }
 
     nonisolated private static func check(

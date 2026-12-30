@@ -552,10 +552,6 @@ public final class WatchlistModel {
         }
     }
 
-    public func isProfileDeleted(_ profileID: String) -> Bool {
-        removedProfileIDs.contains(profileID)
-    }
-
     private func persistDeletionState() throws {
         guard let storageDirectory else { return }
         let value = DeletedProfilesState(

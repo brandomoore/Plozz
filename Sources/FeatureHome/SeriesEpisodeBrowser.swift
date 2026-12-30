@@ -92,7 +92,6 @@ enum SeriesEpisodeBrowserLayout {
         #endif
     }
 
-    static let trailingRunwayHeight: CGFloat = 0
 }
 
 struct SeriesEpisodeBrowser<SeasonContent: View, EpisodeContent: View>: View {

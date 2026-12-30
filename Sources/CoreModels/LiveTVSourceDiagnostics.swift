@@ -168,13 +168,6 @@ public final class LiveTVSourceDiagnostics: @unchecked Sendable {
         ), deduplicate: event == .sourceRead)
     }
 
-    @MainActor
-    public static func captureReport() -> String {
-        shared.record(.reportRequested)
-        NotificationCenter.default.post(name: snapshotRequested, object: nil)
-        return shared.report()
-    }
-
     public func report() -> String {
         queue.sync {
             trim()

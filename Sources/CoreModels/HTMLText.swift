@@ -1,10 +1,6 @@
 import Foundation
 
 public enum HTMLText {
-    private static let blockTags: Set<String> = [
-        "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
-        "blockquote", "section", "article", "table", "tr", "td", "th"
-    ]
 
     public static func plainText(from html: String) -> String {
         guard html.contains("<") || html.contains("&") else { return html }

@@ -16,7 +16,6 @@ public struct HouseholdDeviceEntry: Codable, Hashable, Sendable {
 
 public final class HouseholdDevicesStore: @unchecked Sendable {
     public static let keyPrefix = "com.plozz.syncSetup.device."
-    public static let freshnessSeconds = 45 * 24 * 60 * 60
 
     private let store: NSUbiquitousKeyValueStore
     public init(store: NSUbiquitousKeyValueStore = .default) {
@@ -45,11 +44,6 @@ public final class HouseholdDevicesStore: @unchecked Sendable {
             }
         }
         return out
-    }
-
-    public func otherDevices(excluding selfID: String, now: Date = Date()) -> [HouseholdDeviceEntry] {
-        let cutoff = Int(now.timeIntervalSince1970) - Self.freshnessSeconds
-        return all().filter { $0.deviceID != selfID && $0.lastSeenEpoch >= cutoff }
     }
 
     public func remove(deviceID: String) {

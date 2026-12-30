@@ -400,26 +400,6 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
         return identity.fingerprint(stableURL.absoluteString)
     }
 
-    public func associateLegacyID(sourceID: String, channelID: String, legacyID: String) throws {
-        var records: [LiveTVChannelIdentityRecord] = try readPartitioned("identity." + sourceID)
-        guard let index = records.firstIndex(where: { $0.id == channelID }),
-              !records.contains(where: { $0.id != channelID && $0.legacyIDs.contains(legacyID) }) else {
-            throw LiveTVCacheError.invalidRecord
-        }
-        let identityChanged = records[index].legacyIDs.insert(legacyID).inserted
-        if identityChanged { try writePartitioned(records, name: "identity." + sourceID) }
-        var mappings = try mappingOverrides()
-        let originalMappings = mappings
-        if mappings[channelID] == nil, let previous = mappings[legacyID] {
-            mappings[channelID] = previous
-            mappings[legacyID] = nil
-            try writeMappings(mappings)
-        }
-        if identityChanged || mappings != originalMappings {
-            NotificationCenter.default.post(name: .plozzLiveTVPortableStateDidChange, object: nil)
-        }
-    }
-
     public func applyPortableIdentityHints(_ changes: [String: LiveTVPortableChannelIdentityHint?]) throws {
         let records: [PortableIdentityRecord] = try readPartitioned("portable-identities")
         var hints = Dictionary(uniqueKeysWithValues: records.map { ($0.channelID, $0.hint) })

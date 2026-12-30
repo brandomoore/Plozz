@@ -17,37 +17,6 @@ struct MALClient: Sendable {
 
     // MARK: - OAuth (authorization code + PKCE)
 
-    func beginAuthorization(codeVerifier: String) throws -> MALAuthorizationRequest {
-        guard let clientID = config.clientID else {
-            throw AppError.unknown("MAL: missing client id")
-        }
-
-        guard var components = URLComponents(
-            url: authBaseURL.appendingPathComponent("/v1/oauth2/authorize"),
-            resolvingAgainstBaseURL: false
-        ) else {
-            throw AppError.unknown("MAL: invalid authorization URL")
-        }
-
-        components.queryItems = [
-            URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "client_id", value: clientID),
-            URLQueryItem(name: "redirect_uri", value: config.redirectURI),
-            URLQueryItem(name: "code_challenge", value: codeVerifier),
-            URLQueryItem(name: "code_challenge_method", value: "plain")
-        ]
-
-        guard let authorizationURL = components.url?.absoluteString else {
-            throw AppError.unknown("MAL: invalid authorization URL")
-        }
-
-        return MALAuthorizationRequest(
-            authorizationURL: authorizationURL,
-            codeVerifier: codeVerifier,
-            redirectURI: config.redirectURI
-        )
-    }
-
     func requestToken(authorizationCode: String, codeVerifier: String) async throws -> MALTokenResponse {
         guard let clientID = config.clientID else {
             throw AppError.unknown("MAL: missing client id")

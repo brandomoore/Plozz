@@ -48,7 +48,6 @@ public protocol MusicProvider: Sendable {
 
     // MARK: Images
 
-    func musicImageURL(id: String, maxWidth: Int?) -> URL?
 }
 
 package extension MusicProvider {
@@ -142,7 +141,6 @@ public extension MusicProvider {
         try await recentlyPlayedPlaylists(limit: limit)
     }
 
-    func musicImageURL(id: String, maxWidth: Int?) -> URL? { nil }
 }
 
 public struct MusicPage: Equatable, Sendable {

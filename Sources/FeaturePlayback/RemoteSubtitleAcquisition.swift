@@ -260,10 +260,6 @@ final class RemoteSubtitleAcquisition {
         downloadTask = nil
     }
 
-    nonisolated static func existingSubtitleTrackIDs(provider: any MediaProvider, itemID: String) async -> Set<Int> {
-        await existingSubtitleTrackIDs(provider: provider, context: .init(itemID: itemID))
-    }
-
     nonisolated private static func existingSubtitleTrackIDs(provider: any MediaProvider, context: RemoteSubtitleContext) async -> Set<Int> {
         let tracks = (try? await provider.subtitleTracks(context: context)) ?? []
         return Set(tracks.map(\.id))

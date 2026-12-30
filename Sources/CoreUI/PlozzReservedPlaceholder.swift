@@ -150,9 +150,4 @@ public extension View {
     }
     #endif
 
-    func plozzFadeInOnAppear(
-        duration: Double = 0.24, isReady: Bool = true, hasRevealed: Binding<Bool>? = nil
-    ) -> some View {
-        modifier(PlozzFadeInOnAppear(duration: duration, isReady: isReady, hasRevealed: hasRevealed))
-    }
 }

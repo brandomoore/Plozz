@@ -263,7 +263,6 @@ public struct MediaRowView: View {
     @State private var trailingSafeInset: CGFloat = 0
     #endif
 
-    private var focusLiftAllowance: CGFloat { 28 }
     private let onSelect: (MediaItem) -> Void
     #if os(iOS)
     private var onSelectArtwork: ((MediaItem, MediaArtworkZoomSource) -> Void)?

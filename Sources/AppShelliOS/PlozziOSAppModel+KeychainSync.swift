@@ -34,10 +34,6 @@ extension PlozziOSAppModel {
         )
     }
 
-    func currentSecretsBundle() -> SyncSecretsBundle {
-        Self.buildSecretsBundle(accounts: accountsProviders.accounts, accountStore: accountStore)
-    }
-
     nonisolated static func buildSecretsBundle(accounts: [Account], accountStore: AccountPersisting) -> SyncSecretsBundle {
         var bundle = SyncSecretsBundle.portable(accounts: accounts, store: accountStore)
         bundle.seerrProfiles = currentSeerrProfiles()

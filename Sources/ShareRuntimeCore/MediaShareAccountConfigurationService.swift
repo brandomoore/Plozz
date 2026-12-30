@@ -804,12 +804,6 @@ public struct MediaShareAccountConfigurationService: Sendable {
         return "\(base) (\(transport.badgeLabel))"
     }
 
-    public static func normalizedFilesystemPath(_ path: String) -> String {
-        let trimmed = path.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty { return "/" }
-        return trimmed.hasPrefix("/") ? trimmed : "/" + trimmed
-    }
-
     private static func validatedFilesystemPath(_ path: String) throws -> String {
         let relative = try normalizedRelativeFilesystemPath(
             path,

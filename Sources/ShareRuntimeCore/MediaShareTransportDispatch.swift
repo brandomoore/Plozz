@@ -3,7 +3,6 @@ import Foundation
 import MediaTransportCore
 
 package enum MediaShareTransportDispatch {
-    static let unpinnedTrustRevision = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
     /// Keep WebDAV paths percent-encoded to preserve literal percent escapes and trailing
     /// slashes. Filesystem transports expect decoded names.
