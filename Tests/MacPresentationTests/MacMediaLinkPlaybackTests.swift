@@ -116,6 +116,37 @@ final class MacMediaLinkPlaybackTests: XCTestCase {
         XCTAssertNil(session.player)
     }
 
+    func testVideoMovesBrowserTooltipRegionsOutOfWindowAndRestoresThem() async throws {
+        let session = try await makeSession()
+        let host = NSHostingController(rootView: MacRootView(session: session))
+        let window = NSWindow(contentViewController: host)
+        window.isReleasedWhenClosed = false
+        window.setContentSize(.init(width: 960, height: 540))
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderBack(nil)
+        defer { session.closePlayer(); window.close() }
+
+        func browserScrollViews(_ view: NSView) -> [NSScrollView] {
+            let children = view.subviews.flatMap(browserScrollViews)
+            guard let scroll = view as? NSScrollView, !scroll.isHiddenOrHasHiddenAncestor,
+                  !scroll.visibleRect.isEmpty else { return children }
+            return [scroll] + children
+        }
+        try await wait("Browser never appeared") { !browserScrollViews(host.view).isEmpty }
+        let browser = browserScrollViews(host.view)
+        session.open(try movieURL())
+        let player = try XCTUnwrap(session.player)
+        try await wait("Video never rendered") { player.engine.hasFirstFrameReadyForDisplay }
+        XCTAssertEqual(player.engine.volume, 0)
+        XCTAssertTrue(browser.allSatisfy { $0.window == nil || $0.isHiddenOrHasHiddenAncestor || $0.visibleRect.isEmpty },
+                      "Disabled browser views can still show AppKit tooltips inside their visible rects")
+        session.closePlayer()
+        try await wait("The original browser did not return") {
+            browser.contains { $0.window === window && !$0.isHiddenOrHasHiddenAncestor && !$0.visibleRect.isEmpty }
+        }
+    }
+
     func testMountedVideoReplacedByLatestLinkAndSameTitleCanPlayAgain() async throws {
         let session = try await makeSession()
         let window = NSWindow(contentViewController: NSHostingController(rootView: MacRootView(session: session)))
