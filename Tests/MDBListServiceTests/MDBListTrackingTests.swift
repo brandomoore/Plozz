@@ -125,6 +125,40 @@ final class MDBListTrackingTests: XCTestCase {
     }
 
     @MainActor
+    func testTrackerUnwatchTargetsOneDatedEpisodeAndRequiresLivePermission() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/user", json: #"{"username":"viewer"}"#)
+        let tokens = InMemoryTrackerTokenStore(tokens: .init(
+            accessToken: "fixture", refreshToken: "refresh", expiresAt: .distantFuture,
+            accountIdentity: "grant", clientID: "browser-app"
+        ))
+        let service = MDBListService(config: .init(pkceClientID: "browser-app"), http: http,
+                                     tokenStore: tokens, coordinator: .init(), defaults: defaults)
+        await service.refreshStatus()
+        service.setTrackingEnabled(true)
+        let watch = try TrackerHistoryObservation(recordID: "watch/episode/42/2/3", kind: .episode,
+            identities: [.external(source: "series-tmdb:s2e3", value: "42"), .external(source: "tmdb:s2e3", value: "321")],
+            season: 2, episode: 3, requiresExactEpisodeIdentity: true, fact: .watched(at: Date(timeIntervalSince1970: 1)))
+        http.stub(pathSuffix: "/sync/watched/remove", json: #"{"deleted":{"episodes":1}}"#)
+        http.stub(pathSuffix: "/sync/watched/remove", json: #"{"deleted":{"episodes":0}}"#)
+        try await service.removeWatches([watch], for: episode) {}
+        let entry = try XCTUnwrap((http.sent.last?.json?["episodes"] as? [[String: Any]])?.first)
+        XCTAssertEqual(entry["ids"] as? [String: Int], ["tmdb": 321])
+        do {
+            try await service.removeWatches([watch], for: episode) { throw TrackerHistoryError.scopeChanged }
+            XCTFail("Revoked permission")
+        } catch TrackerHistoryError.scopeChanged {}
+        XCTAssertEqual(http.sentPaths, ["/user", "/sync/watched/remove"])
+        do {
+            try await service.removeWatches([watch], for: episode) {}
+            XCTFail("No deletion was acknowledged")
+        } catch AppError.invalidResponse {}
+    }
+
+    @MainActor
     func testReenabledGrantCannotReplayOldPlaybackOrWatchlistActions() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

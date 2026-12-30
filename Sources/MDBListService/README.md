@@ -110,8 +110,10 @@ to `/sync/watched?report_added=true`, never also to `/scrobble/stop`. MDBList
 merges plays within 12 hours, including repeats from another client or plugin.
 Turn off **Track playback** if another integration already reports playback.
 
-Manual movie/episode watched and unwatched actions use the same scoped outbox;
-unwatch removes watched status, not individual plays. Server imports do not
+Server-mode manual movie/episode watched and unwatched actions use the same scoped outbox.
+In tracker-only mode, **Mark as Unwatched** requires one dated watch and a fresh
+cross-tracker check. It removes watched status, not individual plays, and requires
+one confirmed deletion. Server imports do not
 echo to the tracker. Episode writes prefer an exact episode ID; live progress
 requires TMDb numbering or independent confirmation against the parent show.
 Multi-episode files, unsupported media and ambiguous identities are skipped.

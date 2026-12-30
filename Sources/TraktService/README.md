@@ -168,6 +168,16 @@ never account identifiers, URLs, header values, or watch history.
 `TRAKT_HISTORY requests` counts activity, watch-page, playback-page and summary
 GETs for a completed snapshot, including retries but excluding later pre-write checks.
 
+For **Mark as Unwatched**, pass all watched observations for one movie or
+episode from the active grant. Full and summary-assisted snapshots both retain
+individual `watched/<history-id>` events. The service rereads that native item's
+complete history and rejects changes to plays, dates or identifiers. It posts
+only those [history IDs](https://github.com/trakt/trakt-api/blob/dab7797de4e30bdd3fa0f98c0f8b5d8509845991/projects/api/src/contracts/sync/index.ts)
+to `/sync/history/remove`, never a whole title, show, season or playback record.
+It requires exact deletion counts and no missing items. An uncertain reply
+invalidates the affected watch cache too; refresh before retrying. A play added
+after verification is outside the request and can keep the item watched.
+
 The shared importer previews exact server users and requires selected-row
 confirmation before writing through the existing watch outbox. It rechecks server
 state and authorization, excludes current playback, and never enables ongoing

@@ -98,6 +98,47 @@ public final class SimklService: TrackerHistorySyncReading {
         )
     }
 
+    // An unqualified Simkl title removal also removes its list entry. Only
+    // original, individually identified TV episodes are safe to send.
+    private func removalBody(_ records: [TrackerHistoryObservation], for item: MediaItem) -> SimklHistoryBody? {
+        guard records.count == 1, let watch = records.first, case .watched = watch.fact,
+              watch.kind == .episode, watch.matches(item), let season = watch.season, let number = watch.episode,
+              let id = watch.seriesIdentities.compactMap({ identity -> Int? in
+                  guard case .external("simkl", let value) = identity else { return nil }
+                  return Int(value)
+              }).first, id > 0, watch.recordID == "shows/\(id):s\(season)e\(number)" else { return nil }
+        return .init(shows: [.init(ids: .init(simkl: id), seasons: [.init(number: season, episodes: [.init(number: number)])])])
+    }
+
+    package func canRemoveWatches(_ records: [TrackerHistoryObservation], for item: MediaItem) -> Bool {
+        removalBody(records, for: item) != nil
+    }
+
+    package func removeWatches(_ records: [TrackerHistoryObservation], for item: MediaItem,
+                               validate: @escaping @MainActor @Sendable () throws -> Void) async throws {
+        try validate()
+        guard let grant = historyActivationID, let token = tokenStore.load()?.accessToken,
+              let body = removalBody(records, for: item) else { throw TrackerHistoryError.invalidSelection }
+        let request = try Endpoint(method: .post, path: "/sync/history/remove", headers: client.headers(accessToken: token),
+                                   allowsAutomaticAddressRetry: false).jsonBody(body)
+        let current: @MainActor @Sendable () throws -> Void = { [weak self] in
+            try validate()
+            guard self?.historyActivationID == grant else { throw TrackerHistoryError.scopeChanged }
+        }
+        struct Receipt: Decodable {
+            struct Missing: Decodable {}
+            let deleted: [String: Int]
+            let not_found: [String: [Missing]]
+        }
+        defer { historyReader.invalidate() }
+        let (data, _) = try await client.send(request) { try await current() }
+        try current()
+        let receipt = try JSONDecoder().decode(Receipt.self, from: data)
+        guard receipt.deleted["episodes"] == 1,
+              receipt.deleted.allSatisfy({ $0.key == "episodes" || $0.value == 0 }),
+              receipt.not_found.values.allSatisfy(\.isEmpty) else { throw AppError.invalidResponse }
+    }
+
     public func makeHistoryExportSession(
         source: TrackerServerHistorySource, store: DurableLocalStateStore
     ) throws -> TrackerHistoryExportSession<SimklHistoryExportTarget> {

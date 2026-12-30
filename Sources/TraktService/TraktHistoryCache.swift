@@ -43,6 +43,7 @@ actor TraktHistoryCache {
     private let directory: URL?
     private var memoryScope: String?
     private var memory: [TraktHistoryGroup: Entry] = [:]
+    private(set) var generation: UInt64 = 0
 
     init(directory: URL? = nil) { self.directory = directory }
 
@@ -77,7 +78,9 @@ actor TraktHistoryCache {
         return memory
     }
 
-    func save(_ entries: [TraktHistoryGroup: Entry], scope: String) {
+    func save(_ entries: [TraktHistoryGroup: Entry], scope: String, generation: UInt64) throws {
+        // A read started before a removal must not repopulate the invalidated file.
+        guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
         if memoryScope == scope { memory.merge(entries) { _, new in new } }
         guard let folder = directory?.appendingPathComponent(scope, isDirectory: true), !entries.isEmpty else { return }
         do {
@@ -93,9 +96,14 @@ actor TraktHistoryCache {
         }
     }
 
-    func remove(scope: String) {
-        if memoryScope == scope { memoryScope = nil; memory = [:] }
-        guard let url = directory?.appendingPathComponent(scope, isDirectory: true) else { return }
+    func remove(scope: String, group: TraktHistoryGroup? = nil) {
+        generation &+= 1
+        if memoryScope == scope {
+            if let group { memory[group] = nil }
+            else { memoryScope = nil; memory = [:] }
+        }
+        guard var url = directory?.appendingPathComponent(scope, isDirectory: true) else { return }
+        if let group { url.appendPathComponent(group.rawValue) }
         do { try FileManager.default.removeItem(at: url) }
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
         catch { HandoffDiagnostics.emit("TRAKT_HISTORY cache-removal-failed") }

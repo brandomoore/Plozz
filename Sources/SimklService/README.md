@@ -70,6 +70,11 @@ episode. In tracker-only mode, Plozz can display its resume position when the
 library agrees on the parent identity, single-episode coordinates and a
 non-placeholder episode title. Import and export still require exact identities.
 
+Tracker-only **Mark as Unwatched** uses [episode-level removal](https://api.simkl.org/api-reference/simkl/remove-from-history)
+only for an exactly matched original TV episode. Removing a movie would also
+remove the list entry. Neither a mapped anime episode nor a rewatch session
+is a valid target for this operation.
+
 TV and mobile use the shared `TrackerHistoryImportSession` and approval UI.
 The destination is the exact active Plex/Jellyfin server user, not a parallel
 tracker-owned history store. Existing conflict, parental authorization,

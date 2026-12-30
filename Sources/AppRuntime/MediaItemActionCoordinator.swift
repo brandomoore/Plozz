@@ -314,7 +314,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             if action == .removeFromContinueWatching {
                 return context.isWatchHistoryRow && history?.canDismiss(item) == true
             }
-            return MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item)
+            return MediaItemActionCatalog.supportsTrackerOnlyAction(action, item: item, history: history)
         }
     }
 
@@ -332,6 +332,28 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     }
 
     public func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
+        if trackerOnlyWatchHistory(), action == .markUnwatched {
+            guard actions(for: item, context: context).contains(action),
+                  let history = trackerHistory(), let source = provider(for: item),
+                  source.trackerWatchHistory === history else { return }
+            let namespace = activeNamespace()
+            guard let remove = history.unwatchAction(for: item, validate: {
+                guard self.trackerOnlyWatchHistory(), self.trackerHistory() === history,
+                      self.activeNamespace() == namespace, self.provider(for: item)?.session == source.session else {
+                    throw AppError.accessRestricted
+                }
+            }) else { return }
+            let confirm = makeActionConfirmation()
+            Task {
+                do {
+                    try await remove()
+                    confirm()
+                } catch {
+                    PlozzLog.app.error("Could not remove all matching tracker watches")
+                }
+            }
+            return
+        }
         if trackerOnlyWatchHistory(), action == .removeFromContinueWatching {
             guard context.isWatchHistoryRow, actions(for: item, context: context).contains(action),
                   let history = provider(for: item)?.trackerWatchHistory else { return }

@@ -21,6 +21,8 @@ final class SimklHistoryReader {
     private var cache: Cache?
     private var reading = false
 
+    func invalidate() { cache = nil }
+
     init(client: SimklClient, includesListStates: Bool = false) {
         self.client = client
         self.includesListStates = includesListStates

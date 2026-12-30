@@ -1,4 +1,4 @@
-import CoreModels
+@testable import CoreModels
 #if os(macOS)
 import DiscoveryBrowseKit
 #else

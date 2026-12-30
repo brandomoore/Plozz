@@ -45,6 +45,25 @@ final class WetrakrHistorySnapshotTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testUnwatchSendsOnlyExactPlayIDsAndRejectsPartialAcknowledgement() async throws {
+        let http = http(history: "[\(watch()),\(watch("play-2"))]", count: 2)
+        let store = InMemoryTrackerTokenStore(tokens: .init(
+            accessToken: "fixture", refreshToken: "refresh", expiresAt: .distantFuture, accountIdentity: "grant"
+        ))
+        let service = WetrakrService(config: .init(clientID: "history-fixture"), http: http, tokenStore: store, coordinator: .init())
+        await service.setActiveProfile(namespace: nil)
+        let snapshot = try await service.historySnapshot(expectedConnectionID: XCTUnwrap(service.historyConnectionID))
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "550"])
+        http.stub(pathSuffix: "/sync/tracklogs/remove", json: #"{"deleted":1,"not_found":["play-2"]}"#)
+        do {
+            try await service.removeWatches(snapshot.observations, for: movie) {}
+            XCTFail("Partial removal was accepted")
+        } catch AppError.invalidResponse {}
+        XCTAssertEqual(http.sent.last?.json?["ids"] as? [String], ["play-1", "play-2"])
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/tracklogs/remove" }.count, 1)
+    }
+
     func testCompleteReadIsGETOnlyAndPreservesRewatchesAndUnknownDates() async throws {
         let http = http(history: "[\(watch()),\(watch("play-2", unknown: true))]", count: 2)
         let result = try await snapshot(HistoryHTTP(http: http))

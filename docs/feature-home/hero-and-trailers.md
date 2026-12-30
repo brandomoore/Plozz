@@ -158,8 +158,16 @@ for a covered page, another item's theme, or a settings preview.
   artwork before looking ahead; mobile can use direct artwork immediately.
   A verified Continue Watching preview can supply this slide. Appending older
   cards does not remove it. On Apple TV, when Discovery is first in a mixed
-  carousel, it can also open with one verified slide. Finishing unrelated
-  rows does not restart that slide's artwork or metadata work.
+  carousel, it can also open with one verified slide. On a cold launch with
+  Hide Watched enabled, Home starts the unseeded public feeds while Continue
+  Watching loads. No library lookup or slide comes from that preload. The
+  opener waits for live history and can start verifying candidates as soon
+  as a feed supplies landscape art. Slower feeds keep loading for the full
+  carousel. Home checks the first eligible title's direct artwork and
+  metadata in parallel. If the artwork fails or changes, only the final
+  candidate's metadata is used.
+  A retained lineup or cached slide skips this preload. Finishing unrelated
+  rows does not restart the opener's artwork or metadata work.
   The full curation replaces the opener if its source or eligibility changes.
 
   During appearance setup, after the viewer and libraries are confirmed,

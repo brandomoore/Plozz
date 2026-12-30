@@ -413,11 +413,16 @@ public actor TrackerHistoryFeed {
         // A mixed traversal can still fetch full 200-item pages.
         let rosterWidth = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
         let width = progress.count == candidates.count ? windowWidth ?? rosterWidth : rosterWidth
-        let leadingCount = max(1, width) * 2
-        let previews = onLeadingItems != nil && progress.count == candidates.count && candidates.count > leadingCount
+        // Resolve unranked rosters first. They have no upper bound, but once
+        // settled they need not delay a stable prefix of the numbered shows.
+        let leadingCount = candidates.count - progress.count + max(1, width) * 2
+        let previews = onLeadingItems != nil && candidates.count > leadingCount
         let ordered = candidates.sorted { lhs, rhs in
-            if previews, let a = progress[lhs], let b = progress[rhs], a.latestActivity != b.latestActivity {
-                return a.latestActivity > b.latestActivity
+            if previews {
+                let a = progress[lhs]?.latestActivity
+                let b = progress[rhs]?.latestActivity
+                if let a, let b, a != b { return a > b }
+                if (a == nil) != (b == nil) { return a == nil }
             }
             return lhs < rhs
         }
@@ -534,7 +539,12 @@ public actor TrackerHistoryFeed {
         for position in progress.watches.prefix(2) {
             guard let page = try await window(at: position) else { return nil }
             guard let first = page.first, first.seasonNumber == position.season, first.episodeNumber == position.episode,
-                  let watched = project(first), watched.isPlayed else { continue }
+                  let watched = project(first), watched.isPlayed else {
+                if progress.hasRanges {
+                    return try await rosterEntry(for: parent.id, parent: parent, in: library, history: history)
+                }
+                continue
+            }
             anchor = watched
             items = Array(page.dropFirst())
             break

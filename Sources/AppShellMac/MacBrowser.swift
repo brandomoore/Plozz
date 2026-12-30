@@ -4144,7 +4144,8 @@ struct MacDetailActions: View {
         let target = item.kind.needsPlaybackTargetResolution ? MacHeroPlayback.knownTarget(for: item, session: session) : item
         if library.provider is any WatchStateProviding, canPlay, let target, [.movie, .episode].contains(target.kind),
            !library.playback.trackerWatchHistory.enabled ||
-            (!target.isPlayed && MediaItemActionCatalog.supportsTrackerOnlyAction(.markWatched, item: target)) {
+            MediaItemActionCatalog.supportsTrackerOnlyAction(target.isPlayed ? .markUnwatched : .markWatched,
+                                                             item: target, history: library.playback.trackerWatchHistory) {
             result.append(.watched(target))
         }
         if library.provider is any MediaFileBrowsing, item.kind != .folder,

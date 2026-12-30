@@ -130,6 +130,9 @@ public struct HeroDiscoveryRequest: Sendable {
     public let seeds: [MediaItem]
     public let now: Date
     public let recency: HeroDiscoveryRecency
+    /// Consumer policy only. All passes share the same public provider reads.
+    package enum Pass: Sendable { case publicPreload, opening, lineup }
+    package var pass: Pass = .lineup
     public var seedIdentities: [SeedIdentity] {
         seeds.map { item in
             SeedIdentity(

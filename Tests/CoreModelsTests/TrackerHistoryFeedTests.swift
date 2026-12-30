@@ -3,6 +3,60 @@ import XCTest
 
 @MainActor
 final class TrackerHistoryFeedTests: XCTestCase {
+    func testMixedHistoryUsesWindowsAndOnlyReturnsVerifiedResumesOrSuccessors() async throws {
+        var provider = try catalog(failures: [:], shows: ["a"])
+        provider.trackerWindowConcurrency = 2
+        provider.windowOnly = true
+        let date = Date(timeIntervalSince1970: 100)
+        func snapshot(_ id: String, _ fact: TrackerHistoryObservation.Fact) throws -> TrackerHistorySnapshot {
+            try .init(trackerID: id, connectionID: id, observations: [
+                .init(recordID: "event", kind: .episode,
+                      identities: [.external(source: "series-tvdb:s1e1", value: "7"),
+                                   .external(source: "tvdb:s1e1", value: "70")],
+                      season: 1, episode: 1, requiresExactEpisodeIdentity: true, fact: fact)
+            ], expectedCount: 1)
+        }
+        let watch = try snapshot("simkl", .watched(at: date))
+        let pause = try snapshot("wetrakr", .resume(seconds: 125, runtime: 500, updatedAt: date.addingTimeInterval(1)))
+        for snapshots in [[watch, pause], [pause, watch]] {
+            provider.history.replace(snapshots: snapshots)
+            let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active").items(.combined)
+            XCTAssertEqual(rows.map(\.id), ["a-one"])
+            XCTAssertEqual(rows.first?.resumePosition, 125)
+        }
+        provider.history.replace(snapshots: [watch, pause, try snapshot("mdblist", .watched(at: date.addingTimeInterval(1)))])
+        let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active").items(.combined)
+        XCTAssertEqual(rows.map(\.id), ["a-next"])
+        XCTAssertEqual(rows.first?.lastPlayedAt, date.addingTimeInterval(1))
+        let requests = await provider.requests.values
+        XCTAssertFalse(requests.contains("roster:a"))
+    }
+
+    func testUnrankedShowSettlesBeforeMixedTrackerPreview() async throws {
+        var provider = try catalog(failures: [:], shows: ["a", "b", "c", "series-d"])
+        provider.trackerWindowConcurrency = 2
+        provider.alternateOrder = "series-d"
+        let watch = try XCTUnwrap(provider.history.observations.first)
+        let pause = try TrackerHistoryObservation(recordID: "pause", kind: .movie,
+            identities: [.external(source: "tmdb", value: "11")],
+            fact: .pausedPercentage(percent: 25, updatedAt: Date(timeIntervalSince1970: 150)))
+        provider.history.replace(snapshots: [
+            try .init(trackerID: "simkl", connectionID: "one", observations: [watch], expectedCount: 1),
+            try .init(trackerID: "wetrakr", connectionID: "two", observations: [pause], expectedCount: 1)
+        ])
+        let requests = provider.requests
+        let previews = FeedRequests()
+        let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active").items(.combined) { items in
+            let started = await requests.values
+            XCTAssertTrue(started.contains("roster:series-d"))
+            XCTAssertFalse(started.contains("roster:c"))
+            await previews.add(items.map(\.id).joined(separator: ","))
+        }
+        let delivered = await previews.values
+        XCTAssertEqual(delivered, ["movie"])
+        XCTAssertEqual(rows.map(\.id), ["movie", "a-next", "b-next", "c-next"])
+    }
+
     func testUnavailableLatestWatchFallsBackToPlayableWatchWithoutBacktrackingFromFinale() async throws {
         var provider = try catalog(failures: [:], shows: ["a"])
         provider.trackerWindowConcurrency = 2
@@ -316,6 +370,7 @@ private actor FeedRequests {
 }
 
 private struct FeedCatalog: TrackerSeriesRosterProviding, TrackerEpisodeWindowProviding, MediaLibraryQueryProviding {
+    var windowOnly = false
     var trackerRosterConcurrency = 1
     var trackerWindowConcurrency: Int?
     var fourthEpisodePlayable: Bool?
@@ -357,6 +412,15 @@ private struct FeedCatalog: TrackerSeriesRosterProviding, TrackerEpisodeWindowPr
         }
     }
     func trackerWindow(seriesID: String, at position: EpisodePresenceIndex.SeasonEpisode) async throws -> [MediaItem] {
+        if windowOnly {
+            guard position == .init(season: 1, episode: 1) else { throw AppError.invalidResponse }
+            return [
+                .init(id: "\(seriesID)-one", title: "One", kind: .episode, seasonNumber: 1, episodeNumber: 1,
+                      seriesID: seriesID, runtime: 500, providerIDs: ["Tvdb": "70"]),
+                .init(id: "\(seriesID)-next", title: "Next", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                      seriesID: seriesID, runtime: 500, providerIDs: ["Tvdb": "71"])
+            ]
+        }
         if position.episode == 4 {
             guard let fourthEpisodePlayable else { return [] }
             return [.init(id: "four", title: "Four", kind: .episode, seasonNumber: 1, episodeNumber: 4,

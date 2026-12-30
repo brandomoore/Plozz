@@ -159,6 +159,48 @@ final class HeroDiscoveryServiceTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    func testOpeningCanVerifyLandscapeCandidatesWhileFullLineupJoinsSlowerFeed() async {
+        let service = HeroDiscoveryService()
+        let gate = DiscoveryGate()
+        let calls = DiscoveryCallRecorder()
+        let fast = DiscoveryFixtureProvider(source: .tmdb) { _ in
+            await calls.record()
+            var item = Self.item("fast")
+            item.backdropURL = URL(string: "https://example.invalid/backdrop.jpg")
+            return [item]
+        }
+        let slow = DiscoveryFixtureProvider(source: .tvdb) { _ in
+            await calls.record()
+            await gate.wait()
+            return [Self.item("slow")]
+        }
+        let request = HeroDiscoveryRequest(limit: 48)
+        var preload = request
+        preload.pass = .publicPreload
+        let warming = Task { [preload] in
+            await service.discover(preload, sources: [.tmdb, .tvdb], providers: [fast, slow])
+        }
+        let ready = expectation(description: "Opening doesn't wait for the second source")
+        let opening = Task {
+            var first = request
+            first.pass = .opening
+            let items = await service.discover(first, sources: [.tmdb, .tvdb], providers: [fast, slow])
+            ready.fulfill()
+            return items
+        }
+        await fulfillment(of: [ready], timeout: 2)
+        let lineup = Task { await service.discover(request, sources: [.tmdb, .tvdb], providers: [fast, slow]) }
+        await gate.release()
+        let first = await opening.value
+        let all = await lineup.value
+        let warmed = await warming.value
+        let count = await calls.count
+        XCTAssertEqual(first.map(\.id), ["fast"])
+        XCTAssertEqual(all.map(\.id), ["fast", "slow"])
+        XCTAssertEqual(warmed, all)
+        XCTAssertEqual(count, 2)
+    }
+
     func testSlowSourceDoesNotHoldBackCompletedSources() async {
         let gate = DiscoveryGate()
         let started = expectation(description: "Slow source entered")

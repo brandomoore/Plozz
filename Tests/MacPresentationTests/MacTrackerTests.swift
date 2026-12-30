@@ -1042,6 +1042,41 @@ final class MacTrackerTests: XCTestCase {
         XCTAssertNil(fixture.simklTokens.load())
     }
 
+    func testMovieUnwatchUsesCurrentViewerOnceAcrossMacMenus() async throws {
+        let fixture = try Fixture()
+        defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }
+        PlaybackSettingsStore(defaults: fixture.defaults).save(.init(trackerOnlyWatchHistory: true))
+        let session = try fixture.session()
+        defer { fixture.close(session) }
+        let owner = try XCTUnwrap(session.library)
+        let history = owner.playback.trackerWatchHistory
+        XCTAssertTrue(history.enabled)
+        let watch = try TrackerHistoryObservation(recordID: "watched/42", kind: .movie,
+            identities: [.external(source: "tmdb", value: "123")], fact: .watched(at: Date()))
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "fixture",
+                                              observations: [watch], expectedCount: 1)])
+        let item = history.project(MediaItem(id: "film", title: "Film", kind: .movie,
+            providerIDs: ["Tmdb": "123"], sourceAccountID: owner.account.id))
+        let menu = try XCTUnwrap(MacProviderActionTarget(item: item, root: owner, session: session) { true })
+        let row = try XCTUnwrap(MacContinueWatchingTarget(item: item, root: owner) { true })
+        let extra = try XCTUnwrap(MacProviderActionTarget(item: item, root: owner, context: .init(isWatchHistoryRow: true)) { true })
+        XCTAssertFalse(menu.actions.contains(.markUnwatched))
+        var removed: [TrackerHistoryObservation] = []
+        history.prepareUnwatch = { _, watches, validate in
+            {
+                try validate()
+                removed += watches["trakt"] ?? []
+            }
+        }
+        XCTAssertTrue(menu.actions.contains(.markUnwatched))
+        XCTAssertTrue(row.actions.contains(.markUnwatched))
+        XCTAssertFalse(extra.actions.contains(.markUnwatched))
+        try await menu.perform(.markUnwatched) { true }
+        XCTAssertEqual(removed, [watch])
+        session.addProfile(named: "Other")
+        XCTAssertFalse(menu.actions.contains(.markUnwatched))
+    }
+
     func testMultipleTrackersRecoverIndependentlyAfterRelaunchAndRejectStaleViewer() async throws {
         let fixture = try Fixture()
         defer { fixture.defaults.removePersistentDomain(forName: fixture.suite) }

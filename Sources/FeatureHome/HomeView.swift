@@ -903,6 +903,14 @@ public struct HomeView: View {
             }
         }
         .environment(\.plozzCardCaptionView, .home)
+        .task(id: discoveryPreload) {
+            guard let preload = discoveryPreload, let heroDiscoveryProvider else { return }
+            heroRuntime.hydrateLaunchHero(
+                from: viewModel, settings: curationSettings,
+                disabledKeys: visibility.visibility.disabledKeys, language: locale.identifier
+            )
+            await preload.prepare(in: heroRuntime, provider: heroDiscoveryProvider)
+        }
         .task(id: heroRuntime.freshnessRefresh.activityID(
             isActive: heroIsFrontmost && scenePhase == .active && (curationSettings?.isActive ?? false)
         )) {
@@ -1102,6 +1110,13 @@ public struct HomeView: View {
     /// back to the top and re-expand the hero to full-screen.
     private static let heroTopID = "home-hero-top"
 
+    private var discoveryPreload: HomeDiscoveryPreload? {
+        guard heroIsFrontmost, scenePhase == .active, heroDiscoveryProvider != nil,
+              !viewModel.needsLaunchPreparation, viewModel.recommendationScope?.isActive == true,
+              let settings = curationSettings else { return nil }
+        return HomeDiscoveryPreload(settings: settings, pending: viewModel.pendingHeroFeeds, locale: locale)
+    }
+
     @MainActor
     private func refreshHeroSourceEligibility() {
         guard let content = viewModel.state.value else { return }
@@ -1292,6 +1307,17 @@ public struct HomeView: View {
             supportingCandidates: heroRuntime.candidatePool
         )
         heroRuntime.sourceEligibility = initialEligibility
+        let enrichMetadata = heroMetadataEnricher
+        let runtime = heroRuntime
+        let enrich: @Sendable ([MediaItem]) async -> [MediaItem] = { items in
+            await HeroMetadataEnricher.withPinnedSeries({
+                (runtime.items + runtime.cachedItems).filter {
+                    $0.kind == .series && runtime.pinnedItemIDs.contains($0.id)
+                }
+            }) {
+                await enrichMetadata(items)
+            }
+        }
         let result = await HomePerfDiagnostics.measureCurate {
             await heroCurator.curateResult(
                 settings: settings,
@@ -1302,21 +1328,20 @@ public struct HomeView: View {
                 watchMutations: durableWatchMutations + heroRuntime.watchMutations,
                 freshness: viewModel.heroFreshnessSnapshot(),
                 preparesCandidatePool: key.openingSource == nil,
+                prepareOpening: key.openingSource == .featured ? enrich : nil,
                 sourceEligibility: initialEligibility,
-                featuredProvider: { limit in
+                featuredProvider: { [locale] limit in
                     let fresh: [MediaItem]
                     if let heroDiscoveryProvider {
                         guard !settings.discoverySources.isEmpty else { return [] }
-                        fresh = await heroDiscoveryProvider(
-                            HeroDiscoveryRequest(
-                                // Match the full pass so both share the public feed cache.
-                                limit: key.openingSource == .featured ? max(limit, key.maxItems) : limit,
-                                language: Locale.canonicalLanguageIdentifier(from: locale.identifier),
-                                region: locale.region?.identifier ?? "US",
-                                seeds: content.watchlist
-                            ),
-                            settings.discoverySources
+                        var request = HeroDiscoveryRequest(
+                            limit: limit,
+                            language: Locale.canonicalLanguageIdentifier(from: locale.identifier),
+                            region: locale.region?.identifier ?? "US",
+                            seeds: content.watchlist
                         )
+                        if key.openingSource == .featured { request.pass = .opening }
+                        fresh = await heroDiscoveryProvider(request, settings.discoverySources)
                     } else {
                         fresh = await heroFeaturedProvider(limit)
                     }
@@ -1373,15 +1398,7 @@ public struct HomeView: View {
             return
         }
         // Finish presentation metadata, including ratings, before revealing a slide.
-        let enrichMetadata = heroMetadataEnricher
-        let runtime = heroRuntime
-        let enriched = await HeroMetadataEnricher.withPinnedSeries({
-            (runtime.items + runtime.cachedItems).filter {
-                $0.kind == .series && runtime.pinnedItemIDs.contains($0.id)
-            }
-        }) {
-            await heroCurator.enrichingLineup(result, enrich: enrichMetadata)
-        }
+        let enriched = await heroCurator.enrichingLineup(result, enrich: enrich)
         guard await canContinue() else { return }
         let stableItems = heroCurator.reconcile(
             heroCurator.deduplicating(enriched), settings: settings,
@@ -2210,6 +2227,34 @@ public struct HomeView: View {
             return "\(server) · \(account)"
         }
         return server
+    }
+}
+
+/// Only the public, unseeded feed can run ahead of live history. The actual
+/// opener joins the same provider requests and verifies ownership as usual.
+struct HomeDiscoveryPreload: Equatable {
+    let sources: [HeroDiscoverySource]
+    let locale: Locale
+
+    init?(settings: HeroSettings, pending: Set<HomeRowKind>, locale: Locale) {
+        guard settings.allowsDiscovery, settings.requiresDiscoveryVerification,
+              settings.sources.first == .featured, settings.hideWatched,
+              settings.isEnabled(.continueWatching), pending.contains(.continueWatching),
+              !settings.usesDiscoveryWatchlistSeeds else { return nil }
+        sources = settings.discoverySources
+        self.locale = locale
+    }
+
+    @MainActor
+    func prepare(in runtime: HomeHeroRuntimeState, provider: HeroDiscoveryContentProviding) async {
+        guard !Task.isCancelled, runtime.items.isEmpty, runtime.cachedItems.isEmpty else { return }
+        var request = HeroDiscoveryRequest(
+            limit: HeroFreshnessSnapshot.rawDiscoveryLimit,
+            language: Locale.canonicalLanguageIdentifier(from: locale.identifier),
+            region: locale.region?.identifier ?? "US"
+        )
+        request.pass = .publicPreload
+        _ = await provider(request, sources)
     }
 }
 

@@ -312,9 +312,32 @@ final class SimklHistorySnapshotTests: XCTestCase {
             providerIDs: ["Tvdb": "200", "SeriesTvdb": "100"]
         )
         XCTAssertTrue(episode.matches(item))
+        let service = SimklService(config: .init(clientID: "fixture"), http: http,
+                                   tokenStore: InMemorySimklTokenStore(tokens: .init(accessToken: "fixture")))
+        await service.refreshStatus()
+        http.stub(pathSuffix: "/sync/history/remove", json: #"{"deleted":{"movies":0,"shows":0,"episodes":1},"not_found":{}}"#)
+        try await service.removeWatches([episode], for: item) {}
+        let request = try XCTUnwrap(http.sent.last)
+        XCTAssertEqual(request.path, "/sync/history/remove")
+        let submitted = try XCTUnwrap((request.json?["shows"] as? [[String: Any]])?.first)
+        XCTAssertEqual(submitted["ids"] as? [String: Int], ["simkl": 1])
+        let season = try XCTUnwrap((submitted["seasons"] as? [[String: Any]])?.first)
+        XCTAssertEqual(season["number"] as? Int, 1)
+        XCTAssertEqual(season["episodes"] as? [[String: Int]], [["number": 2]])
         item.providerIDs["Tvdb"] = "100"
         XCTAssertFalse(episode.matches(item))
+        XCTAssertFalse(service.canRemoveWatches([episode], for: item))
         XCTAssertEqual(result.observations[1].fact, .episodeCount(watched: 12, repeats: nil))
+    }
+
+    func testMovieUnwatchCannotRemoveTheSimklListEntry() async throws {
+        let http = try http(movies: [#"{"movies":[\#(movie())]}"#])
+        let snapshot = try await snapshot(reader(http))
+        let service = SimklService(config: .init(clientID: "fixture"), http: http,
+                                   tokenStore: InMemorySimklTokenStore(tokens: .init(accessToken: "fixture")))
+        let item = MediaItem(id: "m", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "501"])
+        XCTAssertTrue(snapshot.observations[0].matches(item))
+        XCTAssertFalse(service.canRemoveWatches(snapshot.observations, for: item))
     }
 
     func testAnimeAggregateCannotBecomeIndividualEpisodes() async throws {

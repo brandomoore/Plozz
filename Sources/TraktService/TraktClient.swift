@@ -306,6 +306,7 @@ struct TraktClient: Sendable {
         cache: TraktHistoryCache? = nil, cacheScope: String? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
+        let generation = await cache?.generation
         async let activity = historyActivity(accessToken: accessToken, validateScope: validateScope)
         var entries: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         if let cache, let cacheScope { entries = await cache.load(scope: cacheScope) }
@@ -359,7 +360,9 @@ struct TraktClient: Sendable {
             isStillCurrent: { try await self.historyActivity(accessToken: accessToken, validateScope: validateScope).sameHistory(as: before) }
         )
         try await validateScope()
-        if !updates.isEmpty, let cache, let cacheScope { await cache.save(updates, scope: cacheScope) }
+        if let cache, let cacheScope, let generation {
+            try await cache.save(updates, scope: cacheScope, generation: generation)
+        }
         await historyRead?.reportSnapshotRequests()
         return snapshot
     }

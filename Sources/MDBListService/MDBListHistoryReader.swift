@@ -169,6 +169,8 @@ actor MDBListHistoryReader {
     private var cache: Cache?
     private let operations = ConcurrencyLimiter(limit: 1)
 
+    func invalidate() { cache = nil }
+
     func snapshot(client: MDBListClient, connectionID: String) async throws -> TrackerHistorySnapshot {
         try await operations.run { try await self.read(client, connectionID: connectionID) }
     }

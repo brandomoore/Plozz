@@ -35,6 +35,7 @@ public struct HeroCurationResult: Sendable, Equatable {
     public var durableItems: [MediaItem]
     public var candidatePool: HeroFreshnessCandidatePool
     public var collectionState: LoadState<[MediaItem]>
+    fileprivate var preparedOpening: [MediaItem]?
 
     public init(
         items: [MediaItem],
@@ -130,6 +131,7 @@ public struct HeroCurator: Sendable {
         watchMutations: [MediaItemMutation] = [],
         freshness: HeroFreshnessSnapshot = .disabled,
         preparesCandidatePool: Bool = true,
+        prepareOpening: (@Sendable ([MediaItem]) async -> [MediaItem])? = nil,
         sourceEligibility: HeroSourceEligibility = .unrestricted,
         featuredProvider: FeaturedContentProviding = HeroFeaturedProvider.none,
         randomProvider: RandomLibraryContentProviding = HeroRandomProvider.none,
@@ -187,17 +189,32 @@ public struct HeroCurator: Sendable {
             return ranked
         }
 
-        let eligible = await HeroArtworkEligibility.resolve(
-            perSource,
-            limitPerSource: limit,
-            limitsPerSource: settings.sources.map {
-                preparesCandidatePool && freshness.ranksDiscovery($0, settings: settings)
-                    ? HeroFreshnessSnapshot.candidateLimit(for: limit) : limit
-            },
-            groupAlternatesForSources: Set(settings.sources.indices.filter { settings.sources[$0] == .collection }),
-            artworkProvider: artworkProvider,
-            validate: artworkValidator
-        )
+        func resolveArtwork() async -> [[MediaItem]] {
+            await HeroArtworkEligibility.resolve(
+                perSource,
+                limitPerSource: limit,
+                limitsPerSource: settings.sources.map {
+                    preparesCandidatePool && freshness.ranksDiscovery($0, settings: settings)
+                        ? HeroFreshnessSnapshot.candidateLimit(for: limit) : limit
+                },
+                groupAlternatesForSources: Set(settings.sources.indices.filter { settings.sources[$0] == .collection }),
+                artworkProvider: artworkProvider,
+                validate: artworkValidator
+            )
+        }
+        let eligible: [[MediaItem]]
+        var preparedOpening: [MediaItem]?
+        if !preparesCandidatePool, limit == 1, settings.sources == [.featured],
+           let prepareOpening, let first = perSource.first?.first,
+           HeroArtworkEligibility.hasDirectHeroArtwork(first) {
+            // Only speculate on the first ranked, watch-eligible title. If the
+            // artwork fails or changes, cancel and enrich the actual winner below.
+            async let metadata = prepareOpening([first])
+            eligible = await resolveArtwork()
+            if eligible.first?.first == first { preparedOpening = await metadata }
+        } else {
+            eligible = await resolveArtwork()
+        }
         let featuredBuckets = zip(settings.sources, eligible).compactMap {
             $0.0 == .featured ? $0.1 : nil
         }
@@ -214,7 +231,7 @@ public struct HeroCurator: Sendable {
                 .flatMap { $0.1 }
                 .map(\.id)
         )
-        return HeroCurationResult(
+        var result = HeroCurationResult(
             items: items,
             featuredItems: strategy.compose(featuredBuckets, limit: limit),
             durableItems: HeroDurableSnapshot.filter(
@@ -225,6 +242,8 @@ public struct HeroCurator: Sendable {
             }),
             collectionState: collectionState
         )
+        if let preparedOpening, items == eligible.first { result.preparedOpening = preparedOpening }
+        return result
     }
 
     private static func loadCollection(
@@ -367,6 +386,7 @@ public struct HeroCurator: Sendable {
     ) async -> [MediaItem] {
         let limit = result.items.count
         guard limit > 0 else { return [] }
+        if let prepared = result.preparedOpening { return prepared }
         var enriched = await enrich(result.items)
         var vacancy = limit - deduplicating(enriched).count
         guard vacancy > 0, !Task.isCancelled else { return enriched }
@@ -568,7 +588,7 @@ enum HeroArtworkEligibility {
         [item.heroBackdropURL, item.backdropURL, item.fallbackArtworkURL].compactMap { $0 }
     }
 
-    private static func hasDirectHeroArtwork(_ item: MediaItem) -> Bool {
+    fileprivate static func hasDirectHeroArtwork(_ item: MediaItem) -> Bool {
         item.heroBackdropURL != nil ||
             item.backdropURL != nil ||
             item.fallbackArtworkURL != nil

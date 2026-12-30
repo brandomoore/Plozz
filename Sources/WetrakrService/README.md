@@ -84,6 +84,10 @@ accepted without relaxing callback-address, state, or authorization-code checks.
 
 API contract: <https://api.wetrakr.com/>.
 
+Tracker-only **Mark as Unwatched** sends up to 100 matching play IDs to
+`/sync/tracklogs/remove`, not a movie or show ID. Missing IDs and partial
+receipts stop the operation. The next history read bypasses the old watch cache.
+
 ## Reviewed server-history comparison
 
 The connected account page on both platforms offers **Compare with server

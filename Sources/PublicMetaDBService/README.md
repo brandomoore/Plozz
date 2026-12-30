@@ -1,5 +1,9 @@
 # PublicMetaDBService
 
+With tracker-only history, **Mark as Unwatched** uses the active playback
+grant for exact plays only. It verifies the records before deletion and
+checks their absence afterward without unlocking general account tools.
+
 ## Tracker-sync acceptance status: 22 November 2026
 
 The v1 app exposes account connection, one-way playback reporting and opt-in

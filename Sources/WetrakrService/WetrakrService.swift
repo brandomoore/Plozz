@@ -116,6 +116,42 @@ public final class WetrakrService: TrackerHistorySyncReading {
         )
     }
 
+    package func canRemoveWatches(_ records: [TrackerHistoryObservation], for item: MediaItem) -> Bool {
+        (1...100).contains(records.count) && records.allSatisfy {
+            guard case .watched = $0.fact else { return false }
+            return $0.recordID.hasPrefix("watched/") && $0.recordID.count > 8 && $0.matches(item)
+        }
+    }
+
+    package func removeWatches(_ records: [TrackerHistoryObservation], for item: MediaItem,
+                               validate: @escaping @MainActor @Sendable () throws -> Void) async throws {
+        try validate()
+        guard canRemoveWatches(records, for: item), let grant = historyActivationID,
+              let access = try await coordinator.accessToken(store: tokenStore.snapshot(), auth: auth) else {
+            throw TrackerHistoryError.invalidSelection
+        }
+        let ids = records.map { String($0.recordID.dropFirst(8)) }
+        let request = try Endpoint(method: .post, path: "/sync/tracklogs/remove",
+                                   headers: ["Idempotency-Key": UUID().uuidString],
+                                   allowsAutomaticAddressRetry: false).jsonBody(["ids": ids])
+        struct Receipt: Decodable { let deleted: Int; let not_found: [String] }
+        let current: @MainActor @Sendable () throws -> Void = { [weak self] in
+            try validate()
+            guard self?.historyActivationID == grant else { throw TrackerHistoryError.scopeChanged }
+        }
+        let receipt: Receipt
+        do {
+            receipt = try await client.decode(Receipt.self, endpoint: request, accessToken: access,
+                                              operation: .historyWrite) { try await current() }
+        } catch {
+            await historyReader.invalidate()
+            throw error
+        }
+        await historyReader.invalidate()
+        try current()
+        guard receipt.deleted == ids.count, receipt.not_found.isEmpty else { throw AppError.invalidResponse }
+    }
+
     public func playbackScrobbler() -> WetrakrScrobbler {
         WetrakrScrobbler(client: client, tokenStore: tokenStore.snapshot(), coordinator: coordinator,
                          activation: activation.snapshot())

@@ -191,7 +191,20 @@ With tracker-only history, **Mark as Watched** sends movies and episodes to
 the enabled trackers without changing server history. Season, series and
 **Mark Watched Up to Here** actions resolve library episodes first and skip
 episodes already watched in tracker history. They never send a container
-as a scrobble. Server resets and watched-history deletion stay unavailable.
+as a scrobble. Server resets stay unavailable.
+
+**Mark as Unwatched** is available for a watched movie or episode only when
+every tracker contributing a watch supports removing it. Trakt, WeTrakr and
+PublicMetaDB use individual plays. MDBList requires one dated match. Simkl
+supports original TV episodes only: removing a movie would also delete its list
+entry. Anime list counts, mapped aliases and display-only matches cannot authorize
+a deletion. A connected tracker with no matching watch does not block the action.
+
+Plozz rechecks all active histories before writing. Incomplete reads, changed
+matches or a lost grant stop the operation. Writes across services aren't atomic:
+on failure, Plozz stops and refreshes rather than replaying a deletion. This
+action doesn't change media-server history or clear playback positions.
+
 In Continue Watching and Next Up, **Remove from Continue Watching** clears
 the matching Trakt pause only after checking that its playback ID, title,
 timestamp and progress still match. It never removes watched episodes.

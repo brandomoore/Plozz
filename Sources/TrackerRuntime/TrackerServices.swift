@@ -1,5 +1,6 @@
 import AniListService
 import CoreModels
+import Foundation
 import LastFmService
 import MALService
 import MDBListService
@@ -7,6 +8,29 @@ import PublicMetaDBService
 import SimklService
 import TraktService
 import WetrakrService
+
+@MainActor
+protocol TrackerWatchRemoving: TrackerHistorySyncReading {
+    func canRemoveWatches(_ records: [TrackerHistoryObservation], for item: MediaItem) -> Bool
+    func removeWatches(_ records: [TrackerHistoryObservation], for item: MediaItem,
+                       validate: @escaping @MainActor @Sendable () throws -> Void) async throws
+}
+
+extension TraktService: TrackerWatchRemoving {
+    func canRemoveWatches(_ records: [TrackerHistoryObservation], for item: MediaItem) -> Bool {
+        TraktService.canRemoveWatches(records)
+    }
+
+    func removeWatches(_ records: [TrackerHistoryObservation], for item: MediaItem,
+                       validate: @escaping @MainActor @Sendable () throws -> Void) async throws {
+        try await removeWatches(records, validate: validate)
+    }
+}
+
+extension WetrakrService: TrackerWatchRemoving {}
+extension SimklService: TrackerWatchRemoving {}
+extension PublicMetaDBService: TrackerWatchRemoving {}
+extension MDBListService: TrackerWatchRemoving {}
 
 @MainActor
 package protocol TrackerPlaybackReceiving: TrackerHistorySyncReading {

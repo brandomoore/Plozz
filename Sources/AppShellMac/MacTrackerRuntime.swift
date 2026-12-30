@@ -328,6 +328,16 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
 
     func setPlayed(_ played: Bool, item: MediaItem) async throws {
         try await WatchMutationDeliveryAuthorization.check()
+        if trackerWatchHistory.enabled, !played {
+            guard authorized, let id = item.sourceAccountID, let source = provider(forAccountID: id),
+                  let remove = trackerWatchHistory.unwatchAction(for: item, validate: {
+                      guard self.authorized, self.provider(forAccountID: id)?.session == source.session else {
+                          throw AppError.accessRestricted
+                      }
+                  }) else { throw AppError.accessRestricted }
+            try await remove()
+            return
+        }
         let action: MediaItemAction = played ? .markWatched : .markUnwatched
         guard authorized, let id = item.sourceAccountID, provider(forAccountID: id) != nil,
               !trackerWatchHistory.enabled || ([.movie, .episode].contains(item.kind) &&

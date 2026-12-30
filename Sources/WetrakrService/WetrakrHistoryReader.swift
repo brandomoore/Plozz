@@ -12,6 +12,7 @@ actor WetrakrHistoryReader {
     }
     private var cache: Cache?
     private var reading = false
+    func invalidate() { cache = nil }
 
     init(includesListStates: Bool = false) { self.includesListStates = includesListStates }
 
