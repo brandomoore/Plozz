@@ -536,7 +536,10 @@ package struct UpcomingReleaseCalendar<Artwork: View, Card: View, Status: View>:
                                 .focused($focusedRelease, equals: release.id)
                                 .disabled(focusedDay != nil && release.id != first)
                                 .accessibilityLabel(Text(verbatim: release.item.title))
-                                .accessibilityValue(Text("\(day, format: .dateTime.weekday().month().day()) \(Text(release.cardCue))"))
+                                .accessibilityValue(
+                                    Text(day, format: .dateTime.weekday().month().day())
+                                        + Text(verbatim: " ") + Text(release.cardCue)
+                                )
                                 .contextMenu { releaseMenu(release) }
                             }
                             .padding(.top, startsDay ? (startsWeek ? 0 : 32) : 20)
