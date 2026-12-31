@@ -13,6 +13,7 @@ enum TraktHistoryDiagnostics {
 struct TraktCorrectedWatchTotal: Error {
     let ids: Set<Int>
     let count: Int
+    let disputedIDs: Set<Int>
 }
 
 @MainActor
@@ -134,7 +135,8 @@ extension TraktClient {
             }
             if group.movies { movieCount = records.count }
         }
-        let includesKnown = correction.ids.isSubset(of: partition.keys)
+        let requiredIDs = correction.ids.union(correction.disputedIDs.intersection(verified.keys))
+        let includesKnown = requiredIDs.isSubset(of: partition.keys)
         let matchesOriginal = partition.count == correction.count && includesKnown
         let matchesRanges = partition == verified
         LibraryDiagnosticJournal.shared.recordHistory(.watchVerification(

@@ -297,6 +297,68 @@ final class TraktHistorySnapshotTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testOriginalCountCannotOverrideAdditionalWatchConfirmedByRanges() async throws {
+        let path = "/users/me/history"
+        let movies = "[" + (1...250).map {
+            watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z")
+        }.joined(separator: ",") + "]"
+        let recent = "[\(watch(251)),\(watch(252))]"
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/sync/last_activities", json: activity())
+        http.stub(pathSuffix: path, json: movies, headers: headers(count: 251, limit: 250))
+        http.stub(pathSuffix: path, json: recent, headers: headers(page: 2, count: 252, limit: 250))
+        http.stub(pathSuffix: path, json: movies, headers: headers(count: 250, limit: 250))
+        http.stub(pathSuffix: path, json: recent, headers: headers(count: 2, limit: 250))
+        http.stub(pathSuffix: path + "/movies", json: movies, headers: headers(count: 251, limit: 250))
+        http.stub(pathSuffix: path + "/movies", json: "[\(watch(251))]", headers: headers(page: 2, count: 251, limit: 250))
+        http.stub(pathSuffix: path + "/episodes", json: "[]", headers: headers(limit: 250))
+        http.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
+        let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
+        do {
+            _ = try await client.historySnapshot(accessToken: "fixture", connectionID: "test", validateScope: {})
+            XCTFail("Watch 252 was corroborated by two reads")
+        } catch TrackerHistoryError.incompleteSnapshot {}
+        XCTAssertTrue(http.sentPaths.contains(path + "/episodes"))
+        XCTAssertFalse(http.sentPaths.contains("/sync/playback"))
+    }
+
+    @MainActor
+    func testMovieRemovalRecoveryCannotDropUnchangedCachedEpisode() async throws {
+        let cache = TraktHistoryCache()
+        func read(_ transport: RecordingHTTPClient) async throws -> TrackerHistorySnapshot {
+            let client = TraktClient(config: .init(clientID: "fixture"), http: transport, historyRead: .init(cooldown: .init()))
+            return try await client.historySnapshot(
+                accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant", validateScope: {}
+            )
+        }
+        let episode = watch(251, media: #""type":"episode","episode":{"season":1,"number":2,"ids":{"trakt":8}},"show":{"ids":{"trakt":7}}"#)
+        _ = try await read(http(history: "[\(watch()),\(episode)]", historyCount: 2, watchLimit: 250))
+        await cache.remove(scope: "grant", group: .movieWatches)
+        let transport = RecordingHTTPClient()
+        let path = "/users/me/history"
+        let movies = "[" + (1...250).map {
+            watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z")
+        }.joined(separator: ",") + "]"
+        transport.stub(pathSuffix: "/sync/last_activities", json: activity(movieWatch: "2026-10-25T12:00:00Z"))
+        transport.stub(pathSuffix: path + "/movies", json: movies, headers: headers(count: 251, limit: 250))
+        transport.stub(pathSuffix: path + "/movies", json: "[\(watch(250))]", headers: headers(page: 2, count: 251, limit: 250))
+        transport.stub(pathSuffix: path, json: movies, headers: headers(count: 251, limit: 250))
+        transport.stub(pathSuffix: path, json: "[]", headers: headers(page: 2, count: 250, limit: 250))
+        transport.stub(pathSuffix: path, json: movies, headers: headers(count: 250, limit: 250))
+        transport.stub(pathSuffix: path, json: "[]", headers: headers(limit: 250))
+        transport.stub(pathSuffix: path + "/movies", json: movies, headers: headers(count: 250, limit: 250))
+        transport.stub(pathSuffix: path + "/episodes", json: "[]", headers: headers(limit: 250))
+        do {
+            _ = try await read(transport)
+            XCTFail("The episode activity stamp did not change")
+        } catch TrackerHistoryError.incompleteSnapshot {}
+        XCTAssertTrue(transport.sentPaths.contains(path + "/episodes"))
+        let entries = await cache.load(scope: "grant")
+        XCTAssertEqual(entries[.episodeWatches]?.records.map(\.id), [251])
+        XCTAssertNil(entries[.movieWatches])
+    }
+
     func testActivityChangesInvalidateTheWholeSnapshot() async {
         let http = http(history: "[\(watch())]", historyCount: 1)
         http.stub(pathSuffix: "/sync/last_activities", json: activity("2026-10-24T12:00:01.000Z"))
