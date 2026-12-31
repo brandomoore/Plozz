@@ -56,13 +56,10 @@ package protocol TrackerLibraryTitlesProviding: MediaProvider {
     func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem]
 }
 
-/// Only matching hints survive refreshes. Recheck the viewer's library access, episode matches and
-/// playability on every read.
 actor TrackerFeedIndexHints {
     typealias Hints = [MediaItemKind: [String: Set<String>]]
     private weak var store: IdentityIndexSnapshotStore?
     private var version: (history: UInt64, index: Int)?
-    private var accounts = Set<String>()
     private var matches: [String: Hints] = [:]
 
     func ids(account: String, facts: [TrackerHistoryObservation], historyRevision: UInt64,
@@ -70,8 +67,11 @@ actor TrackerFeedIndexHints {
         let revision = store.revision
         if self.store !== store || version?.history != historyRevision || version?.index != revision {
             let snapshot = store.current
-            let accounts = snapshot.indexedAccountIDs
-            var matches: [String: Hints] = [:]
+            // An empty set means this library indexed titles of this kind but none matched.
+            // Missing libraries still need the bounded cold scan.
+            var matches = snapshot.indexedLibrariesByKind().mapValues { kinds in
+                kinds.mapValues { Dictionary(uniqueKeysWithValues: $0.map { ($0, Set<String>()) }) }
+            }
             var lookedUp: [MediaItemKind: Set<[MediaIdentity]>] = [:]
             for fact in facts {
                 try Task.checkCancellation()
@@ -85,10 +85,9 @@ actor TrackerFeedIndexHints {
             }
             self.store = store
             version = (historyRevision, revision)
-            self.accounts = accounts
             self.matches = matches
         }
-        return accounts.contains(account) ? matches[account] ?? [:] : nil
+        return matches[account]
     }
 }
 
@@ -250,19 +249,13 @@ public actor TrackerHistoryFeed {
             }
         }
         var failure: AppError?
-        var eligible = (libraries ?? []).filter { library in
+        let eligible = (libraries ?? []).filter { library in
             library.supportsUpcomingReleases
             && library.synthesizedName != .browseFiles && !library.id.isEmpty
             && (accountID == nil || library.sourceAccountID == nil || library.sourceAccountID == accountID)
             && !excluded.contains(library.id) && libraryIDs?.contains(library.id) != false
         }
         var remaining: [RemainingShows] = []
-        if onLeadingItems != nil, let indexedIDs, (provider as? any TrackerEpisodeWindowProviding)?.trackerWindowConcurrency != nil,
-           !facts.contains(where: { $0.kind == .episode && $0.seriesIdentities.isEmpty }) {
-            eligible.removeAll { library in
-                !indexedIDs.values.contains { $0[library.id] != nil || $0[""] != nil }
-            }
-        }
         func entries() -> [MediaItem] {
             eligible.flatMap { collected[$0.id]?.items.filter(shelf.includes) ?? [] }
         }
@@ -659,8 +652,10 @@ public actor TrackerHistoryFeed {
         _ kind: MediaItemKind, in library: MediaLibrary, failures: inout ReadFailures, visit: (MediaItem) -> Void
     ) async throws {
         do {
-            guard let indexedIDs else { return try await walk(kind, in: library, maxPages: 5, visit: visit) }
-            let hints = (indexedIDs[kind]?[library.id] ?? []).union(indexedIDs[kind]?[""] ?? [])
+            guard let indexed = indexedIDs?[kind], indexed[library.id] != nil || indexed[""] != nil else {
+                return try await walk(kind, in: library, maxPages: 5, visit: visit)
+            }
+            let hints = (indexed[library.id] ?? []).union(indexed[""] ?? [])
             try await exactTitles(kind, ids: hints, in: library, skipFailedBatch: { error in
                 try failures.record(error)
                 return failures.stopped == nil

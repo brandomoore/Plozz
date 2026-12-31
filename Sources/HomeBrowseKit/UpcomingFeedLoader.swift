@@ -264,6 +264,9 @@ public enum UpcomingFeedLoader {
         isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async throws -> WatchingHistory {
         try await checkScope(isCurrent)
+        if let history = account.provider.trackerWatchHistory, history.enabled, history.observations.isEmpty {
+            return WatchingHistory()
+        }
         let libraries = try await account.provider.libraries().filter(\.supportsUpcomingReleases)
         guard !libraries.isEmpty else { return WatchingHistory() }
         var series: [MediaItem] = []
