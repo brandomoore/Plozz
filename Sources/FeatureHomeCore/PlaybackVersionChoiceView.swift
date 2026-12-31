@@ -99,6 +99,8 @@ public struct PlaybackVersionChoiceView: View {
 }
 
 #if os(iOS)
+private let versionPickerWidth: CGFloat = 700
+
 public struct PlayerVersionChoiceOverlay: View {
     let model: PlaybackVersionChoiceModel
     @Environment(\.themePalette) private var palette
@@ -120,10 +122,13 @@ public struct PlayerVersionChoiceOverlay: View {
                         }
                         Spacer()
                     }
-                    .padding(.horizontal)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .frame(maxWidth: versionPickerWidth)
                 }
                 .background(palette.backgroundBase.ignoresSafeArea())
                 .tint(palette.accent)
+                .environment(\.colorScheme, palette.isLight ? .light : .dark)
         }
     }
 }
@@ -173,16 +178,28 @@ private struct PlaybackVersionChoiceList: View {
 
     var body: some View {
         ScrollView {
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(verbatim: prompt.item.title)
+                    .font(.title2.bold())
+                    .foregroundStyle(palette.primaryText)
+                    .accessibilityAddTraits(.isHeader)
+                MediaVersionChoiceRows(
+                    versions: prompt.versions, selectedVersionID: prompt.selectedVersionID, onSelect: select
+                )
+            }
+            .padding(16)
+            .frame(maxWidth: versionPickerWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            #else
             VStack(alignment: .leading, spacing: 24) {
                 #if os(tvOS)
                 VersionChoiceHeader(title: prompt.item.title)
                 #else
-                #if !os(iOS)
                 Text("Choose a version")
                     .font(.title.bold())
                     .foregroundStyle(palette.primaryText)
                     .accessibilityAddTraits(.isHeader)
-                #endif
                 Text(verbatim: prompt.item.title)
                     .font(.headline)
                     .foregroundStyle(palette.secondaryText)
@@ -202,6 +219,7 @@ private struct PlaybackVersionChoiceList: View {
             .padding(32)
             .frame(maxWidth: 1_100, alignment: .leading)
             .frame(maxWidth: .infinity)
+            #endif
         }
         #if os(tvOS)
         .onScrollGeometryChange(for: Bool.self) { geometry in

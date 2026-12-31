@@ -191,11 +191,16 @@ final class PlayerRotationInteractionTests: XCTestCase {
         let fourK = app.buttons["version-choice-rotation-4k"]
         XCTAssertTrue(fourK.exists)
         XCTAssertLessThan(version.frame.midY, fourK.frame.midY)
+        XCTAssertEqual(version.frame.maxY, fourK.frame.minY, accuracy: 1)
+        XCTAssertEqual(version.frame.width, fourK.frame.width, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(version.frame.height, 44)
         assertOrientation(landscape: false, player: false)
-        version.tap()
+        version.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Show controls"].waitForExistence(timeout: 25), app.debugDescription)
         assertOrientation(landscape: phone)
         XCTAssertEqual(app.staticTexts["rotation-selected-version"].label, "rotation-1080")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.3)).tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5), app.debugDescription)
         closePlayer()
     }
 
@@ -402,7 +407,9 @@ final class PlayerRotationInteractionTests: XCTestCase {
         if !app.buttons["Close player"].isHittable {
             app.otherElements["rotation-video-surface"].firstMatch.tap()
         }
-        app.buttons["Close player"].tap()
+        // After rotation XCTest can report the entire corner as the 44-point button's frame.
+        app.buttons["Close player"].coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 22, dy: 22)).tap()
         XCTAssertTrue(app.buttons["Open rotation player"].wait(
             for: \.isHittable, toEqual: true, timeout: 10
         ), app.debugDescription)

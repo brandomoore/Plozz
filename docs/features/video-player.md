@@ -100,8 +100,10 @@ video with chapters and text subtitles, and another without chapters.
    but **Chapters** should be gone. Turn it back on. The tab should return
    for the first video but stay absent for the second.
 
-For a title with two versions, choose the second file and check its
-runtime or format. On a compatible server, lower **Quality** and check
+For a title with two versions, open **Version**. On iPhone and iPad,
+check that long filenames wrap without a sideways swipe and the current
+file is marked. Choose the other file and check its runtime or format.
+On a compatible server, lower **Quality** and check
 the delivered stream changes without switching editions or saved limits.
 
 This Mac check covers playlist order and autoplay with the tab hidden:

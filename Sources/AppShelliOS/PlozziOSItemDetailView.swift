@@ -1667,23 +1667,14 @@ struct PlozziOSVersionPickerPopover: View {
     let selectedVersionID: String
     let onSelectVersion: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.locale) private var locale
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(versions) { version in
-                    MediaVersionChoiceButton(
-                        presentation: .init(version, locale: locale),
-                        isSelected: version.id == selectedVersionID
-                    ) {
-                        onSelectVersion(version.id)
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("version-choice-\(version.id)")
-                }
+            MediaVersionChoiceRows(versions: versions, selectedVersionID: selectedVersionID) { id in
+                onSelectVersion(id)
+                dismiss()
             }
-            .padding(16)
+            .padding(12)
         }
         .frame(minWidth: 320, idealWidth: 380, maxWidth: 440, maxHeight: 440)
     }

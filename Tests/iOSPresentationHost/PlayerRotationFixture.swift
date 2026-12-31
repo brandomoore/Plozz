@@ -65,6 +65,9 @@ struct PlayerRotationFixture: View {
         model.settings.playback.settings.useCommunityMarkers = false
         model.settings.playback.settings.syncWatchAcrossServers = false
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--version-choice-fixture") {
+            model.settings.playback.settings.cinemaPreviews.isEnabled = false
+        }
         if arguments.contains("--force-transcoding") {
             model.settings.playback.settings.streaming.forceTranscoding = true
         }
