@@ -31,6 +31,8 @@ struct MacArtworkPreferences: View {
                 if cards.artwork.selectedPreset == nil { Text("Custom").tag(nil as ArtworkPreference?) }
                 ForEach(ArtworkPreference.allCases) { Text($0.displayName).tag(Optional($0)) }
             }.macSetting("artwork-preset")
+            Toggle("Plain text titles", isOn: $cards.artwork.usesPlainTextTitles)
+                .macSetting("plain-text-titles")
             DisclosureGroup("Customize artwork", isExpanded: $expanded) {
                 ForEach(Self.areas) { area in
                     Picker(area.displayName, selection: Binding(

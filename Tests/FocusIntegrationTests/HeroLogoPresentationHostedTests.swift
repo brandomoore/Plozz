@@ -13,6 +13,59 @@ import XCTest
 
 @MainActor
 final class HeroLogoPresentationHostedTests: XCTestCase {
+    func testPersistentHomeSwitchesToTheLibraryTitleDuringLogoArrival() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        let url = try seedLogo(size: CGSize(width: 300, height: 80))
+        defer { removeSeededLogo(url) }
+        let foreground = HeroForegroundUIView(frame: fixture.window.bounds)
+        let coordinator = HeroForegroundCoordinator()
+        defer { coordinator.cancelLoads(); foreground.stopContinuousUpdates() }
+        fixture.window.rootViewController?.view.addSubview(foreground)
+        coordinator.view = foreground
+        let model = HeroForegroundModel(
+            itemID: "movie", title: "Library title", logoURL: url, metadataText: nil, ratingBadgeText: nil,
+            scheduleLine: nil, overview: nil, ratings: [], familyGuidanceAge: nil,
+            pills: [], selectedIndex: 0, heroFocused: false, dots: nil
+        )
+        coordinator.apply(model, metadataVisible: true)
+        let image = try XCTUnwrap(foreground.subviews.compactMap { $0 as? UIImageView }.first)
+        try await waitUntil { image.image != nil }
+        coordinator.updateArtworkPolicy(.init(area: .home, settings: .init(usesPlainTextTitles: true)))
+        coordinator.apply(model, metadataVisible: true)
+        let title = try XCTUnwrap(foreground.subviews.compactMap { $0 as? UILabel }.first { $0.text == model.title })
+        XCTAssertFalse(title.isHidden)
+        XCTAssertNil(image.image)
+        try await waitUntil { image.layer.animationKeys()?.isEmpty != false }
+        XCTAssertFalse(title.isHidden)
+        XCTAssertEqual(title.alpha, 1)
+        XCTAssertNil(image.image)
+    }
+
+    func testPlainTextSkipsLogoPreloadingAndIgnoresCachedArtwork() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        let url = try seedLogo(size: CGSize(width: 300, height: 80))
+        defer { removeSeededLogo(url) }
+        let item = MediaItem(id: UUID().uuidString, title: "Library title", kind: .movie)
+        let probe = LookupProbe()
+        let fallback = HeroLogoFallback(for: item) { await probe.resolve(url) }
+        let settings = ArtworkSettings(usesPlainTextTitles: true)
+        await HeroLogoPreloader.prepare(references: [], fallback: fallback, policy: .init(settings: settings))
+        XCTAssertEqual(probe.calls, 0)
+        let state = LogoLanguageFixtureState()
+        fixture.window.rootViewController = UIHostingController(rootView:
+            LogoLanguageFixture(state: state, fallback: fallback)
+        )
+        try await waitUntil { try redBounds(in: fixture.window) != nil }
+        let calls = probe.calls
+        state.settings = settings
+        try await waitUntil { try redBounds(in: fixture.window) == nil && colorBounds(in: fixture.window, channel: 1) != nil }
+        XCTAssertEqual(probe.calls, calls)
+        state.settings = .default
+        try await waitUntil { try redBounds(in: fixture.window) != nil }
+    }
+
     func testShowcaseDisplaysServerSeriesSynopsisWithEpisodeSpoilersEnabled() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }
@@ -92,6 +145,7 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
 
     @Observable fileprivate final class LogoLanguageFixtureState {
         var language = "en"
+        var settings = ArtworkSettings.default
     }
 
     private struct LogoLanguageFixture: View {
@@ -102,7 +156,8 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
             HeroLogoArtwork(
                 primaryURL: nil, asyncFallbackURL: fallback,
                 maxWidth: 300, maxHeight: 80, presentationPolicy: .whenResolved
-            ) { Text("Fallback") }
+            ) { Text("Fallback").foregroundStyle(.green) }
+            .environment(\.plozzArtworkSettings, state.settings)
             .environment(\.locale, Locale(identifier: state.language))
             .environment(\.colorScheme, .dark)
         }

@@ -857,6 +857,32 @@ final class HeroLogoContinuityTests: XCTestCase {
         }
     }
 
+    func testPlainTextTitlesBypassWarmLogoAndSourceReadiness() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let item = MediaItem(id: UUID().uuidString, title: "Library title", originalTitle: "Original",
+                             kind: .movie, logoURL: try fixture.seedLogo())
+        let state = SubjectState(item: item)
+        func show(plain: Bool) {
+            fixture.host.rootView = AnyView(DetailMetadataFixture(
+                state: state, root: item,
+                artworkSettings: ArtworkSettings(preference: .library, usesPlainTextTitles: plain)
+            ).environment(\.plozzArtworkSourceReady, !plain))
+        }
+        show(plain: false)
+        try await waitUntil { try fixture.hasRedLogo() }
+        show(plain: true)
+        try await waitUntil { try fixture.hasTitleText() && !fixture.hasRedLogo() }
+        let image = try fixture.redSample(afterScreenUpdates: true).image
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+        let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        XCTAssertTrue(text.contains(item.title), text)
+        show(plain: false)
+        try await waitUntil { try fixture.hasRedLogo() }
+    }
+
     func testDetailWithoutLogoSourcesShowsItsTitle() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }

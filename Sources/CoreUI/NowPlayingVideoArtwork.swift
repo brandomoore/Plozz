@@ -45,6 +45,7 @@ public enum NowPlayingVideoArtwork {
         ), !Task.isCancelled else { return }
         await load(
             for: item,
+            suppressesLogo: policy.settings.usesPlainTextTitles,
             selectedReferences: [selected.reference],
             imageLoader: { _ in selected.image },
             logoLoader: { item in

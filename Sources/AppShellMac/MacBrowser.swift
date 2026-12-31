@@ -2265,7 +2265,8 @@ struct MacLogoArtwork<Content: View>: View {
         let library = session.library
         let request = library.flatMap { owner -> Request? in
             let seriesLogo = MacResumeSource.usesSeriesLogo(item, in: area)
-            guard enabled, owner.active, seriesLogo || !session.spoilers.shouldHideText(for: item) else { return nil }
+            guard enabled, owner.active, !owner.viewer.cards.artwork.usesPlainTextTitles,
+                  seriesLogo || !session.spoilers.shouldHideText(for: item) else { return nil }
             for case let .networkFile(file) in local {
                 guard owner.shares?.artwork.owner(for: file, in: owner) != nil else { return nil }
             }

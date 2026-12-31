@@ -25,6 +25,7 @@ public struct ArtworkSettingsControls: View {
                 .settingsHelperText()
             ArtworkPresetPicker(settings: $cards.artwork)
             SettingsControlGroup { customizationLink }
+            SettingsControlGroup { plainTextTitles }
         }
         #else
         Section {
@@ -40,7 +41,15 @@ public struct ArtworkSettingsControls: View {
             customizationLink
         }
         .padding(.top, 16)
+        SettingsSectionGroup { plainTextTitles }
+            .settingsSearchGroup(["plain-text-titles"])
         #endif
+    }
+
+    private var plainTextTitles: some View {
+        Toggle("Plain text titles", isOn: $cards.artwork.usesPlainTextTitles)
+            .accessibilityIdentifier("plain-text-titles")
+            .settingsSearchAnchor("plain-text-titles")
     }
 
     private var customizationLink: some View {

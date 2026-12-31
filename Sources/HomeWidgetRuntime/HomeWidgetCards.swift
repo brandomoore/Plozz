@@ -77,7 +77,8 @@ public enum HomeWidgetCards {
             let fetch = context.allowsArtworkFetch && result.count < HomeWidgetStore.maximumVisibleCards
             let image = await thumbnail(refs, fetch)
             var logo: Data?
-            if let image, !context.spoilers.shouldHideText(for: item), !context.spoilers.shouldHideThumbnail(for: item) {
+            if let image, !context.artwork.usesPlainTextTitles,
+               !context.spoilers.shouldHideText(for: item), !context.spoilers.shouldHideThumbnail(for: item) {
                 logo = await wordmark(item, image.reference)
             }
             guard !Task.isCancelled else { return [] }

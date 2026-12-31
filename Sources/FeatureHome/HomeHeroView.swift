@@ -732,8 +732,9 @@ struct HomeHeroView: View {
         // network fetch plus decode/analysis. Warm them in likely paging order so
         // each slide arrives with its final identity instead of replacing a settled
         // text title. The shared limiter keeps this behind foreground artwork.
-        .task(id: showcaseSuspended ? nil : ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
-            guard !showcaseSuspended else { return }
+        .task(id: showcaseSuspended || artworkPolicy.settings.usesPlainTextTitles ? nil :
+            ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+            guard !showcaseSuspended, !artworkPolicy.settings.usesPlainTextTitles else { return }
             await warmHeroLogos()
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

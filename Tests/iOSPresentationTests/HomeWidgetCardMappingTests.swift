@@ -200,6 +200,14 @@ final class HomeWidgetCardMappingTests: XCTestCase {
         let rowImage = try XCTUnwrap(UIImage(data: try XCTUnwrap(row.artwork))?.cgImage)
         XCTAssertEqual(rowImage.width, 90)
         XCTAssertNil(row.wordmark)
+        context.artwork.usesPlainTextTitles = true
+        let plain = await PlozziOSHomeWidgetCards.make(watching: [item], upcoming: [release], context: context, cache: cache)
+        for card in [try XCTUnwrap(plain.watching.first), try XCTUnwrap(plain.upcoming.first)] {
+            XCTAssertEqual(card.title, item.title)
+            XCTAssertNotNil(card.artwork)
+            XCTAssertNil(card.wordmark)
+        }
+        context.artwork.usesPlainTextTitles = false
         item.backdropURL = nil
         let titled = await PlozziOSHomeWidgetCards.make(watching: [item], upcoming: [], context: context, cache: cache)
         XCTAssertNil(try XCTUnwrap(titled.watching.first).wordmark)

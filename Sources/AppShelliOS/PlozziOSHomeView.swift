@@ -1026,7 +1026,8 @@ struct PlozziOSHomeView: View {
                 // suppresses a late swap: that keeps the *text* when a logo
                 // misses the window, and the ask here is to see the logo. This
                 // wins the race instead of hiding the loser.
-                .task(id: displayHeroItems.map(\.id).joined(separator: "|")) {
+                .task(id: artworkPolicy.settings.usesPlainTextTitles ? nil : displayHeroItems.map(\.id).joined(separator: "|")) {
+                    guard !artworkPolicy.settings.usesPlainTextTitles else { return }
                     await warmHeroLogos(for: displayHeroItems)
                 }
             }

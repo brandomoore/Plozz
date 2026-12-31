@@ -2496,11 +2496,23 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testArtworkEditsEnterCustomAndPresetReselectionReplacesAllViews() {
+        func returnToArtwork() {
+            let verticalBack = app.toolbars.buttons["BackButton"]
+            (verticalBack.exists ? verticalBack : app.navigationBars.buttons.firstMatch).tap()
+        }
         launch()
         app.buttons["appearance-artwork"].tap()
         let providers = app.buttons["artwork-preset-online"]
         XCTAssertTrue(providers.waitForExistence(timeout: 3))
+        let titles = app.switches["plain-text-titles"]
+        reveal(titles, fullyVisible: true)
+        XCTAssertEqual(titles.value as? String, "0")
+        tapNativeSwitch(titles)
+        XCTAssertEqual(titles.value as? String, "1")
+        capture("plain-text-titles")
+        reveal(providers, towardTop: true, fullyVisible: true)
         providers.tap()
+        XCTAssertEqual(titles.value as? String, "1")
         let customize = app.buttons["artwork-customization"]
         reveal(customize)
         XCTAssertFalse(customize.label.contains("defaults"))
@@ -2530,7 +2542,7 @@ final class SettingsInteractionTests: XCTestCase {
         reveal(downloads, fullyVisible: true)
         XCTAssertEqual(downloads.value as? String, "Metadata providers")
         selectCustomization(downloads, expecting: "Library")
-        app.navigationBars.buttons.firstMatch.tap()
+        returnToArtwork()
         reveal(customize)
         XCTAssertTrue(customize.label.hasSuffix("Custom"))
         for preset in ["recommended", "library", "online"] {
@@ -2546,7 +2558,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(downloads.value as? String, "Metadata providers")
         reveal(browse, towardTop: true, fullyVisible: true)
         selectCustomization(browse, expecting: "Library")
-        app.navigationBars.buttons.firstMatch.tap()
+        returnToArtwork()
         let library = app.buttons["artwork-preset-library"]
         reveal(library, towardTop: true)
         library.tap()
@@ -2555,7 +2567,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(browse.value as? String, "Library")
         reveal(downloads)
         XCTAssertEqual(downloads.value as? String, "Library")
-        app.navigationBars.buttons.firstMatch.tap()
+        returnToArtwork()
         let recommended = app.buttons["artwork-preset-recommended"]
         reveal(recommended, towardTop: true)
         recommended.tap()

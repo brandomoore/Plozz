@@ -201,7 +201,7 @@ final class SearchInventory: SyntaxVisitor {
             kind = member.declName.baseName.text
         } else { return .visitChildren }
         calls[owner, default: []].insert(kind)
-        if kind == "settingsSearchAnchor", let value = node.arguments.first?.expression {
+        if isSearchAnchor(kind), let value = node.arguments.first?.expression {
             anchorExpressions[owner, default: []].append(Syntax(value))
             anchors[owner, default: []].insert(value.trimmedDescription)
             let strings = SearchAnchorStrings()
@@ -238,7 +238,7 @@ final class SearchInventory: SyntaxVisitor {
               !current.is(PatternBindingSyntax.self) {
             if let call = current.as(FunctionCallExprSyntax.self),
                let member = call.calledExpression.as(MemberAccessExprSyntax.self),
-               member.declName.baseName.text == "settingsSearchAnchor",
+               isSearchAnchor(member.declName.baseName.text),
                let value = call.arguments.first?.expression {
                 anchors.append(value.trimmedDescription)
                 if let fallback = call.arguments.first(where: { $0.label?.text == "fallbackFor" }) {
@@ -253,6 +253,10 @@ final class SearchInventory: SyntaxVisitor {
             anchors: anchors
         ))
         return .visitChildren
+    }
+
+    private func isSearchAnchor(_ name: String) -> Bool {
+        name == "settingsSearchAnchor" || name == "macSetting"
     }
 }
 

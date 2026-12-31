@@ -164,6 +164,18 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual([item["kind"] for item in controls], ["Menu", "Toggle"])
         self.assertEqual(controls[1]["anchors"], [])
 
+    def test_native_mac_anchor_belongs_to_its_own_row(self):
+        inventory = self.parse('''
+            struct Settings: View {
+                var body: some View {
+                    Toggle("Plain text titles", isOn: $plain).macSetting("plain-text-titles")
+                    Toggle("Other", isOn: $other)
+                }
+            }
+        ''')
+        self.assertEqual(inventory[0]["anchors"], ['"plain-text-titles"'])
+        self.assertEqual([row["anchors"] for row in inventory[0]["controls"]], [['"plain-text-titles"'], []])
+
     def test_reusable_inputs_are_discovered_at_call_sites(self):
         inventory = self.parse('''
             struct Settings: View {

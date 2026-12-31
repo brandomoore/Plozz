@@ -146,6 +146,10 @@ public struct HeroLogoFallback: Sendable {
 /// existing hero callers retain their flexible area-based sizing.
 public struct HeroLogoArtwork<TextFallback: View>: View {
     @Environment(\.openingHeroLogo) private var openingLogo
+    @Environment(\.plozzArtworkSettings) private var artworkSettings
+    #if canImport(UIKit)
+    @Environment(\.heroArtworkDisplayReporter) private var artworkReporter
+    #endif
     private let references: [ArtworkReference]
     private let asyncFallbackURL: HeroLogoFallback?
     private let backgroundSample: (@Sendable () async -> HeroBackgroundSample?)?
@@ -225,6 +229,22 @@ public struct HeroLogoArtwork<TextFallback: View>: View {
 
     public var body: some View {
         #if canImport(UIKit)
+        if artworkSettings.usesPlainTextTitles {
+            textFallback()
+                .preference(key: SettledDetailTitleID.self, value: presentationPolicy == .detailEntrance ? displayedArtworkID : nil)
+                .onChange(of: artworkReporter?.identity, initial: true) { _, _ in
+                    if let displayedArtworkID { artworkReporter?.publishLogo(nil, itemID: displayedArtworkID) }
+                }
+        } else {
+            wordmark
+        }
+        #else
+        textFallback()
+        #endif
+    }
+
+    #if canImport(UIKit)
+    private var wordmark: some View {
         ArtworkPolicyReader(policy: nil) { policy, sourceReady in
             let logoPolicy = policy.forPlacement(.logo)
             let fallback = asyncFallbackURL?.localized(to: logoPolicy.logoLanguage)
@@ -263,10 +283,8 @@ public struct HeroLogoArtwork<TextFallback: View>: View {
                 textFallback().opacity(presentationPolicy.showsTextWhileLoading ? 1 : 0)
             }
         }
-        #else
-        textFallback()
-        #endif
     }
+    #endif
 }
 
 /// A presentation's processed wordmark, reusable only for the same subject and
@@ -928,6 +946,7 @@ public enum HeroLogoPreloader {
         references: [ArtworkReference], fallback: HeroLogoFallback?,
         policy: ArtworkPresentationPolicy, visit: DetailLogoVisit?
     ) async {
+        guard !policy.settings.usesPlainTextTitles else { return }
         let policy = policy.forPlacement(.logo)
         let fallback = fallback?.localized(to: policy.logoLanguage)
         let key = HeroLogoMemo.key(

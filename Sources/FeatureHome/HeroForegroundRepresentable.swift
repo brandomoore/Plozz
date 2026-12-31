@@ -204,7 +204,8 @@ final class HeroForegroundCoordinator {
     /// SwiftUI hero's `asyncFallbackURL`, and folds in the backdrop sample so the
     /// contrast halo matches.
     private func warmLogo(for model: HeroForegroundModel, generation gen: Int, assignIfCurrent: Bool = false) {
-        guard warmedLogos[model.itemID] == nil, loadTasks[model.itemID] == nil else { return }
+        guard !artworkPolicy.settings.usesPlainTextTitles,
+              warmedLogos[model.itemID] == nil, loadTasks[model.itemID] == nil else { return }
         let id = model.itemID
         let primary = model.logoURL
         let references = logoReferences[id]
