@@ -57,8 +57,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Share three Xcode slots across refs. Focus and package shards share slots
-  # 1 and 2; the single jobs share slot 3 with the last package shard.
+  # Pair the three package shards with the two focus shards and the app build.
+  # iPhone and Mac can start independently on the remaining standard runners.
   app-build:
     name: Build tvOS simulator app
     needs: guards
@@ -231,7 +231,7 @@ jobs:
     needs: guards
     runs-on: xcode-27
     concurrency:
-      group: plozz-ci-xcode-3
+      group: plozz-ci-xcode-4
       queue: max
     timeout-minutes: 180
     steps:
@@ -276,7 +276,7 @@ jobs:
     needs: guards
     runs-on: xcode-27
     concurrency:
-      group: plozz-ci-xcode-3
+      group: plozz-ci-xcode-5
       queue: max
     timeout-minutes: 180
     steps:

@@ -8,6 +8,7 @@ complete GitHub Actions YAML/expression grammar.
 from __future__ import annotations
 
 import importlib.util
+from collections import Counter
 from contextlib import redirect_stdout
 from io import StringIO
 import json
@@ -226,7 +227,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", WORKFLOW + PREPARE + SAVE)
 
     def test_apple_jobs_share_bounded_queues_without_replacing_pending_checks(self):
-        groups = set()
+        groups = Counter()
         for lane in ("guards", *CACHE.LANES):
             with self.subTest(lane=lane):
                 block = JOBS[lane]
@@ -242,7 +243,8 @@ class WorkflowTests(unittest.TestCase):
                 expanded = {group.replace("${{ matrix.shard }}", str(shard)) for shard in shards}
                 self.assertEqual(len(expanded), len(shards), "Keep shards of the same suite parallel")
                 groups.update(expanded)
-        self.assertEqual(groups, {"plozz-ci-xcode-1", "plozz-ci-xcode-2", "plozz-ci-xcode-3"})
+        self.assertEqual(set(groups), {f"plozz-ci-xcode-{slot}" for slot in range(1, 6)})
+        self.assertEqual(sorted(groups.values()), [1, 1, 2, 2, 2], "Don't stack three jobs in one queue")
 
     def test_shared_preflight_runs_without_cache_gates(self):
         before_artifact = JOBS["guards"].split("- name: Retain preflight diagnostics")[0]
