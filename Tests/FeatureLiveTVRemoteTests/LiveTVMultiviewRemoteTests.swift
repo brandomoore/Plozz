@@ -640,7 +640,7 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["live-tv-channel-channels-1"].waitForExistence(timeout: 10))
-        startProductionChannel(in: app)
+        startProductionChannel(in: app, revealControls: false)
         capture("live-tv-fullscreen-bounds-\(native)", in: app)
         assertVideoFrame(1, equals: app.frame, in: app)
         XCUIRemote.shared.press(.menu)

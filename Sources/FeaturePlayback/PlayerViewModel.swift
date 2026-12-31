@@ -2478,8 +2478,7 @@ public final class PlayerViewModel {
     }
     #endif
 
-    /// Recover the existing playback session and pause intent, without a fresh provider
-    /// resolution or duplicate lifecycle report.
+    /// Negotiates a new session only when the existing one can't be reopened.
     public func resumeAfterBackground() async {
         #if os(iOS)
         automaticPiP.cancel()
@@ -3595,7 +3594,11 @@ extension PlayerViewModel: ForegroundReloadCoordinatorHost {
     }
 
     func reloadFail(_ error: AppError) {
-        handoffSetPhase(.failed(error))
+        let position = foregroundReload.preservedPosition ?? reloadPosition
+        let forceTranscode = request?.isTranscoding == true && engineHandoff.hasUsedServerTranscodeFallback
+        streamingMediaSourceID = currentMediaSourceID
+        engineHandoff.resetFallbackState()
+        restartStreamingRendition(forceTranscode: forceTranscode, resumeOverride: position)
     }
 }
 

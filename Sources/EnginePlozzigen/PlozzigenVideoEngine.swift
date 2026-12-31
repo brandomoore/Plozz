@@ -464,6 +464,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let engine: AEEngine
     private let networkFileResolver: (any MediaTransportNetworkFileResolving)?
     private let authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
+    private var openedGrant: (locator: AuthenticatedHTTPPlaybackLocator, url: URL)?
     private let readAheadPreference: @MainActor () -> PlaybackReadAhead
     private let liveBufferPreference: @MainActor () -> LivePlaybackBuffer
     private let usesSystemLiveVideoPresentation: Bool
@@ -926,6 +927,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     if locator.purpose == .mediaStream, !request.item.isTrailer {
                         PlaybackFileWarmer.shared.playbackWillOpen(url)
                     }
+                    openedGrant = (locator, url)
                     resolvedURL = url
                 } else {
                     resolvedURL = request.streamURL
@@ -1287,6 +1289,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginOutputLoad() async -> UUID? {
+        openedGrant = nil
         preparingDiscResume = false
         resetVolumeBoost()
         allowsVideoUpscalingOverride = false
@@ -1723,6 +1726,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             return
         }
         let generation = outputLoadGeneration
+        // Aether reopens the URL it was given, including a token that expired during sleep.
+        if let openedGrant, let authenticatedHTTPResolver {
+            let current = try await authenticatedHTTPResolver.resolve(openedGrant.locator)
+            guard outputLoadGeneration == generation else { throw CancellationError() }
+            guard current == openedGrant.url else { throw AppError.unauthorized }
+        }
         let policy = liveOutputPolicy
         outputLoadInProgress = true
         defer {
