@@ -65,6 +65,11 @@ return. Find the channel again and watch it.
 On Mac, search for a channel and select it. On every device, check the
 channel name and moving picture, not just the listing.
 
+On Apple TV, iPhone or iPad, pause a channel with rewind, wait a few
+minutes, resume and skip forward ten seconds. Playback should stay behind
+live. If the stream fails and the player has to reopen it, check that the
+same channel resumes at live instead of returning to the guide.
+
 ## Gotchas
 
 - Search spans categories, not hidden channels or unauthorized sources.

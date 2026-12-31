@@ -3429,6 +3429,14 @@ final class LiveChannelPlayerModel {
         guard generation.map({ $0 == attemptGeneration }) ?? true,
               !stopped, !phase.isTerminal || isRecoveringProgramme else { return }
         if showRecoverableProgrammeIssue() { return }
+        if case .engine(.serverUnreachable) = failure, case .stream = source.input,
+           hasStartedPlayback, let diagnostic = engine.livePlaybackFailureDiagnostic,
+           diagnostic.stage == .playback, diagnostic.engineFailure == .liveSourceUnavailable,
+           diagnostic.httpStatus == nil {
+            cancelPendingSeek()
+            sourceNeedsRetune()
+            return
+        }
         switch failure {
         case .input, .library, .ended, .initializationFailed:
             diagnostics.event(.failure, attempt: attemptCount)
