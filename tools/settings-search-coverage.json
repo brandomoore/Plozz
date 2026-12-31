@@ -324,8 +324,8 @@
       "kind": "input",
       "reason": "Reusable preference input; coverage belongs to each configured call site. Its internal control contract is checked separately.",
       "controls": {
-        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentChoices|buttons|Button|Text(SettingsCopy.shareDiagnostics).plozzPageActionLabel()": 1,
-        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentChoices|buttons|Button|Text(\"Don't Share\").plozzPageActionLabel()": 1
+        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentChoices|buttons|Button|Text(SettingsCopy.diagnosticsAccept).plozzPageActionLabel()": 1,
+        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentChoices|buttons|Button|Text(SettingsCopy.diagnosticsDecline).plozzPageActionLabel()": 1
       }
     },
     "LivePlaybackBufferControl": {
@@ -584,20 +584,6 @@
       "reason": "Privacy-policy link presentation; no persisted preference.",
       "controls": {
         "Sources/FeatureSettings/PrivacyPolicyLink.swift|PrivacyPolicyQRCodeView|body|Button|\"Done\"": 1
-      }
-    },
-    "CrashReportingConsentFooter": {
-      "kind": "presentation",
-      "reason": "Consent explanation and repository link; the consent choices are independently indexed.",
-      "controls": {
-        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentFooter|body|Button|repositoryLabel": 1
-      }
-    },
-    "CrashReportingConsentRepositoryView": {
-      "kind": "presentation",
-      "reason": "Repository link presentation; the consent choices are independently indexed.",
-      "controls": {
-        "Sources/FeatureSettings/CrashReportingConsentView.swift|CrashReportingConsentRepositoryView|body|Button|\"Done\"": 1
       }
     },
     "HomeCatalogStatus": {
@@ -4034,7 +4020,7 @@
       "reason": "Choose a tracker account page from the list of available services.",
       "covered_by": [],
       "controls": {
-        "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|PlozziOSTrackerSettingsView|body|Button|SettingsDisclosureLabel { HStack(spacing: 12) { TrackerMark(page: page, size: markSize) Text(verbatim: account.name) } }": 1,
+        "Sources/AppShelliOS/PlozziOSTrackerSettingsView.swift|PlozziOSTrackerSettingsView|body|Button|SettingsDisclosureLabel { HStack(spacing: 12) { TrackerMark(page: page, size: markSize) Text(verbatim: account.name) if appModel.trackersAreScopedToActiveProfile, case .connected = appModel.trackers.rowPhase(for: page) { TrackerConnectedStatus().labelStyle(.iconOnly) } } }": 1,
         "Sources/AppShellMac/MacTrackerSettings.swift|MacTrackerSettings|body|Button|MacTrackerRow(page: page, name: account.name, phase: runtime.services.rowPhase(for: page))": 1
       }
     },
@@ -4865,14 +4851,21 @@
       }
     },
     {
-      "reason": "Confirm sharing, describe a single incident and submit the report.",
+      "reason": "Preview shared data or answer the consent prompt for the indexed Share Diagnostics setting.",
+      "covered_by": ["diagnostic-sharing"],
+      "controls": {
+        "Sources/FeatureSettings/HelpDiagnosticsDetailView.swift|HelpDiagnosticsDetailView|crashReportingPanel|Button|\"View Shared Data\"": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticConsent|body|Button|\"About Diagnostic Sharing\"": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticConsent|choices|Button|Text(SettingsCopy.diagnosticsAccept).frame(minWidth: 84)": 1,
+        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticConsent|choices|Button|Text(SettingsCopy.diagnosticsDecline).frame(minWidth: 84)": 1
+      }
+    },
+    {
+      "reason": "Describe a single incident and submit the report.",
       "covered_by": [
-        "diagnostic-sharing",
         "send-diagnostics"
       ],
       "controls": {
-        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticSubmission|body|Button|Text(SettingsCopy.enableDiagnosticSharing)": 1,
-        "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticSubmission|body|Button|\"Cancel\"": 1,
         "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticSubmission|body|TextField|<dynamic>": 1,
         "Sources/AppShellMac/MacSupportSettings.swift|MacDiagnosticSubmission|body|Button|if sending { ProgressView().controlSize(.small) } else { Text(\"Send\") }": 1
       }
