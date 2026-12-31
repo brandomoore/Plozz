@@ -426,7 +426,7 @@ final class UniversalWatchlistMembershipTests: XCTestCase {
                 destinationID: destination.id
             )
             if !preserveInitialAdd || destination.id != source.id {
-                try await mutationStore.markSucceeded(key)
+                try await mutationStore.markSucceeded(key, now: Date().addingTimeInterval(-60))
             }
         }
         host.universalWatchlistMutationStore = mutationStore

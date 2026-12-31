@@ -108,6 +108,7 @@ public struct WatchlistDestinationReconciliationState: Codable, Hashable, Sendab
     public var lastConfirmedState: WatchlistDesiredState?
     public var lastConfirmedIdentity: String?
     public var preservedAdd: Bool?
+    public var unseenAddWrittenAt: Date?
     public var nativeRemovalObservedAt: Date?
     /// Provider lists can still show a deleted title. Require a second, later read before
     /// treating it as a native re-add.
@@ -264,7 +265,7 @@ public struct WatchlistNativeObservationResult: Sendable, Equatable {
 }
 
 public actor DurableWatchlistMutationStore {
-    private static let removalPropagationGraceInterval: TimeInterval = 30
+    private static let propagationGraceInterval: TimeInterval = 30
     private let store: any WatchlistMutationStateStoring
     private var state: WatchlistMutationStoreState
 
@@ -564,6 +565,7 @@ public actor DurableWatchlistMutationStore {
         reconciliation.lastConfirmedAt = now
         reconciliation.preservedAdd = outcome == .preservedNonMember && mutation.desiredState == .present ? true : nil
         reconciliation.lastConfirmedState = outcome == .preservedNonMember ? .absent : mutation.desiredState
+        reconciliation.unseenAddWrittenAt = reconciliation.lastConfirmedState == .present ? now : nil
         reconciliation.lastConfirmedIdentity =
             mutation.confirmationIdentity ?? mutation.target.identityFingerprint
         if mutation.desiredState == .present {
@@ -822,6 +824,14 @@ public actor DurableWatchlistMutationStore {
                 results.append(.init(key: key, observation: .noChange))
                 continue
             }
+            if let writtenAt = reconciliation.unseenAddWrittenAt, !request.isPresent,
+               request.localDesiredState == .present, mutationsByKey[key] == nil,
+               reconciliation.lastConfirmedIdentity == request.confirmationIdentity,
+               readStartedAt >= writtenAt,
+               readStartedAt < writtenAt.addingTimeInterval(Self.propagationGraceInterval) {
+                results.append(.init(key: key, observation: .noChange))
+                continue
+            }
             if readStartedAt < (mutationsByKey[key]?.updatedAt ?? .distantPast)
                 || readStartedAt < (reconciliation.lastConfirmedAt ?? .distantPast) {
                 let reassert = !request.isPresent && request.localDesiredState == .present
@@ -840,7 +850,7 @@ public actor DurableWatchlistMutationStore {
                 if request.isPresent {
                     let readStartedAt = request.nativeReadStartedAt ?? now
                     let graceEndedAt = reconciliation.lastConfirmedAt?.addingTimeInterval(
-                        Self.removalPropagationGraceInterval
+                        Self.propagationGraceInterval
                     )
                     if reconciliation.lastConfirmedState == .absent,
                        let graceEndedAt,
@@ -936,6 +946,7 @@ public actor DurableWatchlistMutationStore {
                 reconciliation.lastConfirmedAt = now
                 reconciliation.lastConfirmedState = request.localDesiredState
                 reconciliation.preservedAdd = nil
+                reconciliation.unseenAddWrittenAt = nil
                 reconciliation.lastConfirmedIdentity = identity
                 reconciliation.nativeRemovalObservedAt = nil
                 reconciliation.nativeAdditionCandidateReadAt = nil

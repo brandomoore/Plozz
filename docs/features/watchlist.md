@@ -112,6 +112,8 @@ tools/xcbuild.sh macos -scheme PlozzMac test \
 - Other failed refreshes can retain that viewer's previous titles. A successful
   empty refresh should drop titles supplied only by that list. Neither
   should show one viewer's cached list to another.
+- A title missing from a list within 30 seconds of Plozz saving it there
+  isn't treated as removed, unless that list has already shown it.
 - Local confirmation doesn't mean every service accepted the change.
   Temporary failures retry automatically; a disconnected account needs
   reconnecting and an unmatched title needs a match. The
