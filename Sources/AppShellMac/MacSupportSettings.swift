@@ -162,6 +162,70 @@ extension MacSession {
     }
 }
 
+struct MacDiagnosticConsent: View {
+    let session: MacSession
+    @AppStorage("com.plozz.logo") private var brand = PlozzLogoChoice.standard
+    @Environment(\.dismiss) private var dismiss
+    @State private var details = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            MacLogo(brand: brand).frame(height: 44)
+            Text(SettingsCopy.diagnosticsTitle).font(.title2.bold())
+            Text(session.diagnosticSharing.diagnosticsHaveChanged ? SettingsCopy.diagnosticsChanged : SettingsCopy.communityDisclosure)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 16) {
+                Button { choose(true) } label: { Text(SettingsCopy.diagnosticsAccept) }
+                Button { choose(false) } label: { Text(SettingsCopy.diagnosticsDecline) }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .controlSize(.large)
+        }
+        .padding(32)
+        .frame(width: 420)
+        .overlay(alignment: .topTrailing) {
+            Button("About Diagnostic Sharing", systemImage: "info.circle") { details = true }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .padding()
+                .popover(isPresented: $details) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        MacDiagnosticDetails()
+                        Link("Privacy Policy", destination: AppLinks.privacyPolicy)
+                    }
+                    .padding(20)
+                    .frame(width: 360)
+                }
+        }
+        .tint(.primary)
+        .interactiveDismissDisabled()
+    }
+
+    private func choose(_ enabled: Bool) {
+        defer { dismiss() }
+        guard session.canShareDiagnostics, session.crashReporter.isConfigured else { return }
+        session.diagnosticSharing.isEnabled = enabled
+        session.applyDiagnosticSharing()
+    }
+}
+
+private struct MacDiagnosticDetails: View {
+    var body: some View {
+        Text(SettingsCopy.sharingChoice)
+        Text(SettingsCopy.automaticDiagnostics)
+        Text(SettingsCopy.automaticDiagnosticsExclusions)
+        Text(SettingsCopy.manualDiagnostics)
+        Text(SettingsCopy.publicInsights)
+        Text(SettingsCopy.weeklyCounts)
+        if let preview = CommunityInsights.shared.preview {
+            Text(verbatim: preview).font(.body.monospaced())
+        } else {
+            Text(SettingsCopy.emptyCounts)
+        }
+    }
+}
+
 struct MacDiagnosticSubmission: View {
     let session: MacSession
     let configured: Bool
@@ -175,25 +239,18 @@ struct MacDiagnosticSubmission: View {
         let note = CrashDiagnostics.normalizedNote(message)
         MacSettingsSection(title: "Send Diagnostics", systemImage: "paperplane") {
             Toggle(isOn: Binding(get: { session.diagnosticSharing.isEnabled }, set: { enabled in
-                if enabled { consent = true } else { setSharing(false) }
+                if enabled {
+                    consent = true
+                } else {
+                    session.diagnosticSharing.isEnabled = false
+                    session.applyDiagnosticSharing()
+                }
             })) { Text(SettingsCopy.shareDiagnostics) }
             .disabled(!configured)
             .macSetting("diagnostic-sharing")
-            .alert(Text(session.diagnosticSharing.diagnosticsHaveChanged ? SettingsCopy.diagnosticsChanged : SettingsCopy.shareDiagnostics), isPresented: $consent) {
-                Button { setSharing(true) } label: { Text(SettingsCopy.enableDiagnosticSharing) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(SettingsCopy.communityDisclosure) + Text(verbatim: "\n\n") + Text(SettingsCopy.automaticDiagnostics)
-            }
+            .sheet(isPresented: $consent) { MacDiagnosticConsent(session: session) }
             DisclosureGroup("View Shared Data") {
-                Text(SettingsCopy.automaticDiagnostics)
-                Text(SettingsCopy.manualDiagnostics)
-                Text(SettingsCopy.weeklyCounts)
-                if let preview = CommunityInsights.shared.preview {
-                    Text(verbatim: preview).font(.body.monospaced())
-                } else {
-                    Text(SettingsCopy.emptyCounts)
-                }
+                MacDiagnosticDetails()
             }
             if !configured {
                 Text(SettingsCopy.diagnosticSharingUnavailable)
@@ -246,11 +303,6 @@ struct MacDiagnosticSubmission: View {
         .onChange(of: session.diagnosticContext.enabled) { result = nil }
     }
 
-    private func setSharing(_ enabled: Bool) {
-        guard session.canShareDiagnostics, session.crashReporter.isConfigured else { return }
-        session.diagnosticSharing.isEnabled = enabled
-        session.applyDiagnosticSharing()
-    }
 }
 
 struct MacDiagnosticResult: View {

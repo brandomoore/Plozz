@@ -26,7 +26,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons["diagnostics-submit"].exists)
         capture("sharing-off")
         enable.tap()
-        let decline = app.buttons["Don't Share"]
+        let decline = app.buttons["No Thanks"]
         XCTAssertTrue(decline.waitForExistence(timeout: 5), app.debugDescription)
         decline.tap()
         XCTAssertTrue(enable.waitForExistence(timeout: 5))
@@ -34,7 +34,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["diagnostics-submission-count"].label, "0")
 
         enable.tap()
-        let consent = app.buttons["Share Diagnostics"]
+        let consent = app.buttons["Sure"]
         XCTAssertTrue(consent.waitForExistence(timeout: 5))
         capture("sharing-consent")
         consent.tap()
@@ -129,7 +129,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'format=plozz-'")).firstMatch.exists)
         XCTAssertFalse(app.buttons["Share details"].exists)
         app.buttons["diagnostics-enable-sharing"].tap()
-        app.buttons["Share Diagnostics"].tap()
+        app.buttons["Sure"].tap()
         let send = app.buttons["diagnostics-submit"]
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         XCTAssertFalse(send.isEnabled)
@@ -187,9 +187,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertTrue(info.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertEqual(info.frame.width, info.frame.height, accuracy: 1)
             XCTAssertGreaterThanOrEqual(info.frame.height, 44)
-            let repository = app.descendants(matching: .any)["diagnostics-consent-repository"].firstMatch
-            XCTAssertTrue(repository.isHittable)
-            XCTAssertEqual(repository.frame.height, info.frame.height, accuracy: 1)
+            XCTAssertFalse(app.descendants(matching: .any)["diagnostics-consent-repository"].exists)
             try assertNeutralInk(info)
             capture("onboarding-neutral-\(isLight ? "light" : "dark")")
             tapInfoTargetEdge(info)
@@ -204,9 +202,11 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
 
     func testPreviousParticipantSeesChangedPurposeBeforeChoosing() {
         launch(arguments: ["--diagnostics-onboarding", "--diagnostics-changed"])
-        XCTAssertTrue(app.staticTexts["Diagnostics have changed"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Sharing is off until you agree to include weekly feature counts."].exists)
-        app.buttons["Don't Share"].tap()
+        XCTAssertTrue(app.staticTexts["Help improve Plozz?"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@", "Anonymous reports now cover both crashes and which features you use."
+        )).firstMatch.exists)
+        app.buttons["No Thanks"].tap()
         XCTAssertTrue(app.switches["diagnostics-sharing-toggle"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["diagnostics-sharing-toggle"].value as? String, "0")
     }
@@ -214,8 +214,8 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
     func testOnboardingKeepsDisclosureInInformationWithoutChoosingConsent() {
         for shares in [false, true] {
             launch(arguments: ["--diagnostics-onboarding"])
-            let share = app.buttons["Share Diagnostics"]
-            let decline = app.buttons["Don't Share"]
+            let share = app.buttons["Sure"]
+            let decline = app.buttons["No Thanks"]
             XCTAssertTrue(share.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertTrue(share.isHittable)
             XCTAssertTrue(decline.isHittable)
@@ -229,15 +229,12 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertLessThan(share.frame.maxY, decline.frame.minY)
             XCTAssertTrue(app.staticTexts["Help improve Plozz?"].exists)
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(
-                format: "label CONTAINS %@", "Only grouped usage percentages are public."
+                format: "label CONTAINS %@", "Share anonymous crash reports and which features you use"
             )).firstMatch.exists)
             let disclosures = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "through Sentry"))
             XCTAssertEqual(disclosures.count, 0)
-            let repository = app.descendants(matching: .any)["diagnostics-consent-repository"].firstMatch
-            XCTAssertEqual(repository.label, "GitHub repo")
             let info = app.buttons["About Diagnostic Sharing"]
             XCTAssertTrue(info.isHittable)
-            XCTAssertEqual(repository.frame.height, info.frame.height, accuracy: 1)
             XCTAssertEqual(share.frame.height, info.frame.height, accuracy: 1)
             XCTAssertEqual(decline.frame.height, info.frame.height, accuracy: 1)
             capture("onboarding-simple")
@@ -245,8 +242,11 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertTrue(app.staticTexts["Automatic Reports"].waitForExistence(timeout: 5))
             XCTAssertEqual(disclosures.count, 2)
             XCTAssertTrue(app.staticTexts[
-                "Sharing is optional. Change anytime in Settings > Help & Diagnostics."
+                "No Thanks turns off all diagnostic sharing. You can change your choice anytime in Settings > Help & Diagnostics."
             ].exists)
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+                format: "label CONTAINS %@", "I share which features are popular"
+            )).firstMatch.exists)
             XCTAssertTrue(app.descendants(matching: .any)["privacy-policy-link"].firstMatch.exists)
             capture("onboarding-information")
             app.buttons["Done"].tap()
@@ -281,7 +281,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         message.tap()
         message.typeText("Search returned no matches")
         app.buttons["diagnostics-enable-sharing"].tap()
-        let consent = app.buttons["Share Diagnostics"]
+        let consent = app.buttons["Sure"]
         XCTAssertTrue(consent.waitForExistence(timeout: 5))
         consent.tap()
         let send = app.buttons["diagnostics-submit"]

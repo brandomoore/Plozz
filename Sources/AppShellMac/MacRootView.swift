@@ -2046,7 +2046,7 @@ public struct MacRootView: View {
     @State private var session: MacSession
     @State private var musicDock = MacMusicDockGeometry()
     @State private var showingStar = false
-    @State private var changedConsent = false
+    @State private var showingConsent = false
     @Environment(\.scenePhase) private var phase
 
     private var availableForPrompt: Bool {
@@ -2235,7 +2235,7 @@ public struct MacRootView: View {
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
         .modifier(MacStartupReleaseNotes(session: session))
         .overlay(alignment: .topTrailing) {
-            if availableForPrompt && showingStar && !changedConsent {
+            if availableForPrompt && showingStar && !showingConsent {
                 MacAppreciationCard { showingStar = false }
             }
         }
@@ -2243,20 +2243,14 @@ public struct MacRootView: View {
             guard availableForPrompt else { showingStar = false; return }
             await Task.yield()
             guard !Task.isCancelled, availableForPrompt, NSApp.keyWindow?.attachedSheet == nil else { return }
-            if session.diagnosticSharing.diagnosticsHaveChanged && session.crashReporter.isConfigured {
-                changedConsent = true
+            if session.diagnosticSharing.needsConsent && session.canShareDiagnostics && session.crashReporter.isConfigured {
+                showingConsent = true
             } else {
                 showingStar = session.consumeAppreciation()
             }
         }
-        .alert(Text(SettingsCopy.diagnosticsChanged), isPresented: $changedConsent) {
-            Button {
-                guard session.canShareDiagnostics, session.crashReporter.isConfigured else { return }
-                session.diagnosticSharing.isEnabled = true
-            } label: { Text(SettingsCopy.shareDiagnostics) }
-            Button("Don’t Share", role: .cancel) { session.diagnosticSharing.isEnabled = false }
-        } message: {
-            Text(SettingsCopy.communityDisclosure)
+        .sheet(isPresented: $showingConsent) {
+            MacDiagnosticConsent(session: session)
         }
         .modifier(MacResumePrompt(choice: session.resumeChoice))
         .sheet(isPresented: Binding(

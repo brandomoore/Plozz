@@ -136,6 +136,27 @@ final class MacSupportSettingsTests: XCTestCase {
         XCTAssertFalse(session.diagnosticSharing.isEnabled)
     }
 
+    func testReturningParticipantCanDeclineBothKindsOfSharing() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CrashReportingSettingsStore(defaults: defaults)
+        store.save(.init(isEnabled: true, consentVersion: 1))
+        let session = try startupSession(defaults)
+        let host = NSHostingView(rootView: MacDiagnosticConsent(session: session)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 420, height: 300))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Help improve Plozz", in: host, capture: "Mac-Returning-Consent")
+        _ = try await renderedPoint("Sure", in: host)
+        XCTAssertTrue(session.diagnosticSharing.diagnosticsHaveChanged)
+        try click(window, at: try await renderedPoint("No Thanks", in: host))
+        XCTAssertFalse(session.diagnosticSharing.needsConsent)
+        XCTAssertFalse(store.load().authorizesSharing)
+    }
+
     func testManualReportRequiresConsentAndReturnsACopyableReference() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

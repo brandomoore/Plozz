@@ -33,7 +33,7 @@ struct DiagnosticsInformationView: View {
                         Text("Automatic Reports").font(.headline)
                         Text(SettingsCopy.automaticDiagnostics)
                         Text(SettingsCopy.automaticDiagnosticsExclusions)
-                        Text("Sharing is optional. Change anytime in Settings > Help & Diagnostics.")
+                        Text(SettingsCopy.sharingChoice)
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Manual Reports").font(.headline)
@@ -41,6 +41,7 @@ struct DiagnosticsInformationView: View {
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Community Insights").font(.headline)
+                        Text(SettingsCopy.publicInsights)
                         Text(SettingsCopy.weeklyCounts)
                         if let preview = CommunityInsights.shared.preview {
                             Text(verbatim: preview).font(.body.monospaced())

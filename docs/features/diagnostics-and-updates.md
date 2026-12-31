@@ -32,7 +32,10 @@ Preconditions: Use the iPhone or iPad diagnostics test form with sharing
 off and a simulated sender.
 
 On each platform, upgrade a previous participant and a previous decliner.
-Only the participant should see **Diagnostics have changed**. In Help & Diagnostics,
+Only the participant should see **Help improve Plozz?** again, with the explanation
+that reports now cover both crashes and feature use. Open the info button and
+return without changing consent. **Sure** enables both; **No Thanks** disables both.
+In Help & Diagnostics,
 choose **View Shared Data**. With a policy-enabled test build and isolated transport,
 play a video, verify the counts without a title, then turn sharing off and verify
 they stay cleared after re-enabling. Check that private reports cannot be sent while off.

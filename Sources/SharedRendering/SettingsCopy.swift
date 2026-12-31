@@ -19,12 +19,20 @@ public enum SettingsCopy {
     )
 
     public static let shareDiagnostics: LocalizedStringResource = "Share Diagnostics"
-    public static let diagnosticsChanged: LocalizedStringResource = "Diagnostics have changed"
+    public static let diagnosticsTitle: LocalizedStringResource = "Help improve Plozz?"
+    public static let diagnosticsAccept: LocalizedStringResource = "Sure"
+    public static let diagnosticsDecline: LocalizedStringResource = "No Thanks"
+    public static let diagnosticsChanged: LocalizedStringResource =
+        "Anonymous reports now cover both crashes and which features you use. That helps me fix bugs and decide what to work on next."
+    public static let sharingChoice: LocalizedStringResource =
+        "No Thanks turns off all diagnostic sharing. You can change your choice anytime in Settings > Help & Diagnostics."
+    public static let publicInsights: LocalizedStringResource =
+        "I share which features are popular so anyone can help improve Plozz. The results don’t identify you or show what you watch. I’ll never sell your data."
     public static let weeklyCounts: LocalizedStringResource =
         "Weekly counts include your platform, source types, playback formats and features used, up to 20 uses each. No titles, searches, addresses or account identifiers."
     public static let emptyCounts: LocalizedStringResource = "No weekly counts pending."
     public static let communityDisclosure: LocalizedStringResource =
-        "Share private diagnostics via Sentry and weekly feature counts to improve Plozz. Only grouped usage percentages are public. No viewing history. Data is never sold."
+        "Share anonymous crash reports and which features you use to help me fix bugs and decide what to improve next."
     public static let enableDiagnosticSharing: LocalizedStringResource = "Enable Sharing"
     public static let diagnosticSharingRequired: LocalizedStringResource =
         "Turn on Share Diagnostics to send a report."

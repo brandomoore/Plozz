@@ -31,8 +31,7 @@ public struct CrashReportingConsentView: View {
                         DiagnosticsInfoButton()
                             .padding(12)
                     }
-                    Spacer(minLength: 72)
-                    CrashReportingConsentFooter()
+                    Spacer(minLength: 32)
                 }
                 .frame(maxWidth: contentWidth)
                 .padding(32)
@@ -74,11 +73,8 @@ private struct CrashReportingConsentPrompt: View {
                 .frame(maxWidth: .infinity)
 
             VStack(spacing: 16) {
-                OnboardingHeader(changed ? Text(SettingsCopy.diagnosticsChanged) : Text("Help improve Plozz?"))
-                if changed {
-                    Text("Sharing is off until you agree to include weekly feature counts.")
-                }
-                Text(SettingsCopy.communityDisclosure)
+                OnboardingHeader(Text(SettingsCopy.diagnosticsTitle))
+                Text(changed ? SettingsCopy.diagnosticsChanged : SettingsCopy.communityDisclosure)
                     .font(.body)
             }
             .plozzForeground(.primary)
@@ -111,14 +107,14 @@ private struct CrashReportingConsentChoices: View {
 
     @ViewBuilder private var buttons: some View {
         Button { onChoice(true) } label: {
-            Text(SettingsCopy.shareDiagnostics).plozzPageActionLabel()
+            Text(SettingsCopy.diagnosticsAccept).plozzPageActionLabel()
         }
         .fixedSize(horizontal: false, vertical: true)
         .plozzPageActionButton(role: .primary, size: .regular)
         .accessibilityIdentifier("diagnostics-consent-share")
 
         Button { onChoice(false) } label: {
-            Text("Don't Share").plozzPageActionLabel()
+            Text(SettingsCopy.diagnosticsDecline).plozzPageActionLabel()
         }
         .fixedSize(horizontal: false, vertical: true)
         .plozzPageActionButton(role: .secondary, size: .regular)
@@ -126,83 +122,4 @@ private struct CrashReportingConsentChoices: View {
     }
 }
 
-private struct CrashReportingConsentFooter: View {
-    #if os(tvOS)
-    @State private var showingRepository = false
-    #endif
-    @ScaledMetric(relativeTo: .body) private var iconSize = 20
-
-    var body: some View {
-        Group {
-            #if os(tvOS)
-            Button {
-                showingRepository = true
-            } label: {
-                repositoryLabel
-            }
-            #else
-            Link(destination: AppLinks.repository) {
-                repositoryLabel
-            }
-            #endif
-        }
-        #if os(iOS)
-        .plozzInlineActionButton()
-        #else
-        .plozzActionButton(role: .secondary)
-        .controlSize(.small)
-        #endif
-        .accessibilityIdentifier("diagnostics-consent-repository")
-        #if os(tvOS)
-        .plozzSheet(isPresented: $showingRepository) {
-            CrashReportingConsentRepositoryView()
-        }
-        #endif
-    }
-
-    private var repositoryLabel: some View {
-        Label {
-            Text("GitHub repo")
-        } icon: {
-            Image("GitHubMark")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: iconSize, height: iconSize)
-        }
-    }
-}
-
-#if os(tvOS)
-private struct CrashReportingConsentRepositoryView: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Text(SettingsCopy.automaticDiagnostics)
-                    Text(SettingsCopy.automaticDiagnosticsExclusions)
-                    Text(SettingsCopy.manualDiagnostics)
-                    Text("Scan to open the Plozz GitHub repo.")
-                    SettingsQRCode(string: AppLinks.repository.absoluteString, correctionLevel: .low)
-                        .frame(width: 240, height: 240)
-                        .frame(maxWidth: .infinity)
-                    Text(AppLinks.repository.absoluteString)
-                        .font(.footnote)
-                }
-                .padding(32)
-                .frame(maxWidth: 900)
-                .frame(maxWidth: .infinity)
-            }
-            .navigationTitle("Plozz on GitHub")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
-    }
-}
-#endif
 #endif
