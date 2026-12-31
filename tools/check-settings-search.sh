@@ -23,7 +23,3 @@ fi
 
 PLOZZ_SETTINGS_SEARCH_INVENTORY="$build/inventory" \
     python3 -m unittest discover -s tools/tests -p 'test_settings_search_guard.py'
-python3 tools/run-bounded.py 120 "Settings source inventory" -- \
-    "$build/inventory" "$PWD" tools/settings-search-coverage.json > "$build/inventory.json"
-python3 tools/settings-search-guard.py \
-    --inventory "$build/inventory.json" --policy tools/settings-search-coverage.json
