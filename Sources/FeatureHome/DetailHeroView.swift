@@ -54,6 +54,7 @@ struct DetailHeroView: View, Equatable {
             && lhs.loadVersions?.id == rhs.loadVersions?.id
             && (lhs.onSelectSource == nil) == (rhs.onSelectSource == nil)
             && (lhs.onRequest == nil) == (rhs.onRequest == nil)
+            && (lhs.onCheckLibrary == nil) == (rhs.onCheckLibrary == nil)
             && (lhs.onRequestSeasons == nil) == (rhs.onRequestSeasons == nil)
             && (lhs.onRetrySeasonRequestAvailability == nil)
                 == (rhs.onRetrySeasonRequestAvailability == nil)
@@ -130,6 +131,7 @@ struct DetailHeroView: View, Equatable {
     var isRequestingMovie: Bool = false
     var requestActingName: String? = nil
     var onRequest: (() -> Void)? = nil
+    var onCheckLibrary: (() -> Void)? = nil
     var seasonRequestAvailability: MediaRequestAvailability? = nil
     var seasonRequestAvailabilityResolved: Bool = false
     var seasonRequestAvailabilityFailed: Bool = false
@@ -365,7 +367,8 @@ struct DetailHeroView: View, Equatable {
         guard isDiscoveryItem else { return false }
         switch requestCTA {
         case .request, .requested, .awaitingApproval, .awaitingRelease, .downloading: return true
-        case .play, .unavailable: return false
+        case .unavailable: return onCheckLibrary != nil
+        case .play: return false
         }
     }
     private func performHeroAction(_ action: MediaItemAction) {
@@ -1148,7 +1151,14 @@ struct DetailHeroView: View, Equatable {
             .prefersDefaultFocus(true, in: heroActionsScope)
             .focused($heroActionRowFocus, equals: .request)
             .accessibilityLabel(Text(requestCTA.requestStatusTitle))
-        case .play, .unavailable:
+        case .unavailable:
+            if let onCheckLibrary {
+                Button("Check again", systemImage: "arrow.clockwise", action: onCheckLibrary)
+                    .modifier(HeroActionButtonStyle(prominent: false))
+                    .prefersDefaultFocus(true, in: heroActionsScope)
+                    .focused($heroActionRowFocus, equals: .request)
+            }
+        case .play:
             EmptyView()
         }
     }

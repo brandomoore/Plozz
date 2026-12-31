@@ -71,11 +71,12 @@ public extension MediaItem {
     }
 
     var isNotInLibraryDiscovery: Bool {
-        guard let availability else { return false }
-        switch availability {
-        case .available, .partiallyAvailable: return false
-        case .unknown, .pending, .processing, .deleted: return true
-        }
+        availability?.reportsLibraryCopy == false
+    }
+
+    package var needsRequestLibraryVerification: Bool {
+        !locallyValidatedPlayableSource && (kind == .movie || kind == .series)
+            && (availability?.isRequestable == false || !discoverySources.isEmpty)
     }
 
     var isUpcomingUnaired: Bool { scheduledAirDate != nil }
@@ -84,7 +85,7 @@ public extension MediaItem {
         if locallyValidatedPlayableSource { return true }
         // An index hint cannot override a discovery item’s failed library check for the
         // active profile.
-        guard discoverySources.isEmpty else { return false }
+        guard discoverySources.isEmpty, !needsRequestLibraryVerification else { return false }
         return additionalSources.contains {
             $0.kind == nil || $0.kind == kind
         }

@@ -30,6 +30,10 @@ On Apple TV, iPhone and iPad, **Release & Availability** can show regional
 dates and streaming, rental or purchase options. A listing there doesn’t
 mean the title is in your library.
 
+When a request finishes, Plozz checks your enabled libraries for a playable
+copy. If it hasn’t appeared yet, use **Check again** on iPhone, iPad or
+Apple TV, or **Refresh Status** on Mac. This won’t send another request.
+
 ## Driving it with Plozz
 
 Preconditions: Pick a movie with a cast member who appears in another
@@ -39,6 +43,10 @@ Open the movie, select that cast member, then open the other movie from
 their credits. Check the title and year. Go back twice: expect the person's
 page first, then the original movie. Try a related title from that movie
 and check it opens its own details.
+
+Open a completed movie request before and after the library imports it.
+Before import, expect neither Play nor a duplicate request. After import,
+recheck and play the matching copy. A hidden library must not supply Play.
 
 ## Gotchas
 

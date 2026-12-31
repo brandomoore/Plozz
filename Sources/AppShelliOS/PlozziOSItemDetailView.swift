@@ -270,6 +270,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @State private var downloadRecord: DownloadedMediaRecord?
     @State private var downloadError: String?
     @State private var requestError: LocalizedStringResource?
+    @State private var checkingLibrary = false
     @State private var isRequesting = false
     @State private var requestConfirmationItem: MediaItem?
     @State private var requestConfirmationSeasons: [Int]?
@@ -818,7 +819,16 @@ private struct PlozziOSCanonicalItemDetailView: View {
             guard let episode = playableHeroTarget, episode.kind == .episode else { return }
             _ = await viewModel.enrichEpisodeBadgesIfNeeded(episode)
         }
-        .task(id: isDiscoveryItem) {
+        .task(id: checkingLibrary) {
+            if checkingLibrary {
+                defer { checkingLibrary = false }
+                await viewModel.refreshDiscoveryStatusNow()
+                guard !Task.isCancelled else { return }
+                if viewModel.isDiscoveryItem, viewModel.state.value?.item.availability?.reportsLibraryCopy == true {
+                    appModel.transientStatusPresenter.present(icon: "magnifyingglass", text: "No matching title in your libraries.")
+                }
+                return
+            }
             await pollDiscoveryStatus()
         }
         .onChange(of: detail.item.availability) { _, status in
@@ -831,10 +841,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     }
 
     private func pollDiscoveryStatus() async {
-        guard isDiscoveryItem else { return }
-        while !Task.isCancelled {
-            await viewModel.refreshDiscoveryStatusNow()
-            if Task.isCancelled { return }
+        while isDiscoveryItem && !Task.isCancelled {
             let item = viewModel.state.value?.item
             let transitional: Bool
             switch item?.availability {
@@ -843,6 +850,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
             default: transitional = requestStatusOverride != nil
             }
             try? await Task.sleep(for: transitional ? .seconds(4) : .seconds(20))
+            guard isDiscoveryItem, !Task.isCancelled else { return }
+            await viewModel.refreshDiscoveryStatusNow(recheckLibrary: false)
         }
     }
 
@@ -901,7 +910,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
         guard !hasPlayAction, isDiscoveryItem, item.kind == .movie,
               let seerService, seerService.hasRequestDestination, seerService.hasRequestIdentity(for: item) else { return nil }
-        let availability = requestStatusOverride ?? item.availability
         return PlozziOSHeroRequest(
             cta: MediaItem.heroCTA(
                 availability: item.availability,
@@ -915,12 +923,11 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 releaseDate: item.releaseDate,
                 hasDownloadActivity: item.hasRequestDownloadActivity == true
             ),
-            isRequesting: isRequesting,
+            isRequesting: isRequesting || checkingLibrary,
             actingName: appModel.activeSeerrRequestActingName,
             onRequest: { beginRequest($0) },
             requestTitle: "Request Movie",
-            unavailableStatus: availability == .available ? "Available on Server"
-                : availability == .partiallyAvailable ? "Partially available" : nil
+            onCheckLibrary: { checkingLibrary = true }
         )
     }
 

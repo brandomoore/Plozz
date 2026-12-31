@@ -2037,6 +2037,36 @@ final class ItemDetailViewModelTests: XCTestCase {
         vm.suspendEnrichment()
     }
 
+    func testCompletedRequestRechecksTheLibraryAndAdoptsTheRealResumeTarget() async {
+        let seed = MediaItem(id: "seer:movie:42", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "42"],
+                             availability: .processing, locallyValidatedPlayableSource: false)
+        let copy = MediaItem(id: "local", title: seed.title, kind: .movie, resumePosition: 123,
+                             providerIDs: seed.providerIDs, sourceAccountID: "account")
+        let provider = FakeMediaProvider(allItems: [copy], accountID: "account")
+        let checks = LockedCounter()
+        let model = ItemDetailViewModel(
+            provider: nil, itemID: seed.id, initialItem: seed, isDiscoveryItem: true,
+            discoveryStatusRefresh: { _ in .init(status: .available) },
+            onlineTrailerResolver: { _ in [] },
+            alternateProviderResolver: { $0 == "account" ? provider : nil },
+            crossServerSourceResolver: { item in
+                guard item.availability == .available, checks.increment() == 2 else { return .init() }
+                return .init(sources: [.init(accountID: "account", itemID: copy.id, kind: .movie)])
+            }
+        )
+        defer { model.suspendEnrichment() }
+        await model.refreshDiscoveryStatusNow()
+        XCTAssertTrue(model.isDiscoveryItem)
+        XCTAssertEqual(model.state.value?.item.heroCTA(seerConnected: true), .unavailable)
+        await model.refreshDiscoveryStatusNow()
+        XCTAssertFalse(model.isDiscoveryItem)
+        XCTAssertEqual(model.state.value?.item.id, copy.id)
+        XCTAssertEqual(model.state.value?.item.sourceAccountID, "account")
+        XCTAssertEqual(model.state.value?.item.resumePosition, 123)
+        XCTAssertEqual(model.state.value?.item.heroCTA(seerConnected: true), .play)
+        XCTAssertEqual(provider.itemCallCount(for: seed.id), 0)
+    }
+
     func testDiscoveryRechecksLibraryAfterExternalMetadataSuppliesMissingIDs() async {
         let nativeStarted = expectation(description: "Resolved library item started")
         let nativeGate = AsyncGate()
