@@ -37,6 +37,8 @@ public final class LibraryDiagnosticJournal: Sendable {
         case installed(revision: UInt64, observations: Int, fresh: Int, retained: Int, failed: Bool)
         case traktRequests(activity: Int, watches: Int, playback: Int, summaries: Int, finished: Bool)
         case traktValidation(Validation)
+        case watchRangeMismatch(expected: Int, known: Int, ranged: Int, missingKnown: Int)
+        case watchVerification(movies: Int, episodes: Int, matchesOriginal: Bool, matchesRanges: Bool)
         case matching(provider: ProviderKind, revision: UInt64, evidence: Int)
         case inventory(eligible: Int, excluded: Int, indexedLookups: Int, scans: Int, matchedShows: Int, cached: Int)
         case scanLimit(read: Int, total: Int)

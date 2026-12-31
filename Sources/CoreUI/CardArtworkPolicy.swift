@@ -108,7 +108,7 @@ public enum CardArtworkPolicy: Hashable, Sendable {
                 + remote([item.posterURL])
             let fallback = explicit(.detailBackdrop, for: item)
                 + remote([item.backdropURL, item.fallbackArtworkURL])
-            return unique(item.libraryArtworkReferences(primary + fallback))
+            return policy.settings.allowedArtwork(unique(item.libraryArtworkReferences(primary + fallback)))
         }
         switch style {
         case .poster:

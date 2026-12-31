@@ -2535,24 +2535,26 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         environment.colorScheme = .dark
         environment.plozzCardStyle = .borderless
         environment.isEnabled = false
-        for kind in [MediaItemKind.folder, .movie] {
+        for (kind, style) in [(MediaItemKind.folder, PosterCardView.Style.poster), (.movie, .poster),
+                              (.folder, .landscape), (.video, .landscape)] {
             for hidden in [true, false] {
                 environment.plozzCardCaptionsHidden = hidden
                 cell.frame = CGRect(
                     x: 400, y: 200, width: 220,
-                    height: NativeTVLibraryCell.height(for: 220, environment: environment)
+                    height: NativeTVLibraryCell.height(for: 220, environment: environment, style: style)
                 )
                 var pictures: [[UInt8]] = []
                 for title in ["Family", "Travel"] {
                     cell.configure(
-                        item: MediaItem(id: title, title: title, kind: kind),
-                        spoilerSettings: .default, environment: environment
+                        item: MediaItem(id: title, title: title, kind: kind, isPersonalVideo: kind == .video),
+                        spoilerSettings: .default, environment: environment, style: style
                     )
                     window.layoutIfNeeded()
                     try await Task.sleep(for: .milliseconds(150))
                     let image = snapshot(window)
                     let artwork = try XCTUnwrap(descendant(DetailTransitionSourceView.self, in: cell)?.reference?.nativeArtworkView)
                     let rect = artwork.convert(artwork.bounds, to: window)
+                    XCTAssertEqual(rect.width / rect.height, style == .landscape ? 16.0 / 9 : 2.0 / 3, accuracy: 0.03)
                     let crop = try XCTUnwrap(image.cgImage?.cropping(to: rect))
                     pictures.append(try rgba(crop))
                     XCTAssertEqual(cell.accessibilityLabel, title)

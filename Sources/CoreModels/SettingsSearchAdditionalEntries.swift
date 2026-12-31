@@ -10,6 +10,8 @@ extension SettingsSearchCatalog {
               keywords: "poster backdrop background logo library server metadata artwork"),
         .init("plain-text-titles", page: .artwork, title: "Replace logos with plain text titles",
               keywords: "movie show library title logos artwork hero showcase details wordmark"),
+        .init("personal-video-previews", page: .artwork, title: "Generate thumbnails for Personal Videos",
+              keywords: "network shares NAS SMB previews recordings"),
         .init("prevent-exit", page: .navigation, title: "Prevent Accidental Exit",
               keywords: "menu sidebar tabs toolbar navigation order", platform: .television),
         .init("spoiler-treatment", page: .allScreens, title: "Thumbnail treatment",

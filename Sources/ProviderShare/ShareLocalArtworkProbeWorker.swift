@@ -194,7 +194,7 @@ actor ShareLocalArtworkProbeWorker {
     static func makeLocator(
         relPath: String,
         size: Int64,
-        modifiedAt: Date,
+        modifiedAt: Date?,
         stableFileID: String?,
         strongETag: String?,
         accountID: String,
@@ -205,8 +205,10 @@ actor ShareLocalArtworkProbeWorker {
             identity = try? .init(kind: .strongETag, value: strongETag)
         } else if let stableFileID {
             identity = try? .init(kind: .fileIdentifier, value: stableFileID)
-        } else {
+        } else if let modifiedAt {
             identity = try? .init(kind: .modificationTime, modifiedAt: modifiedAt)
+        } else {
+            return nil
         }
         guard let identity,
               let representation = try? RemoteFileRepresentation(

@@ -344,6 +344,13 @@ struct TraktClient: Sendable {
                 let boundary = correction.ids.count < correction.count
                     ? Self.parseTimestamp(before.all).map { Date(timeIntervalSince1970: floor($0.timeIntervalSince1970)) } : nil
                 all = try await verifyWatchRanges(correction, boundary: boundary, accessToken: accessToken, validateScope: validateScope)
+                for group in groups where !changed.contains(group) {
+                    guard let cached = entries[group] else { continue }
+                    let recoveredIDs = Set(all.lazy.filter { $0.type == group.type }.map(\.id))
+                    guard cached.records.allSatisfy({ recoveredIDs.contains($0.id) }) else {
+                        throw TraktHistoryDiagnostics.incomplete("watches", "missing-cached-watch")
+                    }
+                }
             }
             guard all.allSatisfy({ $0.type == "movie" || $0.type == "episode" }) else {
                 throw TrackerHistoryError.invalidObservation
@@ -492,7 +499,7 @@ struct TraktClient: Sendable {
                    !entries.isEmpty, entries.count <= limit, seenIDs.count + entries.count == count {
                     let ids = seenIDs.union(entries.map(\.id))
                     guard ids.count == count else { throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record") }
-                    throw TraktCorrectedWatchTotal(ids: ids, count: count)
+                    throw TraktCorrectedWatchTotal(ids: ids, count: count, disputedIDs: [])
                 }
                 guard (0...(limit * maximumPages)).contains(count) else {
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
@@ -501,7 +508,7 @@ struct TraktClient: Sendable {
                       (expectedPageCount == nil || expectedPageCount == pages) else {
                     if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     if canRebuildFromRanges, let original = expectedItemCount, count != original {
-                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: original)
+                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: original, disputedIDs: Set(entries.map(\.id)))
                     }
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
                 }
@@ -516,7 +523,7 @@ struct TraktClient: Sendable {
                 guard entries.allSatisfy({ !seenIDs.contains($0.id) }) else {
                     if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     if canRebuildFromRanges {
-                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: count)
+                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: count, disputedIDs: Set(entries.map(\.id)))
                     }
                     throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")
                 }

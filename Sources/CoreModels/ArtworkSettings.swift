@@ -115,6 +115,15 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
     public var preference: ArtworkPreference
     public private(set) var overrides: [ArtworkArea: ArtworkPreference]
     public var usesPlainTextTitles: Bool
+    public var generatesVideoPreviews = true
+
+    package func allowedArtwork(_ references: [ArtworkReference]) -> [ArtworkReference] {
+        guard !generatesVideoPreviews else { return references }
+        return references.filter {
+            if case .networkFile(let file) = $0 { return !file.isVideoPreview }
+            return true
+        }
+    }
 
     public static let `default` = ArtworkSettings()
 
@@ -178,6 +187,7 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
             for: placement,
             preferringLibrarySelection: preservesLibrarySelection
         )
+        if item.isPersonalVideo { return allowedArtwork(references) }
         guard area == .details, placement == .detailBackdrop else { return references }
         let landscape = item.artworkSelections.first { $0.placement == .landscapeCard }
         let cards = Set((landscape?.references ?? []).filter { if case .remote = $0 { true } else { false } })
@@ -222,11 +232,12 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
 
     public mutating func resetOverrides() { overrides.removeAll() }
 
-    private enum CodingKeys: CodingKey { case preference, overrides, scopeVersion, usesPlainTextTitles }
+    private enum CodingKeys: CodingKey { case preference, overrides, scopeVersion, usesPlainTextTitles, generatesVideoPreviews }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         usesPlainTextTitles = try values.decodeIfPresent(Bool.self, forKey: .usesPlainTextTitles) ?? false
+        generatesVideoPreviews = try values.decodeIfPresent(Bool.self, forKey: .generatesVideoPreviews) ?? true
         preference = try values.decodeIfPresent(String.self, forKey: .preference)
             .flatMap(ArtworkPreference.init(rawValue:)) ?? .recommended
         let stored = try values.decodeIfPresent([String: String].self, forKey: .overrides) ?? [:]
@@ -250,6 +261,7 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(preference.rawValue, forKey: .preference)
         try values.encode(usesPlainTextTitles, forKey: .usesPlainTextTitles)
+        try values.encode(generatesVideoPreviews, forKey: .generatesVideoPreviews)
         try values.encode(1, forKey: .scopeVersion)
         try values.encode(
             Dictionary(uniqueKeysWithValues: overrides.map { ($0.key.rawValue, $0.value.rawValue) }),
