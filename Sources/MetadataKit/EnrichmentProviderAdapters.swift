@@ -300,6 +300,11 @@ public struct AniListEnrichmentProvider: MetadataEnrichmentProvider {
             }
             return out
         }
+        if query.scheduleStartDate != nil, media.contradictsSeries(query) {
+            PlozzLog.networking.debug("AniList calendar rejected a conflicting series title and year.")
+            out.calendarScheduleNotFound = true
+            return out
+        }
         let sourceURL = media.id.flatMap { URL(string: "https://anilist.co/anime/\($0)") }
         if let anilist = media.id {
             out.externalIDs["AniList"] = SourcedValue(value: String(anilist), source: .anilist, sourceURL: sourceURL)

@@ -197,6 +197,47 @@ final class UpcomingScheduleTests: XCTestCase {
         }
     }
 
+    func testAnimeCalendarRejectsAnUnrelatedServerTagWithoutCachingItForTheCorrectTitle() async throws {
+        let client = try CalendarListingFixture(mediaJSON: """
+        {"id":42,"title":{"romaji":"Series Name"},"synonyms":["Another Name"],"startDate":{"year":2030},
+         "nextAiringEpisode":{"id":501,"airingAt":1900000000,"episode":1}}
+        """)
+        let provider = ResilientEnrichmentProvider(
+            base: AniListEnrichmentProvider(client: client), breaker: ProviderCircuitBreaker(), cache: ProviderResultCache()
+        )
+        let resolver = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(providers: [provider]))
+        func query(_ title: String, _ year: Int) -> MetadataQuery {
+            MetadataQuery(MediaItem(id: "series", title: title, kind: .series, productionYear: year,
+                                    providerIDs: ["Tvdb": "42", "AniList": "42"]))
+        }
+        func dates(_ title: String, _ year: Int) async throws -> [Date] {
+            let episodes = try await resolver.calendarEpisodes(
+                for: query(title, year), in: .init(start: day, duration: 86_400)
+            )
+            return episodes.map(\.airDate)
+        }
+        let unrelated = try await dates("Documentary", 2027)
+        let season = try await dates("Another Name", 2027)
+        let localized = try await dates("Localized Title", 2030)
+        let corrected = try await dates("Localized Title", 2027)
+        XCTAssertTrue(unrelated.isEmpty)
+        XCTAssertEqual(season, [day])
+        XCTAssertEqual(localized, [day])
+        XCTAssertTrue(corrected.isEmpty)
+
+        let listing = try CalendarListingFixture(listing: [
+            .init(seasonNumber: 1, episodeNumber: 2, airDate: day.addingTimeInterval(3600), datePrecision: .dateAndTime)
+        ])
+        let fallback = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(providers: [
+            provider, TVmazeEnrichmentProvider(client: listing)
+        ]))
+        let episodes = try await fallback.calendarEpisodes(
+            for: query("Documentary", 2027), in: .init(start: day, duration: 86_400)
+        )
+        XCTAssertEqual(episodes.map(\.source), [.tvmaze])
+        XCTAssertNil(episodes.first?.aniListAiringID)
+    }
+
     func testAnimeCalendarFollowsOnlySeriesSequelsWithoutRetargetingTheShow() async throws {
         let client = try CalendarListingFixture(mediaJSON: """
         {"id":42,"relations":{"edges":[
@@ -229,9 +270,11 @@ final class UpcomingScheduleTests: XCTestCase {
         XCTAssertEqual(home.releases(including: [.seasonPremieres]).map(\.item), [show])
         XCTAssertTrue(home.releases(including: [.seriesPremieres]).isEmpty)
 
-        let saved = MediaItem(id: "saved", title: "Show II", kind: .series, providerIDs: ["AniList": "45"])
+        let saved = MediaItem(id: "saved", title: "Show II", kind: .series, productionYear: 2024,
+                              providerIDs: ["AniList": "45", "Tvdb": "42"])
         let direct = try CalendarListingFixture(mediaJSON: """
-        {"id":45,"nextAiringEpisode":{"id":501,"airingAt":1900000060,"episode":1},
+        {"id":45,"title":{"romaji":"Localized Sequel"},"startDate":{"year":2030},
+         "nextAiringEpisode":{"id":501,"airingAt":1900000060,"episode":1},
          "relations":{"edges":[{"relationType":"PREQUEL","node":{"id":42,"type":"ANIME","format":"TV"}}]}}
         """)
         let directResolver = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(

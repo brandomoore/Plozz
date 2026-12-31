@@ -1,4 +1,5 @@
 import Foundation
+import CoreModels
 
 public struct AniListArtworkProvider: ArtworkProvider {
     public let id = "anilist"
@@ -28,7 +29,8 @@ public struct AniListArtworkProvider: ArtworkProvider {
     }
 
     public func fetchMedia(for query: MetadataQuery) async -> Media? {
-        let relations = query.scheduleStartDate == nil ? "" : """
+        let calendarFields = query.scheduleStartDate == nil ? "" : """
+            startDate { year }
             relations {
               edges {
                 relationType
@@ -47,7 +49,7 @@ public struct AniListArtworkProvider: ArtworkProvider {
             title { romaji english native }
             synonyms
             nextAiringEpisode { id airingAt episode }
-            \(relations)
+            \(calendarFields)
           }
         }
         """
@@ -89,7 +91,12 @@ public struct AniListArtworkProvider: ArtworkProvider {
         public let title: Title?
         public let synonyms: [String]?
         public let nextAiringEpisode: AiringSchedule?
+        let startDate: StartDate?
         let relations: Relations?
+
+        struct StartDate: Decodable, Sendable {
+            let year: Int?
+        }
 
         struct Relations: Decodable, Sendable {
             let edges: [Edge?]?
@@ -133,6 +140,7 @@ public struct AniListArtworkProvider: ArtworkProvider {
             self.bannerImage = bannerImage
             self.coverImage = coverImage
             self.nextAiringEpisode = nextAiringEpisode
+            self.startDate = nil
             self.relations = nil
             self.title = title
             self.synonyms = synonyms
@@ -141,6 +149,17 @@ public struct AniListArtworkProvider: ArtworkProvider {
         var allTitles: [String?] {  // l10n:content — provider-supplied media titles compared as lookup keys
             [title?.romaji, title?.english, title?.native]
                 + (synonyms?.map { $0 } ?? [])
+        }
+
+        func contradictsSeries(_ query: MetadataQuery) -> Bool {
+            guard let year = query.year, year > 0, let start = startDate?.year, start > 0,
+                  abs(year - start) > 1, !query.searchTitles.isEmpty,
+                  allTitles.contains(where: { $0?.isEmpty == false }) else { return false }
+            // A season's premiere year isn't evidence against an older parent series.
+            if year < start, relations?.series("PREQUEL").isEmpty == false { return false }
+            let tvIDs: [ProviderIDNamespace] = [.tvdb, .tvmaze, .tmdb, .imdb]
+            return tvIDs.contains { query.providerIDs.providerID($0) != nil }
+                && !AnimeTitleMatch.names(query, among: allTitles)
         }
 
         public struct CoverImage: Decodable, Sendable {
