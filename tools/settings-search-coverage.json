@@ -3950,57 +3950,69 @@
       "reason": "Selects one eligible media share in this connection's grant; a share or user name cannot be a global result.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|header|Button|let summary = tab.summary(isOn: isOn, changeCount: changes.count) SonosHeaderLabel( symbol: tab.symbol ?? \"speaker.wave.2\", title: Text(tab.headline), subtitle: summary.map { Text($0) } ?? Text(verbatim: \"\"), isOn: isOn)": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|header|Button|Text(tab.headline)": {
       "count": 1,
-      "reason": "Expands the selected Sonos sound profile tab in the speaker editor.",
-      "covered_by": []
+      "reason": "Toggles the selected Sonos sound profile tab in the speaker editor.",
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|row|Button|SonosRowLabel( name: id == .start ? Text(\"Starts\") : Text(\"Ends\"), value: Text(verbatim: Self.hourText(hour)), groove: groove(for: id), isOpen: open == id, isCompact: isTwo, showsChevron: true)": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|row|Button|\"Starts\" / \"Ends\" / Self.hourText(hour)": {
       "count": 1,
       "reason": "Edits the start or end hour of the selected Sonos schedule, not a general playback time.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|nowRows|Button|SonosRowLabel(name: Text(\"Show the volume on screen\"), value: model.showsVolumeOnScreen ? Text(\"On\") : Text(\"Off\"))": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|nowRows|Button|\"Show the volume on screen\" / \"On\" / \"Off\"": {
       "count": 1,
       "reason": "Toggles the volume overlay within the current Sonos speaker controls.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|nowRows|Button|SonosRowLabel(name: Text(\"Show the format label\"), value: Self.formatModeText(model.formatLabelMode), isWideValue: true)": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|nowRows|Button|\"Show the format label\"": {
       "count": 1,
       "reason": "Cycles the format label mode within the current Sonos speaker controls.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosAddList|item|Button|SonosAddItem(name: Text(info.name), detail: nowText(setting, info))": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosAddList|item|Button|info.name": {
       "count": 1,
       "reason": "Adds one speaker-supported adjustment to the open sound profile from the runtime choices.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosProfilesPage|tabs|Button|HStack(spacing: 9) { if candidate == .night { Image(systemName: \"moon\") .font(PlozzTypography.font(size: 23, weight: .regular)) .accessibilityHidden(true) } Text(candidate.title) }": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosProfilesPage|tabs|Button|candidate.title": {
       "count": 1,
       "reason": "Switches the visible sound-profile or Now tab without changing saved preferences.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosProfilesPage|bottomBar|Button|Text(\"Clear \\(Text(tab.title))\", comment: \"Button that clears all sound profile settings for the selected tab.\")": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosProfilesPage|bottomBar|Button|\"Clear \\(Text(tab.title))\"": {
       "count": 1,
       "reason": "Clears the adjustments saved in the currently selected sound profile.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|row|Button|SonosRowLabel(name: Text(\"Add a setting\"), symbol: \"plus\", isCompact: isTwo, isQuiet: true)": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|row|Button|\"Add a setting\"": {
       "count": 1,
       "reason": "Opens the list of available adjustments for the selected room and sound profile.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|settingRow|Button|SonosRowLabel( name: Text(info.name), art: info.art, value: Self.valueText(info, value), groove: info.setting.isTwoState ? nil : groove(for: id), isOpen: open == id, isCompact: isTwo, canDecrease: value > info.range.lowerBound, canIncrease: value < info.reach, showsChevron: true)": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|settingRow|Button|info.name": {
       "count": 1,
       "reason": "Edits an adjustment already added to the selected sound profile; availability and range depend on the connected speaker and selected profile.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|settingRow|Button|Label { Text(\"Remove from \\(Text(tab.title))\", comment: \"Context menu action removing a setting from a Sonos profile tab.\") } icon: { Image(systemName: \"minus\") }": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|settingRow|Button|\"Remove from \\(Text(tab.title))\"": {
       "count": 1,
       "reason": "Removes one adjustment from the selected sound profile.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|nowRows|Button|SonosRowLabel(name: Text(\"Restore speaker now\"), symbol: \"arrow.uturn.backward\", isQuiet: true)": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|nowRows|Button|\"Restore speaker now\"": {
       "count": 1,
       "reason": "Explicitly restores settings on the connected speaker now.",
       "covered_by": []
@@ -4010,22 +4022,28 @@
       "reason": "Opens the compact editor's list of addable adjustments for the selected sound profile.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosAddMenu|group|Button|Text(SonosSettingInfo.info(for: setting).name) if let now = nowText(setting) { now }": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosAddMenu|group|Button|SonosSettingInfo.info(for: setting).name / \"not tuned yet\"": {
       "count": 1,
       "reason": "Adds a speaker-supported adjustment to the active profile, using the speaker's current value if available.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
     "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosNowSections|body|Toggle|\"Show the volume on screen\"": {
       "count": 1,
       "reason": "The compact volume-overlay switch has no entry point in the iOS Settings shell; TV uses a separate control.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosNowSections|body|Button|SettingsRowLabel(icon: nil, title: \"Show the format label\", trailing: { switch model.formatLabelMode { case .whenItChanges: Text(\"When it changes\").settingsRowSecondary() case .always: Text(\"Always\").settingsRowSecondary() case .never: Text(\"Never\").settingsRowSecondary() } })": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosNowSections|body|Button|\"Show the format label\"": {
       "count": 1,
       "reason": "The compact format-label preference has no entry point in the iOS Settings shell; TV uses a separate control.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosNowSections|body|Button|SettingsRowLabel(icon: \"arrow.uturn.backward\", title: \"Restore speaker now\")": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosNowSections|body|Button|\"Restore speaker now\"": {
       "count": 1,
       "reason": "Explicitly restores settings on the connected speaker from the compact editor.",
       "covered_by": []
@@ -4033,14 +4051,18 @@
     "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosProfileSections|body|SettingsStepper|\"Starts\"": {
       "count": 1,
       "reason": "The compact Night start-hour stepper has no entry point in the iOS Settings shell; TV uses a separate schedule control.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
     "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosProfileSections|body|SettingsStepper|\"Ends\"": {
       "count": 1,
       "reason": "The compact Night end-hour stepper has no entry point in the iOS Settings shell; TV uses a separate schedule control.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosProfileSections|body|Button|SettingsRowLabel( icon: nil, title: Text(\"Clear \\(Text(tab.title))\", comment: \"Button that clears all sound profile settings for the selected tab.\") )": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosProfileSections|body|Button|Text(\"Clear \\(Text(tab.title))\", comment: \"Button that clears all sound profile settings for the selected tab.\")": {
       "count": 1,
       "reason": "Clears saved adjustments for the selected compact sound profile.",
       "covered_by": []
@@ -4048,9 +4070,11 @@
     "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosProfileSections|header|Toggle|<dynamic>": {
       "count": 1,
       "reason": "The compact sound-profile enable switch has no entry point in the iOS Settings shell; TV uses a separate switch.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosSettingRow|body|Button|Label { Text(\"Remove from \\(Text(tab.title))\", comment: \"Context menu action removing a setting from a Sonos profile tab.\") } icon: { Image(systemName: \"minus.circle\") }": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosSettingRow|body|Button|\"Remove from \\(Text(tab.title))\"": {
       "count": 1,
       "reason": "Removes one adjustment from the selected compact sound profile.",
       "covered_by": []
@@ -4058,9 +4082,11 @@
     "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosSettingRow|body|SettingsStepper|info.name": {
       "count": 1,
       "reason": "Changes an adjustment already added to the selected sound profile in the compact editor, which has no iOS Settings entry point.",
-      "covered_by": []
+      "covered_by": [
+        "sonos-sound-profiles"
+      ]
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosTabBar|body|Button|HStack(spacing: 8) { if tab == .night { Image(systemName: \"moon\").accessibilityHidden(true) } Text(tab.title) } .padding(.horizontal, 6)": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosTabBar|body|Button|tab.title": {
       "count": 1,
       "reason": "Switches the visible tab in the compact editor without editing the sound profile.",
       "covered_by": []
@@ -4075,12 +4101,12 @@
       "reason": "After connecting a room, one button opens sound profiles and the other finishes setup.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosStartFlowView.swift|SonosRoomsView|body|Button|Text(\"Look again\")": {
+    "Sources/FeatureSettings/Sonos/SonosStartFlowView.swift|SonosRoomsView|body|Button|\"Look again\"": {
       "count": 1,
       "reason": "Retries Sonos discovery from the result screen before connecting a room.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosStartFlowView.swift|SonosRoomsView|roomColumn|Button|HStack(spacing: 14) { Text(verbatim: room.roomName) .font(PlozzTypography.font(size: 26, weight: .semibold)) Text(verbatim: SonosRoomSummary.room(model: room.modelName, satellites: room.groupMembers)) .font(PlozzTypography.font(size: 26, weight: .regular)) .opacity(0.7) if mine { Image(systemName: \"checkmark\") .font(PlozzTypography.font(size: 26, weight: .semibold)) .foregroundStyle(Color(red: 0.29, green: 0.64, blue: 1)) } } .lineLimit(1) .padding(.horizontal, 32) .frame(height: 68) .background { if !isRoomFocused(room) { SonosGlass(shape: Capsule(), brighter: mine) } }": {
+    "Sources/FeatureSettings/Sonos/SonosStartFlowView.swift|SonosRoomsView|roomColumn|Button|room.roomName / SonosRoomSummary.room(model: room.modelName, satellites: room.groupMembers)": {
       "count": 1,
       "reason": "Connects the room explicitly chosen from discovered speakers; search must not select a room.",
       "covered_by": []
