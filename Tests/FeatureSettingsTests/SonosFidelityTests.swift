@@ -185,6 +185,19 @@ struct SonosMockSettingsTests {
         #expect(model.addable(in: .movies).contains(.trueplay))
         #expect(!model.canAdd(.trueplay, in: .movies))
         #expect(model.canAdd(.bass, in: .movies))
+        #expect(model.canAddAny(in: .movies))
+
+        model.add(.trueplay, to: .movies)
+        #expect(model.value(of: .trueplay, in: .movies) == nil)
+
+        for setting in SonosSettingInfo.order where setting != .trueplay {
+            model.add(setting, to: .movies)
+        }
+        #expect(model.addable(in: .movies) == [.trueplay])
+        #expect(!model.canAddAny(in: .movies))
+        let added = model.changes(in: .movies).compactMap(\.setting)
+        let layout = SonosTableLayout.make(isNight: false, settings: added, canAdd: model.canAddAny(in: .movies))
+        #expect(!layout.rows.contains(.add))
     }
 
     @Test func formatLabelStepsThroughItsThreeStates() {

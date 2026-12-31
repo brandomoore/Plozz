@@ -477,6 +477,10 @@ final class SonosSettingsModel {
         addable(in: tab).contains(setting) && !(setting == .trueplay && isTrueplayUntuned)
     }
 
+    func canAddAny(in tab: SonosTab) -> Bool {
+        addable(in: tab).contains { canAdd($0, in: tab) }
+    }
+
     func isOffered(_ setting: SonosSetting) -> Bool {
         guard let members = room?.groupMembers, !members.isEmpty else { return true }
         let isSub: (String) -> Bool = { $0.localizedCaseInsensitiveContains("Sub") }
@@ -489,7 +493,7 @@ final class SonosSettingsModel {
 
     func add(_ setting: SonosSetting, to tab: SonosTab) {
         let canonical: SonosSetting = setting == .volumeLimit ? .volume : setting
-        guard let kind = tab.kind, value(of: canonical, in: tab) == nil else { return }
+        guard let kind = tab.kind, canAdd(canonical, in: tab) else { return }
         let start = SonosSettingInfo.info(for: canonical).clamped(liveValue(for: canonical) ?? Self.fallbackStart(canonical))
         setRows(rows(for: kind) + [SonosProfileChange(setting: canonical, value: start)], for: kind)
     }

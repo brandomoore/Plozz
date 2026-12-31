@@ -174,6 +174,19 @@ final class SonosPlaybackSessionTests: XCTestCase {
         )
     }
 
+    func testPollSuppressesVolumeToastDuringQuietWindowAfterWrite() async {
+        let fake = FakeSpeaker(speaker(volume: 30))
+        let session = session(fake)
+        await session.refresh(announce: false)
+        await session.apply(kind: .movies, changes: [SonosPlaybackChange(setting: .volume, value: 20)])
+        XCTAssertNil(session.toast)
+
+        await fake.setVolume(19)
+        await session.poll(announce: true)
+        XCTAssertEqual(session.live?.volume, 19)
+        XCTAssertNil(session.toast, "HTTP fallback poll must stay quiet during the post-write quiet window")
+    }
+
     func testAPushedVolumeChangeShowsTheToastAtOnce() async {
         let fake = FakeSpeaker(speaker(volume: 12))
         let session = session(fake)

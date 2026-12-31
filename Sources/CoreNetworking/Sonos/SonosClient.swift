@@ -13,8 +13,14 @@ public struct SonosClient: SonosDiscovering, SonosControlling {
         self.init(
             transport: URLSessionSonosTransport(session: session),
             ssdp: { timeout in await SonosSSDP.searchAsync(timeout: timeout) },
-            subnetHosts: { LocalSubnetScanner.allHostAddresses().map { "\($0):1400" } }
+            subnetHosts: { Self.subnetDiscoveryHosts(from: LocalSubnetScanner.allHostAddresses()) }
         )
+    }
+
+    static func subnetDiscoveryHosts(from addresses: [String]) -> [String] {
+        addresses
+            .filter(SonosNetworkPolicy.isPrivateOrLinkLocalIPv4)
+            .map { "\($0):\(SonosNetworkPolicy.upnpPort)" }
     }
 
     init(transport: SonosHTTPTransport, ssdp: @escaping SSDPSearch, subnetHosts: @escaping SubnetHosts) {

@@ -23,7 +23,7 @@ struct SonosProfilesPage: View {
     private var isOff: Bool { tab != .now && !model.isOn(tab) }
     private var settings: [SonosSetting] { model.changes(in: tab).compactMap(\.setting) }
     private var layout: SonosTableLayout {
-        SonosTableLayout.make(isNight: tab == .night, settings: settings, canAdd: !model.addable(in: tab).isEmpty)
+        SonosTableLayout.make(isNight: tab == .night, settings: settings, canAdd: model.canAddAny(in: tab))
     }
     private var isTwoColumn: Bool { tab != .now && layout.isTwoColumn }
 
@@ -237,7 +237,7 @@ private struct SonosTable: View {
     private var layout: SonosTableLayout {
         SonosTableLayout.make(
             isNight: tab == .night, settings: model.changes(in: tab).compactMap(\.setting),
-            canAdd: !model.addable(in: tab).isEmpty)
+            canAdd: model.canAddAny(in: tab))
     }
     private var isTwo: Bool { tab != .now && layout.isTwoColumn }
 
@@ -293,7 +293,7 @@ private struct SonosTableRows: View {
     private var changes: [SonosProfileChange] { model.changes(in: tab) }
     private var layout: SonosTableLayout {
         SonosTableLayout.make(
-            isNight: tab == .night, settings: changes.compactMap(\.setting), canAdd: !model.addable(in: tab).isEmpty)
+            isNight: tab == .night, settings: changes.compactMap(\.setting), canAdd: model.canAddAny(in: tab))
     }
     private var isTwo: Bool { tab != .now && layout.isTwoColumn }
     private var isOn: Bool { model.isOn(tab) }
@@ -321,6 +321,12 @@ private struct SonosTableRows: View {
             DispatchQueue.main.async {
                 focus = request
                 focusRequest = nil
+            }
+        }
+        .onChange(of: model.canAddAny(in: tab)) { _, canAdd in
+            if !canAdd, adding {
+                adding = false
+                focusRequest = layout.rows.last ?? .header
             }
         }
     }

@@ -163,7 +163,7 @@ public final class SonosPlaybackSession {
             || (!isAppWide && hasEvents && readsSinceFullState >= 4)
         guard !needsFullState else {
             readsSinceFullState = 0
-            await refresh(announce: announce)
+            await refresh(announce: announce && ContinuousClock.now >= quietUntil)
             return
         }
         readsSinceFullState += 1
@@ -179,8 +179,8 @@ public final class SonosPlaybackSession {
             if ContinuousClock.now >= quietUntil {
                 base.discardVolumeRestore()
                 night.discardVolumeRestore()
+                if announce, showsVolume { showVolumeToast() }
             }
-            if announce, showsVolume { showVolumeToast() }
         } catch {
             recordReadFailure("volume")
         }

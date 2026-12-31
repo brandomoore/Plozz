@@ -50,6 +50,7 @@ enum SonosXML {
     }
 
     private static func containsDoctype(_ data: Data) -> Bool {
+        if data.contains(0) { return true }
         guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
             return true
         }

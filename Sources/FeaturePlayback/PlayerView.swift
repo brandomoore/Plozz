@@ -71,11 +71,13 @@ public struct PlayerView: View {
     @State private var suspendedGlassWasHDR = false
     @State private var localTransition = HDRTransitionModel()
     private var hdrTransition: HDRTransitionModel { viewModel.onDemandVeil ?? localTransition }
+    #if os(tvOS)
     @State private var ownedSonos = SonosPlaybackHolder()
     private let externalSonos: SonosPlaybackHolder?
     private let sonosNamespace: String?
     private let isKidsProfile: Bool
     private var sonos: SonosPlaybackHolder { externalSonos ?? ownedSonos }
+    #endif
     @Environment(\.locale) private var locale
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.dismiss) private var dismiss
@@ -107,20 +109,33 @@ public struct PlayerView: View {
         self.themePalette = themePalette
         self.showsSharedControls = showsSharedControls
         self.showsLoadingOverlay = showsLoadingOverlay
+        #if os(tvOS)
         self.externalSonos = sonos
         self.sonosNamespace = sonosNamespace
         self.isKidsProfile = isKidsProfile
+        #endif
         self.onDismiss = onDismiss
     }
 
+    #if os(tvOS)
     private var sonosKind: SonosProfileKind? {
         guard externalSonos == nil else { return nil }
         return viewModel.currentItemKind.map(SonosPlaybackStart.profileKind(for:))
+    }
+    #endif
+
+    private var controlsSonos: SonosPlaybackHolder? {
+        #if os(tvOS)
+        sonos
+        #else
+        nil
+        #endif
     }
 
     public var body: some View {
         configuredPlayerStack
         .modifier(SpatialBoostAlert(prompt: viewModel.controls.audioEffects.spatialBoostPrompt, resolve: viewModel.resolveSpatialBoost))
+        #if os(tvOS)
         .sonosPlayback(
             ownedSonos,
             kind: sonosKind,
@@ -132,6 +147,7 @@ public struct PlayerView: View {
         .onChange(of: viewModel.controls.selectedAudioBadges, initial: true) { _, badges in
             sonos.contentBadges = badges
         }
+        #endif
         #if canImport(UIKit)
         .transientStatusOverlay(presenter: discStatus, palette: themePalette)
         .onChange(of: discNotice, initial: true) { _, notice in
@@ -451,7 +467,7 @@ public struct PlayerView: View {
                         palette: themePalette,
                         actions: actions,
                         onExitToSurface: onExitToSurface,
-                        sonos: sonos
+                        sonos: controlsSonos
                     ))
                 },
                 makeSkipButton: { model, onSkip, onDismiss, onPlayPause in

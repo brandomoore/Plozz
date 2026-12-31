@@ -242,13 +242,6 @@ public final class SonosSoundProfilesStore: SonosSoundProfilesStoring, @unchecke
     public static let disabledStorageKey = "sonosDisabledProfileChanges"
     public static let didChangeNotification = Notification.Name("Plozz.SonosSoundProfilesStore.didChange")
 
-    private struct ProfilePreferences: Codable {
-        var showVolumeOnScreen: Bool
-        var formatLabelMode: SonosFormatLabelMode
-        var changes: [String: [SonosProfileChange]]
-        var nightSchedule: SonosNightSchedule
-    }
-
     private let defaults: UserDefaults
     private let key: String
 

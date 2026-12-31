@@ -186,7 +186,7 @@ private struct SonosProfileSections: View {
             SonosSettingRow(model: model, tab: tab, change: change)
                 .opacity(isOn ? 1 : 0.45)
         }
-        if !model.addable(in: tab).isEmpty {
+        if model.canAddAny(in: tab) {
             SonosAddMenu(model: model, tab: tab)
         }
     }
@@ -250,10 +250,16 @@ private struct SonosAddMenu: View {
         if !members.isEmpty {
             Section {
                 ForEach(members, id: \.self) { setting in
+                    let canAdd = model.canAdd(setting, in: tab)
                     Button { model.add(setting, to: tab) } label: {
                         Text(SonosSettingInfo.info(for: setting).name)
-                        if let now = nowText(setting) { now }
+                        if canAdd {
+                            if let now = nowText(setting) { now }
+                        } else {
+                            Text("not tuned yet")
+                        }
                     }
+                    .disabled(!canAdd)
                 }
             } header: {
                 title(for: group)

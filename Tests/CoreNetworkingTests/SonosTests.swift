@@ -141,6 +141,33 @@ final class SonosProtocolTests: XCTestCase {
         """
         XCTAssertNil(SonosXML.parse(xxe))
         XCTAssertNil(SonosXML.parse("<!doctype html><html></html>"))
+
+        let utf16LE = Data(xxe.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] })
+        let utf16BE = Data(xxe.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] })
+        XCTAssertNil(SonosXML.parse(utf16LE))
+        XCTAssertNil(SonosXML.parse(Data([0xFF, 0xFE]) + utf16LE))
+        XCTAssertNil(SonosXML.parse(utf16BE))
+        XCTAssertNil(SonosXML.parse(Data([0xFE, 0xFF]) + utf16BE))
+        XCTAssertNil(SonosXML.parse(Data("<root>\0</root>".utf8)))
+        XCTAssertNotNil(SonosXML.parse("<root><ok>1</ok></root>"))
+    }
+
+    func testSubnetDiscoveryHostsFiltersToPrivateAndLinkLocalIPv4() {
+        let addresses = [
+            "10.0.0.5",
+            "172.16.1.2",
+            "172.32.0.1",
+            "192.168.1.20",
+            "169.254.10.2",
+            "127.0.0.1",
+            "8.8.8.8",
+            "100.64.0.1",
+            "evil.example",
+        ]
+        XCTAssertEqual(
+            SonosClient.subnetDiscoveryHosts(from: addresses),
+            ["10.0.0.5:1400", "172.16.1.2:1400", "192.168.1.20:1400", "169.254.10.2:1400"]
+        )
     }
 
     func testHTTPTransportEnforces512KBSizeCap() async throws {
