@@ -19,6 +19,7 @@ enum IPTVMapping {
         }
         let name = value.text("name") ?? nativeID
         let prefix = kind == .series ? "series" : kind == .movie ? "movie" : "live"
+        let isLive = library == "live"
         var record = IPTVRecord(
             item: MediaItem(
                 id: prefix + ":" + nativeID, title: name, kind: kind,
@@ -30,7 +31,8 @@ enum IPTVMapping {
                     .map { Date(timeIntervalSince1970: $0) })
             ),
             streamID: nativeID, container: value.text("container_extension"),
-            guideID: value.text("epg_channel_id"), isLive: library == "live"
+            guideID: value.text("epg_channel_id"),
+            channelNumber: isLive ? channelNumber(value["num"]) : nil, isLive: isLive
         )
         if record.isLive, nativeID.utf8.count <= 32, nativeID.utf8.allSatisfy({ (48...57).contains($0) }),
            value.integer("tv_archive") == 1, let days = archiveDays(value["tv_archive_duration"]),
@@ -40,6 +42,21 @@ enum IPTVMapping {
         }
         record = enrich(record, with: value)
         return record
+    }
+
+    private static func channelNumber(_ field: IPTVValue?) -> Int? {
+        let number: Int?
+        switch field {
+        case .text(let text):
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            number = trimmed.utf8.allSatisfy({ (48...57).contains($0) }) ? Int(trimmed) : nil
+        case .number(let value):
+            number = Int(exactly: value)
+        default:
+            number = nil
+        }
+        guard let number, number > 0 else { return nil }
+        return number
     }
 
     private static func archiveDays(_ field: IPTVValue?) -> Int? {

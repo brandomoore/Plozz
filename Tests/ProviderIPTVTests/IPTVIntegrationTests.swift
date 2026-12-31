@@ -909,7 +909,7 @@ final class IPTVIntegrationTests: XCTestCase {
             let saved = try IPTVCatalog(
                 url: root.appendingPathComponent(credential.identity.uuidString + ".sqlite"), key: credential.catalogKey
             )
-            try saved.setState("live", String(Date().addingTimeInterval(-3_600).timeIntervalSince1970))
+            try saved.setState(IPTVClient.liveCatalogScope, String(Date().addingTimeInterval(-3_600).timeIntervalSince1970))
         }
         let started = expectation(description: "Stale live library refresh started")
         let gate = DispatchSemaphore(value: 0)
@@ -1754,7 +1754,7 @@ final class IPTVIntegrationTests: XCTestCase {
         let provider = try make()
         let first = try await provider.liveTVChannels()
         XCTAssertEqual(first.map(\.name), ["News"])
-        XCTAssertEqual(first.map(\.number), ["1"])
+        XCTAssertEqual(first.map(\.number), ["4"])
         XCTAssertEqual(first.first?.groups, ["News"])
         await provider.teardown()
 
@@ -1785,7 +1785,8 @@ final class IPTVIntegrationTests: XCTestCase {
         }
         _ = try await relaunched.refreshLiveTVAvailability()
         let refreshed = try await relaunched.liveTVChannels()
-        XCTAssertEqual(refreshed.map(\.name).sorted(), ["News Renamed", "Sport"])
+        XCTAssertEqual(refreshed.map(\.name), ["News Renamed", "Sport"])
+        XCTAssertEqual(refreshed.map(\.number), ["4", "2"])
         await relaunched.teardown()
 
         let again = try make()
@@ -2234,7 +2235,7 @@ final class IPTVIntegrationTests: XCTestCase {
             let catalog = try IPTVCatalog(
                 url: root.appendingPathComponent(credential.identity.uuidString + ".sqlite"), key: credential.catalogKey
             )
-            try catalog.setState("live", String(Date().addingTimeInterval(-age).timeIntervalSince1970))
+            try catalog.setState(IPTVClient.liveCatalogScope, String(Date().addingTimeInterval(-age).timeIntervalSince1970))
         }
         addTeardownBlock { await client.cancel() }
         return client
@@ -2332,6 +2333,180 @@ final class IPTVIntegrationTests: XCTestCase {
         gate.signal()
         let due = try await joiner.value
         XCTAssertGreaterThan(try XCTUnwrap(due), Date())
+    }
+
+    func testLegacySavedXtreamLiveCatalogRefreshesOnceToPopulateChannelNumbers() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let credential = try IPTVCredential(
+            mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test/prefix")),
+            username: "fixture-user", password: "fixture-password"
+        )
+        let catalogURL = root.appendingPathComponent(credential.identity.uuidString + ".sqlite")
+        do {
+            let legacy = try IPTVCatalog(url: catalogURL, key: credential.catalogKey)
+            try legacy.beginImport()
+            defer { legacy.discardImport() }
+            try legacy.insert(IPTVRecord(
+                item: MediaItem(id: "live:10", title: "Alpha", kind: .video, libraryID: "live"),
+                streamID: "10", isLive: true
+            ), into: .incoming)
+            try legacy.insert(IPTVRecord(
+                item: MediaItem(id: "live:11", title: "Bravo", kind: .video, libraryID: "live"),
+                streamID: "11", isLive: true
+            ), into: .incoming)
+            try legacy.commitImport(library: "live", scope: "live")
+            let stamp = try XCTUnwrap(legacy.state("live"))
+            try legacy.saveLineup([
+                IPTVLineupEntry(IPTVRecord(
+                    item: MediaItem(id: "live:10", title: "Alpha", kind: .video, libraryID: "live"),
+                    streamID: "10", isLive: true
+                )),
+                IPTVLineupEntry(IPTVRecord(
+                    item: MediaItem(id: "live:11", title: "Bravo", kind: .video, libraryID: "live"),
+                    streamID: "11", isLive: true
+                ))
+            ], token: ["", stamp, "", "", "", "2"].joined(separator: "|"))
+        }
+        let started = expectation(description: "Legacy Xtream live refresh started")
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        IPTVFixture.state.handler = { request in
+            if request.url?.query?.contains("action=get_live_streams") == true {
+                started.fulfill()
+                guard gate.wait(timeout: .now() + 10) == .success else { throw URLError(.timedOut) }
+                return (200, [:], Data(#"[{"stream_id":10,"num":200,"name":"Alpha"},{"stream_id":11,"num":"5","name":"Bravo"}]"#.utf8))
+            }
+            return try Self.xtream(request)
+        }
+        let client = try IPTVClient(credential: credential, directory: root, configuration: configuration())
+        addTeardownBlock { await client.cancel() }
+        let cached = try await client.cachedLiveTVCatalog()
+        XCTAssertEqual(cached?.channels.map(\.name), ["Alpha", "Bravo"])
+        XCTAssertEqual(cached?.channels.map(\.number), ["1", "2"])
+        await fulfillment(of: [started], timeout: 3)
+        gate.signal()
+        let deadline = ContinuousClock.now + .seconds(5)
+        var upgraded: [ServerLiveTVChannel] = []
+        while ContinuousClock.now < deadline {
+            upgraded = try await client.liveChannels()
+            if upgraded.map(\.number) == ["200", "5"] { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(upgraded.map(\.name), ["Alpha", "Bravo"])
+        XCTAssertEqual(upgraded.map(\.number), ["200", "5"])
+        let streamRequests = IPTVFixture.state.requests.filter {
+            $0.url?.query?.contains("action=get_live_streams") == true
+        }.count
+        XCTAssertEqual(streamRequests, 1)
+        await client.cancel()
+
+        IPTVFixture.state.reset()
+        IPTVFixture.state.handler = { _ in
+            XCTFail("Upgraded saved Xtream catalog must restore without refreshing again.")
+            throw URLError(.notConnectedToInternet)
+        }
+        let reopened = try IPTVClient(credential: credential, directory: root, configuration: configuration())
+        addTeardownBlock { await reopened.cancel() }
+        let restored = try await reopened.cachedLiveTVCatalog()
+        XCTAssertEqual(restored?.channels.map(\.number), ["200", "5"])
+        let live = try await reopened.liveChannels()
+        XCTAssertEqual(live.map(\.number), ["200", "5"])
+        XCTAssertTrue(IPTVFixture.state.requests.isEmpty)
+    }
+
+    func testRefreshSavedLiveLineupUpgradesRecentLegacyXtreamCatalog() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let credential = try IPTVCredential(
+            mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test/prefix")),
+            username: "fixture-user", password: "fixture-password"
+        )
+        do {
+            let legacy = try IPTVCatalog(
+                url: root.appendingPathComponent(credential.identity.uuidString + ".sqlite"), key: credential.catalogKey
+            )
+            try legacy.beginImport()
+            defer { legacy.discardImport() }
+            try legacy.insert(IPTVRecord(
+                item: MediaItem(id: "live:10", title: "News", kind: .video, libraryID: "live"),
+                streamID: "10", isLive: true
+            ), into: .incoming)
+            try legacy.commitImport(library: "live", scope: "live")
+        }
+        IPTVFixture.state.handler = { request in
+            if request.url?.query?.contains("action=get_live_streams") == true {
+                return (200, [:], Data(#"[{"stream_id":10,"num":105,"name":"News"}]"#.utf8))
+            }
+            return try Self.xtream(request)
+        }
+        let client = try IPTVClient(credential: credential, directory: root, configuration: configuration())
+        addTeardownBlock { await client.cancel() }
+        let next = try await client.refreshSavedLiveLineup(olderThan: 86_400)
+        XCTAssertNotNil(next)
+        let channels = try await client.liveChannels()
+        XCTAssertEqual(channels.map(\.number), ["105"])
+        XCTAssertEqual(
+            IPTVFixture.state.requests.filter { $0.url?.query?.contains("action=get_live_streams") == true }.count,
+            1
+        )
+    }
+
+    func testFailedLegacyXtreamLiveUpgradePreservesSavedChannelsAndBackoff() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let credential = try IPTVCredential(
+            mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test/prefix")),
+            username: "fixture-user", password: "fixture-password"
+        )
+        do {
+            let legacy = try IPTVCatalog(
+                url: root.appendingPathComponent(credential.identity.uuidString + ".sqlite"), key: credential.catalogKey
+            )
+            try legacy.beginImport()
+            defer { legacy.discardImport() }
+            try legacy.insert(IPTVRecord(
+                item: MediaItem(id: "live:10", title: "Saved News", kind: .video, libraryID: "live"),
+                streamID: "10", isLive: true
+            ), into: .incoming)
+            try legacy.commitImport(library: "live", scope: "live")
+        }
+        let started = expectation(description: "Legacy Xtream upgrade refresh started")
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        IPTVFixture.state.handler = { request in
+            if request.url?.query?.contains("action=get_live_streams") == true {
+                started.fulfill()
+                guard gate.wait(timeout: .now() + 10) == .success else { throw URLError(.timedOut) }
+                return (503, [:], Data())
+            }
+            return try Self.xtream(request)
+        }
+        let client = try IPTVClient(credential: credential, directory: root, configuration: configuration())
+        addTeardownBlock { await client.cancel() }
+        let initial = try await client.liveChannels()
+        XCTAssertEqual(initial.map(\.name), ["Saved News"])
+        await fulfillment(of: [started], timeout: 3)
+        let waiter = Task { try await client.ensureCatalog("live", force: true) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await client.pendingCatalogRequestCount != 1, ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        gate.signal()
+        do {
+            try await waiter.value
+            XCTFail("Failed upgrade refresh must surface to an explicit waiter.")
+        } catch {
+            XCTAssertEqual(error as? IPTVError, .httpStatus(503))
+        }
+        for _ in 0..<3 {
+            let channels = try await client.liveChannels()
+            XCTAssertEqual(channels.map(\.name), ["Saved News"])
+        }
+        XCTAssertEqual(
+            IPTVFixture.state.requests.filter { $0.url?.query?.contains("action=get_live_streams") == true }.count,
+            1
+        )
     }
 
     func testOutOfWindowNativeRowsDoNotSilenceAnotherWindow() async throws {
