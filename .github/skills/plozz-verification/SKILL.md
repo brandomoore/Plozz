@@ -12,10 +12,12 @@ loads; a hidden copy must not enable Play. Seeing the button isn't enough.
 
 ## Choose drivers
 
-Check the affected routes, viewers, providers and platforms in this checkout.
 Use the [smallest check](../../../docs/testing-policy.md#which-check) that
-can expose the failure. The feature page isn't a list of required runs.
-Run shared steps on each affected surface. An unmapped route still needs verification.
+can expose the failure on each affected surface, including unmapped routes.
+Account for viewer and provider differences.
+For visual changes, find the [shared component](../../../Sources/CoreUI/README.md#choosing-a-component)
+before styling. Compare with its existing use in contrasting themes; for
+surfaces, check gradients and Reduce Transparency.
 
 | Surface | Runner | Interaction |
 | --- | --- | --- |
