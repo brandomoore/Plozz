@@ -2,6 +2,7 @@
 import AVFoundation
 import CoreModels
 import CoreUI
+import EngineTransport
 import FeatureHomeCore
 import FeatureSettings
 import Observation
@@ -98,12 +99,19 @@ final class TrailerActionPresentationTests: XCTestCase {
         let server = try SubtitleFixtureServer(directory: directory)
         defer { server.stop() }
         let port = try await server.start()
-        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/active-picture.m3u8"))
+        let url = alternateSource ? directory.deletingLastPathComponent().appendingPathComponent("glow-software.mkv")
+            : try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/active-picture.m3u8"))
         let fixture = TrailerHandoffFixture(url: url, alternateSource: alternateSource)
         let host = UIHostingController(rootView: TrailerHandoffRoot(fixture: fixture))
+        let container = UIViewController()
+        container.addChild(host)
+        host.view.frame = container.view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.view.addSubview(host.view)
+        host.didMove(toParent: container)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = host
+        window.rootViewController = container
         window.makeKeyAndVisible()
         defer {
             fixture.controller.stop()
@@ -112,54 +120,59 @@ final class TrailerActionPresentationTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         let deadline = ContinuousClock.now + .seconds(15)
-        while !(fixture.controller.isPlaying && fixture.controller.player.currentTime().seconds > 0.5),
+        while !(fixture.controller.isPlaying && fixture.controller.currentTime > 0.5),
               ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertTrue(fixture.controller.isPlaying)
-        let original = try XCTUnwrap(fixture.controller.player.currentItem)
-        func layers(in view: UIView) -> [AVPlayerLayer] {
-            (view.layer as? AVPlayerLayer).map { [$0] } ?? view.subviews.flatMap { layers(in: $0) }
+        let original = try XCTUnwrap(fixture.controller.player)
+        let originalSurface = original.surface
+        XCTAssertTrue(originalSurface.window === window && original.hasFrame)
+        if alternateSource {
+            XCTAssertNil(original.nativePlayer)
+            let video = try XCTUnwrap(originalSurface.layer.sublayers?.compactMap { $0 as? AVSampleBufferDisplayLayer }.first)
+            XCTAssertFalse(video.preventsDisplaySleepDuringVideoPlayback)
+        } else {
+            XCTAssertEqual(original.nativePlayer?.preventsDisplaySleepDuringVideoPlayback, false)
         }
-        let originalLayer = try XCTUnwrap(layers(in: window).first(where: \.isReadyForDisplay))
-        let position = fixture.controller.player.currentTime().seconds
+        let position = fixture.controller.currentTime
         fixture.controller.setMuted(false)
         fixture.controller.handoffToDetail(itemID: fixture.item.id, destinationItemID: fixture.detailItem.id)
         fixture.showsDetail = true
         let handoffDeadline = ContinuousClock.now + .seconds(2)
         while ContinuousClock.now < handoffDeadline {
-            XCTAssertTrue(fixture.controller.player.currentItem === original)
-            XCTAssertEqual(fixture.controller.player.rate, 1)
+            XCTAssertTrue(fixture.controller.player === original)
+            XCTAssertFalse(original.isPaused)
             XCTAssertFalse(fixture.controller.isMuted)
-            XCTAssertGreaterThanOrEqual(fixture.controller.player.currentTime().seconds, position)
+            XCTAssertGreaterThanOrEqual(fixture.controller.currentTime, position)
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertGreaterThan(fixture.controller.player.currentTime().seconds, position + 1)
+        XCTAssertGreaterThan(fixture.controller.currentTime, position + 1)
         XCTAssertTrue(fixture.controller.isClaimed(by: .detail, itemID: fixture.item.id))
-        XCTAssertTrue(layers(in: window).contains { $0 === originalLayer && $0.isReadyForDisplay })
+        XCTAssertTrue(original.surface === originalSurface && originalSurface.window === window && original.hasFrame)
         let revealedHome = UIHostingController(rootView: PlozziOSHomeStaticBackdrop(
             item: fixture.item, style: .compactPortrait, height: 320
         ).environment(fixture.sidebar).environment(fixture.controller))
-        host.addChild(revealedHome)
-        host.view.addSubview(revealedHome.view)
+        container.addChild(revealedHome)
+        container.view.insertSubview(revealedHome.view, belowSubview: host.view)
         revealedHome.view.frame = CGRect(x: 0, y: 0, width: 140, height: 320)
-        revealedHome.didMove(toParent: host)
+        revealedHome.didMove(toParent: container)
         revealedHome.view.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(300))
         func containsVideoHost(_ view: UIView) -> Bool {
             view is HeroTrailerVideoLayer.HostView || view.subviews.contains(where: containsVideoHost)
         }
         XCTAssertFalse(containsVideoHost(revealedHome.view), "Home must remain poster-only behind detail.")
-        XCTAssertTrue(fixture.controller.player.currentItem === original)
+        XCTAssertTrue(fixture.controller.player === original)
         revealedHome.willMove(toParent: nil)
         revealedHome.view.removeFromSuperview()
         revealedHome.removeFromParent()
         host.rootView = TrailerHandoffRoot(fixture: fixture, isVisible: false)
         let departureDeadline = ContinuousClock.now + .seconds(2)
-        while fixture.controller.player.currentItem != nil, ContinuousClock.now < departureDeadline {
+        while fixture.controller.player != nil, ContinuousClock.now < departureDeadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertNil(fixture.controller.player.currentItem, "Leaving detail still stops its ambient trailer.")
+        XCTAssertNil(fixture.controller.player, "Leaving detail still stops its ambient trailer.")
     }
 
     func testTrailerLabelRemainsIconOnlyEvenWhenParentRequestsText() {

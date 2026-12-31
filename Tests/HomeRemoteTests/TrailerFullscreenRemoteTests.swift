@@ -48,7 +48,7 @@ final class TrailerFullscreenRemoteTests: XCTestCase {
                 XCUIRemote.shared.press(.playPause)
                 XCUIRemote.shared.press(.right)
                 XCUIRemote.shared.press(.left)
-                for _ in 0..<2 where player.exists { XCUIRemote.shared.press(.menu) }
+                hideTransportAndReturn(in: app, player: player)
                 wait { !player.exists && hero.hasFocus }
                 XCTAssertEqual(hero.label, originalLabel)
             }
@@ -81,7 +81,7 @@ final class TrailerFullscreenRemoteTests: XCTestCase {
         XCTAssertTrue(player.waitForExistence(timeout: 8), app.debugDescription)
         wait { self.hasVisibleTransport(in: app) }
         capture(app, name: "Plozz full-screen trailer controls")
-        for _ in 0..<2 where player.exists { XCUIRemote.shared.press(.menu) }
+        hideTransportAndReturn(in: app, player: player)
         wait { !player.exists && play.hasFocus }
     }
 
@@ -96,7 +96,7 @@ final class TrailerFullscreenRemoteTests: XCTestCase {
     private func checkTrailerButton(ambient: Bool) {
         continueAfterFailure = false
         let app = launch(style: "--top-bar-home", delay: "10", extraArguments:
-            ["--continue-watching-action-probe"] + (ambient ? [] : ["--ambient-trailers-off"])
+            ["--continue-watching-action-probe"] + (ambient ? ["--software-hero-trailer"] : ["--ambient-trailers-off"])
         )
         defer { app.terminate() }
         let hero = app.buttons["home-hero-action-row"]
@@ -121,9 +121,8 @@ final class TrailerFullscreenRemoteTests: XCTestCase {
             XCUIRemote.shared.press(.up)
             wait { self.hasVisibleTransport(in: app) }
             XCUIRemote.shared.press(.menu) // Leave the track row.
-            XCUIRemote.shared.press(.menu) // Hide the transport.
-            wait { player.exists && !self.hasVisibleTransport(in: app) }
-            XCUIRemote.shared.press(.menu)
+            wait { !app.buttons.matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH 'player-control-'")).firstMatch.exists }
+            hideTransportAndReturn(in: app, player: player)
             XCTAssertEqual(XCTWaiter.wait(for: [
                 XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                     !player.exists && trailer.hasFocus
@@ -136,23 +135,33 @@ final class TrailerFullscreenRemoteTests: XCTestCase {
         }
     }
 
+    private func hideTransportAndReturn(in app: XCUIApplication, player: XCUIElement) {
+        XCUIRemote.shared.press(.menu)
+        wait { player.exists && !self.hasVisibleTransport(in: app) }
+        XCUIRemote.shared.press(.menu)
+    }
+
     private func hasVisibleTransport(in app: XCUIApplication) -> Bool {
+        // The timeline stays mounted when hidden. Check the white title over the left video bars.
         guard let image = app.screenshot().image.cgImage,
               let region = image.cropping(to: CGRect(
-                x: 0, y: image.height * 2 / 3, width: image.width, height: image.height / 3
+                x: 0, y: image.height * 2 / 3, width: image.width / 4, height: image.height / 3
               )) else {
             XCTFail("Could not read the trailer frame.")
             return false
         }
-        var pixels = [UInt8](repeating: 0, count: region.width * region.height)
+        var pixels = [UInt8](repeating: 0, count: region.width * region.height * 4)
         pixels.withUnsafeMutableBytes { bytes in
             guard let context = CGContext(
                 data: bytes.baseAddress, width: region.width, height: region.height, bitsPerComponent: 8,
-                bytesPerRow: region.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0
+                bytesPerRow: region.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
             ) else { return XCTFail("Could not sample the trailer frame.") }
             context.draw(region, in: CGRect(x: 0, y: 0, width: region.width, height: region.height))
         }
-        return pixels.lazy.filter { $0 > 200 }.prefix(100).count == 100
+        return stride(from: 0, to: pixels.count, by: 4).lazy.filter {
+            pixels[$0] > 220 && pixels[$0 + 1] > 220 && pixels[$0 + 2] > 220
+        }.prefix(100).count == 100
     }
 
     private func launch(style: String, delay: String = "0", extraArguments: [String] = []) -> XCUIApplication {

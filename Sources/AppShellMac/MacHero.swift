@@ -335,7 +335,9 @@ struct MacHero: View {
                     DesktopHomeHero.artwork(image)
                 }
             }
-            if showingTrailer { MacTrailerLayer(player: session.ambient.trailer.player) }
+            if showingTrailer, let player = session.ambient.trailer.player {
+                MacTrailerLayer(surface: player.surface)
+            }
         }
         .overlay {
             HeroLegibilityScrim.landscape(isLight: palette.isLight, extendsArtwork: true,

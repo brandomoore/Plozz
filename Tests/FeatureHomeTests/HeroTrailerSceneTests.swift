@@ -1,5 +1,6 @@
 #if os(tvOS)
 import CoreModels
+import EngineTransport
 @testable import CoreUI
 @testable import HeroUI
 import SharedRendering

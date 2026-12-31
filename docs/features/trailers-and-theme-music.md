@@ -40,6 +40,13 @@ movie and a known trailer that can play before it. Mute output.
 Change **Trailer volume** and play the preview. Check that the theme music
 level and both mute choices stay unchanged. Restore the starting volume.
 
+Enable autoplay on Home and details. Choose a movie with a local MKV
+trailer on a server or indexed network share. Open details while the
+trailer plays. The same scene should continue without restarting. On
+Apple TV, swipe up from **Play** to show the full-screen controls. Seek,
+then press Back to hide the controls and return to the preview. Check
+that it continues from the new position with its original mute setting.
+
 Turn off Home autoplay and enable trailers before movies. Start the movie
 from the beginning. Skip the preview and check the selected movie starts
 at the beginning, not at the preview’s elapsed time. Stop partway through

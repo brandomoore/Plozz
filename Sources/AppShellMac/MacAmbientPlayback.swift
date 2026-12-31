@@ -1,7 +1,7 @@
 #if os(macOS)
-import AVFoundation
 import AppKit
 import CoreModels
+import EngineTransport
 import SharedRendering
 import SwiftUI
 
@@ -53,10 +53,17 @@ final class MacAmbientPlayback {
             return
         }
         trailer.stop()
+        let resolver = owner.shares.map { shares in
+            MacShareResolver(base: shares.resolver, accountID: owner.account.id,
+                             revision: owner.account.credentialRevision) { [weak session, weak owner] in
+                guard let session, let owner, let root = session.library else { return false }
+                return session.ambientSource(for: item) === owner && owner.authorized && session.authorizesLinks(to: root)
+            }
+        }
         guard let source = await FastHeroTrailerResolver.resolve(
             item: item, identitySources: [],
             providerForAccountID: { $0 == owner.account.id && allowed() ? owner.provider : nil },
-            authenticatedHTTPResolver: owner.resolver
+            authenticatedHTTPResolver: owner.resolver, networkFileResolver: resolver
         ), allowed() else { return }
         let settings = owner.viewer.heroBackground.settings
         let muted = role == .home ? settings.homeTrailerMuted : settings.detailTrailerMuted
@@ -158,23 +165,20 @@ struct MacHeroAmbient: ViewModifier {
 }
 
 struct MacTrailerLayer: NSViewRepresentable {
-    let player: AVPlayer
+    let surface: NSView
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspectFill
-        view.layer = layer
-        view.wantsLayer = true
+        updateNSView(view, context: context)
         return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
-        (view.layer as? AVPlayerLayer)?.player = player
-    }
-
-    static func dismantleNSView(_ view: NSView, coordinator: ()) {
-        (view.layer as? AVPlayerLayer)?.player = nil
+        guard surface.superview !== view else { return }
+        surface.removeFromSuperview()
+        surface.frame = view.bounds
+        surface.autoresizingMask = [.width, .height]
+        view.addSubview(surface)
     }
 }
 

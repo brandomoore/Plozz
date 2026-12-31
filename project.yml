@@ -795,6 +795,8 @@ targets:
         basedOnDependencyAnalysis: false
     sources:
       - path: Tests/FocusHost
+      - path: Tests/SubtitlePresentationSupport/Fixtures/active-picture.webm
+        buildPhase: resources
       - path: App/Resources/HDMITests
         type: folder
         buildPhase: resources
