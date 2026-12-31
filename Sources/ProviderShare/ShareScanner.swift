@@ -823,7 +823,9 @@ actor ShareScanner {
         do {
             ShareBackgroundActivity.listStarted()
             defer { ShareBackgroundActivity.listFinished() }
-            entries = try await lister.list(dir)
+            entries = try await lister.list(dir).filter {
+                $0.kind != .directory || $0.name.lowercased() != ".@__thumb"
+            }
             disc = try await ShareBluRayFolder.discover(in: dir, entries: entries, list: lister.list)
         } catch {
             return DirResult(

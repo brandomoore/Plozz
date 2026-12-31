@@ -1,5 +1,21 @@
 import Foundation
 
+public enum DolbyVisionProfile7Mode: String, CaseIterable, Codable, Sendable {
+    case felCurves, standard, hdr10
+
+    public var title: LocalizedStringResource {
+        switch self {
+        case .felCurves: "FEL Curves"
+        case .standard: "Standard"
+        case .hdr10: "HDR10"
+        }
+    }
+}
+
+public enum HDR10PlusConversion {
+    public static let storageKey = "com.plozz.convertHDR10PlusToDolbyVision"
+}
+
 public enum PlaybackFormSection: CaseIterable, Hashable, Sendable {
     case autoplay, skipMarkers, resuming, streaming, seeking, player
     case audio, video, versions, discs, advanced
@@ -138,7 +154,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     public var rememberSubtitleTrackPerSeries: Bool
 
     public var identifySongs: Bool
-    public var dolbyVisionFELConversion: Bool
+    public var dolbyVisionProfile7: DolbyVisionProfile7Mode
     public var videoUpscaling: VideoUpscaling
     public var localLiveRewind: Bool
 
@@ -182,7 +198,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         rememberAudioTrackPerSeries: Bool = true,
         rememberSubtitleTrackPerSeries: Bool = true,
         identifySongs: Bool = true,
-        dolbyVisionFELConversion: Bool = true,
+        dolbyVisionProfile7: DolbyVisionProfile7Mode = .felCurves,
         videoUpscaling: VideoUpscaling = .default,
         localLiveRewind: Bool = true,
         chaptersInPlayer: Bool = true,
@@ -236,7 +252,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.rememberAudioTrackPerSeries = rememberAudioTrackPerSeries
         self.rememberSubtitleTrackPerSeries = rememberSubtitleTrackPerSeries
         self.identifySongs = identifySongs
-        self.dolbyVisionFELConversion = dolbyVisionFELConversion
+        self.dolbyVisionProfile7 = dolbyVisionProfile7
         self.videoUpscaling = videoUpscaling
         self.localLiveRewind = localLiveRewind
         self.chaptersInPlayer = chaptersInPlayer
@@ -429,7 +445,7 @@ public extension PlaybackSettings {
         case rememberAudioTrackPerSeries
         case rememberSubtitleTrackPerSeries
         case identifySongs
-        case dolbyVisionFELConversion
+        case dolbyVisionProfile7, dolbyVisionFELConversion
         case videoUpscaling
         case localLiveRewind
         case chaptersInPlayer
@@ -573,9 +589,9 @@ public extension PlaybackSettings {
         self.identifySongs =
             (try? container.decodeIfPresent(Bool.self, forKey: .identifySongs))
             .flatMap { $0 } ?? defaults.identifySongs
-        self.dolbyVisionFELConversion =
-            (try? container.decodeIfPresent(Bool.self, forKey: .dolbyVisionFELConversion))
-            .flatMap { $0 } ?? defaults.dolbyVisionFELConversion
+        let legacyFEL = try? container.decode(Bool.self, forKey: .dolbyVisionFELConversion)
+        self.dolbyVisionProfile7 = try container.decodeIfPresent(DolbyVisionProfile7Mode.self, forKey: .dolbyVisionProfile7)
+            ?? (legacyFEL == false ? .hdr10 : defaults.dolbyVisionProfile7)
         self.videoUpscaling = try container.decodeIfPresent(VideoUpscaling.self, forKey: .videoUpscaling)
             ?? defaults.videoUpscaling
         self.localLiveRewind = try container.decodeIfPresent(Bool.self, forKey: .localLiveRewind)
@@ -654,7 +670,7 @@ public extension PlaybackSettings {
         try container.encode(rememberAudioTrackPerSeries, forKey: .rememberAudioTrackPerSeries)
         try container.encode(rememberSubtitleTrackPerSeries, forKey: .rememberSubtitleTrackPerSeries)
         try container.encode(identifySongs, forKey: .identifySongs)
-        try container.encode(dolbyVisionFELConversion, forKey: .dolbyVisionFELConversion)
+        try container.encode(dolbyVisionProfile7, forKey: .dolbyVisionProfile7)
         try container.encode(videoUpscaling, forKey: .videoUpscaling)
         try container.encode(localLiveRewind, forKey: .localLiveRewind)
         try container.encode(chaptersInPlayer, forKey: .chaptersInPlayer)

@@ -877,8 +877,10 @@ final class SiloProviderTests: XCTestCase {
     ])
     let provider = try SiloProvider(
       context: context(raw), credentials: SiloCredentialStub(raw), http: http)
-    let item = try await provider.item(id: "movie-tmdb-9799")
+    let item = try await provider.refreshMetadata(itemID: "movie-tmdb-9799")
     XCTAssertEqual(item.providerID(.tmdb), "1234")
+    let requests = await http.requests
+    XCTAssertEqual(requests.map(\.method), [.get])
   }
 
   func testMalformedPathIsRejected() {

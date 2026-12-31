@@ -1568,6 +1568,52 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         XCTAssertNil(model.failureReport)
     }
 
+    func testLostSourceWhilePausedResumesRetainedPlayerWithOnePress() async throws {
+        let decoder = LiveEngineSpy()
+        let wrapper = LibraryLiveChannelEngine(engine: decoder)
+        let model = LiveChannelPlayerModel(
+            engine: wrapper, streamURL: URL(string: "https://example.invalid/live.ts")!
+        )
+        defer { model.stop() }
+        await model.start()
+        model.togglePlayPause()
+        let attempt = try XCTUnwrap(PlaybackFailureDiagnostics().begin(
+            layer: .liveEngine, content: .live, captureForPresentation: true
+        ))
+        decoder.livePlaybackFailureDiagnostic = attempt.fail(stage: .playback, engineFailure: .liveSourceUnavailable)
+        decoder.onFailure?(.serverUnreachable)
+        XCTAssertEqual(model.phase, .paused)
+        XCTAssertNil(model.requestRetune())
+        XCTAssertEqual(decoder.liveLoads, 1)
+
+        model.togglePlayPause()
+        await model.requestRetune()?.value
+        XCTAssertEqual(decoder.liveLoads, 2)
+        XCTAssertFalse(wrapper.isPaused)
+        XCTAssertFalse(decoder.isPaused)
+        XCTAssertEqual(model.phase, .playing)
+    }
+
+    func testForegroundReloadReplacesPendingRecoveryOnlyOnce() async throws {
+        let decoder = LiveEngineSpy()
+        let wrapper = LibraryLiveChannelEngine(engine: decoder)
+        let model = LiveChannelPlayerModel(
+            engine: wrapper, streamURL: URL(string: "https://example.invalid/live.ts")!
+        )
+        defer { model.stop() }
+        await model.start()
+        decoder.onLiveSourceReset?()
+        XCTAssertEqual(model.phase, .reconnecting)
+        model.handleScenePhase(.background, allowAutomaticStart: false)
+        model.handleScenePhase(.active)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while model.phase != .playing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.phase, .playing)
+        XCTAssertEqual(decoder.liveLoads, 2)
+    }
+
     func testUnavailableLiveSourceBeforeFirstFrameDoesNotRestartTheEngineRetryLadder() async throws {
         let engine = LiveEngineSpy()
         engine.liveSnapshot.firstFrameReady = false

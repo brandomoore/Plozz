@@ -188,7 +188,7 @@ cp LICENSE LICENSE-EXCEPTION.md NOTICE.md App/Resources/{LibassNotices,Libbluray
 cp "$packages/AetherEngine/LICENSE" "$licenses/AetherEngine.txt"
 cp "$packages/LibDovi/LICENSE" "$licenses/LibDovi.txt"
 cp "$sparkle/LICENSE" "$licenses/Sparkle.txt"
-ditto "$packages/FFmpegBuild/LICENSES" "$licenses/FFmpegBuild"
+ditto "$packages/FFmpegBuild-SPM/LICENSES" "$licenses/FFmpegBuild"
 git rev-parse HEAD > "$out/volume/Source-revision.txt"
 ln -s /Applications "$out/volume/Applications"
 dmg="$out/$name.dmg"

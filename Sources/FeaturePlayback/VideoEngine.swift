@@ -61,7 +61,8 @@ public protocol ScheduledASSArtworkSink: AnyObject {
 
 @MainActor
 public protocol VideoEngine: AnyObject {
-    var canChangeDolbyVisionFELConversion: Bool { get }
+    var subtitleClipRanges: [String: [Range<Double>]] { get }
+    var canChangeDolbyVisionProfile7: Bool { get }
     var canChangeVideoUpscaling: Bool { get }
     func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws
     #if canImport(UIKit)
@@ -226,7 +227,7 @@ public protocol VideoEngine: AnyObject {
 }
 
 public extension VideoEngine {
-    var canChangeDolbyVisionFELConversion: Bool { false }
+    var canChangeDolbyVisionProfile7: Bool { false }
     var canChangeVideoUpscaling: Bool { false }
     func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws {
         throw AppError.unknown("This playback route cannot change upscaling.")
@@ -241,6 +242,7 @@ public extension VideoEngine {
     var activePictureSourceID: UUID? { nil }
     func sampleActivePicture() async -> VideoActivePictureState { .unsupported }
     func stopActivePictureAnalysis() {}
+    var subtitleClipRanges: [String: [Range<Double>]] { [:] }
     var subtitlePresentationTime: TimeInterval { currentTime }
     var audioTapPresentationTime: TimeInterval { currentTime }
     func renderSubtitles(at time: TimeInterval, style: SubtitleStyle) {}

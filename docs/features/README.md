@@ -77,6 +77,9 @@ in **Settings → Sources**.
 
 ## For contributors
 
+For opt-in usage trends, run `python3 tools/insights.py --help` or open
+[Community Insights](https://plozz.app/stats/). Missing figures aren’t zero.
+
 Follow [Lauren Tan's approach](https://youtu.be/O_zcc6Xl12g?t=613):
 [describe the feature](../../.github/skills/maintain-plozz-verification/SKILL.md)
 in the viewer's words and [verify the actual task](../../.github/skills/plozz-verification/SKILL.md).

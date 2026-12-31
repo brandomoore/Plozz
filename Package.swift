@@ -270,14 +270,14 @@ let package = Package(
         // Audio shaping stays off; the host selects profile-scoped SDR upscaling.
         // Resume preroll backfill no longer opens a false native-scrub landing watch.
         // 7.66.0 includes AAC/PCE, subtitle-seek and packet-wait fixes.
-        // FEL curve folding is available for beta on-demand playback; only Mac uses engine-owned Now Playing.
+        // FEL curve folding is available for on-demand playback; only Mac uses engine-owned Now Playing.
         // Native media-selection IPC uses bounded off-main readers during media-service stalls.
         // Selective P7 conversion requires positive MEL/FEL evidence; unknown P7 keeps HDR10.
         // Buffered direct-rendering PCM supports audio-only sync correction without seeking.
         // 7.78.0 keeps Plozz's bounded native subtitle reads and gates MetalFX at tvOS 27.2.
         localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "983b6e528cdb14fb47fa0b23c43832860c891aee",
+            revision: "f9bd574606d80a753a5c731342c781aabe5f10ea",
             traits: ["DolbyVisionFelCurves", "BitstreamMediaClock"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n9.1 media libraries) and LibDovi (Dolby Vision

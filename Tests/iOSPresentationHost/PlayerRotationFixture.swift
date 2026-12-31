@@ -62,6 +62,7 @@ struct PlayerRotationFixture: View {
         SyncSetupFeatureFlag().isEnabled = false
         let model = PlozziOSAppModel()
         model.settings.playback.settings = .default
+        model.settings.playback.settings.cinemaPreviews.isEnabled = false
         model.settings.playback.settings.useCommunityMarkers = false
         model.settings.playback.settings.syncWatchAcrossServers = false
         let arguments = ProcessInfo.processInfo.arguments

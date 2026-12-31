@@ -1246,7 +1246,7 @@ struct LiveChannelOverlay: View {
             closeCard()
             focus = .timeline
         } else {
-            onClose()
+            onDismissControls()
         }
     }
     #endif

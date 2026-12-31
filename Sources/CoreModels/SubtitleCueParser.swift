@@ -40,7 +40,7 @@ public enum SubtitleCueParser {
 
     // MARK: - Byte decoding
 
-    public static func decodeText(_ data: Data) -> String? {
+    public static func decodeText(_ data: Data, language: String? = nil) -> String? {
         guard !data.isEmpty else { return nil }
         if data.starts(with: [0xEF, 0xBB, 0xBF]),
            let utf8 = String(data: data, encoding: .utf8) { return utf8 }
@@ -50,10 +50,37 @@ public enum SubtitleCueParser {
         // A few stray bytes can invalidate an otherwise UTF-8 file. Falling straight back
         // to CP1252 corrupts every valid multibyte character.
         if looksLikeUTF8(data) { return String(decoding: data, as: UTF8.self) }
+        let isoGreek = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.isoLatinGreek.rawValue)
+        ))
+        switch LanguageMatch.normalized(language) {
+        case "el":
+            return decodeGreek(data, isoGreek: isoGreek)
+        case "ru", "uk", "bg", "be", "mk":
+            if let text = String(data: data, encoding: .windowsCP1251) { return text }
+        case nil, "und":
+            let detected = NSString.stringEncoding(
+                for: data, encodingOptions: nil, convertedString: nil, usedLossyConversion: nil
+            )
+            let encoding = String.Encoding(rawValue: detected)
+            if encoding == .windowsCP1253 || encoding == isoGreek {
+                return decodeGreek(data, isoGreek: isoGreek)
+            }
+            if encoding == .windowsCP1251 { return String(data: data, encoding: encoding) }
+        default:
+            break
+        }
         for encoding: String.Encoding in [.windowsCP1252, .isoLatin1] {
             if let decoded = String(data: data, encoding: encoding) { return decoded }
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func decodeGreek(_ data: Data, isoGreek: String.Encoding) -> String? {
+        // ISO-8859-7 uses B6 for Ά; Windows-1253 decodes it as a paragraph sign.
+        let iso = data.contains(0xB6) && !data.contains { (0x80...0x9F).contains($0) }
+        return String(data: data, encoding: iso ? isoGreek : .windowsCP1253)
+            ?? String(data: data, encoding: iso ? .windowsCP1253 : isoGreek)
     }
 
     private static func looksLikeUTF8(_ data: Data) -> Bool {

@@ -213,9 +213,26 @@ struct MacProviderActionTarget {
             DroppedShowsModel.shared.setDropped(action == .dropShow, for: item)
         case .refreshMetadata:
             guard let refresher = owner.provider as? any MetadataRefreshing else { throw AppError.accessRestricted }
-            // Acceptance queues metadata work; it does not mean refreshed metadata is
-            // available.
-            try await refresher.refreshMetadata(itemID: item.id)
+            let scope = root.discoveryScope
+            let session = refresher.session
+            let current = try await refresher.refreshMetadata(itemID: item.id)
+            guard active, authorized(), owner.authorized, root.discoveryScope == scope,
+                  owner.provider.session == session else { throw AppError.accessRestricted }
+            guard current.kind == item.kind, current.locallyValidatedPlayableSource,
+                  scope.allows(accountID: owner.account.id, libraryID: current.libraryID ?? item.libraryID)
+            else { throw AppError.accessRestricted }
+            let tagged = current.taggingSource(owner.account.id)
+            let mutation = MediaItemMutation(itemIDs: [item.id], scopedItemIDs: ["\(owner.account.id):\(item.id)"],
+                                             refreshedMetadata: tagged)
+            owner.recordRefresh(mutation)
+            root.artwork.refreshed.refresh(item, from: tagged)
+            if root !== owner { owner.artwork.refreshed.refresh(item, from: tagged) }
+            owner.revision = UUID()
+            if root !== owner { root.revision = UUID() }
+            for model in owner.rowBrowsers.allObjects where model.scopeIsCurrent {
+                guard active, authorized(), owner.authorized, root.discoveryScope == scope else { throw AppError.accessRestricted }
+                await model.applyMutation(mutation)
+            }
         case .markWatchedUpToHere:
             guard let watch = owner.provider as? any WatchStateProviding else { throw AppError.accessRestricted }
             let scope = root.discoveryScope

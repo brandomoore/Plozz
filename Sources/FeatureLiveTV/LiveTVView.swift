@@ -824,6 +824,8 @@ public struct LiveTVView<PlayerContent: View>: View {
             },
             playPauseRequest: pane.playPauseRequest,
             playbackStarted: {
+                CommunityInsights.shared.record(.live)
+                CommunityInsights.shared.source(ProviderKind(rawValue: prepared.channel.source.rawValue))
                 if multiview.isEnabled {
                     multiview.confirmWatching(pane.id, preparedID: prepared.id)
                 } else {

@@ -12,24 +12,27 @@ final class PlaybackOptionsHostedTests: XCTestCase {
     func testFELConversionRowUsesNativeFocusAndUpdatesSelection() async throws {
         try await withPanel { probe, _, window in
             let originalItemCount = try DetailTintFocusProbe.nativeFocusItems(in: window).count
-            probe.model.felConversion.isAvailable = true
+            probe.model.profile7.isAvailable = true
             try await self.waitUntil {
                 try DetailTintFocusProbe.nativeFocusItems(in: window).count > originalItemCount
             }
             probe.request(.row(3))
             try await self.waitUntil { probe.focus == .row(3) }
             try await Task.sleep(for: .milliseconds(350))
-            try self.assertFocusedText("P7 FEL → P8.1 conversion", in: window)
+            try self.assertFocusedText("Dolby Vision Profile 7", in: window)
             let rows = PlaybackOptionsPane.rows(
                 model: probe.model, zoom: probe.model.videoZoom,
-                actions: .init(setDolbyVisionFELConversion: { probe.model.felConversion.isEnabled = $0 }),
+                actions: .init(setDolbyVisionProfile7: { probe.model.profile7.selection = $0 }),
                 openScreen: { _ in }
             )
             let row = try XCTUnwrap(rows.first { $0.slot == 3 })
-            guard case let .toggle(isOn, flip) = row.kind else { return XCTFail("Expected a native toggle row") }
-            XCTAssertTrue(isOn)
-            flip()
-            XCTAssertFalse(probe.model.felConversion.isEnabled)
+            guard case let .choice(_, prev, next) = row.kind else { return XCTFail("Expected a mode choice") }
+            next()
+            XCTAssertEqual(probe.model.profile7.selection, .standard)
+            next()
+            XCTAssertEqual(probe.model.profile7.selection, .hdr10)
+            prev()
+            XCTAssertEqual(probe.model.profile7.selection, .standard)
             try await Task.sleep(for: .milliseconds(100))
             self.attach(window, name: "FEL conversion playback override")
         }

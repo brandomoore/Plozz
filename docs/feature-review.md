@@ -41,10 +41,9 @@ tools/feature-shots.py appearance --only iphone ipad --device iphone="$PHONE" --
 Use the [warm probe prerequisites](agent-device-debugging.md#fast-commands)
 plus Pillow. Select Xcode with `DEVELOPER_DIR`; Duo requires the iOS 27.1+
 SDK and a compatible Duo runtime. Use `--regen` the first time after adding
-fixture files. Without `--device`, each missing destination gets a fresh
-owned simulator that is shut down and deleted on exit. Provide explicitly
-owned, booted simulator UUIDs to avoid repeated boots. Fresh simulators boot
-one at a time to limit contention. Direct mobile targets still share one
+fixture files. Local runs reuse pooled simulators and quit the fixture host
+on exit. Set `PLOZZ_SIM_POOL=0` for disposable simulators, or pass `--device`
+with an owned, booted simulator UUID. Direct mobile targets share one
 build and can capture in parallel. Mobile swipes and Duo taps/toggles select XCTest
 up front; these cost more and can miss intermediate animation frames
 while XCTest waits for an action to finish. Mac renders standalone views

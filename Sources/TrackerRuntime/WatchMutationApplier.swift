@@ -46,6 +46,8 @@ public struct AppShellWatchMutationApplier: WatchMutationAuthorizationEnforcing 
     private let indexedAccountIDs: @Sendable () -> Set<String>
     private let maxIdentityExpansionAttempts: Int
     private let searchDeadline: TimeInterval
+    private let now: @Sendable () -> Date
+    private static let delayedProgressAge: TimeInterval = 60
 
     public init(
         isActive: @escaping @Sendable () async -> Bool = { true },
@@ -73,7 +75,8 @@ public struct AppShellWatchMutationApplier: WatchMutationAuthorizationEnforcing 
         indexedSources: @escaping @Sendable ([MediaIdentity], MediaItemKind?, String?, Int?, Set<String>) -> [IndexedSource] = { _, _, _, _, _ in [] },
         indexedAccountIDs: @escaping @Sendable () -> Set<String> = { [] },
         maxIdentityExpansionAttempts: Int = 12,
-        searchDeadline: TimeInterval = 4
+        searchDeadline: TimeInterval = 4,
+        now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.isActive = isActive
         self.validateServerScope = validateServerScope
@@ -93,6 +96,7 @@ public struct AppShellWatchMutationApplier: WatchMutationAuthorizationEnforcing 
         self.indexedAccountIDs = indexedAccountIDs
         self.maxIdentityExpansionAttempts = maxIdentityExpansionAttempts
         self.searchDeadline = searchDeadline
+        self.now = now
     }
 
     public func requireServerScope(_ scope: WatchMutationServerScope) async throws {
@@ -116,8 +120,11 @@ public struct AppShellWatchMutationApplier: WatchMutationAuthorizationEnforcing 
     }
 
     public func serverPlaybackSupersedes(_ mutation: WatchMutation, on target: WatchMutationTarget) async throws -> Bool {
-        guard mutation.clearResume, mutation.resumePosition == nil,
-              mutation.isExplicitReset || mutation.played != true || mutation.attempts > 0,
+        let isReset = mutation.clearResume && mutation.resumePosition == nil
+            && (mutation.isExplicitReset || mutation.played != true || mutation.attempts > 0)
+        let isDelayedProgress = mutation.resumePosition != nil && mutation.played == nil
+            && now().timeIntervalSince(mutation.capturedAt) >= Self.delayedProgressAge
+        guard isReset || isDelayedProgress,
               mutation.kind == .movie || mutation.kind == .episode || mutation.kind == .video else { return false }
         guard await isActive() else { throw AppError.serverUnreachable }
         try await WatchMutationDeliveryAuthorization.check()
@@ -136,7 +143,8 @@ public struct AppShellWatchMutationApplier: WatchMutationAuthorizationEnforcing 
             throw AppError.invalidResponse
         }
         let observed = mutation.observedLastPlayedAt[target.id] ?? .distantPast
-        return (current.lastPlayedAt ?? .distantPast) > max(mutation.capturedAt, observed)
+        let allowance = isDelayedProgress ? Self.delayedProgressAge : 0
+        return (current.lastPlayedAt ?? .distantPast) > max(mutation.capturedAt.addingTimeInterval(allowance), observed)
     }
 
     private func scopedProvider(for accountID: String) async -> (any MediaProvider)? {

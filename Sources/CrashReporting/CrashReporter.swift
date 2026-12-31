@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 
 public struct CrashReportContext: Sendable {
@@ -147,6 +148,7 @@ public final class CrashReportingController {
     }
 
     public func apply(enabled: Bool, context: CrashReportContext) {
+        CommunityInsights.shared.setActive(isConfigured && enabled)
         guard isConfigured else { return }
         if enabled {
             if reporter.isActive {

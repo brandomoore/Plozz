@@ -531,7 +531,7 @@ final class SubtitleLineRenderingTests: XCTestCase {
         A downloaded subtitle that stays on screen.
         """
         model.loadPrimary(SubtitleCueParser.parse(srt, id: 900_000))
-        model.tick(5)
+        model.tick(4_205, elapsed: 5)
         model.updateLiveCues(bitmapCues)
         XCTAssertEqual(model.primary.first?.text, "A downloaded subtitle that stays on screen.")
 

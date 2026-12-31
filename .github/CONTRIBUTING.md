@@ -9,8 +9,9 @@ Plozz is a free, open source media client for Apple TV, iPhone, iPad and Mac.
 - Submit one bug fix, feature, or refactor with its tests and documentation.
   Split independently useful changes; leave unrelated cleanup, formatting,
   dependency upgrades, and features for separate PRs.
-- [Keep changes small](../AGENTS.md#keep-changes-small). The same code and
-  comment standards apply to human and agent contributions.
+- Apply the [product principles](../AGENTS.md#product-principles) and
+  [keep changes small](../AGENTS.md#keep-changes-small). The same standards
+  apply to human and agent contributions.
 - Add regression tests that fail without the fix, including relevant failure
   and cancellation paths. Build and test affected platforms and sources using
   the [smallest meaningful checks](#tests).
@@ -208,8 +209,8 @@ PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationTests test
   -only-testing:PlozziOSPresentationTests/LibraryNavigationTests
 ```
 
-The wrapper generates a missing project. Pass `--regen` after project inputs
-or source paths change. Debug app and hosted test builds reuse
+The wrapper regenerates a missing project or stale workspace package lock.
+Pass `--regen` for other project input or source path changes. Debug app and hosted test builds reuse
 `.build/xcbuild/<platform>-debug` inside this checkout, including the private
 SwiftPM checkout. iPhone and iPad simulators share the iOS build. Each test
 run gets its own `.build/xcresults` directory. Xcode still checks inputs and
@@ -338,7 +339,10 @@ stay thin. Start with the relevant owner:
 | Metadata, ratings, tracking | [MetadataKit](../Sources/MetadataKit/README.md), [RatingsService](../Sources/RatingsService/README.md), [TraktService](../Sources/TraktService/README.md), [WetrakrService](../Sources/WetrakrService/README.md), [CoreTrackerAuth](../Sources/CoreTrackerAuth/README.md) |
 | Downloads and Top Shelf | [MediaDownloads](../Sources/MediaDownloads/README.md), [TopShelfKit](../Sources/TopShelfKit/README.md) |
 
-Keep cross-view/platform state in core or runtime modules, not app shells.
+Give a product rule one owner in core or runtime. For example, share which
+copy Play selects, not how a viewer selects it. Keep OS services and UI at
+the edges. Prefer portable rules, but don't add abstractions for hypothetical
+ports or force unlike native interactions through one component.
 
 ## Coding norms
 

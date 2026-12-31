@@ -181,12 +181,18 @@ struct MacLosslessAudioPreference: View {
 struct MacVideoPreferences: View {
     @Bindable var playback: PlaybackSettingsModel
     @AppStorage(PlaybackReadAheadStore.storageKey) private var readAhead = PlaybackReadAhead.default
+    @AppStorage(HDR10PlusConversion.storageKey) private var convertHDR10Plus = false
 
     var body: some View {
         MacSettingsSection(title: PlaybackFormSection.video.title, systemImage: "video") {
             Picker("Video upscaling", selection: $playback.settings.videoUpscaling) {
                 ForEach(VideoUpscaling.allCases, id: \.self) { Text($0.title).tag($0) }
             }.macSetting("video-upscaling")
+            Picker("Dolby Vision Profile 7", selection: $playback.settings.dolbyVisionProfile7) {
+                ForEach(DolbyVisionProfile7Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.macSetting("dolby-vision-profile7")
+            Toggle("Convert HDR10+ to Dolby Vision", isOn: $convertHDR10Plus)
+                .macSetting("hdr10-plus-conversion")
             Picker("Video buffer", selection: $readAhead) {
                 ForEach(PlaybackReadAhead.allCases, id: \.self) { Text($0.title).tag($0) }
             }.macSetting("read-ahead")

@@ -52,13 +52,13 @@ public enum CrashDiagnostics {
             return .failed
         }
         #if canImport(Sentry)
-        guard SentrySDK.isEnabled else { return .failed }
+        guard SentrySDK.isEnabled, hasCurrentConsent else { return .failed }
         let scope = DiagnosticExportScope()
         let playbackJournal = await PlaybackDiagnosticJournal.shared.export(scope: scope)
         return await DiagnosticDelivery.shared.confirm { reportID, feedbackID in
             send(
                 note: note,
-                isEnabled: SentrySDK.isEnabled,
+                isEnabled: SentrySDK.isEnabled && hasCurrentConsent,
                 issue: issue,
                 episodeRail: episodeRail,
                 activity: { PlozzLog.activityExport(scope: scope) },
@@ -86,6 +86,11 @@ public enum CrashDiagnostics {
     }
 
     #if canImport(Sentry)
+    @MainActor
+    private static var hasCurrentConsent: Bool {
+        CrashReportingSettingsStore().load().authorizesSharing
+    }
+
     @MainActor
     static func send(
         note: String?,
@@ -188,7 +193,7 @@ public enum CrashDiagnostics {
     @MainActor
     public static var isAvailable: Bool {
         #if canImport(Sentry)
-        return SentrySDK.isEnabled
+        return SentrySDK.isEnabled && hasCurrentConsent
         #else
         return false
         #endif

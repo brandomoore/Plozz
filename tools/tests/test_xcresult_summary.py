@@ -218,6 +218,8 @@ PARALLEL=NO
 PACKAGE_RESOLUTION_ARGS=(-disableAutomaticPackageResolution)
 LEAN_SETTINGS=(ONLY_ACTIVE_ARCH=YES)
 PLOZZ_SIM_ID=fixture
+TEST_DESTINATION="platform=tvOS Simulator,id=$PLOZZ_SIM_ID"
+PLOZZ_TEST_LAUNCHER=xcode
 PLOZZ_DERIVED_DATA="$FIXTURE_ROOT/derived"
 PLOZZ_TEST_RESULTS_DIR="$FIXTURE_ROOT/results"
 PLOZZ_HANG_SECS="$FIXTURE_TEST_LIMIT"
@@ -235,7 +237,8 @@ plozz_run_in_host_build_slot() { "$@"; }
             ["/bin/bash", "-c", script], cwd=ROOT, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             start_new_session=True, env={
-                **os.environ, "PATH": f"{binaries}:{os.environ['PATH']}",
+                **{k: v for k, v in os.environ.items() if not k.startswith("APPLE_BUILD_LEASE_")},
+                "PATH": f"{binaries}:{os.environ['PATH']}",
                 "FIXTURE_ROOT": str(self.root), "FIXTURE_SUMMARY": str(self.path),
                 "FIXTURE_FINALIZES": "1" if finalizes else "0",
                 "FIXTURE_BUILD_EXIT": str(build_exit),
@@ -276,6 +279,8 @@ plozz_run_in_host_build_slot() { "$@"; }
         self.assertEqual(len(calls), 2)
         self.assertTrue(calls[0].startswith("build-for-testing -scheme Fixture"))
         self.assertTrue(calls[1].startswith("test-without-building -xctestrun "))
+        for call in calls:
+            self.assertIn("-destination platform=tvOS Simulator,id=fixture", call)
         self.assertNotIn("-scheme", calls[1])
         self.assertNotIn("-derivedDataPath", calls[1])
         self.assertIn("-only-testing:FeatureProfilesTests", calls[1])

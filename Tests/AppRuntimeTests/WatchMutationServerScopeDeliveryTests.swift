@@ -6,6 +6,42 @@ import XCTest
 
 @MainActor
 final class WatchMutationServerScopeDeliveryTests: XCTestCase {
+    func testMetadataRefreshUsesLibraryKeyAndDiscardsRevokedViewerResponse() async throws {
+        let fixture = try fixture()
+        try await fixture.activate("a")
+        let session = try XCTUnwrap(fixture.accounts.provider(forAccountID: "plex")?.session)
+        let original = MediaItem(id: "global", title: "Original", kind: .movie,
+                                 locallyValidatedPlayableSource: false, sourceAccountID: "plex")
+        let source = MediaSourceRef(accountID: "plex", itemID: "local", libraryID: "movies", kind: .movie)
+        for revoked in [false, true] {
+            let gate = ServerViewerResolutionGate()
+            let provider = ServerViewerProvider(session: session, receipts: fixture.receipts,
+                series: MediaItem(id: "local", title: "Current", kind: .movie), refreshGate: gate)
+            var generation: Int? = 1
+            let coordinator = MediaItemActionCoordinator(
+                providerResolver: { _ in provider }, providerCapabilityResolver: { _ in (true, true, true) },
+                additionalSources: { _ in [source] }, primaryAccountID: { "plex" },
+                crossServerWatchSyncEnabled: { false },
+                refreshGeneration: { account, library in account == "plex" && library == "movies" ? generation : nil },
+                enqueueWatchMutation: { _ in XCTFail("Refresh wrote history") })
+            let received = expectation(description: "Only an authorized viewer receives metadata")
+            received.isInverted = revoked
+            let observer = NotificationCenter.default.addObserver(forName: .mediaItemDidMutate, object: nil, queue: nil) { note in
+                guard let mutation = MediaItemMutation.from(note), mutation.refreshedMetadata?.id == "local" else { return }
+                XCTAssertEqual(mutation.applied(to: original).title, "Current")
+                received.fulfill()
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            coordinator.perform(.refreshMetadata, on: original, context: .none)
+            await gate.waitUntilPaused()
+            if revoked { generation = nil }
+            await gate.open()
+            await fulfillment(of: [received], timeout: revoked ? 0.2 : 3)
+            generation = nil
+            XCTAssertFalse(coordinator.actions(for: original, context: .none).contains(.refreshMetadata))
+        }
+    }
+
     func testTrackerOnlySeasonSeriesAndThroughWriteOnlySelectedEpisodes() async throws {
         let fixture = try fixture()
         try await fixture.activate("a")
@@ -308,13 +344,14 @@ private actor EpisodeTrackerRecorder: WatchMutationAuthorizationEnforcing {
     }
 }
 
-private struct ServerViewerProvider: MediaProvider, WatchStateProviding, ResumeStateWriting {
+private struct ServerViewerProvider: MetadataRefreshing, WatchStateProviding, ResumeStateWriting {
     let kind = ProviderKind.plex
     let session: UserSession
     let receipts: ServerViewerReceipts
     var trackerWatchHistory: TrackerWatchHistory?
     var series: MediaItem?
     var rows: [String: [MediaItem]] = [:]
+    var refreshGate: ServerViewerResolutionGate?
     func setPlayed(_ played: Bool, itemID: String) async throws {
         await receipts.record("\(session.accessToken):played")
     }
@@ -325,6 +362,7 @@ private struct ServerViewerProvider: MediaProvider, WatchStateProviding, ResumeS
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem {
+        await refreshGate?.pauseOnce()
         guard let series, series.id == id else { throw AppError.notFound }
         return series
     }

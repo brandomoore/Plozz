@@ -218,7 +218,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
 
     public func applyMutation(_ mutation: MediaItemMutation) async {
         guard isCurrent() else { invalidate(); return }
-        if trackerOnly {
+        if trackerOnly, mutation.refreshedMetadata == nil {
             guard let favorite = mutation.favorite else { return }
             mutations.append(.init(itemIDs: mutation.itemIDs, scopedItemIDs: mutation.scopedItemIDs, favorite: favorite))
         } else {

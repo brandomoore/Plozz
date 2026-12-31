@@ -845,8 +845,8 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
         XCTAssertNil(url.query)
         XCTAssertFalse(user.isEmpty)
 
-        if app.buttons["Don't Share"].waitForExistence(timeout: 3) {
-            app.buttons["Don't Share"].tap()
+        if app.buttons["diagnostics-consent-decline"].waitForExistence(timeout: 3) {
+            app.buttons["diagnostics-consent-decline"].tap()
         }
         let provider = app.buttons["Emby"]
         XCTAssertTrue(provider.waitForExistence(timeout: 10))

@@ -31,6 +31,12 @@ On Apple TV, iPhone or iPad, hold **Play**, open the menu and select
 the extra. Check that the extra plays, not the main movie. Stop and use
 ordinary **Play**. The main feature should start without the menu.
 
+With an SRT beside a matching M2TS file in `BDMV/STREAM`, open **Subtitles**
+in **Play video**. Check that the track appears for a playlist containing
+that clip, but not for a different video that doesn't use it. A line five
+seconds into the second clip should appear five seconds after that clip
+starts, not five seconds after the movie starts.
+
 These fixtures check [remote](../../.github/skills/plozz-verification/tv.md#focushost)
 and touch input, not a real disc’s contents:
 

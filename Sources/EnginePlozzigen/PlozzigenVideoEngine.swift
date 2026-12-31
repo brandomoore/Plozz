@@ -72,6 +72,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var liveSourceResetCancellable: AnyCancellable?
 
     public var currentTime: TimeInterval { engine.currentTime }
+    public var subtitleClipRanges: [String: [Range<Double>]] {
+        engine.selectedDiscTitle?.subtitleClipRanges ?? [:]
+    }
     public var audioTapPresentationTime: TimeInterval { engine.sourceTime }
     public var subtitlePresentationTime: TimeInterval {
         if usesNativeSubtitleCues, let time = engine.currentAVPlayer?.currentTime().seconds, time.isFinite {
@@ -383,7 +386,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         hasAudio && canReanchor && (route == .software || (route == .loopback && canReload))
     }
 
-    private var allowsFELConversionOverride = false
+    private var allowsProfile7Override = false
     private var allowsVideoUpscalingOverride = false
 
     public var canChangeVideoUpscaling: Bool {
@@ -424,10 +427,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         }
     }
 
-    public var canChangeDolbyVisionFELConversion: Bool {
-        allowsFELConversionOverride && AppReleaseChannel.current.isBeta
-            && AEEngine.OptionalComponent.dolbyVisionFelCurves.isBuiltIn
-            && engine.sourceDolbyVisionEnhancementLayerType == "FEL" && engine.videoRoute != .remoteBypass
+    public var canChangeDolbyVisionProfile7: Bool {
+        allowsProfile7Override && engine.sourceDVProfile == 7 && engine.videoRoute != .remoteBypass
     }
 
     deinit {
@@ -461,6 +462,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let engine: AEEngine
     private let networkFileResolver: (any MediaTransportNetworkFileResolving)?
     private let authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
+    private var openedGrant: (locator: AuthenticatedHTTPPlaybackLocator, url: URL)?
     private let readAheadPreference: @MainActor () -> PlaybackReadAhead
     private let liveBufferPreference: @MainActor () -> LivePlaybackBuffer
     private let usesSystemLiveVideoPresentation: Bool
@@ -681,7 +683,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         }
         nextFrameSelection = nil
         #endif
-        allowsFELConversionOverride = Self.supportsFELConversion(for: request)
+        allowsProfile7Override = request.supportsDolbyVisionConversion
         allowsVideoUpscalingOverride = Self.supportsVideoUpscalingChanges(for: request)
         #if canImport(DiscNavigation) && canImport(UIKit)
         let outgoingDisc = discSession
@@ -923,6 +925,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     if locator.purpose == .mediaStream, !request.item.isTrailer {
                         PlaybackFileWarmer.shared.playbackWillOpen(url)
                     }
+                    openedGrant = (locator, url)
                     resolvedURL = url
                 } else {
                     resolvedURL = request.streamURL
@@ -1116,7 +1119,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         resetFrameArtwork()
         nextFrameSelection = nil
         #endif
-        allowsFELConversionOverride = false
+        allowsProfile7Override = false
         serverRenditionAudio = nil
         chapters = []
         streamingFailure = nil
@@ -1284,6 +1287,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginOutputLoad() async -> UUID? {
+        openedGrant = nil
         preparingDiscResume = false
         resetVolumeBoost()
         allowsVideoUpscalingOverride = false
@@ -1354,11 +1358,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         #endif
     }
 
-    nonisolated static func supportsFELConversion(for request: PlaybackRequest) -> Bool {
-        !request.suppressOrdinaryWatchReporting && request.externalAudioURL == nil
-            && request.discPlayback != .openMenu
-    }
-
     func onDemandLoadOptions(
         for request: PlaybackRequest, outputPolicy: LiveChannelOutputPolicy = .init()
     ) -> LoadOptions {
@@ -1373,8 +1372,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         }
         var options = Self.onDemandLoadOptions(
             losslessAudioEnabled: losslessAudioPreference(),
-            dolbyVisionFELConversion: request.dolbyVisionFELConversion
-                && Self.supportsFELConversion(for: request),
             videoUpscaling: request.discPlayback == .openMenu || request.externalAudioURL != nil
                 ? .off : request.videoUpscaling ?? ContentClassifier.videoUpscaling(
                     videoUpscalingPreference(), for: request.item
@@ -1390,12 +1387,18 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             options.configureHDMI(request.hdmiAudioPassthrough)
         }
         #endif
+        if request.supportsDolbyVisionConversion, outputPolicy.isAudible,
+           !outputPolicy.sharesAudioSession, !outputPolicy.suppressesDisplayMatching {
+            options.applyDolbyVision(
+                request.dolbyVisionProfile7,
+                convertHDR10Plus: UserDefaults.standard.bool(forKey: HDR10PlusConversion.storageKey)
+            )
+        }
         return options
     }
 
     nonisolated static func onDemandLoadOptions(
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
-        dolbyVisionFELConversion: Bool = false,
         videoUpscaling: PlaybackVideoUpscaling = .init(.default),
         outputPolicy: LiveChannelOutputPolicy = .init(),
         readAhead: PlaybackReadAhead = .default
@@ -1408,11 +1411,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         options.generatesBackgroundScrubPreviews = false
         options.objectAudioRendering = .off
         options.readsContainerAttachmentsAtOpen = true
-        options.preferDualLayerDolbyVision = false
-        let convertsFEL = dolbyVisionFELConversion && AppReleaseChannel.current.isBeta
-            && AEEngine.OptionalComponent.dolbyVisionFelCurves.isBuiltIn
-        options.foldsDolbyVisionFEL = convertsFEL
-        options.dolbyVisionHandling = convertsFEL ? .profile7KnownLayers : .profile7MELOnly
+        options.applyDolbyVision(nil, convertHDR10Plus: false)
         applyVideoUpscaling(videoUpscaling, to: &options)
         options.applyReadAhead(readAhead)
         applyLiveOutputPolicy(outputPolicy, to: &options)
@@ -1720,6 +1719,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             return
         }
         let generation = outputLoadGeneration
+        // Aether reopens the URL it was given, including a token that expired during sleep.
+        if let openedGrant, let authenticatedHTTPResolver {
+            let current = try await authenticatedHTTPResolver.resolve(openedGrant.locator)
+            guard outputLoadGeneration == generation else { throw CancellationError() }
+            guard current == openedGrant.url else { throw AppError.unauthorized }
+        }
         let policy = liveOutputPolicy
         outputLoadInProgress = true
         defer {
@@ -1830,7 +1835,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         resetFrameArtwork()
         nextFrameSelection = nil
         #endif
-        allowsFELConversionOverride = false
+        allowsProfile7Override = false
         allowsVideoUpscalingOverride = false
         #if canImport(DiscNavigation) && canImport(UIKit)
         discSession?.stop()
@@ -2755,7 +2760,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.syncTracks() }
             .store(in: &cancellables)
-        engine.$subtitleTracks
+        engine.$subtitleTracks.combineLatest(engine.$selectedDiscTitle)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.synchronizeNativeSubtitleOutput()

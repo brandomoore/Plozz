@@ -241,6 +241,7 @@ public final class PlayerViewModel {
     @ObservationIgnored private var diagnosticFailure: PlaybackDiagnosticJournal.Failure?
     @ObservationIgnored private var diagnosticPhase: PlaybackDiagnosticJournal.Phase?
     @ObservationIgnored private var diagnosticFirstFrameAttempt: UUID?
+    @ObservationIgnored package private(set) var presentedMainFeature = false
     @ObservationIgnored private var diagnosticServerAttempts: [String: UUID] = [:]
     @ObservationIgnored private let diagnosticJournal: PlaybackDiagnosticJournal
     /// Selected version ID (Jellyfin MediaSourceId or Plex Media ID), not the title ID. Nil
@@ -257,7 +258,7 @@ public final class PlayerViewModel {
     private let audioPolicy: AudioPolicy
     private let playbackSettings: PlaybackSettings
     public var volumeBrightnessGesturesEnabled: Bool { playbackSettings.volumeBrightnessGestures }
-    @ObservationIgnored private var dolbyVisionFELOverride: Bool?
+    @ObservationIgnored private var dolbyVisionProfile7Override: DolbyVisionProfile7Mode?
     @ObservationIgnored private var videoUpscalingOverride: VideoUpscaling?
     @ObservationIgnored private(set) var videoUpscalingTask: Task<Void, Never>?
 
@@ -306,11 +307,11 @@ public final class PlayerViewModel {
         controls.upscaling.error = nil
     }
 
-    public func setDolbyVisionFELConversion(_ enabled: Bool) {
-        guard !didStop, phase == .ready, controls.felConversion.isAvailable,
-              controls.felConversion.isEnabled != enabled else { return }
-        dolbyVisionFELOverride = enabled
-        controls.felConversion.isEnabled = enabled
+    public func setDolbyVisionProfile7(_ selection: DolbyVisionProfile7Mode) {
+        guard !didStop, phase == .ready, controls.profile7.isAvailable,
+              controls.profile7.selection != selection else { return }
+        dolbyVisionProfile7Override = selection
+        controls.profile7.selection = selection
         restartStreamingRendition()
     }
 
@@ -908,7 +909,7 @@ public final class PlayerViewModel {
         }
         engine.onSubtitleCues = { [weak self] cues in
             guard let self, self.engineToken == callbackEngineToken else { return }
-            self.liveSubtitles.tick(self.engine.subtitlePresentationTime)
+            self.liveSubtitles.tick(engine: self.engine)
             self.liveSubtitles.updateLiveCues(cues)
             #if DEBUG
             if self.subtitleController.selectedSubtitleTrackID != nil {
@@ -920,7 +921,7 @@ public final class PlayerViewModel {
         // secondary live feed is active.
         engine.onSecondarySubtitleCues = { [weak self] cues in
             guard let self, self.engineToken == callbackEngineToken else { return }
-            self.liveSubtitles.tick(self.engine.subtitlePresentationTime)
+            self.liveSubtitles.tick(engine: self.engine)
             self.liveSubtitles.updateSecondaryLiveCues(cues)
             if self.subtitleController.selectedSecondarySubtitleTrackID != nil {
                 self.controls.secondarySubtitleStatus = .loaded(cueCount: cues.count)
@@ -2010,11 +2011,12 @@ public final class PlayerViewModel {
         request.hdmiAudioPassthrough = engineKind == .plozzigen && !isCinemaPreview
             ? HDMIAudioPassthrough.load() : .off
         #endif
-        request.dolbyVisionFELConversion = dolbyVisionFELOverride ?? playbackSettings.dolbyVisionFELConversion
+        let profile7 = dolbyVisionProfile7Override ?? playbackSettings.dolbyVisionProfile7
+        request.dolbyVisionProfile7 = profile7
         cancelVideoUpscalingChange()
         request.videoUpscaling = PlaybackVideoUpscaling(videoUpscalingOverride ?? playbackSettings.videoUpscaling)
-        controls.felConversion.isEnabled = request.dolbyVisionFELConversion
-        controls.felConversion.isAvailable = false
+        controls.profile7.selection = profile7
+        controls.profile7.isAvailable = false
         dynamicRangeLoadGeneration &+= 1
         let rangeLoadGeneration = dynamicRangeLoadGeneration
         resumeRewindTarget = nil
@@ -2131,7 +2133,7 @@ public final class PlayerViewModel {
         controls.engineCapabilities = engine.capabilities
         controls.upscaling.isAvailable = engine.canChangeVideoUpscaling
         controls.upscaling.selection = videoUpscalingOverride ?? playbackSettings.videoUpscaling
-        controls.felConversion.isAvailable = engine.canChangeDolbyVisionFELConversion
+        controls.profile7.isAvailable = engine.canChangeDolbyVisionProfile7
         if engine.capabilities.contains(.playbackSpeed) {
             controls.playbackSpeed = min(controls.playbackSpeed, engine.maximumPlaybackSpeed)
             engine.setPlaybackSpeed(controls.playbackSpeed)
@@ -2477,8 +2479,7 @@ public final class PlayerViewModel {
     }
     #endif
 
-    /// Recover the existing playback session and pause intent, without a fresh provider
-    /// resolution or duplicate lifecycle report.
+    /// Negotiates a new session only when the existing one can't be reopened.
     public func resumeAfterBackground() async {
         #if os(iOS)
         automaticPiP.cancel()
@@ -2874,7 +2875,7 @@ public final class PlayerViewModel {
             )
             if let request { await releaseStreamingSession(request, reason: .requested) }
             guard !isCinemaPreview else { return }
-            if suppressesShellProgress {
+            if suppressesShellProgress || progressReporter.wasPlayedElsewhere {
                 onPlaybackStoppedWithoutProgress()
             } else {
                 onPlaybackStopped(finalPosition, finishedAtCredits ? 100 : percent)
@@ -2914,7 +2915,9 @@ public final class PlayerViewModel {
         player.map(ObjectIdentifier.init)
     }
 
-    public var availableSubtitleTracks: [MediaTrack] { request?.subtitleTracks ?? [] }
+    public var availableSubtitleTracks: [MediaTrack] {
+        subtitleController.availableProviderSubtitles
+    }
     public var availableAudioTracks: [MediaTrack] { request?.audioTracks ?? [] }
 
     public var isTranscoding: Bool { request?.isTranscoding ?? false }
@@ -3176,7 +3179,7 @@ extension PlayerViewModel: RemoteSubtitleAcquisitionHost {
         guard let request, !didStop, phase == .ready, !OfflineMode.shared.isEnabled,
               request.burnedInSubtitleTrackID == nil, !subtitleController.viewerChangedSubtitleThisSession,
               rememberedSubtitle(for: request.item) != .off else { return false }
-        return !(request.subtitleTracks + engine.subtitleTracks).hasSuitableSubtitle(
+        return !(availableSubtitleTracks + engine.subtitleTracks).hasSuitableSubtitle(
             forLanguage: language, mode: mode, hearingImpairedPreference: preference.hearingImpaired
         )
     }
@@ -3518,6 +3521,10 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
         if !isCinemaPreview { startAutoSubtitleDownloadIfNeeded(request: request) }
         guard diagnosticFirstFrameAttempt != diagnosticAttempt else { return }
         diagnosticFirstFrameAttempt = diagnosticAttempt
+        if !isCinemaPreview && !presentedMainFeature {
+            presentedMainFeature = true
+            CommunityInsights.shared.playback(request, provider: provider)
+        }
         refreshDiagnosticOutputFacts()
         recordPlayback(.firstFrame, position: engine.isPlaybackPositionReady ? engine.currentTime : nil)
     }
@@ -3588,7 +3595,11 @@ extension PlayerViewModel: ForegroundReloadCoordinatorHost {
     }
 
     func reloadFail(_ error: AppError) {
-        handoffSetPhase(.failed(error))
+        let position = foregroundReload.preservedPosition ?? reloadPosition
+        let forceTranscode = request?.isTranscoding == true && engineHandoff.hasUsedServerTranscodeFallback
+        streamingMediaSourceID = currentMediaSourceID
+        engineHandoff.resetFallbackState()
+        restartStreamingRendition(forceTranscode: forceTranscode, resumeOverride: position)
     }
 }
 

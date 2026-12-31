@@ -1020,7 +1020,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             subtitleTracks = []
         } else if disc != nil {
             subtitleTracks = try await playbackSource.discoverSidecarSubtitles(
-                forVideoRelPath: ShareBluRayFolder.classificationPath(relPath)
+                forVideoRelPath: relPath
             )
         } else {
             subtitleTracks = try await playbackSource.discoverSidecarSubtitles(

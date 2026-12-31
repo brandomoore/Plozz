@@ -131,6 +131,27 @@ final class ShareProviderLocatorTests: XCTestCase {
         XCTAssertTrue(Set(listed).isDisjoint(with: denied))
     }
 
+    func testDiscSubtitlesMatchStreamClips() async throws {
+        let index = try RemoteFileEntry(relativePath: "BDMV/index.bdmv", kind: .file, size: 40)
+        let files = try ["00001.m2ts", "00001.el.srt", "00002.en.srt"].map {
+            try RemoteFileEntry(relativePath: "BDMV/STREAM/\($0)", kind: .file, size: 40)
+        }
+        let filesystem = LocatorFakeFileSystem(
+            statEntry: index, fileContents: Data("1\n00:00:01,000 --> 00:00:02,000\nHello\n".utf8),
+            directoryTree: [
+                "": [], "BDMV": [try RemoteFileEntry(relativePath: "BDMV/STREAM", kind: .directory)],
+                "BDMV/STREAM": files
+            ]
+        )
+        let provider = makeProvider(stat: index, fileSystem: filesystem)
+        addTeardownBlock { await provider.teardown() }
+        let tracks = try await provider.subtitleTracks(context: .init(
+            itemID: "f:BDMV/index.bdmv", mediaSourceID: index.relativePath
+        ))
+        XCTAssertEqual(tracks.map(\.language), ["el"])
+        XCTAssertEqual(tracks.map(\.discClipID), ["00001"])
+    }
+
     func testOfflineSubtitlesMatchExactVideoAndPreserveFlags() async throws {
         let video = try RemoteFileEntry(relativePath: "movie.mkv", kind: .file, size: 100, strongETag: "\"a\"")
         let own = try RemoteFileEntry(relativePath: "movie.en.forced.sdh.srt", kind: .file, size: 40)

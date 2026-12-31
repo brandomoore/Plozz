@@ -131,6 +131,24 @@ focus. Inspect the shared host's request and the new page's first render.
 If each move is slow even after data loads, look for focus-map and occlusion
 work. A lazy SwiftUI layout doesn't guarantee a small native focus search.
 
+## Interaction response
+
+Target **p95 ≤ 50 ms** from input to the first displayed frame that responds
+to it. For example, time Select to visible feedback on Play, then separately
+time Select to the first video frame. Confirm the right title actually plays.
+
+Use a recording showing both input and display, or a trace with both events
+on one clock. Compare the same action, device, refresh rate and load before
+and after. Keep cold and warm runs separate. Report the sample count, p95
+and p99 (one-based rank `ceil(n × percentile / 100)` in ascending order).
+With fewer than 100 samples, p99 is just the maximum. Investigate outliers
+and count dropped inputs as failures, not missing samples.
+
+If the endpoints or timing resolution can't establish the target, say so.
+Neither probe command duration nor [lab](performance-lab.md) workload medians
+measure input latency.
+Check motion separately at the display's refresh rate.
+
 ## Presented-frame hitch measurements
 
 Separate remote command time, app receipt, focus change and visible movement.
