@@ -20,8 +20,8 @@ local user token, not the cloud login.
 ## Plex Home
 
 A shared server's library token can work there and fail at plex.tv. Use
-the linked account token for Home membership and the server token for
-browsing. A rejected roster is not an empty Home. Relinking the account
+the linked account token for Home membership and every other plex.tv
+request, such as Watchlist, and the server token for browsing. A rejected roster is not an empty Home. Relinking the account
 does not authorize entry as its owner.
 
 Only Plex's explicit `protected` field establishes Home PIN status.

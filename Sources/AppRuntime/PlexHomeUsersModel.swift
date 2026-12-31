@@ -1516,7 +1516,9 @@ public final class PlexHomeUsersModel {
         }
         let profile = profilesModel.activeProfile
         guard !requiresUnresolvedHomeBinding(for: account) else { throw AppError.unauthorized }
-        guard let binding = profile.homeUserBinding(forPlexAccount: accountID) else { return nil }
+        guard let binding = profile.homeUserBinding(forPlexAccount: accountID) else {
+            return accountsProviders.accountStore.plexAccountToken(for: accountID)
+        }
         if let token = discoverToken(for: accountID) { return token }
         guard binding.requiresPIN == false, binding.pinRequirementVerified == true,
               hasResolvedWatchMutationIdentity(forAccountID: accountID) else {

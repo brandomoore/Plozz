@@ -50,7 +50,8 @@ after dated ones. **Clear Filters** restores hidden titles without adding them a
 
 - **Servers:** Choose the sources and linked users for this profile.
   Plex uses that viewer's Plex Watchlist, not automatically the server
-  owner's. When asked who you are on a server, choose the user and
+  owner's. This also works when someone else shares their server with you.
+  If Plex was last linked before build 79.4, sign in to Plex again once. When asked who you are on a server, choose the user and
   complete any PIN prompt. Declining skips that server's list. Selecting
   no servers doesn't import the household's lists. Jellyfin and Emby
   use Favorites. Those two and Silo need a

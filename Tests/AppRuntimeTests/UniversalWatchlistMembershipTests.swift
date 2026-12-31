@@ -1095,7 +1095,7 @@ final class UniversalWatchlistHostDouble: UniversalWatchlistHost {
     static let accountID = "acct"
     static let baseURL = URL(string: "http://plex.local:32400")!
 
-    init(providerKind: ProviderKind = .plex) async throws {
+    init(providerKind: ProviderKind = .plex, plexAccountToken: String? = nil) async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: profileSuite))
         profiles = ProfilesModel(store: ProfileStore(defaults: defaults), defaultActiveAccountIDs: [Self.accountID])
         mediaAliasLedger = await MediaAliasLedgerModel()
@@ -1115,6 +1115,11 @@ final class UniversalWatchlistHostDouble: UniversalWatchlistHost {
             ),
             token: "CURRENT-TOKEN"
         )
+        if let plexAccountToken, let account = store.loadAccounts().first {
+            var login = account.session(token: "CURRENT-TOKEN")
+            login.plexAccountToken = plexAccountToken
+            try store.replaceAuthenticatedSession(login, expected: account)
+        }
         store.setActiveAccountIDs([Self.accountID])
         let registry = ProviderRegistry()
         registry.register(.plex) { context in
