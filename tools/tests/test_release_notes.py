@@ -236,6 +236,21 @@ class ReleaseNotesToolTests(unittest.TestCase):
                     path.write_text(json.dumps(data))
                     self.assertNotEqual(self.run_tool(path, "validate").returncode, 0)
 
+    def test_mac_release_does_not_advance_or_reset_paired_apple_version(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = self.revised_catalog(Path(temp), versions=("2026.9.29",) * 3)
+            data = json.loads(path.read_text())
+            newest, mac, previous = data["releases"][:3]
+            mac["marketingVersion"] = "2026.9.28"
+            mac["sections"][0]["items"] = [{"text": "Desktop", "platforms": ["macOS"]}]
+            newest["sections"][0]["items"] = [{"text": "Mobile", "platforms": ["iOS"]}]
+            previous["sections"][0]["items"] = [{"text": "TV", "platforms": ["tvOS"]}]
+            path.write_text(json.dumps(data))
+            self.assertEqual(self.run_tool(path, "validate").returncode, 0)
+            newest["marketingVersion"] = "2026.9.24"
+            path.write_text(json.dumps(data))
+            self.assertNotEqual(self.run_tool(path, "validate").returncode, 0)
+
     def test_same_day_releases_share_the_date_but_keep_unique_builds(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = self.revised_catalog(Path(temp))

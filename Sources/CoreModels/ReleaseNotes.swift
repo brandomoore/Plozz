@@ -395,15 +395,22 @@ public struct ReleaseNotesCatalog: Codable, Equatable, Sendable {
         }) else {
             throw ReleaseNotesCatalogError.releasesNotNewestFirst
         }
-        guard zip(releases, releases.dropFirst()).allSatisfy({ pair in
-            let newer = pair.0.version.split(separator: ".").compactMap { Int($0) }
-            let older = pair.1.version.split(separator: ".").compactMap { Int($0) }
-            let newerApple = pair.0.appleVersion.split(separator: ".").compactMap { Int($0) }
-            let olderApple = pair.1.appleVersion.split(separator: ".").compactMap { Int($0) }
-            if newerApple == olderApple { return !newer.lexicographicallyPrecedes(older) }
-            return olderApple.lexicographicallyPrecedes(newerApple)
-        }) else {
-            throw ReleaseNotesCatalogError.versionsNotNewestFirst
+        enum Train { case iOSAndTVOS, mac }
+        var previous: [Train: (apple: [Int], date: [Int])] = [:]
+        for release in releases {
+            let apple = release.appleVersion.split(separator: ".").compactMap { Int($0) }
+            let date = release.version.split(separator: ".").compactMap { Int($0) }
+            let trains = Set(release.sections.flatMap(\.items).flatMap { item in
+                (item.platforms ?? [.iOS, .tvOS]).map { $0 == .macOS ? Train.mac : .iOSAndTVOS }
+            })
+            for train in trains {
+                if let newer = previous[train],
+                   newer.apple.lexicographicallyPrecedes(apple)
+                    || (newer.apple == apple && newer.date.lexicographicallyPrecedes(date)) {
+                    throw ReleaseNotesCatalogError.versionsNotNewestFirst
+                }
+                previous[train] = (apple, date)
+            }
         }
     }
 }

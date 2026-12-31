@@ -120,6 +120,21 @@ final class ReleaseNotesTests: XCTestCase {
         ]))
     }
 
+    func testMacReleaseDoesNotAdvanceOrResetPairedAppleVersion() throws {
+        let mac = ReleaseNotesRelease(
+            id: "release/046", version: "2026.9.29", build: 46, releasedAt: "2026-09-29",
+            sections: [.init(category: .new, items: [.init(text: "Mac only", platforms: [.macOS])])],
+            marketingVersion: "2026.9.28"
+        )
+        let paired = revisedRelease(45, version: "2026.9.29")
+        let update = revisedRelease(47, version: "2026.9.29")
+        XCTAssertNoThrow(try ReleaseNotesCatalog(releases: [update, mac, paired]))
+        let rollback = revisedRelease(47, version: "2026.9.29", marketingVersion: "2026.9.24")
+        XCTAssertThrowsError(try ReleaseNotesCatalog(releases: [rollback, mac, paired])) {
+            XCTAssertEqual($0 as? ReleaseNotesCatalogError, .versionsNotNewestFirst)
+        }
+    }
+
     func testPublicDateOrderingAcrossMonthsAndLegacyReleaseDate() throws {
         let catalog = try ReleaseNotesCatalog(releases: [
             revisedRelease(46, version: "2026.10.1", releasedAt: "2026-10-01"),

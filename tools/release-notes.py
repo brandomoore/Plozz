@@ -92,8 +92,7 @@ def validate_catalog(catalog: Any) -> dict[str, Any]:
     ids: set[str] = set()
     builds: set[tuple[int, int, int]] = set()
     previous_build: tuple[int, int, int] | None = None
-    previous_version: tuple[int, ...] | None = None
-    previous_marketing_version: tuple[int, ...] | None = None
+    previous_versions: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {}
     for release in releases:
         if not isinstance(release, dict):
             fail("every release must be an object")
@@ -121,10 +120,6 @@ def validate_catalog(catalog: Any) -> dict[str, Any]:
                 fail(f"{release_id} has an invalid release year")
             if date(*version_tuple).isoformat() != released_at:
                 fail(f"{release_id} version date must match releasedAt")
-        if previous_marketing_version == apple_version and previous_version is not None and version_tuple > previous_version:
-            fail("release versions must be sorted newest first within each Apple version")
-        if previous_marketing_version is not None and apple_version > previous_marketing_version:
-            fail("Apple marketing versions must be sorted newest first")
         if not isinstance(released_at, str) or not re.fullmatch(
             r"\d{4}-\d{2}-\d{2}", released_at
         ):
@@ -136,6 +131,7 @@ def validate_catalog(catalog: Any) -> dict[str, Any]:
         expected = [category for category in CATEGORIES if category in section_names]
         if section_names != expected:
             fail(f"{release_id} sections must follow New, Updated, Fixed order")
+        trains = set()
         for section in sections:
             items = section.get("items")
             if not isinstance(items, list) or not items:
@@ -148,12 +144,17 @@ def validate_catalog(catalog: Any) -> dict[str, Any]:
                 fail(f"{release_id} contains an empty release-note item")
             if len({text for text, _ in normalized}) != len(normalized):
                 fail(f"{release_id} repeats a release-note item")
+            for _, platforms in normalized:
+                trains.update("macOS" if platform == "macOS" else "paired" for platform in platforms or DEFAULT_PLATFORMS)
+
+        for train in trains:
+            if train in previous_versions and (apple_version, version_tuple) > previous_versions[train]:
+                fail(f"{train} releases must be sorted newest first by Apple version and release date")
+            previous_versions[train] = apple_version, version_tuple
 
         ids.add(release_id)
         builds.add(build_tuple)
         previous_build = build_tuple
-        previous_version = version_tuple
-        previous_marketing_version = apple_version
 
     return catalog
 

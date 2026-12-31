@@ -15,8 +15,10 @@ gitignored `.plozz-dev-feature` or override it with `PLOZZ_DEV_FEATURE`.
 
 Use `python3 tools/release-notes.py next-version` for a date proposal and
 `python3 tools/release-notes.py validate` for catalog consistency. Leave
-historical identities intact. Check App Store Connect across all platforms
-before choosing a newer build. For paired betas the Apple series must still
+historical identities intact. Check all platforms in App Store Connect before
+choosing a build number. Build numbers are global. Apple versions and
+dates advance separately for Mac and the iOS/tvOS pair, even when only
+one platform has notes. For paired betas the Apple series must still
 be open on both platforms. If either has approved that or a newer version,
 get a newer one approved for both. A build bump can't reopen a series.
 

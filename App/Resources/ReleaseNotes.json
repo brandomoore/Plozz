@@ -2,6 +2,47 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/082.1",
+      "version": "2026.12.30",
+      "marketingVersion": "2026.12.23",
+      "build": "82.1",
+      "releasedAt": "2026-12-30",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Browse Upcoming by week or month.",
+            "See MDBList ratings in the hero on movie and show detail pages.",
+            "Replace logos with plain text titles.",
+            "Set the volume for autoplay trailers separately for each profile.",
+            "Drop a show from Home and Upcoming without losing watch history.",
+            "Choose server formatting for version names and see filenames in the version picker.",
+            "Sign in to Seerr with your Emby account.",
+            "Request movies and seasons through Silo."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Choose which ratings appear on Home and title details.",
+            "See Continue Watching sooner while libraries and tracker histories load.",
+            {"text": "Press Down on a movie to reveal Extras, Cast & Crew, or Related.", "platforms": ["tvOS"]},
+            {"text": "Fewer accidental seeks and Info swipes on the Siri Remote.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Rewind on Resume now works after pausing.",
+            "Zoom settings no longer carry over between device types.",
+            {"text": "Fixed harsh artwork edges in Showcase.", "platforms": ["tvOS"]},
+            {"text": "Removed the empty button space when there’s no trailer.", "platforms": ["iOS"]},
+            {"text": "Fixed a crash when opening a network share catalog.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/082",
       "version": "2026.12.27",
       "marketingVersion": "2026.12.27",
