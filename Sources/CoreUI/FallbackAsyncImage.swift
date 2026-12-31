@@ -26,7 +26,8 @@ extension EnvironmentValues {
 #endif
 
 public struct FallbackAsyncImage<Content: View, Placeholder: View>: View {
-    private let references: [ArtworkReference]
+    private let originalReferences: [ArtworkReference]
+    private var references: [ArtworkReference] { RefreshedArtwork.shared.resolve(originalReferences) }
     private let prefersPrimaryReference: Bool
     private let prefersLandscape: Bool
     private let maxAspectRatio: CGFloat?
@@ -59,7 +60,7 @@ public struct FallbackAsyncImage<Content: View, Placeholder: View>: View {
         @ViewBuilder content: @escaping (Image) -> Content,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
-        self.references = references
+        self.originalReferences = references
         self.prefersPrimaryReference = prefersPrimaryReference
         self.prefersLandscape = prefersLandscape
         self.maxAspectRatio = maxAspectRatio

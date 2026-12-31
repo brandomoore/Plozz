@@ -1026,14 +1026,13 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
 
     // MARK: - Feature C: metadata refresh
 
-    func testRefreshMetadataPostsFullRefresh() async throws {
+    func testRefreshMetadataReadsCurrentItem() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Items/i1/Refresh", json: "{}")
+        stub.stub(pathSuffix: "/Users/u1/Items", json: #"{"Items":[{"Id":"i1","Type":"Movie","Name":"Updated"}]}"#)
         let provider = JellyfinProvider(session: makeSession(), http: stub)
 
-        try await provider.refreshMetadata(itemID: "i1")
-        XCTAssertEqual(stub.method(forPathSuffix: "/Items/i1/Refresh"), .post)
-        let query = stub.queryItems(forPathSuffix: "/Items/i1/Refresh")
-        XCTAssertEqual(query?.first { $0.name == "ReplaceAllMetadata" }?.value, "true")
+        let item = try await provider.refreshMetadata(itemID: "i1")
+        XCTAssertEqual(item.title, "Updated")
+        XCTAssertEqual(stub.sentMethods, [.get])
     }
 }

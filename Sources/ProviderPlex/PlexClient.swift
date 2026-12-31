@@ -1362,16 +1362,6 @@ public struct PlexClient: Sendable {
         _ = try await send(endpoint)
     }
 
-    func refreshMetadata(ratingKey: String) async throws {
-        let endpoint = Endpoint(
-            method: .put,
-            path: "/library/metadata/\(ratingKey)/refresh",
-            queryItems: [URLQueryItem(name: "X-Plex-Token", value: token)],
-            headers: headers
-        )
-        _ = try await send(endpoint)
-    }
-
     // MARK: Family guidance
 
     private static let familyGuidanceBase = URL(string: "https://metadata.provider.plex.tv")!

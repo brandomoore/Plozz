@@ -1867,21 +1867,6 @@ public struct JellyfinClient: Sendable {
         throw AppError.invalidResponse
     }
 
-    /// Success means the server queued the refresh, not that replacement metadata is available.
-    func refreshMetadata(itemID: String) async throws {
-        let endpoint = Endpoint(
-            method: .post,
-            path: "/Items/\(itemID)/Refresh",
-            queryItems: [
-                URLQueryItem(name: "MetadataRefreshMode", value: "FullRefresh"),
-                URLQueryItem(name: "ImageRefreshMode", value: "FullRefresh"),
-                URLQueryItem(name: "ReplaceAllMetadata", value: "true"),
-                URLQueryItem(name: "ReplaceAllImages", value: "true")
-            ],
-            headers: authHeaders
-        )
-        _ = try await http.send(endpoint, baseURL: baseURL)
-    }
 
     /// Explicitly end this session's encoding job so server-side HLS processing does not
     /// continue until timeout.

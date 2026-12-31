@@ -213,9 +213,14 @@ struct MacProviderActionTarget {
             DroppedShowsModel.shared.setDropped(action == .dropShow, for: item)
         case .refreshMetadata:
             guard let refresher = owner.provider as? any MetadataRefreshing else { throw AppError.accessRestricted }
-            // Acceptance queues metadata work; it does not mean refreshed metadata is
-            // available.
-            try await refresher.refreshMetadata(itemID: item.id)
+            let scope = root.discoveryScope
+            let session = refresher.session
+            let current = try await refresher.refreshMetadata(itemID: item.id)
+            guard active, authorized(), owner.authorized, root.discoveryScope == scope,
+                  owner.provider.session == session else { throw AppError.accessRestricted }
+            RefreshedArtwork.shared.refresh(item, from: current)
+            owner.revision = UUID()
+            if root !== owner { root.revision = UUID() }
         case .markWatchedUpToHere:
             guard let watch = owner.provider as? any WatchStateProviding else { throw AppError.accessRestricted }
             let scope = root.discoveryScope

@@ -573,13 +573,20 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     // MARK: - Refresh metadata
 
     private func performRefresh(on item: MediaItem) {
-        guard let refresher = provider(for: item) as? MetadataRefreshing else { return }
-        let itemID = item.id
+        guard let account = item.sourceAccountID ?? primaryAccountID(),
+              let refresher = providerResolver(account) as? MetadataRefreshing else { return }
+        let namespace = activeNamespace()
+        let session = refresher.session
         Task {
             do {
-                try await refresher.refreshMetadata(itemID: itemID)
+                let current = try await refresher.refreshMetadata(itemID: item.id)
+                guard activeNamespace() == namespace, providerResolver(account)?.session == session,
+                      (item.sourceAccountID ?? primaryAccountID()) == account else { return }
+                RefreshedArtwork.shared.refresh(item, from: current)
+                MediaItemMutation(itemIDs: [item.id], scopedItemIDs: ["\(account):\(item.id)"],
+                                  refreshedMetadata: current.taggingSource(account)).post()
             } catch {
-                PlozzLog.app.error("Refresh metadata failed for item \(itemID)")
+                PlozzLog.app.error("Refresh metadata failed for item \(item.id)")
             }
         }
     }

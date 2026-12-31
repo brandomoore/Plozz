@@ -4,6 +4,25 @@ import XCTest
 // MARK: - MediaItem versions / favourite back-compatibility
 
 final class MediaItemVersionsCodableTests: XCTestCase {
+    @MainActor
+    func testRefreshRekeysSameArtworkAndPreservesScopedProgress() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/poster?tag=1"))
+        var item = MediaItem(id: "42", title: "Original", kind: .movie, posterURL: url, sourceAccountID: "a")
+        item.resumePosition = 60
+        let fresh = MediaItem(id: "42", title: "Updated", kind: .movie, posterURL: url, sourceAccountID: "a")
+        let mutation = MediaItemMutation(itemIDs: ["42"], scopedItemIDs: ["a:42"], refreshedMetadata: fresh)
+        XCTAssertEqual(mutation.applied(to: item).title, fresh.title)
+        XCTAssertEqual(mutation.applied(to: item).resumePosition, 60)
+        XCTAssertEqual(mutation.applied(to: item.taggingSource("b")).title, item.title)
+        let artwork = RefreshedArtwork()
+        let refs: [ArtworkReference] = [.remote(url)]
+        artwork.refresh(item, from: fresh)
+        let first = artwork.resolve(refs)
+        XCTAssertNotEqual(first, refs)
+        artwork.refresh(item, from: fresh)
+        XCTAssertNotEqual(artwork.resolve(refs), first)
+    }
+
     func testLegacyJSONWithoutVersionsOrFavoriteDecodes() throws {
         let legacy = #"{"id":"i1","title":"Old Movie","kind":"movie"}"#
         let item = try JSONDecoder().decode(MediaItem.self, from: Data(legacy.utf8))

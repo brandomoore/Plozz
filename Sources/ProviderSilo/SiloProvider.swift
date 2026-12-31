@@ -21,7 +21,7 @@ extension SiloProvider: ServerProfilePhotoProviding {
     }
 }
 
-public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFieldProviding, ServerAddressUpdating, ServerProfilePINVerifying, Sendable {
+public final class SiloProvider: MetadataRefreshing, CapabilityReporting, MediaSortFieldProviding, ServerAddressUpdating, ServerProfilePINVerifying, Sendable {
     public let kind: ProviderKind = .silo
     public let session: UserSession
     public let trackerWatchHistory: TrackerWatchHistory?

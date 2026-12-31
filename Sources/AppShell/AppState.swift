@@ -334,8 +334,8 @@ public final class AppState {
     public private(set) lazy var mediaItemActionHandler: any MediaItemActionHandling =
         MediaItemActionCoordinator(
             providerResolver: { [unowned self] accountID in
-                accountID.flatMap { self.accountsProviders.provider(forAccountID: $0) }
-                    ?? self.accountsProviders.primaryProvider
+                guard let accountID else { return self.accountsProviders.primaryProvider }
+                return self.accountsProviders.provider(forAccountID: accountID)
             },
             providerCapabilityResolver: { [unowned self] accountID in
                 let provider = accountID.flatMap { id in
