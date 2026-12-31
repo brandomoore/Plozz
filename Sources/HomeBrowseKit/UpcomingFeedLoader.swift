@@ -49,6 +49,7 @@ public enum UpcomingFeedLoader {
             await ExternalTitleMetadataResolver.shared.availability(for: $0, regionCode: $1)
         }
     ) async throws -> UpcomingFeedSnapshot {
+        let start = ContinuousClock.now
         try await checkScope(isCurrent)
         let savedTitles = watchlist.filter { $0.kind == .movie || $0.kind == .series }
         let journal = LibraryDiagnosticJournal.shared
@@ -59,6 +60,7 @@ public enum UpcomingFeedLoader {
             continuing: [MediaItemSourceIdentity: [MediaItem]] = [:]
         ) async throws -> UpcomingFeedSnapshot
         {
+            let schedulingStart = ContinuousClock.now
             @Sendable func interests(for item: MediaItem) -> Set<UpcomingInterest> {
                 var interests = Set<UpcomingInterest>()
                 if watching { interests.insert(.watching) }
@@ -67,7 +69,9 @@ public enum UpcomingFeedLoader {
                 return interests
             }
             journal.recordUpcoming(.scheduling(watching: watching, titles: titles.count))
-            let batches = await map(titles) { item -> (releases: [UpcomingRelease], failed: Bool, reason: LibraryDiagnosticJournal.Reason?) in
+            let batches = await map(titles) { item -> (
+                releases: [UpcomingRelease], failed: Bool, cancelled: Bool, reason: LibraryDiagnosticJournal.Reason?
+            ) in
                 do {
                     let batch: (releases: [UpcomingRelease], failed: Bool) = try await limiter.runUnlessCancelled {
                         try await checkScope(isCurrent)
@@ -94,21 +98,22 @@ public enum UpcomingFeedLoader {
                     }
                     try await checkScope(isCurrent)
                     if !batch.releases.isEmpty { await onProgress(batch.releases) }
-                    return (batch.releases, batch.failed, nil)
+                    return (batch.releases, batch.failed, false, nil)
                 } catch is CancellationError {
-                    return ([], false, nil)
+                    return ([], false, true, nil)
                 } catch {
                     PlozzLog.networking.error("Upcoming release dates could not be refreshed")
-                    return ([], true, .init(error))
+                    return ([], true, false, .init(error))
                 }
             }
             try await checkScope(isCurrent)
             let releases = batches.flatMap(\.releases)
-            let failures = batches.filter(\.failed).count
+            let failures = batches.count(where: \.failed)
             journal.recordUpcoming(.scheduleResult(
-                watching: watching, releases: releases.count, failures: failures,
-                firstError: batches.lazy.compactMap(\.reason).first
-            ))
+                watching: watching, releases: releases.count,
+                noDates: batches.count { !$0.failed && !$0.cancelled && $0.releases.isEmpty },
+                cancelled: batches.count(where: \.cancelled), failures: failures, firstError: batches.lazy.compactMap(\.reason).first
+            ), since: schedulingStart)
             return UpcomingFeedSnapshot(
                 releases: releases, failedSourceCount: failures,
                 failedTitleInterests: zip(titles, batches).reduce(into: [:]) { result, pair in
@@ -127,6 +132,7 @@ public enum UpcomingFeedLoader {
                     do {
                         return try await watchingTitles(account: account, isCurrent: isCurrent)
                     } catch is CancellationError {
+                        journal.recordUpcoming(.cancelled, account: account.account.id)
                         return WatchingHistory()
                     } catch {
                         journal.recordUpcoming(.interrupted(reason: .init(error)), account: account.account.id)
@@ -191,7 +197,7 @@ public enum UpcomingFeedLoader {
             combined.releases = UpcomingReleaseBuilder.merging(combined.releases)
             journal.recordUpcoming(.refreshed(
                 releases: combined.releases.count, failedSources: combined.failedSourceCount, requestsFailed: combined.requestsFailed
-            ))
+            ), since: start)
             return combined
         }
     }
@@ -276,6 +282,7 @@ public enum UpcomingFeedLoader {
         account: ResolvedAccount,
         isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async throws -> WatchingHistory {
+        let start = ContinuousClock.now
         try await checkScope(isCurrent)
         let history = account.provider.trackerWatchHistory
         let records = history?.enabled == true ? history?.observations.count : nil
@@ -293,6 +300,7 @@ public enum UpcomingFeedLoader {
         var failure: LibraryDiagnosticJournal.Reason?
         var pages = 0
         var scanned = 0
+        var reusedLibraries = 0
         for library in libraries where [.series, .mixedLibrary, .folder, .unknown].contains(library.kind) {
             do {
                 var offset = 0
@@ -321,6 +329,7 @@ public enum UpcomingFeedLoader {
                 if let candidates = try await feed?.upcomingSeries(in: library) {
                     try await checkScope(isCurrent)
                     try collect(candidates)
+                    reusedLibraries += 1
                     continue
                 }
                 while true {
@@ -390,7 +399,8 @@ public enum UpcomingFeedLoader {
         }
         try await checkScope(isCurrent)
         LibraryDiagnosticJournal.shared.recordUpcoming(
-            .catalogRead(pages: pages, series: scanned, watching: series.count, failure: failure), account: account.account.id
+            .catalogRead(pages: pages, series: scanned, watching: series.count, reusedLibraries: reusedLibraries, failure: failure),
+            account: account.account.id, since: start
         )
         return WatchingHistory(items: series, continuingEpisodes: continuingEpisodes, failed: failure != nil)
     }

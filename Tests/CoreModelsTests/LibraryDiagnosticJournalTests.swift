@@ -3,6 +3,37 @@ import XCTest
 @testable import CoreModels
 
 final class LibraryDiagnosticJournalTests: XCTestCase {
+    func testRefreshAliasesJoinOnlyOneExportAndRetainElapsedTime() throws {
+        let journal = LibraryDiagnosticJournal()
+        let refresh = UUID()
+        LibraryDiagnosticJournal.$refreshID.withValue(refresh) {
+            journal.recordHistory(.reading(service: .trakt))
+            journal.recordUpcoming(.cancelled, account: "PRIVATE-source", since: .now - .milliseconds(30))
+        }
+        journal.recordContinuing(.superseded, account: "PRIVATE-source", refresh: refresh)
+        journal.recordHistory(.cancelled, refresh: UUID())
+        let scope = DiagnosticExportScope()
+        let export = journal.export(scope: scope)
+        let body = try object(export)
+        func entries(_ key: String) throws -> [[String: Any]] {
+            let timeline = try XCTUnwrap(body[key] as? [String: Any])
+            return try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        }
+        let alias = scope.alias(for: refresh.uuidString)
+        let history = try entries("trackerHistory")
+        XCTAssertEqual(history.first?["refresh"] as? String, alias)
+        XCTAssertNotEqual(history.last?["refresh"] as? String, alias)
+        XCTAssertEqual(try entries("continueWatching").first?["refresh"] as? String, alias)
+        let upcoming = try XCTUnwrap(entries("upcoming").first)
+        XCTAssertEqual(upcoming["refresh"] as? String, alias)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(upcoming["elapsedMilliseconds"] as? Int), 30)
+        let text = String(decoding: try JSONEncoder().encode(export), as: UTF8.self)
+        XCTAssertFalse(text.contains(refresh.uuidString))
+        XCTAssertFalse(text.contains("PRIVATE"))
+        let next = try JSONEncoder().encode(journal.export(scope: DiagnosticExportScope()))
+        XCTAssertFalse(String(decoding: next, as: UTF8.self).contains(alias))
+    }
+
     func testHomePreviewFailuresIdentifyFeedsWithoutExportingSourceIdentity() throws {
         let journal = LibraryDiagnosticJournal()
         let source = HomeContentSource(

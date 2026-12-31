@@ -51,6 +51,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @ObservationIgnored private var index: Index?
     @ObservationIgnored @MainActor public weak var libraryIndex: IdentityIndexSnapshotStore?
     @ObservationIgnored let feedIndexHints = TrackerFeedIndexHints()
+    @ObservationIgnored @MainActor package var diagnosticRefresh: UUID?
     @MainActor public private(set) var revision: UInt64 = 0
     @MainActor package private(set) var authorityRevision: UInt64 = 0
     @MainActor public private(set) var refreshGeneration: UInt64 = 0
@@ -205,6 +206,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @MainActor public func setEnabled(_ enabled: Bool) {
         guard self.enabled != enabled else { return }
         lock.withLock { index = enabled ? Index([]) : nil }
+        diagnosticRefresh = nil
         preparingSnapshot = false
         refreshFailed = false
         pendingTraktWrite = false
@@ -222,6 +224,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     @MainActor public func replace(snapshots: [TrackerHistorySnapshot]) {
+        diagnosticRefresh = nil
         install(Index(snapshots), replacingAuthority: true)
     }
 

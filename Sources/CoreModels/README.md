@@ -80,6 +80,13 @@ load, but never reuse a playable card. For sparse series matches, keep
 only IDs from a complete scan matching every tracked show. Recheck them in
 the authorized library, and rescan on missing matches or new interests.
 
+In a diagnostic export, follow the same `refresh` alias through `trackerHistory`,
+`continueWatching` and `upcoming`. Compare the Trakt read mode and installed
+revision with series matches, playable outcomes and schedule results. `homeFilter`
+counts excluded releases before row categories and limits; `presentation` reports
+the resolved Home rows. Timings are milliseconds per stage, not additive.
+Aliases change with each export. Never record titles, watch IDs or credentials.
+
 ## Ongoing tracker import
 
 Ongoing consent is local to the device, profile, tracker connection and

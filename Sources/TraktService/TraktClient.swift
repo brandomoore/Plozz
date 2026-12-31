@@ -323,6 +323,7 @@ struct TraktClient: Sendable {
         retryPartial: Bool = false,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerWatchHistory.Read {
+        let start = ContinuousClock.now
         var displayOnly = false
         let generation = await cache?.generation
         async let activity = historyActivity(accessToken: accessToken, validateScope: validateScope)
@@ -330,12 +331,20 @@ struct TraktClient: Sendable {
         if let cache, let cacheScope { entries = await cache.load(scope: cacheScope) }
         let before = try await activity
         var reusedWatches: [TrackerHistoryObservation]?
+        var updates: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
+        func report(_ mode: LibraryDiagnosticJournal.TraktRead) {
+            LibraryDiagnosticJournal.shared.recordHistory(.traktRead(
+                mode: mode, watchGroupsRead: updates.keys.filter { !$0.playback }.count,
+                pauseGroupsRead: updates.keys.filter(\.playback).count, bypassPartial: !allowPartial || retryPartial
+            ), since: start)
+        }
         if allowPartial, !retryPartial, let cache, let cacheScope, let generation,
            let previous = try await cache.displayObservations(
                scope: cacheScope, connection: connectionID, activity: before, generation: generation
            ) {
             try await validateScope()
             if previous.pausesCurrent {
+                report(.cachedPartial)
                 return .partialTrakt(connectionID: connectionID, observations: previous.observations)
             }
             reusedWatches = previous.observations.filter {
@@ -345,7 +354,6 @@ struct TraktClient: Sendable {
             displayOnly = true
             entries.removeAll()
         }
-        var updates: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         for playback in [false, true] where playback || reusedWatches == nil {
             let groups = TraktHistoryGroup.allCases.filter { $0.playback == playback }
             let changed = groups.filter { entries[$0]?.stamp != $0.stamp(before) }
@@ -415,6 +423,7 @@ struct TraktClient: Sendable {
                 $0 + (entries[$1]?.records.count ?? 0)
             }
             LibraryDiagnosticJournal.shared.recordHistory(.traktDisplayOnly(watches: watches, pauses: observations.count - watches))
+            report(reusedWatches == nil ? .partial : .refreshedPauses)
             return .partialTrakt(connectionID: connectionID, observations: observations)
         }
         let snapshot = try TrackerHistorySnapshot(
@@ -426,6 +435,7 @@ struct TraktClient: Sendable {
         if let cache, let cacheScope, let generation {
             try await cache.save(updates, scope: cacheScope, generation: generation)
         }
+        report(updates.isEmpty ? .cachedComplete : .complete)
         return .complete(snapshot)
     }
 

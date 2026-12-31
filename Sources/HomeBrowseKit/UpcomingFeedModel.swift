@@ -60,6 +60,8 @@ public final class UpcomingFeedModel {
         }
     }
     @ObservationIgnored public var droppedShows: DroppedShowsModel?
+    @ObservationIgnored package weak var trackerHistory: TrackerWatchHistory?
+    @ObservationIgnored private var lastHistoryPlan: HistoryRowPlan?
     @ObservationIgnored private var hiddenKey: String?
     @ObservationIgnored private var refreshedAt: Date?
     @ObservationIgnored private nonisolated(unsafe) var task: Task<Void, Never>?
@@ -96,10 +98,59 @@ public final class UpcomingFeedModel {
     }
 
     public func homeReleases(continuingEpisodes: [MediaItem] = [], now: Date = Date()) -> UpcomingHomeReleases {
-        UpcomingHomeReleases(
-            excludingDroppedShows(homeRowReleases), hiddenTitles: hiddenTitles,
+        let undropped = excludingDroppedShows(homeRowReleases)
+        var rows = UpcomingHomeReleases(
+            undropped, hiddenTitles: hiddenTitles,
             continuingEpisodes: continuingEpisodes, now: now
         )
+        rows.counts.dropped = homeRowReleases.count - undropped.count
+        return rows
+    }
+
+    package func recordPresentation(_ rows: [HomePresentationRow], releases: UpcomingHomeReleases) {
+        guard let trackerHistory, trackerHistory.enabled else { return }
+        let refresh = trackerHistory.diagnosticRefresh
+        var plan = HistoryRowPlan(refresh: refresh, counts: isLoading ? nil : releases.counts)
+        for row in rows {
+            if row.id.isUpcoming, plan.upcoming != .populated { plan.upcoming = HistoryRowPlan.state(row) }
+            if plan.continuing != .populated,
+               row.id == .global(.continueWatching) || row.choice.serverRow?.section.kind == .continueWatching {
+                plan.continuing = HistoryRowPlan.state(row)
+            }
+        }
+        guard plan != lastHistoryPlan else { return }
+        if let counts = plan.counts, lastHistoryPlan?.refresh != refresh || lastHistoryPlan?.counts != counts {
+            LibraryDiagnosticJournal.shared.recordUpcoming(.homeFilter(counts: counts), refresh: refresh)
+        }
+        if lastHistoryPlan?.refresh != refresh || lastHistoryPlan?.continuing != plan.continuing
+            || lastHistoryPlan?.upcoming != plan.upcoming {
+            LibraryDiagnosticJournal.shared.recordContinuing(.presentation(
+                continuing: plan.continuing, upcoming: plan.upcoming
+            ), refresh: refresh)
+        }
+        lastHistoryPlan = plan
+    }
+
+    private struct HistoryRowPlan: Equatable {
+        let refresh: UUID?
+        let counts: LibraryDiagnosticJournal.ReleaseCounts?
+        var continuing = LibraryDiagnosticJournal.RowState.absent
+        var upcoming = LibraryDiagnosticJournal.RowState.absent
+
+        static func state(_ row: HomePresentationRow) -> LibraryDiagnosticJournal.RowState {
+            if row.showsHomeMedia { return .populated }
+            switch row.source {
+            case .releases: return .loading
+            case .home(let home):
+                if home.failure != nil { return .failed }
+                return home.loadingPlaceholderCount > 0 ? .loading : .empty
+            case .library(let library):
+                if library.failure != nil { return .failed }
+                if case .failed = library.issue?.reason { return .failed }
+                return library.isLoading ? .loading : .empty
+            case .liveTV: return .absent
+            }
+        }
     }
 
     private var undroppedReleases: [UpcomingRelease] { excludingDroppedShows(releases) }
@@ -188,6 +239,7 @@ public final class UpcomingFeedModel {
 
     public func invalidate() {
         cancelRefresh()
+        lastHistoryPlan = nil
         fallback = .loading
         confirmedReleases = nil
         scopeKey = nil
@@ -257,14 +309,30 @@ public final class UpcomingFeedModel {
             }
             return
         }
-        if !force, !needsRefresh() { return }
+        let refresh = trackerHistory?.enabled == true ? trackerHistory?.diagnosticRefresh : nil
+        if !force, !needsRefresh() {
+            if let refresh {
+                LibraryDiagnosticJournal.shared.recordUpcoming(.published(
+                    releases: releases.count, hidden: hiddenTitles.count, stale: false, cached: true
+                ), refresh: refresh)
+            }
+            return
+        }
         isLoading = true
         if fallback == .hidden { fallback = .loading }
         confirmedReleases = nil
         let generation = generation
         let revision = refreshRevision
         let work = Task { [weak self] in
+            let start = ContinuousClock.now
+            var settled = false
             defer {
+                if !settled {
+                    LibraryDiagnosticJournal.shared.recordUpcoming(
+                        self?.generation != generation || self?.refreshRevision != revision ? .superseded : .cancelled,
+                        refresh: refresh, since: start
+                    )
+                }
                 if let self, self.generation == generation {
                     if self.refreshRevision == revision, self.fallback == .loading {
                         self.fallback = .hidden
@@ -291,7 +359,8 @@ public final class UpcomingFeedModel {
                             if !self.needsRefresh() {
                                 LibraryDiagnosticJournal.shared.recordUpcoming(.published(
                                     releases: self.releases.count, hidden: self.hiddenTitles.count, stale: false, cached: true
-                                ))
+                                ), refresh: refresh, since: start)
+                                settled = true
                                 self.fallback = cached.failedSourceCount == 0 ? .empty : .failed
                                 return
                             }
@@ -300,9 +369,11 @@ public final class UpcomingFeedModel {
                         PlozzLog.networking.error("Upcoming cached artwork could not be restored; refreshing releases")
                     }
                 }
-                let snapshot = try await load { [weak self] releases in
-                    guard let self, self.generation == generation, isCurrent() else { return }
-                    self.releases = UpcomingReleaseBuilder.merging(releases + self.releases)
+                let snapshot = try await LibraryDiagnosticJournal.$refreshID.withValue(refresh) {
+                    try await load { [weak self] releases in
+                        guard let self, self.generation == generation, isCurrent() else { return }
+                        self.releases = UpcomingReleaseBuilder.merging(releases + self.releases)
+                    }
                 }
                 try Task.checkCancellation()
                 guard let self, self.generation == generation, isCurrent() else { return }
@@ -354,7 +425,8 @@ public final class UpcomingFeedModel {
                 LibraryDiagnosticJournal.shared.recordUpcoming(.published(
                     releases: self.releases.count, hidden: self.hiddenTitles.count,
                     stale: self.refreshRevision != revision, cached: false
-                ))
+                ), refresh: refresh, since: start)
+                settled = true
                 self.refreshedAt = self.refreshRevision == revision ? Date() : nil
                 if self.refreshRevision == revision, let cacheScope, let cache = self.cache {
                     await cache.save(
@@ -363,9 +435,10 @@ public final class UpcomingFeedModel {
                     )
                 }
             } catch is CancellationError {
-                LibraryDiagnosticJournal.shared.recordUpcoming(.cancelled)
+                return
             } catch {
-                LibraryDiagnosticJournal.shared.recordUpcoming(.interrupted(reason: .init(error)))
+                LibraryDiagnosticJournal.shared.recordUpcoming(.interrupted(reason: .init(error)), refresh: refresh, since: start)
+                settled = true
                 guard let self, self.generation == generation, isCurrent() else { return }
                 PlozzLog.networking.error("Upcoming releases could not be refreshed")
                 self.failedSourceCount = max(1, self.failedSourceCount)

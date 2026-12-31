@@ -439,6 +439,7 @@ final class MacLibrary {
             store: LibraryPresentationSettingsStore(defaults: self.viewer.defaults, namespace: namespace)
         )
         let history = self.viewer.playback.trackerWatchHistory
+        upcoming.trackerHistory = history
         let session = try plexGrant?.session ?? Self.session(for: account, store: store)
         switch account.server.provider {
         case .mediaShare:

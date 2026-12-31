@@ -450,6 +450,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         try await wait { !history.preparingSnapshot }
         XCTAssertTrue(history.refreshFailed)
         XCTAssertNil(history.prepareUnwatch)
+        let refresh = try XCTUnwrap(history.diagnosticRefresh)
         let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "42"])
         let movies = UpcomingFixtureProvider(kind: .emby, items: [movie],
                                             libraries: [.init(id: "movies", title: "Movies", kind: .movie)], history: history)
@@ -461,18 +462,49 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         let show = MediaItem(id: "show", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
         let shows = UpcomingFixtureProvider(kind: .emby, items: [show], history: history)
         let day = Date(timeIntervalSince1970: 1_900_000_000)
-        let upcoming = try await UpcomingFeedLoader.load(
-            accounts: [.init(account: Account(id: "account", from: shows.session), provider: shows)],
-            watchlist: [], regionCode: nil, interval: DateInterval(start: day, duration: 86_400),
-            requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in
-                [.init(seriesIdentity: .external(source: "tvdb", value: "7"), seasonNumber: 2, episodeNumber: 1,
-                       airDate: day, datePrecision: .dateOnly, source: .tvmaze, refreshedAt: day)]
-            }
-        )
+        let upcoming = UpcomingFeedModel()
+        upcoming.trackerHistory = history
+        await upcoming.refresh(scope: "range-test", namespace: nil, isCurrent: { true }) {
+            try await UpcomingFeedLoader.load(
+                accounts: [.init(account: Account(id: "account", from: shows.session), provider: shows)],
+                watchlist: [], regionCode: nil, interval: DateInterval(start: day, duration: 86_400),
+                requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in
+                    [.init(seriesIdentity: .external(source: "tvdb", value: "7"), seasonNumber: 2, episodeNumber: 1,
+                           airDate: day, datePrecision: .dateOnly, source: .tvmaze, refreshedAt: day)]
+                }
+            )
+        }
         XCTAssertEqual(upcoming.releases.map(\.item.id), ["show"])
+        let releases = upcoming.homeReleases(now: day)
+        let resolved = HomePresentationRow.resolve(rows: [], content: .init(), visibility: .default, upcoming: releases)
+        upcoming.recordPresentation(resolved, releases: releases)
+        upcoming.recordPresentation(resolved, releases: releases)
+        func events(_ name: String, for id: UUID) throws -> [[String: Any]] {
+            let scope = DiagnosticExportScope()
+            let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
+            let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let timeline = try XCTUnwrap(report[name] as? [String: Any])
+            let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+            return entries.filter { $0["refresh"] as? String == scope.alias(for: id.uuidString) }
+                .compactMap { $0["milestone"] as? [String: Any] }
+        }
+        let initial = try events("trackerHistory", for: refresh)
+        XCTAssertEqual(initial.compactMap { $0["traktRead"] as? [String: Any] }.last?["mode"] as? String, "partial")
+        XCTAssertEqual(initial.compactMap { $0["installed"] as? [String: Any] }.last?["observations"] as? Int, 251)
+        let home = try events("continueWatching", for: refresh)
+        XCTAssertTrue(home.contains { $0["matched"] != nil })
+        let presentations = home.compactMap { $0["presentation"] as? [String: String] }
+        XCTAssertEqual(presentations.map { $0["upcoming"] }, ["populated"])
+        let calendar = try events("upcoming", for: refresh)
+        for key in ["catalogRead", "scheduleResult", "published", "homeFilter"] {
+            XCTAssertTrue(calendar.contains { $0[key] != nil }, key)
+        }
         let activityReads = http.sentPaths.filter { $0 == "/sync/last_activities" }.count
         history.requestRefresh()
-        try await wait { http.sentPaths.filter { $0 == "/sync/last_activities" }.count > activityReads }
+        try await wait { history.diagnosticRefresh != refresh }
+        XCTAssertGreaterThan(http.sentPaths.filter { $0 == "/sync/last_activities" }.count, activityReads)
+        let repeated = try events("trackerHistory", for: XCTUnwrap(history.diagnosticRefresh))
+        XCTAssertEqual(repeated.compactMap { $0["traktRead"] as? [String: Any] }.last?["mode"] as? String, "cachedPartial")
         XCTAssertTrue(history.refreshFailed)
         XCTAssertEqual(http.sentPaths.filter { $0 == path + "/movies" }.count, 1)
         let connection = try XCTUnwrap(service.historyConnectionID)
@@ -489,6 +521,11 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertFalse(history.canDismiss(updated))
         history.requestRefresh(retryIncomplete: true)
         try await wait { !history.refreshFailed }
+        let retry = try events("trackerHistory", for: XCTUnwrap(history.diagnosticRefresh))
+        XCTAssertEqual(retry.compactMap { $0["admission"] as? [String: Any] }.last?["retry"] as? Bool, true)
+        let read = try XCTUnwrap(retry.compactMap { $0["traktRead"] as? [String: Any] }.last)
+        XCTAssertEqual(read["mode"] as? String, "complete")
+        XCTAssertEqual(read["bypassPartial"] as? Bool, true)
         XCTAssertTrue(history.canDismiss(updated))
         XCTAssertNotNil(history.prepareUnwatch)
     }

@@ -212,6 +212,16 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(rescanned, [0])
     }
 
+    private func upcomingEvents(refresh: UUID? = nil) throws -> [[String: Any]] {
+        let scope = DiagnosticExportScope()
+        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let timeline = try XCTUnwrap(report["upcoming"] as? [String: Any])
+        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        let alias = refresh.map { scope.alias(for: $0.uuidString) }
+        return entries.filter { $0["refresh"] as? String == alias }.compactMap { $0["milestone"] as? [String: Any] }
+    }
+
     func testTrackerOnlyUpcomingDoesNotScanSeriesWhileWaitingForHistory() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let show = MediaItem(id: "returning", title: "Returning", kind: .series, providerIDs: ["Tvdb": "7"])
@@ -236,12 +246,7 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(result.releases.map(\.item.id), ["returning"])
         let reads = await provider.historyReads
         XCTAssertEqual(reads, 0)
-        let scope = DiagnosticExportScope()
-        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
-        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let timeline = try XCTUnwrap(report["upcoming"] as? [String: Any])
-        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
-        let events = entries.compactMap { $0["milestone"] as? [String: Any] }
+        let events = try upcomingEvents()
         let catalogs = events.compactMap { $0["catalog"] as? [String: Any] }
         XCTAssertEqual(catalogs.suffix(2).compactMap { $0["trackerRecords"] as? Int }, [0, 1])
         XCTAssertEqual(events.compactMap { $0["catalogRead"] as? [String: Any] }.last?["watching"] as? Int, 1)
@@ -387,11 +392,24 @@ final class UpcomingFeedTests: XCTestCase {
                 movieAvailability: { _, region in .init(regionCode: region, releaseDatesAvailable: available) }
             )
             XCTAssertEqual(result.failedSourceCount, available ? 0 : 1)
+            let schedules = try upcomingEvents().compactMap { $0["scheduleResult"] as? [String: Any] }
+            let saved = try XCTUnwrap(schedules.last { $0["watching"] as? Bool == false })
+            XCTAssertEqual(saved["noDates"] as? Int, available ? 1 : 0)
+            XCTAssertEqual(saved["failures"] as? Int, available ? 0 : 1)
             XCTAssertEqual(
                 result.failedTitleInterests,
                 available ? [:] : [UpcomingRelease.titleKey(for: film): [.watchlist]]
             )
         }
+        let show = MediaItem(id: "show", title: "Show", kind: .series)
+        _ = try await UpcomingFeedLoader.load(
+            accounts: [], watchlist: [show], regionCode: nil, interval: Self.interval,
+            requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in throw CancellationError() }
+        )
+        let schedules = try upcomingEvents().compactMap { $0["scheduleResult"] as? [String: Any] }
+        let saved = try XCTUnwrap(schedules.last { $0["watching"] as? Bool == false })
+        XCTAssertEqual(saved["cancelled"] as? Int, 1)
+        XCTAssertEqual(saved["noDates"] as? Int, 0)
     }
 
     func testLaterDigitalDateDoesNotReintroduceAnAlreadyReleasedMovie() async throws {
@@ -588,8 +606,12 @@ final class UpcomingFeedTests: XCTestCase {
         guard case .empty = hidden else { return XCTFail("A hidden Upcoming row does not replace the empty state") }
     }
 
-    func testScopeChangeRejectsOldCompletionEvenWhenLoaderIgnoresCancellation() async {
+    func testScopeChangeRejectsOldCompletionEvenWhenLoaderIgnoresCancellation() async throws {
         let model = UpcomingFeedModel()
+        let history = TrackerWatchHistory(enabled: true)
+        model.trackerHistory = history
+        let refresh = UUID()
+        history.diagnosticRefresh = refresh
         let gate = UpcomingTestGate()
         let started = expectation(description: "Old load entered")
         let oldRelease = Self.release("old")
@@ -605,6 +627,7 @@ final class UpcomingFeedTests: XCTestCase {
         }
         await fulfillment(of: [started], timeout: 2)
         current = "new"
+        history.diagnosticRefresh = UUID()
         await model.refresh(scope: "new", namespace: "new", isCurrent: { current == "new" }) {
             .init(releases: [newRelease])
         }
@@ -612,6 +635,16 @@ final class UpcomingFeedTests: XCTestCase {
         await old.value
         XCTAssertEqual(model.releases.map(\.item.id), ["new"])
         XCTAssertFalse(model.isLoading)
+        let events = try upcomingEvents(refresh: refresh)
+        XCTAssertTrue(events.contains { $0["superseded"] != nil })
+        XCTAssertFalse(events.contains { $0["published"] != nil })
+
+        let cancelled = UUID()
+        history.diagnosticRefresh = cancelled
+        await model.refresh(scope: "new", namespace: "new", force: true, isCurrent: { true }) {
+            throw CancellationError()
+        }
+        XCTAssertTrue(try upcomingEvents(refresh: cancelled).contains { $0["cancelled"] != nil })
     }
 
     func testEpisodesPublishWhilePersonalRequestsAreStillLoading() async throws {

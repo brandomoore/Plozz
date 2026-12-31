@@ -8,6 +8,15 @@ import XCTest
 final class TraktHistorySnapshotTests: XCTestCase {
     private let date = "2026-10-24T12:00:00.000Z"
 
+    private func lastRead() throws -> [String: Any] {
+        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: DiagnosticExportScope()))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let timeline = try XCTUnwrap(report["trackerHistory"] as? [String: Any])
+        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        let events = entries.compactMap { $0["milestone"] as? [String: Any] }
+        return try XCTUnwrap(events.compactMap { $0["traktRead"] as? [String: Any] }.last)
+    }
+
     private func headers(page: Int = 1, count: Int = 0, limit: Int = 100) -> [String: String] {
         [
             "X-Pagination-Page": String(page), "X-Pagination-Limit": String(limit),
@@ -412,6 +421,10 @@ final class TraktHistorySnapshotTests: XCTestCase {
         )
         XCTAssertNil(cleared.snapshot)
         XCTAssertEqual(cleared.observations.count, 10_070)
+        let pauses = try lastRead()
+        XCTAssertEqual(pauses["mode"] as? String, "refreshedPauses")
+        XCTAssertEqual(pauses["watchGroupsRead"] as? Int, 0)
+        XCTAssertEqual(pauses["pauseGroupsRead"] as? Int, 2)
         XCTAssertEqual(paused.sentPaths, ["/sync/last_activities", "/sync/playback", "/sync/last_activities"])
 
         let updated = RecordingHTTPClient()
@@ -544,6 +557,10 @@ final class TraktHistorySnapshotTests: XCTestCase {
         let next = try await service.historySnapshot(expectedConnectionID: connection)
         XCTAssertEqual(next.observations, first.observations)
         XCTAssertEqual(Array(http.sentPaths.dropFirst(initial)), ["/sync/last_activities"])
+        let cached = try lastRead()
+        XCTAssertEqual(cached["mode"] as? String, "cachedComplete")
+        XCTAssertEqual(cached["watchGroupsRead"] as? Int, 0)
+        XCTAssertEqual(cached["pauseGroupsRead"] as? Int, 0)
     }
 
     func testPersistedMultiPageHistoryReopensWithOneGETAndPauseOnlyRefreshesMovies() async throws {

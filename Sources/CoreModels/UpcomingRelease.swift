@@ -80,14 +80,20 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
         excludedHomeNumbers = (excludedHomeNumbers ?? []).union(numbers)
     }
 
-    fileprivate func homeRelease(now: Date) -> Self? {
+    fileprivate func homeRelease(now: Date, counts: inout LibraryDiagnosticJournal.ReleaseCounts) -> Self? {
         guard kind == .episode, !episodes.isEmpty else { return self }
+        var present = false
         let remaining = episodes.filter { episode in
             if episode.datePrecision == .dateAndTime, episode.airDate <= now { return false }
             guard let number = episode.episodeNumber ?? episode.absoluteEpisodeNumber else { return true }
-            return excludedHomeNumbers?.contains(number) != true
+            if excludedHomeNumbers?.contains(number) == true { present = true; return false }
+            return true
         }
-        guard let first = remaining.first else { return nil }
+        guard let first = remaining.first else {
+            if present { counts.alreadyPresent += 1 }
+            else { counts.past += 1 }
+            return nil
+        }
         guard remaining.count != episodes.count else { return self }
         return Self(
             id: id, titleKey: titleKey, item: item, date: first.airDate,
@@ -278,6 +284,7 @@ public enum UpcomingReleaseBuilder {
 public struct UpcomingHomeReleases: Sendable {
     private let candidates: [UpcomingRelease]
     private let limit: Int
+    package var counts: LibraryDiagnosticJournal.ReleaseCounts
 
     public var upcoming: [UpcomingRelease] { releases(including: UpcomingHomeCategory.all) }
     public var comingSoon: [UpcomingRelease] { releases(including: [.movies, .seriesPremieres, .seasonPremieres]) }
@@ -298,16 +305,21 @@ public struct UpcomingHomeReleases: Sendable {
         self.limit = limit
         let today = calendar.startOfDay(for: now)
         var seenTitles = Set<String>()
+        var counts = LibraryDiagnosticJournal.ReleaseCounts()
         let continuing = ContinuingSeries(episodes: continuingEpisodes)
         let eligible = releases.compactMap { release -> UpcomingRelease? in
-            guard release.date >= today, !hiddenTitles.contains(release.titleKey),
-                  !continuing.contains(release.item) else { return nil }
-            return release.homeRelease(now: now)
+            guard release.date >= today else { counts.past += 1; return nil }
+            guard !hiddenTitles.contains(release.titleKey) else { counts.hidden += 1; return nil }
+            guard !continuing.contains(release.item) else { counts.continuing += 1; return nil }
+            return release.homeRelease(now: now, counts: &counts)
         }
         candidates = eligible.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }.filter { release in
             let isNext = seenTitles.insert(release.titleKey).inserted
             return isNext || release.homeCategory != .otherEpisodes
         }
+        counts.duplicate = eligible.count - candidates.count
+        counts.remaining = candidates.count
+        self.counts = counts
     }
 
     public func releases(including categories: Set<UpcomingHomeCategory>) -> [UpcomingRelease] {

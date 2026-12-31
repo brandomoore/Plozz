@@ -71,11 +71,12 @@ package final class TrackerWatchHistoryLoader {
             request = nil
             return
         }
+        guard next != request else { return }
+        let refresh = UUID()
         LibraryDiagnosticJournal.shared.recordHistory(.admission(
             enabled: history.enabled, authorized: authorized, foreground: foreground,
-            services: next.connections.map(\.service)
-        ))
-        guard next != request else { return }
+            services: next.connections.map(\.service), retry: history.retryIncomplete, afterWrite: history.pendingTraktWrite
+        ), refresh: refresh)
         load?.cancel()
         owner?.prepareUnwatch = nil
         if owner !== history {
@@ -90,6 +91,7 @@ package final class TrackerWatchHistoryLoader {
         cache = cache.filter { next.connections.contains($0.key) }
         retryAfter = retryAfter.filter { next.connections.contains($0.key) && $0.value > Date() }
         if cache.count != previousCount {
+            history.diagnosticRefresh = history.enabled ? refresh : nil
             history.install(.init(reads: Array(cache.values)), replacingAuthority: true)
             installedRevision = nil
         }
@@ -116,9 +118,21 @@ package final class TrackerWatchHistoryLoader {
         if next.connections.isEmpty { history.refreshFailed = false }
         history.preparingSnapshot = next.foreground && !next.connections.isEmpty && cache.isEmpty
         guard next.foreground, !next.connections.isEmpty else { return }
+        if history.observations.isEmpty { history.diagnosticRefresh = refresh }
         load = Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            let snapshots = await read(next, refreshing: refreshing, forDisplay: true)
+            let start = ContinuousClock.now
+            var installed = false
+            defer {
+                if !installed {
+                    LibraryDiagnosticJournal.shared.recordHistory(
+                        request != nil && request != next ? .superseded : .cancelled, refresh: refresh, since: start
+                    )
+                }
+            }
+            let snapshots = await LibraryDiagnosticJournal.$refreshID.withValue(refresh) {
+                await read(next, refreshing: refreshing, forDisplay: true)
+            }
             guard !Task.isCancelled, current()?.0 == next else { return }
             history.pendingTraktWrite = false
             history.retryIncomplete = false
@@ -161,12 +175,14 @@ package final class TrackerWatchHistoryLoader {
                 history.install(index)
                 installedRevision = history.revision
             }
+            history.diagnosticRefresh = refresh
             history.refreshFailed = failed
             history.preparingSnapshot = false
+            installed = true
             LibraryDiagnosticJournal.shared.recordHistory(.installed(
                 revision: history.revision, observations: history.observations.count,
                 fresh: snapshots.count, retained: fresh.count - snapshots.count, failed: failed
-            ))
+            ), refresh: refresh, since: start)
             if !failed {
                 history.prepareUnwatch = { [weak self] selection, validate in
                     self?.prepareUnwatch(selection, request: next, validateSource: validate)
@@ -248,6 +264,7 @@ package final class TrackerWatchHistoryLoader {
     private func read(_ connection: Connection, from reader: any TrackerHistorySyncReading,
                       request: Request, refreshing: Bool, allowPartial: Bool) async -> TrackerWatchHistory.Read? {
         guard !Task.isCancelled, current()?.0 == request else { return nil }
+        let start = ContinuousClock.now
         LibraryDiagnosticJournal.shared.recordHistory(.reading(service: connection.service))
         do {
             let result = try await snapshot(for: connection, reader: reader, request: request, refreshing: refreshing, allowPartial: allowPartial)
@@ -255,12 +272,12 @@ package final class TrackerWatchHistoryLoader {
                   result.connectionID == connection.connection else { throw TrackerHistoryError.scopeChanged }
             LibraryDiagnosticJournal.shared.recordHistory(.snapshot(
                 service: connection.service, observations: result.observations.count, failure: nil
-            ))
+            ), since: start)
             return result
         } catch {
             LibraryDiagnosticJournal.shared.recordHistory(.snapshot(
                 service: connection.service, observations: 0, failure: .init(error)
-            ))
+            ), since: start)
             guard !Task.isCancelled, current()?.0 == request else { return nil }
             if connection.tracker == "anilist" || connection.tracker == "myanimelist",
                case AppError.rateLimited(let seconds) = error {
