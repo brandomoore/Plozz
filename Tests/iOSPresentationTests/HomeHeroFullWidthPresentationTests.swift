@@ -11,6 +11,53 @@ import XCTest
 
 @MainActor
 final class HomeHeroFullWidthPresentationTests: XCTestCase {
+    func testPinnedPosterRefreshUpdatesMountedImage() async throws {
+        let id = UUID().uuidString
+        let first = try XCTUnwrap(URL(string: "https://poster.invalid/\(id)/first"))
+        let next = try XCTUnwrap(URL(string: "https://poster.invalid/\(id)/next"))
+        let item = MediaItem(id: id, title: "Poster", kind: .movie, posterURL: first, sourceAccountID: "a")
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        try await withWindow(item: item, size: tablet ? CGSize(width: 834, height: 1194) : CGSize(width: 390, height: 844),
+                             sizeClass: tablet ? .regular : .compact, insets: .zero, pull: PlozziOSHomeHeroPullModel()) { window, host in
+            var requests: [URLRequest] = []
+            defer { requests.forEach { cache.removeCachedResponse(for: $0) } }
+            for (index, color) in [UIColor.red, .green, .blue].enumerated() {
+                var fresh = item
+                if index == 2 { fresh.posterURL = next }
+                if index > 0 { RefreshedArtwork.shared.refresh(item, from: fresh) }
+                let source = try XCTUnwrap(fresh.posterURL)
+                guard case let .remote(url) = RefreshedArtwork.shared.resolve([.remote(source)]).first else {
+                    return XCTFail("Missing poster")
+                }
+                let data = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 120)).pngData { context in
+                    color.setFill()
+                    context.fill(CGRect(x: 0, y: 0, width: 80, height: 120))
+                }
+                let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                    headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]))
+                requests.append(URLRequest(url: url))
+                cache.storeCachedResponse(CachedURLResponse(response: response, data: data), for: URLRequest(url: url))
+                if index != 1 {
+                    host.rootView = AnyView(FallbackAsyncImage(
+                        references: [.remote(source)], variant: .posterCard,
+                        artworkPolicy: .init(area: .home, settings: .init(preference: .library)), pinIdentity: id
+                    ) { $0.resizable() } placeholder: { Color.black })
+                }
+                let deadline = ContinuousClock.now + .seconds(4)
+                while true {
+                    try await waitForHostedLayout(window)
+                    let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                    }
+                    let channels = try pixel(image, at: CGPoint(x: window.bounds.midX, y: window.bounds.midY))
+                    if channels[index] > 180 && channels[(index + 1) % 3] < 100 { break }
+                    guard ContinuousClock.now < deadline else { return XCTFail("Poster phase \(index): \(channels)") }
+                }
+            }
+        }
+    }
+
     func testColdHeroPreviewSurvivesRebuildingBeforeFullResolution() async throws {
         for landscape in [false, true] {
             let url = try XCTUnwrap(URL(string: "https://hero-preview.invalid/\(UUID()).png"))

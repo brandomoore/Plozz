@@ -63,6 +63,16 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         source.focusRequester = self
         isAccessibilityElement = true
         accessibilityTraits = .button
+        NotificationCenter.default.addObserver(self, selector: #selector(metadataChanged(_:)),
+                                               name: .mediaItemDidMutate, object: nil)
+    }
+
+    @objc private func metadataChanged(_ notification: Notification) {
+        guard isConfiguredForDisplay, let item, let mutation = MediaItemMutation.from(notification),
+              let fresh = mutation.refreshedMetadata, fresh.sourceAccountID == item.sourceAccountID,
+              fresh.id == item.id else { return }
+        configure(item: mutation.applied(to: item), spoilerSettings: spoilerSettings, environment: environment,
+                  style: style, isPendingRemoval: removalOverlay != nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -137,12 +147,12 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         accessibilityElementsHidden = false
         let hidesThumbnail = item.map { $0.kind == .episode && spoilerSettings.shouldHideThumbnail(for: $0) } ?? false
         let inheritedPolicy = environment.plozzArtworkPolicy
-        let references =
+        let references = RefreshedArtwork.shared.resolve(
             item.map {
                 hidesThumbnail
                     ? $0.protectedSeriesArtworkReferences(prefersPortrait: true)
                     : CardArtworkPolicy.standard.references(for: $0, style: style, policy: inheritedPolicy)
-            } ?? []
+            } ?? [])
         let variant: ArtworkImageVariant = style == .poster ? .posterCard : .landscapeCard
         let maxAspect = item.flatMap { PosterCardPresentation.maximumAspectRatio(for: $0, style: style) }
         let policy = item.map {

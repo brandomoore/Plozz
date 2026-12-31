@@ -218,7 +218,8 @@ struct MacProviderActionTarget {
             let current = try await refresher.refreshMetadata(itemID: item.id)
             guard active, authorized(), owner.authorized, root.discoveryScope == scope,
                   owner.provider.session == session else { throw AppError.accessRestricted }
-            RefreshedArtwork.shared.refresh(item, from: current)
+            root.artwork.refreshed.refreshLibrary(item, from: current)
+            if root !== owner { owner.artwork.refreshed.refreshLibrary(item, from: current) }
             owner.revision = UUID()
             if root !== owner { root.revision = UUID() }
         case .markWatchedUpToHere:

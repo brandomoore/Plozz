@@ -1455,6 +1455,7 @@ private struct MacMusicTrackRow: View {
 
 @MainActor
 final class MacArtworkCache {
+    let refreshed = RefreshedArtwork()
     let id = UUID()
     let memory: MacArtworkMemory
     private let images: MacArtworkMemory.Partition
@@ -1876,7 +1877,7 @@ struct MacArtwork<Content: View>: View {
         let library = session.library.flatMap { $0.active ? $0 : nil }
         let awaitingMetadata = retainWhileLoading && candidates.isEmpty && session.preparingMusic
         let request = library.flatMap { owner -> Request? in
-            let candidates = RefreshedArtwork.shared.resolve(owner.cards.artwork.allowedArtwork(self.candidates))
+            let candidates = owner.artwork.refreshed.resolve(owner.cards.artwork.allowedArtwork(self.candidates))
             if awaitingMetadata, resolved?.request.owner == owner.artwork.id { return resolved?.request }
             guard !candidates.isEmpty else { return nil }
             for case let .networkFile(file) in candidates {

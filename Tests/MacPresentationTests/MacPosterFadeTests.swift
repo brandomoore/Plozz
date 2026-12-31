@@ -10,6 +10,53 @@ import XCTest
 
 @MainActor
 final class MacPosterFadeTests: XCTestCase {
+    func testRefreshMetadataReplacesMountedPoster() async throws {
+        let phase = Mutex(0)
+        let images = try [Color.red, .green, .blue].map {
+            try XCTUnwrap(ImageRenderer(content: $0.frame(width: 80, height: 120)).nsImage?.tiffRepresentation)
+        }
+        let server = try LoopbackHTTPServer { request in
+            let index = phase.withLock { $0 }
+            guard request.method == "GET" else { return .init(status: 405) }
+            if request.target.contains("Ids=film") {
+                let tag = index == 2 ? "second" : "first"
+                return .json(#"{"Items":[{"Id":"film","Name":"Film","Type":"Movie","ImageTags":{"Primary":"\#(tag)"}}]}"#)
+            }
+            if request.target.hasPrefix("/Items/film/Images/Primary") {
+                let image = request.target.contains("second") ? 2 : min(index, 1)
+                return .init(headers: ["Content-Type": "image/tiff"], body: images[image])
+            }
+            return .init(status: 404)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let session = try makeSession(base)
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let item = try await root.provider.item(id: "film").taggingSource(root.account.id)
+        let target = try XCTUnwrap(MacProviderActionTarget(item: item, root: root) { true })
+        let poster = MacArtwork(url: item.posterURL) { image in
+            if let image { image.resizable() } else { Color.black }
+        }.environment(session)
+        let window = makeWindow()
+        defer { window.close() }
+        let host = NSHostingView(rootView: poster)
+        window.contentView = host
+        window.orderBack(nil)
+        for index in 0...2 {
+            phase.withLock { $0 = index }
+            if index > 0 { try await target.perform(.refreshMetadata) { true } }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while true {
+                let color = try synchronousPixel(host)
+                let channels = [color.redComponent, color.greenComponent, color.blueComponent]
+                if channels[index] > 0.45 && channels[index] == channels.max() { break }
+                guard ContinuousClock.now < deadline else { return XCTFail("Poster phase \(index): \(channels)") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+    }
+
     private final class ArtworkStorage: DownloadStorageLocating {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let calls = Mutex((total: 0, main: 0))
