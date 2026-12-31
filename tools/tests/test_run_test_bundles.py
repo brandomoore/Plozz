@@ -121,6 +121,33 @@ class EvaluateTests(unittest.TestCase):
             written = json.loads((results_dir / "results.json").read_text(encoding="utf-8"))
             self.assertTrue(written["TraktServiceTests"]["passed"])
 
+    def test_resolve_test_targets_maps_class_names_and_selectors_to_owning_targets(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tests_root = Path(tmp)
+            (tests_root / "ProviderPlexTests").mkdir()
+            (tests_root / "ProviderPlexTests/PlexVersionsRefreshTests.swift").write_text(
+                "final class PlexVersionsRefreshTests: XCTestCase {}\n", encoding="utf-8"
+            )
+            (tests_root / "ProviderJellyfinTests").mkdir()
+            (tests_root / "ProviderJellyfinTests/JellyfinVersionsWatchlistRefreshTests.swift").write_text(
+                "@Suite struct JellyfinVersionsWatchlistRefreshTests {}\n", encoding="utf-8"
+            )
+            known = ["CoreModelsTests", "ProviderPlexTests", "ProviderJellyfinTests"]
+            resolved, notes = RUNNER.resolve_test_targets(
+                [
+                    "PlexVersionsRefreshTests",
+                    "JellyfinVersionsWatchlistRefreshTests",
+                    "ProviderPlexTests/PlexVersionsRefreshTests/testFoo",
+                    "CoreModelsTests",
+                ],
+                known,
+                tests_root,
+            )
+            self.assertEqual(resolved, ["ProviderPlexTests", "ProviderJellyfinTests", "CoreModelsTests"])
+            self.assertEqual(len(notes), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
