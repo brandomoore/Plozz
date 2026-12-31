@@ -19,6 +19,12 @@ public enum SettingsCopy {
     )
 
     public static let shareDiagnostics: LocalizedStringResource = "Share Diagnostics"
+    public static let diagnosticsChanged: LocalizedStringResource = "Diagnostics have changed"
+    public static let weeklyCounts: LocalizedStringResource =
+        "Weekly counts include your platform, source types, playback formats and features used, up to 20 uses each. No titles, searches, addresses or account identifiers."
+    public static let emptyCounts: LocalizedStringResource = "No weekly counts pending."
+    public static let communityDisclosure: LocalizedStringResource =
+        "Share private diagnostics via Sentry and weekly feature counts to improve Plozz. Only grouped usage percentages are public. No viewing history. Data is never sold."
     public static let enableDiagnosticSharing: LocalizedStringResource = "Enable Sharing"
     public static let diagnosticSharingRequired: LocalizedStringResource =
         "Turn on Share Diagnostics to send a report."

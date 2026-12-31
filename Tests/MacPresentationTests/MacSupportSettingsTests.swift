@@ -89,6 +89,28 @@ final class MacSupportSettingsTests: XCTestCase {
         XCTAssertEqual(URLComponents(url: feedback, resolvingAgainstBaseURL: false)?.queryItems?.map(\.name), ["subject"])
     }
 
+    func testAppreciationCardDismissesWithoutOpeningAndStarsOnlyOnRequest() async throws {
+        var dismissed = 0
+        var opened: [URL] = []
+        let host = NSHostingView(rootView: MacAppreciationCard { dismissed += 1 }
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.openURL, OpenURLAction { url in
+                opened.append(url)
+                return .handled
+            }))
+        let window = offscreenWindow(size: .init(width: 440, height: 200))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Enjoying Plozz", in: host, capture: "Mac-Appreciation")
+        try click(window, at: try await renderedPoint("Dismiss", in: host))
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertTrue(opened.isEmpty)
+        try click(window, at: try await renderedPoint("Star on GitHub", in: host))
+        XCTAssertEqual(dismissed, 2)
+        XCTAssertEqual(opened, [AppLinks.repository])
+    }
+
     func testHelpAndAboutStayReachableWithoutScrolling() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

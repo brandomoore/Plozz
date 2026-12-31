@@ -179,11 +179,21 @@ struct MacDiagnosticSubmission: View {
             })) { Text(SettingsCopy.shareDiagnostics) }
             .disabled(!configured)
             .macSetting("diagnostic-sharing")
-            .alert(Text(SettingsCopy.shareDiagnostics), isPresented: $consent) {
+            .alert(Text(session.diagnosticSharing.diagnosticsHaveChanged ? SettingsCopy.diagnosticsChanged : SettingsCopy.shareDiagnostics), isPresented: $consent) {
                 Button { setSharing(true) } label: { Text(SettingsCopy.enableDiagnosticSharing) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(SettingsCopy.automaticDiagnostics) + Text(verbatim: "\n\n") + Text(SettingsCopy.automaticDiagnosticsExclusions)
+                Text(SettingsCopy.communityDisclosure) + Text(verbatim: "\n\n") + Text(SettingsCopy.automaticDiagnostics)
+            }
+            DisclosureGroup("View Shared Data") {
+                Text(SettingsCopy.automaticDiagnostics)
+                Text(SettingsCopy.manualDiagnostics)
+                Text(SettingsCopy.weeklyCounts)
+                if let preview = CommunityInsights.shared.preview {
+                    Text(verbatim: preview).font(.body.monospaced())
+                } else {
+                    Text(SettingsCopy.emptyCounts)
+                }
             }
             if !configured {
                 Text(SettingsCopy.diagnosticSharingUnavailable)

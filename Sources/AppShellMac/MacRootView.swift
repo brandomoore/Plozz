@@ -34,6 +34,7 @@ public final class MacSession {
     let profiles: ProfileStore
     let metadata: MacMetadataRuntime
     private let defaults: UserDefaults
+    func consumeAppreciation() -> Bool { Appreciation.consume(defaults: defaults) }
     private let checkpoints: ProfileSetupCheckpointStore
     let mediaLinks = MacMediaLinks()
     let voice = MacVoiceRequests()
@@ -1969,6 +1970,9 @@ public final class MacSession {
 
     private func stopPlayer(replacingSong: Bool = false) {
         guard let player else { return }
+        if player.hasStartedPlayback && !replacingSong {
+            Appreciation.completedSession(defaults: defaults)
+        }
         videoPlaylist = nil
         volume = player.volume
         episode = nil
@@ -2007,11 +2011,48 @@ extension View {
     }
 }
 
+struct MacAppreciationCard: View {
+    let dismiss: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Enjoying Plozz?", systemImage: "star").font(.headline)
+            HStack {
+                Button("Dismiss", action: dismiss)
+                Button("Star on GitHub") {
+                    dismiss()
+                    openURL(AppLinks.repository)
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(.primary)
+        }
+        .padding()
+        .background {
+            if #available(macOS 26, *) {
+                Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 18))
+            } else {
+                RoundedRectangle(cornerRadius: 18).fill(.regularMaterial)
+            }
+        }
+        .padding()
+    }
+}
+
 public struct MacRootView: View {
     public static let defaultWindowSize = CGSize(width: 1240, height: 800)
 
     @State private var session: MacSession
     @State private var musicDock = MacMusicDockGeometry()
+    @State private var showingStar = false
+    @State private var changedConsent = false
+    @Environment(\.scenePhase) private var phase
+
+    private var availableForPrompt: Bool {
+        phase == .active && session.canPresentReleaseNotes && !session.releaseNotes.hasPendingStartupNotes
+            && session.livePlayback == nil && session.library != nil && !session.preparingMusic
+    }
 
     public init() { self.init(session: MacSession()) }
 
@@ -2193,6 +2234,30 @@ public struct MacRootView: View {
         }
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
         .modifier(MacStartupReleaseNotes(session: session))
+        .overlay(alignment: .topTrailing) {
+            if availableForPrompt && showingStar && !changedConsent {
+                MacAppreciationCard { showingStar = false }
+            }
+        }
+        .task(id: availableForPrompt) {
+            guard availableForPrompt else { showingStar = false; return }
+            await Task.yield()
+            guard !Task.isCancelled, availableForPrompt, NSApp.keyWindow?.attachedSheet == nil else { return }
+            if session.diagnosticSharing.diagnosticsHaveChanged && session.crashReporter.isConfigured {
+                changedConsent = true
+            } else {
+                showingStar = session.consumeAppreciation()
+            }
+        }
+        .alert(Text(SettingsCopy.diagnosticsChanged), isPresented: $changedConsent) {
+            Button {
+                guard session.canShareDiagnostics, session.crashReporter.isConfigured else { return }
+                session.diagnosticSharing.isEnabled = true
+            } label: { Text(SettingsCopy.shareDiagnostics) }
+            Button("Don’t Share", role: .cancel) { session.diagnosticSharing.isEnabled = false }
+        } message: {
+            Text(SettingsCopy.communityDisclosure)
+        }
         .modifier(MacResumePrompt(choice: session.resumeChoice))
         .sheet(isPresented: Binding(
             get: { session.versionChoice.prompt != nil },

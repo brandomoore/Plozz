@@ -6,9 +6,11 @@ import SwiftUI
 public struct CrashReportingConsentView: View {
     @Environment(\.themePalette) private var palette
 
+    private let changed: Bool
     private let onChoice: (Bool) -> Void
 
-    public init(onChoice: @escaping (Bool) -> Void) {
+    public init(changed: Bool = false, onChoice: @escaping (Bool) -> Void) {
+        self.changed = changed
         self.onChoice = onChoice
     }
 
@@ -18,7 +20,7 @@ public struct CrashReportingConsentView: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 32)
                     SettingsPanel(contentPadding: cardPadding) {
-                        CrashReportingConsentPrompt(onChoice: onChoice)
+                        CrashReportingConsentPrompt(changed: changed, onChoice: onChoice)
                             .frame(maxWidth: .infinity)
                     }
                     #if os(iOS)
@@ -62,6 +64,7 @@ public struct CrashReportingConsentView: View {
 }
 
 private struct CrashReportingConsentPrompt: View {
+    let changed: Bool
     let onChoice: (Bool) -> Void
 
     var body: some View {
@@ -71,8 +74,11 @@ private struct CrashReportingConsentPrompt: View {
                 .frame(maxWidth: .infinity)
 
             VStack(spacing: 16) {
-                OnboardingHeader(Text("Help improve Plozz?"))
-                Text("Send diagnostics when something goes wrong to help improve reliability and performance.")
+                OnboardingHeader(changed ? Text(SettingsCopy.diagnosticsChanged) : Text("Help improve Plozz?"))
+                if changed {
+                    Text("Sharing is off until you agree to include weekly feature counts.")
+                }
+                Text(SettingsCopy.communityDisclosure)
                     .font(.body)
             }
             .plozzForeground(.primary)

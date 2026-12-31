@@ -75,6 +75,8 @@ public struct CrashReportingSettings: Codable, Equatable, Sendable {
     public var isEnabled: Bool
     public let consentVersion: Int?
 
+    public var authorizesSharing: Bool { isEnabled && consentVersion == Self.currentConsentVersion }
+
     public init(isEnabled: Bool = false, consentVersion: Int? = nil) {
         self.isEnabled = isEnabled
         self.consentVersion = consentVersion
@@ -107,6 +109,11 @@ public final class CrashReportingSettingsStore: CrashReportingSettingsStoring, @
         loadStored() ?? .default
     }
 
+    @MainActor
+    fileprivate func clearInsights() {
+        CommunityInsights.revoke(in: defaults)
+    }
+
     public func loadStored() -> CrashReportingSettings? {
         guard let data = defaults.data(forKey: key),
               let settings = try? JSONDecoder().decode(CrashReportingSettings.self, from: data) else {
@@ -137,13 +144,16 @@ public final class CrashReportingSettingsModel {
     }
 
     public var isEnabled: Bool {
-        get { settings.consentVersion == CrashReportingSettings.currentConsentVersion && settings.isEnabled }
+        get { settings.authorizesSharing }
         set {
             settings = CrashReportingSettings(
                 isEnabled: newValue,
                 consentVersion: CrashReportingSettings.currentConsentVersion
             )
             store.save(settings)
+            if !newValue, let store = store as? CrashReportingSettingsStore {
+                store.clearInsights()
+            }
         }
     }
 

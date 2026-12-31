@@ -202,6 +202,15 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         }
     }
 
+    func testPreviousParticipantSeesChangedPurposeBeforeChoosing() {
+        launch(arguments: ["--diagnostics-onboarding", "--diagnostics-changed"])
+        XCTAssertTrue(app.staticTexts["Diagnostics have changed"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Sharing is off until you agree to include weekly feature counts."].exists)
+        app.buttons["Don't Share"].tap()
+        XCTAssertTrue(app.switches["diagnostics-sharing-toggle"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.switches["diagnostics-sharing-toggle"].value as? String, "0")
+    }
+
     func testOnboardingKeepsDisclosureInInformationWithoutChoosingConsent() {
         for shares in [false, true] {
             launch(arguments: ["--diagnostics-onboarding"])
@@ -219,9 +228,9 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             }
             XCTAssertLessThan(share.frame.maxY, decline.frame.minY)
             XCTAssertTrue(app.staticTexts["Help improve Plozz?"].exists)
-            XCTAssertTrue(app.staticTexts[
-                "Send diagnostics when something goes wrong to help improve reliability and performance."
-            ].exists)
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+                format: "label CONTAINS %@", "Only grouped usage percentages are public."
+            )).firstMatch.exists)
             let disclosures = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "through Sentry"))
             XCTAssertEqual(disclosures.count, 0)
             let repository = app.descendants(matching: .any)["diagnostics-consent-repository"].firstMatch

@@ -226,7 +226,10 @@ without leaving Plozz.
 **Optional diagnostics powered by Sentry** help us troubleshoot crashes,
 freezes and playback problems. Sharing is **off unless you turn it on** in
 Help &amp; Diagnostics. Reports can include app, device and filtered technical
-details; messages you send are included as written. No advertising or usage analytics.
+details; messages you send are included as written. The same choice covers
+weekly feature counts for [Community Insights](https://plozz.app/stats).
+Sentry reports stay private. We publish only grouped usage percentages, never
+viewing history. No advertising or data sales.
 [Privacy and diagnostic controls](https://plozz.app/privacy/#diagnostics).
 
 ## AI Disclaimer: How Plozz is built
@@ -248,6 +251,10 @@ If Plozz is useful to you, [donations are welcome](https://github.com/sponsors/b
 It's free either way.
 
 ## Contributors
+
+[![Weekly Community Insights](https://plozz.app/stats/overview.svg)](https://plozz.app/stats)
+
+[Community Insights](https://plozz.app/stats) · [Privacy and methodology](https://plozz.app/privacy#diagnostics)
 
 Thank you to the people helping improve Plozz.
 
