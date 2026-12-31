@@ -6,9 +6,11 @@ import SwiftUI
 public struct CrashReportingConsentView: View {
     @Environment(\.themePalette) private var palette
 
+    private let changed: Bool
     private let onChoice: (Bool) -> Void
 
-    public init(onChoice: @escaping (Bool) -> Void) {
+    public init(changed: Bool = false, onChoice: @escaping (Bool) -> Void) {
+        self.changed = changed
         self.onChoice = onChoice
     }
 
@@ -18,7 +20,7 @@ public struct CrashReportingConsentView: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 32)
                     SettingsPanel(contentPadding: cardPadding) {
-                        CrashReportingConsentPrompt(onChoice: onChoice)
+                        CrashReportingConsentPrompt(changed: changed, onChoice: onChoice)
                             .frame(maxWidth: .infinity)
                     }
                     #if os(iOS)
@@ -29,8 +31,7 @@ public struct CrashReportingConsentView: View {
                         DiagnosticsInfoButton()
                             .padding(12)
                     }
-                    Spacer(minLength: 72)
-                    CrashReportingConsentFooter()
+                    Spacer(minLength: 32)
                 }
                 .frame(maxWidth: contentWidth)
                 .padding(32)
@@ -62,6 +63,7 @@ public struct CrashReportingConsentView: View {
 }
 
 private struct CrashReportingConsentPrompt: View {
+    let changed: Bool
     let onChoice: (Bool) -> Void
 
     var body: some View {
@@ -71,8 +73,8 @@ private struct CrashReportingConsentPrompt: View {
                 .frame(maxWidth: .infinity)
 
             VStack(spacing: 16) {
-                OnboardingHeader(Text("Help improve Plozz?"))
-                Text("Send diagnostics when something goes wrong to help improve reliability and performance.")
+                OnboardingHeader(Text(SettingsCopy.diagnosticsTitle))
+                Text(changed ? SettingsCopy.diagnosticsChanged : SettingsCopy.communityDisclosure)
                     .font(.body)
             }
             .plozzForeground(.primary)
@@ -105,14 +107,14 @@ private struct CrashReportingConsentChoices: View {
 
     @ViewBuilder private var buttons: some View {
         Button { onChoice(true) } label: {
-            Text(SettingsCopy.shareDiagnostics).plozzPageActionLabel()
+            Text(SettingsCopy.diagnosticsAccept).plozzPageActionLabel()
         }
         .fixedSize(horizontal: false, vertical: true)
         .plozzPageActionButton(role: .primary, size: .regular)
         .accessibilityIdentifier("diagnostics-consent-share")
 
         Button { onChoice(false) } label: {
-            Text("Don't Share").plozzPageActionLabel()
+            Text(SettingsCopy.diagnosticsDecline).plozzPageActionLabel()
         }
         .fixedSize(horizontal: false, vertical: true)
         .plozzPageActionButton(role: .secondary, size: .regular)
@@ -120,83 +122,4 @@ private struct CrashReportingConsentChoices: View {
     }
 }
 
-private struct CrashReportingConsentFooter: View {
-    #if os(tvOS)
-    @State private var showingRepository = false
-    #endif
-    @ScaledMetric(relativeTo: .body) private var iconSize = 20
-
-    var body: some View {
-        Group {
-            #if os(tvOS)
-            Button {
-                showingRepository = true
-            } label: {
-                repositoryLabel
-            }
-            #else
-            Link(destination: AppLinks.repository) {
-                repositoryLabel
-            }
-            #endif
-        }
-        #if os(iOS)
-        .plozzInlineActionButton()
-        #else
-        .plozzActionButton(role: .secondary)
-        .controlSize(.small)
-        #endif
-        .accessibilityIdentifier("diagnostics-consent-repository")
-        #if os(tvOS)
-        .plozzSheet(isPresented: $showingRepository) {
-            CrashReportingConsentRepositoryView()
-        }
-        #endif
-    }
-
-    private var repositoryLabel: some View {
-        Label {
-            Text("GitHub repo")
-        } icon: {
-            Image("GitHubMark")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: iconSize, height: iconSize)
-        }
-    }
-}
-
-#if os(tvOS)
-private struct CrashReportingConsentRepositoryView: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    Text(SettingsCopy.automaticDiagnostics)
-                    Text(SettingsCopy.automaticDiagnosticsExclusions)
-                    Text(SettingsCopy.manualDiagnostics)
-                    Text("Scan to open the Plozz GitHub repo.")
-                    SettingsQRCode(string: AppLinks.repository.absoluteString, correctionLevel: .low)
-                        .frame(width: 240, height: 240)
-                        .frame(maxWidth: .infinity)
-                    Text(AppLinks.repository.absoluteString)
-                        .font(.footnote)
-                }
-                .padding(32)
-                .frame(maxWidth: 900)
-                .frame(maxWidth: .infinity)
-            }
-            .navigationTitle("Plozz on GitHub")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
-    }
-}
-#endif
 #endif

@@ -55,6 +55,7 @@ public struct MacSoftwareUpdateSettings: View {
 
 public struct MacPlaybackSettings: View {
     let session: MacSession
+    @State private var showingConsent = false
     let updates: (any MacSoftwareUpdating)?
     enum Page: String {
         case general
@@ -161,6 +162,7 @@ public struct MacPlaybackSettings: View {
         .macMediaPreferences(session.viewer)
         .scrollContentBackground(.hidden)
         .background { MacPageBackground(settings: true) }
+        .macDiagnosticConsent(session, isPresented: $showingConsent)
         .macContentScheme()
         .macAppearance(session.appearance)
         .macAppearancePreferences(session.viewer)
@@ -174,7 +176,7 @@ public struct MacPlaybackSettings: View {
         case .language:
             if let viewer = session.viewer { Form { MacLanguagePicker(model: viewer.appLanguage) } }
         case .support:
-            MacSupportSettings()
+            MacSupportSettings(consent: $showingConsent)
         case .about:
             MacAboutSettings(notes: session.releaseNotes)
         case .metadata:

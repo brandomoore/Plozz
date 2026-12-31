@@ -241,6 +241,7 @@ public final class PlayerViewModel {
     @ObservationIgnored private var diagnosticFailure: PlaybackDiagnosticJournal.Failure?
     @ObservationIgnored private var diagnosticPhase: PlaybackDiagnosticJournal.Phase?
     @ObservationIgnored private var diagnosticFirstFrameAttempt: UUID?
+    @ObservationIgnored package private(set) var presentedMainFeature = false
     @ObservationIgnored private var diagnosticServerAttempts: [String: UUID] = [:]
     @ObservationIgnored private let diagnosticJournal: PlaybackDiagnosticJournal
     /// Selected version ID (Jellyfin MediaSourceId or Plex Media ID), not the title ID. Nil
@@ -3520,6 +3521,10 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
         if !isCinemaPreview { startAutoSubtitleDownloadIfNeeded(request: request) }
         guard diagnosticFirstFrameAttempt != diagnosticAttempt else { return }
         diagnosticFirstFrameAttempt = diagnosticAttempt
+        if !isCinemaPreview && !presentedMainFeature {
+            presentedMainFeature = true
+            CommunityInsights.shared.playback(request, provider: provider.kind)
+        }
         refreshDiagnosticOutputFacts()
         recordPlayback(.firstFrame, position: engine.isPlaybackPositionReady ? engine.currentTime : nil)
     }

@@ -486,6 +486,7 @@ package final class MacPlayer {
     @ObservationIgnored private var lastReportPosition: TimeInterval?
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var started = false
+    package var hasStartedPlayback: Bool { started }
     @ObservationIgnored private var playbackTask: Task<Void, Never>?
     @ObservationIgnored private var displayActivity: DisplayActivity?
     package private(set) var playing = false
@@ -652,7 +653,10 @@ package final class MacPlayer {
             sidecarLoad = nil
         }
         if secondary {
-            if let id { engine.selectSecondarySubtitleTrack(index: id) }
+            if let id {
+                engine.selectSecondarySubtitleTrack(index: id)
+                if engine.activeSecondarySubtitleTrackIndex == id { CommunityInsights.shared.record(.dual) }
+            }
             else { engine.clearSecondarySubtitle() }
         } else if let id { engine.selectSubtitleTrack(index: id) }
         else { engine.clearSubtitle() }
@@ -891,6 +895,16 @@ package final class MacPlayer {
             if !isMusic && displayActivity == nil { displayActivity = DisplayActivity() }
             if !started {
                 started = true
+                switch request {
+                case .video(let video): CommunityInsights.shared.playback(video, provider: provider?.kind)
+                case .audio:
+                    CommunityInsights.shared.record(.music)
+                    CommunityInsights.shared.source(provider?.kind)
+                case .live:
+                    CommunityInsights.shared.record(.live)
+                    CommunityInsights.shared.source(provider?.kind)
+                case nil: break
+                }
                 if case .video(let video) = request, !video.suppressOrdinaryWatchReporting,
                    !panelSettings.trackerOnlyWatchHistory { onVideoStart?(video.item) }
                 onVideoStart = nil

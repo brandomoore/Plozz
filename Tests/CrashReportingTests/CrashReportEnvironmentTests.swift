@@ -47,7 +47,10 @@ final class CrashReportEnvironmentTests: XCTestCase {
 
     @MainActor
     func testNewAndLegacyInstallsNeverStartReporterBeforeConsent() {
-        for previous: CrashReportingSettings? in [nil, .init(isEnabled: true), .init(isEnabled: false)] {
+        for previous: CrashReportingSettings? in [
+            nil, .init(isEnabled: true), .init(isEnabled: false),
+            .init(isEnabled: true, consentVersion: 1), .init(isEnabled: false, consentVersion: 1)
+        ] {
             let consent = CrashReportingSettingsModel(store: ConsentStore(previous))
             let spy = SpyReporter()
             let controller = CrashReportingController(reporter: spy, isConfigured: true)

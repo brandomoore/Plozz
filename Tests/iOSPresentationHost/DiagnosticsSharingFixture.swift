@@ -20,7 +20,7 @@ struct DiagnosticsSharingFixture: View {
                 ))) {}
                     .environment(\.diagnosticSubmissionForm, issueForm)
             } else if showsOnboarding {
-                CrashReportingConsentView { choice in
+                CrashReportingConsentView(changed: ProcessInfo.processInfo.arguments.contains("--diagnostics-changed")) { choice in
                     sharingEnabled = choice
                     showsOnboarding = false
                 }

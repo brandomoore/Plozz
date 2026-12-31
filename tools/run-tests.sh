@@ -183,6 +183,15 @@ fi
 SCHEMES=(${PARSED_ARGS[@]+"${PARSED_ARGS[@]}"})
 if [[ ${#SCHEMES[@]} -eq 0 ]]; then
   SCHEMES=("${ALL_TESTS[@]}")
+else
+  ALL_TESTS_CSV="$(IFS=,; echo "${ALL_TESTS[*]}")"
+  RESOLVED_SCHEMES=()
+  while IFS= read -r T; do
+    [[ -n "$T" ]] && RESOLVED_SCHEMES+=("$T")
+  done < <(python3 tools/run-test-bundles.py --resolve-targets --tests-root "$PWD/Tests" --all-targets "$ALL_TESTS_CSV" "${SCHEMES[@]}")
+  if [[ ${#RESOLVED_SCHEMES[@]} -gt 0 ]]; then
+    SCHEMES=("${RESOLVED_SCHEMES[@]}")
+  fi
 fi
 
 if [[ "$PLOZZ_TEST_PLATFORM" == "macos" ]]; then

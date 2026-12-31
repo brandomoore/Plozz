@@ -88,7 +88,71 @@ def run_bundle(bundle, simulator, developer, log_path, silence, platform="tvos")
                     process.wait()
 
 
+def resolve_test_targets(requested: list[str], all_targets: list[str], tests_root: Path) -> tuple[list[str], list[str]]:
+    """Map Target/Class[/method] or bare test class names to owning SwiftPM test targets.
+
+    Prevents callers passing a class name (e.g. PlexVersionsRefreshTests) from
+    silently falling back to a full 50-target Plozz-Package build.
+    Returns (deduplicated_targets, notes).
+    """
+    target_set = set(all_targets)
+    resolved: list[str] = []
+    notes: list[str] = []
+
+    def add(name: str) -> None:
+        if name not in resolved:
+            resolved.append(name)
+
+    for item in requested:
+        if item in target_set:
+            add(item)
+            continue
+        if "/" in item:
+            head = item.split("/", 1)[0]
+            if head in target_set:
+                add(head)
+                notes.append(f"mapped '{item}' -> target '{head}' (scoped build)")
+                continue
+        decl_re = re.compile(rf"\b(?:final\s+)?(?:class|struct|actor)\s+{re.escape(item)}\b")
+        matches: list[str] = []
+        for target in all_targets:
+            tdir = tests_root / target
+            if not tdir.is_dir():
+                continue
+            hit = False
+            for swift_file in tdir.rglob("*.swift"):
+                try:
+                    if decl_re.search(swift_file.read_text(errors="ignore")):
+                        hit = True
+                        break
+                except OSError:
+                    continue
+            if hit:
+                matches.append(target)
+        if len(matches) == 1:
+            add(matches[0])
+            notes.append(f"mapped '{item}' -> target '{matches[0]}' (scoped build)")
+        else:
+            add(item)
+    return resolved, notes
+
+
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--resolve-targets":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--resolve-targets", action="store_true")
+        parser.add_argument("--tests-root", type=Path, required=True)
+        parser.add_argument("--all-targets", required=True, help="comma-separated known test targets")
+        parser.add_argument("requested", nargs="+")
+        args = parser.parse_args()
+        known = [t for t in args.all_targets.split(",") if t]
+        targets, notes = resolve_test_targets(args.requested, known, args.tests_root)
+        for note in notes:
+            print(f"run-tests.sh: {note}", file=sys.stderr)
+        for target in targets:
+            print(target)
+        return 0
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("tvos", "macos"), default="tvos",
                         help="execution target: tvos simulator (default) or native macos")
