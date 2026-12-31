@@ -23,7 +23,10 @@ The settings preview shows the pending payload, not a list of previous sends.
 Video first frames, music starts, Live TV, download completions, tracker
 deliveries and secondary subtitle selections are counted at their respective
 feature boundaries. A source, delivery mode or video codec is counted only
-where available. These are activity signals, not time spent. A new active
+where available. Media shares also report their transport category (SMB,
+WebDAV, NFS, SFTP or FTP/FTPS), never a host or path. An installation can
+use several protocols; their percentages don’t add up to the share total.
+These are activity signals, not time spent. A new active
 week replaces the previous local batch before attempting delivery. Missing
 the following week or failing delivery loses that sample rather than retrying
 and double counting it. Reinstallations and forged submissions cannot be

@@ -3,6 +3,24 @@ import XCTest
 
 @MainActor
 final class CrashReportingConsentDefaultTests: XCTestCase {
+    func testShareUsageKeepsTheTotalAndOnlyCountsRecognizedShareProtocols() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
+        model.isEnabled = true
+        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
+        insights.setActive(true)
+        for scheme in ["smb", "http", "https", "nfs", "sftp", "ftp", "ftps", "unknown"] {
+            insights.source(.mediaShare, transport: MediaShareTransportKind(mediaShareScheme: scheme))
+        }
+        insights.source(.plex, transport: .webDAV)
+        let preview = try XCTUnwrap(insights.preview)
+        let batch = try JSONDecoder().decode(CommunityInsights.Batch.self, from: Data(preview.utf8))
+        XCTAssertEqual(batch.counts, ["mediaShare": 8, "smb": 1, "webDAV": 2, "nfs": 1,
+                                      "sftp": 1, "ftp": 2, "plex": 1])
+    }
+
     func testWeeklyCountersRequirePolicyAndConsentAndClearOnRevocation() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

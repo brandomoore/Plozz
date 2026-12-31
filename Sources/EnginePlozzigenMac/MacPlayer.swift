@@ -896,10 +896,10 @@ package final class MacPlayer {
             if !started {
                 started = true
                 switch request {
-                case .video(let video): CommunityInsights.shared.playback(video, provider: provider?.kind)
+                case .video(let video): CommunityInsights.shared.playback(video, provider: provider)
                 case .audio:
                     CommunityInsights.shared.record(.music)
-                    CommunityInsights.shared.source(provider?.kind)
+                    CommunityInsights.shared.source(provider: provider)
                 case .live:
                     CommunityInsights.shared.record(.live)
                     CommunityInsights.shared.source(provider?.kind)

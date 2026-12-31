@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 URL = "https://plozz.app/stats/weekly.json"
 PLATFORMS = ("tv", "iphone", "ipad", "mac")
-SOURCES = ("plex", "jellyfin", "emby", "silo", "subsonic", "mediaShare", "iptv")
+SOURCES = ("plex", "jellyfin", "emby", "silo", "subsonic", "mediaShare", "iptv", "smb", "webDAV", "nfs", "sftp", "ftp")
 FEATURES = ("video", "music", "live", "downloads", "trackers", "dual", "direct", "transcode", "hevc", "h264")
 METRICS = PLATFORMS + SOURCES + FEATURES
 

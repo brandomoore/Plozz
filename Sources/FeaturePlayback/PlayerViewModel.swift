@@ -3522,7 +3522,7 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
         diagnosticFirstFrameAttempt = diagnosticAttempt
         if !isCinemaPreview && !presentedMainFeature {
             presentedMainFeature = true
-            CommunityInsights.shared.playback(request, provider: provider.kind)
+            CommunityInsights.shared.playback(request, provider: provider)
         }
         refreshDiagnosticOutputFacts()
         recordPlayback(.firstFrame, position: engine.isPlaybackPositionReady ? engine.currentTime : nil)
