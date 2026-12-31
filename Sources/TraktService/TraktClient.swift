@@ -429,7 +429,8 @@ struct TraktClient: Sendable {
         var seenIDs: Set<Int> = []
         var expectedItemCount: Int?
         var expectedPageCount: Int?
-        let fullHistory = historyRead != nil && requiresCompleteEvidence && path == "/users/me/history" && query.isEmpty
+        let parallelHistory = historyRead != nil && requiresCompleteEvidence && path == "/users/me/history"
+        let canRebuildFromRanges = reportCorrectedWatchTotal && parallelHistory && query.isEmpty
         func request(_ page: Int) -> Endpoint {
             var endpoint = Endpoint(
                 method: .get,
@@ -457,7 +458,7 @@ struct TraktClient: Sendable {
             try await validateScope()
             // Only fan out after page one proves the bounds. Consume in page
             // order so corrections and duplicate checks see the exact prefix.
-            if fullHistory, pending.isEmpty, let last = expectedPageCount, page < last {
+            if parallelHistory, pending.isEmpty, let last = expectedPageCount, page < last {
                 pending = try await withThrowingTaskGroup(of: (Int, Data, HTTPURLResponse).self) { group in
                     for number in page...min(page + 3, last) {
                         let endpoint = request(number)
@@ -520,9 +521,9 @@ struct TraktClient: Sendable {
                 guard (expectedItemCount == nil || expectedItemCount == count),
                       (expectedPageCount == nil || expectedPageCount == pages) else {
                     if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
-                    if reportCorrectedWatchTotal, historyRead != nil, let original = expectedItemCount, count < original {
-                        // Page one can reflect the new watch before older pages do.
-                        // Rebuild independently; never append the stale page.
+                    if canRebuildFromRanges, let original = expectedItemCount, count != original {
+                        // Page one can reflect an addition or removal before older pages do.
+                        // Rebuild independently; never append the inconsistent page.
                         throw TraktCorrectedWatchTotal(ids: seenIDs, count: original)
                     }
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
@@ -538,6 +539,9 @@ struct TraktClient: Sendable {
                 // Removing a play can shift a page boundary before the totals change.
                 guard entries.allSatisfy({ !seenIDs.contains($0.id) }) else {
                     if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
+                    if canRebuildFromRanges {
+                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: count)
+                    }
                     throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")
                 }
                 if path == "/users/me/history", pages > 0 {

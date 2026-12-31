@@ -50,7 +50,8 @@ struct EpisodeBreadcrumbFixture: View {
                     .environment(\.seasonRequestContextID, model.actions.contextID)
                     .overlay(alignment: .topTrailing) {
                         if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry")
-                            || ProcessInfo.processInfo.arguments.contains("--row-drift") {
+                            || ProcessInfo.processInfo.arguments.contains("--row-drift")
+                            || ProcessInfo.processInfo.arguments.contains("--movie-cast-landing") {
                             MovieOpeningProbe().frame(width: 2, height: 2)
                         }
                         if !model.provider.movie {
@@ -189,13 +190,15 @@ private struct MovieOpeningProbe: UIViewRepresentable {
         private weak var page: UIScrollView?
         private var horizontalStart: CGFloat?
         private let measuresHorizontalMoves = ProcessInfo.processInfo.arguments.contains("--row-drift")
+        private let measuresCast = ProcessInfo.processInfo.arguments.contains("--movie-cast-landing")
+        private var startingOffset: CGFloat = 0
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             link?.invalidate()
             NotificationCenter.default.removeObserver(self)
             guard window != nil else { return }
-            if measuresHorizontalMoves {
+            if measuresHorizontalMoves || measuresCast {
                 NotificationCenter.default.addObserver(
                     self, selector: #selector(moved(_:)), name: UIFocusSystem.didUpdateNotification, object: nil
                 )
@@ -208,8 +211,15 @@ private struct MovieOpeningProbe: UIViewRepresentable {
         }
 
         @objc private func moved(_ notification: Notification) {
-            guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
-                  !context.focusHeading.intersection([.left, .right]).isEmpty,
+            guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
+            if measuresCast {
+                guard context.focusHeading.contains(.down), let page, let layer = page.layer.presentation() else { return }
+                startingOffset = layer.bounds.minY + page.adjustedContentInset.top
+                maximum = startingOffset
+                accessibilityValue = nil
+                return
+            }
+            guard !context.focusHeading.intersection([.left, .right]).isEmpty,
                   horizontalStart == nil, let page else { return }
             horizontalStart = page.layer.presentation()?.bounds.minY
             maximum = 0
@@ -228,6 +238,17 @@ private struct MovieOpeningProbe: UIViewRepresentable {
                 }
             }
             guard let page, let layer = page.layer.presentation() else { return }
+            if measuresCast {
+                if (200...650).contains(page.bounds.minY - layer.bounds.minY), accessibilityLabel != "travelled" {
+                    accessibilityLabel = "travelled"
+                }
+                // A rapid reversal can start partway back from Related. Only
+                // motion beyond both endpoints is an overshoot.
+                let offset = layer.bounds.minY + page.adjustedContentInset.top
+                maximum = max(maximum, offset)
+                accessibilityValue = "\(Int((maximum - max(startingOffset, offset)).rounded()))"
+                return
+            }
             if measuresHorizontalMoves && horizontalStart == nil { return }
             // Keep the peak, not just the settled position after a correction.
             maximum = max(maximum, abs(layer.bounds.minY - (horizontalStart ?? -page.adjustedContentInset.top)))
@@ -463,6 +484,11 @@ private struct EpisodeBreadcrumbProvider: MediaRequestProviding {
                 )
             }
         }
+        if ProcessInfo.processInfo.arguments.contains("--movie-cast-landing") {
+            item.runtime = 7200
+            item.productionYear = 2026
+            item.people.append(MediaPerson(id: "crew", name: "Director", kind: "Director"))
+        }
         return item
     }
     private static let movieBackdrop = URL(string: "https://movie-browser.example.test/backdrop.png")!
@@ -490,8 +516,14 @@ private struct EpisodeBreadcrumbProvider: MediaRequestProviding {
     }
 
     func extras(for itemID: String) async throws -> [MediaExtra] {
+        if ProcessInfo.processInfo.arguments.contains("--pending-empty-extras") {
+            try await Task.sleep(for: .seconds(3))
+            return []
+        }
         guard movie, trailer, itemID == "show" else { return [] }
-        if ProcessInfo.processInfo.arguments.contains("--late-movie-extras") {
+        if ProcessInfo.processInfo.arguments.contains("--delayed-first-down") {
+            try await Task.sleep(for: .seconds(8))
+        } else if ProcessInfo.processInfo.arguments.contains("--late-movie-extras") {
             try await Task.sleep(for: .seconds(5))
         } else if ProcessInfo.processInfo.arguments.contains("--slow-movie-extras") {
             try await Task.sleep(for: .seconds(3))

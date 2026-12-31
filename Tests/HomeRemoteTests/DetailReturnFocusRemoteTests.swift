@@ -104,18 +104,25 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
     }
 
     func testMovieDownFocusesLoadingRowBeforeExtrasArrive() throws {
-        for zoom in [false, true] {
+        for (zoom, delayed) in [(false, true), (false, false), (true, false)] {
             let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
             app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
                                    "--manual-movie-entry", "--movie-trailer", "--late-movie-extras"]
             if zoom { app.launchArguments.append("--zoom-movie-entry") }
+            if delayed { app.launchArguments += ["-PlozzHardwareTier", "legacy", "--delayed-first-down"] }
             app.launch()
             defer { app.terminate() }
             XCTAssertTrue(app.buttons["Go to Movie"].waitForExistence(timeout: 20))
             try withImmediateRemoteInput {
                 XCUIRemote.shared.press(.select, forDuration: 0.03)
+                if delayed {
+                    XCTAssertTrue(app.buttons["detail-hero-play"].wait(for: \.hasFocus, toEqual: true, timeout: 10))
+                    // A mounted page can outlive the three-second orphaned push timeout.
+                    Thread.sleep(forTimeInterval: 3.2)
+                }
                 XCUIRemote.shared.press(.down, forDuration: 0.03)
                 let loading = app.descendants(matching: .any)["media-row-loading-entry"].buttons["Loading"]
+                XCTAssertTrue(loading.waitForExistence(timeout: 3), app.debugDescription)
                 XCTAssertTrue(loading.wait(for: \.hasFocus, toEqual: true, timeout: 2), app.debugDescription)
             }
             let clip = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Official Trailer")).firstMatch
@@ -141,12 +148,12 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             }
             Thread.sleep(forTimeInterval: 2.6)
             assertSeriesRowFocused("Official Trailer", in: app)
-            assertSeriesFocusVisible(in: app)
+            assertSeriesFocusVisible(in: app, checkImmediately: true)
             let heading = app.staticTexts["Extras"].frame.minY
             XCTAssertTrue((240...300).contains(heading), "Down after \(delay)s: \(heading)")
             XCUIRemote.shared.press(.down)
             assertSeriesRowFocused("Character", in: app)
-            assertSeriesFocusVisible(in: app)
+            assertSeriesFocusVisible(in: app, checkImmediately: true)
         }
     }
 
@@ -169,8 +176,96 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             } else {
                 assertSeriesRowFocused("Official Trailer", in: app)
             }
+            assertSeriesFocusVisible(in: app, checkImmediately: true)
+        }
+    }
+
+    func testImmediateMovieDownDoesNotReplayRevealWhenLoadingGivesWayToCast() throws {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser",
+                               "--manual-movie-entry", "--movie-cast-landing", "--pending-empty-extras",
+                               "-PlozzHardwareTier", "legacy"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["Go to Movie"].waitForExistence(timeout: 20))
+        try withImmediateRemoteInput {
+            XCUIRemote.shared.press(.select, forDuration: 0.03)
+            XCUIRemote.shared.press(.down, forDuration: 0.03)
+        }
+        let rail = app.scrollViews["detail-cast-rail"]
+        XCTAssertTrue(rail.waitForExistence(timeout: 10))
+        let focused = rail.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        XCTAssertTrue(focused.waitForExistence(timeout: 5))
+        assertSeriesFocusVisible(in: app)
+        let probe = app.staticTexts["movie-open-drift"]
+        XCTAssertEqual(probe.label, "travelled")
+        XCTAssertEqual(probe.value as? String, "0", "A return toward Play would reverse the page before Cast arrives")
+    }
+
+    func testLegacyMovieCastAnimatesAndLandsWithoutOvershoot() throws {
+        try checkMovieCastLanding(legacy: true)
+    }
+
+    func testMovieCastLandsWithoutOvershootAfterRelated() throws {
+        try checkMovieCastLanding(legacy: false)
+    }
+
+    private func checkMovieCastLanding(legacy: Bool) throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--movie-browser", "--movie-cast-landing"]
+        if legacy { app.launchArguments += ["-PlozzHardwareTier", "legacy"] }
+        app.launch()
+        defer { app.terminate() }
+        let play = app.buttons["detail-hero-play"]
+        let heading = app.staticTexts["Cast & Crew"]
+        XCTAssertTrue(play.waitForExistence(timeout: 20))
+        XCTAssertTrue(heading.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Related"].waitForExistence(timeout: 10))
+        XCTAssertTrue(play.wait(for: \.hasFocus, toEqual: true, timeout: 10))
+        let probe = app.staticTexts["movie-open-drift"]
+        func press(_ sequence: String) throws {
+            try withImmediateRemoteInput {
+                for direction in sequence {
+                    XCUIRemote.shared.press(direction == "D" ? .down : .up, forDuration: 0.03)
+                }
+            }
             assertSeriesFocusVisible(in: app)
         }
+        func checkLanding(_ sequence: String, row: String, y: CGFloat) throws {
+            try press(sequence)
+            assertSeriesRowFocused(row, in: app)
+            XCTAssertEqual(heading.frame.minY, y, accuracy: 1, sequence)
+            let overshoot = try XCTUnwrap((probe.value as? String).flatMap(Int.init))
+            XCTAssertLessThanOrEqual(overshoot, 1, "\(sequence) scrolled beyond \(row) before correcting")
+        }
+        try press("D")
+        assertSeriesRowFocused("Director", in: app)
+        let castY = heading.frame.minY
+        XCTAssertTrue((240...300).contains(castY))
+        if legacy {
+            XCTAssertEqual(probe.label, "travelled", "The page must pass through intermediate positions on the first Down")
+        }
+        try press("D")
+        assertSeriesRowFocused("Related Show", in: app)
+        let relatedY = heading.frame.minY
+        XCTAssertLessThan(relatedY, castY)
+        try press("U")
+        assertSeriesRowFocused("Director", in: app)
+        XCTAssertEqual(heading.frame.minY, castY, accuracy: 1)
+        try press("U")
+        XCTAssertTrue(play.hasFocus)
+        try checkLanding("D", row: "Director", y: castY)
+        try checkLanding("UDD", row: "Related Show", y: relatedY)
+        try checkLanding("UUD", row: "Director", y: castY)
+        try checkLanding("UD", row: "Director", y: castY)
+        try press("U")
+        XCTAssertTrue(play.hasFocus)
+        try checkLanding("DD", row: "Related Show", y: relatedY)
+        try press("D")
+        assertSeriesRowFocused("Night Crossing", in: app)
+        try press("U")
+        assertSeriesRowFocused("Related Show", in: app)
     }
 
     func testMovieRapidTraversalAndReversals() throws {
@@ -496,9 +591,9 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
     }
 
     private func assertSeriesFocusVisible(
-        in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+        in app: XCUIApplication, checkImmediately: Bool = false, file: StaticString = #filePath, line: UInt = #line
     ) {
-        let visible = NSPredicate { _, _ in
+        func focusIsVisible() -> Bool {
             guard let root = try? app.snapshot() else { return false }
             var nodes = [root]
             while let node = nodes.popLast() {
@@ -507,6 +602,10 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             }
             return false
         }
+        // A single snapshot of a large detail tree can occupy most of the
+        // predicate wait. Check the current frame before scheduling retries.
+        if checkImmediately && focusIsVisible() { return }
+        let visible = NSPredicate { _, _ in focusIsVisible() }
         XCTAssertEqual(XCTWaiter.wait(
             for: [XCTNSPredicateExpectation(predicate: visible, object: nil)], timeout: 3
         ), .completed, "The focused row must come fully onscreen.", file: file, line: line)

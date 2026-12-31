@@ -701,6 +701,23 @@ final class WetrakrRequestBudgetTests: XCTestCase {
         XCTAssertEqual(http.sent.count, 2)
     }
 
+    func testAdvisoryPlanLimitAllowsPlaybackUntilAppUserLimitIsReached() async throws {
+        let http = RecordingHTTPClient()
+        let planLimit = ["X-Quota-Remaining": "0", "X-Quota-Reset": "21600"]
+        http.stub(pathSuffix: "/account/settings", json: "{}", headers: planLimit)
+        http.stub(pathSuffix: "/scrobble/start", json: #"{"action":"start"}"#, status: 201,
+                  headers: planLimit.merging(["X-App-User-Quota-Remaining": "0"]) { _, new in new })
+        let clock = TestClock()
+        let client = WetrakrClient(config: config, http: http, gate: .init(now: { clock.now }))
+        let status = Endpoint(path: "/account/settings")
+        _ = try await client.send(status, accessToken: "one")
+        _ = try await client.send(Endpoint(method: .post, path: "/scrobble/start"), accessToken: "one")
+        do { _ = try await client.send(status, accessToken: "one"); XCTFail("Expected app-user cooldown") }
+        catch { XCTAssertEqual(error as? AppError, .rateLimited(retryAfter: 21600)) }
+        _ = try await client.send(status, accessToken: "two")
+        XCTAssertEqual(http.sentPaths, ["/account/settings", "/scrobble/start", "/account/settings"])
+    }
+
     func testLastAllowedResponseStartsCooldownBeforeAnotherRequest() async throws {
         let http = RecordingHTTPClient()
         http.stub(pathSuffix: "/account/settings", json: "{}",
@@ -720,7 +737,7 @@ final class WetrakrRequestBudgetTests: XCTestCase {
             (#"{"error":"APP_USER_QUOTA_EXCEEDED"}"#, ["Date": "Sun, 18 Oct 2026 23:00:00 GMT"], 3600),
             ("{}", ["Retry-After": "120", "X-Quota-Reset": "21600"], 120),
             ("{}", ["RateLimit-Reset": "20"], 20),
-            (#"{"error":"CONCURRENCY_LIMIT"}"#, ["Retry-After": "1"], 1),
+            (#"{"error":"CONCURRENCY_LIMIT"}"#, ["Retry-After": "1", "X-Quota-Remaining": "0", "X-Quota-Reset": "21600"], 1),
             ("{}", ["Retry-After": "NaN"], 60),
             ("{}", ["Date": "Sun, 18 Oct 2026 23:00:00 GMT",
                     "Retry-After": "Sun, 18 Oct 2026 23:02:00 GMT"], 120),

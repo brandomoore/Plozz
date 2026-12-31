@@ -90,6 +90,7 @@ public struct ItemDetailView: View {
     @State private var movieReceded = false
     @State private var movieTransitionID: UUID?
     @State private var movieHeroReady = false
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
@@ -865,7 +866,10 @@ public struct ItemDetailView: View {
                                 ?? MediaVersion.synthesized(from: detail.item),
                         leadingInset: PlozzTheme.Metrics.heroLeadingPadding,
                         movieReceded: stagesMovie ? $movieReceded : nil,
-                        movieHeroReady: movieHeroReady && isPageVisible && !hasChildOnTop && scenePhase == .active,
+                        // The compositor can start a queued Down as soon as the
+                        // destination mounts, without a round trip through Play.
+                        movieHeroReady: (movieHeroReady || legacyTV)
+                            && isPageVisible && !hasChildOnTop && scenePhase == .active,
                         movieTransitionInFlight: movieTransitionID != nil,
                         onMovieLoadingUp: {
                             guard !hasChildOnTop else { return }
@@ -946,6 +950,10 @@ public struct ItemDetailView: View {
         if stagesMovie {
             movieHeroReady = true
             guard movieReceded else { return }
+            #if os(tvOS)
+            if let item = viewModel.state.value?.item,
+               DetailTransitionNavigation.isTransferringMovieFocus(for: item) { return }
+            #endif
         }
         let animation = stagesMovie ? SeriesHeroRevealTransition.movieReturn : Animation.easeInOut(duration: 0.4)
         let returning = stagesMovie ? UUID() : nil

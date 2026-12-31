@@ -191,8 +191,11 @@ The shared request gate serializes dispatches and persists cooldown deadlines
 locally. Daily quota responses use `X-Quota-Reset` as seconds until reset, falling
 back to the next midnight UTC using the response's server date. App-wide limits
 block every credential of that app; credential limits do not block another
-credential. A successful response with zero daily allowance also stops subsequent
-requests. Per-minute/concurrency responses use `Retry-After` or `RateLimit-Reset`.
+credential. A zero `X-App-Quota-Remaining` or `X-App-User-Quota-Remaining` stops
+subsequent requests even on success. WeTrakr's [plan counter](https://api.wetrakr.com/#/limits)
+(`X-Quota-Remaining`) is advisory: only an explicit `QUOTA_EXCEEDED` starts a
+daily cooldown for that plan. Per-minute/concurrency responses use `Retry-After`
+or `RateLimit-Reset` even when the plan counter is zero.
 The gate never waits and retries a request automatically.
 
 Secret-safe diagnostic counters distinguish status, authorization, realtime

@@ -138,10 +138,11 @@ in the response, Plozz reads the affected category's verified history instead.
 If pagination totals change or filtered pages overlap, Plozz discards the
 result and tries the full watch or playback list once. The same completeness checks
 and original activity timestamps must still hold before replacing cached history.
-When later pages of the full watch list still report an older, smaller total,
-the app can rebuild from two independently paginated ranges split at the activity
-timestamp. The union must match the first page's total and include every ID
-from the consistent prefix. No stale page is appended.
+When later pages of the full watch list overlap or report a different total
+after an addition or removal, the app can rebuild from two independently
+paginated ranges split at the activity timestamp. The union must match the
+first page's total and include every ID from the consistent prefix. No stale
+page is appended.
 A watch-date cursor alone would miss backdated plays,
 deletions and equal-count replacements. Bulk edits can read the affected kind
 when that takes fewer pages. Missing baselines or missing native IDs also
@@ -160,9 +161,9 @@ For libraries with only show IDs, the watched badge can match a single episode
 by matching show IDs and season/episode numbers. This does not authorize imports,
 exports, or matching a conflicting episode ID.
 The app requests 250 watches per page and still caps the read at 100,000 entries.
-For a full watch history, the first verified page establishes the bounds.
+For a full watch history and each verification range, the first verified page establishes the bounds.
 The reader then fetches up to four pages at a time, checking them in order
-before starting another batch. Filtered and removal checks stay sequential.
+before starting another batch. Category, title and removal checks stay sequential.
 On HTTP 429, history reads honor the service cooldown. A snapshot may retry the
 same GET once after a short `Retry-After` (up to 15 seconds); longer waits or
 repeated throttles stop the check. No partial result is applied.
