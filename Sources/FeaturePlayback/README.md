@@ -130,6 +130,12 @@ item presentation time, not callback arrival or the scrubber position.
 File-based subtitle timelines use elapsed playback time instead. A single
 frame can need both clocks when an embedded track and an SRT play together.
 
+For on-demand playback, Plozzigen uses the source PTS of the current video
+picture when available. Scheduled ASS samples use that picture's paired
+AVPlayer item deadline, not an estimated frame rate. Keep libass storage
+dimensions separate from the displayed pixel size. Verify with the
+[frame probe](../../docs/physical-device-checks.md#frame-by-frame-subtitles).
+
 Keep the output when reselecting the active track. On a switch, remove the
 old output before registering its replacement. Overlapping registrations
 can lose paused cues. For an active embedded `tx3g` track, deselect and yield

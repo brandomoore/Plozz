@@ -80,15 +80,17 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         if usesNativeSubtitleCues, let time = engine.currentAVPlayer?.currentTime().seconds, time.isFinite {
             return time
         }
-        if assDocument != nil, engine.hasFirstFrameReadyForDisplay, !engine.isSeeking {
+        if engine.hasFirstFrameReadyForDisplay, !engine.isSeeking, !engine.isLive || assDocument != nil {
             if let timebase = engine.softwarePresentationTimebase {
                 let time = CMTimebaseGetTime(timebase).seconds
-                if time.isFinite { return time }
+                if time.isFinite { return softwarePictures.frame(at: time)?.source ?? time }
             } else if let player = engine.currentAVPlayer,
-                      player.timeControlStatus != .waitingToPlayAtSpecifiedRate,
-                      let time = engine.presentationAxisMap.sourceSeconds(forItemSeconds: player.currentTime().seconds),
-                      time.isFinite {
-                return time
+                      player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
+                let itemTime = player.currentTime().seconds
+                if let frame = nativePictures.frame(at: itemTime) { return frame.source }
+                if let time = engine.presentationAxisMap.sourceSeconds(forItemSeconds: itemTime), time.isFinite {
+                    return time
+                }
             }
         }
         return engine.sourceTime
@@ -452,6 +454,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     /// rendering.
     public var onSubtitleCues: (@MainActor ([CoreModels.SubtitleCue]) -> Void)?
     private let assRenderer = ASSSubtitleRenderer()
+    private var nativePictures = SubtitlePictureClock()
+    private var softwarePictures = SubtitlePictureClock()
     private var assDocument: ASSSubtitleDocument?
     private var assEvents: [ASSSubtitleEvent] = []
     private var rendersAuthoredASS = true
@@ -668,6 +672,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private func load(request: PlaybackRequest, startPosition: TimeInterval, archiveHeaders: [String: String]?) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
+        nativePictures = SubtitlePictureClock()
+        softwarePictures = SubtitlePictureClock()
+        engine.setNativeVideoFrameTimeObserver { [nativePictures] frame in
+            nativePictures.record(source: frame.source.seconds, presentation: frame.item.seconds, generation: frame.epoch)
+        }
+        engine.setSoftwareVideoFrameTimeObserver { [softwarePictures] frame in
+            let time = frame.presentation.seconds
+            softwarePictures.record(source: time, presentation: time, generation: frame.generation)
+        }
         networkFileOpening = nil
         networkFileFailure = nil
         #if PLOZZ_FRAME_ASS
@@ -2358,10 +2371,19 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private func renderASS(at presentationTime: Double, offset: Double, style: SubtitleStyle, canSchedule: Bool) {
         applyASSStyle(style)
-        guard assDocument != nil, rendersAuthoredASS, !wantsNativeSubtitles else { return }
+        guard var document = assDocument, rendersAuthoredASS, !wantsNativeSubtitles else { return }
         #if PLOZZ_FRAME_ASS
         if engine.hasSoftwareASSArtworkProvider && engine.softwareFrameOwnsPrimarySubtitle { return }
         #endif
+        if let source = document.storageSize {
+            let size = subtitleCanvas(source: source)
+            if size != document.size {
+                resetScheduledArtwork()
+                document.size = size
+                assDocument = document
+                assRenderer.update(document: document, events: assEvents)
+            }
+        }
         let item = canSchedule && artworkSink != nil && engine.softwarePresentationTimebase == nil
             && engine.hasFirstFrameReadyForDisplay && !engine.isSeeking
             && engine.presentationAxisMap.itemSeconds(forSourceSeconds: presentationTime) != nil
@@ -2375,8 +2397,19 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         }
         previousScheduledTime = item == nil ? nil : presentationTime
         let ahead = item == nil ? 0 : min(ASSSubtitleRenderer.scheduleLookahead, max(0, presentationTime - scheduleStart))
+        if let item, !engine.isLive,
+           let frame = nativePictures.frame(at: item.currentTime().seconds + ahead) {
+            assRenderer.tick(frame.source - offset, timing: .nativePicture(nativePictures, frame, offset: offset))
+            return
+        }
+        if canSchedule, item == nil, !engine.isLive, !engine.isSeeking,
+           let timebase = engine.softwarePresentationTimebase,
+           let frame = softwarePictures.frame(at: CMTimebaseGetTime(timebase).seconds) {
+            assRenderer.tick(frame.source - offset, timing: .softwarePicture)
+            return
+        }
         assRenderer.tick(presentationTime - offset + ahead, frameRate: engine.sourceVideoFrameRate,
-                         scheduled: item != nil)
+                         timing: item == nil ? .immediate : .scheduled)
     }
 
     private func resetScheduledArtwork() {
@@ -2412,15 +2445,23 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         onSubtitleCues?(cues)
     }
 
+    private func subtitleCanvas(source: CGSize) -> CGSize {
+        #if canImport(UIKit)
+        let scale = videoView.traitCollection.displayScale
+        let viewport = CGSize(width: videoView.bounds.width * scale, height: videoView.bounds.height * scale)
+        #else
+        let viewport = source
+        #endif
+        return ASSSubtitleDocument.canvas(source: source, viewport: viewport)
+    }
+
     private func updateASS(events: [ASSSubtitleEvent], header: String, trackID: Int?) {
-        let width = max(1, Double(engine.sourceVideoWidth))
-        let height = max(1, Double(engine.sourceVideoHeight))
-        let scale = min(1, 1_920 / width, 1_080 / height)
+        let source = CGSize(width: max(1, Int(engine.sourceVideoWidth)), height: max(1, Int(engine.sourceVideoHeight)))
         let document = ASSSubtitleDocument(
             identity: "\(outputLoadGeneration):\(trackID ?? -1):\(header)",
             header: header,
             fonts: engine.fontAttachments.map { ASSSubtitleFont(name: $0.filename, data: $0.data) },
-            size: CGSize(width: (width * scale).rounded(), height: (height * scale).rounded())
+            size: subtitleCanvas(source: source), storageSize: source
         )
         assDocument = document
         assEvents = events
@@ -2429,7 +2470,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             if let item = self.scheduledItem, let sink = self.artworkSink {
                 guard let time = self.assRenderer.sampledTime,
                       item === self.engine.currentAVPlayer?.currentItem,
-                      let deadline = self.engine.presentationAxisMap.itemSeconds(forSourceSeconds: time + self.scheduledOffset)
+                      let deadline = self.assRenderer.sampledDeadline
+                        ?? self.engine.presentationAxisMap.itemSeconds(forSourceSeconds: time + self.scheduledOffset)
                 else { sink.reset(); return }
                 sink.display(cues, at: deadline, item: item)
                 return

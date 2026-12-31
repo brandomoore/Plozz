@@ -18,9 +18,7 @@ public struct SubtitleOverlayView: View {
     public var sourceVideoAspectRatio: Double?
     public var controlsFrame: CGRect?
     public var controlsFrames: [CGRect]
-    #if os(tvOS)
     var retainsDialogueView = false
-    #endif
 
     public init(
         primary: [SubtitleCue],
@@ -65,7 +63,6 @@ public struct SubtitleOverlayView: View {
             )
             ZStack {
                 bitmapLayer(in: rect, bounds: CGRect(origin: .zero, size: geo.size), controls: controls)
-                #if os(tvOS)
                 if retainsDialogueView, isHDR, style.positionReference == .screen, style.verticalAnchor == .bottom,
                    !secondaryActive, controlsFrames.isEmpty, controlsFrame == nil, rect.height > 0,
                    rect.maxY > 0, rect.maxY < geo.size.height,
@@ -74,9 +71,6 @@ public struct SubtitleOverlayView: View {
                 } else {
                     textLayer(in: geo.size, videoRect: rect, controls: controls)
                 }
-                #else
-                textLayer(in: geo.size, videoRect: rect, controls: controls)
-                #endif
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -113,7 +107,6 @@ public struct SubtitleOverlayView: View {
 
     // MARK: - Text cues (primary + secondary)
 
-    #if os(tvOS)
     private func letterboxDialogue(in size: CGSize, videoBottom: CGFloat) -> some View {
         let text: SubtitleText
         if case let .text(active)? = primary.first?.body { text = active } else { text = SubtitleText("") }
@@ -125,7 +118,6 @@ public struct SubtitleOverlayView: View {
         )
         .frame(width: size.width, height: size.height)
     }
-    #endif
 
     private static let titleSafeFraction: CGFloat = 0.05
 
@@ -258,7 +250,6 @@ public struct SubtitleOverlayView: View {
     }
 }
 
-#if os(tvOS)
 private struct LetterboxDialogueSurface: UIViewRepresentable {
     final class Surface: UIView {
         let line = SubtitleLineView()
@@ -294,7 +285,6 @@ private struct LetterboxDialogueSurface: UIViewRepresentable {
         }
     }
 }
-#endif
 
 // MARK: - ASS `\an` plane → text justification
 

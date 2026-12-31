@@ -122,6 +122,63 @@ item clock when available, and `muxMS` is the producer's audio restart gap.
 Neither measures audible lip sync. This direct-stream test bypasses provider
 negotiation, watch reporting and server transcoding.
 
+### Frame-by-frame subtitles
+
+For a short muted run, pass `PLOZZ_SYNC_FRAMES=1` and, for HDR styling,
+`PLOZZ_SYNC_HDR=1` to the child using the same devicectl prefix as above.
+This starts at zero, without the seek. Each `SYNC refresh` records
+the overlay's presentation-layer pixels and a **new** AVPlayer video frame's
+item PTS (`-1` means no new buffer). A software route with no native samples
+cannot pass this comparison.
+
+Use a private zero-based 16:9 clip up to 75 seconds long. For a 1920×1080
+ASS script, add a green marker that moves once per source picture. Retain
+the original font attachments and interleave packets in timestamp order.
+Run from an ignored directory, with `ROOT` pointing at the checkout:
+
+```sh
+python3 "$ROOT/tools/subtitle-frame-probe.py" clip.mkv --mark original.ass > marked.ass
+ffmpeg -i clip.mkv -i marked.ass -map 0:v:0 -map 0:a:0 -map 1:s:0 -map '0:t?' \
+  -c copy -max_interleave_delta 0 marked.mkv
+```
+
+Serve `marked.mkv` from the TV-only relay. Save the `SYNC` lines as `capture.log`.
+Use `python3 "$ROOT/tools/subtitle-frame-probe.py" marked.mkv --compare capture.log`.
+If the muxer shifts timestamps, supply the independently measured item-minus-source
+seconds with `--item-shift`. Check the reported frame range: a short run
+doesn't prove coverage of a later effect. A gap isn't a successful sample.
+
+Don't apply a delay based on offscreen pixels alone. The synchronized layer
+can sample ahead of the compositor. Check actual screen pixels independently:
+set `PLOZZ_HOME_DEVICE_ID` to the approved hardware UDID, build and install
+the optimized FocusHost, then capture the marked clip.
+
+```sh
+tools/run-physical-home-rows-first.sh --build-grid-fixture
+python3 tools/install-verified.py --no-launch --force "$PLOZZ_HOME_DEVICE_ID" \
+  build/physical-home-paging-release-derived/Build/Products/Debug-appletvos/PlozzFocusHost.app
+tools/run-physical-home-rows-first.sh --build-runner
+PLOZZ_SYNC_STREAM="$RELAY_URL" tools/run-physical-home-rows-first.sh --capture-subtitles
+python3 tools/subtitle-frame-probe.py "$CLIP" --screens "$RUN/frames"
+```
+
+Use the marked file as `CLIP` and the printed artifacts directory as `RUN`.
+This comparison needs Pillow and NumPy. It identifies each picture by its
+center, independently of the top marker. Repeated or indistinguishable
+pictures are inconclusive. Inspect unmarked playback against a reference
+player too. Screenshots sample the whole screen, not every refresh or the HDMI signal.
+
+For near-identical anime pictures, make a **separate 1080p SDR diagnostic
+copy** with a white box in the video itself. The white and green boxes
+should line up horizontally in every screenshot. This re-encodes the video,
+so never use it as the remux, HDR or performance check.
+
+```sh
+filter=$(python3 "$ROOT/tools/subtitle-frame-probe.py" marked.mkv --witness-filter)
+ffmpeg -i marked.mkv -map 0 -map_chapters -1 -vf "$filter" -c copy -c:v libx265 \
+  -preset ultrafast -crf 15 -fps_mode:v passthrough -max_interleave_delta 0 witness.mkv
+```
+
 ## Apple TV grid
 
 For the shared System grid, `see-all-grid-scroll` checks a complete simulator

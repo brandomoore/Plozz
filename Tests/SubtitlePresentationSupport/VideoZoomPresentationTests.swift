@@ -67,6 +67,10 @@ final class VideoZoomPresentationTests: XCTestCase {
             engine.hasPresentedVideoFrame && self.presentationView(for: surface)?.videoRect != nil
         }
         let viewport = try XCTUnwrap(presentationView(for: surface))
+        func hasCaptionSurface(_ view: UIView) -> Bool {
+            view is SubtitleDisplayClockView || view.subviews.contains(where: hasCaptionSurface)
+        }
+        XCTAssertFalse(hasCaptionSurface(host.view))
         let picture = viewport.convert(try XCTUnwrap(viewport.videoRect), to: window)
         XCTAssertEqual(picture.minX, window.bounds.maxX - 32 - 320, accuracy: 1)
         XCTAssertEqual(picture.minY, 32, accuracy: 1)
@@ -77,6 +81,7 @@ final class VideoZoomPresentationTests: XCTestCase {
             guard let full = self.presentationView(for: surface), let picture = full.videoRect else { return false }
             return abs(full.bounds.height - window.bounds.height) < 1
                 && abs(picture.height - full.bounds.height * 1.5) < 1
+                && hasCaptionSurface(host.view)
         }
     }
 

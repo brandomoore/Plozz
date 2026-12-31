@@ -17,6 +17,8 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
         let player = PlayerInputViewController(engine: engine, model: PlayerControlsModel(), actions: PlayerActions())
         let model = LiveSubtitleModel()
+        let environment = ProcessInfo.processInfo.environment
+        model.isHDR = environment["PLOZZ_SYNC_HDR"] == "1"
         model.beginLiveFeed()
         player.loadViewIfNeeded()
         player.attachVideoSurface()
@@ -36,7 +38,8 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 engine.stop()
             }
             let request = PlaybackRequest(item: MediaItem(id: "probe", title: "Probe", kind: .movie), streamURL: url)
-            await engine.load(request: request, startPosition: 600)
+            let captureFrames = environment["PLOZZ_SYNC_FRAMES"] == "1"
+            await engine.load(request: request, startPosition: captureFrames ? 0 : 600)
             let deadline = ContinuousClock.now + .seconds(40)
             while !engine.isPlaybackPositionReady || engine.subtitleTracks.isEmpty {
                 guard ContinuousClock.now < deadline else {
@@ -54,6 +57,25 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             print("SYNC selected codec=\(track.codec ?? "unknown")")
             let frames = FrameClock()
             defer { frames.detach() }
+            if captureFrames {
+                frames.record(engine: engine, overlay: overlay)
+                let deadline = ContinuousClock.now + .seconds(90)
+                while engine.currentTime < 75 && ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(250))
+                    guard overlay.window?.windowScene?.activationState == .foregroundActive else {
+                        print("SYNC failed background")
+                        return
+                    }
+                    if case .failed = engine.status {
+                        print("SYNC failed playback")
+                        return
+                    }
+                    if engine.duration > 0, engine.currentTime >= engine.duration - 0.05 { break }
+                }
+                print("SYNC capture samples=\(frames.count) route=\(String(describing: engine.diagnosticRoute)) "
+                      + "drops=\(String(describing: engine.liveTelemetry?.droppedFrameCount))")
+                return
+            }
             let start = CACurrentMediaTime()
             var sought = false
             var nextReport = 0.0
@@ -78,7 +100,8 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     continue
                 }
                 let ids = model.primary.map(\.id)
-                guard let pixels = Self.inkCount(overlay) else {
+                var marker = -1
+                guard let pixels = Self.inkCount(overlay, marker: &marker) else {
                     print("SYNC failed overlay sample")
                     return
                 }
@@ -115,7 +138,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         return player
     }
 
-    private static func inkCount(_ view: UIView) -> Int? {
+    private static func inkCount(_ view: UIView, marker: inout Int) -> Int? {
         guard !view.bounds.isEmpty else { return nil }
         let width = 240, height = 135
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -124,7 +147,13 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                                           bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
             context.scaleBy(x: CGFloat(width) / view.bounds.width, y: CGFloat(height) / view.bounds.height)
+            context.translateBy(x: 0, y: view.bounds.height)
+            context.scaleBy(x: 1, y: -1)
             (view.layer.presentation() ?? view.layer).render(in: context)
+            marker = (0..<width).first {
+                let i = (4 * width + $0) * 4
+                return bytes[i + 1] > 160 && bytes[i] < 80 && bytes[i + 2] < 80
+            } ?? -1
             return stride(from: 3, to: bytes.count, by: 4).count { bytes[$0] > 32 }
         }
     }
@@ -133,24 +162,54 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
     private final class FrameClock {
         private weak var item: AVPlayerItem?
         private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        private var link: CADisplayLink?
+        private weak var engine: PlozzigenVideoEngine?
+        private weak var overlay: UIView?
+        private(set) var count = 0
+
+        func record(engine: PlozzigenVideoEngine, overlay: UIView) {
+            self.engine = engine
+            self.overlay = overlay
+            let link = CADisplayLink(target: self, selector: #selector(refresh(_:)))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+            let screen = overlay.window?.windowScene?.screen
+            print("SYNC route=\(String(describing: engine.diagnosticRoute)) size=\(overlay.bounds.size) "
+                  + "scale=\(overlay.traitCollection.displayScale) native=\(screen?.nativeScale ?? 0) "
+                  + "mode=\(screen?.currentMode?.size ?? .zero)")
+        }
+
+        @objc private func refresh(_ link: CADisplayLink) {
+            guard let engine, let overlay else { return }
+            var marker = -1
+            guard let pixels = StreamSyncProbe.inkCount(overlay, marker: &marker) else { return }
+            let current = engine.nowPlayingPlayer?.currentItem
+            let pts = sample(current, hostTime: link.timestamp)
+            count += 1
+            print("SYNC refresh=\(link.timestamp) frame=\(pts ?? -1) source=\(engine.subtitlePresentationTime) pixels=\(pixels) marker=\(marker)")
+        }
 
         func detach() {
+            link?.invalidate()
+            link = nil
             item?.remove(output)
             item = nil
         }
 
-        func sample(_ current: AVPlayerItem?) {
+        @discardableResult
+        func sample(_ current: AVPlayerItem?, hostTime: Double = CACurrentMediaTime()) -> Double? {
             if current !== item {
-                detach()
+                item?.remove(output)
                 item = current
                 current?.add(output)
             }
-            guard item != nil else { return }
-            let time = output.itemTime(forHostTime: CACurrentMediaTime())
-            guard time.isNumeric, output.hasNewPixelBuffer(forItemTime: time) else { return }
+            guard item != nil else { return nil }
+            let time = output.itemTime(forHostTime: hostTime)
+            guard time.isNumeric, output.hasNewPixelBuffer(forItemTime: time) else { return nil }
             var pts = CMTime.invalid
-            guard output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &pts) != nil, pts.isNumeric else { return }
-            print("SYNC frameMS=\((time - pts).seconds * 1000)")
+            guard output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &pts) != nil, pts.isNumeric else { return nil }
+            if link == nil { print("SYNC frameMS=\((time - pts).seconds * 1000)") }
+            return pts.seconds
         }
     }
 

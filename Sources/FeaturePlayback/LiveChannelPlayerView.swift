@@ -440,7 +440,8 @@ public struct LiveChannelPlayerView: View {
                         engine: model.engine, zoom: zoom,
                         aspectRatio: model.videoAspectRatio,
                         subtitleViewport: liveSubtitleViewport,
-                        needsPictureSubtitles: model.selectedSubtitleID != nil && model.subtitles.style.positionReference == .picture,
+                        needsPictureSubtitles: !isCornerPreview && model.selectedSubtitleID != nil
+                            && model.subtitles.style.positionReference == .picture,
                         reflectionHeight: showsReflection ? previewReflectionHeight : 0,
                         topReflectionHeight: showsReflection ? previewTopReflectionHeight : 0,
                         leadingReflectionWidth: showsReflection ? previewLeadingReflectionWidth : 0,
@@ -463,7 +464,7 @@ public struct LiveChannelPlayerView: View {
 
                     if isMultiview, showsRadio { radioSurface }
 
-                    if sourceMatches, model.networkBlock == nil, !model.continuesExternally {
+                    if !isCornerPreview, sourceMatches, model.networkBlock == nil, !model.continuesExternally {
                         LiveChannelSubtitleSurface(model: model, viewport: liveSubtitleViewport, zoom: zoom)
                             .allowsHitTesting(false)
                     }

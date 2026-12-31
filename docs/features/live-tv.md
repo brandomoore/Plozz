@@ -39,7 +39,9 @@ separate from the main [Search](search.md) page.
 ### Watch a channel
 
 - **Apple TV:** Move through the guide with the remote. With previews
-  enabled, focus a channel to preview it and select it to watch.
+  enabled, focus a channel to preview it and select it to watch. With
+  captions on, the corner preview stays clear. Expand it to see captions
+  without having to select the track again.
   While watching, **Back** closes an open card, then the controls, then
   the channel.
 - **iPhone and iPad:** Pick a channel to preview it above the guide.

@@ -172,10 +172,7 @@ struct LiveSubtitleOverlay: View {
             sourceVideoAspectRatio: model.sourceVideoAspectRatio,
             controlsFrames: controls.externalDisplayActive ? [] : controls.subtitleLayout.frames
         )
-        #if os(tvOS)
         overlay.retainsDialogueView = model.rendersPrimary && !model.primaryInVideoFrame
-            && !(scheduledArtwork != nil && model.permitsScheduledASSArtwork)
-        #endif
         return overlay.background {
             if let scheduledArtwork {
                 GeometryReader { geo in

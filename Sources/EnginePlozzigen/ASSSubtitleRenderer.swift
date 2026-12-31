@@ -31,7 +31,16 @@ struct ASSSubtitleDocument: Sendable {
     let identity: String
     let header: String
     let fonts: [ASSSubtitleFont]
-    let size: CGSize
+    var size: CGSize
+    var storageSize: CGSize?
+
+    static func canvas(source: CGSize, viewport: CGSize) -> CGSize {
+        guard source.width > 0, source.height > 0 else { return .zero }
+        let target = viewport.width > 0 && viewport.height > 0 ? viewport : source
+        let scale = min(target.width / source.width, target.height / source.height,
+                        3_840 / source.width, 2_160 / source.height)
+        return CGSize(width: (source.width * scale).rounded(), height: (source.height * scale).rounded())
+    }
 
     func rendererHeader() throws -> String {
         let limit = 4 * 1_024 * 1_024
@@ -156,7 +165,7 @@ actor ASSSubtitleRasterizer {
             addedEvents += 1
         }
         var changed: Int32 = 0
-        let images = ass_render_frame(context.renderer, context.track, Int64((time * 1_000).rounded()), &changed)
+        let images = ass_render_frame(context.renderer, context.track, Int64(floor(time * 1_000 + 1e-6)), &changed)
         guard changed != 0 else {
             return Frame(changed: false, images: [],
                          renderSeconds: ProcessInfo.processInfo.systemUptime - started, addedEvents: addedEvents,
@@ -203,7 +212,8 @@ actor ASSSubtitleRasterizer {
             ass_set_check_readorder(track, 0)
             size = document.size
             ass_set_frame_size(renderer, Int32(size.width), Int32(size.height))
-            ass_set_storage_size(renderer, Int32(size.width), Int32(size.height))
+            let storage = document.storageSize ?? size
+            ass_set_storage_size(renderer, Int32(storage.width), Int32(storage.height))
             ass_set_cache_limits(renderer, 1_000, 64)
             for font in document.fonts where !font.data.isEmpty && font.data.count <= 32 * 1_024 * 1_024 {
                 font.name.withCString { name in
@@ -373,19 +383,25 @@ final class ASSSubtitleRenderer {
     private var failed = false
     var onFrame: (([SubtitleCue]) -> Void)?
     private(set) var sampledTime: Double?
-    private var scheduled = false
+    enum Timing {
+        case immediate, scheduled, softwarePicture
+        case nativePicture(SubtitlePictureClock, SubtitlePictureClock.Frame, offset: Double)
+    }
+    private var timing = Timing.immediate
+    private var lastPicture: Double?
+    private(set) var sampledDeadline: Double?
 
     func update(document: ASSSubtitleDocument, events: [ASSSubtitleEvent]) {
-        if self.document?.identity != document.identity || events.isEmpty { clear() }
+        if self.document?.identity != document.identity || self.document?.size != document.size || events.isEmpty { clear() }
         self.document = document
         self.events = events
         eventSnapshotRevision &+= 1
         lastTime = nil
     }
 
-    func tick(_ time: Double, frameRate: Double? = nil, scheduled: Bool = false) {
+    func tick(_ time: Double, frameRate: Double? = nil, timing: Timing = .immediate) {
         guard !failed, document != nil, time.isFinite else { return }
-        self.scheduled = scheduled
+        self.timing = timing
         renderLead.tick(time, uptime: ProcessInfo.processInfo.systemUptime)
         requestedTime = time
         self.frameRate = frameRate
@@ -395,17 +411,39 @@ final class ASSSubtitleRenderer {
     private func renderPendingFrame() {
         guard pending == nil, let document, let time = requestedTime,
               lastTime.map({ abs(time - $0) >= 0.001 }) ?? true else { return }
-        let crossedBoundary = nextCueBoundary.flatMap { boundary in
-            lastTime.map { $0 < boundary && boundary <= time } == true ? boundary : nil
+        let renderTime: Double
+        let deadline: Double?
+        switch timing {
+        case .nativePicture(let clock, let target, let offset):
+            // Drain actual pictures between display ticks, even on a 24 Hz display.
+            guard let frame = clock.frame(at: target.presentation, after: lastPicture) else { return }
+            renderTime = frame.source - offset
+            deadline = frame.presentation
+            if frame.presentation == target.presentation || frame.presentation == lastPicture { requestedTime = nil }
+            lastPicture = frame.presentation
+        case .softwarePicture:
+            renderTime = time
+            deadline = nil
+            requestedTime = nil
+        case .scheduled:
+            let edge = nextCueBoundary.flatMap { boundary -> Double? in
+                guard let lastTime, lastTime < boundary, boundary <= time,
+                      time - boundary <= Self.scheduleLookahead else { return nil }
+                return boundary
+            }
+            guard edge != nil || pacer.admit(time, frameRate: frameRate, cueBoundary: nextCueBoundary) else { return }
+            if edge == nil { requestedTime = nil }
+            renderTime = edge ?? time
+            deadline = nil
+            lastPicture = nil
+        case .immediate:
+            guard pacer.admit(time, frameRate: frameRate, cueBoundary: nextCueBoundary) else { return }
+            renderTime = renderLead.time(for: time)
+            deadline = nil
+            requestedTime = nil
         }
-        let scheduledEdge = scheduled ? crossedBoundary.flatMap {
-            time - $0 <= Self.scheduleLookahead ? $0 : nil
-        } : nil
-        guard scheduledEdge != nil || pacer.admit(time, frameRate: frameRate, cueBoundary: nextCueBoundary) else { return }
-        if scheduledEdge == nil { requestedTime = nil }
+        lastTime = requestedTime == nil ? time : renderTime
         let revision = revision, events = events, eventSnapshotRevision = eventSnapshotRevision, rasterizer = rasterizer
-        let renderTime = scheduled ? (scheduledEdge ?? time) : renderLead.time(for: time)
-        lastTime = scheduled ? renderTime : time
         let started = ProcessInfo.processInfo.systemUptime
         pending = Task(priority: .userInitiated) { [weak self] in
             do {
@@ -419,9 +457,10 @@ final class ASSSubtitleRenderer {
                 defer { renderPendingFrame() }
                 guard frame.changed else { return }
                 sampledTime = renderTime
+                sampledDeadline = deadline
                 onFrame?(frame.images.map {
-                    frameID &+= 1
-                    return SubtitleCue(id: frameID, start: 0, end: .greatestFiniteMagnitude, body: .image($0))
+                    self.frameID &+= 1
+                    return SubtitleCue(id: self.frameID, start: 0, end: .greatestFiniteMagnitude, body: .image($0))
                 })
             } catch {
                 guard let self, !Task.isCancelled, self.revision == revision else { return }
@@ -429,6 +468,7 @@ final class ASSSubtitleRenderer {
                 requestedTime = nil
                 failed = true
                 sampledTime = nil
+                sampledDeadline = nil
                 onFrame?([])
                 PlozzLog.playback.error("ASS subtitle rendering failed: \(String(describing: error))")
             }
@@ -440,6 +480,8 @@ final class ASSSubtitleRenderer {
         pending?.cancel()
         pending = nil
         requestedTime = nil
+        timing = .immediate
+        lastPicture = nil
         document = nil
         events = []
         lastTime = nil
@@ -450,6 +492,7 @@ final class ASSSubtitleRenderer {
         failed = false
         rasterizer = ASSSubtitleRasterizer()
         sampledTime = nil
+        sampledDeadline = nil
         onFrame?([])
     }
 
