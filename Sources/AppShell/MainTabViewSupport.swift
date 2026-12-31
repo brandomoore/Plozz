@@ -487,7 +487,7 @@ private func makePlayerViewModel(
         ),
         onPlaybackStoppedWithoutProgress: {
             Task { @MainActor in
-                watchBridge.endWithoutProgress(liveAccountID, liveItemID)
+                watchBridge.endWithoutProgress(liveAccountID, liveItemID, convergingItem.kind)
             }
         },
         onPlaybackStarted: { resolved in

@@ -2875,7 +2875,7 @@ public final class PlayerViewModel {
             )
             if let request { await releaseStreamingSession(request, reason: .requested) }
             guard !isCinemaPreview else { return }
-            if suppressesShellProgress {
+            if suppressesShellProgress || progressReporter.wasPlayedElsewhere {
                 onPlaybackStoppedWithoutProgress()
             } else {
                 onPlaybackStopped(finalPosition, finishedAtCredits ? 100 : percent)
@@ -3523,7 +3523,7 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
         diagnosticFirstFrameAttempt = diagnosticAttempt
         if !isCinemaPreview && !presentedMainFeature {
             presentedMainFeature = true
-            CommunityInsights.shared.playback(request, provider: provider.kind)
+            CommunityInsights.shared.playback(request, provider: provider)
         }
         refreshDiagnosticOutputFacts()
         recordPlayback(.firstFrame, position: engine.isPlaybackPositionReady ? engine.currentTime : nil)

@@ -9,6 +9,7 @@ public final class CommunityInsights {
     public enum Metric: String, CaseIterable, Sendable {
         case video, music, downloads, live, trackers, dual, direct, transcode, hevc, h264
         case plex, jellyfin, emby, silo, subsonic, mediaShare, iptv
+        case smb, webDAV, nfs, sftp, ftp
     }
 
     struct Batch: Codable {
@@ -137,18 +138,30 @@ public final class CommunityInsights {
         }
     }
 
-    public func source(_ kind: ProviderKind?) {
-        if let kind, let metric = Metric(rawValue: kind.rawValue) { record(metric) }
+    public func source(provider: (any MediaProvider)?, fallback: ProviderKind? = nil) {
+        guard authorized else { return }
+        let kind = provider?.kind ?? fallback
+        let transport = kind == .mediaShare
+            ? MediaShareTransportKind(mediaShareScheme: provider?.session.server.baseURL.scheme) : nil
+        source(kind, transport: transport)
     }
 
-    public func playback(_ request: PlaybackRequest, provider: ProviderKind?) {
+    public func source(_ kind: ProviderKind?, transport: MediaShareTransportKind? = nil) {
+        if let kind, let metric = Metric(rawValue: kind.rawValue) { record(metric) }
+        if kind == .mediaShare, let transport, let metric = Metric(rawValue: transport.rawValue) {
+            record(metric)
+        }
+    }
+
+    public func playback(_ request: PlaybackRequest, provider: (any MediaProvider)?) {
         record(.video)
-        source(provider ?? request.sourceProvider)
+        source(provider: provider, fallback: request.sourceProvider)
         switch request.deliveryMode {
         case .directPlay, .plozzigen: record(.direct)
         case .transcode: record(.transcode)
         default: break
         }
+
         switch request.sourceMetadata?.video?.codec?.lowercased() {
         case "hevc", "h265", "hvc1", "hev1": record(.hevc)
         case "h264", "avc", "avc1": record(.h264)

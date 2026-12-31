@@ -767,11 +767,14 @@ public final class AppState {
                     if await trackerTargets.enqueue(sample, scope: serverScope, on: reconciler) { await reconciler.drain() }
                 }
             },
-            endWithoutProgress: { accountID, itemID in
+            endWithoutProgress: { accountID, itemID, kind in
                 Task {
                     await reconciler.finishLiveSession(
                         accountID: accountID, itemID: itemID, mutation: nil, serverScope: serverScope
                     )
+                    if isCurrent() {
+                        MediaItemMutation.postContinueWatchingRefresh(accountID: accountID, itemID: itemID, kind: kind)
+                    }
                 }
             }
         )

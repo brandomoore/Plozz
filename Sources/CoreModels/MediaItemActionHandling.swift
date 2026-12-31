@@ -180,6 +180,25 @@ public struct MediaItemMutation: Sendable, Equatable {
         )
     }
 
+    @MainActor
+    public static func postContinueWatchingRefresh(accountID: String?, itemID: String, kind: MediaItemKind?) {
+        Self(itemIDs: [itemID], scopedItemIDs: accountID.map { [scopeKey($0, itemID)] } ?? [],
+             kind: kind, refreshContinueWatching: true).post()
+    }
+
+    package var reloadsServerWatchState: Bool { refreshContinueWatching && !refreshEpisodeCounts }
+
+    package func replacesWatchState(of earlier: Self) -> Bool {
+        guard !earlier.cascadesToSeasonEpisodes,
+              earlier.played != nil || earlier.resumePosition != nil || earlier.playedPercentage != nil else {
+            return false
+        }
+        if !scopedItemIDs.isEmpty, !earlier.scopedItemIDs.isEmpty {
+            return !scopedItemIDs.isDisjoint(with: earlier.scopedItemIDs)
+        }
+        return !itemIDs.isDisjoint(with: earlier.itemIDs)
+    }
+
     private enum Key {
         static let itemIDs = "itemIDs"
         static let scopedItemIDs = "scopedItemIDs"

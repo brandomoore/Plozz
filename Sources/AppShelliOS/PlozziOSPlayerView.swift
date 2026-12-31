@@ -46,11 +46,13 @@ extension PlozziOSAppModel {
                     self?.finishPlayback(for: item, session: session, position: position, watchedPercent: watchedPercent)
                 }
             },
-            onPlaybackStoppedWithoutProgress: {
-                Task {
+            onPlaybackStoppedWithoutProgress: { [weak self] in
+                Task { @MainActor in
+                    let accountID = item.sourceAccountID ?? session.primaryAccountID
                     await session.reconciler.finishLiveSession(
-                        accountID: item.sourceAccountID ?? session.primaryAccountID,
-                        itemID: item.id, mutation: nil, serverScope: session.serverScope)
+                        accountID: accountID, itemID: item.id, mutation: nil, serverScope: session.serverScope)
+                    guard self?.isCurrentPlaybackSession(session) == true else { return }
+                    MediaItemMutation.postContinueWatchingRefresh(accountID: accountID, itemID: item.id, kind: item.kind)
                 }
             },
             onPlaybackStarted: { [weak self] resolved in

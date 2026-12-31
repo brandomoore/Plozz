@@ -1,5 +1,10 @@
 # Community Insights
 
+`python3 tools/insights.py dual --weeks 13` reads the [public feed](https://plozz.app/stats/weekly.json)
+for dual subtitles. Omit `dual` for every published category. The command filters locally;
+no credentials or dashboard scraping needed. Cite the week, not a user count.
+Unpublished weeks are gaps, not evidence a feature is unused.
+
 **Share Diagnostics** is one device-wide choice. Version 1 participants
 must accept version 2 before any reporting resumes. Version 1 declines stay
 off. An unversioned beta preference is not a recorded consent decision.
@@ -18,7 +23,10 @@ The settings preview shows the pending payload, not a list of previous sends.
 Video first frames, music starts, Live TV, download completions, tracker
 deliveries and secondary subtitle selections are counted at their respective
 feature boundaries. A source, delivery mode or video codec is counted only
-where available. These are activity signals, not time spent. A new active
+where available. Media shares also report their transport category (SMB,
+WebDAV, NFS, SFTP or FTP/FTPS), never a host or path. An installation can
+use several protocols; their percentages don’t add up to the share total.
+These are activity signals, not time spent. A new active
 week replaces the previous local batch before attempting delivery. Missing
 the following week or failing delivery loses that sample rather than retrying
 and double counting it. Reinstallations and forged submissions cannot be
