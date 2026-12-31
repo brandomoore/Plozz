@@ -52,7 +52,9 @@ Apple version. New entries use `YYYY.M.D` and an explicit three-part
 identify releases and order same-day updates. History continues to group notes
 by public date, while startup announcements track unseen release IDs/builds.
 An older Apple version can receive a later-dated App Store hotfix. Keep its
-original notes in build order; public dates are monotonic within each Apple version.
+original notes in build order. Build numbers are global, but Apple versions
+and their public dates are ordered independently for Mac and the paired
+iOS/tvOS releases. Notes for just iOS or just tvOS still use the paired version.
 
 ```sh
 # Read-only date proposal; never allocates a build or modifies the catalog.
