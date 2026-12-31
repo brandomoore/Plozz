@@ -2016,19 +2016,30 @@ struct MacAppreciationCard: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Enjoying Plozz?", systemImage: "star").font(.headline)
-            HStack {
+        VStack(spacing: 16) {
+            Label {
+                Text("Enjoying Plozz?")
+            } icon: {
+                Image(systemName: "star.fill").foregroundStyle(.yellow)
+            }
+            .font(.title3.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 14) {
                 Button("Dismiss", action: dismiss)
-                Button("Star on GitHub") {
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                Button {
                     dismiss()
                     openURL(AppLinks.repository)
+                } label: {
+                    Label("Star on GitHub", systemImage: "arrow.up.right")
+                        .labelStyle(.titleAndIcon)
                 }
+                .macProviderPrimary(defaultAction: false)
             }
-            .buttonStyle(.bordered)
-            .tint(.primary)
         }
-        .padding()
+        .fixedSize()
+        .padding(18)
         .background {
             if #available(macOS 26, *) {
                 Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 18))
