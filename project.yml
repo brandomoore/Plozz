@@ -96,6 +96,7 @@ targets:
       - path: App/Shared/MediaVoiceIntents.swift
       - path: App/Shared/AudioSchemas.swift
       - path: ${PLOZZ_MAC_NOTES_PATH}
+      - path: App/Resources/CommunityAssets.xcassets
       - path: Sources/CoreUI/Resources/BrandAssets.xcassets
       - path: Sources/CoreUI/Resources/ProviderAssets.xcassets
       - path: Sources/CoreUI/Resources/RatingAssets.xcassets

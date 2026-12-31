@@ -2016,14 +2016,18 @@ struct MacAppreciationCard: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 16) {
-            Label {
-                Text("Enjoying Plozz?")
-            } icon: {
-                Image(systemName: "star.fill").foregroundStyle(.yellow)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label {
+                    Text("Enjoying Plozz?")
+                } icon: {
+                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                }
+                .font(.title3.weight(.semibold))
+                Text("A star helps spread the word.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.title3.weight(.semibold))
-            .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 14) {
                 Button("Dismiss", action: dismiss)
                     .buttonStyle(.borderless)
@@ -2032,12 +2036,18 @@ struct MacAppreciationCard: View {
                     dismiss()
                     openURL(AppLinks.repository)
                 } label: {
-                    Label("Star on GitHub", systemImage: "arrow.up.right")
-                        .labelStyle(.titleAndIcon)
+                    Label {
+                        Text("Star on GitHub")
+                    } icon: {
+                        Image("GitHubMark").renderingMode(.template)
+                    }
+                    .labelStyle(.titleAndIcon)
                 }
                 .macProviderPrimary(defaultAction: false)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .frame(idealWidth: 246)
         .fixedSize()
         .padding(18)
         .background {
