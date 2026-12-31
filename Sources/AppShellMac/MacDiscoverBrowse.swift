@@ -273,7 +273,9 @@ struct MacDiscoverDestination: View {
                                         if resolved != nil {
                                             MacPersonalRatingAction()
                                             if discovery.seer.hasRequestDestination, discovery.seer.hasRequestIdentity(for: item) {
-                                                MacRequestAction(discovery: discovery, item: item, children: nil)
+                                                MacRequestAction(discovery: discovery, item: item, children: nil) { copy in
+                                                    resolved = [copy]
+                                                }
                                                     .id(SeasonRequestState.itemKey(for: item))
                                             } else {
                                                 Text("No matching title in your libraries.")

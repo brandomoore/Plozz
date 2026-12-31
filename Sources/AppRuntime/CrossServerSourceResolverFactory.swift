@@ -1,5 +1,6 @@
 import CoreModels
 import CoreNetworking
+import DiscoveryBrowseKit
 import Foundation
 import HeroKit
 
@@ -40,6 +41,20 @@ public func crossServerSourceResolver(
             identitySources: scope.scopedIndex(identitySources)
         )
         if let libraryScope, await libraryScope() != scope { return .init() }
+        if primary.needsRequestLibraryVerification,
+           !result.sources.isEmpty || primary.availability?.reportsLibraryCopy == true {
+            let matches = await DiscoverRuntime.resolveLibrarySources(
+                [primary], accounts: accounts.filter { scope.includesAccount($0.account.id) },
+                identitySources: { _ in result.sources }, visibility: .init(disabledKeys: scope.disabledKeys),
+                isCurrent: { libraryScope == nil || libraryScope?() == scope }
+            )
+            guard !Task.isCancelled, let copy = matches.first, copy.hasLibraryPrimary else {
+                return .init(rejectedSourceIDs: result.rejectedSourceIDs)
+            }
+            let verified = copy.sources.filter { !result.rejectedSourceIDs.contains($0.id) }
+            let excluded = Set(result.sources.map(\.id)).subtracting(verified.map(\.id))
+            return .init(sources: verified, rejectedSourceIDs: result.rejectedSourceIDs.union(excluded))
+        }
         return result
     }
 }

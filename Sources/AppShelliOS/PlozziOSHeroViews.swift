@@ -360,7 +360,7 @@ struct PlozziOSHeroRequest {
     var actingName: String?
     var onRequest: (MediaItem) -> Void
     var requestTitle: LocalizedStringResource = "Request"
-    var unavailableStatus: LocalizedStringResource?
+    var onCheckLibrary: (() -> Void)?
     var readiness: Readiness = .ready
     var seasonAvailability: MediaRequestAvailability? = nil
     var onOpenSeasonRequests: (() -> Void)? = nil
@@ -441,8 +441,12 @@ struct PlozziOSHeroRequestButton: View {
                     )
                 }
             case .unavailable:
-                if let status = request.unavailableStatus {
-                    statusPill { Text(status) }
+                if let check = request.onCheckLibrary {
+                    Button(action: check) {
+                        Label("Check again", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .secondary))
+                    .disabled(request.isRequesting)
                 }
             case .play:
                 EmptyView()

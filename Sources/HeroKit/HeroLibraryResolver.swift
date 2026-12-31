@@ -87,10 +87,11 @@ package struct HeroLibraryResolver: Sendable {
             guard !Task.isCancelled else { return [] }
             var owned: [MediaItem] = []
             for key in references[index] {
-                guard let record = resolved[key], let account = accountsByID[key.accountID] else { continue }
+                guard var record = resolved[key], let account = accountsByID[key.accountID] else { continue }
                 guard record.id == key.itemID,
                       record.kind == item.kind,
                       record.locallyValidatedPlayableSource,
+                      !record.opensExternalSource, !record.isUpcomingUnaired, !record.isTrailer, !record.isExtra,
                       HeroDiscoveryIdentityVerification.matches(item, record),
                       !owned.contains(where: {
                           HeroDiscoveryIdentityVerification.hasConflictingStrongIdentity($0, record)
@@ -103,6 +104,22 @@ package struct HeroLibraryResolver: Sendable {
                     visibility: visibility
                 )
                 guard library.isEligible else { continue }
+                if case .streamPointer = record.filePresentationEvidence, record.kind == .movie {
+                    guard !Task.isCancelled, await allowsDiscovery() else { return [] }
+                    do {
+                        let playable = try await account.provider.playbackItem(id: key.itemID)
+                        guard playable.id == record.id, playable.kind == record.kind,
+                              playable.locallyValidatedPlayableSource, !playable.opensExternalSource,
+                              !playable.versions.isEmpty,
+                              !HeroDiscoveryIdentityVerification.hasConflictingStrongIdentity(record, playable) else { continue }
+                        record.versions = playable.versions
+                        record.filePresentationEvidence = playable.filePresentationEvidence
+                    } catch {
+                        guard !Task.isCancelled else { return [] }
+                        PlozzLog.app.error("Discovery could not verify the movie's playback inventory.")
+                        continue
+                    }
+                }
                 if requiresPremiereProof.contains(index) {
                     let title = MediaItemIdentity.normalizedTitle(item.title)
                     guard !title.isEmpty, title == MediaItemIdentity.normalizedTitle(record.title),

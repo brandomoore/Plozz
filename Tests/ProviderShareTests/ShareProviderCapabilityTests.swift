@@ -286,6 +286,9 @@ final class ShareProviderCapabilityTests: XCTestCase {
 
         XCTAssertEqual(libraries.map(\.id), [ShareLibraryStore.rootLibraryID])
         XCTAssertEqual(libraries.map(\.title), ["Family Videos"])
+        for id in [ShareLibraryStore.rootLibraryID, "d:Trips", ShareCatalogID.fileBrowserID(for: "d:Trips")] {
+            XCTAssertTrue(provider.libraryQueryCapabilities(in: id, kind: .folder).isPersonalVideoLibrary)
+        }
         XCTAssertEqual(libraries.map(\.synthesizedName), [nil])
         XCTAssertEqual(coordinator.catalogReaderRequests, ["share:nas.local/Media"])
     }
@@ -303,6 +306,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
         )
         let capability: any MediaFileBrowsing = provider
 
+        XCTAssertFalse(provider.libraryQueryCapabilities(in: capability.fileBrowserLibrary.id, kind: .folder).isPersonalVideoLibrary)
         XCTAssertEqual(capability.fileBrowserLibrary.id, ShareLibraryStore.rootLibraryID)
         XCTAssertEqual(capability.fileBrowserLibrary.title, "Browse Files — Anime Films")
         XCTAssertEqual(capability.fileBrowserLibrary.kind, .folder)

@@ -1111,7 +1111,7 @@ public final class ItemDetailViewModel {
 
     @discardableResult
     private func resolveDiscoveryLibrarySource() async -> Bool {
-        guard let seed = state.value?.item,
+        guard isDiscoveryItem, !Task.isCancelled, let seed = state.value?.item,
               seed.kind == .movie || seed.kind == .series,
               let resolver = crossServerSourceResolver else { return false }
         let generation = sourceGeneration
@@ -1191,6 +1191,11 @@ public final class ItemDetailViewModel {
             if !adopted {
                 await trailer
                 await status
+                if sourceGeneration == generation, !Task.isCancelled,
+                   seed.availability?.reportsLibraryCopy != true,
+                   state.value?.item.availability?.reportsLibraryCopy == true {
+                    return await resolveDiscoveryLibrarySource()
+                }
             }
             return adopted
         } onCancel: {
@@ -1357,9 +1362,15 @@ public final class ItemDetailViewModel {
         publish(latest)
     }
 
-    public func refreshDiscoveryStatusNow() async {
+    public func refreshDiscoveryStatusNow(recheckLibrary: Bool = true) async {
         guard isDiscoveryItem else { return }
+        let generation = sourceGeneration
+        let alreadyAvailable = state.value?.item.availability?.reportsLibraryCopy == true
         await refreshDiscoveryStatus()
+        guard sourceGeneration == generation, recheckLibrary || !alreadyAvailable,
+              state.value?.item.availability?.reportsLibraryCopy == true,
+              await resolveDiscoveryLibrarySource() else { return }
+        await load()
     }
 
     private func fetchAndRedirectItem(
@@ -3335,7 +3346,7 @@ public final class ItemDetailViewModel {
     }
 
     private func startCrossServerDiscovery(for primary: MediaItem) {
-        guard let resolver = crossServerSourceResolver else { return }
+        guard discoverySeed?.needsRequestLibraryVerification != true, let resolver = crossServerSourceResolver else { return }
         let token = enrichmentGeneration
         crossServerDiscoveryTask?.cancel()
         crossServerDiscoveryTask = Task(priority: .utility) { [weak self] in

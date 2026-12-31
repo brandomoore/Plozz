@@ -33,6 +33,8 @@ struct MacArtworkPreferences: View {
             }.macSetting("artwork-preset")
             Toggle("Replace logos with plain text titles", isOn: $cards.artwork.usesPlainTextTitles)
                 .macSetting("plain-text-titles")
+            Toggle("Generate thumbnails for Personal Videos", isOn: $cards.artwork.generatesVideoPreviews)
+                .macSetting("personal-video-previews")
             DisclosureGroup("Customize artwork", isExpanded: $expanded) {
                 ForEach(Self.areas) { area in
                     Picker(area.displayName, selection: Binding(

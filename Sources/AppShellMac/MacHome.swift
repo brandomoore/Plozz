@@ -1256,7 +1256,7 @@ struct MacCardFace: View {
                         ? item.artworkReferences(for: .poster) : []
                     MacPosterArtwork(candidates: candidates + posterFallback, blurred: artwork.blurred, symbol: .init(for: item),
                                      title: needsTitle ? Text(verbatim: spoilers.title(for: item)) : nil,
-                                     cornerRadius: cornerRadius)
+                                     cornerRadius: cornerRadius, fitsArtwork: item.isPersonalVideo)
                 }
             }
         Group {

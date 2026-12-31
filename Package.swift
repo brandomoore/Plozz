@@ -1007,7 +1007,7 @@ let package = Package(
         .target(
             name: "ShareRuntimeCore",
             dependencies: [
-                "CoreModels", "FeatureAuthCore", "ProviderShare", "SharedRendering", "MediaTransportCore",
+                "CoreModels", "FeatureAuthCore", "ProviderShare", "SharedRendering", "MediaTransportCore", "EngineTransport",
                 "MediaTransportFTP", "MediaTransportHTTP", "MediaTransportNFS",
                 "MediaTransportSFTP", "MediaTransportSMB", "MediaTransportWebDAV"
             ]

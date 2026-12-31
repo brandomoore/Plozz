@@ -545,6 +545,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
             if let cached = cache.object(forKey: CacheKey(reference: network, variant: variant).cacheKey)?.image {
                 return cached
             }
+            if background && network.isVideoPreview { return nil }
             let key = CacheKey(reference: network, variant: variant)
             return await image(for: key, background: background)
         }
@@ -573,6 +574,7 @@ public final class ArtworkImageCache: NSObject, @unchecked Sendable {
         case let .remote(url):
             return prefetch(key: CacheKey(url: url, variant: variant))
         case let .networkFile(network):
+            guard !network.isVideoPreview else { return nil }
             return prefetch(key: CacheKey(reference: network, variant: variant))
         }
     }

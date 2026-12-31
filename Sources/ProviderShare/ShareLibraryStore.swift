@@ -70,27 +70,23 @@ actor ShareLibraryStore {
 
     // MARK: - Directory listing (lazy, one folder per call)
 
+    struct Listing: Sendable {
+        var items: [MediaItem]
+        let previewFiles: [RemoteFileEntry]
+    }
+
     func entries(forContainerID id: String, rawFiles: Bool = false) async throws -> [MediaItem] {
-        try await loadEntries(forContainerID: id, sort: nil, rawFiles: rawFiles)
+        try await listing(forContainerID: id, rawFiles: rawFiles).items
     }
 
-    func entries(
+    func listing(
         forContainerID id: String,
-        sort: CoreModels.SortDescriptor,
+        sort: CoreModels.SortDescriptor? = nil,
         foldersFirst: Bool = true,
         rawFiles: Bool = false
-    ) async throws -> [MediaItem] {
-        try await loadEntries(forContainerID: id, sort: sort, foldersFirst: foldersFirst, rawFiles: rawFiles)
-    }
-
-    private func loadEntries(
-        forContainerID id: String,
-        sort: CoreModels.SortDescriptor?,
-        foldersFirst: Bool = true,
-        rawFiles: Bool = false
-    ) async throws -> [MediaItem] {
+    ) async throws -> Listing {
         let relPath = Self.relativePath(forContainerID: id)
-        guard let relPath else { return [] }
+        guard let relPath else { return Listing(items: [], previewFiles: []) }
         let entries = try await browser.listDirectory(relPath)
         let browser = self.browser
         let disc = rawFiles ? nil : try await ShareBluRayFolder.discover(in: relPath, entries: entries) {
@@ -125,10 +121,11 @@ actor ShareLibraryStore {
                 videos.append(dated(videoItem(relPath: childPath, name: entry.name), entry))
             }
         }
+        let previewFiles = configuration?.contentType == .personalVideos ? entries : []
         if sort?.field == .dateAdded, let sort {
             if !foldersFirst {
-                return (folders + videos)
-                    .sorted { Self.dateOrder($0, $1, direction: sort.direction) }
+                let items = (folders + videos).sorted { Self.dateOrder($0, $1, direction: sort.direction) }
+                return Listing(items: items, previewFiles: previewFiles)
             }
             folders.sort { Self.dateOrder($0, $1, direction: sort.direction) }
             videos.sort { Self.dateOrder($0, $1, direction: sort.direction) }
@@ -138,7 +135,7 @@ actor ShareLibraryStore {
             }
             videos.sort(by: Self.videoOrder)
         }
-        return folders + videos
+        return Listing(items: folders + videos, previewFiles: previewFiles)
     }
 
     private static func dateOrder(

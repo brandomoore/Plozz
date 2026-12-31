@@ -12,6 +12,7 @@ struct MacPosterArtwork: View {
     var cornerRadius = CardGeometry.radius
     var glyphSize: CGFloat = 32
     var missingFromLibrary = false
+    var fitsArtwork = false
 
     var body: some View {
         MacArtwork(candidates: candidates, maxPixels: maxPixels, blurred: blurred, fadeIn: true) { image, _, unavailable in
@@ -21,7 +22,7 @@ struct MacPosterArtwork: View {
                 } else {
                     MediaArtworkPlaceholder(symbol: .media, cornerRadius: cornerRadius).opacity(0.92)
                 }
-            } else if let image, symbol == .folder {
+            } else if let image, symbol == .folder || fitsArtwork {
                 FolderCoverImage(Image(decorative: image, scale: 1), cornerRadius: cornerRadius)
             } else if let image {
                 ArtworkFillImage(Image(decorative: image, scale: 1))
