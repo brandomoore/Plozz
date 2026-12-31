@@ -777,7 +777,7 @@
                                     )
                                         .frame(width: width)
                                         .contextMenu {
-                                            Button("Hide title") { model.hide(release) }
+                                            RemoveFromUpcomingButton { model.hide(release) }
                                             DropShowMenuButton(item: release.item, model: model.droppedShows)
                                         }
                                         .navigationEntryFocus(day >= selectedDay ? .content : nil)
@@ -833,7 +833,7 @@
                         .environment(\.plozzMetrics, metrics)
                         .frame(width: width)
                         .contextMenu {
-                            Button("Hide title") { model.hide(release) }
+                            RemoveFromUpcomingButton { model.hide(release) }
                             DropShowMenuButton(item: release.item, model: model.droppedShows)
                         }
                         .navigationEntryFocus(Calendar.current.startOfDay(for: release.date) >= selectedDay ? .content : nil)
@@ -845,6 +845,7 @@
     public struct UpcomingHomeRow: View {
         public let title: Text
         public let releases: [UpcomingRelease]
+        private let remove: (@MainActor (MediaItem) -> Void)?
         public let onSeeAll: (() -> Void)?
         private let onFocusEntered: (() -> Void)?
         private let onFocusChange: ((MediaItem?) -> Void)?
@@ -866,6 +867,7 @@
         public init(
             title: Text = Text("Upcoming"),
             releases: [UpcomingRelease],
+            model: UpcomingFeedModel? = nil,
             layout: CollectionSection.CardStyle? = nil, spoilers: SpoilerSettings = .default,
             isShowcase: Bool = false,
             onFocusEntered: (() -> Void)? = nil,
@@ -875,6 +877,16 @@
         ) {
             self.title = title
             self.releases = releases
+            if let model, let scope = model.scopeKey {
+                self.remove = { item in
+                    guard model.scopeKey == scope,
+                          let release = releases.first(where: { $0.item.stablePresentationID == item.stablePresentationID })
+                    else { return }
+                    model.hide(release)
+                }
+            } else {
+                self.remove = nil
+            }
             self.layout = layout
             self.spoilers = spoilers
             self.isShowcase = isShowcase
@@ -886,6 +898,7 @@
 
         public var body: some View {
             rail
+                .environment(\.removeFromUpcoming, remove)
                 .environment(\.plozzShowsProgressBars, false)
                 .environment(\.plozzShowsUnwatchedEpisodeCount, false)
                 .environment(\.plozzWatchStatusIndicator, .hidden)

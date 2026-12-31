@@ -95,7 +95,7 @@ struct HomeTab: View {
     var root: HomeTabRoot = .home
     let accounts: [ResolvedAccount]
     var upcomingAccounts: @MainActor () -> [ResolvedAccount] = { [] }
-    var upcomingWatchlist: @MainActor () -> [MediaItem] = { [] }
+    var upcomingWatchlist: @MainActor () -> ([MediaItem], MediaAliasSnapshot) = { ([], .empty) }
     var refreshWatchlist: @MainActor () async -> Void = {}
     var isProfileAuthorized: @MainActor () -> Bool = { false }
     let configuredServerCount: Int
@@ -255,13 +255,13 @@ struct HomeTab: View {
                 await gate.waitUntilReleased()
                 try await home.waitForHomeNavigationToSettle()
             }
-            let saved = try await MainActor.run {
+            let (saved, aliases) = try await MainActor.run {
                 try Task.checkCancellation()
                 guard home.upcoming.refreshRevision == revision, isCurrent() else { throw CancellationError() }
                 return watchlist()
             }
             return try await UpcomingFeedLoader.load(
-                accounts: accounts, watchlist: saved, regionCode: region,
+                accounts: accounts, watchlist: saved, aliases: aliases, regionCode: region,
                 interval: UpcomingFeedLoader.window(),
                 requestedTitles: {
                     try await seer.personallyRequestedTitles(identity: identity, language: language)

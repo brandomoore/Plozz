@@ -181,6 +181,7 @@ public final class UpcomingFeedModel {
     }
 
     public func hide(_ release: UpcomingRelease) {
+        guard !isRetired else { return }
         hiddenTitles.insert(release.titleKey)
         lastHiddenTitle = release.titleKey
         saveHiddenTitles()

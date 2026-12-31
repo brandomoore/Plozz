@@ -70,6 +70,28 @@ final class TouchFeedbackInteractionTests: XCTestCase {
         try verifyUpcomingPosterNavigation(fromHome: true)
     }
 
+    func testRemovingUnstartedShowFromHomeUpcomingLeavesOtherReleases() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        app.launchArguments = ["--upcoming-capture-fixture", "--capture-home", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let rail = app.staticTexts["Upcoming"].firstMatch
+        XCTAssertTrue(rail.waitForExistence(timeout: 30), app.debugDescription)
+        let releases = app.buttons.matching(NSPredicate(format: "value != nil AND value != ''"))
+        let show = releases["The Simpsons"].firstMatch
+        for _ in 0..<3 where !show.isHittable { app.swipeUp() }
+        XCTAssertTrue(show.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        show.press(forDuration: 1)
+        let remove = app.buttons["Remove from Upcoming"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Drop Show"].exists)
+        attachScrub(app, name: "Unstarted show on Home")
+        remove.tap()
+        XCTAssertTrue(show.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(releases["Severance"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     private func verifyUpcomingPosterNavigation(fromHome: Bool, show: String = "The Simpsons") throws {
         let previousOrientation = XCUIDevice.shared.orientation
         XCUIDevice.shared.orientation = .portrait

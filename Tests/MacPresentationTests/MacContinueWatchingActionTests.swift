@@ -162,7 +162,7 @@ final class MacContinueWatchingActionTests: XCTestCase {
             var current = true
             let target = try XCTUnwrap(MacProviderActionTarget(item: item, root: root) { current })
             let revision = root.revision
-            XCTAssertEqual(target.actions, [.refreshMetadata, .dropShow])
+            XCTAssertEqual(target.actions, [.refreshMetadata])
             try await target.perform(.refreshMetadata) { true }
             XCTAssertEqual(root.revision, revision, "Queueing a refresh is not completion")
             do {
@@ -196,18 +196,18 @@ final class MacContinueWatchingActionTests: XCTestCase {
             try XCTUnwrap(MacProviderActionTarget(item: episodes[1], root: root, context: .init(orderedSiblings: rows)) { true })
         }
         let menu = try target(episodes)
-        XCTAssertEqual(menu.actions, [.markWatchedUpToHere, .refreshMetadata, .dropShow])
+        XCTAssertEqual(menu.actions, [.markWatchedUpToHere, .refreshMetadata])
         let mixed = try target([episodes[0].taggingSource("other"), episodes[1]])
         XCTAssertFalse(mixed.actions.contains(.markWatchedUpToHere))
         let hidden = try XCTUnwrap(MacProviderActionTarget(item: episodes[1].taggingLibrary("visible"), root: root,
             context: .init(orderedSiblings: [episodes[0].taggingLibrary("hidden"), episodes[1].taggingLibrary("visible")])) { true })
         root.home.setEnabled(false, for: "\(root.account.id):hidden")
-        XCTAssertEqual(hidden.actions, [.refreshMetadata, .dropShow])
+        XCTAssertEqual(hidden.actions, [.refreshMetadata])
         root.home.setEnabled(true, for: "\(root.account.id):hidden")
         root.playback.trackerWatchHistory.setEnabled(true)
         XCTAssertNil(root.trackers)
-        XCTAssertEqual(menu.actions, [.refreshMetadata, .dropShow])
-        let show = MediaItem(id: "show", title: "Show", kind: .series, sourceAccountID: root.account.id)
+        XCTAssertEqual(menu.actions, [.refreshMetadata])
+        let show = MediaItem(id: "show", title: "Show", kind: .series, hasBeenPlayed: true, sourceAccountID: root.account.id)
         let seriesMenu = try XCTUnwrap(MacProviderActionTarget(item: show, root: root) { true })
         XCTAssertEqual(seriesMenu.actions, [.refreshMetadata, .dropShow])
         do {

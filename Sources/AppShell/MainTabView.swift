@@ -313,7 +313,7 @@ struct MainTabView: View {
     let automaticSignIn: AutomaticSignInSettings
     let homeRuntime: HomeTabRuntime
     var upcomingAccounts: @MainActor () -> [ResolvedAccount] = { [] }
-    var upcomingWatchlist: @MainActor () -> [MediaItem] = { [] }
+    var upcomingWatchlist: @MainActor () -> ([MediaItem], MediaAliasSnapshot) = { ([], .empty) }
     var refreshWatchlist: @MainActor () async -> Void = {}
     let isAccountIncludedInActiveProfile: (String) -> Bool
     let onSetAccountIncluded: (String, Bool) -> Void

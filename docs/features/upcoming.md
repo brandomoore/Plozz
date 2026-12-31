@@ -13,8 +13,8 @@ A date doesn't mean there's a copy you can play.
 - `upcoming-agenda` Jump to a day, browse nearby dates and return to Today.
 - `upcoming-calendar` Compare a week or month and open a day's releases.
 - `upcoming-filters` Narrow the calendar by type, reason for inclusion, premieres or watched movies.
-- `upcoming-hide` Hide a title from Upcoming or restore hidden titles.
-- `upcoming-drop` Stop following a show across Plozz without deleting its history.
+- `upcoming-hide` Remove a title from Upcoming or restore hidden titles.
+- `upcoming-drop` Stop following a show you've started without deleting its history.
 - `upcoming-recovery` Tell a quiet day or filtered list from a source that couldn't refresh.
 
 ## How to get to it (user POV)
@@ -102,14 +102,15 @@ calendar focused, arrow keys move by a day horizontally or a week vertically.
 
 ### Hide a title or drop a show
 
-Open a release's menu by holding Select, touching and holding, or
-right-clicking. **Hide title** hides all its dates from this profile's
-calendar and Upcoming rows on this device. Choose **Undo hide** where
+On Home or in the calendar, open a release's menu by holding Select,
+touching and holding, or right-clicking. **Remove from Upcoming** hides
+all its dates from this profile's calendar and Upcoming rows on this device.
+It leaves Watchlist, Continue Watching and tracker history alone. Choose **Undo hide** where
 offered, or **Restore hidden titles** in Filters (Mac: in the page header).
 
-**Drop Show** in a show, season or episode menu also removes the show from
-Continue Watching, Next Up, the Home hero, widgets and Top Shelf. On Mac,
-use the show's title menu if the release only offers **Hide title**.
+**Drop Show** appears when Plozz has viewing progress for the series.
+Saving or requesting a show isn't enough. Dropping it also removes it from
+Continue Watching, Next Up, the Home hero, widgets and Top Shelf.
 The show stays in [Search](search.md), libraries and [Watch History](watch-history.md).
 Choose **Undrop Show** there or finish another episode to follow it again.
 A later watch reported by the server can also bring it back.
@@ -125,7 +126,9 @@ regional digital date.
 - **Find a release:** Open Upcoming from Home. Leave only **Watchlist**
   on, then only **Watching**. The show's release should appear once in
   either case. Open it, go back and check the date. Reset filters.
-- **Compare actions:** Hide the show. Its dates should disappear from
+- **Compare actions:** On an unstarted saved show, check that the menu
+  offers **Remove from Upcoming** but not **Drop Show**. Remove a started
+  show from Upcoming. Its dates should disappear from
   Home and the page, but its resume card should stay. Restore hidden
   titles. Now drop the show: the resume card should disappear too.
   Undrop it in the library and confirm its eligible dates return.

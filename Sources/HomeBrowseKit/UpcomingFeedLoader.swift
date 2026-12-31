@@ -37,7 +37,8 @@ public enum UpcomingFeedLoader {
     }
 
     public static func load(
-        accounts: [ResolvedAccount], watchlist: [MediaItem], regionCode: String?,
+        accounts: [ResolvedAccount], watchlist: [MediaItem], aliases: MediaAliasSnapshot = .empty,
+        regionCode: String?,
         interval: DateInterval, now: Date = Date(),
         requestedTitles: @escaping @Sendable () async throws -> [MediaItem],
         isCurrent: @escaping @MainActor @Sendable () -> Bool,
@@ -69,17 +70,34 @@ public enum UpcomingFeedLoader {
                 return interests
             }
             journal.recordUpcoming(.scheduling(watching: watching, titles: titles.count))
-            let batches = await map(titles) { item -> (
+            let lookups: [Int: ScheduleLookup] = watching ? [:] : try await scheduleLookups(
+                for: titles, saved: savedTitles, accounts: accounts, aliases: aliases, isCurrent: isCurrent
+            )
+            let batches = await map(Array(titles.indices)) { index -> (
                 releases: [UpcomingRelease], failed: Bool, cancelled: Bool, reason: LibraryDiagnosticJournal.Reason?
             ) in
+                let item = titles[index]
                 do {
                     let batch: (releases: [UpcomingRelease], failed: Bool) = try await limiter.runUnlessCancelled {
                         try await checkScope(isCurrent)
                         let interests = interests(for: item)
                         if item.kind == .series {
-                            let episodes = try await schedule(item, interval)
+                            var query = item
+                            var lookupFailed = false
+                            if let lookup = lookups[index] {
+                                do {
+                                    query = try await lookup.enrich(item)
+                                } catch is CancellationError {
+                                    throw CancellationError()
+                                } catch {
+                                    lookupFailed = true
+                                    PlozzLog.networking.error("Upcoming series metadata could not be refreshed")
+                                }
+                                try await checkScope(isCurrent)
+                            }
+                            let episodes = try await schedule(query, interval)
                             var releases = UpcomingReleaseBuilder.episodes(episodes, for: item, interests: interests)
-                            guard watching, !releases.isEmpty else { return (releases, false) }
+                            guard watching, !releases.isEmpty else { return (releases, lookupFailed) }
                             let evidence = try await homeEpisodeEvidence(
                                 for: item, episodes: episodes, now: now,
                                 accounts: accounts, continuing: continuing, isCurrent: isCurrent
@@ -202,6 +220,77 @@ public enum UpcomingFeedLoader {
         }
     }
 
+    private enum ScheduleLookup: Sendable {
+        case metadata(MediaItem)
+        case omitted(any MediaProvider, String)
+        case failed(any Error)
+
+        func enrich(_ item: MediaItem) async throws -> MediaItem {
+            let detail: MediaItem
+            switch self {
+            case .metadata(let value): detail = value
+            case .omitted(let provider, let id):
+                detail = try await provider.item(id: id)
+                guard detail.id == id else { throw AppError.invalidResponse }
+            case .failed(let error): throw error
+            }
+            guard detail.kind == .series, detail.providerID(.tmdb) == item.providerID(.tmdb),
+                  !MediaItemIdentity.externalIdentitiesConflict(
+                    MediaItemIdentity.identities(for: item), MediaItemIdentity.identities(for: detail)
+                  ) else { return item }
+            var query = item
+            for (namespace, _) in MediaItemIdentity.strongExternalNamespaces where query.providerID(namespace) == nil {
+                query.providerIDs[namespace.canonicalKey] = detail.providerID(namespace)
+            }
+            if query.genres.isEmpty { query.genres = detail.genres }
+            if query.tags.isEmpty { query.tags = detail.tags }
+            return query
+        }
+    }
+
+    private static func scheduleLookups(
+        for titles: [MediaItem], saved: [MediaItem], accounts: [ResolvedAccount], aliases: MediaAliasSnapshot,
+        isCurrent: @escaping @MainActor @Sendable () -> Bool
+    ) async throws -> [Int: ScheduleLookup] {
+        let savedIDs = Set(saved.map(\.stablePresentationID))
+        var result: [Int: ScheduleLookup] = [:]
+        for account in accounts {
+            guard let provider = account.provider as? any SeriesScheduleMetadataProviding else { continue }
+            let accountID = account.account.id
+            var requests: [Int: String] = [:]
+            for (index, item) in titles.enumerated() where item.kind == .series && result[index] == nil {
+                guard savedIDs.contains(item.stablePresentationID), item.providerID(.tmdb) != nil,
+                      item.providerID(.tvdb) == nil || (item.genres.isEmpty && item.tags.isEmpty) else { continue }
+                if item.hasLibraryPrimary {
+                    if item.sourceAccountID == accountID { requests[index] = item.id }
+                } else if let alias = item.watchlistAliasID, let record = aliases.record(for: alias), record.kind == .series {
+                    let matches = record.localSources.filter { $0.accountDescriptorID == accountID }
+                    if matches.count == 1, let key = matches.first, aliases.aliases(for: key) == [record.id] {
+                        requests[index] = key.providerItemID
+                    }
+                }
+            }
+            guard !requests.isEmpty else { continue }
+            try await checkScope(isCurrent)
+            do {
+                let items = try await provider.seriesScheduleItems(for: Array(Set(requests.values)).sorted())
+                for (index, id) in requests {
+                    if let item = items[id], item.id == id {
+                        result[index] = .metadata(item)
+                    } else {
+                        result[index] = .omitted(provider, id)
+                    }
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                for index in requests.keys { result[index] = .failed(error) }
+            }
+            try await checkScope(isCurrent)
+        }
+        return result
+    }
+
     static func sameTitle(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
         guard lhs.kind == rhs.kind else { return false }
         let left = MediaItemIdentity.identities(for: lhs)
@@ -317,9 +406,7 @@ public enum UpcomingFeedLoader {
                             matching[candidate.id] = ids
                         }
                         var item = history?.project(candidate) ?? candidate
-                        guard item.hasBeenPlayed || item.isPlayed
-                                || (item.playedPercentage ?? 0) > 0 || (item.resumePosition ?? 0) > 0
-                        else { continue }
+                        guard item.hasViewingProgress else { continue }
                         item.sourceAccountID = account.account.id
                         item.libraryID = library.id
                         series.append(item)
@@ -386,6 +473,7 @@ public enum UpcomingFeedLoader {
                 try await checkScope(isCurrent)
                 var item = try await account.provider.item(id: id)
                 guard item.kind == .series else { continue }
+                if episode.hasViewingProgress { item.hasBeenPlayed = true }
                 item.sourceAccountID = account.account.id
                 series.append(item)
             }
