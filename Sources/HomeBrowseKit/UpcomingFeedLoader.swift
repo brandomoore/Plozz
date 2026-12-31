@@ -51,6 +51,8 @@ public enum UpcomingFeedLoader {
     ) async throws -> UpcomingFeedSnapshot {
         try await checkScope(isCurrent)
         let savedTitles = watchlist.filter { $0.kind == .movie || $0.kind == .series }
+        let journal = LibraryDiagnosticJournal.shared
+        journal.recordUpcoming(.discovering(accounts: accounts.count, saved: savedTitles.count))
         let limiter = ConcurrencyLimiter(limit: 4)
         @Sendable func resolve(
             _ titles: [MediaItem], watching: Bool = false, requested: [MediaItem] = [],
@@ -64,7 +66,8 @@ public enum UpcomingFeedLoader {
                 if requested.contains(where: { sameTitle($0, item) }) { interests.insert(.requested) }
                 return interests
             }
-            let batches = await map(titles) { item -> (releases: [UpcomingRelease], failed: Bool) in
+            journal.recordUpcoming(.scheduling(watching: watching, titles: titles.count))
+            let batches = await map(titles) { item -> (releases: [UpcomingRelease], failed: Bool, reason: LibraryDiagnosticJournal.Reason?) in
                 do {
                     let batch: (releases: [UpcomingRelease], failed: Bool) = try await limiter.runUnlessCancelled {
                         try await checkScope(isCurrent)
@@ -91,17 +94,23 @@ public enum UpcomingFeedLoader {
                     }
                     try await checkScope(isCurrent)
                     if !batch.releases.isEmpty { await onProgress(batch.releases) }
-                    return batch
+                    return (batch.releases, batch.failed, nil)
                 } catch is CancellationError {
-                    return ([], false)
+                    return ([], false, nil)
                 } catch {
                     PlozzLog.networking.error("Upcoming release dates could not be refreshed")
-                    return ([], true)
+                    return ([], true, .init(error))
                 }
             }
             try await checkScope(isCurrent)
+            let releases = batches.flatMap(\.releases)
+            let failures = batches.filter(\.failed).count
+            journal.recordUpcoming(.scheduleResult(
+                watching: watching, releases: releases.count, failures: failures,
+                firstError: batches.lazy.compactMap(\.reason).first
+            ))
             return UpcomingFeedSnapshot(
-                releases: batches.flatMap(\.releases), failedSourceCount: batches.filter(\.failed).count,
+                releases: releases, failedSourceCount: failures,
                 failedTitleInterests: zip(titles, batches).reduce(into: [:]) { result, pair in
                     if pair.1.failed && pair.1.releases.isEmpty {
                         result[UpcomingRelease.titleKey(for: pair.0), default: []]
@@ -120,6 +129,7 @@ public enum UpcomingFeedLoader {
                     } catch is CancellationError {
                         return WatchingHistory()
                     } catch {
+                        journal.recordUpcoming(.interrupted(reason: .init(error)), account: account.account.id)
                         PlozzLog.networking.error("Upcoming viewing history could not be refreshed")
                         return WatchingHistory(failed: true)
                     }
@@ -179,6 +189,9 @@ public enum UpcomingFeedLoader {
             }
             try await checkScope(isCurrent)
             combined.releases = UpcomingReleaseBuilder.merging(combined.releases)
+            journal.recordUpcoming(.refreshed(
+                releases: combined.releases.count, failedSources: combined.failedSourceCount, requestsFailed: combined.requestsFailed
+            ))
             return combined
         }
     }
@@ -264,11 +277,19 @@ public enum UpcomingFeedLoader {
         isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async throws -> WatchingHistory {
         try await checkScope(isCurrent)
+        let history = account.provider.trackerWatchHistory
+        let records = history?.enabled == true ? history?.observations.count : nil
+        LibraryDiagnosticJournal.shared.recordUpcoming(
+            .catalog(provider: account.provider.kind, trackerRecords: records), account: account.account.id
+        )
+        if records == 0 { return WatchingHistory() }
         let libraries = try await account.provider.libraries().filter(\.supportsUpcomingReleases)
         guard !libraries.isEmpty else { return WatchingHistory() }
         var series: [MediaItem] = []
         var continuingEpisodes: [MediaItem] = []
-        var failed = false
+        var failure: LibraryDiagnosticJournal.Reason?
+        var pages = 0
+        var scanned = 0
         for library in libraries where [.series, .mixedLibrary, .folder, .unknown].contains(library.kind) {
             do {
                 var offset = 0
@@ -282,6 +303,8 @@ public enum UpcomingFeedLoader {
                     guard page.startIndex == offset,
                         !page.items.isEmpty || !page.hasMore
                     else { throw AppError.invalidResponse }
+                    pages += 1
+                    scanned += page.items.count
                     for candidate in page.items {
                         var item = account.provider.trackerWatchHistory?.project(candidate) ?? candidate
                         guard seen.insert(item.id).inserted else { throw AppError.invalidResponse }
@@ -293,6 +316,11 @@ public enum UpcomingFeedLoader {
                         item.libraryID = library.id
                         series.append(item)
                     }
+                    if pages.nonzeroBitCount == 1 {
+                        LibraryDiagnosticJournal.shared.recordUpcoming(
+                            .scanning(pages: pages, series: scanned, watching: series.count), account: account.account.id
+                        )
+                    }
                     if !page.hasMore { break }
                     guard page.endIndex > offset else { throw AppError.invalidResponse }
                     offset = page.endIndex
@@ -300,7 +328,7 @@ public enum UpcomingFeedLoader {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                failed = true
+                failure = .init(error)
                 PlozzLog.networking.error("Upcoming library history could not be refreshed")
             }
         }
@@ -326,11 +354,14 @@ public enum UpcomingFeedLoader {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            failed = true
+            failure = .init(error)
             PlozzLog.networking.error("Upcoming in-progress history could not be refreshed")
         }
         try await checkScope(isCurrent)
-        return WatchingHistory(items: series, continuingEpisodes: continuingEpisodes, failed: failed)
+        LibraryDiagnosticJournal.shared.recordUpcoming(
+            .catalogRead(pages: pages, series: scanned, watching: series.count, failure: failure), account: account.account.id
+        )
+        return WatchingHistory(items: series, continuingEpisodes: continuingEpisodes, failed: failure != nil)
     }
 
     private static func checkScope(_ isCurrent: @MainActor @Sendable () -> Bool) async throws {

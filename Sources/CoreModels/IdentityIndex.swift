@@ -210,6 +210,17 @@ public struct IdentityIndexSnapshot: Sendable, Equatable {
         return ids
     }
 
+    func indexedLibrariesByKind() -> [String: [MediaItemKind: Set<String>]] {
+        var libraries: [String: [MediaItemKind: Set<String>]] = [:]
+        for sources in byIdentity.values {
+            for source in sources {
+                guard let library = source.libraryID else { continue }
+                libraries[source.accountID, default: [:]][source.kind, default: []].insert(library)
+            }
+        }
+        return libraries
+    }
+
     public func sources(forIdentities identities: [MediaIdentity], rejectedSourceIDs: Set<String> = []) -> [IndexedSource] {
         guard !identities.isEmpty else { return [] }
         var seen = Set<String>()
