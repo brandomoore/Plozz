@@ -4666,6 +4666,7 @@
     },
     "%@ coming soon" : {
       "comment" : "Title of the tvOS placeholder screen shown after choosing a detected share protocol that Plozz has not implemented yet. %@ is the transport name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -9800,6 +9801,7 @@
     },
     "%@ share" : {
       "comment" : "Subtitle in server details for a direct network share connection. %@ is the share transport name, such as SMB or WebDAV.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10733,6 +10735,7 @@
     },
     "%@ support is coming soon" : {
       "comment" : "Headline on the iOS placeholder screen for a detected share protocol that Plozz does not support yet. %@ is the transport name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -10966,6 +10969,7 @@
     },
     "%@ support is on the way. This device was detected, but Plozz can’t connect over %@ just yet." : {
       "comment" : "Body text on the tvOS coming-soon screen for a detected network share protocol. The first %@ is the transport name in the sentence subject, and the second %@ is the same transport name after 'over'.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -127800,6 +127804,7 @@
     },
     "%lld sign-ins" : {
       "comment" : "Summary line for a server row in Servers and Libraries settings when multiple accounts are signed into the same server. %lld is the number of sign-ins.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "variations" : {
@@ -141032,6 +141037,7 @@
     },
     "+50 ms" : {
       "comment" : "Button in the player audio-delay controls that increases the delay by 50 milliseconds.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -141265,6 +141271,7 @@
     },
     "+500 ms" : {
       "comment" : "Button in the player audio-delay controls that increases the delay by 500 milliseconds.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -151480,6 +151487,7 @@
       }
     },
     "A media share connects with the credentials you entered (or as a guest). Choose what shows on your Home under Libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -153805,6 +153813,7 @@
       }
     },
     "A similar name is not enough. Confirm the regional feed before transferring saved channel preferences." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -169173,6 +169182,7 @@
       }
     },
     "Add a WebDAV Share" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -206796,6 +206806,7 @@
     },
     "Anonymous" : {
       "comment" : "Authentication-method option for FTP or WebDAV share setup that connects without signing in.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -207489,6 +207500,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "當機、無回應與 IPTV 設定失敗的匿名報告。不包含伺服器資訊、登入資訊、認證資料或觀看活動。"
+          }
+        }
+      }
+    },
+    "Anonymous reports now cover both crashes and which features you use. That helps me fix bugs and decide what to work on next." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تشمل التقارير مجهولة الهوية الآن معلومات عن تعطّل التطبيق والميزات التي تستخدمها. يساعدني ذلك في إصلاح الأخطاء وتحديد ما سأعمل عليه لاحقًا."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Анонимните отчети вече включват както сривовете, така и функциите, които използвате. Това ми помага да отстранявам грешки и да решавам с какво да се заема след това."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "বেনামী রিপোর্টে এখন অ্যাপ ক্র্যাশের পাশাপাশি আপনি কোন ফিচার ব্যবহার করেন, সেটিও থাকে। এতে আমি বাগ ঠিক করতে পারি এবং এরপর কী নিয়ে কাজ করব তা বেছে নিতে পারি।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ara els informes anònims inclouen informació tant sobre els tancaments inesperats com sobre les funcions que fas servir. Això m’ajuda a corregir errors i a decidir en què treballar després."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonymní hlášení nyní zahrnují pády aplikace i údaje o tom, které funkce používáte. Pomáhá mi to opravovat chyby a rozhodovat, na čem pracovat dál."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonyme rapporter dækker nu både nedbrud og de funktioner, du bruger. Det hjælper mig med at rette fejl og vælge, hvad jeg skal arbejde på næste gang."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonyme Berichte erfassen jetzt sowohl Abstürze als auch die Funktionen, die du nutzt. Das hilft mir, Fehler zu beheben und zu entscheiden, woran ich als Nächstes arbeite."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Οι ανώνυμες αναφορές περιλαμβάνουν πλέον στοιχεία τόσο για τους απρόσμενους τερματισμούς της εφαρμογής όσο και για τις λειτουργίες που χρησιμοποιείτε. Αυτό με βοηθά να διορθώνω σφάλματα και να αποφασίζω με τι θα ασχοληθώ στη συνέχεια."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los informes anónimos incluyen ahora tanto los cierres inesperados como las funciones que usas. Esto me ayuda a corregir errores y a decidir en qué trabajar después."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "گزارش‌های ناشناس حالا هم شامل اطلاعاتی دربارهٔ بسته‌شدن ناگهانی برنامه هستند و هم نشان می‌دهند از کدام قابلیت‌ها استفاده می‌کنید. این اطلاعات کمکم می‌کند خطاها را برطرف کنم و تصمیم بگیرم در ادامه روی چه چیزی کار کنم."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nimettömät raportit sisältävät nyt tiedot sekä kaatumisista että käyttämistäsi ominaisuuksista. Se auttaa minua korjaamaan virheitä ja päättämään, mihin keskityn seuraavaksi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les rapports anonymes portent désormais à la fois sur les plantages et sur les fonctionnalités que vous utilisez. Cela m’aide à corriger les bugs et à définir mes prochaines priorités."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "דוחות אנונימיים כוללים עכשיו גם קריסות וגם מידע על התכונות שבשימוש אצלך. זה עוזר לי לתקן תקלות ולהחליט על מה לעבוד בהמשך."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "गुमनाम रिपोर्ट में अब क्रैश के साथ-साथ यह जानकारी भी शामिल है कि आप कौन-कौन से फ़ीचर इस्तेमाल करते हैं। इससे मुझे बग ठीक करने और यह तय करने में मदद मिलती है कि आगे किस पर काम करूँ।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonimna izvješća sada obuhvaćaju rušenja aplikacije i značajke koje koristiš. To mi pomaže ispraviti pogreške i odlučiti na čemu ću dalje raditi."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A névtelen jelentések mostantól az összeomlásokról és az általad használt funkciókról is tartalmaznak adatokat. Ez segít kijavítani a hibákat és eldönteni, min dolgozzak legközelebb."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Laporan anonim kini mencakup kejadian saat aplikasi berhenti mendadak dan fitur yang kamu gunakan. Ini membantu saya memperbaiki bug dan menentukan apa yang akan saya kerjakan selanjutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le segnalazioni anonime ora includono sia i crash sia le funzioni che usi. Questo mi aiuta a correggere gli errori e a decidere su cosa lavorare dopo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "匿名レポートには、クラッシュだけでなく、使った機能の情報も含まれるようになりました。不具合の修正や、次に取り組むことを決めるのに役立ちます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "이제 익명 보고서에는 앱이 비정상 종료된 기록과 어떤 기능을 쓰는지가 함께 담겨요. 버그를 고치고 다음에 할 일을 정하는 데 도움이 돼요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Laporan tanpa nama kini merangkumi maklumat tentang kejadian aplikasi ranap dan ciri yang anda gunakan. Ini membantu saya membetulkan pepijat dan menentukan perkara yang perlu saya usahakan selepas ini."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonyme rapporter inneholder nå informasjon både om appkrasj og om hvilke funksjoner du bruker. Det hjelper meg med å rette feil og avgjøre hva jeg skal jobbe med videre."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonieme rapporten gaan nu over crashes én over welke functies je gebruikt. Zo kan ik fouten oplossen en beslissen waar ik hierna aan werk."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonimowe raporty obejmują teraz zarówno awarie, jak i informacje o używanych przez Ciebie funkcjach. Pomaga mi to naprawiać błędy i decydować, nad czym pracować dalej."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Agora, os relatórios anônimos incluem tanto as falhas do app quanto os recursos que você usa. Isso me ajuda a corrigir bugs e decidir no que trabalhar a seguir."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rapoartele anonime includ acum informații atât despre închiderile neașteptate ale aplicației, cât și despre funcțiile pe care le folosești. Asta mă ajută să remediez erorile și să decid la ce să lucrez în continuare."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Анонимные отчёты теперь включают сведения о сбоях и о том, какими функциями вы пользуетесь. Это помогает мне исправлять ошибки и решать, над чем работать дальше."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonymné hlásenia teraz zahŕňajú pády aj informácie o tom, ktoré funkcie používate. Pomáha mi to opravovať chyby a rozhodovať, na čom pracovať ďalej."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonimna poročila zdaj vključujejo zrušitve in podatke o tem, katere funkcije uporabljate. To mi pomaga odpraviti napake in se odločiti, čemu se posvetiti v nadaljevanju."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonimni izveštaji sada obuhvataju padove aplikacije i podatke o tome koje funkcije koristite. To mi pomaže da ispravim greške i odlučim na čemu dalje da radim."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonyma rapporter omfattar nu både krascher och vilka funktioner du använder. Det hjälper mig att rätta till fel och bestämma vad jag ska jobba med härnäst."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตอนนี้รายงานแบบไม่ระบุตัวตนครอบคลุมทั้งการปิดตัวผิดปกติของแอปและฟีเจอร์ที่คุณใช้ ข้อมูลนี้ช่วยให้ผมแก้บั๊กและตัดสินใจว่าจะทำอะไรต่อ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonim raporlar artık hem uygulama çökmelerini hem de hangi özellikleri kullandığınızı gösteriyor. Bu, hataları düzeltmeme ve bundan sonra ne üzerinde çalışacağıma karar vermeme yardımcı oluyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Анонімні звіти тепер містять дані про збої та про те, якими функціями ви користуєтеся. Це допомагає мені виправляти помилки й вирішувати, над чим працювати далі."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "گمنام رپورٹس میں اب ایپ کریش ہونے اور آپ کے زیر استعمال فیچرز، دونوں کی معلومات شامل ہیں۔ اس سے مجھے خرابیاں دور کرنے اور یہ طے کرنے میں مدد ملتی ہے کہ آگے کس چیز پر کام کروں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Báo cáo ẩn danh giờ đây ghi nhận cả lỗi khiến ứng dụng thoát đột ngột lẫn những tính năng bạn dùng. Nhờ đó, tôi có thể sửa lỗi và quyết định nên làm gì tiếp theo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "匿名报告现在既会记录应用崩溃的情况，也会记录你使用了哪些功能。这能帮助我修复问题，决定接下来做什么。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "匿名報告現在會記錄 App 當機的情況，也會記錄你使用了哪些功能。這能幫助我修正錯誤，決定接下來要做什麼。"
           }
         }
       }
@@ -239152,6 +239395,7 @@
     },
     "Available Offline" : {
       "comment" : "Status label shown for a completed download on the iOS item detail screen.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -251482,6 +251726,7 @@
       }
     },
     "Blank fields use source metadata. These changes are personal labels, not program information." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -267288,6 +267533,7 @@
     },
     "Can't connect" : {
       "comment" : "Error-panel title in the tvOS Add Share flow when the app cannot reach the server.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -270162,6 +270408,7 @@
       }
     },
     "Cancel jump" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -276669,6 +276916,7 @@
     },
     "Certificate fingerprint" : {
       "comment" : "Panel title in the tvOS WebDAV trust step above the server certificate's SHA-256 fingerprint.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -288957,6 +289205,7 @@
       }
     },
     "Channel preferences" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -289422,6 +289671,7 @@
       }
     },
     "Channel preferences couldn't be saved. Please retry." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -316125,6 +316375,7 @@
       }
     },
     "Choose a share to add." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -342711,6 +342962,238 @@
         }
       }
     },
+    "Community Insights" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إحصاءات المجتمع"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Статистика на общността"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "কমিউনিটির ব্যবহারের পরিসংখ্যান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estadístiques de la comunitat"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistiky komunity"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Indblik i fællesskabet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Community-Statistiken"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Στατιστικά κοινότητας"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estadísticas de la comunidad"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آمار جامعهٔ کاربران"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yhteisön käyttötilastot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistiques de la communauté"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "נתוני שימוש בקהילה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "समुदाय के उपयोग के आँकड़े"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistika zajednice"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Közösségi statisztikák"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistik Komunitas"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistiche della community"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "コミュニティの利用状況"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "커뮤니티 이용 통계"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistik Komuniti"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fellesskapets bruksstatistikk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gebruiksstatistieken van de community"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statystyki społeczności"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Estatísticas da comunidade"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistici ale comunității"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Статистика сообщества"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Štatistiky komunity"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistika skupnosti"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistika zajednice"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistik för hela communityn"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "สถิติจากชุมชน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Topluluk İstatistikleri"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Статистика спільноти"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کمیونٹی کے اعداد و شمار"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Thống kê cộng đồng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "社区使用统计"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "社群使用統計"
+          }
+        }
+      }
+    },
     "Community and personal ratings" : {
       "localizations" : {
         "ar" : {
@@ -346895,6 +347378,7 @@
       }
     },
     "Confirm this is the same station and feed?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -376435,6 +376919,7 @@
       }
     },
     "Couldn't connect to the server. Check the address and that it's on the same network, then try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -383868,6 +384353,7 @@
       }
     },
     "Couldn't reach the server. Check it's on and connected to the same network, then try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -424035,6 +424521,7 @@
     },
     "Currently at %@" : {
       "comment" : "Subtitle in the WebDAV folder picker showing the current path being browsed. %@ is the current folder path.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -426356,6 +426843,7 @@
       }
     },
     "Custom metadata" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -437290,6 +437778,7 @@
     },
     "Default audio" : {
       "comment" : "Audio menu row shown when the live stream has one unnamed audio track.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -471607,6 +472096,7 @@
     },
     "Display name" : {
       "comment" : "Placeholder in the optional nickname field for naming a network share in the tvOS add-share flow.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -471839,6 +472329,7 @@
       }
     },
     "Display name (optional)" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -475099,6 +475590,7 @@
       }
     },
     "Don't Share" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -480770,6 +481262,7 @@
     },
     "Download Episode" : {
       "comment" : "Button in iOS episode actions for downloading a single episode for offline viewing.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -496815,6 +497308,7 @@
       }
     },
     "Each Silo connection uses the household profile selected during pairing. Its library access and watch history stay on Silo." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -504021,6 +504515,7 @@
       }
     },
     "Emby signs in per profile, each with its own credentials. Choose what shows on your Home under Libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -511926,6 +512421,238 @@
         }
       }
     },
+    "Enjoying Plozz?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "هل يعجبك Plozz؟"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Харесва ли ви Plozz?"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz ভালো লাগছে?"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "T’agrada Plozz?"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Líbí se vám Plozz?"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Er du glad for Plozz?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gefällt dir Plozz?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Σας αρέσει το Plozz;"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Te gusta Plozz?"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "از Plozz راضی هستید؟"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pidätkö Plozzista?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz vous plaît ?"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "מרוצה מ־Plozz?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz पसंद आ रहा है?"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sviđa ti se Plozz?"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tetszik a Plozz?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suka pakai Plozz?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ti piace Plozz?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozzを気に入っていただけましたか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz가 마음에 드나요?"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suka guna Plozz?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Liker du Plozz?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bevalt Plozz je?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Podoba Ci się Plozz?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Está curtindo o Plozz?"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Îți place Plozz?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Нравится Plozz?"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Páči sa vám Plozz?"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vam je Plozz všeč?"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sviđa vam se Plozz?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gillar du Plozz?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ชอบใช้ Plozz ไหม?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz’u beğendiniz mi?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Подобається Plozz?"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz پسند آ رہا ہے؟"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bạn thích Plozz chứ?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "喜欢 Plozz 吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "喜歡 Plozz 嗎？"
+          }
+        }
+      }
+    },
     "Enter API key manually" : {
       "localizations" : {
         "ar" : {
@@ -517499,6 +518226,7 @@
       }
     },
     "Enter share name" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -518660,6 +519388,7 @@
       }
     },
     "Enter the server’s web address and how to sign in." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -521680,6 +522409,7 @@
       }
     },
     "Enter your server’s address — an IP or name like 192.168.1.10 or mynas.local, with a port if it uses one (192.168.68.71:8384). Plozz detects whether it’s SMB or WebDAV automatically." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -543385,6 +544115,7 @@
       }
     },
     "Favorite order" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -544081,6 +544812,7 @@
       }
     },
     "Favorites stay saved while their source is unavailable or disabled. A similar name never replaces a saved channel." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -552093,6 +552825,7 @@
       }
     },
     "Find the same channel" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -553491,6 +554224,7 @@
     },
     "Finding shares…" : {
       "comment" : "Placeholder status in the tvOS add-network-share flow while available shares are being loaded from the selected server.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -562921,6 +563655,7 @@
       }
     },
     "For example https://nas.local/dav. Defaults to https:// if you omit it." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -573926,6 +574661,7 @@
       }
     },
     "GitHub repo" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -612106,6 +612842,7 @@
       }
     },
     "How to sign in" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -612566,6 +613303,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "你想如何選擇版本？"
+          }
+        }
+      }
+    },
+    "I share which features are popular so anyone can help improve Plozz. The results don’t identify you or show what you watch. I’ll never sell your data." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أنشر معلومات عن الميزات الأكثر استخدامًا ليتمكن الجميع من المساعدة في تحسين Plozz. لا تكشف النتائج هويتك أو ما تشاهده. لن أبيع بياناتك أبدًا."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Споделям кои функции са популярни, за да може всеки да помогне за подобряването на Plozz. Резултатите не разкриват кои сте или какво гледате. Никога няма да продавам данните ви."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "কোন ফিচারগুলো জনপ্রিয় তা আমি প্রকাশ করি, যাতে যে কেউ Plozz উন্নত করতে সাহায্য করতে পারেন। এই পরিসংখ্যান থেকে আপনার পরিচয় বা আপনি কী দেখেন, তা জানা যায় না। আমি কখনোই আপনার ডেটা বিক্রি করব না।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comparteixo quines funcions són populars perquè tothom pugui ajudar a millorar Plozz. Els resultats no revelen qui ets ni què mires. No vendré mai les teves dades."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zveřejňuji, které funkce jsou oblíbené, aby mohl se zlepšováním Plozz pomoct kdokoli. Z výsledků nelze zjistit, kdo jste ani na co se díváte. Vaše údaje nikdy neprodám."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeg deler, hvilke funktioner der er populære, så alle kan være med til at forbedre Plozz. Resultaterne afslører hverken, hvem du er, eller hvad du ser. Jeg sælger aldrig dine data."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ich veröffentliche, welche Funktionen beliebt sind, damit alle dabei helfen können, Plozz zu verbessern. Die Ergebnisse verraten weder, wer du bist, noch, was du ansiehst. Ich werde deine Daten nie verkaufen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δημοσιεύω ποιες λειτουργίες είναι δημοφιλείς, ώστε όλοι να μπορούν να βοηθήσουν στη βελτίωση του Plozz. Τα αποτελέσματα δεν αποκαλύπτουν ποιοι είστε ούτε τι παρακολουθείτε. Δεν θα πουλήσω ποτέ τα δεδομένα σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Comparto qué funciones son populares para que cualquiera pueda ayudar a mejorar Plozz. Los resultados no revelan quién eres ni qué ves. Nunca venderé tus datos."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آمار قابلیت‌های محبوب را منتشر می‌کنم تا همه بتوانند به بهتر شدن Plozz کمک کنند. از این نتایج نمی‌توان فهمید شما چه کسی هستید یا چه تماشا می‌کنید. هرگز داده‌هایتان را نمی‌فروشم."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kerron, mitkä ominaisuudet ovat suosittuja, jotta kuka tahansa voi auttaa kehittämään Plozzia. Tuloksista ei voi päätellä, kuka olet tai mitä katsot. En koskaan myy tietojasi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je montre quelles fonctionnalités sont populaires pour que tout le monde puisse contribuer à améliorer Plozz. Les résultats ne révèlent ni votre identité ni ce que vous regardez. Je ne vendrai jamais vos données."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "אני מפרסם אילו תכונות פופולריות כדי שכולם יוכלו לעזור לשפר את Plozz. התוצאות לא חושפות את הזהות שלך או את התוכן שבו צפית. לעולם לא אמכור את הנתונים שלך."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "मैं बताता हूँ कि कौन-कौन से फ़ीचर लोकप्रिय हैं, ताकि हर कोई Plozz को बेहतर बनाने में मदद कर सके। इन नतीजों से न तो आपकी पहचान ज़ाहिर होती है, न ही यह पता चलता है कि आप क्या देखते हैं। मैं आपका डेटा कभी नहीं बेचूँगा।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Objavljujem koje su značajke popularne kako bi svatko mogao pomoći poboljšati Plozz. Iz tih se rezultata ne može saznati tko si ni što gledaš. Nikad neću prodati tvoje podatke."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Megosztom, mely funkciók népszerűek, hogy bárki segíthessen jobbá tenni a Plozzot. Az eredményekből nem derül ki, ki vagy és mit nézel. Soha nem adom el az adataidat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Saya membagikan info tentang fitur yang populer agar siapa pun bisa membantu menyempurnakan Plozz. Hasilnya tidak mengungkap identitas atau tontonanmu. Saya tidak akan pernah menjual datamu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Condivido quali funzioni sono più usate, così chiunque può dare una mano a migliorare Plozz. I risultati non rivelano chi sei né cosa guardi. Non venderò mai i tuoi dati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "誰でもPlozzの改善に協力できるよう、どの機能がよく使われているかを公開しています。集計結果から個人が特定されたり、何を視聴したかが分かったりすることはありません。あなたのデータを販売することは決してありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "누구나 Plozz 개선에 도움을 줄 수 있도록 어떤 기능이 인기 있는지 공개해요. 결과에는 사용자의 신원도 시청한 콘텐츠도 드러나지 않아요. 여러분의 데이터는 절대 판매하지 않아요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Saya berkongsi maklumat tentang ciri popular supaya sesiapa pun boleh membantu menambah baik Plozz. Hasilnya tidak mendedahkan identiti anda atau apa yang anda tonton. Saya tidak akan sekali-kali menjual data anda."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeg deler hvilke funksjoner som er populære, slik at alle kan bidra til å gjøre Plozz bedre. Resultatene viser ikke hvem du er eller hva du ser på. Jeg selger aldri dataene dine."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ik deel welke functies populair zijn, zodat iedereen kan helpen Plozz te verbeteren. Uit de resultaten blijkt niet wie je bent of wat je kijkt. Ik verkoop je gegevens nooit."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokazuję, które funkcje są popularne, by każdy mógł pomóc ulepszać Plozz. Wyniki nie ujawniają, kim jesteś ani co oglądasz. Nigdy nie sprzedam Twoich danych."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostro quais recursos são populares para que qualquer pessoa possa ajudar a melhorar o Plozz. Os resultados não revelam quem você é nem o que você assiste. Nunca vou vender seus dados."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Arăt ce funcții sunt populare, ca oricine să poată ajuta la îmbunătățirea Plozz. Rezultatele nu dezvăluie cine ești sau ce urmărești. Nu îți voi vinde niciodată datele."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Я публикую данные о популярных функциях, чтобы каждый мог помочь улучшить Plozz. По этим данным нельзя узнать, кто вы и что смотрите. Я никогда не буду продавать ваши данные."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zverejňujem, ktoré funkcie sú obľúbené, aby každý mohol pomôcť zlepšiť Plozz. Z výsledkov sa nedá zistiť, kto ste ani čo sledujete. Vaše údaje nikdy nepredám."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Objavljam podatke o priljubljenih funkcijah, da lahko vsak pomaga izboljšati Plozz. Iz rezultatov ni mogoče ugotoviti, kdo ste ali kaj gledate. Vaših podatkov ne bom nikoli prodal."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Objavljujem koje su funkcije popularne kako bi svako mogao da pomogne da Plozz bude bolji. Rezultati ne otkrivaju ko ste ni šta gledate. Nikada neću prodati vaše podatke."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jag delar statistik över vilka funktioner som är populära så att alla kan hjälpa till att förbättra Plozz. Resultaten avslöjar inte vem du är eller vad du tittar på. Jag kommer aldrig att sälja dina uppgifter."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ผมเผยแพร่ข้อมูลว่าฟีเจอร์ไหนได้รับความนิยม เพื่อให้ทุกคนช่วยปรับปรุง Plozz ได้ ผลที่เผยแพร่ไม่ระบุว่าคุณเป็นใครหรือดูอะไร ผมจะไม่ขายข้อมูลของคุณเด็ดขาด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Herkes Plozz’u geliştirmeye katkıda bulunabilsin diye hangi özelliklerin popüler olduğunu paylaşıyorum. Sonuçlar kim olduğunuzu veya ne izlediğinizi göstermez. Verilerinizi asla satmam."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Я публікую дані про популярні функції, щоб кожен міг допомогти покращити Plozz. Результати не розкривають, хто ви й що дивитеся. Я ніколи не продаватиму ваші дані."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "میں بتاتا ہوں کہ کون سے فیچرز مقبول ہیں تاکہ ہر کوئی Plozz کو بہتر بنانے میں مدد کر سکے۔ نتائج سے نہ آپ کی شناخت ظاہر ہوتی ہے، نہ یہ کہ آپ کیا دیکھتے ہیں۔ میں آپ کا ڈیٹا کبھی فروخت نہیں کروں گا۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tôi công bố những tính năng được dùng nhiều để ai cũng có thể góp phần cải thiện Plozz. Kết quả không tiết lộ danh tính của bạn hay nội dung bạn xem. Tôi sẽ không bao giờ bán dữ liệu của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "我会公开哪些功能更受欢迎，让大家都能参与改进 Plozz。统计结果不会透露你的身份，也不会显示你看了什么。我绝不会出售你的数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "我會公開哪些功能最受歡迎，讓大家都能協助改善 Plozz。統計結果不會透露你的身分，也不會顯示你看了什麼。我絕不會出售你的資料。"
           }
         }
       }
@@ -616997,6 +617966,7 @@
       }
     },
     "If this share needs a different account, enter a username and password and try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -617462,6 +618432,7 @@
       }
     },
     "If you know the share name, type it here (e.g. Media)." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -636851,6 +637822,7 @@
       }
     },
     "Jellyfin signs in per profile, each with its own credentials. Choose what shows on your Home under Libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -639405,6 +640377,7 @@
       }
     },
     "Jump to %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -639637,6 +640610,7 @@
       }
     },
     "Jump to letter" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -671694,6 +672668,7 @@
       }
     },
     "Link to an imported channel" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -679127,6 +680102,7 @@
       }
     },
     "Live TV follows iCloud Sync for each profile. Playlist and guide addresses, imported playlists, channel settings and library schedules sync. Addresses and imported files use encrypted iCloud storage. Parental approvals stay on each device." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -682610,6 +683586,7 @@
       }
     },
     "Live TV sync is unavailable on this device." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -682842,6 +683819,7 @@
       }
     },
     "Live TV sync is unavailable." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -694409,6 +695387,7 @@
       }
     },
     "Loading libraries" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -734486,6 +735465,7 @@
     },
     "More Actions" : {
       "comment" : "Button label on the iOS/iPadOS item detail screen for the overflow menu of extra actions for the current item.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -739366,6 +740346,7 @@
       }
     },
     "Move earlier" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -740062,6 +741043,7 @@
       }
     },
     "Move later" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -748887,6 +749869,7 @@
       }
     },
     "Music access and favorites belong to your server account." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -768885,6 +769868,470 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "找不到 Seerr 使用者。"
+          }
+        }
+      }
+    },
+    "No Thanks" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لا، شكرًا"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не, благодаря"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "না, ধন্যবাদ"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No, gràcies"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ne, děkuji"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nej tak"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nein, danke"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Όχι, ευχαριστώ"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No, gracias"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نه، ممنون"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ei kiitos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non merci"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא, תודה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "नहीं, धन्यवाद"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ne, hvala"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nem, köszönöm"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak, terima kasih"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No, grazie"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "いいえ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "아니요, 괜찮아요"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak, terima kasih"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nei takk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nee, bedankt"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie, dziękuję"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não, obrigado"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nu, mulțumesc"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Нет, спасибо"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie, ďakujem"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ne, hvala"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ne, hvala"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nej tack"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่ล่ะ ขอบคุณ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hayır, teşekkürler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ні, дякую"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نہیں، شکریہ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không, cảm ơn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "不用了，谢谢"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "不用了，謝謝"
+          }
+        }
+      }
+    },
+    "No Thanks turns off all diagnostic sharing. You can change your choice anytime in Settings > Help & Diagnostics." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يوقف اختيار «لا، شكرًا» مشاركة جميع بيانات التشخيص. يمكنك تغيير اختيارك في أي وقت من الإعدادات > المساعدة والتشخيص."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Не, благодаря“ спира споделянето на всички диагностични данни. Можете да промените избора си по всяко време в Настройки > Помощ и диагностика."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“না, ধন্যবাদ” বেছে নিলে সব ডায়াগনস্টিক ডেটা শেয়ার করা বন্ধ হবে। সেটিংস > সহায়তা ও ডায়াগনস্টিক থেকে যেকোনো সময় সিদ্ধান্ত বদলাতে পারেন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Amb «No, gràcies» es deixen de compartir totes les dades de diagnòstic. Pots canviar d’opció en qualsevol moment a Configuració > Ajuda i diagnòstics."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volba „Ne, děkuji“ vypne veškeré sdílení diagnostických údajů. Volbu můžete kdykoli změnit v Nastavení > Nápověda a diagnostika."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "»Nej tak« slår al deling af diagnostikdata fra. Du kan altid ændre dit valg i Indstillinger > Hjælp og diagnostik."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mit „Nein, danke“ werden keine Diagnosedaten mehr gesendet. Du kannst deine Auswahl jederzeit unter Einstellungen > Hilfe & Diagnose ändern."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Με το «Όχι, ευχαριστώ» σταματά η αποστολή όλων των διαγνωστικών δεδομένων. Μπορείτε να αλλάξετε την επιλογή σας ανά πάσα στιγμή στις Ρυθμίσεις > Βοήθεια και διαγνωστικά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«No, gracias» desactiva el envío de todos los datos de diagnóstico. Puedes cambiar tu elección cuando quieras en Ajustes > Ayuda y diagnóstico."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "با انتخاب «نه، ممنون»، ارسال همهٔ اطلاعات عیب‌یابی متوقف می‌شود. هر زمان بخواهید می‌توانید انتخابتان را در تنظیمات > کمک و تشخیص‌ها تغییر دهید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valitsemalla ”Ei kiitos” lopetat kaiken diagnostiikkatietojen jakamisen. Voit muuttaa valintaasi milloin tahansa kohdassa Asetukset > Ohjeet ja diagnostiikka."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "« Non merci » désactive tout partage de données de diagnostic. Vous pouvez changer votre choix à tout moment dans Réglages > Aide et diagnostics."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בחירה ב״לא, תודה״ מפסיקה את השיתוף של כל נתוני האבחון. אפשר לשנות את הבחירה בכל עת בהגדרות > עזרה ואבחון."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“नहीं, धन्यवाद” चुनने से सभी डायग्नोस्टिक डेटा साझा करना बंद हो जाता है। आप सेटिंग्स > सहायता और डायग्नोस्टिक्स में कभी भी अपनी पसंद बदल सकते हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odabirom „Ne, hvala” isključuješ svako dijeljenje dijagnostičkih podataka. Odabir možeš promijeniti bilo kad u odjeljku Postavke > Pomoć i dijagnostika."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A „Nem, köszönöm” választásával kikapcsolod az összes diagnosztikai adat megosztását. Ezt bármikor módosíthatod a Beállítások > Súgó és diagnosztika menüpontban."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Memilih “Tidak, terima kasih” menonaktifkan semua pengiriman data diagnostik. Kamu bisa mengubah pilihan ini kapan saja di Pengaturan > Bantuan & Diagnostik."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«No, grazie» disattiva la condivisione di tutti i dati di diagnostica. Puoi cambiare la tua scelta in qualsiasi momento in Impostazioni > Assistenza e diagnostica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「いいえ」を選ぶと、すべての診断データの共有がオフになります。この設定は「設定」>「ヘルプと診断」でいつでも変更できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "‘아니요, 괜찮아요’를 선택하면 모든 진단 데이터 공유가 꺼져요. 설정 > 도움말 및 진단에서 언제든 선택을 바꿀 수 있어요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Memilih “Tidak, terima kasih” akan mematikan semua perkongsian data diagnostik. Anda boleh mengubah pilihan ini pada bila-bila masa di Tetapan > Bantuan & Diagnostik."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Nei takk» slår av all deling av diagnosedata. Du kan når som helst endre valget under Innstillinger > Hjelp og diagnostikk."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Met ‘Nee, bedankt’ zet je het delen van alle diagnostische gegevens uit. Je kunt je keuze altijd wijzigen via Instellingen > Hulp en diagnostiek."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcja „Nie, dziękuję” wyłącza udostępnianie wszystkich danych diagnostycznych. Możesz zmienić swój wybór w dowolnym momencie w sekcji Ustawienia > Pomoc i diagnostyka."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A opção “Não, obrigado” desativa todo o compartilhamento de dados de diagnóstico. Você pode mudar sua escolha a qualquer momento em Ajustes > Ajuda e diagnóstico."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opțiunea „Nu, mulțumesc” oprește partajarea tuturor datelor de diagnosticare. Îți poți schimba oricând alegerea în Setări > Ajutor și diagnosticare."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Кнопка «Нет, спасибо» отключает отправку всех диагностических данных. Вы можете изменить свой выбор в любое время: Настройки > Помощь и диагностика."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voľba „Nie, ďakujem“ vypne odosielanie všetkých diagnostických údajov. Svoje rozhodnutie môžete kedykoľvek zmeniť v časti Nastavenia > Pomoc a diagnostika."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Možnost »Ne, hvala« izklopi pošiljanje vseh diagnostičnih podatkov. Izbiro lahko kadar koli spremenite v razdelku Nastavitve > Pomoč in diagnostika."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcija „Ne, hvala“ isključuje slanje svih dijagnostičkih podataka. Izbor možete promeniti u bilo kom trenutku: Podešavanja > Pomoć i dijagnostika."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Med ”Nej tack” stänger du av delning av all diagnostik. Du kan ändra ditt val när som helst under Inställningar > Hjälp och diagnostik."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "การเลือก “ไม่ล่ะ ขอบคุณ” จะปิดการส่งข้อมูลวินิจฉัยทั้งหมด คุณเปลี่ยนการตั้งค่านี้ได้ทุกเมื่อที่ การตั้งค่า > ความช่วยเหลือและการวินิจฉัย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“Hayır, teşekkürler” tüm tanılama verilerinin paylaşımını kapatır. Seçiminizi Ayarlar > Yardım ve tanılama bölümünden istediğiniz zaman değiştirebilirsiniz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Ні, дякую» вимикає надсилання всіх діагностичних даних. Ви можете змінити свій вибір будь-коли: Налаштування > Допомога й діагностика."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "”نہیں، شکریہ“ منتخب کرنے سے تمام تشخیصی معلومات بھیجنا بند ہو جاتا ہے۔ آپ ترتیبات > مدد اور تشخیص میں کسی بھی وقت اپنا انتخاب بدل سکتے ہیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nếu bạn chọn “Không, cảm ơn”, Plozz sẽ ngừng gửi mọi dữ liệu chẩn đoán. Bạn có thể thay đổi lựa chọn bất cứ lúc nào trong Cài đặt > Hỗ trợ & Chẩn đoán."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "选择“不用了，谢谢”会关闭所有诊断数据共享。你可以随时在“设置 > 帮助与诊断”中更改选择。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "選擇「不用了，謝謝」會停止分享所有診斷資料。你隨時可以到「設定 > 說明與診斷」變更選擇。"
           }
         }
       }
@@ -790945,6 +792392,7 @@
       }
     },
     "No one in this household is signed in to this server yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -791177,6 +792625,7 @@
       }
     },
     "No one signed in" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -799305,6 +800754,7 @@
       }
     },
     "No servers found yet. Make sure the server is on and that Plozz is allowed Local Network access, then rescan — or enter an address below." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -800467,6 +801917,7 @@
       }
     },
     "No shares found on this server." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -800699,6 +802150,7 @@
       }
     },
     "No sign-in — for public/read-only shares." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -801396,6 +802848,7 @@
       }
     },
     "No sources have been added yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -802557,6 +804010,7 @@
       }
     },
     "No sub-folders here." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -807432,6 +808886,7 @@
       }
     },
     "No video libraries" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -809515,6 +810970,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "未投票"
+          }
+        }
+      }
+    },
+    "No weekly counts pending." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لا توجد إحصاءات أسبوعية بانتظار الإرسال."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Няма седмична статистика за изпращане."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "পাঠানোর অপেক্ষায় কোনো সাপ্তাহিক পরিসংখ্যান নেই।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No hi ha recomptes setmanals pendents d’enviar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Žádné týdenní souhrny nečekají na odeslání."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen ugentlige optællinger venter på at blive sendt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keine ausstehenden Wochenstatistiken."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν εκκρεμεί αποστολή εβδομαδιαίων στατιστικών."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No hay recuentos semanales pendientes de envío."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "هیچ آمار هفتگی در انتظار ارسال نیست."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ei lähetystä odottavia viikkotilastoja."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucun relevé hebdomadaire en attente d’envoi."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "אין נתוני שימוש שבועיים שממתינים לשליחה."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "भेजने के लिए कोई साप्ताहिक आँकड़े नहीं हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nema tjednih statistika za slanje."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nincs küldésre váró heti statisztika."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak ada statistik mingguan yang menunggu dikirim."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nessuna statistica settimanale da inviare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "送信待ちの週次集計はありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "전송할 주간 통계가 없어요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tiada statistik mingguan menunggu untuk dihantar."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen ukestatistikk venter på å bli sendt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geen weekstatistieken om te versturen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brak tygodniowych statystyk do wysłania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nenhuma estatística semanal para enviar."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nu sunt statistici săptămânale de trimis."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Нет недельной статистики для отправки."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na odoslanie nečakajú žiadne týždenné štatistiky."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nobena tedenska statistika ne čaka na pošiljanje."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nema nedeljne statistike za slanje."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen veckostatistik väntar på att skickas."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่มีสถิติรายสัปดาห์ที่รอส่ง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gönderilmeyi bekleyen haftalık istatistik yok."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Немає тижневої статистики в черзі на надсилання."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بھیجنے کے لیے کوئی ہفتہ وار اعداد و شمار باقی نہیں ہیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không có thống kê tuần nào đang chờ gửi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "没有待发送的每周统计。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "沒有待傳送的每週統計。"
           }
         }
       }
@@ -832092,6 +833779,7 @@
       }
     },
     "Only approve this if the SHA-256 fingerprint matches your server. Approving pins this exact certificate; a future change will require re-approval." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -875449,6 +877137,7 @@
       }
     },
     "Pick a server found on your network, or enter its address." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -876613,6 +878302,7 @@
       }
     },
     "Picks" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -907276,6 +908966,7 @@
       }
     },
     "Plex shares one sign-in across the household. Each profile picks its own Plex user and libraries under Libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -909598,6 +911289,7 @@
       }
     },
     "Plozz channels unavailable" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -915866,6 +917558,7 @@
       }
     },
     "Plozz on GitHub" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -939579,6 +941272,7 @@
     },
     "Primary" : {
       "comment" : "Badge label on a server's account row indicating it is the primary (default) account for that server.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -940046,6 +941740,7 @@
     },
     "Primary account" : {
       "comment" : "Accessibility label for the star badge that marks the currently active account in server settings.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -978954,6 +980649,7 @@
       }
     },
     "Recommendations" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1006923,6 +1008619,7 @@
       }
     },
     "Remove favorite" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1008548,6 +1010245,7 @@
       }
     },
     "Remove from This Apple TV" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1010173,6 +1011871,7 @@
       }
     },
     "Remove it from all your devices, or just this Apple TV?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1051962,6 +1053661,7 @@
       }
     },
     "Restore favorite" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1060326,6 +1062026,7 @@
       }
     },
     "Retry alphabet index" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1067406,6 +1069107,7 @@
       }
     },
     "Review sources" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1086510,6 +1088212,7 @@
       }
     },
     "Save metadata" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1099442,6 +1101145,7 @@
       }
     },
     "Scan to open the Plozz GitHub repo." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1140453,6 +1142157,7 @@
       }
     },
     "Send diagnostics when something goes wrong to help improve reliability and performance." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1163244,6 +1164949,238 @@
         }
       }
     },
+    "Share anonymous crash reports and which features you use to help me fix bugs and decide what to improve next." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أرسل تقارير عن تعطّل التطبيق ومعلومات عن الميزات التي تستخدمها دون الكشف عن هويتك. يساعدني ذلك في إصلاح الأخطاء وتحديد ما سأحسّنه لاحقًا."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Споделяйте анонимни отчети за сривове и информация за функциите, които използвате. Така ми помагате да отстранявам грешки и да решавам какво да подобря след това."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "পরিচয় প্রকাশ না করে ক্র্যাশ রিপোর্ট ও আপনার ব্যবহৃত ফিচারগুলোর তথ্য শেয়ার করুন। এতে বাগ ঠিক করতে এবং এরপর কী উন্নত করব তা বেছে নিতে আমার সুবিধা হয়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envia de manera anònima informes de tancaments inesperats i dades sobre les funcions que fas servir. Així m’ajudes a corregir errors i a decidir què millorar després."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sdílejte anonymní hlášení o pádech a údaje o používaných funkcích. Pomůžete mi opravovat chyby a rozhodovat, co zlepšit dál."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Del anonyme nedbrudsrapporter og oplysninger om, hvilke funktioner du bruger. Det hjælper mig med at rette fejl og vælge, hvad jeg skal forbedre næste gang."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Teile anonym Absturzberichte und Angaben dazu, welche Funktionen du nutzt. So hilfst du mir, Fehler zu beheben und zu entscheiden, was ich als Nächstes verbessere."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Στείλτε ανώνυμα αναφορές απρόσμενου τερματισμού της εφαρμογής και στοιχεία για τις λειτουργίες που χρησιμοποιείτε. Έτσι με βοηθάτε να διορθώνω σφάλματα και να αποφασίζω τι να βελτιώσω στη συνέχεια."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envía de forma anónima informes de cierres inesperados y datos sobre las funciones que usas. Así me ayudas a corregir errores y a decidir qué mejorar después."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "گزارش‌های بسته‌شدن ناگهانی برنامه و اطلاعات مربوط به قابلیت‌هایی را که از آن‌ها استفاده می‌کنید، به‌صورت ناشناس بفرستید. این کار کمکم می‌کند خطاها را برطرف کنم و تصمیم بگیرم در ادامه چه چیزی را بهتر کنم."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jaa nimettömästi kaatumisraportit ja tiedot käyttämistäsi ominaisuuksista. Näin autat minua korjaamaan virheitä ja päättämään, mitä parannan seuraavaksi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envoyez anonymement des rapports de plantage et des informations sur les fonctionnalités que vous utilisez. Vous m’aiderez ainsi à corriger les bugs et à décider des prochaines améliorations."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "שליחה אנונימית של דוחות קריסה ומידע על השימוש בתכונות תעזור לי לתקן תקלות ולהחליט מה לשפר בהמשך."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "गुमनाम क्रैश रिपोर्ट और इस्तेमाल किए गए फ़ीचर की जानकारी साझा करें। इससे मुझे बग ठीक करने और आगे क्या सुधारना है, यह तय करने में मदद मिलती है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Podijeli anonimna izvješća o rušenjima i podatke o značajkama koje koristiš. Tako mi pomažeš ispraviti pogreške i odlučiti što ću sljedeće poboljšati."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oszd meg névtelenül az összeomlási jelentéseket és azt, hogy mely funkciókat használod. Ezzel segítesz kijavítani a hibákat és eldönteni, min javítsak legközelebb."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bagikan secara anonim laporan crash dan informasi tentang fitur yang kamu gunakan. Ini membantu saya memperbaiki bug dan menentukan apa yang perlu ditingkatkan selanjutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Condividi in forma anonima le segnalazioni di crash e le informazioni sulle funzioni che usi. Mi aiuterai a correggere gli errori e a decidere cosa migliorare dopo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "クラッシュレポートと使った機能の情報を匿名で共有すると、不具合の修正や次に改善することを決めるのに役立ちます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "앱 충돌 보고서와 사용한 기능에 대한 정보를 익명으로 공유해 주세요. 버그를 고치고 다음에 무엇을 개선할지 정하는 데 도움이 돼요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kongsi laporan ranap dan maklumat tentang ciri yang anda gunakan tanpa mendedahkan identiti. Ini membantu saya membetulkan pepijat dan menentukan perkara yang perlu ditambah baik selepas ini."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Del anonyme krasjrapporter og informasjon om hvilke funksjoner du bruker. Det hjelper meg med å rette feil og avgjøre hva jeg skal forbedre videre."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deel anoniem crashrapporten en informatie over welke functies je gebruikt. Zo help je me fouten op te lossen en te beslissen wat ik hierna verbeter."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Udostępniaj anonimowe raporty o awariach i informacje o używanych funkcjach. Pomoże mi to naprawiać błędy i decydować, co ulepszyć w następnej kolejności."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Compartilhe dados anônimos sobre falhas do app e os recursos que você usa. Isso me ajuda a corrigir bugs e decidir o que melhorar a seguir."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trimite anonim rapoarte despre închiderile neașteptate ale aplicației și informații despre funcțiile pe care le folosești. Așa mă ajuți să remediez erorile și să decid ce să îmbunătățesc în continuare."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Отправляйте анонимные отчёты о сбоях и данные об используемых функциях. Это поможет мне исправлять ошибки и решать, что улучшать дальше."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Posielajte anonymné hlásenia o pádoch a informácie o používaných funkciách. Pomôžete mi opraviť chyby a rozhodnúť, čo zlepšiť ďalej."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anonimno pošiljajte poročila o zrušitvah in podatke o tem, katere funkcije uporabljate. Tako mi pomagate odpravljati napake in se odločiti, kaj izboljšati v prihodnje."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Šaljite anonimne izveštaje o padovima aplikacije i podatke o funkcijama koje koristite. Tako mi pomažete da ispravim greške i odlučim šta sledeće da poboljšam."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dela anonyma kraschrapporter och uppgifter om vilka funktioner du använder. Det hjälper mig att rätta till fel och bestämma vad jag ska förbättra härnäst."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ส่งรายงานแบบไม่ระบุตัวตนเกี่ยวกับการปิดตัวผิดปกติของแอปและฟีเจอร์ที่คุณใช้ เพื่อช่วยให้ผมแก้บั๊กและตัดสินใจว่าจะปรับปรุงอะไรต่อ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Çökme raporlarını ve hangi özellikleri kullandığınızı anonim olarak paylaşın. Böylece hataları düzeltmeme ve bundan sonra neyi iyileştireceğime karar vermeme yardımcı olursunuz."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Надсилайте анонімні звіти про збої та дані про те, якими функціями користуєтеся. Це допоможе мені виправляти помилки й вирішувати, що покращувати далі."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اپنی شناخت ظاہر کیے بغیر ایپ کریش ہونے کی رپورٹس اور یہ معلومات شیئر کریں کہ آپ کون سے فیچرز استعمال کرتے ہیں۔ اس سے مجھے خرابیاں دور کرنے اور یہ طے کرنے میں مدد ملے گی کہ آگے کیا بہتر بناؤں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chia sẻ ẩn danh thông tin về lỗi khiến ứng dụng thoát đột ngột và những tính năng bạn dùng. Nhờ đó, tôi có thể sửa lỗi và quyết định nên cải thiện gì tiếp theo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "匿名发送崩溃报告和功能使用情况，帮助我修复问题，决定接下来改进什么。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "匿名傳送當機報告和功能使用情形，幫助我修正錯誤，決定接下來要改善什麼。"
+          }
+        }
+      }
+    },
     "Share details" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1163479,6 +1165416,7 @@
     },
     "Share name" : {
       "comment" : "Text field label for entering the SMB share name manually when adding a network share.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1167205,6 +1169143,7 @@
     },
     "Shares" : {
       "comment" : "Panel title in the tvOS Add Share flow for the list of SMB shares found on the selected server, including its loading and empty states.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1167670,6 +1169609,7 @@
       }
     },
     "Sharing is optional. Change anytime in Settings > Help & Diagnostics." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1194258,6 +1196198,7 @@
       }
     },
     "Sign Out & Remove Server" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1201928,6 +1203869,7 @@
     },
     "Sign out %@ from %@" : {
       "comment" : "Accessibility label for the tvOS sign-out button in a server account row. %1$@ is the account display name, %2$@ is the server name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1202167,6 +1204109,7 @@
     },
     "Sign out %@?" : {
       "comment" : "Confirmation alert title on tvOS when removing one account sign-in from a server. %@ is the user name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1203794,6 +1205737,7 @@
       }
     },
     "Sign-ins are shared by everyone on this Apple TV. Choose what each profile sees under Libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1204492,6 +1206436,7 @@
       }
     },
     "Signed in as" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1207616,6 +1209561,7 @@
     },
     "Signs out all %lld accounts and removes %@ from this Apple TV for everyone." : {
       "comment" : "Footer on the tvOS Remove Server panel in Settings. %1$lld is the number of accounts that will be signed out, %2$@ is the server name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1231330,6 +1233276,7 @@
       }
     },
     "Something went wrong talking to this server. Please try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1244103,6 +1246050,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "為頻道加上星號即可加入喜好項目。"
+          }
+        }
+      }
+    },
+    "Star on GitHub" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أضف نجمة على GitHub"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Дайте звезда в GitHub"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "GitHub-এ স্টার দিন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Posa una estrella a GitHub"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přidat hvězdičku na GitHubu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Giv en stjerne på GitHub"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Stern auf GitHub vergeben"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Βάλτε ένα αστέρι στο GitHub"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dar una estrella en GitHub"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ستاره دادن در GitHub"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anna tähti GitHubissa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ajouter une étoile sur GitHub"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הוספת כוכב ב־GitHub"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "GitHub पर स्टार दें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dodijeli zvjezdicu na GitHubu"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Adj csillagot a GitHubon"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beri bintang di GitHub"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Metti una stella su GitHub"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "GitHubでスターを付ける"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "GitHub에서 스타 누르기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Beri bintang di GitHub"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gi en stjerne på GitHub"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geef een ster op GitHub"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Daj gwiazdkę na GitHubie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dar uma estrela no GitHub"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dă o stea pe GitHub"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Поставить звезду на GitHub"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pridať hviezdičku na GitHube"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dodaj zvezdico na GitHubu"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dodaj zvezdicu na GitHubu"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Stjärnmärk på GitHub"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "กดดาวบน GitHub"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "GitHub’da Yıldız Ver"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Поставити зірку на GitHub"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "GitHub پر اسٹار دیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gắn sao trên GitHub"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在 GitHub 上加星"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在 GitHub 上加星"
           }
         }
       }
@@ -1266866,6 +1269045,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "支援的電影和影集單集會在所選 App 中開啟。其他內容會自動在 Plozz 中播放。"
+          }
+        }
+      }
+    },
+    "Sure" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نعم، بالتأكيد"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Разбира се"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "হ্যাঁ, অবশ্যই"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "I tant"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jasně"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ja tak"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Klar"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Βεβαίως"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Claro"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بله، حتماً"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Totta kai"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avec plaisir"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בשמחה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ज़रूर"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Može"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Persze"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Boleh"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Certo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "はい"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "좋아요"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Boleh"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gjerne"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Graag"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jasne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Claro"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sigur"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Конечно"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jasné"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Seveda"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Naravno"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Javisst"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ได้เลย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Olur"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Звісно"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ضرور"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Được chứ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "好啊"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "好啊"
           }
         }
       }
@@ -1292433,6 +1294844,7 @@
       }
     },
     "That username or password was incorrect. Please try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1354466,6 +1356878,7 @@
       }
     },
     "This NFS export connects without a sign-in — anyone on this Apple TV can browse it. Choose what shows on your Home under Libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1370537,6 +1372950,7 @@
       }
     },
     "This favorite couldn't be restored. Its saved identity has been kept." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1380529,6 +1382943,7 @@
       }
     },
     "This protocol isn’t available yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1381226,6 +1383641,7 @@
     },
     "This removes %@'s sign-in to %@ on this Apple TV." : {
       "comment" : "tvOS sign-out confirmation message for a non-Plex account on a server. %1$@ is the user name, %2$@ is the server name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1381465,6 +1383881,7 @@
     },
     "This removes %@'s sign-in to %@ on this Apple TV. No one else in your household is signed in, so %@ will be removed from your servers until someone signs in again." : {
       "comment" : "tvOS sign-out confirmation message when removing the last non-Plex account from a server. %1$@ is the user name, %2$@ is the server name, %3$@ is the same server name in the follow-up sentence.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1382168,6 +1384585,7 @@
     },
     "This removes the Plex sign-in for %@ on this Apple TV." : {
       "comment" : "tvOS sign-out confirmation message for a Plex account. %@ is the Plex user name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1382401,6 +1384819,7 @@
     },
     "This removes the Plex sign-in for %@ on this Apple TV. No one else in your household is signed in, so %@ will be removed from your servers until someone signs in again." : {
       "comment" : "tvOS sign-out confirmation message when removing the last Plex account from a server. %1$@ is the Plex user name, %2$@ is the server name that will also disappear for the household.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1382640,6 +1385059,7 @@
     },
     "This removes the connection to %@ on this Apple TV." : {
       "comment" : "tvOS sign-out confirmation message for a credential-free NFS server connection. %@ is the server name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1382873,6 +1385293,7 @@
     },
     "This removes the guest connection to %@ on this Apple TV." : {
       "comment" : "tvOS sign-out confirmation message for a guest or anonymous server connection. %@ is the server name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1383106,6 +1385527,7 @@
     },
     "This removes the guest connection to %@ on this Apple TV. No one else in your household is signed in, so %@ will be removed from your servers until someone signs in again." : {
       "comment" : "tvOS sign-out confirmation message when removing the last guest or anonymous connection from a server. %1$@ is the server name being disconnected, %2$@ is the same server name in the follow-up sentence.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1386824,6 +1389246,7 @@
       }
     },
     "This server did not return any movie or TV libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1388682,6 +1391105,7 @@
       }
     },
     "This server is no longer signed in." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1390771,6 +1393195,7 @@
       }
     },
     "This server requires a username and password." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1391931,6 +1394356,7 @@
       }
     },
     "This server’s certificate isn’t trusted automatically (it may be self-signed)." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1392859,6 +1395285,7 @@
       }
     },
     "This share isn’t connected yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1393092,6 +1395519,7 @@
     },
     "This signs everyone out of %@ on this Apple TV. Any profile will need to sign in again to use it." : {
       "comment" : "Body text in the tvOS Remove Server confirmation alert for a multi-account server. %@ is the server name.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1422566,6 +1424994,7 @@
       }
     },
     "Try Download Again" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1430927,6 +1433356,7 @@
       }
     },
     "Turn on iCloud Sync to sync Live TV." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1435813,6 +1438243,7 @@
       }
     },
     "Unable to load libraries" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1438247,6 +1440678,7 @@
       }
     },
     "Unavailable favorites" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1470977,6 +1473409,7 @@
       }
     },
     "Use source metadata" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1487953,6 +1490386,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "檢視方式"
+          }
+        }
+      }
+    },
+    "View Shared Data" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "عرض البيانات التي تتم مشاركتها"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Преглед на споделените данни"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "শেয়ার করা ডেটা দেখুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra les dades compartides"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazit sdílené údaje"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se delte data"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geteilte Daten anzeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Προβολή κοινοποιημένων δεδομένων"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ver datos compartidos"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مشاهدهٔ داده‌هایی که ارسال می‌شوند"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä jaetut tiedot"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voir les données partagées"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצגת הנתונים שנשלחים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "साझा किया गया डेटा देखें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži podijeljene podatke"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Megosztott adatok megtekintése"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lihat Data yang Dibagikan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vedi i dati condivisi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "共有データを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "공유된 데이터 보기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lihat Data yang Dikongsi"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis delte data"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bekijk gedeelde gegevens"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokaż udostępniane dane"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ver dados compartilhados"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vezi datele partajate"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Посмотреть передаваемые данные"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobraziť zdieľané údaje"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži podatke, ki jih pošiljate"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži deljene podatke"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa delade uppgifter"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ดูข้อมูลที่แชร์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Paylaşılan Verileri Gör"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Переглянути дані, якими ділитеся"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "شیئر کیا گیا ڈیٹا دیکھیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Xem dữ liệu chia sẻ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "查看共享数据"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "查看分享的資料"
           }
         }
       }
@@ -1512268,6 +1514933,238 @@
         }
       }
     },
+    "Weekly counts include your platform, source types, playback formats and features used, up to 20 uses each. No titles, searches, addresses or account identifiers." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تشمل الإحصاءات الأسبوعية منصتك وأنواع المصادر وصيغ التشغيل والميزات التي تستخدمها، بحد أقصى 20 استخدامًا لكل بند. لا تشمل عناوين المحتوى أو عمليات البحث أو عناوين الشبكة أو معرّفات الحسابات."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Седмичната статистика обхваща платформата ви, видовете източници, форматите за възпроизвеждане и използваните функции. За всеки елемент се отчитат до 20 използвания. Не се включват заглавия, търсения, адреси или идентификатори на акаунти."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সাপ্তাহিক পরিসংখ্যানে আপনার প্ল্যাটফর্ম, উৎসের ধরন, প্লেব্যাক ফরম্যাট ও ব্যবহৃত ফিচার থাকে। প্রতিটির জন্য সর্বোচ্চ ২০ বার ব্যবহার গণনা করা হয়। কোনো শিরোনাম, খোঁজার তথ্য, ঠিকানা বা অ্যাকাউন্ট শনাক্তকারী থাকে না।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Els recomptes setmanals inclouen la teva plataforma, els tipus de fonts, els formats de reproducció i les funcions que fas servir, amb un màxim de 20 usos per element. No inclouen títols, cerques, adreces ni identificadors de comptes."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Týdenní souhrny zahrnují vaši platformu, typy zdrojů, formáty přehrávání a použité funkce. U každé položky se započítává nejvýše 20 použití. Bez názvů obsahu, vyhledávacích dotazů, adres a identifikátorů účtů."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "De ugentlige optællinger omfatter din platform, kildetyper, afspilningsformater og de funktioner, du bruger, med op til 20 registreringer for hvert punkt. Ingen titler, søgninger, adresser eller konto-id’er."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Wochenstatistiken erfassen deine Plattform, Quellentypen, Wiedergabeformate und genutzten Funktionen. Pro Eintrag werden bis zu 20 Nutzungen gezählt. Titel, Suchanfragen, Adressen und Kontokennungen werden nicht erfasst."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Τα εβδομαδιαία στατιστικά περιλαμβάνουν την πλατφόρμα σας, τους τύπους πηγών, τις μορφές αναπαραγωγής και τις λειτουργίες που χρησιμοποιήσατε. Καταγράφονται έως 20 χρήσεις για κάθε στοιχείο. Δεν περιλαμβάνονται τίτλοι, αναζητήσεις, διευθύνσεις ή αναγνωριστικά λογαριασμών."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los recuentos semanales incluyen tu plataforma, los tipos de fuentes, los formatos de reproducción y las funciones usadas, con un máximo de 20 usos por elemento. No incluyen títulos, búsquedas, direcciones ni identificadores de cuenta."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آمار هفتگی شامل پلتفرم شما، نوع منابع، قالب‌های پخش و قابلیت‌های استفاده‌شده است. برای هر مورد حداکثر ۲۰ بار استفاده ثبت می‌شود. عنوان‌ها، جست‌وجوها، نشانی‌ها و شناسه‌های حساب ثبت نمی‌شوند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Viikkotilastot sisältävät tietoja alustastasi, lähdetyypeistä, toistomuodoista ja käyttämistäsi ominaisuuksista. Kustakin lasketaan enintään 20 käyttökertaa. Mukana ei ole nimikkeitä, hakuja, osoitteita eikä tilitunnisteita."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les relevés hebdomadaires incluent votre plateforme, les types de sources, les formats de lecture et les fonctionnalités utilisées, dans la limite de 20 utilisations par élément. Aucun titre, aucune recherche, aucune adresse ni aucun identifiant de compte."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הספירה השבועית כוללת את הפלטפורמה שלך, סוגי מקורות, פורמטים של ניגון ותכונות שהיו בשימוש. נספרים עד 20 שימושים לכל פריט. הספירה לא כוללת כותרים, חיפושים, כתובות או מזהי חשבון."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "साप्ताहिक आँकड़ों में आपका प्लेटफ़ॉर्म, स्रोतों के प्रकार, प्लेबैक फ़ॉर्मैट और इस्तेमाल किए गए फ़ीचर शामिल हैं। हर एक का इस्तेमाल ज़्यादा से ज़्यादा 20 बार गिना जाता है। इनमें शीर्षक, खोजें, पते या खाते की पहचान करने वाली जानकारी शामिल नहीं है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tjedna statistika obuhvaća tvoju platformu, vrste izvora, formate reprodukcije i korištene značajke. Za svaku se stavku broji najviše 20 upotreba. Nema naslova, pretraživanja, adresa ni identifikatora računa."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A heti statisztikák a platformodra, a forrástípusokra, a lejátszási formátumokra és a használt funkciókra terjednek ki. Tételenként legfeljebb 20 használatot számolok. A statisztikák nem tartalmaznak címeket, kereséseket, elérési címeket vagy fiókazonosítókat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistik mingguan mencakup platform, jenis sumber, format pemutaran, dan fitur yang kamu gunakan. Penggunaan tiap item dihitung hingga 20 kali. Tidak ada judul, pencarian, alamat, atau pengenal akun."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Le statistiche settimanali includono la tua piattaforma, i tipi di sorgente, i formati di riproduzione e le funzioni usate, fino a 20 utilizzi per voce. Non includono titoli, ricerche, indirizzi o identificativi degli account."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "週次集計では、プラットフォーム、ソースの種類、再生形式、使った機能について、項目ごとに最大20回まで利用回数を数えます。作品名、検索内容、アドレス、アカウント識別子は含まれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "주간 통계에는 사용 중인 플랫폼, 소스 유형, 재생 형식, 사용한 기능이 포함돼요. 항목별로 최대 20회까지 집계해요. 콘텐츠 제목, 검색어, 주소, 계정 식별자는 포함되지 않아요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statistik mingguan merangkumi platform, jenis sumber, format main balik dan ciri yang anda gunakan. Penggunaan setiap item dikira sehingga 20 kali. Statistik ini tidak mengandungi tajuk, carian, alamat atau pengecam akaun."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ukestatistikken omfatter plattformen din, kildetyper, avspillingsformater og funksjonene du bruker. Bruk av hvert element telles opptil 20 ganger. Titler, søk, adresser og kontoidentifikatorer tas ikke med."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Weekstatistieken bevatten je platform, de soorten bronnen, de afspeelformaten en de functies die je gebruikt. Elk onderdeel telt mee tot maximaal 20 keer per week. Titels, zoekopdrachten, adressen en account-ID’s worden niet opgenomen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tygodniowe statystyki obejmują Twoją platformę, typy źródeł, formaty odtwarzania i używane funkcje. Zliczanych jest maksymalnie 20 użyć każdej pozycji. Dane nie obejmują tytułów, wyszukiwań, adresów ani identyfikatorów kont."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "As estatísticas semanais incluem sua plataforma, os tipos de fonte, os formatos de reprodução e os recursos usados. São contados até 20 usos por item. Não incluem títulos, buscas, endereços nem identificadores de conta."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Statisticile săptămânale includ platforma ta, tipurile de surse, formatele de redare și funcțiile folosite. Se numără cel mult 20 de utilizări pentru fiecare element. Nu sunt incluse titluri, căutări, adrese sau identificatori de cont."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Недельная статистика учитывает вашу платформу, типы источников, форматы воспроизведения и используемые функции — до 20 использований для каждой позиции. Без названий, поисковых запросов, адресов и идентификаторов аккаунтов."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Týždenné štatistiky zahŕňajú vašu platformu, typy zdrojov, formáty prehrávania a používané funkcie. Pri každej položke sa počíta najviac 20 použití. Bez názvov, vyhľadávacích dopytov, adries či identifikátorov účtov."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tedenska statistika vključuje vašo platformo, vrste virov, formate predvajanja in uporabljene funkcije. Za vsako postavko se zabeleži največ 20 uporab. Brez imen vsebin, iskalnih poizvedb, naslovov ali identifikatorjev računov."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nedeljna statistika obuhvata vašu platformu, tipove izvora, formate reprodukcije i korišćene funkcije. Za svaku stavku beleži se najviše 20 korišćenja. Bez naslova, upita za pretragu, adresa ili identifikatora naloga."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Veckostatistiken omfattar din plattform, källtyper, uppspelningsformat och funktioner du använder. Varje post räknas högst 20 gånger. Inga titlar, sökningar, adresser eller kontoidentifierare."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "สถิติรายสัปดาห์ครอบคลุมแพลตฟอร์ม ประเภทแหล่งเนื้อหา รูปแบบการเล่นสื่อ และฟีเจอร์ที่คุณใช้ โดยนับการใช้งานไม่เกินรายการละ 20 ครั้ง ไม่รวมชื่อเรื่อง คำค้นหา ที่อยู่ หรือตัวระบุบัญชี"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Haftalık sayımlar platformunuzu, kaynak türlerini, oynatma biçimlerini ve kullanılan özellikleri kapsar. Her öğe için en fazla 20 kullanım sayılır. İçerik adları, aramalar, adresler ve hesap tanımlayıcıları dahil edilmez."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Тижнева статистика охоплює вашу платформу, типи джерел, формати відтворення й використані функції. Для кожної позиції враховується до 20 використань. Без назв, пошукових запитів, адрес чи ідентифікаторів облікових записів."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ہفتہ وار گنتی میں آپ کا پلیٹ فارم، ذرائع کی اقسام، پلے بیک فارمیٹس اور استعمال شدہ فیچرز شامل ہیں۔ ہر چیز کے استعمال کو 20 بار تک گنا جاتا ہے۔ مواد کے نام، تلاشیں، پتے اور اکاؤنٹ کی شناخت کرنے والی معلومات شامل نہیں ہوتیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Thống kê hằng tuần ghi nhận nền tảng, loại nguồn, định dạng phát và tính năng bạn dùng, tối đa 20 lượt cho mỗi mục. Không có tên nội dung, truy vấn tìm kiếm, địa chỉ hay mã định danh tài khoản."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "每周统计涵盖你使用的平台、来源类型、播放格式和功能，每项最多计 20 次。不包含片名、搜索内容、地址或账号标识符。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "每週統計涵蓋你使用的平台、來源類型、播放格式和功能，每項最多計 20 次。不包含片名、搜尋內容、位址或帳號識別碼。"
+          }
+        }
+      }
+    },
     "Weight" : {
       "comment" : "Setting label in the subtitle style editor on tvOS and iOS. Chooses the subtitle font weight.",
       "localizations" : {
@@ -1513666,6 +1516563,7 @@
       }
     },
     "What to call this share on the Home screen." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1513898,6 +1516796,7 @@
       }
     },
     "What to call this share on the Home screen. Defaults to the share name." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1535510,6 +1538409,7 @@
       }
     },
     "Your libraries couldn't be loaded." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1540659,6 +1543559,7 @@
       }
     },
     "Your provider supplies channels, movies, and series. Watch history stays separate for each Plozz profile on this device." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1598144,6 +1601045,7 @@
     },
     "https://nas.local/dav" : {
       "comment" : "Example URL placeholder in the tvOS Add WebDAV Share address field. Shows the expected format for the server WebDAV address.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1642635,6 +1645537,7 @@
     },
     "player.category.sync" : {
       "comment" : "Tab in the in-player options panel for audio/subtitle delay.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1648728,6 +1651631,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "要求 Seerr 使用者身分"
+          }
+        }
+      }
+    },
+    "requests Silo Seerr destination ask each time" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "طلبات الوسائط Silo Seerr وجهة الطلبات السؤال في كل مرة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "заявки за съдържание Silo Seerr целеви сървър питай всеки път"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "মিডিয়া অনুরোধ Silo Seerr গন্তব্য সার্ভার প্রতি বার জিজ্ঞেস করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sol·licituds de contingut Silo Seerr destinació servidor pregunta cada vegada"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "žádosti o obsah Silo Seerr cílový server pokaždé se zeptat ptát se pokaždé"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "anmodninger medieanmodninger Silo Seerr destination server spørg hver gang"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anfragen Medienanfragen Silo Seerr Ziel Zielserver Jedes Mal fragen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "αιτήματα περιεχομένου Silo Seerr προορισμός διακομιστής ερώτηση κάθε φορά"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "solicitudes de contenido Silo Seerr destino servidor preguntar cada vez"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "درخواست‌های محتوا Silo Seerr مقصد سرور هر بار بپرس"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pyynnöt sisältöpyynnöt Silo Seerr kohde kohdepalvelin kysy joka kerta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "demandes de contenu Silo Seerr destination serveur demander à chaque fois"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בקשות תוכן Silo Seerr יעד שרת שאל בכל פעם"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अनुरोध Silo Seerr गंतव्य डिफ़ॉल्ट सर्वर हर बार पूछें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zahtjevi Silo Seerr odredište zadani poslužitelj pitaj svaki put"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kérések kérelmek Silo Seerr célkiszolgáló alapértelmezett szerver kérdezzen rá minden alkalommal"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "permintaan Silo Seerr tujuan server default tanya setiap kali"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "richieste Silo Seerr destinazione server predefinito chiedi ogni volta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "リクエスト Silo Seerr 送信先 デフォルトのサーバ 毎回確認"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "요청 Silo Seerr 전송 대상 기본 서버 매번 확인 매번 묻기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "permintaan Silo Seerr destinasi pelayan lalai tanya setiap kali"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "forespørsler Silo Seerr mål standardserver spør hver gang"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aanvragen verzoeken Silo Seerr bestemming standaardserver elke keer vragen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prośby Silo Seerr miejsce docelowe domyślny serwer pytaj za każdym razem"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "solicitações Silo Seerr destino servidor padrão perguntar sempre"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "cereri Silo Seerr destinație server implicit întreabă de fiecare dată"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "запросы контента Silo Seerr место назначения сервер по умолчанию спрашивать каждый раз"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "žiadosti o obsah Silo Seerr cieľ žiadostí predvolený server opýtať sa zakaždým"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zahteve za vsebino Silo Seerr cilj zahtev privzeti strežnik vprašaj vsakič"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zahtevi za sadržaj Silo Seerr odredište zahteva podrazumevani server pitaj svaki put"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "förfrågningar medieförfrågningar Silo Seerr destination mottagare förvald server fråga varje gång"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "คำขอ คำขอเนื้อหา Silo Seerr ปลายทาง เซิร์ฟเวอร์เริ่มต้น ถามทุกครั้ง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "içerik istekleri Silo Seerr istek hedefi varsayılan sunucu her seferinde sor"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "запити на контент Silo Seerr місце призначення сервер за замовчуванням запитувати щоразу"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "میڈیا کی درخواستیں Silo Seerr درخواست کی منزل ڈیفالٹ سرور ہر بار پوچھیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "yêu cầu nội dung Silo Seerr nơi nhận yêu cầu máy chủ mặc định hỏi mỗi lần"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "请求 媒体请求 Silo Seerr 请求目标 目标服务器 默认服务器 每次询问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "請求 媒體請求 Silo Seerr 目的地 目標伺服器 預設伺服器 每次詢問"
           }
         }
       }
@@ -1657249,7 +1660384,7 @@
     },
     "settings.parentalControls.profileDetail" : {
       "comment" : "Subtitle of the Manage Profile row. Lists what the page holds; must not repeat the row's own title.",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1662769,7 +1665904,7 @@
     },
     "settings.profileLock.forgot" : {
       "comment" : "Button offering a way out when the user can't remember their Profile Lock PIN.",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1663009,7 +1666144,7 @@
     },
     "settings.profileLock.forgot.detail" : {
       "comment" : "Explains how to recover from a forgotten Profile Lock PIN. There is no email reset because Plozz has no account of its own.",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1711009,6 +1714144,7 @@
     },
     "−50 ms" : {
       "comment" : "Adjustment button in the subtitle delay controls on tvOS. Decreases subtitle timing by 50 milliseconds.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1711242,6 +1714378,7 @@
     },
     "−500 ms" : {
       "comment" : "Adjustment button in the subtitle delay controls on tvOS. Decreases subtitle timing by 500 milliseconds.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

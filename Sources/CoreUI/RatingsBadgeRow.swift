@@ -215,7 +215,7 @@ struct RatingValue: View {
     private var subtitleText: Text {
         let name = rating.ratingName(short: true)
         if let count = rating.ratingCountText {
-            return Text("\(name) · \(count)")
+            return name + Text(verbatim: " · \(count)")
         }
         return name
     }
