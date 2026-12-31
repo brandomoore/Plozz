@@ -172,7 +172,7 @@ final class PlayerOrientationTests: XCTestCase {
         coordinator.reconcile()
         let player = try XCTUnwrap(coordinator.host)
         XCTAssertTrue(player.orientation.isPlaybackActive)
-        XCTAssertTrue(player.orientation.isRotatingIntoPlayback)
+        XCTAssertTrue(player.orientation.isRotating)
         let underlay = try XCTUnwrap(anchor.view.subviews.first { $0.accessibilityIdentifier == "player-opening-underlay" })
         XCTAssertGreaterThan(underlay.bounds.height, underlay.bounds.width)
         XCTAssertFalse(underlay.isUserInteractionEnabled)
@@ -267,7 +267,7 @@ final class PlayerOrientationTests: XCTestCase {
             coordinator.reconcile()
             try await waitUntil { coordinator.host?.orientation.isAvailable == true }
             let player = try XCTUnwrap(coordinator.host)
-            XCTAssertEqual(player.orientation.isRotatingIntoPlayback, preference != .portrait)
+            XCTAssertEqual(player.orientation.isRotating, preference != .portrait)
             try await waitUntil { player.transitionCoordinator == nil }
             XCTAssertTrue(player.orientation.isPlaybackActive)
             XCTAssertEqual(player.supportedInterfaceOrientations, PlozziOSPlayerOrientation.mask(for: preference))
@@ -276,7 +276,7 @@ final class PlayerOrientationTests: XCTestCase {
                 else { return false }
                 return !PlozziOSPlayerOrientation.mask(for: preference).intersection(current).isEmpty
             }
-            try await waitUntil { !player.orientation.isRotatingIntoPlayback }
+            try await waitUntil { !player.orientation.isRotating }
             XCTAssertEqual(player.view.bounds.size, window.bounds.size)
             player.orientation.close()
             try await waitUntil { coordinator.host == nil && anchor.presentedViewController == nil }
@@ -284,7 +284,7 @@ final class PlayerOrientationTests: XCTestCase {
         }
     }
 
-    func testUprightPhoneChoosesVersionsBeforeRotating() {
+    func testPhoneChoosesVersionsBeforeApplyingPlaybackOrientation() {
         let versions: [MediaVersion] = [
             .init(id: "hd", width: 1920, height: 1080), .init(id: "uhd", width: 3840, height: 2160)
         ]
@@ -294,24 +294,14 @@ final class PlayerOrientationTests: XCTestCase {
                 startPosition: 0, versionPreferences: VersionPreferenceStore(namespace: "versions-fixture")
             )
         }
-        func opens(
-            _ request: PlozziOSPlaybackRequest, _ preference: PlaybackOrientation = .landscape,
-            _ mode: PlaybackVersionSelectionMode? = .askEveryTime, _ device: UIDeviceOrientation = .portrait
-        ) -> Bool {
-            PlozziOSPlayerOrientation.opensForVersionChoice(
-                request, preference: preference, versionSelectionMode: mode, deviceOrientation: device
-            )
+        func opens(_ request: PlozziOSPlaybackRequest, _ mode: PlaybackVersionSelectionMode? = .askEveryTime) -> Bool {
+            PlozziOSPlayerOrientation.opensForVersionChoice(request, versionSelectionMode: mode)
         }
         let multiple = request(versions)
-        for preference in [PlaybackOrientation.landscape, .landscapeLeft, .landscapeRight] {
-            XCTAssertTrue(opens(multiple, preference))
-        }
-        XCTAssertTrue(opens(multiple, .landscape, nil))
-        XCTAssertTrue(opens(multiple, .landscape, .askEveryTime, .unknown))
-        XCTAssertFalse(opens(multiple, .auto))
-        XCTAssertFalse(opens(multiple, .portrait))
-        XCTAssertFalse(opens(multiple, .landscape, .automatic))
-        XCTAssertFalse(opens(multiple, .landscape, .askEveryTime, .landscapeLeft))
+        XCTAssertTrue(opens(multiple))
+        XCTAssertTrue(opens(multiple, nil))
+        XCTAssertFalse(opens(multiple, .automatic))
+        XCTAssertFalse(opens(multiple, .serverOrder))
         XCTAssertTrue(opens(request([])), "An unknown inventory may still need a choice.")
         XCTAssertFalse(opens(request(Array(versions.prefix(1)))))
     }
@@ -325,6 +315,17 @@ final class PlayerOrientationTests: XCTestCase {
         XCTAssertEqual(orientation.supportedMask, .portrait)
         orientation.beginPlayback()
         XCTAssertEqual(orientation.supportedMask, .portrait)
+    }
+
+    func testVersionChoiceTemporarilyOverridesAutomaticAndFixedPlayback() {
+        for preference in PlaybackOrientation.allCases {
+            let orientation = PlozziOSPlayerOrientation(preference: preference)
+            orientation.updateAvailability(true)
+            orientation.beginVersionChoice()
+            XCTAssertEqual(orientation.supportedMask, .portrait)
+            orientation.beginPlayback()
+            XCTAssertEqual(orientation.supportedMask, PlozziOSPlayerOrientation.mask(for: preference))
+        }
     }
 
     func testLandscapePlayerKeepsOrientationWhileNativeAudioMenuIsOpen() async throws {
@@ -424,7 +425,7 @@ final class PlayerOrientationTests: XCTestCase {
         }
 
         player.orientation.beginPlayback()
-        XCTAssertTrue(player.orientation.isRotatingIntoPlayback)
+        XCTAssertTrue(player.orientation.isRotating)
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(scene.effectiveGeometry.interfaceOrientation, .portrait)
         XCTAssertFalse(player.orientation.hasGeometryRequestFailed)
@@ -434,7 +435,7 @@ final class PlayerOrientationTests: XCTestCase {
             picker.dismiss(animated: true) { continuation.resume() }
         }
         try await waitUntil(diagnostics: { self.orientationState(player, window, scene) }) {
-            scene.effectiveGeometry.interfaceOrientation.isLandscape && !player.orientation.isRotatingIntoPlayback
+            scene.effectiveGeometry.interfaceOrientation.isLandscape && !player.orientation.isRotating
         }
         XCTAssertFalse(player.orientation.hasGeometryRequestFailed)
     }
@@ -481,7 +482,7 @@ final class PlayerOrientationTests: XCTestCase {
             orientation.beginPlayback()
             if rejectsPermanently {
                 try await waitUntil { requests == 3 && orientation.hasGeometryRequestFailed }
-                try await waitUntil { !orientation.isRotatingIntoPlayback }
+                try await waitUntil { !orientation.isRotating }
                 try await Task.sleep(for: .milliseconds(350))
                 XCTAssertEqual(requests, 3, "Rejected geometry must not create an unbounded retry loop.")
                 XCTAssertEqual(orientation.supportedMask, .landscape)
@@ -949,6 +950,15 @@ final class PlayerOrientationTests: XCTestCase {
 
     func testIPadsAndWindowedPresentationsStayAutomatic() {
         let screen = CGSize(width: 1024, height: 1366)
+        XCTAssertTrue(PlozziOSPlayerOrientation.supportsPreference(
+            idiom: .phone, windowSize: screen, screenSize: screen, choosingVersion: true
+        ))
+        XCTAssertFalse(PlozziOSPlayerOrientation.supportsPreference(
+            idiom: .pad, windowSize: screen, screenSize: screen, choosingVersion: true
+        ))
+        XCTAssertFalse(PlozziOSPlayerOrientation.supportsPreference(
+            idiom: .phone, windowSize: CGSize(width: 500, height: 1366), screenSize: screen, choosingVersion: true
+        ))
         XCTAssertFalse(PlozziOSPlayerOrientation.supportsPreference(
             idiom: .pad, windowSize: screen, screenSize: screen
         ))

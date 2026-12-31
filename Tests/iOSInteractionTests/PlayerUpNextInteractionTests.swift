@@ -119,8 +119,11 @@ final class PlayerUpNextInteractionTests: XCTestCase {
         app.buttons["player-up-next"].tap()
         let cancel = app.buttons["version-choice-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch
+        XCTAssertEqual(window.frame.width > window.frame.height, UIDevice.current.userInterfaceIdiom == .pad)
         cancel.tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(window.frame.width, window.frame.height)
         XCTAssertEqual(app.staticTexts["gesture-rate"].label, "0.0")
         app.buttons["player-up-next"].tap()
         XCTAssertTrue(app.buttons["version-choice-next-1080"].waitForExistence(timeout: 5))

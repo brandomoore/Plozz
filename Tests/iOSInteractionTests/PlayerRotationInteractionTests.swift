@@ -204,6 +204,49 @@ final class PlayerRotationInteractionTests: XCTestCase {
         closePlayer()
     }
 
+    func testSidewaysVersionChoiceKeepsPhonePortraitAndIPadLandscape() {
+        launch("--version-choice-fixture", "--nested-player-presentation")
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        XCUIDevice.shared.orientation = .landscapeLeft
+        assertOrientation(landscape: pad, player: false)
+        app.buttons["Open rotation player"].tap()
+        let ask = app.buttons["version-choice-ask"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 15), app.debugDescription)
+        assertOrientation(landscape: pad, player: false)
+        ask.tap()
+        let version = app.buttons["version-choice-rotation-1080"]
+        XCTAssertTrue(version.waitForExistence(timeout: 5), app.debugDescription)
+        XCUIDevice.shared.orientation = .landscapeRight
+        assertStaysLandscape(pad)
+        version.tap()
+        XCTAssertTrue(app.buttons["Show controls"].waitForExistence(timeout: 25), app.debugDescription)
+        assertOrientation(landscape: true)
+        XCTAssertEqual(app.staticTexts["rotation-selected-version"].label, "rotation-1080")
+    }
+
+    func testVersionMenuReturnsToPlaybackOrientationOnClose() {
+        app.launchEnvironment["PLOZZ_SHOTS_NFS_HOST"] = "fixture.invalid"
+        app.launchEnvironment["PLOZZ_SHOTS_HOLD_CONTROLS"] = "1"
+        launch("--version-choice-fixture", "--nested-player-presentation")
+        app.buttons["Open rotation player"].tap()
+        app.buttons["version-choice-ask"].tap()
+        app.buttons["version-choice-rotation-1080"].tap()
+        let options = app.buttons.matching(NSPredicate(
+            format: "identifier IN %@", ["player-playback-options", "player-settings"]
+        )).firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 25), app.debugDescription)
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        assertOrientation(landscape: phone)
+        options.tap()
+        app.buttons["Version"].tap()
+        let close = app.buttons["version-picker-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8), app.debugDescription)
+        assertOrientation(landscape: false, player: false)
+        close.tap()
+        assertOrientation(landscape: phone)
+        XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 1")
+    }
+
     func testCancellingVersionChoiceClosesThePlayerAndAllowsReopening() {
         launch("--version-choice-fixture", "--nested-player-presentation")
         for _ in 0..<2 {

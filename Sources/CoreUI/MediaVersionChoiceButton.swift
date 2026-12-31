@@ -220,7 +220,6 @@ public struct MediaVersionChoiceRows: View {
     let selectedVersionID: String?
     let onSelect: (String) -> Void
     @Environment(\.locale) private var locale
-    @Environment(\.themePalette) private var palette
 
     public init(versions: [MediaVersion], selectedVersionID: String?, onSelect: @escaping (String) -> Void) {
         self.versions = versions
@@ -245,7 +244,7 @@ public struct MediaVersionChoiceRows: View {
                 }
             }
         }
-        .background(palette.cardSurface, in: .rect(cornerRadius: 16))
+        .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
     }
 }
 #endif
