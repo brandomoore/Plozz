@@ -2485,9 +2485,9 @@ struct PlozziOSPlaybackSettingsView: View {
         case .video:
             connectedCards(section) {
                 VideoUpscalingControl(selection: $model.settings.videoUpscaling)
-                if AppReleaseChannel.current.isBeta {
-                    DolbyVisionFELConversionControl(isOn: $model.settings.dolbyVisionFELConversion)
-                }
+                DolbyVisionProfile7Control(selection: $model.settings.dolbyVisionProfile7)
+                    .settingsSearchAnchor("dolby-vision-profile7")
+                HDR10PlusConversionControl().settingsSearchAnchor("hdr10-plus-conversion")
             } second: {
                 PlaybackReadAheadControl()
                     .settingsSearchAnchor("read-ahead")
@@ -2496,7 +2496,8 @@ struct PlozziOSPlaybackSettingsView: View {
                 LocalLiveRewindControl(isOn: $model.settings.localLiveRewind)
                     .settingsSearchAnchor("local-live-rewind")
             }
-            .settingsSearchGroup(["video-upscaling", "read-ahead", "live-buffer", "local-live-rewind"])
+            .settingsSearchGroup(["video-upscaling", "dolby-vision-profile7", "hdr10-plus-conversion",
+                                  "read-ahead", "live-buffer", "local-live-rewind"])
         case .streaming:
             PlozziOSStreamingSettings(
                 settings: $model.settings.streaming, hasCompatibleServer: hasStreamingServer,

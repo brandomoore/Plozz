@@ -752,6 +752,11 @@ package final class MacPlayer {
     func onDemandLoadOptions() -> LoadOptions {
         let lossless = LosslessAudioSettingsStore(defaults: deviceDefaults).load()
         var options = LoadOptions(audioBridgeMode: lossless ? .lossless : .surroundCompat)
+        let eligible = if case .video(let video) = request { video.supportsDolbyVisionConversion } else { request == nil }
+        options.applyDolbyVision(
+            eligible ? settings.dolbyVisionProfile7 : nil,
+            convertHDR10Plus: eligible && deviceDefaults.bool(forKey: HDR10PlusConversion.storageKey)
+        )
         guard case .video(let video) = request else {
             options.applyUpscaling(PlaybackVideoUpscaling(settings.videoUpscaling))
             return options

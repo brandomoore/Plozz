@@ -258,7 +258,7 @@ public final class PlayerViewModel {
     private let audioPolicy: AudioPolicy
     private let playbackSettings: PlaybackSettings
     public var volumeBrightnessGesturesEnabled: Bool { playbackSettings.volumeBrightnessGestures }
-    @ObservationIgnored private var dolbyVisionFELOverride: Bool?
+    @ObservationIgnored private var dolbyVisionProfile7Override: DolbyVisionProfile7Mode?
     @ObservationIgnored private var videoUpscalingOverride: VideoUpscaling?
     @ObservationIgnored private(set) var videoUpscalingTask: Task<Void, Never>?
 
@@ -307,11 +307,11 @@ public final class PlayerViewModel {
         controls.upscaling.error = nil
     }
 
-    public func setDolbyVisionFELConversion(_ enabled: Bool) {
-        guard !didStop, phase == .ready, controls.felConversion.isAvailable,
-              controls.felConversion.isEnabled != enabled else { return }
-        dolbyVisionFELOverride = enabled
-        controls.felConversion.isEnabled = enabled
+    public func setDolbyVisionProfile7(_ selection: DolbyVisionProfile7Mode) {
+        guard !didStop, phase == .ready, controls.profile7.isAvailable,
+              controls.profile7.selection != selection else { return }
+        dolbyVisionProfile7Override = selection
+        controls.profile7.selection = selection
         restartStreamingRendition()
     }
 
@@ -2011,11 +2011,12 @@ public final class PlayerViewModel {
         request.hdmiAudioPassthrough = engineKind == .plozzigen && !isCinemaPreview
             ? HDMIAudioPassthrough.load() : .off
         #endif
-        request.dolbyVisionFELConversion = dolbyVisionFELOverride ?? playbackSettings.dolbyVisionFELConversion
+        let profile7 = dolbyVisionProfile7Override ?? playbackSettings.dolbyVisionProfile7
+        request.dolbyVisionProfile7 = profile7
         cancelVideoUpscalingChange()
         request.videoUpscaling = PlaybackVideoUpscaling(videoUpscalingOverride ?? playbackSettings.videoUpscaling)
-        controls.felConversion.isEnabled = request.dolbyVisionFELConversion
-        controls.felConversion.isAvailable = false
+        controls.profile7.selection = profile7
+        controls.profile7.isAvailable = false
         dynamicRangeLoadGeneration &+= 1
         let rangeLoadGeneration = dynamicRangeLoadGeneration
         resumeRewindTarget = nil
@@ -2132,7 +2133,7 @@ public final class PlayerViewModel {
         controls.engineCapabilities = engine.capabilities
         controls.upscaling.isAvailable = engine.canChangeVideoUpscaling
         controls.upscaling.selection = videoUpscalingOverride ?? playbackSettings.videoUpscaling
-        controls.felConversion.isAvailable = engine.canChangeDolbyVisionFELConversion
+        controls.profile7.isAvailable = engine.canChangeDolbyVisionProfile7
         if engine.capabilities.contains(.playbackSpeed) {
             controls.playbackSpeed = min(controls.playbackSpeed, engine.maximumPlaybackSpeed)
             engine.setPlaybackSpeed(controls.playbackSpeed)

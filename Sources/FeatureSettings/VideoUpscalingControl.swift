@@ -43,16 +43,36 @@ public struct VideoUpscalingControl: View {
     }
 }
 
-public struct DolbyVisionFELConversionControl: View {
-    @Binding private var isOn: Bool
+public struct DolbyVisionProfile7Control: View {
+    @Binding private var selection: DolbyVisionProfile7Mode
 
-    public init(isOn: Binding<Bool>) { _isOn = isOn }
+    public init(selection: Binding<DolbyVisionProfile7Mode>) { _selection = selection }
+
+    public var body: some View {
+        #if os(tvOS)
+        SettingsMenuRow(title: "Dolby Vision Profile 7", value: Text(selection.title)) { picker }
+        #else
+        picker.settingsMenuPicker(inset: false)
+        #endif
+    }
+
+    private var picker: some View {
+        Picker("Dolby Vision Profile 7", selection: $selection) {
+            ForEach(DolbyVisionProfile7Mode.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+    }
+}
+
+public struct HDR10PlusConversionControl: View {
+    @AppStorage(HDR10PlusConversion.storageKey) private var convert = false
+
+    public init() {}
 
     public var body: some View {
         SettingsDescribedControl {
-            Toggle("P7 FEL → P8.1 conversion", isOn: $isOn)
+            Toggle("Convert HDR10+ to Dolby Vision", isOn: $convert)
         } description: {
-            Text("Approximates enhancement-layer brightness without full FEL reconstruction. Turn off to use HDR10.")
+            Text("For displays that support Dolby Vision but not HDR10+.")
         }
     }
 }

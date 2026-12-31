@@ -720,6 +720,8 @@ struct MacMediaGrid<Content: View>: View {
 }
 
 struct MacGrid: View {
+    @Environment(MacSession.self) private var session
+    @State private var snapshot = ContinuousClock.now
     let items: [MediaItem]
     var library: MacLibrary?
     var landscape = false
@@ -751,7 +753,8 @@ struct MacGrid: View {
 
     private func posters(width: CGFloat? = nil) -> some View {
         let catalog = captionView == .search ? library?.searchDiscovery?.seer : nil
-        return ForEach(items, id: \.stablePresentationID) { item in
+        return ForEach(items, id: \.stablePresentationID) { original in
+            let item = session.library?.refreshedItem(original, since: snapshot) ?? original
             let poster = MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
                                    captionView: captionView, catalog: catalog, open: open)
                 .frame(width: width)
@@ -1150,6 +1153,8 @@ struct MacSearchResults: View {
                         guard let path, search.record(.item(item), for: request, in: library, session: session) else { return }
                         library.openSearchItem(item, path: path)
                     }
+                    .id(request.attempt)
+                    .id(request.revision)
                 }
                 if !people.isEmpty {
                     MacSearchPeople(library: library, people: people) { hit in

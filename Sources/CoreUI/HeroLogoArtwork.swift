@@ -198,6 +198,7 @@ public struct HeroLogoArtwork<TextFallback: View>: View {
     #if canImport(UIKit)
     private var wordmark: some View {
         ArtworkPolicyReader(policy: nil) { policy, sourceReady in
+            let references = RefreshedArtwork.shared.resolve(self.references)
             let logoPolicy = policy.forPlacement(.logo)
             let fallback = asyncFallbackURL?.localized(to: logoPolicy.logoLanguage)
             let seed = openingLogo.flatMap {

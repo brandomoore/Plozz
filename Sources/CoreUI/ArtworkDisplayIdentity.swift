@@ -27,7 +27,10 @@ struct ArtworkDisplayIdentity: Hashable {
         self.maxAspectRatio = maxAspectRatio
         self.prefersPrimaryReference = prefersPrimaryReference
         self.prefersLandscape = prefersLandscape
-        unpinnedReferences = subject == nil ? references : []
+        unpinnedReferences = subject == nil ? references : references.filter {
+            guard case .remote(let url) = $0 else { return false }
+            return url.query?.contains("plozzRefresh=") == true
+        }
         networkAccess = Set(references.compactMap {
             guard case .networkFile(let reference) = $0 else { return nil }
             return NetworkAccess(account: reference.accountID, credentialRevision: reference.credentialRevision)
