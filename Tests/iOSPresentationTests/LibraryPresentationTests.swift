@@ -378,6 +378,25 @@ final class LibraryPresentationTests: XCTestCase {
         }
     }
 
+    func testPagedPersonalShareKeepsFoldersAndRecordingsWide() async throws {
+        let artwork = try await seedArtwork(size: CGSize(width: 400, height: 225), edgeMarkers: true)
+        let folders = (0..<500).map { MediaItem(id: "d:\($0)", title: "Folder \($0)", kind: .folder) }
+        let clip = MediaItem(id: "f:clip.mov", title: "Clip", kind: .video, isPersonalVideo: true, posterURL: artwork)
+        let provider = LibraryPresentationProvider(artwork: nil, kind: .mediaShare, titleItems: [clip] + folders)
+        let compact = UIDevice.current.userInterfaceIdiom == .phone
+        let size = compact ? CGSize(width: 390, height: 844) : CGSize(width: 1024, height: 768)
+        try await withLibrary(
+            provider: provider, appModel: PlozziOSAppModel(), size: size, sizeClass: compact ? .compact : .regular,
+            library: .init(id: "d:Trips", title: "Trips", kind: .folder)
+        ) { window, model in
+            XCTAssertEqual(model.totalCount, folders.count + 1)
+            XCTAssertEqual(model.gridStyle, .landscape)
+            try await waitForHostedLayout(window)
+            let image = try self.captureImage(window, name: "personal-share-grid")
+            try self.assertLandscapeThumbnail(in: image, minimumWidth: compact ? 125 : 200)
+        }
+    }
+
     private func assertLandscapeThumbnail(in image: CGImage, minimumWidth: CGFloat) throws {
         let (left, right, center, bounds) = try artworkPixelCounts(in: image)
         XCTAssertGreaterThan(left, 200)
@@ -1171,7 +1190,7 @@ private struct LibraryPresentationProvider: MediaProvider, CapabilityReporting, 
 
     private func titles(kind: MediaItemKind, count: Int = 24) -> [MediaItem] {
         if outcome == .empty { return [] }
-        if kind == .movie, let titleItems { return titleItems }
+        if kind == .movie || kind == .folder, let titleItems { return titleItems }
         let names = ["Northern Lights", "The Last Voyage", "Into the Wild", "A Quiet Morning", "Beyond the Horizon", "Nightfall"]
         return (0..<count).map { index in
             MediaItem(
@@ -1239,6 +1258,7 @@ private struct LibraryPresentationProvider: MediaProvider, CapabilityReporting, 
         [.name, .dateAdded]
     }
     func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities {
+        if self.kind == .mediaShare { return .init(isPersonalVideoLibrary: true) }
         if kind == .collection { return .init(nativeSortFields: [.name, .dateAdded]) }
         return .init(filters: [.all, .unwatched], nativeFilters: [.all, .unwatched],
               supportsGenres: true, supportsYears: true, nativeFacets: true)

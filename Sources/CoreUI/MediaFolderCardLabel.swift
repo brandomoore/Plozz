@@ -2,19 +2,20 @@
 import CoreModels
 import SwiftUI
 
-/// A scan can promote a folder to a show or movie in place. Changing its footprint then can move
-/// tvOS focus.
 public struct MediaFolderCardLabel: View {
     private let item: MediaItem
+    private let style: PosterCardView.Style
     private let reservesSubtitleSpace: Bool
     private let action: () -> Void
 
     public init(
         item: MediaItem,
+        style: PosterCardView.Style = .poster,
         reservesSubtitleSpace: Bool = true,
         action: @escaping () -> Void = {}
     ) {
         self.item = item
+        self.style = style
         self.reservesSubtitleSpace = reservesSubtitleSpace
         self.action = action
     }
@@ -22,7 +23,7 @@ public struct MediaFolderCardLabel: View {
     public var body: some View {
         PosterCardView(
             item: item,
-            style: .poster,
+            style: style,
             enablesAsyncArtworkFallback: false,
             reservesSubtitleSpace: reservesSubtitleSpace,
             action: action

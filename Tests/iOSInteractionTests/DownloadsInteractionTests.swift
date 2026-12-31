@@ -506,6 +506,27 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Requested · Awaiting Approval"].waitForExistence(timeout: 10))
     }
 
+    func testServerAvailabilityBecomesPlayOnlyForAMatchingLibraryMovie() {
+        for delayed in [false, true] {
+            app.terminate()
+            app.launchArguments = ["--downloads-interaction-fixture", "--season-actions", "--unowned-movie", "--movie-available"]
+            if delayed { app.launchArguments.append("--delayed-library-copy") }
+            app.launch()
+            let play = app.buttons["Play"]
+            let check = app.buttons["Check again"]
+            if delayed {
+                XCTAssertTrue(check.waitForExistence(timeout: 12), app.debugDescription)
+                XCTAssertFalse(play.exists)
+                XCTAssertFalse(app.buttons["Request Movie"].exists)
+                check.tap()
+            }
+            XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+            XCTAssertFalse(check.exists)
+            XCTAssertFalse(app.buttons["Available on Server"].exists)
+            XCTAssertFalse(app.buttons["Request Movie"].exists)
+        }
+    }
+
     func testPlayableMovieKeepsDownloadWithoutARequestCheckmark() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--owned-movie"]

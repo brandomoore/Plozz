@@ -1,10 +1,12 @@
 import CoreModels
+import EngineTransport
 import Foundation
 import MediaTransportCore
 import ProviderShare
 import SharedRendering
 
 package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetworkFileFailureReporting {
+    private static let previews = ConcurrencyLimiter(limit: 1)
     private let resolver: any MediaTransportNetworkFileResolving
     private let catalogCoordinator: ShareCatalogCoordinator
 
@@ -35,6 +37,22 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
         _ reference: NetworkArtworkReference,
         maximumBytes: Int
     ) async throws -> Data {
+        if reference.isVideoPreview {
+            return try await Self.previews.runUnlessCancelled {
+                guard await catalogCoordinator.permitsVideoPreview(reference) else { throw CancellationError() }
+                let source = try await locator(for: reference)
+                let data = try await withCursor(for: source) { cursor in
+                    try await PersonalVideoPreview.image(from: cursor) { cover in
+                        cover.count <= maximumBytes && ArtworkNetworkFileService.stillImageFailure(cover) == nil
+                    } permitted: {
+                        await catalogCoordinator.permitsVideoPreview(reference)
+                    }
+                }
+                guard data.count <= maximumBytes else { throw ArtworkNetworkFileLoadError(.tooLarge) }
+                guard await catalogCoordinator.permitsVideoPreview(reference) else { throw CancellationError() }
+                return data
+            }
+        }
         guard reference.isFolderCover else {
             return try await read(try await locator(for: reference), maximumBytes: maximumBytes)
         }
@@ -66,6 +84,14 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
         guard locator.representation.size <= Int64(maximumBytes) else {
             throw ArtworkNetworkFileLoadError(.tooLarge)
         }
+        return try await withCursor(for: locator) { cursor in
+            try await cursor.readPrefix(maximumBytes: maximumBytes, expectedFileSize: locator.representation.size)
+        }
+    }
+
+    private func withCursor(
+        for locator: NetworkFileLocator, read: (MediaTransportSourceCursor) async throws -> Data
+    ) async throws -> Data {
         let resolved = try await resolver.resolve(locator)
         guard let cursor = resolved.sourceLease.makeCursor() else {
             await resolved.waitForFinalShutdown()
@@ -78,6 +104,6 @@ package struct MediaShareArtworkLoader: ArtworkNetworkFileLoading, ArtworkNetwor
             }
         }
 
-        return try await cursor.readPrefix(maximumBytes: maximumBytes, expectedFileSize: locator.representation.size)
+        return try await read(cursor)
     }
 }

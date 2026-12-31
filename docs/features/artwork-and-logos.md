@@ -12,6 +12,7 @@ providers Plozz can use. Each viewer chooses which artwork to see first.
 - `artwork-source` Prefer library or provider artwork, or let Plozz choose by view.
 - `artwork-views` Choose backgrounds, logos, posters and thumbnails for specific screens without changing the rest.
 - `plain-text-titles` Show library titles instead of logos without changing artwork sources.
+- `personal-video-previews` Turn automatic [network share thumbnails](network-shares.md) on or off.
 
 ## How to get to it (user POV)
 

@@ -207,6 +207,33 @@ final class HeroDiscoveryRuntimeTests: XCTestCase {
         }
     }
 
+    func testAvailableDiscoveryDetailVerifiesIndexHintsAgainstTheCurrentLibrary() async throws {
+        var raw = external()
+        raw.discoverySources = []
+        var copy = owned()
+        copy.resumePosition = 123
+        var placeholder = owned("placeholder")
+        placeholder.filePresentationEvidence = .streamPointer(nil)
+        let source = fixture(records: [copy, placeholder, owned("wrong", tmdbID: "99"), owned("hidden").taggingLibrary("private")])
+        let resolver = try XCTUnwrap(crossServerSourceResolver(in: [source.account], identitySources: { _ in
+            ["wrong", "hidden", "placeholder", "library-42"].map {
+                .init(accountID: "active", itemID: $0, libraryID: "movies", kind: .movie)
+            }
+        }, libraryScope: { .init(accountIDs: ["active"], disabledKeys: ["active:private"]) }))
+        for status in [MediaAvailabilityStatus.available, .processing] {
+            raw.availability = status
+            let hints = [MediaSourceRef(accountID: "active", itemID: "wrong", kind: .movie)]
+            XCTAssertTrue(TitleClassifier.isDiscoveryRouting(raw, identitySources: hints))
+            XCTAssertEqual(PlaybackSourceSelection.bestPlayItem(raw, accounts: [source.account], identitySources: { _ in hints }).id, raw.id)
+            let result = await resolver(raw)
+            XCTAssertEqual(result.sources.map(\.itemID), ["library-42"])
+            XCTAssertEqual(result.sources.first?.resumePosition, 123)
+            var target = raw.selectingSource(try XCTUnwrap(result.sources.first))
+            target.rejectedSourceIDs = result.rejectedSourceIDs
+            XCTAssertEqual(PlaybackSourceSelection.bestPlayItem(target, accounts: [source.account], identitySources: { _ in hints }).id, copy.id)
+        }
+    }
+
     func testAvailableMovieUpgradesFromExternalToPlayableWithoutChangingPinnedSlide() async throws {
         for kind in [ProviderKind.plex, .jellyfin, .emby] {
             let raw = external()
