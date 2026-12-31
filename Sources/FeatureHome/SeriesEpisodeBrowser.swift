@@ -560,7 +560,7 @@ struct DetailRecededLogo: View {
         let revealed = isReceded
         let pageMoves = legacyTV && item.kind == .movie
         let exit = item.kind == .movie ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.logoExit
-        HeroLogoArtwork(
+        let logo = HeroLogoArtwork(
             references: item.artworkReferences(for: .logo),
             asyncFallbackURL: logoFallback,
             displayedArtworkID: "detail:\(item.id)",
@@ -587,13 +587,18 @@ struct DetailRecededLogo: View {
             reduceMotion ? nil : (revealed ? SeriesHeroRevealTransition.ambient : exit),
             value: revealed
         )
-        // Keep the logo fade local. Otherwise it can also interpolate the
-        // column's offset, travelling twice and crossing the cast on older TVs.
-        .geometryGroup()
         .frame(maxWidth: .infinity)
         .offset(y: -SeriesEpisodeBrowserLayout.recededLogoHeight)
         .allowsHitTesting(false)
         .accessibilityHidden(!revealed)
+
+        if pageMoves {
+            // Keep the logo fade local so it doesn't animate the page offset
+            // a second time and cross the cast as it travels.
+            logo.geometryGroup()
+        } else {
+            logo
+        }
     }
 
     private var logoFallback: HeroLogoFallback? {

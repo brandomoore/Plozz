@@ -132,7 +132,7 @@ struct DetailExtrasView: View {
 
     private func suppressesEntry(to row: Row?, firstRow: Row?, hasCast: Bool) -> Bool {
         guard !suppressesFocus, let movieReceded else { return suppressesFocus }
-        if reservesLoadingFocus { return row != .extras }
+        if loadingRequest != nil && movieReceded.wrappedValue { return row != firstRow }
         if let openingFocus { return openingFocus.row != row }
         // While the column is offscreen, tvOS can skip a newly mounted
         // leading rail. Only that rail may receive the first Down.
@@ -147,6 +147,7 @@ struct DetailExtrasView: View {
         guard movieReceded != nil else { return row == .related ? nil : onCastFocusEntered }
         return {
             if row == .cast { hasEnteredMovieCast = true }
+            if loadingRequest != nil { loadingRequest = nil }
             if openingFocus?.row == row { openingFocus = nil }
         }
     }
@@ -187,6 +188,10 @@ struct DetailExtrasView: View {
         if hasContent {
             let credits = item.detailCredits
             let firstRow = leadingRow(hasCast: !credits.isEmpty)
+            // Pass the pending request to the replacement in the same render
+            // that removes Loading. A later request can re-lock a focused row.
+            let entry = loadingRequest == nil ? openingFocus?.row : firstRow
+            let request = loadingRequest ?? openingFocus?.request
             let clearance = movieReceded != nil ? MovieDetailStage.entryClearance : 0
             // While the loading card owns the opening press, every lower
             // target is disabled. Don't rebuild those offscreen rails for each
@@ -207,8 +212,7 @@ struct DetailExtrasView: View {
                     .environment(\.plozzMetrics, .standard)
                     .background { movieEntry(.extras, firstRow: firstRow) }
                     .environment(\.railTopFocusClearance, firstRow == .extras ? clearance : 0)
-                    .environment(\.firstCardFocusRequest, reservesLoadingFocus ? loadingRequest :
-                                    (openingFocus?.row == .extras ? openingFocus?.request : nil))
+                    .environment(\.firstCardFocusRequest, entry == .extras ? request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
                         suppressesFocus: suppressesEntry(to: .extras, firstRow: firstRow, hasCast: !credits.isEmpty)
@@ -232,7 +236,7 @@ struct DetailExtrasView: View {
                         .focusSection()
                         #endif
                         .background { movieEntry(.cast, firstRow: firstRow) }
-                        .environment(\.firstCardFocusRequest, openingFocus?.row == .cast ? openingFocus?.request : nil)
+                        .environment(\.firstCardFocusRequest, entry == .cast ? request : nil)
                         .modifier(SeriesCastRevealModifier(
                             revealed: seriesContentRevealed,
                             suppressesFocus: suppressesEntry(to: .cast, firstRow: firstRow, hasCast: true)
@@ -250,7 +254,7 @@ struct DetailExtrasView: View {
                     .environment(\.plozzMetrics, .standard)
                     .background { movieEntry(.related, firstRow: firstRow) }
                     .environment(\.railTopFocusClearance, firstRow == .related ? clearance : 0)
-                    .environment(\.firstCardFocusRequest, openingFocus?.row == .related ? openingFocus?.request : nil)
+                    .environment(\.firstCardFocusRequest, entry == .related ? request : nil)
                     .modifier(SeriesCastRevealModifier(
                         revealed: seriesContentRevealed,
                         suppressesFocus: suppressesEntry(to: .related, firstRow: firstRow, hasCast: !credits.isEmpty)
@@ -425,6 +429,17 @@ private struct MovieBrowserInput: UIViewRepresentable {
             // Once the page owns the pending row, the push timeout must not
             // expose Cast just because the viewer hasn't pressed Down yet.
             presses.waitingTarget = input.ready && input.waitingForExtras ? self : nil
+            if presses.waitingTarget === self { loadingPress = presses }
+            if input.receded && !input.waitingForExtras && presses.loadingTarget === self {
+                // Keep the transfer protected through the focus update that
+                // removes the placeholder, even when there is no next row.
+                DispatchQueue.main.async { [weak self, weak presses] in
+                    guard let self, let presses, presses.loadingTarget === self,
+                          self.input?.waitingForExtras == false else { return }
+                    presses.stop()
+                }
+                return
+            }
             if !input.ready || input.opening || input.waitingForExtras || input.returning {
                 presses.onDown = { [weak self] in self?.consumeOpeningDownIfReady() }
                 presses.onUp = { [weak self, weak presses] in
@@ -471,6 +486,9 @@ private struct MovieBrowserInput: UIViewRepresentable {
             moveGeneration &+= 1
             NotificationCenter.default.removeObserver(self)
             guard window != nil else {
+                // NavigationStack can briefly detach the destination during
+                // a push. Only a claimed loading card ends the handoff here.
+                if loadingPress?.waitingTarget === self { loadingPress?.waitingTarget = nil }
                 if loadingPress?.loadingTarget === self { loadingPress?.stop() }
                 return
             }

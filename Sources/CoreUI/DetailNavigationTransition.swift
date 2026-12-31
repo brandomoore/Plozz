@@ -1795,7 +1795,11 @@ package final class MovieOpeningPress: UIGestureRecognizer {
     package private(set) var pendingDown = false
     package var onDown: (() -> Void)?
     package var onUp: (() -> Void)?
-    package weak var waitingTarget: UIView?
+    package weak var waitingTarget: UIView? {
+        didSet {
+            if oldValue != nil && waitingTarget == nil && view != nil { expireIfUnclaimed() }
+        }
+    }
     package weak var loadingTarget: UIView?
     package var onStop: (() -> Void)? {
         didSet {
@@ -1867,11 +1871,11 @@ package final class MovieOpeningPress: UIGestureRecognizer {
         expiry = nil
         NotificationCenter.default.removeObserver(self, name: UIApplication.willResignActiveNotification, object: nil)
         pendingDown = false
-        waitingTarget = nil
         loadingTarget = nil
         onDown = nil
         onUp = nil
         view?.removeGestureRecognizer(self)
+        waitingTarget = nil
         onStop?()
         onStop = nil
     }

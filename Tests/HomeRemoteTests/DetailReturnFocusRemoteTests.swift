@@ -148,12 +148,12 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             }
             Thread.sleep(forTimeInterval: 2.6)
             assertSeriesRowFocused("Official Trailer", in: app)
-            assertSeriesFocusVisible(in: app)
+            assertSeriesFocusVisible(in: app, checkImmediately: true)
             let heading = app.staticTexts["Extras"].frame.minY
             XCTAssertTrue((240...300).contains(heading), "Down after \(delay)s: \(heading)")
             XCUIRemote.shared.press(.down)
             assertSeriesRowFocused("Character", in: app)
-            assertSeriesFocusVisible(in: app)
+            assertSeriesFocusVisible(in: app, checkImmediately: true)
         }
     }
 
@@ -176,7 +176,7 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             } else {
                 assertSeriesRowFocused("Official Trailer", in: app)
             }
-            assertSeriesFocusVisible(in: app)
+            assertSeriesFocusVisible(in: app, checkImmediately: true)
         }
     }
 
@@ -591,9 +591,9 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
     }
 
     private func assertSeriesFocusVisible(
-        in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+        in app: XCUIApplication, checkImmediately: Bool = false, file: StaticString = #filePath, line: UInt = #line
     ) {
-        let visible = NSPredicate { _, _ in
+        func focusIsVisible() -> Bool {
             guard let root = try? app.snapshot() else { return false }
             var nodes = [root]
             while let node = nodes.popLast() {
@@ -602,6 +602,10 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             }
             return false
         }
+        // A single snapshot of a large detail tree can occupy most of the
+        // predicate wait. Check the current frame before scheduling retries.
+        if checkImmediately && focusIsVisible() { return }
+        let visible = NSPredicate { _, _ in focusIsVisible() }
         XCTAssertEqual(XCTWaiter.wait(
             for: [XCTNSPredicateExpectation(predicate: visible, object: nil)], timeout: 3
         ), .completed, "The focused row must come fully onscreen.", file: file, line: line)
