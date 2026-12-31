@@ -6,6 +6,7 @@ import AVFoundation
 import os
 import XCTest
 @testable import EnginePlozzigen
+import EngineTransport
 @testable import TestSupportNetworking
 
 final class AetherReleaseIntegrationTests: XCTestCase {
@@ -39,7 +40,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         defer { engine.stop() }
         engine.configureLiveOutput(.init(isAudible: false))
 
-        // Identical AAC in two containers isolates native playback from local decoding.
+        // Live MP4 requires fragments. Both containers carry the same AAC packets.
         for ext in ["m4a", "mka"] {
             let file = try XCTUnwrap(Bundle.module.url(forResource: "radio-boost", withExtension: ext, subdirectory: "Fixtures"))
             let audio = try Data(contentsOf: file)
@@ -1744,15 +1745,26 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         }
     }
 
-    func testFELConversionRequiresHostOptInAndPreservesMELWhenOff() {
+    func testProfile7ModesAreIndependentOfHDR10PlusConversion() {
         XCTAssertTrue(AetherEngine.OptionalComponent.dolbyVisionFelCurves.isBuiltIn)
-        let enabled = PlozzigenVideoEngine.onDemandLoadOptions(dolbyVisionFELConversion: true)
-        XCTAssertEqual(enabled.dolbyVisionHandling, .profile7KnownLayers)
-        XCTAssertTrue(enabled.foldsDolbyVisionFEL)
-        XCTAssertFalse(enabled.preferDualLayerDolbyVision)
-        let disabled = PlozzigenVideoEngine.onDemandLoadOptions(dolbyVisionFELConversion: false)
-        XCTAssertEqual(disabled.dolbyVisionHandling, .profile7MELOnly)
-        XCTAssertFalse(disabled.foldsDolbyVisionFEL)
+        XCTAssertFalse(AetherEngine.OptionalComponent.dualLayerDolbyVision.isBuiltIn)
+        var options = PlozzigenVideoEngine.onDemandLoadOptions()
+        for convert in [true, false] {
+            for mode in DolbyVisionProfile7Mode.allCases {
+                options.applyDolbyVision(mode, convertHDR10Plus: convert)
+                XCTAssertEqual(options.convertsHDR10PlusToDolbyVision, convert)
+                XCTAssertEqual(options.foldsDolbyVisionFEL, mode == .felCurves)
+                XCTAssertFalse(options.preferDualLayerDolbyVision)
+                switch mode {
+                case .felCurves: XCTAssertEqual(options.dolbyVisionHandling, .profile7KnownLayers)
+                case .standard: XCTAssertEqual(options.dolbyVisionHandling, .automatic)
+                case .hdr10: XCTAssertEqual(options.dolbyVisionHandling, .baseLayerOnlyForProfile7)
+                }
+            }
+        }
+        options.audioBitstreamPassthroughCodecs = [.ac3]
+        options.applyDolbyVision(.standard, convertHDR10Plus: true)
+        XCTAssertFalse(options.convertsHDR10PlusToDolbyVision)
     }
 
     @MainActor
@@ -1763,10 +1775,10 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             item: MediaItem(id: "fel", title: "FEL fixture", kind: .movie),
             streamURL: URL(string: "https://media.example/movie.mkv")!
         )
-        request.dolbyVisionFELConversion = true
+        request.dolbyVisionProfile7 = .felCurves
         XCTAssertTrue(engine.onDemandLoadOptions(for: request).foldsDolbyVisionFEL)
         request.externalAudioURL = URL(string: "https://media.example/audio.m4a")!
-        XCTAssertFalse(PlozzigenVideoEngine.supportsFELConversion(for: request))
+        XCTAssertFalse(request.supportsDolbyVisionConversion)
         XCTAssertFalse(engine.onDemandLoadOptions(for: request).foldsDolbyVisionFEL)
         request.externalAudioURL = nil
         request.suppressOrdinaryWatchReporting = true
@@ -1807,7 +1819,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testResolvedEngineAndSourceCreditIdentifyPinnedReleaseIntegration() throws {
-        XCTAssertEqual(AetherEngine.version, "7.84.0")
+        XCTAssertEqual(AetherEngine.version, "8.0.0")
         XCTAssertTrue(PlozzigenVideoEngine.onDemandLoadOptions().readsContainerAttachmentsAtOpen)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).readsContainerAttachmentsAtOpen)
         let credit = try XCTUnwrap(PlozzAttributions.entries.first { $0.title == "AetherEngine" })

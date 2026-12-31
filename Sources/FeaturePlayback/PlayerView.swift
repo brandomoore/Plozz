@@ -390,7 +390,7 @@ public struct PlayerView: View {
                 selectSubtitle: { viewModel.selectSubtitleOption(id: $0) },
                 selectSecondarySubtitle: { viewModel.selectSecondarySubtitleOption(id: $0) },
                 setPlaybackSpeed: { viewModel.setPlaybackSpeed($0) },
-                setDolbyVisionFELConversion: { viewModel.setDolbyVisionFELConversion($0) },
+                setDolbyVisionProfile7: { viewModel.setDolbyVisionProfile7($0) },
                 setVideoUpscaling: { viewModel.setVideoUpscaling($0) },
                 setAudioDelay: { viewModel.setAudioDelay($0) },
                 setVolumeBoost: { viewModel.setVolumeBoost($0, replacingSpatialAudio: $1) },

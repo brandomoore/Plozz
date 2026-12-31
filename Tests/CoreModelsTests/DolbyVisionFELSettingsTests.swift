@@ -3,17 +3,27 @@ import XCTest
 
 final class DolbyVisionFELSettingsTests: XCTestCase {
     @MainActor
-    func testConversionDefaultsOnAndExplicitOffIsProfileScoped() throws {
+    func testProfile7DefaultsToCurvesAndSelectionIsProfileScoped() throws {
         let suite = "fel-conversion-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let primary = PlaybackSettingsStore(defaults: defaults)
         let guest = PlaybackSettingsStore(defaults: defaults, namespace: "guest")
-        XCTAssertTrue(primary.load().dolbyVisionFELConversion)
+        XCTAssertEqual(primary.load().dolbyVisionProfile7, .felCurves)
         let model = PlaybackSettingsModel(store: primary)
-        model.settings.dolbyVisionFELConversion = false
-        XCTAssertFalse(primary.load().dolbyVisionFELConversion)
-        XCTAssertTrue(guest.load().dolbyVisionFELConversion)
+        model.settings.dolbyVisionProfile7 = .standard
+        XCTAssertEqual(primary.load().dolbyVisionProfile7, .standard)
+        XCTAssertEqual(guest.load().dolbyVisionProfile7, .felCurves)
+    }
+
+    func testLegacyFELToggleMigratesWithoutOverridingNewMode() throws {
+        for enabled in [true, false] {
+            let payload = Data("{\"dolbyVisionFELConversion\":\(enabled)}".utf8)
+            let settings = try JSONDecoder().decode(PlaybackSettings.self, from: payload)
+            XCTAssertEqual(settings.dolbyVisionProfile7, enabled ? .felCurves : .hdr10)
+        }
+        let both = Data(#"{"dolbyVisionFELConversion":true,"dolbyVisionProfile7":"standard"}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(PlaybackSettings.self, from: both).dolbyVisionProfile7, .standard)
     }
 
     func testRetiredFELPreferenceIsIgnoredAndNotWrittenBack() throws {

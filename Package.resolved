@@ -1,21 +1,21 @@
 {
-  "originHash" : "0594b9c85b40cad7d395bd6ff8c3b3f33020a17d9ba7b0e6161f70d4954b0d3f",
+  "originHash" : "097176bd69689e5ceb5c5090e9519ee21e43d8763c0b90f970d22e04fc0c635e",
   "pins" : [
     {
       "identity" : "aetherengine",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/brandomoore/AetherEngine",
       "state" : {
-        "revision" : "5dbd2ea54d2a33d53a3bc9bde440ab1509c34889"
+        "revision" : "f9bd574606d80a753a5c731342c781aabe5f10ea"
       }
     },
     {
-      "identity" : "ffmpegbuild",
+      "identity" : "ffmpegbuild-spm",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/superuser404notfound/FFmpegBuild",
+      "location" : "https://github.com/superuser404notfound/FFmpegBuild-SPM",
       "state" : {
-        "revision" : "1640e724dd7502ce0daf02fb57d1bf630a2f8055",
-        "version" : "4.2.0"
+        "revision" : "804de5f59c7eb51a49aeb2e1188919974cbc7b05",
+        "version" : "4.5.0"
       }
     },
     {
@@ -23,8 +23,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/superuser404notfound/LibDovi",
       "state" : {
-        "revision" : "caff700968700467c089a3f38c8b4180620518b5",
-        "version" : "2.2.0"
+        "revision" : "3d77238a9be6d07d1a27c1b6bc8080e10bb3cbf7",
+        "version" : "2.4.0"
       }
     },
     {
