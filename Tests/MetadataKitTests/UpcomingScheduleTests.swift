@@ -197,6 +197,181 @@ final class UpcomingScheduleTests: XCTestCase {
         }
     }
 
+    func testAnimeCalendarFollowsOnlySeriesSequelsWithoutRetargetingTheShow() async throws {
+        let client = try CalendarListingFixture(mediaJSON: """
+        {"id":42,"relations":{"edges":[
+          {"relationType":"SIDE_STORY","node":{"id":43,"type":"ANIME","format":"TV","status":"RELEASING","nextAiringEpisode":{"airingAt":1900000000,"episode":7}}},
+          {"relationType":"SEQUEL","node":{"id":44,"type":"ANIME","format":"MOVIE","status":"NOT_YET_RELEASED","nextAiringEpisode":{"airingAt":1900000000,"episode":1}}},
+          {"relationType":"SEQUEL","node":{"id":45,"type":"ANIME","format":"TV","status":"NOT_YET_RELEASED","nextAiringEpisode":{"id":501,"airingAt":1900000060,"episode":1}}}
+        ]}}
+        """)
+        let pipeline = MetadataEnrichmentPipeline(
+            providers: calendarProviders(client),
+            config: MetadataEnrichmentConfig(order: [.anilist, .tvmaze], usesGlobalOrder: true)
+        )
+        let detail = await pipeline.enrich(calendarQuery, requesting: [.nextAiringEpisode], tier: .foregroundFill)
+        XCTAssertNil(detail.upcomingEpisode)
+        let episodes = try await SeriesScheduleResolver(pipeline: pipeline).calendarEpisodes(
+            for: calendarQuery, in: DateInterval(start: day, duration: 86_400)
+        )
+        XCTAssertEqual(episodes.map(\.airDate), [day.addingTimeInterval(60)])
+        let premiere = try XCTUnwrap(episodes.first)
+        XCTAssertEqual(premiere.seriesIdentity, .external(source: "anilist", value: "42"))
+        XCTAssertEqual(premiere.sourceURL?.lastPathComponent, "45")
+        XCTAssertNil(premiere.seasonNumber)
+        XCTAssertNil(premiere.absoluteEpisodeNumber)
+        XCTAssertEqual(premiere.episodeNumber, 1)
+        let show = MediaItem(id: "library", title: "Show", kind: .series, providerIDs: ["AniList": "42"])
+        var releases = UpcomingReleaseBuilder.episodes(episodes, for: show)
+        let previous = MediaItem(id: "previous", title: "Episode", kind: .episode, seasonNumber: 1, episodeNumber: 1)
+        releases[0].excludeFromHome(EpisodePresenceIndex(ownedEpisodes: [previous]))
+        let home = UpcomingHomeReleases(releases, now: day)
+        XCTAssertEqual(home.releases(including: [.seasonPremieres]).map(\.item), [show])
+        XCTAssertTrue(home.releases(including: [.seriesPremieres]).isEmpty)
+
+        let saved = MediaItem(id: "saved", title: "Show II", kind: .series, providerIDs: ["AniList": "45"])
+        let direct = try CalendarListingFixture(mediaJSON: """
+        {"id":45,"nextAiringEpisode":{"id":501,"airingAt":1900000060,"episode":1},
+         "relations":{"edges":[{"relationType":"PREQUEL","node":{"id":42,"type":"ANIME","format":"TV"}}]}}
+        """)
+        let directResolver = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(
+            providers: calendarProviders(direct)
+        ))
+        let savedEpisodes = try await directResolver.calendarEpisodes(for: MetadataQuery(saved), in: .init(start: day, duration: 86_400))
+        let watchlist = UpcomingReleaseBuilder.episodes(savedEpisodes, for: saved, interests: [.watchlist])
+        for input in [releases + watchlist, watchlist + releases] {
+            let merged = UpcomingReleaseBuilder.merging(input)
+            XCTAssertEqual(merged.map(\.item), [show])
+            XCTAssertEqual(merged.first?.interests, [.watching, .watchlist])
+            XCTAssertEqual(merged.first?.titleKey, UpcomingRelease.titleKey(for: show))
+        }
+    }
+
+    func testAnimeCalendarTraversesFinishedSeasonsButStopsAtAmbiguousSequels() async throws {
+        let first = #"{"id":42,"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":43,"type":"ANIME","format":"TV","status":"FINISHED"}}]}}"#
+        let airing = #"{"relationType":"SEQUEL","node":{"id":44,"type":"ANIME","format":"ONA","status":"RELEASING","nextAiringEpisode":{"airingAt":1900000000,"episode":3}}}"#
+        let branch = #"{"relationType":"SEQUEL","node":{"id":42,"type":"ANIME","format":"TV","status":"FINISHED"}}"#
+        for (edges, expected) in [(airing, [3]), ("\(airing),\(branch)", []), (branch, [])] {
+            let client = try CalendarListingFixture(
+                mediaJSON: first, linkedJSON: #"{"id":43,"relations":{"edges":[\#(edges)]}}"#
+            )
+            let resolver = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(
+                providers: [AniListEnrichmentProvider(client: client)]
+            ))
+            let result = try await resolver.calendarEpisodes(for: calendarQuery, in: .init(start: day, duration: 60))
+            XCTAssertEqual(result.compactMap(\.episodeNumber), expected)
+        }
+    }
+
+    func testCancelledSequelLookupDoesNotTripTheBreakerOrCacheAnEmptySeason() async throws {
+        let client = try CalendarListingFixture(
+            mediaJSON: #"{"id":42,"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":43,"type":"ANIME","format":"TV","status":"FINISHED"}}]}}"#,
+            linkedJSON: #"{"id":43,"relations":{"edges":[{"relationType":"SEQUEL","node":{"id":44,"type":"ANIME","format":"TV","status":"RELEASING","nextAiringEpisode":{"id":501,"airingAt":1900000000,"episode":2}}}]}}"#
+        )
+        let breaker = ProviderCircuitBreaker(policy: .init(failureThreshold: 1))
+        let resolver = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(providers: [
+            ResilientEnrichmentProvider(
+                base: AniListEnrichmentProvider(client: client), breaker: breaker, cache: ProviderResultCache()
+            )
+        ]))
+        let query = calendarQuery
+        let interval = DateInterval(start: day, duration: 86_400)
+        await client.cancelNextLinkedFetch()
+        let cancelled = Task { try await resolver.calendarEpisodes(for: query, in: interval) }
+        do {
+            _ = try await cancelled.value
+            XCTFail("Cancellation is not an empty schedule")
+        } catch is CancellationError {}
+        let retried = try await resolver.calendarEpisodes(for: query, in: interval)
+        XCTAssertEqual(retried.map(\.episodeNumber), [2])
+    }
+
+    func testSplitSeasonBroadcastRetainsListingNumbersAndMergesBothInterests() async throws {
+        let media = """
+        {"id":42,"nextAiringEpisode":{"id":501,"airingAt":1900000000,"episode":1},"relations":{"edges":[
+          {"relationType":"PREQUEL","node":{"id":41,"type":"ANIME","format":"TV"}}
+        ]}}
+        """
+        let show = MediaItem(id: "library", title: "Show", kind: .series, providerIDs: ["Tvdb": "42"])
+        let saved = MediaItem(id: "saved", title: "Show II", kind: .series, providerIDs: ["AniList": "42"])
+        let interval = DateInterval(start: day.addingTimeInterval(-86_400), duration: 10 * 86_400)
+        let direct = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(providers: [
+            AniListEnrichmentProvider(client: try CalendarListingFixture(mediaJSON: media))
+        ]))
+        let episodes = try await direct.calendarEpisodes(for: calendarQuery, in: interval)
+        let watchlist = UpcomingReleaseBuilder.episodes(episodes, for: saved, interests: [.watchlist])
+        for (precision, offset) in [(AirDatePrecision.dateOnly, -9 * 3600), (.dateOnly, 6 * 3600),
+                                    (.dateAndTime, 0), (.dateAndTime, 61 * 60)] {
+            let date = day.addingTimeInterval(TimeInterval(offset))
+            let client = try CalendarListingFixture(mediaJSON: media, listing: [
+                .init(seasonNumber: 3, episodeNumber: 13, airDate: date, datePrecision: precision),
+                .init(seasonNumber: 3, episodeNumber: 14, airDate: date.addingTimeInterval(7 * 86_400), datePrecision: precision),
+            ])
+            let resolver = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(
+                providers: calendarProviders(client),
+                config: MetadataEnrichmentConfig(order: [.anilist, .tvmaze], usesGlobalOrder: true)
+            ))
+            let listing = try await resolver.calendarEpisodes(for: calendarQuery, in: interval)
+            XCTAssertEqual(listing.map(\.episodeNumber), [13, 14])
+            let watching = UpcomingReleaseBuilder.episodes(listing, for: show)
+            for input in [watchlist + watching, watching + watchlist] {
+                let merged = UpcomingReleaseBuilder.merging(input)
+                XCTAssertEqual(merged.map(\.item), [show, show])
+                XCTAssertEqual(merged.map(\.interests), [[.watching, .watchlist], [.watching]])
+                XCTAssertEqual(merged.flatMap(\.episodes), listing)
+            }
+        }
+    }
+
+    func testOnlyAnIsolatedTentativeSeasonOpenerMovesToTheAnnouncedAiring() throws {
+        let date = day.addingTimeInterval(7 * 86_400)
+        var airing = UpcomingEpisode(
+            seriesIdentity: .external(source: "anilist", value: "42"), episodeNumber: 1, airDate: date,
+            datePrecision: .dateAndTime, source: .anilist, refreshedAt: day.addingTimeInterval(-86_400)
+        )
+        airing.aniListAiringID = 501
+        let opener = UpcomingEpisode(
+            seriesIdentity: .external(source: "tvdb", value: "10"), seasonNumber: 3, episodeNumber: 1,
+            airDate: day, datePrecision: .dateOnly, source: .tvdb, refreshedAt: airing.refreshedAt
+        )
+        var listing = MetadataEnrichment(upcomingEpisodes: [opener])
+        listing.calendarScheduleComplete = true
+        var result = MetadataEnrichment(upcomingEpisode: airing)
+        result.fillMissing(from: listing)
+        XCTAssertEqual(result.upcomingEpisodes.map(\.airDate), [date])
+        XCTAssertEqual(result.upcomingEpisode?.seasonNumber, 3)
+
+        airing.refreshedAt = day.addingTimeInterval(86_400)
+        var later = MetadataEnrichment(upcomingEpisode: airing)
+        later.fillMissing(from: listing)
+        XCTAssertEqual(later.upcomingEpisodes.map(\.airDate), [day, date])
+    }
+
+    func testAnimeListingKeepsHistoryAndUsesSeasonNumbersWithoutDuplicatingTheBroadcast() async throws {
+        for (offset, expected) in [(-2, [MetadataSource.tvmaze, .anilist]), (0, [.tvmaze]), (1, [.tvmaze])] {
+            let client = try CalendarListingFixture(
+                mediaJSON: """
+                {"id":42,"nextAiringEpisode":{"id":501,"airingAt":1900000000,"episode":1},"relations":{"edges":[
+                  {"relationType":"PREQUEL","node":{"id":41,"type":"ANIME","format":"TV"}}
+                ]}}
+                """,
+                listing: [.init(seasonNumber: offset < 0 ? 1 : 2, episodeNumber: offset < 0 ? 12 : 1,
+                                airDate: day.addingTimeInterval(Double(offset) * 86_400),
+                                datePrecision: .dateOnly)]
+            )
+            let resolver = SeriesScheduleResolver(pipeline: MetadataEnrichmentPipeline(
+                providers: calendarProviders(client),
+                config: MetadataEnrichmentConfig(order: [.anilist, .tvmaze], usesGlobalOrder: true)
+            ))
+            let result = try await resolver.calendarEpisodes(
+                for: calendarQuery, in: .init(start: day.addingTimeInterval(-172_800), duration: 4 * 86_400)
+            )
+            XCTAssertEqual(result.map(\.source), expected)
+            XCTAssertEqual(result.last?.episodeNumber, 1)
+            XCTAssertNil(result.last?.absoluteEpisodeNumber)
+        }
+    }
+
     func testSingleNextEpisodeRemainsUsableWithoutAFullCalendarProvider() async throws {
         let client = try CalendarListingFixture(
             mediaJSON: #"{"id":42,"nextAiringEpisode":{"airingAt":1900000000,"episode":1}}"#
@@ -304,18 +479,24 @@ private struct CalendarScheduleFixture: MetadataEnrichmentProvider {
 
 private actor CalendarListingFixture: TVmazeEnriching, TVDBEnriching, AniListEnriching {
     private var available = true
+    private var cancelLinked = false
     private let media: AniListArtworkProvider.Media
+    private let linked: AniListArtworkProvider.Media?
+    private let listing: [ProviderNextEpisode]
     private(set) var calls = 0
 
-    init(mediaJSON: String = #"{"id":42}"#) throws {
+    init(mediaJSON: String = #"{"id":42}"#, linkedJSON: String? = nil, listing: [ProviderNextEpisode] = []) throws {
         media = try JSONDecoder().decode(AniListArtworkProvider.Media.self, from: Data(mediaJSON.utf8))
+        linked = try linkedJSON.map { try JSONDecoder().decode(AniListArtworkProvider.Media.self, from: Data($0.utf8)) }
+        self.listing = listing
     }
 
     func setAvailable(_ available: Bool) { self.available = available }
+    func cancelNextLinkedFetch() { cancelLinked = true }
 
     func upcomingEpisodes(_ query: MetadataQuery, limit: Int) async -> TVmazeUpcoming? {
         calls += 1
-        return available ? TVmazeUpcoming(showID: 42, episodes: []) : nil
+        return available ? TVmazeUpcoming(showID: 42, episodes: listing) : nil
     }
 
     func upcomingEpisodes(byTVDBID id: String, limit: Int) async -> TVDBUpcomingSchedule? {
@@ -325,6 +506,14 @@ private actor CalendarListingFixture: TVmazeEnriching, TVDBEnriching, AniListEnr
 
     func fetchMedia(for query: MetadataQuery) async -> AniListArtworkProvider.Media? {
         calls += 1
+        if query.animeIDs.anilist == 43 {
+            if cancelLinked {
+                cancelLinked = false
+                withUnsafeCurrentTask { $0?.cancel() }
+                return nil
+            }
+            return linked
+        }
         return available ? media : nil
     }
 

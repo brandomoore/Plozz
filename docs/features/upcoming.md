@@ -59,6 +59,10 @@ season openers **and movies**. Choose **Shows** too for openers alone.
 **Hide watched movies** doesn't hide episodes. Calendar filters don't
 change your Home rows.
 
+For anime, Upcoming follows dated seasons linked as sequels on AniList.
+You can keep following the original show even if the next season has
+its own listing. A side story or film doesn't count as a new season.
+
 Movies appear once, on the first announced digital release in the
 device's region. A cinema or disc date isn't a substitute. Without a
 region or a matching digital date, a saved movie may have no entry.

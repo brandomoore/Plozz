@@ -292,7 +292,9 @@ public struct AniListEnrichmentProvider: MetadataEnrichmentProvider {
     public func enrich(_ query: MetadataQuery, missing: Set<MetadataField>) async -> MetadataEnrichment {
         guard query.contentType == .anime else { return MetadataEnrichment() }
         var out = MetadataEnrichment()
-        guard let media = await client.fetchMedia(for: query) else {
+        let response = await client.fetchMedia(for: query)
+        guard !Task.isCancelled else { return out }
+        guard let media = response else {
             if missing.contains(.nextAiringEpisode), query.scheduleStartDate != nil {
                 out.calendarScheduleAvailable = false
             }
@@ -318,23 +320,67 @@ public struct AniListEnrichmentProvider: MetadataEnrichmentProvider {
                 out.backdropCandidates = [SourcedValue(value: url, source: .anilist, sourceURL: sourceURL)]
             }
         }
-        if missing.contains(.nextAiringEpisode), query.scheduleStartDate != nil {
-            out.calendarScheduleAvailable = true
-        }
-        if missing.contains(.nextAiringEpisode), let anilistID = media.id,
-           let schedule = media.nextAiringEpisode,
-           let airingAt = schedule.airingAt {
-            out.upcomingEpisode = ProviderNextEpisode(
-                absoluteEpisodeNumber: schedule.episode,
-                airDate: Date(timeIntervalSince1970: TimeInterval(airingAt)),
-                datePrecision: .dateAndTime,
-                sourceURL: sourceURL
-            ).upcomingEpisode(
-                seriesIdentity: .external(source: "anilist", value: String(anilistID)),
-                source: .anilist,
-                refreshedAt: Date()
+        guard missing.contains(.nextAiringEpisode), let anilistID = media.id else { return out }
+        if query.scheduleStartDate != nil { out.calendarScheduleAvailable = true }
+        do {
+            out.upcomingEpisode = try await nextEpisode(
+                for: media, id: anilistID, calendarStart: query.scheduleStartDate
             )
+        } catch is CancellationError {
+            return MetadataEnrichment()
+        } catch {
+            out.calendarScheduleAvailable = false
         }
         return out
+    }
+
+    private func nextEpisode(
+        for media: AniListArtworkProvider.Media, id anilistID: Int, calendarStart: Date?
+    ) async throws -> UpcomingEpisode? {
+        var schedule = media.nextAiringEpisode
+        var mediaID = anilistID
+        if let start = calendarStart, schedule == nil {
+            var current = media
+            var visited = Set([anilistID])
+            let maximumHops = 3
+            for hop in 1...maximumHops {
+                try Task.checkCancellation()
+                guard let sequels = current.relations?.series("SEQUEL"), sequels.count == 1,
+                      let sequel = sequels.first, visited.insert(sequel.id).inserted else { return nil }
+                if let airing = sequel.nextAiringEpisode {
+                    guard sequel.status == "RELEASING" || sequel.status == "NOT_YET_RELEASED" else { return nil }
+                    schedule = airing
+                    mediaID = sequel.id
+                    break
+                }
+                guard sequel.status == "FINISHED", hop < maximumHops else { return nil }
+                let next = MetadataQuery(
+                    contentType: .anime, kind: .series, title: "", alternateTitle: nil, year: nil,
+                    seasonNumber: nil, episodeNumber: nil, animeIDs: AnimeIDs(anilist: sequel.id),
+                    providerIDs: ["AniList": String(sequel.id)], scheduleStartDate: start
+                )
+                let response = await client.fetchMedia(for: next)
+                try Task.checkCancellation()
+                guard let linked = response, linked.id == sequel.id else {
+                    throw AppError.invalidResponse
+                }
+                current = linked
+            }
+        }
+        guard let schedule, let airingAt = schedule.airingAt else { return nil }
+        let returning = calendarStart != nil
+            && (mediaID != anilistID || media.relations?.series("PREQUEL").isEmpty == false)
+        var episode = UpcomingEpisode(
+            seriesIdentity: .external(source: "anilist", value: String(anilistID)),
+            episodeNumber: returning ? schedule.episode : nil,
+            absoluteEpisodeNumber: returning ? nil : schedule.episode,
+            airDate: Date(timeIntervalSince1970: TimeInterval(airingAt)),
+            datePrecision: .dateAndTime,
+            source: .anilist,
+            sourceURL: URL(string: "https://anilist.co/anime/\(mediaID)"),
+            refreshedAt: Date()
+        )
+        if calendarStart != nil, let id = schedule.id, id > 0 { episode.aniListAiringID = id }
+        return episode
     }
 }

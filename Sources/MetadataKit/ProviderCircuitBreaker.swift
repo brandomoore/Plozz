@@ -57,6 +57,7 @@ public actor ProviderCircuitBreaker {
     @discardableResult
     public func record(_ health: ProviderHealth) -> Bool {
         probeInFlight = false
+        guard !Task.isCancelled else { return false }
         switch health {
         case .ok, .empty:
             let wasOpen = openUntil != nil

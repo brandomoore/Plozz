@@ -125,7 +125,9 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
                 comment: "Count of episodes released together on one day in Upcoming."
             )
         }
-        if let number = episodes.first?.absoluteEpisodeNumber { return "Episode \(number)" }
+        if let number = episodes.first?.episodeNumber ?? episodes.first?.absoluteEpisodeNumber {
+            return "Episode \(number)"
+        }
         return "New episode"
     }
 
@@ -134,8 +136,9 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
             if episode.absoluteEpisodeNumber == 1 || (episode.episodeNumber == 1 && episode.seasonNumber == 1) {
                 return "Series premiere"
             }
-            if episode.episodeNumber == 1, let season = episode.seasonNumber, season > 1 {
-                return "Season \(season) premiere"
+            if episode.episodeNumber == 1 {
+                if let season = episode.seasonNumber, season > 1 { return "Season \(season) premiere" }
+                if episode.seasonNumber == nil { return "Premiere" }
             }
         }
         guard kind == .episode, let season = episodes.first?.seasonNumber else { return subtitle }
@@ -205,10 +208,22 @@ public struct UpcomingFilters: Equatable, Codable, Sendable {
 public enum UpcomingReleaseBuilder {
     public static func merging(_ releases: [UpcomingRelease]) -> [UpcomingRelease] {
         var merged: [String: UpcomingRelease] = [:]
+        var broadcastKeys: [String: String] = [:]
         for release in releases {
-            let key = release.kind == .digital ? "\(release.titleKey)|digital" : release.id
+            if release.episodes.count == 1, let airing = release.episodes.first?.aniListAiringID {
+                broadcastKeys[release.id] = "anilist-airing:\(airing)"
+            }
+        }
+        for release in releases {
+            let key = release.kind == .digital ? "\(release.titleKey)|digital" : broadcastKeys[release.id] ?? release.id
             if var existing = merged[key] {
                 if !existing.interests.contains(.watching), release.interests.contains(.watching) {
+                    if release.kind == .episode, release.id != existing.id {
+                        var watched = release
+                        watched.interests.formUnion(existing.interests)
+                        merged[key] = watched
+                        continue
+                    }
                     existing.item = release.item
                 }
                 existing.interests.formUnion(release.interests)

@@ -119,8 +119,7 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
         if !backdropCandidates.isEmpty {
             fields.formUnion([.backdropURL, .homeHero, .detailBackdrop])
         }
-        // AniList's next episode has an absolute number but no season. Keep the schedule
-        // request open for a provider that can place episodes in a season.
+        // A single next episode isn't a complete calendar.
         if !upcomingEpisodes.isEmpty || calendarScheduleComplete == true { fields.insert(.nextAiringEpisode) }
         if cast != nil { fields.insert(.cast) }
         if directors != nil { fields.insert(.directors) }
@@ -176,7 +175,10 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
             if other.calendarScheduleComplete == true, calendarScheduleComplete != true {
                 calendarScheduleComplete = true
                 upcomingEpisodes = other.upcomingEpisodes
-                upcomingEpisode = other.upcomingEpisode
+                if let airing = upcomingEpisode, let id = airing.aniListAiringID {
+                    reconcileBroadcast(airing, id: id)
+                }
+                upcomingEpisode = upcomingEpisodes.first ?? other.upcomingEpisode
                 cadence = other.cadence
             } else if !other.upcomingEpisodes.isEmpty, upcomingEpisodes.isEmpty {
                 upcomingEpisodes = other.upcomingEpisodes
@@ -192,6 +194,39 @@ public struct MetadataEnrichment: Sendable, Equatable, Codable {
            !other.backdropCandidates.isEmpty {
             backdropCandidates = other.backdropCandidates
         }
+    }
+
+    private mutating func reconcileBroadcast(_ airing: UpcomingEpisode, id: Int) {
+        let episodes = upcomingEpisodes
+        func distance(_ index: Int) -> TimeInterval {
+            abs(episodes[index].airDate.timeIntervalSince(airing.airDate))
+        }
+        // A split season can restart numbering on AniList alone.
+        let number = airing.episodeNumber ?? airing.absoluteEpisodeNumber
+        let nearby = episodes.indices.filter { distance($0) <= 36 * 3600 }
+        let numbered = nearby.filter { number != nil && episodes[$0].episodeNumber == number }
+        let broadcasts = nearby.filter { index in
+            let tolerance: TimeInterval = episodes[index].datePrecision == .dateOnly ? 24 * 3600 : 2 * 3600
+            return distance(index) < tolerance
+        }
+        if let match = numbered.min(by: { distance($0) < distance($1) })
+            ?? (broadcasts.count == 1 ? broadcasts.first : nil) {
+            upcomingEpisodes[match].aniListAiringID = id
+            return
+        }
+        // A tentative premiere can move by a week.
+        if airing.episodeNumber == 1, let last = episodes.last,
+           last.episodeNumber == 1, (last.seasonNumber ?? 0) > 1, last.datePrecision == .dateOnly,
+           last.airDate > airing.refreshedAt, last.airDate < airing.airDate,
+           airing.airDate.timeIntervalSince(last.airDate) < 8 * 86_400,
+           episodes.dropLast().allSatisfy({ $0.airDate < airing.refreshedAt }) {
+            var premiere = airing
+            premiere.seasonNumber = last.seasonNumber
+            upcomingEpisodes[episodes.count - 1] = premiere
+            return
+        }
+        let index = upcomingEpisodes.firstIndex { $0.airDate > airing.airDate } ?? upcomingEpisodes.endIndex
+        upcomingEpisodes.insert(airing, at: index)
     }
 
     private func fill<Value>(

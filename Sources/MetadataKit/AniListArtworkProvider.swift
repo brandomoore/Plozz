@@ -28,6 +28,14 @@ public struct AniListArtworkProvider: ArtworkProvider {
     }
 
     public func fetchMedia(for query: MetadataQuery) async -> Media? {
+        let relations = query.scheduleStartDate == nil ? "" : """
+            relations {
+              edges {
+                relationType
+                node { id type format status nextAiringEpisode { id airingAt episode } }
+              }
+            }
+        """
         let document = """
         query ($id: Int, $idMal: Int, $search: String) {
           Media(id: $id, idMal: $idMal, search: $search, type: ANIME) {
@@ -38,7 +46,8 @@ public struct AniListArtworkProvider: ArtworkProvider {
             coverImage { extraLarge large }
             title { romaji english native }
             synonyms
-            nextAiringEpisode { airingAt episode }
+            nextAiringEpisode { id airingAt episode }
+            \(relations)
           }
         }
         """
@@ -80,6 +89,33 @@ public struct AniListArtworkProvider: ArtworkProvider {
         public let title: Title?
         public let synonyms: [String]?
         public let nextAiringEpisode: AiringSchedule?
+        let relations: Relations?
+
+        struct Relations: Decodable, Sendable {
+            let edges: [Edge?]?
+
+            struct Edge: Decodable, Sendable {
+                let relationType: String?
+                let node: Node?
+            }
+
+            struct Node: Decodable, Sendable {
+                let id: Int
+                let type: String?
+                let format: String?
+                let status: String?
+                let nextAiringEpisode: AiringSchedule?
+            }
+
+            func series(_ relation: String) -> [Node] {
+                (edges ?? []).compactMap { edge in
+                    guard edge?.relationType == relation, let node = edge?.node,
+                          node.id > 0, node.type == "ANIME",
+                          ["TV", "TV_SHORT", "ONA"].contains(node.format) else { return nil }
+                    return node
+                }
+            }
+        }
 
         public init(
             id: Int?,
@@ -97,6 +133,7 @@ public struct AniListArtworkProvider: ArtworkProvider {
             self.bannerImage = bannerImage
             self.coverImage = coverImage
             self.nextAiringEpisode = nextAiringEpisode
+            self.relations = nil
             self.title = title
             self.synonyms = synonyms
         }
@@ -131,10 +168,12 @@ public struct AniListArtworkProvider: ArtworkProvider {
         /// AniList reports `airingAt` in Unix seconds and numbers episodes across the media
         /// entry, not within a season.
         public struct AiringSchedule: Decodable, Sendable {
+            let id: Int?
             public let airingAt: Int?
             public let episode: Int?
 
-            public init(airingAt: Int?, episode: Int?) {
+            public init(id: Int? = nil, airingAt: Int?, episode: Int?) {
+                self.id = id
                 self.airingAt = airingAt
                 self.episode = episode
             }
