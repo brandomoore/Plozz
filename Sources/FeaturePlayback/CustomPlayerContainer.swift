@@ -1193,7 +1193,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         // preview pause.
         if resumeAfterScrub, model.isPaused { actions.togglePlayPause() }
         model.isScrubbing = false
-        scrubPreviewCoordinator?.clear()
+        // The landed frame stays loaded for the next swipe; `isScrubbing` hides it now.
+        scrubPreviewCoordinator?.endSession()
         model.skipGesture.indicatorOnLeft = false
         if ScrubDiagnostics.forceScrubRefresh { engine.setScrubRefreshBoost(false) }
         scrubDiag.end("commit")
