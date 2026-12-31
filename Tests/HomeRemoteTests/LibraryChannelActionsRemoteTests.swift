@@ -23,6 +23,36 @@ final class LibraryChannelActionsRemoteTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Matching off"].waitForExistence(timeout: 5))
     }
 
+    func testBackClosesInfoThenControlsBeforeLeavingTheChannel() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--library-channel-actions", "--fullscreen", "--keep-controls"]
+        app.launch()
+        defer { app.terminate() }
+        let surface = app.buttons["live-channel-reveal-surface"]
+        let controls = app.buttons["library-channel-open-title"]
+        let guide = app.buttons["Watch channel"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 15))
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(controls.waitForExistence(timeout: 5))
+        for _ in 0..<5 where controls.isEnabled {
+            XCUIRemote.shared.press(.down)
+            _ = controls.wait(for: \.isEnabled, toEqual: false, timeout: 1)
+        }
+        XCTAssertFalse(controls.isEnabled, "The info card must be open")
+
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(controls.wait(for: \.isEnabled, toEqual: true, timeout: 5), "Back must return to the controls")
+
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(surface.waitForExistence(timeout: 3), "Back must close the controls, not the channel")
+        XCTAssertTrue(controls.waitForNonExistence(timeout: 3))
+        XCTAssertFalse(guide.exists)
+
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+    }
+
     private func exerciseNavigation(guide: Bool, movie: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")

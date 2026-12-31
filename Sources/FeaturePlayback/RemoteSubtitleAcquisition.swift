@@ -174,14 +174,14 @@ final class RemoteSubtitleAcquisition {
                 try Task.checkCancellation()
                 await MainActor.run { [weak self] in
                     guard !Task.isCancelled, let self, self.context == context, let host = self.host else { return }
-                    if var track {
-                        track.isHearingImpaired = track.isHearingImpaired || subtitle.isHearingImpaired
-                        let id = host.hotLoadDownloadedSubtitle(track, preferredLanguage: language, forced: subtitle.isForced)
-                        host.selectDownloadedSubtitle(id: id, userInitiated: true)
-                        host.setSubtitleDownloadState(.added)
-                    } else {
-                        host.setSubtitleDownloadState(.added)
+                    guard var track else {
+                        host.setSubtitleDownloadState(Self.failureState(RemoteSubtitleError.uncertainDownload))
+                        return
                     }
+                    track.isHearingImpaired = track.isHearingImpaired || subtitle.isHearingImpaired
+                    let id = host.hotLoadDownloadedSubtitle(track, preferredLanguage: language, forced: subtitle.isForced)
+                    host.selectDownloadedSubtitle(id: id, userInitiated: true)
+                    host.setSubtitleDownloadState(.added)
                 }
             } catch is CancellationError {
                 return

@@ -2952,6 +2952,49 @@ final class PlayerViewModelEOFTests: XCTestCase {
         XCTAssertEqual(reports.map(\.event.rawValue), ["start", "pause"])
     }
 
+    func testExpiredStreamAfterSleepReopensANewSessionAtTheSavedPositionStillPaused() async {
+        let (viewModel, engine, provider) = makeViewModel()
+        await viewModel.load()
+        engine.currentTime = 30
+        viewModel.didEnterBackground()
+        engine.currentTime = 0
+        engine.reloadError = .unauthorized
+
+        await viewModel.resumeAfterBackground()
+        for _ in 0..<500 where engine.loadCount < 2 || viewModel.phase != .ready {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+
+        XCTAssertEqual(viewModel.phase, .ready)
+        XCTAssertEqual(engine.loadCount, 2)
+        XCTAssertEqual(engine.reloadAfterForegroundCount, 1)
+        XCTAssertEqual(engine.currentTime, 30)
+        XCTAssertTrue(engine.isPaused)
+        XCTAssertTrue(viewModel.controls.isPaused)
+        let sessions = await provider.playbackInfoCallCount
+        XCTAssertEqual(sessions, 2)
+        await viewModel.stop()
+    }
+
+    func testExpiredStreamAfterSleepShowsTheErrorWhenANewSessionFailsToo() async {
+        let (viewModel, engine, provider) = makeViewModel()
+        await viewModel.load()
+        engine.currentTime = 30
+        viewModel.didEnterBackground()
+        engine.reloadError = .unauthorized
+        await provider.setPlaybackInfoError(.serverUnreachable)
+
+        await viewModel.resumeAfterBackground()
+        for _ in 0..<500 {
+            if case .failed = viewModel.phase { break }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+
+        guard case .failed = viewModel.phase else { return XCTFail("Expected the error screen") }
+        XCTAssertEqual(engine.reloadAfterForegroundCount, 1)
+        await viewModel.stop()
+    }
+
     func testBackgroundDuringBringUpReportsPausedStartBeforeRecovery() async {
         let (viewModel, engine, provider) = makeViewModel()
 
@@ -4394,6 +4437,7 @@ private final class SpyVideoEngine: VideoEngine {
     var preservedDisplayStops: [Bool] = []
     var drainTransportCount = 0
     var reloadAfterForegroundCount = 0
+    var reloadError: AppError?
     var drainGate: PreCommitYieldGate?
     var failureDuringLoad: AppError?
     var cancelDuringLoad = false
@@ -4414,6 +4458,7 @@ private final class SpyVideoEngine: VideoEngine {
     func pause() { isPaused = true }
     func reloadAfterForeground() async throws {
         reloadAfterForegroundCount += 1
+        if let reloadError { throw reloadError }
         status = .ready
     }
     func seek(to seconds: TimeInterval) async {
