@@ -1876,6 +1876,7 @@ struct MacArtwork<Content: View>: View {
         let library = session.library.flatMap { $0.active ? $0 : nil }
         let awaitingMetadata = retainWhileLoading && candidates.isEmpty && session.preparingMusic
         let request = library.flatMap { owner -> Request? in
+            let candidates = owner.cards.artwork.allowedArtwork(self.candidates)
             if awaitingMetadata, resolved?.request.owner == owner.artwork.id { return resolved?.request }
             guard !candidates.isEmpty else { return nil }
             for case let .networkFile(file) in candidates {

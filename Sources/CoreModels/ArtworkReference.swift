@@ -54,6 +54,8 @@ public struct ArtworkDimensions: Codable, Hashable, Sendable {
 
 public struct NetworkArtworkReference: Codable, Hashable, Sendable {
     package static let folderCoverPrefix = "folder-"
+    package static let videoPreviewPrefix = "video-preview-"
+    package var isVideoPreview: Bool { catalogArtworkID.hasPrefix(Self.videoPreviewPrefix) }
     package var isFolderCover: Bool { catalogArtworkID.hasPrefix(Self.folderCoverPrefix) }
 
     public let accountID: String

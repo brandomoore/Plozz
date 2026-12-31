@@ -26,6 +26,7 @@ public struct ArtworkSettingsControls: View {
             ArtworkPresetPicker(settings: $cards.artwork)
             SettingsControlGroup { customizationLink }
             SettingsControlGroup { plainTextTitles }
+            SettingsControlGroup { videoPreviews }
         }
         #else
         Section {
@@ -43,7 +44,15 @@ public struct ArtworkSettingsControls: View {
         .padding(.top, 16)
         SettingsSectionGroup { plainTextTitles }
             .settingsSearchGroup(["plain-text-titles"])
+        SettingsSectionGroup { videoPreviews }
+            .settingsSearchGroup(["personal-video-previews"])
         #endif
+    }
+
+    private var videoPreviews: some View {
+        Toggle("Generate thumbnails for Personal Videos", isOn: $cards.artwork.generatesVideoPreviews)
+            .accessibilityIdentifier("personal-video-previews")
+            .settingsSearchAnchor("personal-video-previews")
     }
 
     private var plainTextTitles: some View {

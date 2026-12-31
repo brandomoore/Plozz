@@ -8,6 +8,7 @@ don’t need to run a [media server](media-servers.md).
 - `shares-connect` Connect over SMB (including Windows shares), WebDAV, NFS, SFTP, FTP or FTPS.
 - `shares-library` Turn a folder into a movie, TV, anime or mixed library with artwork and details.
 - `shares-files` Browse folders and play files without needing a title match.
+- `shares-previews` Identify personal recordings by their thumbnails without scanning the share.
 
 ## How to get to it (user POV)
 
@@ -20,6 +21,13 @@ Choose the share or NFS export, then browse to the folder you want.
 Pick a library type and choose **Use This Folder**. **Mixed (Automatic)**
 uses filenames to tell movies and episodes apart. **Personal Videos**
 keeps the folders without looking up movies or shows.
+
+Personal Videos uses a matching image such as `clip.jpg` or
+`clip-thumb.jpg` before reading `clip.mov`. By default, Plozz
+looks for embedded artwork, then samples a video frame as cards appear.
+Turn off **Generate thumbnails for Personal Videos** under **Appearance →
+Artwork** to use only separate image files. Previews are cached locally;
+nothing is written to the share.
 
 Open the [library](libraries.md) to browse titles. Choose **Browse Files**
 to see the actual folders, even if Plozz hasn’t matched a title. On Apple TV,
@@ -35,6 +43,12 @@ folders containing different videos.
 Add just one folder as **Movies**. In **Browse Files**, find and play its
 video muted. Check that the other folder isn’t included. Once the scan
 finishes, open the movie from the library and check it plays the same file.
+
+Add a **Personal Videos** folder with two recordings, one with a matching
+image. Open the folder and check that one card shows the image and the other
+shows a frame. Turn generation off and reopen the folder: only the matching
+image should appear. Turn it back on and replace the other recording at the
+same path. Reopen the folder and check for the new frame.
 
 ## Gotchas
 

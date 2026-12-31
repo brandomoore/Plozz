@@ -523,17 +523,25 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
             return await watchState.stamp(await catalog.episodes(seriesKey: key, season: season))
         }
         let rawContainerID = ShareCatalogID.containerID(forFileBrowserID: itemID)
-        let entries = try await store.entries(forContainerID: rawContainerID ?? itemID, rawFiles: rawContainerID != nil)
+        let listing = try await store.listing(forContainerID: rawContainerID ?? itemID, rawFiles: rawContainerID != nil)
+        let entries = listing.items
         if rawContainerID != nil {
-            return await watchState.stamp(entries.map(ShareCatalogID.fileBrowserEntry))
+            let raw = entries.map(ShareCatalogID.fileBrowserEntry)
+            return await watchState.stamp(await withPreviews(raw, files: listing.previewFiles))
         }
         let projected = libraryConfiguration?.contentType == .personalVideos
             ? entries
             : await catalog.browseItems(entries)
-        return await presented(Self.sortedBrowseItems(projected, by: .default))
+        return await presented(Self.sortedBrowseItems(projected, by: .default), files: listing.previewFiles)
     }
 
-    private func presented(_ items: [MediaItem]) async -> [MediaItem] {
+    private func withPreviews(_ items: [MediaItem], files: [RemoteFileEntry]) async -> [MediaItem] {
+        guard !files.isEmpty, items.contains(where: \.isPersonalVideo) else { return items }
+        return await catalogAccessor(false).personalVideoPreviews(items, entries: files)
+    }
+
+    private func presented(_ page: [MediaItem], files: [RemoteFileEntry]) async -> [MediaItem] {
+        let items = await withPreviews(page, files: files)
         guard items.contains(where: { ShareCatalogBrowseProjection.folderPath($0) != nil }) else {
             return await watchState.stamp(items)
         }
@@ -601,10 +609,11 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
                 totalCount: ordered.count
             )
         }
-        let ordered = try await directoryInventory(in: containerID, sort: page.sort)
+        let listing = try await directoryInventory(in: containerID, sort: page.sort)
+        let ordered = listing.items
         let start = min(page.startIndex, ordered.count)
         let end = min(start + page.limit, ordered.count)
-        let slice = await presented(Array(ordered[start..<end]))
+        let slice = await presented(Array(ordered[start..<end]), files: listing.previewFiles)
         return MediaPage(items: slice, startIndex: start, totalCount: ordered.count)
     }
 
@@ -622,19 +631,20 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
         default: return nil
         }
         return {
-            let items = try await directoryInventory(in: library, sort: sort)
-            return HomeRowInventory(items) { await presented($0) }
+            let listing = try await directoryInventory(in: library, sort: sort)
+            return HomeRowInventory(listing.items) { await presented($0, files: listing.previewFiles) }
         }
     }
 
-    private func directoryInventory(in containerID: String, sort: CoreModels.SortDescriptor) async throws -> [MediaItem] {
+    private func directoryInventory(in containerID: String, sort: CoreModels.SortDescriptor) async throws -> ShareLibraryStore.Listing {
         let rawContainerID = ShareCatalogID.containerID(forFileBrowserID: containerID)
-        let entries = try await store.entries(
+        var listing = try await store.listing(
             forContainerID: rawContainerID ?? containerID,
             sort: sort,
             foldersFirst: rawContainerID != nil || libraryConfiguration?.contentType == .personalVideos,
             rawFiles: rawContainerID != nil
         )
+        let entries = listing.items
         let all = rawContainerID != nil
             ? entries.map(ShareCatalogID.fileBrowserEntry)
             : libraryConfiguration?.contentType == .personalVideos
@@ -646,9 +656,10 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
                 || ShareCatalogID.isSeries($0.id)
                 || ShareCatalogID.isSeason($0.id)
         }
-        return sort.field == .dateAdded
+        listing.items = sort.field == .dateAdded
             ? all
             : Self.sortedBrowseItems(all, by: sort, foldersFirst: sort.field == .name || !containsCatalogTitles)
+        return listing
     }
 
     private static func sortedBrowseItems(
