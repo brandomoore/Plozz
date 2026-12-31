@@ -184,8 +184,11 @@ final class ForegroundReloadCoordinator {
                   host.reloadPlaybackIdentity == playbackIdentity,
                   !host.reloadDidStop else { return }
             recoveringEngine.pause()
-            HandoffDiagnostics.emit("foreground RESTORE_FAILED position=\(preservedPosition.map { String(format: "%.3f", $0) } ?? "unknown")")
             let appError = (error as? AppError) ?? .unknown(String(describing: error))
+            HandoffDiagnostics.emit(
+                "foreground RESTORE_FAILED position=\(preservedPosition.map { String(format: "%.3f", $0) } ?? "unknown")"
+                    + " error=\(HandoffDiagnostics.errorCode(appError))"
+            )
             host.reloadFail(appError)
             return
         }

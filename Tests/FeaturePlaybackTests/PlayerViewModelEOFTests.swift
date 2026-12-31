@@ -2976,6 +2976,75 @@ final class PlayerViewModelEOFTests: XCTestCase {
         await viewModel.stop()
     }
 
+    func testExpiredStreamAfterSleepKeepsTheVersionThatWasPlaying() async throws {
+        let (viewModel, engine, provider) = makeViewModel()
+        await provider.setRequest(try versionedRequest(source: "recovered"))
+        await viewModel.load()
+        viewModel.didEnterBackground()
+        engine.reloadError = .unauthorized
+
+        await viewModel.resumeAfterBackground()
+        await waitForReload(viewModel, engine, loads: 2)
+
+        let last = await provider.negotiations.last
+        XCTAssertEqual(last?.source, "recovered")
+        XCTAssertEqual(last?.forced, false)
+        await viewModel.stop()
+    }
+
+    func testExpiredStreamAfterSleepKeepsTheServerTranscodeThatReplacedAFailedOriginal() async throws {
+        let (viewModel, engine, provider) = makeViewModel()
+        await viewModel.load()
+        await provider.setRequest(try versionedRequest(source: "movie", transcoding: true))
+        engine.onFailure?(.unknown("codec"))
+        await waitForReload(viewModel, engine, loads: 2)
+        let fallback = await provider.negotiations.last
+        XCTAssertEqual(fallback?.forced, true)
+
+        viewModel.didEnterBackground()
+        engine.reloadError = .unauthorized
+        await viewModel.resumeAfterBackground()
+        await waitForReload(viewModel, engine, loads: 3)
+
+        let last = await provider.negotiations.last
+        XCTAssertEqual(last?.forced, true)
+        await viewModel.stop()
+    }
+
+    func testFailedReloadWithoutACheckpointUsesTheLastShownPosition() async {
+        let (viewModel, engine, _) = makeViewModel()
+        await viewModel.load()
+        viewModel.controls.currentSeconds = 45
+        engine.status = .loading
+        engine.currentTime = 0
+
+        viewModel.reloadFail(.unauthorized)
+        await waitForReload(viewModel, engine, loads: 2)
+
+        XCTAssertEqual(engine.currentTime, 45)
+        await viewModel.stop()
+    }
+
+    private func versionedRequest(source: String, transcoding: Bool = false) throws -> PlaybackRequest {
+        PlaybackRequest(
+            item: MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 120),
+            playbackSource: .authenticatedHTTP(try AuthenticatedHTTPPlaybackLocator(
+                provider: .jellyfin, accountID: "server:user", credentialRevision: CredentialRevision(),
+                itemID: "movie", mediaSourceID: source, deliveryMode: transcoding ? .hls : .directFile,
+                resource: AuthenticatedHTTPResource(pathBase: .configuredBaseURL, path: "Videos/movie/stream")
+            )),
+            isTranscoding: transcoding
+        )
+    }
+
+    private func waitForReload(_ viewModel: PlayerViewModel, _ engine: SpyVideoEngine, loads: Int) async {
+        for _ in 0..<500 where engine.loadCount < loads || viewModel.phase != .ready {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(viewModel.phase, .ready)
+        XCTAssertEqual(engine.loadCount, loads)
+    }
+
     func testExpiredStreamAfterSleepShowsTheErrorWhenANewSessionFailsToo() async {
         let (viewModel, engine, provider) = makeViewModel()
         await viewModel.load()
@@ -4173,7 +4242,8 @@ private actor RecordingPlaybackProvider: MediaProvider {
         accessToken: "token"
     )
 
-    private let request: PlaybackRequest
+    private var request: PlaybackRequest
+    private(set) var negotiations: [(source: String?, forced: Bool)] = []
     private let requestsByItemID: [String: PlaybackRequest]
     private let playlistMembers: [MediaItem]
     private let playlistPageLimit: Int?
@@ -4257,11 +4327,13 @@ private actor RecordingPlaybackProvider: MediaProvider {
     }
     func playbackInfo(for itemID: String, mediaSourceID: String?, forceTranscode: Bool) async throws -> PlaybackRequest {
         playbackInfoCallCount += 1
+        negotiations.append((mediaSourceID, forceTranscode))
         await playbackInfoGate?.suspend()
         if let playbackInfoError { throw playbackInfoError }
         return requestsByItemID[itemID] ?? request
     }
 
+    func setRequest(_ request: PlaybackRequest) { self.request = request }
     func setPlaybackInfoGate(_ gate: PreCommitYieldGate) { playbackInfoGate = gate }
     func setPlaybackInfoError(_ error: AppError) { playbackInfoError = error }
     func itemCallCountValue() -> Int { itemCallCount }

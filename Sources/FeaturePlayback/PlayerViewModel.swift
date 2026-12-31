@@ -3594,7 +3594,11 @@ extension PlayerViewModel: ForegroundReloadCoordinatorHost {
     }
 
     func reloadFail(_ error: AppError) {
-        restartStreamingRendition(resumeOverride: currentResumePosition())
+        let position = foregroundReload.preservedPosition ?? reloadPosition
+        let forceTranscode = request?.isTranscoding == true && engineHandoff.hasUsedServerTranscodeFallback
+        streamingMediaSourceID = currentMediaSourceID
+        engineHandoff.resetFallbackState()
+        restartStreamingRendition(forceTranscode: forceTranscode, resumeOverride: position)
     }
 }
 

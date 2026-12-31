@@ -318,6 +318,8 @@ final class EngineHandoffCoordinator {
         mediaServicesRecoveryToken = nil
     }
 
+    var hasUsedServerTranscodeFallback: Bool { fallbackState.hasAttemptedTranscodeFallback }
+
     func takeServerTranscodeFallback() -> Bool {
         fallbackState.takeServerTranscodeFallback()
     }
