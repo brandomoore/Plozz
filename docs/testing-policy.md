@@ -37,6 +37,9 @@ in a checkout. Keep playback muted.
   `python3 tools/ratchet-guard.py --update` to lower the limit.
 - Preview package selection with `tools/test-fast.sh --dry-run`. Pass named
   suites to `tools/run-tests.sh`; no names selects the full package matrix.
+  For pure-Swift package suites (providers, trackers, networking, metadata,
+  watch-state logic), pass `--macos` (`tools/run-tests.sh --macos <Suites...>`)
+  to run natively on macOS `arm64` via `xcrun xctest` with zero simulator boot.
   Locally it runs built bundles directly in parallel (`PLOZZ_TEST_BUNDLE_JOBS=4`
   default), avoiding Xcode's test launcher, which can hang. Results are in
   `results.json` beside the logs. Set `PLOZZ_TEST_LAUNCHER=xcode` when you need

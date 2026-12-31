@@ -48,15 +48,23 @@ def evaluate(log, exit_code):
     return {"passed": reason is None, "all_skipped": all_skipped, "tests": tests, "skipped": skipped, "failed": failed, "reason": reason}
 
 
-def run_bundle(bundle, simulator, developer, log_path, silence):
+def run_bundle(bundle, simulator, developer, log_path, silence, platform="tvos"):
     products = bundle.parent
-    environment = dict(
-        os.environ,
-        SIMCTL_CHILD_DYLD_FRAMEWORK_PATH=f"{products}:{products}/PackageFrameworks:{developer}/Library/Frameworks",
-        SIMCTL_CHILD_DYLD_LIBRARY_PATH=f"{products}:{developer}/usr/lib",
-    )
-    command = ["xcrun", "simctl", "spawn", simulator,
-               str(developer / "Library/Xcode/Agents/xctest"), "-XCTest", "All", str(bundle)]
+    if platform == "macos":
+        environment = dict(
+            os.environ,
+            DYLD_FRAMEWORK_PATH=f"{products}:{products}/PackageFrameworks",
+            DYLD_LIBRARY_PATH=f"{products}",
+        )
+        command = ["xcrun", "xctest", str(bundle)]
+    else:
+        environment = dict(
+            os.environ,
+            SIMCTL_CHILD_DYLD_FRAMEWORK_PATH=f"{products}:{products}/PackageFrameworks:{developer}/Library/Frameworks",
+            SIMCTL_CHILD_DYLD_LIBRARY_PATH=f"{products}:{developer}/usr/lib",
+        )
+        command = ["xcrun", "simctl", "spawn", simulator,
+                   str(developer / "Library/Xcode/Agents/xctest"), "-XCTest", "All", str(bundle)]
     with log_path.open("wb") as log:
         process = subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -82,8 +90,10 @@ def run_bundle(bundle, simulator, developer, log_path, silence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--products", type=Path, required=True, help="Build/Products/Debug-appletvsimulator")
-    parser.add_argument("--simulator", required=True, help="booted tvOS simulator UUID")
+    parser.add_argument("--platform", choices=("tvos", "macos"), default="tvos",
+                        help="execution target: tvos simulator (default) or native macos")
+    parser.add_argument("--products", type=Path, required=True, help="Build/Products/Debug[-appletvsimulator]")
+    parser.add_argument("--simulator", help="booted tvOS simulator UUID (required for --platform tvos)")
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--silence", type=float, default=180, help="seconds without output before a bundle fails")
     parser.add_argument(
@@ -94,13 +104,17 @@ def main():
     )
     parser.add_argument("suites", nargs="+")
     arguments = parser.parse_args()
+    if arguments.platform == "tvos" and not arguments.simulator:
+        parser.error("--simulator is required when --platform tvos")
     products = arguments.products.resolve()
     missing = [suite for suite in arguments.suites if not (products / f"{suite}.xctest").is_dir()]
     if missing:
         parser.error(f"not built: {', '.join(missing)}")
-    platform = subprocess.run(["xcrun", "--sdk", "appletvsimulator", "--show-sdk-platform-path"],
-                              check=True, capture_output=True, text=True).stdout.strip()
-    developer = Path(platform) / "Developer"
+    developer = None
+    if arguments.platform == "tvos":
+        platform_path = subprocess.run(["xcrun", "--sdk", "appletvsimulator", "--show-sdk-platform-path"],
+                                       check=True, capture_output=True, text=True).stdout.strip()
+        developer = Path(platform_path) / "Developer"
     arguments.results.mkdir(parents=True, exist_ok=True)
 
     jobs = max(1, min(arguments.jobs, len(arguments.suites)))
@@ -111,7 +125,7 @@ def main():
         started = time.monotonic()
         log_path = arguments.results / f"{suite}.log"
         code = run_bundle(products / f"{suite}.xctest", arguments.simulator, developer,
-                          log_path, arguments.silence)
+                          log_path, arguments.silence, platform=arguments.platform)
         result = evaluate(log_path.read_text(errors="replace"), code)
         result["seconds"] = round(time.monotonic() - started, 1)
         verdict = "PASS" if result["passed"] else "SKIP" if result["all_skipped"] else "FAIL"
