@@ -2264,9 +2264,7 @@ public struct MacRootView: View {
                 showingStar = session.consumeAppreciation()
             }
         }
-        .sheet(isPresented: $showingConsent) {
-            MacDiagnosticConsent(session: session)
-        }
+        .macDiagnosticConsent(session, isPresented: $showingConsent)
         .modifier(MacResumePrompt(choice: session.resumeChoice))
         .sheet(isPresented: Binding(
             get: { session.versionChoice.prompt != nil },

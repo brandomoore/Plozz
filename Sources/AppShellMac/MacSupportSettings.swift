@@ -69,6 +69,7 @@ struct MacSupportSettings: View {
     static let reportURL = AppLinks.repository.appending(path: "issues/new/choose")
     static let feedbackURL = URL(string: "mailto:hello@plozz.app?subject=Plozz%20Feedback")
 
+    @Binding var consent: Bool
     @State private var showingActivity = false
 
     var body: some View {
@@ -81,7 +82,7 @@ struct MacSupportSettings: View {
                 Link("Join Discord", destination: AppLinks.discord).macSetting("discord")
             }
             if session.canShareDiagnostics {
-                MacDiagnosticSubmission(session: session, configured: session.crashReporter.isConfigured) { note in
+                MacDiagnosticSubmission(session: session, configured: session.crashReporter.isConfigured, consent: $consent) { note in
                     session.applyDiagnosticSharing()
                     return await CrashDiagnostics.send(note: note)
                 }
@@ -162,10 +163,32 @@ extension MacSession {
     }
 }
 
-struct MacDiagnosticConsent: View {
+extension View {
+    @MainActor
+    func macDiagnosticConsent(_ session: MacSession, isPresented: Binding<Bool>) -> some View {
+        let presented = isPresented.wrappedValue && session.canShareDiagnostics
+        return disabled(presented)
+            .allowsHitTesting(!presented)
+            .accessibilityHidden(presented)
+            .overlay {
+                if presented {
+                    Color.black.opacity(0.3).ignoresSafeArea().accessibilityHidden(true)
+                    MacDiagnosticConsent(session: session, isPresented: isPresented)
+                        .accessibilityAddTraits(.isModal)
+                }
+            }
+            .onChange(of: session.viewer.map(ObjectIdentifier.init)) { isPresented.wrappedValue = false }
+            .onChange(of: session.diagnosticSharing.settings) { isPresented.wrappedValue = false }
+            .onChange(of: session.canShareDiagnostics) {
+                if !session.canShareDiagnostics { isPresented.wrappedValue = false }
+            }
+    }
+}
+
+private struct MacDiagnosticConsent: View {
     let session: MacSession
+    @Binding var isPresented: Bool
     @AppStorage("com.plozz.logo") private var brand = PlozzLogoChoice.standard
-    @Environment(\.dismiss) private var dismiss
     @State private var details = false
 
     var body: some View {
@@ -182,8 +205,8 @@ struct MacDiagnosticConsent: View {
             .macPageControl()
         }
         .padding(32)
-        .frame(width: 420)
-        .presentationBackground { MacCardSurface() }
+        .frame(maxWidth: 420)
+        .background { MacCardSurface() }
         .overlay(alignment: .topTrailing) {
             Button("About Diagnostic Sharing", systemImage: "info.circle") { details = true }
                 .labelStyle(.iconOnly)
@@ -199,7 +222,6 @@ struct MacDiagnosticConsent: View {
                 }
         }
         .tint(.primary)
-        .interactiveDismissDisabled()
     }
 
     @ViewBuilder private var choices: some View {
@@ -211,7 +233,7 @@ struct MacDiagnosticConsent: View {
     }
 
     private func choose(_ enabled: Bool) {
-        defer { dismiss() }
+        defer { isPresented = false }
         guard session.canShareDiagnostics, session.crashReporter.isConfigured else { return }
         session.diagnosticSharing.isEnabled = enabled
         session.applyDiagnosticSharing()
@@ -237,8 +259,8 @@ private struct MacDiagnosticDetails: View {
 struct MacDiagnosticSubmission: View {
     let session: MacSession
     let configured: Bool
+    @Binding var consent: Bool
     let submit: @MainActor (String) async -> DiagnosticSubmission
-    @State private var consent = false
     @State private var message = ""
     @State private var sending = false
     @State private var result: DiagnosticSubmission?
@@ -256,7 +278,6 @@ struct MacDiagnosticSubmission: View {
             })) { Text(SettingsCopy.shareDiagnostics) }
             .disabled(!configured)
             .macSetting("diagnostic-sharing")
-            .sheet(isPresented: $consent) { MacDiagnosticConsent(session: session) }
             DisclosureGroup("View Shared Data") {
                 MacDiagnosticDetails()
             }
