@@ -90,8 +90,8 @@ actor WetrakrRequestGate {
         emit("response operation=\(request.rawValue) status=\(response.statusCode)")
         let applicationExhausted = seconds(response, "X-App-Quota-Remaining") == 0
             || code == "APP_QUOTA_EXCEEDED"
-        let userExhausted = seconds(response, "X-Quota-Remaining") == 0
-            || seconds(response, "X-App-User-Quota-Remaining") == 0
+        // X-Quota-Remaining is advisory, even on an unrelated short-window 429.
+        let userExhausted = seconds(response, "X-App-User-Quota-Remaining") == 0
             || code == "QUOTA_EXCEEDED" || code == "APP_USER_QUOTA_EXCEEDED"
         let daily = applicationExhausted || userExhausted
         guard response.statusCode == 429 || daily else { return nil }
