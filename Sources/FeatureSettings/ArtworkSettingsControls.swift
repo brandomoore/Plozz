@@ -47,9 +47,20 @@ public struct ArtworkSettingsControls: View {
     }
 
     private var plainTextTitles: some View {
-        Toggle("Plain text titles", isOn: $cards.artwork.usesPlainTextTitles)
-            .accessibilityIdentifier("plain-text-titles")
-            .settingsSearchAnchor("plain-text-titles")
+        Toggle(isOn: $cards.artwork.usesPlainTextTitles) {
+            let title = Text("Replace logos with plain text titles")
+            #if os(iOS)
+            ViewThatFits(in: .horizontal) {
+                title.fixedSize()
+                title.fontWidth(.condensed).fixedSize()
+                title
+            }
+            #else
+            title
+            #endif
+        }
+        .accessibilityIdentifier("plain-text-titles")
+        .settingsSearchAnchor("plain-text-titles")
     }
 
     private var customizationLink: some View {

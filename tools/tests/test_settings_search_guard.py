@@ -168,7 +168,7 @@ class InventoryTests(unittest.TestCase):
         inventory = self.parse('''
             struct Settings: View {
                 var body: some View {
-                    Toggle("Plain text titles", isOn: $plain).macSetting("plain-text-titles")
+                    Toggle("Replace logos with plain text titles", isOn: $plain).macSetting("plain-text-titles")
                     Toggle("Other", isOn: $other)
                 }
             }

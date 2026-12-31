@@ -8,7 +8,7 @@ extension SettingsSearchCatalog {
               keywords: "poster thumbnail artwork appearance"),
         .init("artwork-preset", page: .artwork, title: "Artwork sources",
               keywords: "poster backdrop background logo library server metadata artwork"),
-        .init("plain-text-titles", page: .artwork, title: "Plain text titles",
+        .init("plain-text-titles", page: .artwork, title: "Replace logos with plain text titles",
               keywords: "movie show library title logos artwork hero showcase details wordmark"),
         .init("prevent-exit", page: .navigation, title: "Prevent Accidental Exit",
               keywords: "menu sidebar tabs toolbar navigation order", platform: .television),

@@ -212,7 +212,7 @@ final class MacMetadataSettingsTests: XCTestCase {
         defer { window.close() }
         window.contentView = host
         window.orderBack(nil)
-        _ = try await renderedPoint("Plain text titles", in: host)
+        _ = try await renderedPoint("Replace logos with plain text titles", in: host)
         viewer.cards.artwork.usesPlainTextTitles = true
         viewer.cards.artwork.applyPreset(.library)
         viewer.cards.artwork.setOverride(.online, for: .browse)

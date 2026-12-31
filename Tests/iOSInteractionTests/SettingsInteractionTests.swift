@@ -2506,6 +2506,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(providers.waitForExistence(timeout: 3))
         let titles = app.switches["plain-text-titles"]
         reveal(titles, fullyVisible: true)
+        XCTAssertEqual(titles.label, "Replace logos with plain text titles")
         XCTAssertEqual(titles.value as? String, "0")
         tapNativeSwitch(titles)
         XCTAssertEqual(titles.value as? String, "1")

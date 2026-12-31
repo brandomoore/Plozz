@@ -1777,7 +1777,7 @@ watch history and planning-list behavior are documented in
   Music, so they remain visible before discovery or while a server is offline.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
-  **Plain text titles** uses the library's display title instead of a title logo
+  **Replace logos with plain text titles** uses the library's display title instead of a title logo
   throughout the app. It is off by default and independent of source presets
   and per-view overrides. It cannot remove lettering embedded in an image.
   Artwork's Metadata Providers row opens a nested page, so Back returns to Artwork and

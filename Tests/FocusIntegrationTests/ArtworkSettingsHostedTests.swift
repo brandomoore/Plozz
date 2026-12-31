@@ -2157,7 +2157,7 @@ final class ArtworkSettingsHostedTests: XCTestCase {
                 }
                 XCTAssertEqual(cards.artwork.preference, .recommended, "Focus must not select a preference.")
                 XCTAssertFalse(cards.artwork.usesPlainTextTitles)
-                if index == 4 { XCTAssertTrue(text.contains("Plain text titles"), text) }
+                if index == 4 { XCTAssertTrue(text.contains("Replace logos with plain text titles"), text) }
                 XCTAssertFalse(text.contains("About artwork sources"), text)
             }
         }
