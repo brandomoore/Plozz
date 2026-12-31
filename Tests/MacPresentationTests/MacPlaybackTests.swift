@@ -1117,9 +1117,9 @@ final class MacPlaybackTests: XCTestCase {
         let page = try await library.provider.items(in: section.id, kind: .folder, page: .init(limit: 10))
         let item = try XCTUnwrap(page.items.first { $0.kind == .video })
         let preview = try XCTUnwrap(item.artworkReferences(for: .poster).first)
-        let card = NSHostingView(rootView: MacCardFace(item: item, style: .landscape, titleLogo: .off)
-            .environment(session))
-        setupWindow.contentView = card
+        let grid = MacSectionPage(owner: library, section: section, request: .init(), mode: .titles, clearFilters: {})
+        XCTAssertTrue(grid.landscape)
+        setupWindow.contentView = NSHostingView(rootView: grid.environment(session))
         setupWindow.orderBack(nil)
         try await eventually("Personal video card did not load a frame") {
             library.artwork.cachedBitmap(preview, maxPixels: 560, blurred: false) != nil

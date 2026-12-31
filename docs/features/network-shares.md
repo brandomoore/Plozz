@@ -22,7 +22,9 @@ Pick a library type and choose **Use This Folder**. **Mixed (Automatic)**
 uses filenames to tell movies and episodes apart. **Personal Videos**
 keeps the folders without looking up movies or shows.
 
-Personal Videos uses a matching image such as `clip.jpg` or
+Personal Videos shows folders and recordings in a consistent landscape grid,
+even across pages. Portrait recordings fit inside the card without cropping.
+Plozz uses a matching image such as `clip.jpg` or
 `clip-thumb.jpg` before reading `clip.mov`. By default, Plozz
 looks for embedded artwork, then samples a video frame as cards appear.
 Turn off **Generate thumbnails for Personal Videos** under **Appearance →
@@ -44,9 +46,11 @@ Add just one folder as **Movies**. In **Browse Files**, find and play its
 video muted. Check that the other folder isn’t included. Once the scan
 finishes, open the movie from the library and check it plays the same file.
 
-Add a **Personal Videos** folder with two recordings, one with a matching
-image. Open the folder and check that one card shows the image and the other
-shows a frame. Turn generation off and reopen the folder: only the matching
+Add a **Personal Videos** folder with a subfolder and two recordings, one
+with a matching image. Check that all three cards are wide and the same
+height. Open a nested folder and check that the grid stays wide. Back at
+the root, one recording should show the image and the other a frame.
+Turn generation off and reopen the folder: only the matching
 image should appear. Turn it back on and replace the other recording at the
 same path. Reopen the folder and check for the new frame.
 

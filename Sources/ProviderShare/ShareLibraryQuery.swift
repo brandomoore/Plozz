@@ -3,8 +3,10 @@ import CoreModels
 
 extension ShareProvider: MediaTagProviding {
     public func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities {
-        guard ShareCatalogID.catalogLibrary(forID: containerID) != nil,
-              libraryConfiguration?.contentType != .personalVideos else { return LibraryQueryCapabilities() }
+        if libraryConfiguration?.contentType == .personalVideos {
+            return LibraryQueryCapabilities(isPersonalVideoLibrary: true)
+        }
+        guard ShareCatalogID.catalogLibrary(forID: containerID) != nil else { return LibraryQueryCapabilities() }
         var native: Set<SortField> = [.name, .dateAdded, .releaseDate, .runtime, .random]
         if supportedSortFields(in: containerID, kind: kind).contains(.lastEpisodeDateAdded) {
             native.insert(.lastEpisodeDateAdded)

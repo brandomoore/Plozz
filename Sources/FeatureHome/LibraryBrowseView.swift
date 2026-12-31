@@ -856,7 +856,7 @@ private struct LibraryGridCell: View {
         Group {
             if let item = slot?.item {
                 if item.kind == .folder {
-                    MediaFolderCardLabel(item: item) {
+                    MediaFolderCardLabel(item: item, style: style) {
                         onSelect(item)
                     }
                 } else {
