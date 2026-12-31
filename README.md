@@ -252,9 +252,7 @@ It's free either way.
 
 ## Contributors
 
-[![Weekly Community Insights](https://plozz.app/stats/overview.svg)](https://plozz.app/stats)
-
-[Community Insights](https://plozz.app/stats) · [Privacy and methodology](https://plozz.app/privacy#diagnostics)
+[Community Insights](https://plozz.app/stats) · [Privacy](https://plozz.app/privacy/#diagnostics)
 
 Thank you to the people helping improve Plozz.
 
