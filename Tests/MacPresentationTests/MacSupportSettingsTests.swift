@@ -89,6 +89,28 @@ final class MacSupportSettingsTests: XCTestCase {
         XCTAssertEqual(URLComponents(url: feedback, resolvingAgainstBaseURL: false)?.queryItems?.map(\.name), ["subject"])
     }
 
+    func testAppreciationCardDismissesWithoutOpeningAndStarsOnlyOnRequest() async throws {
+        var dismissed = 0
+        var opened: [URL] = []
+        let host = NSHostingView(rootView: MacAppreciationCard { dismissed += 1 }
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .environment(\.openURL, OpenURLAction { url in
+                opened.append(url)
+                return .handled
+            }))
+        let window = offscreenWindow(size: .init(width: 440, height: 200))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Enjoying Plozz", in: host, capture: "Mac-Appreciation")
+        try click(window, at: try await renderedPoint("Dismiss", in: host))
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertTrue(opened.isEmpty)
+        try click(window, at: try await renderedPoint("Star on GitHub", in: host))
+        XCTAssertEqual(dismissed, 2)
+        XCTAssertEqual(opened, [AppLinks.repository])
+    }
+
     func testHelpAndAboutStayReachableWithoutScrolling() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -114,6 +136,35 @@ final class MacSupportSettingsTests: XCTestCase {
         XCTAssertFalse(session.diagnosticSharing.isEnabled)
     }
 
+    func testReturningParticipantCanDeclineBothKindsOfSharing() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CrashReportingSettingsStore(defaults: defaults)
+        store.save(.init(isEnabled: true, consentVersion: 1))
+        let session = try startupSession(defaults)
+        var presented = true
+        var backgroundClicks = 0
+        let host = NSHostingView(rootView: Button("Background") { backgroundClicks += 1 }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .macDiagnosticConsent(session, isPresented: Binding(get: { presented }, set: { presented = $0 }))
+            .environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 760, height: 400))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Help improve Plozz", in: host, capture: "Mac-Returning-Consent")
+        _ = try await renderedPoint("Sure", in: host)
+        try click(window, at: try await renderedPoint("Background", in: host))
+        XCTAssertEqual(backgroundClicks, 0)
+        XCTAssertTrue(presented)
+        XCTAssertTrue(session.diagnosticSharing.diagnosticsHaveChanged)
+        try click(window, at: try await renderedPoint("No Thanks", in: host))
+        XCTAssertFalse(presented)
+        XCTAssertFalse(session.diagnosticSharing.needsConsent)
+        XCTAssertFalse(store.load().authorizesSharing)
+    }
+
     func testManualReportRequiresConsentAndReturnsACopyableReference() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -122,7 +173,7 @@ final class MacSupportSettingsTests: XCTestCase {
         let reference = DiagnosticReference()
         var submitted: [String] = []
         let host = NSHostingView(rootView: Form {
-            MacDiagnosticSubmission(session: session, configured: true) { note in
+            MacDiagnosticSubmission(session: session, configured: true, consent: .constant(false)) { note in
                 submitted.append(note)
                 return .sent(reference)
             }

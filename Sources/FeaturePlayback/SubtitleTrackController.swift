@@ -657,6 +657,7 @@ final class SubtitleTrackController {
             return
         }
         guard let track = eligibleSecondarySubtitleTracks().first(where: { $0.id == id }) else { return }
+        if selectedSecondarySubtitleTrackID != id { CommunityInsights.shared.record(.dual) }
         selectedSecondarySubtitleTrackID = id
         host.trackControls.secondarySubtitleStatus = .loading
         if host.trackStyle.secondary == nil {

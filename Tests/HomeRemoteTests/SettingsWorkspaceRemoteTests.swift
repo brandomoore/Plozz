@@ -3777,7 +3777,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if !syncEnabled { app.launchArguments += ["-com.plozz.syncSetup.enabled", "NO"] }
         app.launch()
-        let declineDiagnostics = app.buttons.matching(NSPredicate(format: "label == %@", "Don't Share")).firstMatch
+        let declineDiagnostics = app.buttons["diagnostics-consent-decline"]
         if declineDiagnostics.waitForExistence(timeout: 2) {
             try focus(declineDiagnostics, in: app)
             XCUIRemote.shared.press(.select)
