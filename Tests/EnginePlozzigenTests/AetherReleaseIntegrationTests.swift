@@ -677,13 +677,16 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                           startPosition: 0)
         let player = try XCTUnwrap(native.underlyingPlayer)
         let item = try XCTUnwrap(player.currentItem)
-        try await waitForAudio { native.capabilities.contains(.volumeBoost) }
+        try await waitForAudio { native.audioTracks.count == 2 }
         let group = try await item.asset.loadMediaSelectionGroup(for: .audible)
         let soundtracks = try XCTUnwrap(group)
         XCTAssertEqual(soundtracks.options.count, 2)
-        for option in soundtracks.options {
-            item.select(option, in: soundtracks)
-            try await waitForAudio { item.currentMediaSelection.selectedMediaOption(in: soundtracks) == option }
+        for (track, option) in zip(native.audioTracks, soundtracks.options) {
+            native.selectAudioTrack(track)
+            try await waitForAudio {
+                native.currentAudioTrackID == track.id && native.capabilities.contains(.volumeBoost)
+                    && item.currentMediaSelection.selectedMediaOption(in: soundtracks) == option
+            }
             native.setVolumeBoost(.double, replacingSpatialAudio: false)
             try await waitForAudio { native.volumeBoost == .double }
             let target = option == soundtracks.defaultOption ? 9.0 : 2.0
