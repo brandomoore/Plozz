@@ -2,6 +2,20 @@ import XCTest
 @testable import CoreModels
 
 final class HeroBackgroundSettingsTests: XCTestCase {
+    func testSavedTrailerSettingsKeepFullGainAndIndependentMuteDefaults() throws {
+        let data = Data(#"{"homeTrailerMuted":true,"detailTrailerMuted":false}"#.utf8)
+        let saved = try JSONDecoder().decode(HeroBackgroundSettings.self, from: data)
+        XCTAssertEqual(saved.trailerVolume.gain, 1)
+        XCTAssertTrue(saved.homeTrailerMuted)
+        XCTAssertFalse(saved.detailTrailerMuted)
+        let legacy = try JSONDecoder().decode(
+            HeroBackgroundSettings.self, from: Data(#"{"mode":"trailer","trailerMuted":false}"#.utf8)
+        )
+        XCTAssertEqual(legacy.trailerVolume.gain, 1)
+        XCTAssertFalse(legacy.homeTrailerMuted)
+        XCTAssertFalse(legacy.detailTrailerMuted)
+    }
+
     func testTrailerPolicyPreservesIndependentSurfacePreferences() throws {
         for policy in TrailerSourcePolicy.allCases {
             for mode in HeroBackgroundMode.allCases {
@@ -11,6 +25,7 @@ final class HeroBackgroundSettingsTests: XCTestCase {
                     )
                     XCTAssertEqual(settings.homeTrailerPlaybackEnabled, homeEnabled && policy != .off)
                     XCTAssertEqual(settings.detailTrailerEnabled, mode == .trailer && policy != .off)
+                    XCTAssertEqual(settings.showsTrailerVolume, policy != .off && (homeEnabled || mode == .trailer))
                     XCTAssertEqual(settings.themeMusicEnabled, mode == .themeMusic)
                     XCTAssertEqual(settings.effectiveDetailMode, mode == .trailer && policy == .off ? .off : mode)
                     XCTAssertTrue(settings.availableDetailModes.contains(settings.effectiveDetailMode))
@@ -45,15 +60,18 @@ final class HeroBackgroundSettingsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let first = HeroBackgroundSettingsStore(defaults: defaults)
         let second = HeroBackgroundSettingsStore(defaults: defaults, namespace: "second")
-        first.save(HeroBackgroundSettings(trailerSources: .off))
-        second.save(HeroBackgroundSettings(trailerSources: .serverOnly))
+        XCTAssertEqual(first.load().trailerVolume.level, 0.25)
+        first.save(HeroBackgroundSettings(trailerSources: .off, trailerVolume: .off))
+        second.save(HeroBackgroundSettings(trailerSources: .serverOnly, trailerVolume: .init(0.73)))
         XCTAssertEqual(first.load().trailerSources, .off)
         XCTAssertEqual(second.load().trailerSources, .serverOnly)
+        XCTAssertEqual(first.load().trailerVolume.level, 0)
+        XCTAssertEqual(second.load().trailerVolume.level, 0.73)
     }
 
     func testTrailerSearchUsesSharedDestinationOutsideHomePrerequisites() {
         for id in ["cinema-previews", "trailer-sources", "hero-trailers", "hero-trailers-muted",
-                   "detail-background", "detail-trailer-muted", "theme-music-volume"] {
+                   "detail-background", "detail-trailer-muted", "trailer-volume", "theme-music-volume"] {
             XCTAssertEqual(SettingsSearchCatalog.entries.first { $0.id == id }?.page, .heroTrailers)
             XCTAssertFalse(SettingsSearchCatalog.carouselHeroTargets.contains(id))
         }

@@ -1748,6 +1748,7 @@ struct MainTabView: View {
         #endif
         .themeMusicScope(
             controller: themeMusicController,
+            trailerController: heroTrailerController,
             model: themeMusicModel,
             background: heroBackgroundModel.settings,
             isBlocked: audioController.hasActivePlayback || heroTrailerController.isPlaying

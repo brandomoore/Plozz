@@ -143,6 +143,7 @@ struct PresentationHostApp: App {
     private let interactionModel: PlozziOSAppModel?
     private let continueWatchingFixture: ContinueWatchingDetailsFixture?
     private let homeHeroFixture: HomeHeroInteractionFixture?
+    private let downloadsFixture: DownloadsInteractionFixture?
 
     init() {
         signalProbeReadiness()
@@ -150,6 +151,8 @@ struct PresentationHostApp: App {
             ? ContinueWatchingDetailsFixture() : nil
         homeHeroFixture = ProcessInfo.processInfo.arguments.contains("--home-hero-fixture")
             ? HomeHeroInteractionFixture() : nil
+        downloadsFixture = ProcessInfo.processInfo.arguments.contains("--downloads-interaction-fixture")
+            ? DownloadsInteractionFixture() : nil
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
@@ -551,8 +554,8 @@ struct PresentationHostApp: App {
                 ProfilePickerInteractionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--download-selection-fixture") {
                 DownloadSelectionFixture()
-            } else if ProcessInfo.processInfo.arguments.contains("--downloads-interaction-fixture") {
-                DownloadsInteractionFixture()
+            } else if let downloadsFixture {
+                downloadsFixture
             } else if ProcessInfo.processInfo.arguments.contains("--iptv-removal-fixture") {
                 IPTVRemovalFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--source-retry-fixture") {
@@ -920,6 +923,11 @@ private struct SettingsInteractionFixture: View {
     @State private var deferredPairingURL: URL?
     @State private var sidebarGeometry = PlozziOSSidebarGeometryModel()
     @State private var heroTrailers = HeroTrailerController()
+    @State private var ambientPreview: ThemeMusicController = {
+        let controller = ThemeMusicController()
+        controller.player.isMuted = true
+        return controller
+    }()
     @State private var homeViewModelBox = LazyViewState<HomeViewModel>()
     @State private var resumePreviewItem: MediaItem?
 
@@ -1029,6 +1037,7 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
+                    .environment(\.themeMusicPreviewController, ambientPreview)
                     .homeEditorSnapshot(homeViewModelBox.value(forKey: appModel.navigationLibrariesScopeKey, onDiscard: { $0.invalidate() }) {
                         PlozziOSTabShell.makeHomeViewModel(appModel: appModel)
                     })

@@ -75,6 +75,7 @@ public enum HeroBackgroundMode: String, Codable, CaseIterable, Sendable {
 
 public struct HeroBackgroundSettings: Codable, Equatable, Sendable {
     public var trailerSources: TrailerSourcePolicy
+    public var trailerVolume: AmbientVolume
     public var homeTrailerEnabled: Bool
     public var homeTrailerMuted: Bool
     public var detailMode: HeroBackgroundMode
@@ -85,13 +86,15 @@ public struct HeroBackgroundSettings: Codable, Equatable, Sendable {
         homeTrailerMuted: Bool = true,
         detailMode: HeroBackgroundMode = .trailer,
         detailTrailerMuted: Bool = true,
-        trailerSources: TrailerSourcePolicy = .serverAndYouTube
+        trailerSources: TrailerSourcePolicy = .serverAndYouTube,
+        trailerVolume: AmbientVolume = .default
     ) {
         self.homeTrailerEnabled = homeTrailerEnabled
         self.homeTrailerMuted = homeTrailerMuted
         self.detailMode = detailMode
         self.detailTrailerMuted = detailTrailerMuted
         self.trailerSources = trailerSources
+        self.trailerVolume = trailerVolume
     }
 
     public static let `default` = HeroBackgroundSettings()
@@ -99,6 +102,7 @@ public struct HeroBackgroundSettings: Codable, Equatable, Sendable {
     public var themeMusicEnabled: Bool { detailMode == .themeMusic }
     public var homeTrailerPlaybackEnabled: Bool { trailerSources.allowsServerTrailers && homeTrailerEnabled }
     public var detailTrailerEnabled: Bool { trailerSources.allowsServerTrailers && detailMode == .trailer }
+    public var showsTrailerVolume: Bool { homeTrailerPlaybackEnabled || detailTrailerEnabled }
     public var availableDetailModes: [HeroBackgroundMode] {
         HeroBackgroundMode.allCases.filter { $0 != .trailer || trailerSources.allowsServerTrailers }
     }
@@ -108,7 +112,7 @@ public struct HeroBackgroundSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case homeTrailerEnabled, homeTrailerMuted, detailMode, detailTrailerMuted
-        case trailerSources
+        case trailerSources, trailerVolume
         case mode, trailerMuted
     }
 
@@ -119,6 +123,7 @@ public struct HeroBackgroundSettings: Codable, Equatable, Sendable {
         try c.encode(detailMode, forKey: .detailMode)
         try c.encode(detailTrailerMuted, forKey: .detailTrailerMuted)
         try c.encode(trailerSources, forKey: .trailerSources)
+        try c.encode(trailerVolume, forKey: .trailerVolume)
     }
 
     public init(from decoder: Decoder) throws {
@@ -129,6 +134,11 @@ public struct HeroBackgroundSettings: Codable, Equatable, Sendable {
         let legacyMode = ((try? c.decodeIfPresent(String.self, forKey: .mode)) ?? nil)
             .flatMap { HeroBackgroundMode(rawValue: $0) }
         let legacyMuted = (try? c.decodeIfPresent(Bool.self, forKey: .trailerMuted)) ?? nil
+        // Previously saved trailer preferences used the player's full gain when unmuted.
+        let savedTrailerSettings = c.contains(.homeTrailerMuted) || c.contains(.detailTrailerMuted)
+            || legacyMuted != nil || legacyMode != nil
+        trailerVolume = (try? c.decode(AmbientVolume.self, forKey: .trailerVolume))
+            ?? (savedTrailerSettings && !c.contains(.trailerVolume) ? AmbientVolume(1) : d.trailerVolume)
 
         homeTrailerEnabled = ((try? c.decodeIfPresent(Bool.self, forKey: .homeTrailerEnabled)) ?? nil)
             ?? legacyMode.map { $0 == .trailer } ?? d.homeTrailerEnabled

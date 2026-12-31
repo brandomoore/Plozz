@@ -50,6 +50,8 @@ passed; hosted/UI and live-server checks have separate setup and authorization.
   metadata query. Memoized logos and in-flight tasks also distinguish artwork
   preference, so a missing server logo never gives unrelated titles a shared
   cache entry. A reused view rejects the previous title's image immediately.
+  With **Replace logos with plain text titles** enabled, use the existing spoiler-safe title
+  immediately, without waiting for or warming a wordmark.
 - **`LoadState` everywhere.** Loading / empty / failure rendering uses
   `CoreUI.ContentStateView` so all surfaces feel identical.
 - **No tokens in logs.** Provider calls log only opaque ids — never

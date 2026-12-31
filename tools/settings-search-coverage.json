@@ -223,7 +223,7 @@
     "Sources/FeatureSettings/SettingsSplitLayout.swift",
     "Sources/FeatureSettings/SettingsView.swift",
     "Sources/FeatureSettings/SkipMarkerSettingsControl.swift",
-    "Sources/FeatureSettings/ThemeMusicVolumeControl.swift",
+    "Sources/FeatureSettings/AmbientVolumeControl.swift",
     "Sources/FeatureSettings/TopShelfSettingsView.swift",
     "Sources/FeatureSettings/TopShelfStylePicker.swift",
     "Sources/FeatureSettings/WatchIndicatorColorPicker.swift"
@@ -4153,23 +4153,24 @@
       }
     },
     {
-      "reason": "The volume slider shares its row with the percentage readout.",
+      "reason": "The trailer and theme music sliders share their rows with the percentage readout.",
       "covered_by": [
+        "trailer-volume",
         "theme-music-volume"
       ],
       "controls": {
-        "Sources/FeatureSettings/ThemeMusicVolumeControl.swift|ThemeMusicVolumeControl|body|Slider|<dynamic>": 1,
-        "Sources/AppShellMac/MacAmbientPlayback.swift|MacAmbientSettings|body|Slider|<dynamic>": 1
+        "Sources/AppShellMac/MacAmbientPlayback.swift|MacAmbientVolumeControl|body|Slider|<dynamic>": 1
       }
     },
     {
       "reason": "Play or stop a temporary audio sample.",
       "covered_by": [
+        "trailer-volume",
         "theme-music-volume"
       ],
       "controls": {
-        "Sources/FeatureSettings/ThemeMusicVolumeControl.swift|ThemeMusicVolumeControl|preview|Button|if ownsPreview { Label(\"Stop preview\", systemImage: \"stop.fill\") } else { Label(\"Play preview\", systemImage: \"play.fill\") }": 1,
-        "Sources/AppShellMac/MacAmbientPlayback.swift|MacAmbientSettings|body|Button|playing ? \"Stop preview\" : \"Play preview\"": 1
+        "Sources/FeatureSettings/AmbientVolumeControl.swift|AmbientVolumeControl|preview|Button|if ownsPreview { Label(\"Stop preview\", systemImage: \"stop.fill\") } else { Label(\"Play preview\", systemImage: \"play.fill\") }": 1,
+        "Sources/AppShellMac/MacAmbientPlayback.swift|MacAmbientVolumeControl|body|Button|playing ? \"Stop preview\" : \"Play preview\"": 1
       }
     },
     {

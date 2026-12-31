@@ -66,7 +66,7 @@ struct MacSettingsCatalog {
         }
         add(.language, ["language"])
         add(.appearance, MacAppearanceSearch.targets(for: viewer))
-        add(.appearance, ["artwork-preset"] + MacArtworkPreferences.areas.map { "artwork-view-\($0.rawValue)" })
+        add(.appearance, ["artwork-preset", "plain-text-titles"] + MacArtworkPreferences.areas.map { "artwork-view-\($0.rawValue)" })
         if MacNavigationSettings.canEdit(session) { add(.navigation, ["navigation-order"]) }
         if MacMetadataSettings.canEdit(session) {
             add(.metadata, MacMetadataSettings.searchIDs)
@@ -157,6 +157,7 @@ struct MacSettingsCatalog {
             add(.trailersAndMusic, ["trailer-sources", "detail-background"])
             if background.trailerSources.allowsServerTrailers { add(.trailersAndMusic, ["hero-trailers"]) }
             if background.homeTrailerPlaybackEnabled { add(.trailersAndMusic, ["hero-trailers-muted"]) }
+            if background.showsTrailerVolume { add(.trailersAndMusic, ["trailer-volume"]) }
             if background.detailTrailerEnabled { add(.trailersAndMusic, ["detail-trailer-muted"]) }
             if background.themeMusicEnabled { add(.trailersAndMusic, ["theme-music-volume"]) }
             if library.hasMusicLibrary {

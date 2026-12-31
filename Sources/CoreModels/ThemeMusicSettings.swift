@@ -30,7 +30,9 @@ public struct ThemeMusicSettings: Codable, Equatable, Sendable {
     }
 }
 
-public struct ThemeMusicVolume: Codable, Equatable, Hashable, Sendable {
+public typealias ThemeMusicVolume = AmbientVolume
+
+public struct AmbientVolume: Codable, Equatable, Hashable, Sendable {
     public let level: Double
 
     public init(_ level: Double) {

@@ -940,8 +940,8 @@ struct PlozziOSHomeView: View {
                 .environment(\.plozzArtworkArea, .home)
                 .background { Color.clear.modifier(HomeHeroMatch(part: .artwork)) }
                 .environment(\.homeHeroMotion, heroMotion)
-                // Preload logos to avoid flashing the fallback title on each slide.
-                .task(id: displayHeroItems.map(\.id).joined(separator: "|")) {
+                .task(id: artworkPolicy.settings.usesPlainTextTitles ? nil : displayHeroItems.map(\.id).joined(separator: "|")) {
+                    guard !artworkPolicy.settings.usesPlainTextTitles else { return }
                     await warmHeroLogos(for: displayHeroItems)
                 }
             }

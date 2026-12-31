@@ -244,6 +244,18 @@ class InventoryTests(unittest.TestCase):
         for label in ("Choice", "Shared"):
             self.assertTrue(any(f'unregistered MacSettings.body Toggle "{label}"' in e for e in errors))
 
+    def test_native_mac_anchor_belongs_to_its_own_row(self):
+        inventory = self.parse('''
+            struct Settings: View {
+                var body: some View {
+                    Toggle("Replace logos with plain text titles", isOn: $plain).macSetting("plain-text-titles")
+                    Toggle("Other", isOn: $other)
+                }
+            }
+        ''', file="AppShellMac/Settings.swift")
+        self.assertEqual(inventory[0]["anchors"], ['"plain-text-titles"'])
+        self.assertEqual([row["anchors"] for row in inventory[0]["controls"]], [['"plain-text-titles"'], []])
+
     def test_reusable_inputs_are_discovered_at_call_sites(self):
         inventory = self.parse('''
             struct Settings: View {

@@ -2483,11 +2483,24 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testArtworkEditsEnterCustomAndPresetReselectionReplacesAllViews() {
+        func returnToArtwork() {
+            let verticalBack = app.toolbars.buttons["BackButton"]
+            (verticalBack.exists ? verticalBack : app.navigationBars.buttons.firstMatch).tap()
+        }
         launch()
         app.buttons["appearance-artwork"].tap()
         let providers = app.buttons["artwork-preset-online"]
         XCTAssertTrue(providers.waitForExistence(timeout: 3))
+        let titles = app.switches["plain-text-titles"]
+        reveal(titles, fullyVisible: true)
+        XCTAssertEqual(titles.label, "Replace logos with plain text titles")
+        XCTAssertEqual(titles.value as? String, "0")
+        tapNativeSwitch(titles)
+        XCTAssertEqual(titles.value as? String, "1")
+        capture("plain-text-titles")
+        reveal(providers, towardTop: true, fullyVisible: true)
         providers.tap()
+        XCTAssertEqual(titles.value as? String, "1")
         let customize = app.buttons["artwork-customization"]
         reveal(customize)
         XCTAssertFalse(customize.label.contains("defaults"))
@@ -2517,7 +2530,7 @@ final class SettingsInteractionTests: XCTestCase {
         reveal(downloads, fullyVisible: true)
         XCTAssertEqual(downloads.value as? String, "Metadata providers")
         selectCustomization(downloads, expecting: "Library")
-        app.navigationBars.buttons.firstMatch.tap()
+        returnToArtwork()
         reveal(customize)
         XCTAssertTrue(customize.label.hasSuffix("Custom"))
         for preset in ["recommended", "library", "online"] {
@@ -2533,7 +2546,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(downloads.value as? String, "Metadata providers")
         reveal(browse, towardTop: true, fullyVisible: true)
         selectCustomization(browse, expecting: "Library")
-        app.navigationBars.buttons.firstMatch.tap()
+        returnToArtwork()
         let library = app.buttons["artwork-preset-library"]
         reveal(library, towardTop: true)
         library.tap()
@@ -2542,7 +2555,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(browse.value as? String, "Library")
         reveal(downloads)
         XCTAssertEqual(downloads.value as? String, "Library")
-        app.navigationBars.buttons.firstMatch.tap()
+        returnToArtwork()
         let recommended = app.buttons["artwork-preset-recommended"]
         reveal(recommended, towardTop: true)
         recommended.tap()
@@ -3448,8 +3461,11 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testTrailerAutoplayGroupsEachMuteSwitchWithItsOwnControl() {
-        openSettingsPage("Trailers & theme music", arguments: ["--trailer-libraries-fixture"])
-        let sources = app.buttons["trailer-sources"]
+        openSettingsPage("Trailers & theme music", verifyTitleLayout: false, arguments: ["--trailer-libraries-fixture"])
+        let verticalBack = app.toolbars.buttons["BackButton"]
+        assertInlineTitle("Trailers & theme music", centered: !verticalBack.exists)
+        let volume = app.sliders["trailer-volume"]
+        let preview = app.buttons["trailer-preview"]
         let home = app.switches["hero-trailers"]
         let homeMute = app.switches["hero-trailers-muted"]
         let details = app.buttons["detail-background"]
@@ -3457,19 +3473,37 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(detailMute.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(homeMute.frame.minY, home.frame.maxY, accuracy: 1)
         XCTAssertEqual(detailMute.frame.minY, details.frame.maxY, accuracy: 1)
-        let gap = home.frame.minY - sources.frame.maxY
+        XCTAssertTrue(volume.exists)
+        let gap = home.frame.minY - preview.frame.maxY
         XCTAssertGreaterThan(gap, 1)
         XCTAssertEqual(details.frame.minY - homeMute.frame.maxY, gap, accuracy: 1)
         capture("trailer-autoplay-groups")
 
         let homeValue = homeMute.value as? String
         let detailValue = detailMute.value as? String
+        XCTAssertEqual(volume.normalizedSliderPosition, 0.25, accuracy: 0.01)
+        volume.adjust(toNormalizedSliderPosition: 1)
+        let level = volume.normalizedSliderPosition
+        // XCTest drags to a point on the track; the thumb inset varies by device.
+        XCTAssertGreaterThan(level, 0.9)
+        XCTAssertEqual(volume.value as? String, "\(Int((level * 100).rounded()))%")
+        XCTAssertTrue(preview.wait(for: \.label, toEqual: "Stop preview", timeout: 5))
+        volume.adjust(toNormalizedSliderPosition: 0)
+        let quieter = volume.normalizedSliderPosition
+        XCTAssertLessThan(quieter, 0.1)
+        XCTAssertEqual(volume.value as? String, "\(Int((quieter * 100).rounded()))%")
+        XCTAssertEqual(preview.label, "Stop preview")
+        preview.tap()
+        XCTAssertTrue(preview.wait(for: \.label, toEqual: "Play preview", timeout: 5))
+        XCTAssertEqual(homeMute.value as? String, homeValue)
+        XCTAssertEqual(detailMute.value as? String, detailValue)
         tapNativeSwitch(homeMute)
         XCTAssertNotEqual(homeMute.value as? String, homeValue)
         XCTAssertEqual(detailMute.value as? String, detailValue)
         tapNativeSwitch(home)
         XCTAssertFalse(homeMute.exists)
         XCTAssertEqual(detailMute.value as? String, detailValue)
+        XCTAssertEqual(volume.normalizedSliderPosition, quieter, accuracy: 0.001)
     }
 
     func testTrailersBeforePlaybackOpensMovieLibrariesAndRetainsSelectionOnBack() {

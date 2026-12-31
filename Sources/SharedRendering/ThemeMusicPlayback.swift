@@ -174,6 +174,7 @@ private struct ThemeMusicPlaybackModifier: ViewModifier {
 
 private struct ThemeMusicScope: ViewModifier {
     let controller: ThemeMusicController
+    let trailerController: HeroTrailerController?
     let model: ThemeMusicSettingsModel
     let background: HeroBackgroundSettings
     let isBlocked: Bool
@@ -193,6 +194,9 @@ private struct ThemeMusicScope: ViewModifier {
             .environment(\.themeMusicAuthorization, authorization)
             .onChange(of: authorization.id, initial: true) { _, id in
                 controller.setAuthorization(id)
+            }
+            .onChange(of: background.trailerVolume, initial: true) { _, volume in
+                trailerController?.updateVolume(volume)
             }
             .onChange(of: background.themeMusicEnabled, initial: true) { _, enabled in
                 if model.settings.isEnabled != enabled { model.settings.isEnabled = enabled }
@@ -238,6 +242,7 @@ public func resolveThemeMusicURL(
 public extension View {
     func themeMusicScope(
         controller: ThemeMusicController,
+        trailerController: HeroTrailerController? = nil,
         model: ThemeMusicSettingsModel,
         background: HeroBackgroundSettings,
         isBlocked: Bool,
@@ -246,7 +251,7 @@ public extension View {
         authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
     ) -> some View {
         modifier(ThemeMusicScope(
-            controller: controller, model: model, background: background,
+            controller: controller, trailerController: trailerController, model: model, background: background,
             isBlocked: isBlocked, detailAllowed: detailAllowed,
             authenticatedHTTPResolver: authenticatedHTTPResolver,
             authorization: authorization

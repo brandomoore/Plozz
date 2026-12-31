@@ -160,7 +160,7 @@ final class HeroForegroundCoordinator {
     }
 
     private func warmLogo(for key: LogoKey) {
-        guard warmedLogos[key] == nil, loadTasks[key] == nil else { return }
+        guard !artworkPolicy.settings.usesPlainTextTitles, warmedLogos[key] == nil, loadTasks[key] == nil else { return }
         let fallback = logoFallbacks[key.itemID]
         guard !key.references.isEmpty || fallback != nil else { return }
         let policy = artworkPolicy

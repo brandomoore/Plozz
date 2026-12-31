@@ -150,9 +150,12 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertFalse(ids().contains("skip-content-anime"))
         XCTAssertTrue(ids().isSuperset(of: ["audio-separate", "subtitle-separate", "quality-local", "quality-remote",
                                            "quality-codec", "quality-force", "external-player", "hero-trailers-muted"]))
+        XCTAssertTrue(ids().contains("trailer-volume"))
         XCTAssertFalse(ids().contains("theme-music-volume"))
         viewer.heroBackground.settings.detailMode = .themeMusic
+        XCTAssertTrue(ids().contains("trailer-volume"))
         viewer.heroBackground.settings.trailerSources = .off
+        XCTAssertFalse(ids().contains("trailer-volume"))
         XCTAssertFalse(ids().contains("hero-trailers"))
         XCTAssertTrue(ids().contains("theme-music-volume"))
         viewer.subtitlePolicy.overrides[.anime] = .init(mode: .forcedOnly)
@@ -1057,6 +1060,39 @@ final class MacSettingsPolishTests: XCTestCase {
         XCTAssertEqual(restored.viewer?.contentRatings.showsRatings, false)
         restored.select(profile: guest.profileID)
         XCTAssertEqual(restored.viewer?.contentRatings.showsRatings, true)
+    }
+
+    func testTrailerVolumeFollowsTheViewerWithoutChangingThemeOrMute() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = try playbackSession(defaults: defaults, store: AccountStore(secureStore: InMemorySecureStore()))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let viewer = library.viewer
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        viewer.heroBackground.settings.trailerVolume = .init(0.42)
+        let host = NSHostingView(rootView: MacPlaybackSettings(session: session, page: .trailersAndMusic)
+            .modifier(MacAmbientScope(session: session, library: library))
+            .defaultAppStorage(defaults).environment(\.locale, Locale(identifier: "en_US")))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: .init(width: 850, height: 720))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        _ = try await renderedPoint("Trailer volume", in: host, capture: "Trailer-volume-Mac")
+        let trailer = session.ambient.trailer
+        XCTAssertEqual(trailer.player.volume, 0.42, accuracy: 0.001)
+        trailer.setMuted(true)
+        viewer.heroBackground.settings.trailerVolume = .init(0.13)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while trailer.player.volume != 0.13, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(trailer.player.volume, 0.13, accuracy: 0.001)
+        XCTAssertTrue(trailer.player.isMuted)
+        XCTAssertEqual(viewer.themeMusic.settings.volume, .default)
     }
 
     func testSeasonPickerMenuPersistsForTheCurrentViewer() async throws {

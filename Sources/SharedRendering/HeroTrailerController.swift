@@ -139,6 +139,7 @@ public final class HeroTrailerController {
 
     public init() {
         player.actionAtItemEnd = .pause
+        player.volume = HeroBackgroundSettings.default.trailerVolume.gain
         player.appliesMediaSelectionCriteriaAutomatically = false
         player.preventsDisplaySleepDuringVideoPlayback = false
         #if canImport(UIKit)
@@ -310,6 +311,10 @@ public final class HeroTrailerController {
             try await Task.sleep(for: .milliseconds(50))
         }
         return false
+    }
+
+    public func updateVolume(_ volume: AmbientVolume) {
+        player.volume = volume.gain
     }
 
     public func setMuted(_ muted: Bool, featuredOwner: UUID? = nil) {

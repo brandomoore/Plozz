@@ -5,6 +5,7 @@ final class ArtworkSettingsTests: XCTestCase {
     func testExistingSharedOverridesMigrateOnceIntoIndependentScopes() throws {
         let legacy = Data(#"{"preference":"recommended","overrides":{"home":"online","browse":"library"}}"#.utf8)
         var settings = try JSONDecoder().decode(ArtworkSettings.self, from: legacy)
+        XCTAssertFalse(settings.usesPlainTextTitles)
         for area in [ArtworkArea.home, .homeRows, .recommended, .recommendedHero] {
             XCTAssertEqual(settings.preference(in: area), .online)
         }
@@ -47,6 +48,7 @@ final class ArtworkSettingsTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: name) }
         let source = ArtworkSettingsStore(defaults: defaults)
         var settings = ArtworkSettings.default
+        settings.usesPlainTextTitles = true
         settings.toggleCustomization(in: .browse)
         settings.toggleCustomization(in: .browse)
         source.save(settings)
@@ -57,7 +59,8 @@ final class ArtworkSettingsTests: XCTestCase {
         XCTAssertEqual(other.load(), settings)
         settings.applyPreset(.recommended)
         other.save(settings)
-        XCTAssertEqual(other.load(), .default)
+        XCTAssertEqual(other.load(), ArtworkSettings(usesPlainTextTitles: true))
+        XCTAssertEqual(ArtworkSettingsStore(defaults: defaults, namespace: "guest").load(), .default)
         XCTAssertEqual(other.load().selectedPreset, .recommended)
         XCTAssertNil(source.load().selectedPreset)
     }

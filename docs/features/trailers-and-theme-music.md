@@ -7,6 +7,7 @@ watch trailers before the main feature. These are independent choices.
 
 - `trailers-browse` Choose trailer sources and whether previews play automatically on Home.
 - `trailers-details` Play a trailer on demand or choose trailers, theme music or still artwork in the background.
+- `trailer-volume` Preview and adjust background trailer volume separately from theme music.
 - `trailers-before` Choose which trailers or server pre-rolls play before a movie or episode.
 - `trailers-skip` Skip one preview or go straight to the title you picked.
 
@@ -16,6 +17,8 @@ Open **Settings → Trailers & theme music**.
 
 - **Home:** Choose trailer sources and whether the featured title plays
   a trailer automatically. You can start it muted.
+- **Trailer volume:** Enable autoplay on Home or details to set one level
+  for both. Each keeps its own **Start muted** choice.
 - **Movie & show details:** Choose **Autoplay on detail pages** (**Detail
   background** on Mac). **Theme music** plays instead of a background
   trailer. To watch a trailer yourself, choose the trailer button on
@@ -33,6 +36,9 @@ your selection. If only one trailer remains, choose **Skip Trailer**.
 
 Preconditions: Use a [test profile](README.md#live-test-setup) with a
 movie and a known trailer that can play before it. Mute output.
+
+Change **Trailer volume** and play the preview. Check that the theme music
+level and both mute choices stay unchanged. Restore the starting volume.
 
 Turn off Home autoplay and enable trailers before movies. Start the movie
 from the beginning. Skip the preview and check the selected movie starts

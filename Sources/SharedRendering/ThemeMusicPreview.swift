@@ -5,6 +5,19 @@ import SwiftUI
 
 public typealias ThemeMusicPreviewResolving = @MainActor () async throws -> ThemeMusic?
 
+package enum AmbientAudio {
+    case trailer, themeMusic
+
+    package var title: LocalizedStringResource {
+        switch self {
+        case .trailer: "Trailer volume"
+        case .themeMusic: "Theme music volume"
+        }
+    }
+
+    package var previewID: String { self == .trailer ? "trailer-preview" : "theme-music-preview" }
+}
+
 @MainActor
 public protocol ThemeMusicPreviewControlling: AnyObject {
     var previewOwner: UUID? { get }

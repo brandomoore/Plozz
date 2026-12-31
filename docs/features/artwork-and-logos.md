@@ -11,6 +11,7 @@ providers Plozz can use. Each viewer chooses which artwork to see first.
 - `metadata-diagnostics` Check provider health and manage the space used by artwork and lookups.
 - `artwork-source` Prefer library or provider artwork, or let Plozz choose by view.
 - `artwork-views` Choose backgrounds, logos, posters and thumbnails for specific screens without changing the rest.
+- `plain-text-titles` Show library titles instead of logos without changing artwork sources.
 
 ## How to get to it (user POV)
 
@@ -29,6 +30,9 @@ rows** here and choose **Artwork + logo** in [Continue Watching](continue-watchi
 to show the logo. The [Watchlist](watchlist.md) page has its own choice;
 its Home row uses **Other Home rows**.
 
+Turn on **Replace logos with plain text titles** in **Artwork**. Lettering
+embedded in a background image stays visible.
+
 ## Driving it with Plozz
 
 Preconditions: Use an isolated household with distinguishable library and
@@ -38,6 +42,9 @@ Switch only the Continue Watching source. Compare the visible logo on Home
 and in the player panel; the detail page should keep its own preference.
 For an episode, look for the series logo. With the preferred logo missing,
 check that the other source fills the gap if enabled.
+
+Turn on plain text titles with a logo already visible. Check that the title
+replaces it on Home and details. Turn it off and check the logo returns.
 
 To check provider priority, use a title missing library art that two providers
 can supply. Prefer online art, move the first provider below **Disabled**,

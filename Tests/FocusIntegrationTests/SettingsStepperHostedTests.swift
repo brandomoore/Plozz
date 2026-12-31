@@ -335,7 +335,7 @@ final class SettingsStepperHostedTests: XCTestCase {
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         let host = UIHostingController(rootView:
-            ThemeMusicVolumeControl(model: model)
+            AmbientVolumeControl(themeMusic: model)
                 .environment(\.themeMusicPreviewController, preview)
                 .environment(\.themeMusicPreviewResolver, { resolutionCount += 1; return nil })
                 .frame(width: 900)

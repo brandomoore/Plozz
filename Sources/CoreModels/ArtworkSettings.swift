@@ -114,6 +114,7 @@ public enum ArtworkOverride: String, CaseIterable, Identifiable, Sendable {
 public struct ArtworkSettings: Codable, Equatable, Sendable {
     public var preference: ArtworkPreference
     public private(set) var overrides: [ArtworkArea: ArtworkPreference]
+    public var usesPlainTextTitles: Bool
 
     public static let `default` = ArtworkSettings()
 
@@ -122,7 +123,8 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
     }
 
     public mutating func applyPreset(_ preset: ArtworkPreference) {
-        self = Self(preference: preset)
+        preference = preset
+        resetOverrides()
     }
 
     public mutating func toggleCustomization(in area: ArtworkArea) {
@@ -140,9 +142,11 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
 
     public init(
         preference: ArtworkPreference = .recommended,
-        overrides: [ArtworkArea: ArtworkPreference] = [:]
+        overrides: [ArtworkArea: ArtworkPreference] = [:],
+        usesPlainTextTitles: Bool = false
     ) {
         self.preference = preference
+        self.usesPlainTextTitles = usesPlainTextTitles
         self.overrides = overrides.filter { $0.value != .recommended || $0.key == .details }
     }
 
@@ -218,10 +222,11 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
 
     public mutating func resetOverrides() { overrides.removeAll() }
 
-    private enum CodingKeys: CodingKey { case preference, overrides, scopeVersion }
+    private enum CodingKeys: CodingKey { case preference, overrides, scopeVersion, usesPlainTextTitles }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        usesPlainTextTitles = try values.decodeIfPresent(Bool.self, forKey: .usesPlainTextTitles) ?? false
         preference = try values.decodeIfPresent(String.self, forKey: .preference)
             .flatMap(ArtworkPreference.init(rawValue:)) ?? .recommended
         let stored = try values.decodeIfPresent([String: String].self, forKey: .overrides) ?? [:]
@@ -244,6 +249,7 @@ public struct ArtworkSettings: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(preference.rawValue, forKey: .preference)
+        try values.encode(usesPlainTextTitles, forKey: .usesPlainTextTitles)
         try values.encode(1, forKey: .scopeVersion)
         try values.encode(
             Dictionary(uniqueKeysWithValues: overrides.map { ($0.key.rawValue, $0.value.rawValue) }),

@@ -400,8 +400,9 @@ struct HomeHeroView: View {
         .task(id: seasonRefreshKey) {
             await refreshVisibleSeasonRequests()
         }
-        .task(id: showcaseSuspended ? nil : ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
-            guard !showcaseSuspended else { return }
+        .task(id: showcaseSuspended || artworkPolicy.settings.usesPlainTextTitles ? nil :
+            ArtworkPrewarmKey(setToken: artworkSetToken, policyIdentity: artworkPolicy.heroPolicy.identity)) {
+            guard !showcaseSuspended, !artworkPolicy.settings.usesPlainTextTitles else { return }
             await warmHeroLogos()
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

@@ -25,6 +25,7 @@ public struct ArtworkSettingsControls: View {
                 .settingsHelperText()
             ArtworkPresetPicker(settings: $cards.artwork)
             SettingsControlGroup { customizationLink }
+            SettingsControlGroup { plainTextTitles }
         }
         #else
         Section {
@@ -40,7 +41,26 @@ public struct ArtworkSettingsControls: View {
             customizationLink
         }
         .padding(.top, 16)
+        SettingsSectionGroup { plainTextTitles }
+            .settingsSearchGroup(["plain-text-titles"])
         #endif
+    }
+
+    private var plainTextTitles: some View {
+        Toggle(isOn: $cards.artwork.usesPlainTextTitles) {
+            let title = Text("Replace logos with plain text titles")
+            #if os(iOS)
+            ViewThatFits(in: .horizontal) {
+                title.fixedSize()
+                title.fontWidth(.condensed).fixedSize()
+                title
+            }
+            #else
+            title
+            #endif
+        }
+        .accessibilityIdentifier("plain-text-titles")
+        .settingsSearchAnchor("plain-text-titles")
     }
 
     private var customizationLink: some View {

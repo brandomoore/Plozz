@@ -708,6 +708,7 @@ public struct PlozziOSRootView: View {
         .environment(heroTrailerController)
         .themeMusicScope(
             controller: themeMusicController,
+            trailerController: heroTrailerController,
             model: appModel.settings.themeMusic,
             background: appModel.settings.heroBackground.settings,
             isBlocked: heroTrailerController.isPlaying || heroTrailerController.isPlaybackSuppressed

@@ -70,6 +70,10 @@ description preference must survive. Continue Watching has one label
 override across Home and library Recommended. Without it, each page uses
 its own default.
 
+Plain text titles are independent of artwork presets. Home and detail
+trailers share a volume but keep separate mute settings. Preserve full
+gain when migrating existing trailer preferences.
+
 ## Settings search
 
 Keep queries in memory and out of logs and network requests. Reuse the

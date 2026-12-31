@@ -153,6 +153,9 @@ final class MacMetadataSettingsTests: XCTestCase {
             XCTFail("Unexpected logo source: \(name)")
         }
         try await check(onlineLeft: true, onlineRight: false, name: "Continue Watching online, Upcoming library")
+        cards.artwork.usesPlainTextTitles = true
+        _ = try await renderedPoint(item.title, in: host)
+        cards.artwork.usesPlainTextTitles = false
         cards.artwork.setOverride(.library, for: .continueWatching)
         cards.artwork.setOverride(.online, for: .homeRows)
         try await check(onlineLeft: false, onlineRight: true, name: "Continue Watching library, Upcoming online")
@@ -187,7 +190,7 @@ final class MacMetadataSettingsTests: XCTestCase {
         XCTAssertTrue(source.logos.isEmpty)
     }
 
-    func testArtworkOverridesAreSearchableAndIsolatedFromHouseholdAndOtherViewers() throws {
+    func testArtworkOverridesAreSearchableAndIsolatedFromHouseholdAndOtherViewers() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -198,12 +201,24 @@ final class MacMetadataSettingsTests: XCTestCase {
         let catalog = MacSettingsCatalog(session: session)
         let targets = Set(catalog.entries.map(\.id))
         XCTAssertTrue(targets.contains("artwork-preset"))
+        XCTAssertTrue(targets.contains("plain-text-titles"))
         for area in MacArtworkPreferences.areas {
             XCTAssertTrue(targets.contains("artwork-view-\(area.rawValue)"))
         }
+        let host = NSHostingView(rootView: Form {
+            MacArtworkPreferences(cards: viewer.cards, expanded: false)
+        }.formStyle(.grouped).toggleStyle(.switch).environment(\.locale, Locale(identifier: "en_US")))
+        let window = offscreenWindow(size: .init(width: 540, height: 210))
+        defer { window.close() }
+        window.contentView = host
+        window.orderBack(nil)
+        _ = try await renderedPoint("Replace logos with plain text titles", in: host)
+        viewer.cards.artwork.usesPlainTextTitles = true
         viewer.cards.artwork.applyPreset(.library)
         viewer.cards.artwork.setOverride(.online, for: .browse)
+        _ = try await renderedPoint("Custom", in: host, capture: "plain-titles-Mac")
         let restored = MacViewer(profileID: viewer.profileID, defaults: defaults).cards.artwork
+        XCTAssertTrue(restored.usesPlainTextTitles)
         XCTAssertTrue(restored.prefersOnlineArtwork(in: .browse, placement: .poster))
         XCTAssertFalse(restored.prefersOnlineArtwork(in: .continueWatching, placement: .detailBackdrop))
         XCTAssertEqual(MacViewer(profileID: "guest", defaults: defaults).cards.artwork, .default)

@@ -222,7 +222,11 @@ final class HeroForegroundUIView: UIView {
             logoImageView.isHidden = false
             titleLabel.isHidden = true
         } else {
-            currentLogo = nil
+            if currentLogo != nil {
+                currentLogo = nil
+                titleLabel.layer.removeAnimation(forKey: "opacity")
+                titleLabel.alpha = metadataVisible ? 1 : 0
+            }
             logoImageView.image = nil
             logoImageView.layer.shadowOpacity = 0
             logoImageView.isHidden = true
@@ -280,6 +284,7 @@ final class HeroForegroundUIView: UIView {
             self.logoImageView.alpha = 1
             self.titleLabel.alpha = 0
         } completion: { _ in
+            guard self.currentLogo != nil else { return }
             self.titleLabel.isHidden = true
             self.titleLabel.alpha = 1
         }

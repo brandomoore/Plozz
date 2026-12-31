@@ -382009,7 +382009,240 @@
         }
       }
     },
+    "Couldn't play audio preview. Try again." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تعذّر تشغيل المعاينة الصوتية. حاول مرة أخرى."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Звуковият откъс не може да се възпроизведе. Опитайте отново."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "অডিওর নমুনা চালানো যায়নি। আবার চেষ্টা করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No s’ha pogut reproduir la mostra d’àudio. Torna-ho a provar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zvukovou ukázku se nepodařilo přehrát. Zkuste to znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lydeksemplet kunne ikke afspilles. Prøv igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Audiovorschau konnte nicht abgespielt werden. Versuche es erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν ήταν δυνατή η αναπαραγωγή του δείγματος ήχου. Δοκιμάστε ξανά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo reproducir la vista previa de audio. Inténtalo de nuevo."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پخش پیش‌نمایش صوتی ممکن نبود. دوباره تلاش کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ääninäytettä ei voitu toistaa. Yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de lire l’extrait audio. Réessayez."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא ניתן היה להשמיע את דגימת השמע. נסה שוב."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ऑडियो का नमूना नहीं चल सका। फिर से कोशिश करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nije moguće reproducirati zvučni isječak. Pokušaj ponovno."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nem sikerült lejátszani a hangmintát. Próbálja újra."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pratinjau audio tidak dapat diputar. Coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossibile riprodurre l’anteprima audio. Riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音声プレビューを再生できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "오디오 미리보기를 재생할 수 없습니다. 다시 시도해 주세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pratonton audio tidak dapat dimainkan. Cuba lagi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke spille av lydeksempelet. Prøv igjen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Het audiofragment kon niet worden afgespeeld. Probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie udało się odtworzyć próbki dźwięku. Spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível reproduzir a prévia de áudio. Tente novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nu s-a putut reda mostra audio. Încearcă din nou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не удалось воспроизвести аудиофрагмент. Попробуйте ещё раз."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zvukovú ukážku sa nepodarilo prehrať. Skúste to znova."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zvočnega izseka ni bilo mogoče predvajati. Poskusi znova."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nije moguće reprodukovati zvučni isečak. Pokušaj ponovo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Det gick inte att spela upp ljudprovet. Försök igen."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เล่นตัวอย่างเสียงไม่ได้ ลองอีกครั้ง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ses önizlemesi oynatılamadı. Yeniden deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не вдалося відтворити аудіофрагмент. Спробуйте ще раз."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آڈیو کا نمونہ نہیں چل سکا۔ دوبارہ کوشش کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không phát được âm thanh mẫu. Hãy thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "无法播放音频预览。请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "無法播放音訊預覽。請再試一次。"
+          }
+        }
+      }
+    },
     "Couldn't play theme preview. Try again." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1021782,6 +1022015,238 @@
         }
       }
     },
+    "Replace logos with plain text titles" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "عرض العناوين كنص عادي بدلًا من الشعارات"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показване на заглавията като обикновен текст вместо лога"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "লোগোর বদলে সাধারণ লেখায় শিরোনাম দেখান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra els títols en text pla en lloc dels logotips"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazovat názvy jako prostý text místo log"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis titler som tekst i stedet for logoer"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Titel als Text statt als Logo anzeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση τίτλων ως απλού κειμένου αντί για λογότυπα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar títulos en texto plano en vez de logotipos"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش عنوان‌ها به‌صورت متن ساده به‌جای لوگو"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä nimet tekstinä logojen sijaan"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Remplacer les logos par les titres en texte brut"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצגת כותרים כטקסט רגיל במקום לוגואים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "लोगो की जगह शीर्षक सादे टेक्स्ट में दिखाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži naslove kao tekst umjesto logotipa"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Címek megjelenítése szövegként logók helyett"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tampilkan judul sebagai teks biasa, bukan logo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra i titoli in testo semplice al posto dei loghi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ロゴの代わりにタイトルをテキストで表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "로고 대신 제목을 일반 텍스트로 표시"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Paparkan tajuk sebagai teks biasa, bukan logo"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis titler som tekst i stedet for logoer"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Titels als gewone tekst tonen in plaats van logo’s"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wyświetlaj tytuły jako zwykły tekst zamiast logo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar títulos em texto simples em vez de logotipos"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează titlurile ca text simplu în locul siglelor"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показывать названия текстом вместо логотипов"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazovať názvy ako obyčajný text namiesto logotypov"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži naslove kot besedilo namesto logotipov"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži naslove kao tekst umesto logotipa"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa titlar som text i stället för logotyper"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงชื่อเรื่องเป็นข้อความแทนโลโก้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Logolar yerine yapım adlarını düz metin olarak göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показувати назви текстом замість логотипів"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لوگو کی جگہ عنوانات سادہ متن میں دکھائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hiển thị tên tác phẩm bằng chữ thay cho logo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "用纯文字显示片名，取代图形标志"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "以純文字顯示片名，取代圖形標誌"
+          }
+        }
+      }
+    },
     "Replace my mapping" : {
       "localizations" : {
         "ar" : {
@@ -1415124,6 +1415589,238 @@
         }
       }
     },
+    "Trailer volume" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مستوى صوت المقطع الدعائي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сила на звука на трейлъра"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ট্রেলারের ভলিউম"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volum del tràiler"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hlasitost upoutávek"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lydstyrke for trailere"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailer-Lautstärke"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ένταση ήχου τρέιλερ"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volumen del tráiler"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "حجم صدای تریلر"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailerin äänenvoimakkuus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volume de la bande-annonce"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "עוצמת הקול של הקדימונים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ट्रेलर का वॉल्यूम"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Glasnoća najave"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Előzetes hangereje"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volume trailer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volume del trailer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "予告編の音量"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "예고편 음량"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kelantangan treler"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volum for trailere"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailervolume"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Głośność zwiastuna"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volume do trailer"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volumul trailerului"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Громкость трейлера"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hlasitosť upútavok"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Glasnost napovednika"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jačina zvuka trejlera"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trailervolym"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ระดับเสียงวิดีโอตัวอย่าง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fragman ses düzeyi"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Гучність трейлера"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ٹریلر کا والیوم"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Âm lượng trailer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "预告片音量"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "預告片音量"
+          }
+        }
+      }
+    },
     "Trailers" : {
       "localizations" : {
         "ar" : {
@@ -1551485,6 +1552182,238 @@
         }
       }
     },
+    "audio sound autoplay home hero details level preview mute" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "صوت صوتيات تشغيل تلقائي الرئيسية العرض الرئيسي تفاصيل التفاصيل مستوى معاينة إعلان كتم الصوت"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "аудио звук автоматично възпроизвеждане начало водещ банер детайли подробности сила преглед трейлър заглушаване"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "অডিও শব্দ স্বয়ংক্রিয় প্লেব্যাক হোম হিরো বিবরণ বিস্তারিত ভলিউম প্রিভিউ ট্রেলার মিউট শব্দ বন্ধ"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "àudio so reproducció automàtica inici element destacat detalls volum mostra previsualització tràiler silenci silenciar"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio zvuk automatické přehrávání domů úvod hlavní banner detaily podrobnosti hlasitost ukázka upoutávka trailer ztlumení"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lyd audio automatisk afspilning hjem startside banner hovedbanner detaljer lydstyrke forhåndsvisning trailer lydløs slå lyden fra"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio ton automatische wiedergabe autoplay startseite titelbühne details lautstärke vorschau trailer stumm"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ήχος αυτόματη αναπαραγωγή αρχική κεντρική προβολή λεπτομέρειες ένταση προεπισκόπηση τρέιλερ σίγαση"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio sonido reproducción automática inicio portada detalles volumen vista previa tráiler silencio silenciar"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "صدا صوت پخش خودکار خانه بنر اصلی جزئیات حجم بلندی پیش‌نمایش تریلر بی‌صدا"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ääni audio automaattinen toisto automaattitoisto koti etusivu nosto tiedot äänenvoimakkuus esikatselu traileri mykistys"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio son lecture automatique accueil bannière vedette détails volume aperçu extrait bande-annonce muet couper le son"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "שמע קול אודיו הפעלה אוטומטית בית באנר ראשי פרטים עוצמה תצוגה מקדימה טריילר קדימון השתקה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ऑडियो आवाज़ ध्वनि ऑटोप्ले होम हीरो विवरण वॉल्यूम प्रीव्यू ट्रेलर म्यूट"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio zvuk automatska reprodukcija početna naslovnica istaknuti banner pojedinosti detalji glasnoća pregled najava utišavanje isključi zvuk"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hang audió automatikus lejátszás kezdőlap főkép részletek hangerő előnézet előzetes némítás"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio suara putar otomatis pemutaran otomatis beranda banner utama detail volume pratinjau cuplikan trailer bisu bisukan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio suono riproduzione automatica home in evidenza banner dettagli volume anteprima trailer muto disattiva audio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音声 オーディオ サウンド 自動再生 ホーム ヒーロー 詳細 音量 プレビュー 予告編 トレーラー ミュート 消音"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "오디오 사운드 소리 자동 재생 자동재생 홈 히어로 상세 정보 음량 볼륨 미리보기 예고편 트레일러 음소거"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio bunyi main automatik laman utama sorotan utama butiran kelantangan pratonton treler senyap redam"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lyd audio automatisk avspilling hjem forside banner detaljer volum forhåndsvisning trailer demp"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio geluid automatisch afspelen startpagina uitgelichte banner hoofdbanner details volume voorbeeld trailer dempen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio dźwięk automatyczne odtwarzanie strona główna ekran główny baner szczegóły głośność podgląd zwiastun wyciszenie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "áudio som reprodução automática início destaque banner detalhes volume prévia trailer mudo silenciar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio sunet redare automată acasă ecran principal banner detalii volum previzualizare trailer mut dezactivare sunet fără sunet"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "аудио звук автовоспроизведение главная баннер подробности сведения громкость предпросмотр трейлер отключение звука без звука"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio zvuk automatické prehrávanie domov hlavný banner podrobnosti hlasitosť náhľad ukážka upútavka trailer stlmenie"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "avdio zvok samodejno predvajanje domov glavni pas podrobnosti glasnost predogled napovednik utišanje"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "audio zvuk automatska reprodukcija početna istaknuti baner detalji jačina pregled trejler najava utišavanje isključi zvuk"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ljud audio automatisk uppspelning hem startsida huvudbild detaljer volym förhandsvisning trailer ljudlöst stäng av ljudet"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เสียง ออดิโอ เล่นอัตโนมัติ หน้าแรก หน้าหลัก แบนเนอร์เด่น รายละเอียด ระดับเสียง วิดีโอตัวอย่าง ตัวอย่าง ปิดเสียง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ses otomatik oynatma ana sayfa vitrin ayrıntılar ses düzeyi önizleme fragman sessiz sessize al"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "аудіо звук автовідтворення головна головний банер деталі відомості гучність попередній перегляд трейлер вимкнення звуку без звуку"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آڈیو آواز خودکار پلے بیک ہوم ہیرو تفصیلات سطح والیوم پیش نظارہ ٹریلر خاموش میوٹ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "âm thanh tiếng tự động phát trang chủ nổi bật thông tin chi tiết âm lượng nghe thử xem trước trailer tắt tiếng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音频 声音 自动播放 首页 主横幅 详情 音量 预览 预告片 静音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音訊 聲音 自動播放 首頁 焦點 橫幅 詳細資料 音量 預覽 預告片 靜音"
+          }
+        }
+      }
+    },
     "auto" : {
       "comment" : "Subtitle track qualifier appended when the shown language was guessed from the file's content rather than tagged by the provider.",
       "localizations" : {
@@ -1617449,6 +1618378,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "電影 節目 家庭指引 建議年齡 兒童 適合"
+          }
+        }
+      }
+    },
+    "movie show library title logos artwork hero showcase details wordmark" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فيلم مسلسل مكتبة المكتبة عنوان شعارات شعار صور غلاف العرض الرئيسي عرض مميز تفاصيل التفاصيل نص شعار نصي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "филм сериал медиатека библиотека заглавие лого емблема обложка водещ банер представяне акцент детайли подробности текст надпис"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সিনেমা চলচ্চিত্র সিরিজ অনুষ্ঠান লাইব্রেরি শিরোনাম লোগো আর্টওয়ার্ক হিরো শোকেস প্রদর্শনী বিবরণ বিস্তারিত লেখা ওয়ার্ডমার্ক"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pel·lícula sèrie biblioteca títol logotip il·lustracions portada element destacat presentació aparador detalls text tipografia"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film seriál knihovna název titul logo grafika hlavní banner prezentace výběr detaily podrobnosti text nápis"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie bibliotek titel logo titellogo cover grafik banner præsentation fremhævet detaljer tekst ordmærke"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie medienbibliothek mediathek titel logo bildmaterial titelbühne präsentation highlights details schriftzug wortmarke text"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ταινία σειρά βιβλιοθήκη τίτλος λογότυπο εικόνες αφίσα κεντρική προβολή παρουσίαση επιλεγμένα λεπτομέρειες κείμενο λεκτικό σήμα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "película serie biblioteca multimedia título logo logotipo imágenes portada destacados detalles texto tipografía"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فیلم سریال کتابخانه عنوان لوگو تصویر پوستر بنر اصلی نمای ویژه ویترین جزئیات متن لوگوتایپ"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "elokuva sarja kirjasto nimike nimi logo kuvitus nosto esittely tiedot otsikko teksti tekstilogo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film série bibliothèque titre logo logotype illustrations jaquette bannière présentation vedette détails texte typographie"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סרט סדרה ספרייה כותר כותרת לוגו עטיפה עטיפות תמונה באנר ראשי תצוגת ראווה מומלצים פרטים טקסט לוגו מילולי"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "फ़िल्म शो सीरीज़ लाइब्रेरी शीर्षक लोगो आर्टवर्क पोस्टर हीरो शोकेस हाइलाइट विवरण टेक्स्ट वर्डमार्क"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija knjižnica biblioteka naslov logo logotip grafika plakat istaknuti banner izlog pojedinosti detalji tekst natpis"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film sorozat könyvtár cím logó borítókép főkép bemutató kiemelt részletek szöveg szöveges logó felirat"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serial pustaka judul logo gambar poster banner utama etalase sorotan detail teks logo tulisan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie libreria titolo logo loghi copertine immagini banner vetrina in evidenza dettagli testo scritta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画 ドラマ 番組 シリーズ ライブラリ タイトル ロゴ タイトルロゴ アートワーク ヒーロー ショーケース 注目 詳細 テキスト 文字 ワードマーク"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화 시리즈 프로그램 미디어 보관함 라이브러리 제목 로고 아트워크 포스터 히어로 쇼케이스 추천 상세 정보 텍스트 워드마크"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "filem siri rancangan pustaka tajuk logo karya seni poster sepanduk sorotan utama pameran butiran teks logo tulisan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie bibliotek tittel logo tittellogo omslag bilde banner fremhevet detaljer tekst"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie bibliotheek titel logo titellogo afbeeldingen poster uitgelichte banner uitgelicht details tekst woordmerk"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serial biblioteka tytuł logo tytułu logotyp grafika okładka baner główny wyróżnione szczegóły tekst"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "filme série biblioteca título logo do título logotipo arte capa destaque vitrine detalhes texto tipografia"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serial bibliotecă titlu siglă logo ilustrații copertă banner principal prezentare recomandări detalii text logotip"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "фильм сериал медиатека библиотека название логотип обложка изображения баннер витрина витринный вид подробности сведения текст надпись"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film seriál knižnica názov titul logo grafika obálka hlavný banner prezentácia výber podrobnosti text nápis"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija knjižnica naslov logotip grafika naslovnica glavni pas predstavitev izpostavljeno podrobnosti besedilo napis"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serija biblioteka naslov logo logotip slike poster istaknuti baner prezentacija izlog detalji tekst natpis"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film serie bibliotek titel logotyp bilder omslag huvudbild presentation utvalt detaljer text ordmärke"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ภาพยนตร์ หนัง ซีรีส์ คลัง ไลบรารี ชื่อเรื่อง โลโก้ โลโก้ชื่อเรื่อง ภาพปก แบนเนอร์เด่น แบบจัดแสดง โชว์เคส ไฮไลต์ รายละเอียด ข้อความ ตัวอักษร"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "film dizi kitaplık kütüphane yapım adı başlık logo kapak görseli vitrin düzeni öne çıkanlar ayrıntılar metin yazı"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "фільм серіал медіатека бібліотека назва логотип обкладинки зображення головний банер вітрина вітринний вигляд деталі відомості текст напис"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فلم سیریز شو لائبریری عنوان لوگو آرٹ ورک پوسٹر ہیرو نمائش نمایاں تفصیلات متن تحریری لوگو"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "phim phim bộ chương trình thư viện tên tác phẩm tiêu đề logo hình ảnh ảnh bìa nổi bật trưng bày thông tin chi tiết chữ biểu trưng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "电影 剧集 节目 媒体库 作品名称 片名 标题 片名标志 标志 图标 封面图 主横幅 横幅 展示 精选 详情 文字 字标 纯文本 logo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "電影 影集 節目 媒體庫 作品名稱 片名 標題 片名標誌 標誌 封面圖片 焦點 橫幅 展示 精選 詳細資料 文字 字標 純文字 logo"
           }
         }
       }
