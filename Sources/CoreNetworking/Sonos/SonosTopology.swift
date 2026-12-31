@@ -1,6 +1,5 @@
 import Foundation
 
-/// Parsed device description (`/xml/device_description.xml`).
 struct SonosDeviceDescription: Equatable {
     var uuid: String
     var roomName: String
@@ -17,14 +16,32 @@ struct SonosDeviceDescription: Equatable {
     }
 }
 
-/// A room from `GetZoneGroupState`.
 struct SonosTopologyRoom: Equatable {
+    enum SatelliteRole: Sendable, Equatable {
+        case sub
+        case surround
+        case stereoPair
+        case speaker
+
+        init(channels: [String]) {
+            if channels.contains("SW") {
+                self = .sub
+            } else if channels.contains("LR") || channels.contains("RR") {
+                self = .surround
+            } else if channels.contains("LF") || channels.contains("RF") {
+                self = .stereoPair
+            } else {
+                self = .speaker
+            }
+        }
+    }
+
     struct Satellite: Equatable {
         var uuid: String
         var name: String
         var host: String?
-        /// Channel codes from `HTSatChanMapSet`, e.g. `["SW"]`.
         var channels: [String]
+        var role: SatelliteRole { SatelliteRole(channels: channels) }
     }
 
     var uuid: String
@@ -42,13 +59,10 @@ enum SonosTopology {
         return homeTheaterModelMarkers.contains { lower.contains($0) }
     }
 
-    /// `ip:port` from a `Location` URL.
     static func host(fromLocation location: String?) -> String? {
-        guard let location, let url = URL(string: location), let host = url.host else { return nil }
-        return "\(host):\(url.port ?? 1400)"
+        SonosNetworkPolicy.validatedHost(fromLocation: location)
     }
 
-    /// Parses the (already unescaped) `ZoneGroupState` document into visible rooms.
     static func rooms(fromZoneGroupState xml: String) -> [SonosTopologyRoom] {
         guard let root = SonosXML.parse(xml) else { return [] }
         var rooms: [SonosTopologyRoom] = []
@@ -56,7 +70,6 @@ enum SonosTopology {
         return rooms
     }
 
-    /// Every speaker the household lists: rooms, satellites and hidden members.
     static func memberUUIDs(inZoneGroupState xml: String) -> Set<String> {
         guard let root = SonosXML.parse(xml) else { return [] }
         var uuids = Set<String>()
@@ -73,11 +86,12 @@ enum SonosTopology {
             let members = node.children.filter { $0.name == "ZoneGroupMember" }
             for member in members where member.attributes["Invisible"] != "1" {
                 guard let uuid = member.attributes["UUID"] else { continue }
-                let map = channelMap(member.attributes["HTSatChanMapSet"])
+                let htMap = channelMap(member.attributes["HTSatChanMapSet"])
+                let stereoMap = channelMap(member.attributes["ChannelMapSet"])
+                let combinedMap = htMap.isEmpty ? stereoMap : htMap
                 let nested = member.children.filter { $0.name == "Satellite" }
-                // Bonded speakers appear either as nested <Satellite> or as invisible members.
                 let hidden = members.filter {
-                    $0.attributes["Invisible"] == "1" && map[$0.attributes["UUID"] ?? ""] != nil
+                    $0.attributes["Invisible"] == "1" && combinedMap[$0.attributes["UUID"] ?? ""] != nil
                 }
                 let satNodes = nested + (nested.isEmpty ? hidden : [])
                 let satellites: [SonosTopologyRoom.Satellite] = satNodes.compactMap { sat in
@@ -86,14 +100,18 @@ enum SonosTopology {
                         uuid: satID,
                         name: sat.attributes["ZoneName"] ?? "",
                         host: host(fromLocation: sat.attributes["Location"]),
-                        channels: map[satID] ?? []
+                        channels: combinedMap[satID] ?? []
                     )
                 }
+                let hasHomeTheaterChannels = !htMap.isEmpty && (
+                    htMap.values.contains { $0.contains("SW") || $0.contains("LR") || $0.contains("RR") || $0.contains("C") }
+                        || satellites.contains { $0.role == .sub || $0.role == .surround }
+                )
                 rooms.append(SonosTopologyRoom(
                     uuid: uuid,
                     name: member.attributes["ZoneName"] ?? "",
                     host: host(fromLocation: member.attributes["Location"]),
-                    isHomeTheater: !map.isEmpty,
+                    isHomeTheater: hasHomeTheaterChannels,
                     satellites: satellites
                 ))
             }
@@ -102,7 +120,6 @@ enum SonosTopology {
         for child in node.children { collect(child, into: &rooms) }
     }
 
-    /// `"RINCON_A:LF,RF;RINCON_B:SW"` → `[A: [LF,RF], B: [SW]]`.
     static func channelMap(_ value: String?) -> [String: [String]] {
         guard let value, !value.isEmpty else { return [:] }
         var result: [String: [String]] = [:]
@@ -114,23 +131,41 @@ enum SonosTopology {
         return result
     }
 
-    /// Display name for a bonded speaker whose model couldn't be fetched.
-    static func fallbackName(channels: [String]) -> String {
-        if channels.contains("SW") { return "Sub" }
-        if channels.contains("LR") || channels.contains("RR") { return "Surround" }
-        return "Speaker"
+    static func fallbackName(role: SonosTopologyRoom.SatelliteRole) -> String {
+        switch role {
+        case .sub: "Sub"
+        case .surround: "Surround"
+        case .stereoPair, .speaker: "Speaker"
+        }
     }
 
-    /// Maps the `HTAudioIn` value from `GetZoneInfo` to a label. Unknown / idle → `nil`.
+    static func fallbackName(channels: [String]) -> String {
+        fallbackName(role: SonosTopologyRoom.SatelliteRole(channels: channels))
+    }
+
     static func formatLabel(htAudioIn: String?) -> String? {
         guard let raw = htAudioIn?.trimmingCharacters(in: .whitespaces), let code = Int(raw) else { return nil }
         switch code {
         case 2: return "Stereo"
         case 7: return "Dolby Digital 2.0"
         case 18: return "Dolby Digital 5.1"
+        case 22: return "Dolby Digital 2.0"
         case 33: return "DTS Digital Surround"
+        case 51: return "Dolby Digital Plus 2.0"
+        case 52: return "Dolby Digital Plus 5.1"
+        case 58, 62: return "Dolby TrueHD"
         case 59: return "Dolby Digital Plus"
+        case 60: return "Multichannel PCM 5.1"
+        case 61: return "Multichannel PCM 7.1"
         case 63: return "Dolby Atmos"
+        case 64: return "Dolby Atmos (MAT)"
+        case 33554434: return "Stereo PCM"
+        case 33554450: return "Multichannel PCM 5.1"
+        case 33554454: return "Multichannel PCM 7.1"
+        case 33554491: return "Dolby Atmos (DD+)"
+        case 33554494: return "Dolby TrueHD"
+        case 33554495: return "Dolby Atmos (TrueHD)"
+        case 33554496: return "Dolby Atmos (MAT)"
         default: return nil
         }
     }

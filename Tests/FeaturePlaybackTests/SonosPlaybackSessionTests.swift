@@ -104,16 +104,43 @@ final class SonosProfileLayerTests: XCTestCase {
     func testRestoreLeavesAVolumeTheUserMovedAlone() {
         var layer = SonosProfileLayer()
         _ = layer.plan(nightProfile, state: speaker(volume: 30))
-        let untouched = layer.restorePlan(state: speaker(volume: 20))
+        let untouched = layer.restorePlan(state: speaker(volume: 20), isFresh: true)
         XCTAssertTrue(untouched.contains(SonosPlaybackChange(setting: .volume, value: 30)))
-        let moved = layer.restorePlan(state: speaker(volume: 15, night: true))
+        let moved = layer.restorePlan(state: speaker(volume: 15, night: true), isFresh: true)
         XCTAssertFalse(moved.contains { $0.setting == .volume })
         XCTAssertTrue(moved.contains(SonosPlaybackChange(setting: .nightMode, value: 0)))
+    }
+
+    func testRestoreNeverRaisesVolumeFromStaleOrMutedOrAboveCapState() {
+        var staleLayer = SonosProfileLayer()
+        _ = staleLayer.plan([SonosPlaybackChange(setting: .volume, value: 20)], state: speaker(volume: 30))
+        XCTAssertTrue(staleLayer.restorePlan(state: speaker(volume: 20), isFresh: false).isEmpty, "stale read must never raise volume")
+
+        var mutedLayer = SonosProfileLayer()
+        var mutedState = speaker(volume: 80)
+        mutedState.isMuted = true
+        _ = mutedLayer.plan([SonosPlaybackChange(setting: .volume, value: 20)], state: mutedState)
+        XCTAssertTrue(mutedLayer.restorePlan(state: speaker(volume: 20), isFresh: true).isEmpty, "muted-at-80 -> unmuted-at-20 must never blast to 80")
+
+        var highLayer = SonosProfileLayer()
+        _ = highLayer.plan([SonosPlaybackChange(setting: .volume, value: 20)], state: speaker(volume: 65))
+        XCTAssertTrue(highLayer.restorePlan(state: speaker(volume: 20), isFresh: true).isEmpty, "original > startVolumeCap must never blast speaker")
     }
 }
 
 @MainActor
 final class SonosPlaybackSessionTests: XCTestCase {
+    override func setUp() {
+        SonosKnownPlayers.forget()
+        SonosPlaybackActivity.resetForTesting()
+        SonosVolumeEventHub.shared.resetForTesting()
+    }
+
+    override func tearDown() {
+        SonosKnownPlayers.forget()
+        SonosPlaybackActivity.resetForTesting()
+        SonosVolumeEventHub.shared.resetForTesting()
+    }
     private func session(_ fake: FakeSpeaker, showsVolume: Bool = true) -> SonosPlaybackSession {
         SonosPlaybackSession(
             player: livingRoom, controller: fake, nightChanges: nightProfile, nightEnds: "07:00",
@@ -344,6 +371,44 @@ final class SonosPlaybackSessionTests: XCTestCase {
         XCTAssertEqual(SonosVolumeToast.signed(-4), "\u{2212}4")
         XCTAssertEqual(SonosVolumeToast.signed(0), "0")
     }
+
+    func testFormatLabelWhenItChangesOnlyShowsOnFormatChange() async {
+        let fake = FakeSpeaker(speaker(volume: 12))
+        let session = SonosPlaybackSession(
+            player: livingRoom, controller: fake, showsVolume: true, formatLabelMode: .whenItChanges,
+            sleep: { _ in try await SonosTimer.sleep(for: .seconds(60)) }
+        )
+        let stereo = [MediaBadge("AAC", style: .audio, detail: "2.0")]
+        let atmos = [MediaBadge("Dolby Atmos", style: .dolby)]
+        session.contentBadges = stereo
+        await session.refresh(announce: true)
+
+        session.receive(SonosVolumeEvent(volume: 13))
+        XCTAssertEqual(session.toast, .volume(room: "Living Room", level: 13, isMuted: false, badges: stereo, nightLimit: nil, nightUntil: nil))
+
+        session.receive(SonosVolumeEvent(volume: 14))
+        XCTAssertEqual(session.toast, .volume(room: "Living Room", level: 14, isMuted: false, badges: [], nightLimit: nil, nightUntil: nil))
+
+        session.contentBadges = atmos
+        session.receive(SonosVolumeEvent(volume: 15))
+        XCTAssertEqual(session.toast, .volume(room: "Living Room", level: 15, isMuted: false, badges: atmos, nightLimit: nil, nightUntil: nil))
+    }
+
+    func testBaseAndNightLayerCollisionDoesNotBlastVolumeAfterManualAdjustment() async {
+        let fake = FakeSpeaker(speaker(volume: 35))
+        let session = session(fake)
+        await session.apply(kind: .movies, changes: [SonosPlaybackChange(setting: .volume, value: 25)])
+        session.nightChanges = [SonosPlaybackChange(setting: .volume, value: 15)]
+        await session.setNight(true)
+        var live = await fake.live
+        XCTAssertEqual(live.volume, 15)
+
+        // User manually raises volume from 15 to 25 (matching base's old written value).
+        await fake.setVolume(25)
+        await session.finish()
+        live = await fake.live
+        XCTAssertEqual(live.volume, 25, "base must not misinterpret manual adjustment to 25 and blast to 35")
+    }
 }
 
 private struct FixedProfiles: SonosSoundProfilesStoring {
@@ -359,8 +424,16 @@ private struct FixedDiscovery: SonosDiscovering {
 
 @MainActor
 final class SonosVolumeMonitorTests: XCTestCase {
-    override func setUp() { SonosKnownPlayers.forget() }
-    override func tearDown() { SonosKnownPlayers.forget() }
+    override func setUp() {
+        SonosKnownPlayers.forget()
+        SonosPlaybackActivity.resetForTesting()
+        SonosVolumeEventHub.shared.resetForTesting()
+    }
+    override func tearDown() {
+        SonosKnownPlayers.forget()
+        SonosPlaybackActivity.resetForTesting()
+        SonosVolumeEventHub.shared.resetForTesting()
+    }
 
     func testASpeakerThatIsFoundButCannotBeReadIsLookedForLessAndLessOften() async throws {
         let fake = FakeSpeaker(speaker())
@@ -502,8 +575,16 @@ private final class CountingDiscovery: SonosDiscovering, @unchecked Sendable {
 
 @MainActor
 final class SonosPlaybackLaunchTests: XCTestCase {
-    override func setUp() { SonosKnownPlayers.forget() }
-    override func tearDown() { SonosKnownPlayers.forget() }
+    override func setUp() {
+        SonosKnownPlayers.forget()
+        SonosPlaybackActivity.resetForTesting()
+        SonosVolumeEventHub.shared.resetForTesting()
+    }
+    override func tearDown() {
+        SonosKnownPlayers.forget()
+        SonosPlaybackActivity.resetForTesting()
+        SonosVolumeEventHub.shared.resetForTesting()
+    }
 
     private func store(_ changes: [SonosProfileKind: [SonosProfileChange]]) -> FixedProfiles {
         FixedProfiles(profiles: SonosSoundProfiles(selectedPlayerID: "RINCON_1", changes: changes))
@@ -638,6 +719,51 @@ final class SonosPlaybackLaunchTests: XCTestCase {
         XCTAssertEqual(live.nightMode, false, "cancelled launch must not apply night profile")
         XCTAssertNil(saved.load().before)
     }
+
+    func testLaunchPerformsSingleStateReadAndNetWritesAcrossRecoverTitleAndNight() async throws {
+        let activeNight = SonosNightSchedule(isEnabled: true, startMinutes: 0, endMinutes: 23 * 60 + 59)
+        var profiles = SonosSoundProfiles(
+            selectedPlayerID: "RINCON_1",
+            changes: [
+                .movies: [SonosProfileChange(setting: .volume, value: 25), SonosProfileChange(setting: .subLevel, value: -3)],
+                .night: [SonosProfileChange(setting: .volume, value: 15), SonosProfileChange(setting: .nightMode, value: 1)]
+            ],
+            nightSchedule: activeNight
+        )
+        profiles.before = SonosSettingsSnapshot([.subLevel: 1])
+        let saved = MemoryProfiles(profiles)
+        let fake = HookedSpeaker(speaker(volume: 35, night: false, sub: -3))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let noon = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 4, hour: 12)))
+
+        let session = await SonosPlaybackStart.launch(
+            kind: .movies, store: saved, discovery: CountingDiscovery([livingRoom]),
+            controller: fake, now: noon
+        )
+        XCTAssertNotNil(session)
+        let stateReads = await fake.stateReads
+        let live = await fake.live
+        XCTAssertEqual(stateReads, 1, "launch should read full speaker state once")
+        XCTAssertEqual(live.volume, 15)
+        XCTAssertEqual(live.nightMode, true)
+        XCTAssertEqual(live.subLevel, -3)
+        XCTAssertEqual(saved.load().before?.values[.subLevel], 1)
+    }
+
+    func testKidsProfileNeverLaunchesSonosOrMutatesSpeaker() async {
+        let fake = FakeSpeaker(speaker(volume: 35))
+        let discovery = CountingDiscovery([livingRoom])
+        let session = await SonosPlaybackStart.launch(
+            kind: .movies, isKids: true,
+            store: store([.movies: [SonosProfileChange(setting: .volume, value: 15)]]),
+            discovery: discovery, controller: fake
+        )
+        XCTAssertNil(session)
+        XCTAssertEqual(discovery.searches, 0)
+        let writes = await fake.writes
+        XCTAssertTrue(writes.isEmpty)
+    }
 }
 
 private final class CancellingDiscovery: SonosDiscovering, @unchecked Sendable {
@@ -723,21 +849,37 @@ final class SonosResilienceTests: XCTestCase {
         XCTAssertFalse(session.isReachable)
     }
 
-    func testDroppedHealthyWebSocketMarksSessionUnreachable() async {
+    func testDroppedHealthyWebSocketFallsBackToPollingWithoutMarkingUnreachable() async {
         let fake = HookedSpeaker(speaker(volume: 12))
         let session = SonosPlaybackSession(player: livingRoom, controller: fake)
         await session.refresh(announce: false)
 
-        // Drop before any event was received leaves reachability intact so polling takes over.
-        session.handleEventsDropped()
-        XCTAssertFalse(session.hasEvents)
-        XCTAssertTrue(session.isReachable)
-
         session.hasEvents = true
         session.handleEventsDropped()
         XCTAssertFalse(session.hasEvents)
-        XCTAssertFalse(session.isReachable)
+        XCTAssertTrue(session.isReachable, "drop must not tear down session; HTTP polling determines reachability")
     }
+
+    #if os(tvOS)
+    func testAudioRowsAndPreferredFocusRespectSonos() async {
+        let audio = SystemPlaybackAudio(backend: SystemPlaybackAudioPreferences(readState: {
+            .init(values: [.reduceLoudSounds: true])
+        }))
+        await audio.refresh().value
+        let model = PlayerControlsModel(systemAudio: audio)
+        let rowsWithoutSonos = PlayerOptionsPanel.audioRows(model: model, actions: .init(), hasSonos: false)
+        XCTAssertEqual(rowsWithoutSonos.count, 1)
+
+        let rowsWithSonos = PlayerOptionsPanel.audioRows(model: model, actions: .init(), hasSonos: true)
+        XCTAssertTrue(rowsWithSonos.isEmpty)
+        XCTAssertEqual(
+            PlayerOptionsPanel.preferredFocus(
+                for: .audio, subtitleScreen: .tracks, model: model, hasSonos: true
+            ),
+            .row(AudioPaneView.sonosSlot)
+        )
+    }
+    #endif
 
     func testAppWideMonitorWithHealthyEventsUsesLightweightVolumePoll() async {
         let fake = HookedSpeaker(speaker(volume: 12))

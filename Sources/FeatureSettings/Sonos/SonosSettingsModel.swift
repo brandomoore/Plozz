@@ -4,10 +4,8 @@ import CoreNetworking
 import Foundation
 import Observation
 
-/// Profiles switched off keep their rows here, out of `SonosSoundProfiles.changes`, so the playback side (which
-/// applies whatever `changes` lists) leaves the speaker alone while the person's choices are kept for later.
 struct SonosDisabledProfiles {
-    static let storageKey = "sonosDisabledProfileChanges"
+    static let storageKey = SonosSoundProfilesStore.disabledStorageKey
 
     private let defaults: UserDefaults
     private let key: String
@@ -21,7 +19,11 @@ struct SonosDisabledProfiles {
         guard let data = defaults.data(forKey: key),
               let raw = try? JSONDecoder().decode([String: [SonosProfileChange]].self, from: data) else { return [:] }
         var result: [SonosProfileKind: [SonosProfileChange]] = [:]
-        for (name, rows) in raw { if let kind = SonosProfileKind(rawValue: name) { result[kind] = rows } }
+        for (name, rows) in raw {
+            if let kind = SonosProfileKind(rawValue: name) {
+                result[kind] = SonosSoundProfiles.normalizeRows(rows)
+            }
+        }
         return result
     }
 
@@ -32,7 +34,6 @@ struct SonosDisabledProfiles {
     }
 }
 
-/// The tabs of the settings page: what the speaker is doing now, and one per kind of sound profile.
 enum SonosTab: Hashable, CaseIterable {
     case now, movies, tvShows, otherVideo, night
 
@@ -56,7 +57,6 @@ enum SonosTab: Hashable, CaseIterable {
         }
     }
 
-    /// SF Symbol for the tab and the profile's header row.
     var symbol: String? {
         switch self {
         case .now: nil
@@ -77,7 +77,6 @@ enum SonosTab: Hashable, CaseIterable {
         }
     }
 
-    /// The line under the headline for the current state of the profile.
     func summary(isOn: Bool, changeCount: Int) -> LocalizedStringResource? {
         if !isOn {
             switch self {
@@ -101,21 +100,17 @@ enum SonosTab: Hashable, CaseIterable {
     }
 }
 
-/// Which speaker a setting belongs to, for the small picture beside its row.
 enum SonosArtKind: Hashable { case soundbar, sub, spatial, box }
 
-/// How one setting is named, ranged and shown.
 struct SonosSettingInfo: Sendable {
     enum Group: Hashable { case speaker, sub, surrounds, volume }
 
     let setting: SonosSetting
     let group: Group
-    /// Sub and surround rows carry a small picture of that speaker.
     let art: SonosArtKind?
 
     var range: ClosedRange<Int> { setting.range }
 
-    /// Words for the values of an on/off or few-level setting.
     var words: [Int: LocalizedStringResource] {
         switch setting {
         case .nightMode, .loudness, .trueplay: [0: "Off", 1: "On"]
@@ -125,13 +120,11 @@ struct SonosSettingInfo: Sendable {
         }
     }
 
-    /// `true` when the groove is cut into one piece per level (a handful of levels).
     var isFewLevels: Bool { range.count <= 10 }
 
     var name: LocalizedStringResource {
         switch setting {
-        case .volume: "Lower the volume to"
-        case .volumeLimit: "Highest volume at start"
+        case .volume, .volumeLimit: "Highest volume at start"
         case .nightMode: "Night sound"
         case .speechEnhancement: "Speech enhancement"
         case .tvDialogSync: "TV Dialog Sync"
@@ -147,10 +140,7 @@ struct SonosSettingInfo: Sendable {
         }
     }
 
-    /// Start volume is never taken past the cap Plozz applies; every other range runs the whole scale.
-    var reach: Int {
-        setting == .volume ? min(range.upperBound, SonosProfileApplier.startVolumeCap) : range.upperBound
-    }
+    var reach: Int { range.upperBound }
 
     var options: [Int] { Array(range.lowerBound...reach) }
 
@@ -158,7 +148,6 @@ struct SonosSettingInfo: Sendable {
         min(max(value, range.lowerBound), reach)
     }
 
-    /// Verbatim text for a number; `nil` when the value has a word of its own.
     func numberText(_ value: Int) -> String? {
         guard words[value] == nil else { return nil }
         guard setting.isSigned else { return String(value) }
@@ -176,27 +165,24 @@ struct SonosSettingInfo: Sendable {
         }
     }
 
-    /// The order settings are listed in, and offered in.
     static let order: [SonosSetting] = [
         .speechEnhancement, .nightMode, .heightLevel, .tvDialogSync, .bass, .treble, .loudness, .trueplay,
-        .subLevel, .surroundLevel, .musicSurroundLevel, .musicSurroundMode, .volume, .volumeLimit,
+        .subLevel, .surroundLevel, .musicSurroundLevel, .musicSurroundMode, .volume,
     ]
 }
 
-/// Where the first-run flow is.
 enum SonosFlowStep: Equatable {
     case start, looking, found, connected, nothingFound
 }
 
-/// The Sonos settings: the first-run flow that finds the room, and the sound profiles page.
 @MainActor
 @Observable
 final class SonosSettingsModel {
-    // MARK: First run
+    static let rediscoveryFailureThreshold = 3
+
     private(set) var step: SonosFlowStep = .start
     private(set) var rooms: [SonosPlayer] = []
 
-    // MARK: Page
     var tab: SonosTab = .movies
     private(set) var liveState: SonosLiveState?
     private(set) var profiles: SonosSoundProfiles
@@ -209,6 +195,7 @@ final class SonosSettingsModel {
     @ObservationIgnored private let disabledStore: SonosDisabledProfiles
     @ObservationIgnored private let discoveryTimeout: Duration
     @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var consecutiveReadFailures = 0
 
     init(
         discovery: any SonosDiscovering,
@@ -226,17 +213,11 @@ final class SonosSettingsModel {
         self.disabled = disabledStore.load()
     }
 
-    /// Settings opens on the page once a room is chosen, and on the Start screen before that.
     var hasRoom: Bool { profiles.selectedPlayerID != nil }
-
-    /// The chosen room, when it has been found this session.
     var room: SonosPlayer? { rooms.first { $0.id == profiles.selectedPlayerID } }
-
-    /// The chosen room's name, from the speaker when found and from what was saved before that.
     var roomName: String? { room?.roomName ?? profiles.selectedRoomName }
 
     private func update(_ mutate: (inout SonosSoundProfiles) -> Void) {
-        // Playback writes `before`, and a player that just closed may have done so since this page loaded.
         profiles.before = store.load().before
         mutate(&profiles)
         store.save(profiles)
@@ -247,9 +228,6 @@ final class SonosSettingsModel {
         disabledStore.save(disabled)
     }
 
-    // MARK: - Finding a room
-
-    /// Looks on the network. Nothing starts until the person presses "Find my Sonos".
     func find() {
         searchTask?.cancel()
         step = .looking
@@ -261,6 +239,7 @@ final class SonosSettingsModel {
             let found = try await discovery.discover(timeout: discoveryTimeout)
             guard !Task.isCancelled else { return }
             rooms = Self.ordered(found)
+            consecutiveReadFailures = 0
             step = rooms.isEmpty ? .nothingFound : .found
         } catch {
             guard !Task.isCancelled else { return }
@@ -269,7 +248,6 @@ final class SonosSettingsModel {
         }
     }
 
-    /// Stops the search (Stop button, or Back) and returns to Start.
     func stopSearching() {
         searchTask?.cancel()
         searchTask = nil
@@ -281,7 +259,6 @@ final class SonosSettingsModel {
         step = .start
     }
 
-    /// Home theater rooms come first, so one of them holds the focus.
     nonisolated static func ordered(_ players: [SonosPlayer]) -> [SonosPlayer] {
         players.enumerated().sorted { a, b in
             if a.element.isHomeTheater != b.element.isHomeTheater { return a.element.isHomeTheater }
@@ -289,23 +266,21 @@ final class SonosSettingsModel {
         }.map(\.element)
     }
 
-    /// Returns the work of putting back what Plozz had left changed on the room chosen before, if there is any.
     @discardableResult
     func choose(_ player: SonosPlayer) -> Task<Void, Never>? {
         let release = profiles.selectedPlayerID == player.id ? nil : releaseRoom()
         update {
-            // What was saved belongs to the room it was read from.
             if $0.selectedPlayerID != player.id { $0.before = nil }
             $0.selectedPlayerID = player.id
             $0.selectedRoomName = player.roomName
         }
         liveState = nil
+        consecutiveReadFailures = 0
         restoreFailed = false
         step = .connected
         return release
     }
 
-    /// Forgets the room, so Plozz neither shows its volume nor changes its sound. The sound profiles are kept for the next one.
     @discardableResult
     func removeRoom() -> Task<Void, Never>? {
         let release = releaseRoom()
@@ -316,13 +291,12 @@ final class SonosSettingsModel {
             $0.selectedRoomName = nil
         }
         liveState = nil
+        consecutiveReadFailures = 0
         restoreFailed = false
         step = .start
         return release
     }
 
-    /// Puts back what Plozz had left changed on a room that is being given up. The volume stays where it is: nobody knows
-    /// who set it since. A speaker that is not there (replaced, say) has nothing to put back.
     private func releaseRoom() -> Task<Void, Never>? {
         guard let room, let before = store.load().before else { return nil }
         let owed = SonosSettingsSnapshot(before.values.filter { $0.key != .volume })
@@ -331,54 +305,85 @@ final class SonosSettingsModel {
         return Task { _ = try? await applier.restore(owed, on: room) }
     }
 
-    /// Whether a sound profile already lists something, on or switched off.
     var hasSoundProfiles: Bool {
         profiles.changes.values.contains { !$0.isEmpty } || disabled.values.contains { !$0.isEmpty }
     }
 
-    /// Back from "connected" returns to the list of rooms.
     func chooseAnother() {
         step = rooms.isEmpty ? .start : .found
     }
-
-    // MARK: - Live readout
 
     func refreshLive() async {
         guard let room else { return }
         do {
             let state = try await control.state(of: room)
             guard !Task.isCancelled else { return }
+            consecutiveReadFailures = 0
             liveState = state
         } catch {
             guard !Task.isCancelled else { return }
-            liveState = nil
+            recordReadFailure()
         }
     }
 
-    /// Reads the speaker once a second until the page goes away (`.task` cancels it). When the room has
-    /// not been found this session, it is looked for first, again after `retry` for as long as it is missing.
-    func pollLive(interval: Duration = .seconds(1), retry: Duration = .seconds(10)) async {
+    func refreshNowLive() async {
+        guard let room else { return }
+        do {
+            async let reading = control.volume(of: room)
+            async let format = control.format(of: room)
+            let volumeReading = try await reading
+            let receivedFormat = await format
+            guard !Task.isCancelled else { return }
+            consecutiveReadFailures = 0
+            var next = liveState ?? SonosLiveState(volume: volumeReading.volume, isMuted: volumeReading.isMuted)
+            next.volume = volumeReading.volume
+            next.isMuted = volumeReading.isMuted
+            next.format = receivedFormat
+            liveState = next
+        } catch {
+            guard !Task.isCancelled else { return }
+            recordReadFailure()
+        }
+    }
+
+    private func recordReadFailure() {
+        consecutiveReadFailures += 1
+        liveState = nil
+        if consecutiveReadFailures >= Self.rediscoveryFailureThreshold {
+            rooms = []
+        }
+    }
+
+    func pollLive(
+        interval: Duration = .seconds(1),
+        retry: Duration = .seconds(10),
+        longestRetry: Duration = .seconds(300),
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await SonosTimer.sleep(for: $0) }
+    ) async {
+        var retryWait = retry
         while !Task.isCancelled {
             if room == nil, hasRoom {
                 await runSearch()
                 guard !Task.isCancelled else { return }
                 if room == nil {
-                    try? await Task.sleep(for: retry)
+                    try? await sleep(retryWait)
+                    retryWait = min(retryWait * 2, longestRetry)
                     continue
                 }
+                retryWait = retry
             }
-            await refreshLive()
-            try? await Task.sleep(for: interval)
+            if tab == .now {
+                await refreshNowLive()
+            } else if liveState == nil {
+                await refreshLive()
+            }
+            try? await sleep(tab == .now ? interval : max(interval, .seconds(5)))
         }
     }
 
-    /// The current value of a setting on the speaker, where it reports one.
-    /// The volume limit is Plozz's own, so it starts (and is compared) at where the volume is now.
     func liveValue(for setting: SonosSetting) -> Int? {
         setting == .volumeLimit ? liveState?.volume : liveState?.value(for: setting)
     }
-
-    // MARK: - Page settings
 
     var showsVolumeOnScreen: Bool {
         get { profiles.showVolumeOnScreen }
@@ -390,18 +395,15 @@ final class SonosSettingsModel {
         set { update { $0.formatLabelMode = newValue } }
     }
 
-    /// Select on "Show the format label" steps through When it changes → Always → Never.
     func cycleFormatLabelMode() {
         let all = SonosFormatLabelMode.allCases
         let next = all[((all.firstIndex(of: formatLabelMode) ?? 0) + 1) % all.count]
         formatLabelMode = next
     }
 
-    /// Night's schedule runs on whole hours.
     var nightStartHour: Int { profiles.nightSchedule.startMinutes / 60 }
     var nightEndHour: Int { profiles.nightSchedule.endMinutes / 60 }
 
-    /// The night can't start when it ends: landing on the other hour steps on past it.
     func setNightStartHour(_ hour: Int) {
         let next = Self.skipping(Self.hour(hour), other: nightEndHour, from: nightStartHour)
         update { $0.nightSchedule.startMinutes = next * 60 }
@@ -420,9 +422,6 @@ final class SonosSettingsModel {
         return Self.hour(hour + direction)
     }
 
-    // MARK: - Profiles
-
-    /// Night is on when its schedule is; the other kinds are on unless switched off.
     func isOn(_ tab: SonosTab) -> Bool {
         guard let kind = tab.kind else { return true }
         return kind == .night ? profiles.nightSchedule.isEnabled : disabled[kind] == nil
@@ -443,20 +442,20 @@ final class SonosSettingsModel {
         }
     }
 
-    /// The rows of a profile: from the profile while it is on, from what was kept while it is off.
     private func rows(for kind: SonosProfileKind) -> [SonosProfileChange] {
-        kind == .night ? profiles.changes(for: .night) : (disabled[kind] ?? profiles.changes(for: kind))
+        let stored = kind == .night ? profiles.changes(for: .night) : (disabled[kind] ?? profiles.changes(for: kind))
+        return SonosSoundProfiles.normalizeRows(stored)
     }
 
     private func setRows(_ rows: [SonosProfileChange], for kind: SonosProfileKind) {
+        let normalized = SonosSoundProfiles.normalizeRows(rows)
         if kind != .night, disabled[kind] != nil {
-            updateDisabled { $0[kind] = rows }
+            updateDisabled { $0[kind] = normalized }
         } else {
-            update { $0.changes[kind] = rows }
+            update { $0.changes[kind] = normalized }
         }
     }
 
-    /// The settings a profile changes, in the order they are listed.
     func changes(in tab: SonosTab) -> [SonosProfileChange] {
         guard let kind = tab.kind else { return [] }
         let stored = rows(for: kind)
@@ -464,22 +463,20 @@ final class SonosSettingsModel {
     }
 
     func value(of setting: SonosSetting, in tab: SonosTab) -> Int? {
-        changes(in: tab).first { $0.setting == setting }?.value
+        let canonical: SonosSetting = setting == .volumeLimit ? .volume : setting
+        return changes(in: tab).first { $0.setting == canonical }?.value
     }
 
-    /// Settings the speaker's room can take that the profile does not change yet.
     func addable(in tab: SonosTab) -> [SonosSetting] {
         guard tab.kind != nil else { return [] }
         let used = Set(changes(in: tab).compactMap(\.setting))
         return SonosSettingInfo.order.filter { !used.contains($0) && isOffered($0) }
     }
 
-    /// What the "Add" list shows: the settings that can be added now, and Trueplay greyed out when untuned.
     func canAdd(_ setting: SonosSetting, in tab: SonosTab) -> Bool {
         addable(in: tab).contains(setting) && !(setting == .trueplay && isTrueplayUntuned)
     }
 
-    /// Subs and surrounds are offered only to rooms that have them.
     func isOffered(_ setting: SonosSetting) -> Bool {
         guard let members = room?.groupMembers, !members.isEmpty else { return true }
         let isSub: (String) -> Bool = { $0.localizedCaseInsensitiveContains("Sub") }
@@ -490,32 +487,32 @@ final class SonosSettingsModel {
         }
     }
 
-    /// A new setting starts where the speaker is now.
     func add(_ setting: SonosSetting, to tab: SonosTab) {
-        guard let kind = tab.kind, value(of: setting, in: tab) == nil else { return }
-        let start = SonosSettingInfo.info(for: setting).clamped(liveValue(for: setting) ?? Self.fallbackStart(setting))
-        setRows(rows(for: kind) + [SonosProfileChange(setting: setting, value: start)], for: kind)
+        let canonical: SonosSetting = setting == .volumeLimit ? .volume : setting
+        guard let kind = tab.kind, value(of: canonical, in: tab) == nil else { return }
+        let start = SonosSettingInfo.info(for: canonical).clamped(liveValue(for: canonical) ?? Self.fallbackStart(canonical))
+        setRows(rows(for: kind) + [SonosProfileChange(setting: canonical, value: start)], for: kind)
     }
 
-    /// Where a new setting starts when the speaker has not said (the volume limit has no speaker value).
     nonisolated static func fallbackStart(_ setting: SonosSetting) -> Int {
-        setting == .volumeLimit ? 35 : 0
+        (setting == .volume || setting == .volumeLimit) ? 35 : 0
     }
 
-    /// Trueplay is offered only to a room that has been tuned.
     var isTrueplayUntuned: Bool { liveState?.isTrueplayTuned == false }
 
     func set(_ setting: SonosSetting, to value: Int, in tab: SonosTab) {
+        let canonical: SonosSetting = setting == .volumeLimit ? .volume : setting
         guard let kind = tab.kind else { return }
-        let clamped = SonosSettingInfo.info(for: setting).clamped(value)
+        let clamped = SonosSettingInfo.info(for: canonical).clamped(value)
         setRows(rows(for: kind).map {
-            $0.setting == setting ? SonosProfileChange(id: $0.id, setting: setting, value: clamped) : $0
+            $0.setting == canonical ? SonosProfileChange(id: $0.id, setting: canonical, value: clamped) : $0
         }, for: kind)
     }
 
     func remove(_ setting: SonosSetting, from tab: SonosTab) {
+        let canonical: SonosSetting = setting == .volumeLimit ? .volume : setting
         guard let kind = tab.kind else { return }
-        setRows(rows(for: kind).filter { $0.setting != setting }, for: kind)
+        setRows(rows(for: kind).filter { $0.setting != canonical }, for: kind)
     }
 
     func clear(_ tab: SonosTab) {
@@ -523,8 +520,6 @@ final class SonosSettingsModel {
         setRows([], for: kind)
     }
 
-    /// Puts back what the speaker was set to before Plozz changed it. The volume stays where it is: nobody knows who
-    /// set it since.
     func restoreNow() async {
         restoreFailed = false
         guard let before = store.load().before else { return }

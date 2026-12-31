@@ -559,8 +559,6 @@ public struct SettingsView: View {
                            value: nil,
                            route: .metadata)
                 }
-                // Last, apart from the setup rows above: features still being
-                // tested, which come with limited or no support.
                 sectionRow("Experimental", icon: "flask", route: .experimental)
             }
             .padding(SettingsFormMetrics.groupInset)
@@ -837,6 +835,8 @@ public struct SettingsView: View {
         case .trackers, .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist, .lastfm:
             authorizedDestination(for: .integrations)
         case .topShelf: authorizedDestination(for: .topShelf)
+        case .experimental: authorizedDestination(for: .experimental)
+        case .sonos: authorizedDestination(for: .sonos)
         case .profiles: authorizedDestination(for: .profile)
         case .profileAppearance: authorizedDestination(for: .profileAppearance(profileID: activeProfile.id))
         case .profileSettings: authorizedDestination(for: .profileSettings(profileID: activeProfile.id))
@@ -935,7 +935,7 @@ public struct SettingsView: View {
         case .experimental:
             ExperimentalSettingsView()
         case .sonos:
-            SonosSettingsEntry()
+            SonosSettingsEntry(namespace: liveTVPreferencesNamespace)
         case let .profileSettings(profileID):
             ProfileSettingsDetailView(context: context, profileID: profileID, syncEnabled: syncEnabled)
         case .myLibraries:

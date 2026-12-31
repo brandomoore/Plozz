@@ -1,6 +1,5 @@
 import Foundation
 
-/// UPnP services Plozz talks to on port 1400.
 enum SonosService {
     case renderingControl
     case deviceProperties
@@ -23,13 +22,11 @@ enum SonosService {
     }
 }
 
-/// Builds SOAP requests and parses responses. No I/O of its own.
 struct SonosSOAP: Sendable {
     let transport: SonosHTTPTransport
     var timeout: TimeInterval = 3
 
     static func url(host: String, path: String) throws -> URL {
-        // Only `ip:port` / `hostname:port` — never a full URL or a path.
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:")
         guard !host.isEmpty, host.unicodeScalars.allSatisfy(allowed.contains),
               let url = URL(string: "http://\(host)\(path)") else { throw SonosError.invalidHost }
@@ -41,6 +38,8 @@ struct SonosSOAP: Sendable {
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
     }
 
     static func envelope(service: SonosService, action: String, arguments: [(String, String)]) -> String {
@@ -62,7 +61,6 @@ struct SonosSOAP: Sendable {
         return request
     }
 
-    /// Output arguments of `<action>Response`, keyed by name.
     static func parseResponse(_ data: Data, status: Int, action: String) throws -> [String: String] {
         guard let root = SonosXML.parse(data) else {
             throw status == 200 ? SonosError.badResponse : SonosError.fault(code: nil)

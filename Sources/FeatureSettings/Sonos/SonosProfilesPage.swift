@@ -4,11 +4,6 @@ import CoreNetworking
 import CoreUI
 import SwiftUI
 
-/// The A3 Clean settings page: the room's main speaker drawn large, the room's name under it, a tab per kind
-/// of sound profile (and "Now"), and under them one table of what the tab changes.
-///
-/// Select opens a row in place: a slim groove shows how far and which way it moves, ← → change it, Select
-/// closes it. Holding Select on a setting brings up its menu to remove it. The last row adds a setting.
 struct SonosProfilesPage: View {
     @Bindable var model: SonosSettingsModel
     let onFind: () -> Void
@@ -48,12 +43,11 @@ struct SonosProfilesPage: View {
                     (model.restoreFailed
                         ? Text("Couldn’t reach the speaker.")
                         : Text("Read from the speaker once a second while Plozz is open. Nothing on this tab changes it."))
-                        .font(.system(size: 20))
+                        .font(PlozzTypography.font(size: 20, weight: .regular))
                         .foregroundStyle(ink.text(SonosInk.tertiary))
                         .multilineTextAlignment(.center)
                 }
             }
-            // Full width, so ↑ from the Clear pill in the corner comes back to the table.
             .frame(maxWidth: .infinity)
             .focusSection()
             .padding(.top, 24)
@@ -70,10 +64,6 @@ struct SonosProfilesPage: View {
             open = nil
             adding = false
         }
-        // Back closes the open row, then the Add list, then leaves the page. It is handled here, in the page's own
-        // graph: the rows are hosted inside the adjustment scope's controller, and an exit command there never ran
-        // (Back left the page with a row open). One modifier with an optional action, never a conditional wrapper:
-        // a wrapper gives the rows a new identity on open, which reset focus to the switch row.
         .onExitCommand(perform: backAction)
         .onAppear { focusRequest = layout.rows.first ?? (tab == .now ? .showVolume : .header) }
         .sonosRemovalConfirmation(isPresented: $confirmsRemoval, onRemove: onRemoveRoom)
@@ -90,14 +80,12 @@ struct SonosProfilesPage: View {
         return nil
     }
 
-    // MARK: Room
-
     private func room(_ ink: SonosInk) -> some View {
         VStack(spacing: 0) {
             VStack(spacing: 2) {
                 if let name = model.roomName {
                     Text(verbatim: name)
-                        .font(.system(size: 52, weight: .bold))
+                        .font(PlozzTypography.font(size: 52, weight: .bold))
                         .tracking(-1)
                         .frame(height: 56)
                 }
@@ -108,7 +96,7 @@ struct SonosProfilesPage: View {
                         Text("Looking for your Sonos…")
                     }
                 }
-                .font(.system(size: 23, weight: .medium))
+                .font(PlozzTypography.font(size: 23, weight: .medium))
                 .foregroundStyle(ink.text(0.4))
                 .frame(height: 28)
             }
@@ -117,14 +105,16 @@ struct SonosProfilesPage: View {
         }
     }
 
-    // MARK: Tabs
-
     private func tabs(_ ink: SonosInk) -> some View {
         HStack(spacing: 4) {
             ForEach(SonosTab.allCases, id: \.self) { candidate in
                 Button { moveDown() } label: {
                     HStack(spacing: 9) {
-                        if candidate == .night { Image(systemName: "moon").font(.system(size: 23)).accessibilityHidden(true) }
+                        if candidate == .night {
+                            Image(systemName: "moon")
+                                .font(PlozzTypography.font(size: 23, weight: .regular))
+                                .accessibilityHidden(true)
+                        }
                         Text(candidate.title)
                     }
                 }
@@ -136,18 +126,13 @@ struct SonosProfilesPage: View {
         }
         .padding(6)
         .background { SonosGlass(shape: Capsule()) }
-        // Up from the table lands on the selected tab, not the one nearest above: focusing a tab selects it, so
-        // the nearest one switched the page.
         .focusSection()
         .defaultFocus($tabFocus, model.tab, priority: .userInitiated)
     }
 
-    /// Select on a tab hands the focus to the table under it.
     private func moveDown() {
         focusRequest = layout.rows.first ?? (tab == .now ? .showVolume : .header)
     }
-
-    // MARK: Bottom corners
 
     private func bottomBar(_ ink: SonosInk) -> some View {
         HStack(alignment: .bottom) {
@@ -155,20 +140,21 @@ struct SonosProfilesPage: View {
             Spacer(minLength: 0)
             if tab != .now, !settings.isEmpty {
                 Button { model.clear(tab); open = nil; focusRequest = .add } label: {
-                    Text("Clear \(Text(tab.title))")
+                    Text("Clear \(Text(tab.title))", comment: "Button that clears all sound profile settings for the selected tab.")
                 }
-                .buttonStyle(SonosPillStyle(height: 54, horizontalPadding: 24, font: .system(size: 23, weight: .medium), quiet: true, focusScale: 1.05))
+                .buttonStyle(SonosPillStyle(
+                    height: 54, horizontalPadding: 24,
+                    font: PlozzTypography.font(size: 23, weight: .medium),
+                    quiet: true, focusScale: 1.05
+                ))
                 .accessibilityIdentifier("sonos-clear")
             }
         }
         .padding(.horizontal, isTwoColumn ? 56 : 90)
         .padding(.bottom, 50)
-        // The pill sits in the corner, outside the column under the table: as a full-width section, ↓ from any
-        // row reaches it.
         .focusSection()
     }
 
-    /// On a setting row (not open, not in a menu), the corner says what a long press does, as tvOS hints do.
     private var showsHoldHint: Bool {
         guard open == nil, !adding, case .setting? = focusedRow else { return false }
         return true
@@ -183,7 +169,7 @@ struct SonosProfilesPage: View {
             }
             .frame(width: 34, height: 34)
             Text("Hold Select to remove a setting")
-                .font(.system(size: isTwoColumn ? 18 : 20, weight: .medium))
+                .font(PlozzTypography.font(size: isTwoColumn ? 18 : 20, weight: .medium))
                 .multilineTextAlignment(.leading)
         }
         .foregroundStyle(ink.text(0.5))
@@ -191,9 +177,6 @@ struct SonosProfilesPage: View {
         .accessibilityHidden(true)
     }
 
-    // MARK: Removing
-
-    /// Removes a setting and puts the focus on the row that takes its place.
     private func remove(_ setting: SonosSetting) {
         let before = layout.rows
         let index = before.firstIndex(of: .setting(setting)) ?? 0
@@ -204,9 +187,6 @@ struct SonosProfilesPage: View {
     }
 }
 
-// MARK: - Tab style
-
-/// A tab: text at rest, a lifted glass pill when it is the current one, the white focus plate when focused.
 private struct SonosTabStyle: ButtonStyle {
     var isSelected: Bool
 
@@ -224,7 +204,7 @@ private struct SonosTabStyle: ButtonStyle {
         var body: some View {
             let ink = SonosInk(scheme: scheme)
             configuration.label
-                .font(.system(size: 25, weight: isSelected || isFocused ? .semibold : .medium))
+                .font(PlozzTypography.font(size: 25, weight: isSelected || isFocused ? .semibold : .medium))
                 .foregroundStyle(isFocused ? ink.onPlate : (isSelected ? Color.primary : ink.text(SonosInk.secondary)))
                 .padding(.horizontal, 26)
                 .frame(height: 56)
@@ -241,10 +221,6 @@ private struct SonosTabStyle: ButtonStyle {
     }
 }
 
-// MARK: - The table
-
-/// The table: one sheet of glass as wide as the speaker above it. The rows sit in a scope that gives ← → to
-/// the row that is open, without moving focus to another row.
 private struct SonosTable: View {
     let model: SonosSettingsModel
     let tab: SonosTab
@@ -287,7 +263,6 @@ private struct SonosTable: View {
         .background { SonosGlass(shape: RoundedRectangle(cornerRadius: 32, style: .continuous)) }
     }
 
-    /// ← → on the open row.
     private func step(_ delta: Int) {
         switch open {
         case .setting(let setting):
@@ -300,7 +275,6 @@ private struct SonosTable: View {
     }
 }
 
-/// The rows themselves: the switch row, then one row per setting, or the Now readout, or the Add list.
 private struct SonosTableRows: View {
     let model: SonosSettingsModel
     let tab: SonosTab
@@ -351,8 +325,6 @@ private struct SonosTableRows: View {
         }
     }
 
-    // MARK: The switch row
-
     private var header: some View {
         Button { model.setOn(!isOn, for: tab) } label: {
             let summary = tab.summary(isOn: isOn, changeCount: changes.count)
@@ -371,8 +343,6 @@ private struct SonosTableRows: View {
             .padding(.leading, 66).padding(.trailing, 24)
             .padding(.vertical, 6)
     }
-
-    // MARK: Rows
 
     private var rowSections: some View {
         VStack(spacing: 0) {
@@ -399,7 +369,7 @@ private struct SonosTableRows: View {
                 case .settings: Text("Settings")
                 }
             }
-            .font(.system(size: 16, weight: .semibold))
+            .font(PlozzTypography.font(size: 16, weight: .semibold))
             .tracking(1)
             .textCase(.uppercase)
             .foregroundStyle(ink.text(SonosInk.tertiary))
@@ -455,7 +425,7 @@ private struct SonosTableRows: View {
         .contextMenu {
             Button(role: .destructive) { onRemove(setting) } label: {
                 Label {
-                    Text("Remove from \(Text(tab.title))")
+                    Text("Remove from \(Text(tab.title))", comment: "Context menu action removing a setting from a Sonos profile tab.")
                 } icon: {
                     Image(systemName: "minus")
                 }
@@ -498,16 +468,12 @@ private struct SonosTableRows: View {
         return Text(verbatim: info.numberText(value) ?? String(value))
     }
 
-    // MARK: Adding
-
     private func add(_ setting: SonosSetting) {
         model.add(setting, to: tab)
         adding = false
         open = .setting(setting)
         focusRequest = .setting(setting)
     }
-
-    // MARK: Now
 
     private var nowRows: some View {
         let ink = SonosInk(scheme: scheme)
@@ -521,15 +487,14 @@ private struct SonosTableRows: View {
                         scale: .levels(range: 0...100, signed: false, reach: 100), value: $0.volume, length: 480, padding: 21)
                 },
                 isReading: true)
-            SonosRowLabel(
-                name: Text("Receiving"), symbol: "waveform", valueView: AnyView(
-                    HStack(spacing: 10) {
-                        Text(verbatim: format?.main ?? "–").fontWeight(.semibold).foregroundStyle(Color.primary)
-                        if let detail = format?.detail {
-                            Text(verbatim: detail).foregroundStyle(ink.text(SonosInk.secondary))
-                        }
-                    }),
-                isReading: true)
+            SonosRowLabel(name: Text("Receiving"), symbol: "waveform", isReading: true) {
+                HStack(spacing: 10) {
+                    Text(verbatim: format?.main ?? "–").fontWeight(.semibold).foregroundStyle(Color.primary)
+                    if let detail = format?.detail {
+                        Text(verbatim: detail).foregroundStyle(ink.text(SonosInk.secondary))
+                    }
+                }
+            }
             Rectangle().fill(ink.text(0.075)).frame(height: 1)
                 .padding(.leading, 66).padding(.trailing, 24).padding(.vertical, 6)
             Button { model.showsVolumeOnScreen.toggle() } label: {
@@ -573,16 +538,12 @@ private struct SonosTableRows: View {
         }
     }
 
-    /// "Dolby Atmos (MAT 2.0)" reads as a bold name and a quieter detail.
     static func splitFormat(_ format: String) -> (main: String, detail: String?) {
         guard let open = format.firstIndex(of: "("), format.hasSuffix(")") else { return (format, nil) }
         return (String(format[..<open]).trimmingCharacters(in: .whitespaces), String(format[open...]))
     }
 }
 
-// MARK: - Rows
-
-/// The switch row: icon, what it does and how it is now, and On / Off at the end.
 private struct SonosHeaderLabel: View {
     let symbol: String
     let title: Text
@@ -595,19 +556,19 @@ private struct SonosHeaderLabel: View {
         let ink = SonosInk(scheme: scheme)
         HStack(spacing: 0) {
             Image(systemName: symbol)
-                .font(.system(size: 27))
+                .font(PlozzTypography.font(size: 27, weight: .regular))
                 .foregroundStyle(isFocused ? ink.onPlate : ink.text(0.78))
                 .frame(width: 54)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                title.font(.system(size: 26, weight: .semibold))
-                subtitle.font(.system(size: 19))
+                title.font(PlozzTypography.font(size: 26, weight: .semibold))
+                subtitle.font(PlozzTypography.font(size: 19, weight: .regular))
                     .foregroundStyle(isFocused ? ink.onPlateText(0.55) : ink.text(SonosInk.tertiary))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             (isOn ? Text("On") : Text("Off"))
-                .font(.system(size: 26, weight: .medium))
+                .font(PlozzTypography.font(size: 26, weight: .medium))
                 .foregroundStyle(isFocused ? ink.onPlateText(0.55) : ink.text(0.6))
                 .frame(minWidth: 48, alignment: .trailing)
         }
@@ -617,13 +578,10 @@ private struct SonosHeaderLabel: View {
     }
 }
 
-/// One row: a gutter for the speaker picture or an icon, the name, optionally an open groove, and the value.
-private struct SonosRowLabel: View {
+private struct SonosRowLabel<ValueContent: View>: View {
     var name: Text
     var symbol: String?
     var art: SonosArtKind?
-    var value: Text?
-    var valueView: AnyView?
     var groove: SonosGrooveGeometry?
     var isOpen = false
     var isCompact = false
@@ -633,9 +591,64 @@ private struct SonosRowLabel: View {
     var canDecrease = true
     var canIncrease = true
     var showsChevron = false
+    let valueContent: ValueContent
 
     @Environment(\.isFocused) private var isFocused
     @Environment(\.colorScheme) private var scheme
+
+    init(
+        name: Text,
+        symbol: String? = nil,
+        art: SonosArtKind? = nil,
+        groove: SonosGrooveGeometry? = nil,
+        isOpen: Bool = false,
+        isCompact: Bool = false,
+        isQuiet: Bool = false,
+        isReading: Bool = false,
+        isWideValue: Bool = false,
+        canDecrease: Bool = true,
+        canIncrease: Bool = true,
+        showsChevron: Bool = false,
+        @ViewBuilder valueContent: () -> ValueContent
+    ) {
+        self.name = name
+        self.symbol = symbol
+        self.art = art
+        self.groove = groove
+        self.isOpen = isOpen
+        self.isCompact = isCompact
+        self.isQuiet = isQuiet
+        self.isReading = isReading
+        self.isWideValue = isWideValue
+        self.canDecrease = canDecrease
+        self.canIncrease = canIncrease
+        self.showsChevron = showsChevron
+        self.valueContent = valueContent()
+    }
+
+    init(
+        name: Text,
+        symbol: String? = nil,
+        art: SonosArtKind? = nil,
+        value: Text? = nil,
+        groove: SonosGrooveGeometry? = nil,
+        isOpen: Bool = false,
+        isCompact: Bool = false,
+        isQuiet: Bool = false,
+        isReading: Bool = false,
+        isWideValue: Bool = false,
+        canDecrease: Bool = true,
+        canIncrease: Bool = true,
+        showsChevron: Bool = false
+    ) where ValueContent == Optional<Text> {
+        self.init(
+            name: name, symbol: symbol, art: art, groove: groove, isOpen: isOpen, isCompact: isCompact,
+            isQuiet: isQuiet, isReading: isReading, isWideValue: isWideValue, canDecrease: canDecrease,
+            canIncrease: canIncrease, showsChevron: showsChevron
+        ) {
+            value
+        }
+    }
 
     var body: some View {
         let ink = SonosInk(scheme: scheme)
@@ -644,7 +657,7 @@ private struct SonosRowLabel: View {
         HStack(spacing: 0) {
             gutter(ink, onPlate: onPlate)
             name
-                .font(.system(size: isCompact ? 22 : 24, weight: .medium))
+                .font(PlozzTypography.font(size: isCompact ? 22 : 24, weight: .medium))
                 .foregroundStyle(onPlate ? ink.onPlate : (isQuiet ? ink.text(0.62) : ink.text(0.86)))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -659,8 +672,6 @@ private struct SonosRowLabel: View {
     }
 
     @ViewBuilder private func gutter(_ ink: SonosInk, onPlate: Bool) -> some View {
-        // A ZStack over a clear base keeps the gutter's width when the row has no picture or icon: an empty Group
-        // collapses and pulls the name left of the column every other row and the header align to.
         ZStack {
             Color.clear
             if let art {
@@ -668,7 +679,7 @@ private struct SonosRowLabel: View {
                     .frame(width: art == .sub ? (isCompact ? 28 : 34) : (isCompact ? 36 : 44))
             } else if let symbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 27))
+                    .font(PlozzTypography.font(size: 27, weight: .regular))
                     .foregroundStyle(onPlate ? ink.onPlate : ink.text(0.78))
             }
         }
@@ -677,22 +688,20 @@ private struct SonosRowLabel: View {
     }
 
     @ViewBuilder private func valueArea(_ ink: SonosInk, onPlate: Bool) -> some View {
-        let font = Font.system(size: isCompact ? 23 : 26, weight: isOpen || isReading ? .semibold : .medium)
+        let font = PlozzTypography.font(size: isCompact ? 23 : 26, weight: isOpen || isReading ? .semibold : .medium)
         let fixedWidth: CGFloat? = (isOpen || isReading) && !isWideValue ? (isCompact ? 112 : 170) : nil
         HStack(spacing: isCompact ? 6 : 10) {
             if isOpen {
                 chevron("chevron.backward", dimmed: !canDecrease, ink: ink)
             }
-            Group {
-                if let valueView { valueView } else if let value { value }
-            }
-            .font(font)
-            .foregroundStyle(isOpen || isReading ? Color.primary : (onPlate ? ink.onPlateText(0.58) : ink.text(0.6)))
+            valueContent
+                .font(font)
+                .foregroundStyle(isOpen || isReading ? Color.primary : (onPlate ? ink.onPlateText(0.58) : ink.text(0.6)))
             if isOpen {
                 chevron("chevron.forward", dimmed: !canIncrease, ink: ink)
             } else if showsChevron {
                 Image(systemName: "chevron.forward")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(PlozzTypography.font(size: 20, weight: .semibold))
                     .foregroundStyle(onPlate ? ink.onPlateText(0.4) : ink.text(0.36))
                     .accessibilityHidden(true)
             }
@@ -702,14 +711,13 @@ private struct SonosRowLabel: View {
 
     private func chevron(_ name: String, dimmed: Bool, ink: SonosInk) -> some View {
         Image(systemName: name)
-            .font(.system(size: 22, weight: .medium))
+            .font(PlozzTypography.font(size: 22, weight: .medium))
             .foregroundStyle(ink.text(0.6))
             .opacity(dimmed ? 0.25 : 1)
             .accessibilityHidden(true)
     }
 }
 
-/// Behind a row: nothing at rest, the white plate when focused, a faint lift while it is open.
 private struct SonosRowStyle: ButtonStyle {
     var isOpen: Bool
     var cornerRadius: CGFloat
@@ -748,10 +756,6 @@ private struct SonosRowStyle: ButtonStyle {
     }
 }
 
-// MARK: - Add a setting
-
-/// The list to add from: a menu the width of the table, over the rows, never over the switch or the speaker.
-/// The speaker's own settings on the left; sub, surrounds and volume on the right. Each starts where the speaker is now.
 private struct SonosAddList: View {
     let model: SonosSettingsModel
     let tab: SonosTab
@@ -764,8 +768,8 @@ private struct SonosAddList: View {
         let ink = SonosInk(scheme: scheme)
         let columns = SonosAddColumns.make(offered: model.addable(in: tab))
         VStack(alignment: .leading, spacing: 0) {
-            Text("Add to \(Text(tab.title))")
-                .font(.system(size: 17, weight: .semibold))
+            Text("Add to \(Text(tab.title))", comment: "Heading for adding a Sonos setting to the selected profile tab.")
+                .font(PlozzTypography.font(size: 17, weight: .semibold))
                 .tracking(1)
                 .textCase(.uppercase)
                 .foregroundStyle(ink.text(SonosInk.tertiary))
@@ -789,7 +793,7 @@ private struct SonosAddList: View {
                 Spacer()
                 Text("Select adds · Back closes")
             }
-            .font(.system(size: 16))
+            .font(PlozzTypography.font(size: 16, weight: .regular))
             .foregroundStyle(ink.text(SonosInk.tertiary))
         }
         .padding(.horizontal, 34).padding(.top, 20).padding(.bottom, 16)
@@ -803,7 +807,7 @@ private struct SonosAddList: View {
     @ViewBuilder private func group(title: Text, settings: [SonosSetting], ink: SonosInk) -> some View {
         if !settings.isEmpty {
             title
-                .font(.system(size: 16, weight: .semibold))
+                .font(PlozzTypography.font(size: 16, weight: .semibold))
                 .tracking(1)
                 .textCase(.uppercase)
                 .foregroundStyle(ink.text(SonosInk.tertiary))
@@ -825,9 +829,11 @@ private struct SonosAddList: View {
             HStack {
                 Text(info.name)
                 Spacer()
-                Text("not tuned yet").font(.system(size: 19, weight: .medium)).foregroundStyle(ink.text(SonosInk.tertiary))
+                Text("not tuned yet")
+                    .font(PlozzTypography.font(size: 19, weight: .medium))
+                    .foregroundStyle(ink.text(SonosInk.tertiary))
             }
-            .font(.system(size: 22, weight: .medium))
+            .font(PlozzTypography.font(size: 22, weight: .medium))
             .foregroundStyle(ink.text(0.4))
             .padding(.horizontal, 14)
             .frame(height: 44)
@@ -837,8 +843,10 @@ private struct SonosAddList: View {
 
     private func nowText(_ setting: SonosSetting, _ info: SonosSettingInfo) -> Text? {
         guard let value = model.liveValue(for: setting) else { return nil }
-        if let word = info.words[value] { return Text("now \(Text(word))") }
-        return Text("now \(info.numberText(value) ?? String(value))")
+        if let word = info.words[value] {
+            return Text("now \(Text(word))", comment: "Current live value hint next to an addable Sonos setting.")
+        }
+        return Text("now \(info.numberText(value) ?? String(value))", comment: "Current live numeric value hint next to an addable Sonos setting.")
     }
 
     private func title(_ group: SonosSettingInfo.Group) -> Text {
@@ -860,9 +868,9 @@ private struct SonosAddItem: View {
     var body: some View {
         let ink = SonosInk(scheme: scheme)
         HStack {
-            name.font(.system(size: 22, weight: .medium))
+            name.font(PlozzTypography.font(size: 22, weight: .medium))
             Spacer(minLength: 14)
-            detail?.font(.system(size: 19, weight: .medium))
+            detail?.font(PlozzTypography.font(size: 19, weight: .medium))
                 .foregroundStyle(isFocused ? ink.onPlateText(0.55) : ink.text(SonosInk.tertiary))
         }
         .foregroundStyle(isFocused ? ink.onPlate : Color.primary)

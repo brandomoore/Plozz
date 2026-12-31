@@ -1,6 +1,8 @@
 import Foundation
+#if canImport(Security)
+import Security
+#endif
 
-/// A volume event from the speaker. Either part can be missing.
 public struct SonosVolumeEvent: Sendable, Equatable {
     public var volume: Int?
     public var isMuted: Bool?
@@ -11,22 +13,36 @@ public struct SonosVolumeEvent: Sendable, Equatable {
     }
 }
 
-/// Pure parsing for the speaker's local event connection.
 public enum SonosEventParser {
-    /// `[{header}, {"_objectType":"playerVolume","volume":24,"muted":false}]` → the level and mute.
-    public static func volumeEvent(fromMessage text: String) -> SonosVolumeEvent? {
+    public static func volumeEvent(fromMessage text: String, expectedPlayerID: String? = nil) -> SonosVolumeEvent? {
         guard let data = text.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [Any], array.count >= 2,
               let header = array[0] as? [String: Any], let body = array[1] as? [String: Any],
               (header["type"] as? String) == "playerVolume" || (body["_objectType"] as? String) == "playerVolume"
         else { return nil }
-        let volume = (body["volume"] as? NSNumber)?.intValue
-        let muted = (body["muted"] as? NSNumber)?.boolValue
+        if let expectedPlayerID, let messagePlayerID = header["playerId"] as? String, messagePlayerID != expectedPlayerID {
+            return nil
+        }
+        let volume: Int? = {
+            guard let number = body["volume"] as? NSNumber, !isJSONBool(number) else { return nil }
+            return min(max(number.intValue, 0), 100)
+        }()
+        let muted: Bool? = {
+            guard let number = body["muted"] as? NSNumber, isJSONBool(number) else { return nil }
+            return number.boolValue
+        }()
         guard volume != nil || muted != nil else { return nil }
         return SonosVolumeEvent(volume: volume, isMuted: muted)
     }
 
-    /// The subscribe command for a player's volume.
+    private static func isJSONBool(_ number: NSNumber) -> Bool {
+        #if canImport(CoreFoundation)
+        CFGetTypeID(number) == CFBooleanGetTypeID()
+        #else
+        return number === kCFBooleanTrue || number === kCFBooleanFalse
+        #endif
+    }
+
     static func subscribeMessage(playerID: String) -> String {
         let payload: [[String: String]] = [
             [
@@ -45,7 +61,36 @@ public enum SonosEventParser {
     }
 }
 
-/// True for the first caller only.
+enum SonosTLSValidator {
+    static func matchesSonosIdentity(_ texts: [String]) -> Bool {
+        texts.contains { text in
+            let lower = text.lowercased()
+            return lower.contains("sonos") || lower.contains("rincon_")
+        }
+    }
+
+    #if canImport(Security)
+    static func isTrustedSonosChain(_ trust: SecTrust) -> Bool {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], !chain.isEmpty else {
+            return false
+        }
+        var texts: [String] = []
+        for cert in chain {
+            if let summary = SecCertificateCopySubjectSummary(cert) as String? {
+                texts.append(summary)
+            }
+            if let subjectData = SecCertificateCopyNormalizedSubjectSequence(cert) as Data? {
+                texts.append(String(decoding: subjectData, as: UTF8.self))
+            }
+            if let issuerData = SecCertificateCopyNormalizedIssuerSequence(cert) as Data? {
+                texts.append(String(decoding: issuerData, as: UTF8.self))
+            }
+        }
+        return matchesSonosIdentity(texts)
+    }
+    #endif
+}
+
 final class SonosOnce: @unchecked Sendable {
     private let lock = NSLock()
     private var isClaimed = false
@@ -58,11 +103,9 @@ final class SonosOnce: @unchecked Sendable {
     }
 }
 
-/// The speaker's local event connection (`wss://<ip>:1443/websocket/api`, the one the Sonos app uses). Plozz opens it, so
-/// nothing has to reach the Apple TV from outside; the speaker pushes each volume or mute change the moment it happens.
 public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked Sendable {
-    /// The documented key for the speaker's local control API.
     private static let apiKey = "123e4567-e89b-12d3-a456-426655440000"
+    private static let eventPort = 1443
 
     private let onEvent: @Sendable (SonosVolumeEvent) -> Void
     private let reconnectBaseDelay: Duration
@@ -70,7 +113,6 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
     private let keepAliveInterval: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
     private let customConnect: (@Sendable (URL, String) async throws -> Void)?
-    /// Called when the connection drops, so the caller checks quickly again until it is back.
     public var onDrop: (@Sendable () -> Void)?
     private let lock = NSLock()
     private var session: URLSession?
@@ -90,7 +132,7 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
             reconnectBaseDelay: .seconds(1),
             reconnectMaxDelay: .seconds(30),
             keepAliveInterval: .seconds(30),
-            sleep: { try await Task.sleep(for: $0) },
+            sleep: { try await SonosTimer.sleep(for: $0) },
             connect: nil
         )
     }
@@ -111,26 +153,32 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
         self.customConnect = connect
     }
 
-    /// Connects and subscribes. Reconnects on its own after a drop until `stop()`, which is final: a start that is
-    /// still under way, or has not begun, then throws `CancellationError` instead of opening a connection nobody owns.
     public func start(host: String, playerID: String) async throws {
         let ip = host.split(separator: ":").first.map(String.init) ?? host
-        guard let url = URL(string: "wss://\(ip):1443/websocket/api") else { throw SonosError.badResponse }
-        let alreadyStopped = lock.withLock { () -> Bool in
-            guard !stopped else { return true }
+        guard let url = URL(string: "wss://\(ip):\(Self.eventPort)/websocket/api") else { throw SonosError.badResponse }
+        let (alreadyStopped, previousKeepAlive, previousReconnect) = lock.withLock {
+            () -> (Bool, Task<Void, Never>?, Task<Void, Never>?) in
+            guard !stopped else { return (true, nil, nil) }
             speakerIP = ip
             target = (url, playerID)
-            return false
+            let oldKeepAlive = keepAlive
+            let oldReconnect = reconnectTask
+            keepAlive = nil
+            reconnectTask = nil
+            reconnectID = nil
+            needsReconnect = false
+            return (false, oldKeepAlive, oldReconnect)
         }
+        previousKeepAlive?.cancel()
+        previousReconnect?.cancel()
         if alreadyStopped { throw CancellationError() }
         do {
             try await openConnection(url: url, playerID: playerID)
         } catch {
-            // The session keeps its delegate (this object) alive until it is invalidated.
             stop()
             throw error
         }
-        let keepAlive = Task { [weak self] in
+        let keepAliveTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 do { try await self.sleep(self.keepAliveInterval) } catch { return }
@@ -142,12 +190,15 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
                 }
             }
         }
-        let isStopped = lock.withLock { () -> Bool in
-            if !stopped { self.keepAlive = keepAlive }
-            return stopped
+        let (isStopped, supersededKeepAlive) = lock.withLock { () -> (Bool, Task<Void, Never>?) in
+            if stopped { return (true, nil) }
+            let old = self.keepAlive
+            self.keepAlive = keepAliveTask
+            return (false, old)
         }
+        supersededKeepAlive?.cancel()
         if isStopped {
-            keepAlive.cancel()
+            keepAliveTask.cancel()
             throw CancellationError()
         }
     }
@@ -236,7 +287,6 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
                 }
                 if !retryAgain { return }
             } catch {
-                // Keep retrying with bounded backoff until connected or stopped.
             }
         }
         lock.withLock {
@@ -277,26 +327,38 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
         previous.0?.cancel(with: .goingAway, reason: nil)
         previous.1?.invalidateAndCancel()
         task.resume()
-        try await task.send(.string(SonosEventParser.subscribeMessage(playerID: playerID)))
-        receive(on: task)
+        do {
+            try await task.send(.string(SonosEventParser.subscribeMessage(playerID: playerID)))
+        } catch {
+            lock.withLock {
+                if self.task === task { self.task = nil }
+                if self.session === session { self.session = nil }
+            }
+            task.cancel(with: .goingAway, reason: nil)
+            session.invalidateAndCancel()
+            throw error
+        }
+        receive(on: task, playerID: playerID)
     }
 
-    private func receive(on task: URLSessionWebSocketTask) {
+    private func receive(on task: URLSessionWebSocketTask, playerID: String) {
         task.receive { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(.string(let text)):
-                if let event = SonosEventParser.volumeEvent(fromMessage: text) {
+                if let event = SonosEventParser.volumeEvent(fromMessage: text, expectedPlayerID: playerID) {
                     self.onEvent(event)
                 }
-                self.receive(on: task)
+                self.receive(on: task, playerID: playerID)
             case .success(.data(let data)):
-                if let event = SonosEventParser.volumeEvent(fromMessage: String(decoding: data, as: UTF8.self)) {
+                if let event = SonosEventParser.volumeEvent(
+                    fromMessage: String(decoding: data, as: UTF8.self), expectedPlayerID: playerID
+                ) {
                     self.onEvent(event)
                 }
-                self.receive(on: task)
+                self.receive(on: task, playerID: playerID)
             case .success:
-                self.receive(on: task)
+                self.receive(on: task, playerID: playerID)
             case .failure:
                 let shouldDrop = self.lock.withLock { !self.stopped && self.task === task }
                 if shouldDrop { self.handleDrop() }
@@ -306,8 +368,6 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
 
     private func ping() async -> Bool {
         guard let task = lock.withLock({ self.task }), !lock.withLock({ stopped }) else { return false }
-        // Foundation can call the handler twice when the socket goes away with a ping in flight, and resuming a
-        // continuation twice is a crash.
         let once = SonosOnce()
         return await withCheckedContinuation { continuation in
             task.sendPing { error in
@@ -316,17 +376,21 @@ public final class SonosVolumeEvents: NSObject, URLSessionDelegate, @unchecked S
         }
     }
 
-    // MARK: URLSessionDelegate
-
-    /// The speaker's certificate is self-signed. Trust it only for the speaker's own address.
     public func urlSession(
         _ session: URLSession, didReceive challenge: URLAuthenticationChallenge
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let ip = lock.withLock { speakerIP }
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              challenge.protectionSpace.host == ip, let trust = challenge.protectionSpace.serverTrust else {
+              challenge.protectionSpace.host == ip,
+              challenge.protectionSpace.port == Self.eventPort,
+              let trust = challenge.protectionSpace.serverTrust else {
             return (.performDefaultHandling, nil)
         }
+        #if canImport(Security)
+        guard SonosTLSValidator.isTrustedSonosChain(trust) else {
+            return (.cancelAuthenticationChallenge, nil)
+        }
+        #endif
         return (.useCredential, URLCredential(trust: trust))
     }
 }

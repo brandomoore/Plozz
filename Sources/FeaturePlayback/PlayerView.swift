@@ -71,8 +71,11 @@ public struct PlayerView: View {
     @State private var suspendedGlassWasHDR = false
     @State private var localTransition = HDRTransitionModel()
     private var hdrTransition: HDRTransitionModel { viewModel.onDemandVeil ?? localTransition }
-    /// The Sonos speaker session for this player; the transport reads it from here.
-    @State private var sonos = SonosPlaybackHolder()
+    @State private var ownedSonos = SonosPlaybackHolder()
+    private let externalSonos: SonosPlaybackHolder?
+    private let sonosNamespace: String?
+    private let isKidsProfile: Bool
+    private var sonos: SonosPlaybackHolder { externalSonos ?? ownedSonos }
     @Environment(\.locale) private var locale
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.dismiss) private var dismiss
@@ -94,6 +97,9 @@ public struct PlayerView: View {
         themePalette: ThemePalette = .dark,
         showsSharedControls: Bool = true,
         showsLoadingOverlay: Bool = true,
+        sonos: SonosPlaybackHolder? = nil,
+        sonosNamespace: String? = nil,
+        isKidsProfile: Bool = false,
         onDismiss: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
@@ -101,19 +107,28 @@ public struct PlayerView: View {
         self.themePalette = themePalette
         self.showsSharedControls = showsSharedControls
         self.showsLoadingOverlay = showsLoadingOverlay
+        self.externalSonos = sonos
+        self.sonosNamespace = sonosNamespace
+        self.isKidsProfile = isKidsProfile
         self.onDismiss = onDismiss
     }
 
-
-    /// Which sound profile fits the title, once it is known.
     private var sonosKind: SonosProfileKind? {
-        viewModel.currentItemKind.map(SonosPlaybackStart.profileKind(for:))
+        guard externalSonos == nil else { return nil }
+        return viewModel.currentItemKind.map(SonosPlaybackStart.profileKind(for:))
     }
 
     public var body: some View {
         configuredPlayerStack
         .modifier(SpatialBoostAlert(prompt: viewModel.controls.audioEffects.spatialBoostPrompt, resolve: viewModel.resolveSpatialBoost))
-        .sonosPlayback(sonos, kind: sonosKind, transportVisible: false, hostsToast: false)
+        .sonosPlayback(
+            ownedSonos,
+            kind: sonosKind,
+            namespace: sonosNamespace,
+            isKids: isKidsProfile,
+            transportVisible: false,
+            hostsToast: false
+        )
         .onChange(of: viewModel.controls.selectedAudioBadges, initial: true) { _, badges in
             sonos.contentBadges = badges
         }

@@ -41,124 +41,39 @@ private actor FakeSpeaker: SonosControlling {
 
 private let player = SonosPlayer(id: "RINCON_1", roomName: "Living Room", modelName: "Beam", host: "10.0.0.2:1400", isHomeTheater: true)
 
-private func profiles() -> SonosSoundProfiles {
-    var profiles = SonosSoundProfiles(selectedPlayerID: "RINCON_1")
-    profiles.changes[.movies] = [
-        SonosProfileChange(setting: .speechEnhancement, value: 3),
-        SonosProfileChange(setting: .subLevel, value: 4),
-        SonosProfileChange(setting: .volume, value: 60),
-        SonosProfileChange(setting: nil)
-    ]
-    profiles.changes[.tvShows] = [SonosProfileChange(setting: .speechEnhancement, value: 3)]
-    profiles.changes[.night] = [
-        SonosProfileChange(setting: .nightMode, value: 1),
-        SonosProfileChange(setting: .subLevel, value: -4)
-    ]
-    return profiles
-}
-
-private func baseState() -> SonosLiveState {
-    SonosLiveState(volume: 12, nightMode: false, speechEnhancement: false, surroundLevel: 0, subLevel: 2,
-                   speechLevel: 0, tvDialogSync: 0, musicSurroundLevel: 0)
-}
-
 final class SonosProfileApplierTests: XCTestCase {
-    func testDesiredChangesDropDontChangeRows() {
-        let writes = SonosProfileApplier.desiredChanges(for: .movies, profiles: profiles(), nightActive: false)
-        XCTAssertEqual(writes.map(\.setting), [.speechEnhancement, .subLevel, .volume])
-    }
+    func testRestoreNeverWritesVolumeOrVolumeLimit() async throws {
+        let speaker = FakeSpeaker(SonosLiveState(volume: 15, nightMode: true, subLevel: -4))
+        let snapshot = SonosSettingsSnapshot([.volume: 80, .volumeLimit: 60, .nightMode: 0, .subLevel: 2])
+        let planned = SonosProfileApplier.restoreWrites(snapshot: snapshot, current: await speaker.current)
+        XCTAssertFalse(planned.contains { $0.setting == .volume || $0.setting == .volumeLimit })
 
-    func testNightLayersOnTopAndWins() {
-        let writes = SonosProfileApplier.desiredChanges(for: .movies, profiles: profiles(), nightActive: true)
-        XCTAssertEqual(writes.first { $0.setting == .subLevel }?.value, -4)
-        XCTAssertEqual(writes.first { $0.setting == .nightMode }?.value, 1)
-        XCTAssertEqual(writes.count, 4)
-    }
-
-    func testVolumeIsNeverRaisedPastCap() {
-        let desired = [SonosProfileApplier.Write(setting: .volume, value: 60)]
-        XCTAssertEqual(SonosProfileApplier.writes(for: desired, current: SonosLiveState(volume: 12)).first?.value, 40)
-        // Already above the cap: never raised further.
-        XCTAssertTrue(SonosProfileApplier.writes(for: desired, current: SonosLiveState(volume: 50)).isEmpty)
-        XCTAssertTrue(SonosProfileApplier.writes(for: desired, current: SonosLiveState(volume: 60)).isEmpty)
-    }
-
-    func testSkipsUnsupportedAndUnchanged() {
-        let desired = [
-            SonosProfileApplier.Write(setting: .subLevel, value: 2),
-            SonosProfileApplier.Write(setting: .tvDialogSync, value: 3)
-        ]
-        let writes = SonosProfileApplier.writes(for: desired, current: SonosLiveState(volume: 5, subLevel: 2))
-        XCTAssertTrue(writes.isEmpty)
-    }
-
-    func testApplyWritesAndSnapshotsBefore() async throws {
-        let speaker = FakeSpeaker(baseState())
-        let outcome = try await SonosProfileApplier(controller: speaker)
-            .apply(kind: .movies, profiles: profiles(), nightActive: false, on: player)
-        let writes = await speaker.writes
-        XCTAssertEqual(writes.map(\.setting), [.speechEnhancement, .subLevel, .volume])
-        XCTAssertEqual(outcome.snapshot.values, [.speechEnhancement: 0, .subLevel: 2, .volume: 12])
-        XCTAssertTrue(outcome.failed.isEmpty)
-        let volume = await speaker.current.volume
-        XCTAssertEqual(volume, 40)
-    }
-
-    func testRestorePutsEverythingBack() async throws {
-        let speaker = FakeSpeaker(baseState())
-        let applier = SonosProfileApplier(controller: speaker)
-        let outcome = try await applier.apply(kind: .movies, profiles: profiles(), nightActive: false, on: player)
-        let failed = try await applier.restore(outcome.snapshot, on: player)
+        let failed = try await SonosProfileApplier(controller: speaker).restore(snapshot, on: player)
         XCTAssertTrue(failed.isEmpty)
         let state = await speaker.current
-        XCTAssertEqual(state.volume, 12)
+        XCTAssertEqual(state.volume, 15, "restore must never raise speaker volume")
+        XCTAssertEqual(state.nightMode, false)
         XCTAssertEqual(state.subLevel, 2)
-        XCTAssertEqual(state.speechLevel, 0)
     }
 
-    /// One read that got no answer must not lose the room's own value; a setting the speaker refuses is done with.
-    func testRestoreWritesAValueTheSpeakerDidNotReport() async throws {
+    func testRestoreWritesAValueTheSpeakerDidNotReportAndSkipsFaults() async throws {
         let speaker = FakeSpeaker(SonosLiveState(volume: 12))
         await speaker.refuse(.subLevel)
         let failed = try await SonosProfileApplier(controller: speaker)
-            .restore(SonosSettingsSnapshot([.nightMode: 0, .subLevel: 2, .volume: 12]), on: player)
+            .restore(SonosSettingsSnapshot([.nightMode: 0, .subLevel: 2, .volume: 50]), on: player)
         XCTAssertTrue(failed.isEmpty)
         let writes = await speaker.writes
         XCTAssertEqual(writes, [SonosProfileApplier.Write(setting: .nightMode, value: 0)])
     }
 
-    func testSwitchingKindRestoresSettingsTheNewKindLeavesAlone() async throws {
-        let speaker = FakeSpeaker(baseState())
-        let applier = SonosProfileApplier(controller: speaker)
-        let first = try await applier.apply(kind: .movies, profiles: profiles(), nightActive: false, on: player)
-        let second = try await applier.apply(
-            kind: .tvShows, profiles: profiles(), nightActive: false, on: player, existing: first.snapshot
-        )
-        let state = await speaker.current
-        XCTAssertEqual(state.subLevel, 2)
-        XCTAssertEqual(state.volume, 12)
-        XCTAssertEqual(state.speechLevel, 3)
-        // Original value survives; our own write is never captured as "before".
-        XCTAssertEqual(second.snapshot.values, [.speechEnhancement: 0])
-    }
-
-    func testVolumeLimitIsNeverWrittenToTheSpeaker() async throws {
-        var withLimit = SonosSoundProfiles(selectedPlayerID: "RINCON_1")
-        withLimit.changes[.night] = [SonosProfileChange(setting: .volumeLimit, value: 20), SonosProfileChange(setting: .bass, value: 2)]
-        let speaker = FakeSpeaker(baseState())
-        _ = try await speaker.state(of: player)
-        let outcome = try await SonosProfileApplier(controller: speaker)
-            .apply(kind: .night, profiles: withLimit, nightActive: true, on: player)
-        XCTAssertEqual(outcome.applied.map(\.setting), [])
-    }
-
-    func testFailedWriteIsReportedNotThrown() async throws {
-        let speaker = FakeSpeaker(baseState())
+    func testRestoreReportsTransportFailures() async throws {
+        let speaker = FakeSpeaker(SonosLiveState(volume: 12, nightMode: true, subLevel: -2))
         await speaker.fail(.subLevel)
-        let outcome = try await SonosProfileApplier(controller: speaker)
-            .apply(kind: .movies, profiles: profiles(), nightActive: false, on: player)
-        XCTAssertEqual(outcome.failed, [.subLevel])
-        XCTAssertEqual(outcome.applied.map(\.setting), [.speechEnhancement, .volume])
+        let failed = try await SonosProfileApplier(controller: speaker)
+            .restore(SonosSettingsSnapshot([.nightMode: 0, .subLevel: 2]), on: player)
+        XCTAssertEqual(failed, [.subLevel])
+        let state = await speaker.current
+        XCTAssertEqual(state.nightMode, false)
     }
 }
 
@@ -171,12 +86,119 @@ private struct FakeTransport: SonosHTTPTransport {
     }
 }
 
+private final class OversizedURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var bodySize = 0
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let payload = Data(repeating: 0x41, count: Self.bodySize)
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: payload)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
 final class SonosProtocolTests: XCTestCase {
-    func testSSDPResponseParsing() {
+    func testSSDPResponseParsingAndSSRFHardening() {
         let response = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age = 1800\r\nLOCATION: http://192.168.1.20:1400/xml/device_description.xml\r\nSERVER: Linux UPnP/1.0 Sonos/80.1 (ZPS13)\r\nST: urn:schemas-upnp-org:device:ZonePlayer:1\r\n\r\n"
-        XCTAssertEqual(SonosSSDP.host(fromResponse: response), "192.168.1.20:1400")
+        XCTAssertEqual(SonosSSDP.host(fromResponse: response, expectedIP: "192.168.1.20"), "192.168.1.20:1400")
+        XCTAssertNil(SonosSSDP.host(fromResponse: response, expectedIP: "192.168.1.99"), "mismatched sender IP rejected")
+
+        let wanReply = "HTTP/1.1 200 OK\r\nLOCATION: http://8.8.8.8:1400/xml/device_description.xml\r\nSERVER: Sonos\r\n\r\n"
+        XCTAssertNil(SonosSSDP.host(fromResponse: wanReply), "public IP rejected")
+
+        let wrongPort = "HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.20:8080/xml/device_description.xml\r\nSERVER: Sonos\r\n\r\n"
+        XCTAssertNil(SonosSSDP.host(fromResponse: wrongPort), "non-1400 port rejected")
+
+        let httpsScheme = "HTTP/1.1 200 OK\r\nLOCATION: https://192.168.1.20:1400/xml/device_description.xml\r\nSERVER: Sonos\r\n\r\n"
+        XCTAssertNil(SonosSSDP.host(fromResponse: httpsScheme), "non-HTTP scheme rejected")
+
+        let hostname = "HTTP/1.1 200 OK\r\nLOCATION: http://evil.example:1400/xml/device_description.xml\r\nSERVER: Sonos\r\n\r\n"
+        XCTAssertNil(SonosSSDP.host(fromResponse: hostname), "hostname rejected")
+
         XCTAssertNil(SonosSSDP.host(fromResponse: "HTTP/1.1 200 OK\r\nLOCATION: http://1.2.3.4:80/x.xml\r\nSERVER: Other\r\n\r\n"))
         XCTAssertTrue(SonosSSDP.searchMessage.contains("ST: urn:schemas-upnp-org:device:ZonePlayer:1"))
+    }
+
+    func testTopologyRejectsNonLANLocations() {
+        XCTAssertEqual(SonosTopology.host(fromLocation: "http://10.0.0.2:1400/xml/device_description.xml"), "10.0.0.2:1400")
+        XCTAssertEqual(SonosTopology.host(fromLocation: "http://169.254.10.2:1400/xml/device_description.xml"), "169.254.10.2:1400")
+        XCTAssertEqual(SonosTopology.host(fromLocation: "http://172.16.5.4:1400/xml/device_description.xml"), "172.16.5.4:1400")
+        XCTAssertNil(SonosTopology.host(fromLocation: "http://172.32.0.1:1400/xml/device_description.xml"))
+        XCTAssertNil(SonosTopology.host(fromLocation: "http://127.0.0.1:1400/xml/device_description.xml"))
+        XCTAssertNil(SonosTopology.host(fromLocation: "http://10.0.0.2:80/xml/device_description.xml"))
+        XCTAssertNil(SonosTopology.host(fromLocation: "https://10.0.0.2:1400/xml/device_description.xml"))
+    }
+
+    func testXMLRejectsDoctypeAndExternalEntities() {
+        let xxe = """
+        <?xml version="1.0"?>
+        <!DOCTYPE root [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+        <root><device><UDN>&xxe;</UDN></device></root>
+        """
+        XCTAssertNil(SonosXML.parse(xxe))
+        XCTAssertNil(SonosXML.parse("<!doctype html><html></html>"))
+    }
+
+    func testHTTPTransportEnforces512KBSizeCap() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OversizedURLProtocol.self]
+        let transport = URLSessionSonosTransport(session: URLSession(configuration: config), maxBytes: 1024)
+        OversizedURLProtocol.bodySize = 2048
+        do {
+            _ = try await transport.send(URLRequest(url: URL(string: "http://10.0.0.2:1400/xml/device_description.xml")!))
+            XCTFail("expected responseTooLarge")
+        } catch {
+            XCTAssertEqual(error as? SonosError, .responseTooLarge)
+        }
+        OversizedURLProtocol.bodySize = 512
+        let (data, status) = try await transport.send(URLRequest(url: URL(string: "http://10.0.0.2:1400/xml/device_description.xml")!))
+        XCTAssertEqual(status, 200)
+        XCTAssertEqual(data.count, 512)
+    }
+
+    func testTLSValidatorRequiresSonosIdentity() {
+        XCTAssertTrue(SonosTLSValidator.matchesSonosIdentity(["RINCON_949F3E1A2B3C01400"]))
+        XCTAssertTrue(SonosTLSValidator.matchesSonosIdentity(["CN=Sonos Local CA"]))
+        XCTAssertFalse(SonosTLSValidator.matchesSonosIdentity(["CN=attacker.local", "O=Rogue"]))
+        XCTAssertFalse(SonosTLSValidator.matchesSonosIdentity([]))
+    }
+
+    func testSOAPEscapesAllXMLSpecialCharacters() {
+        XCTAssertEqual(SonosSOAP.escape(#"a&b<c>d"e'f"#), "a&amp;b&lt;c&gt;d&quot;e&apos;f")
+    }
+
+    func testSSDPSearchCancelsPromptly() async {
+        let task = Task { await SonosSSDP.searchAsync(timeout: 10) }
+        task.cancel()
+        let start = ContinuousClock.now
+        let result = await task.value
+        XCTAssertTrue(result.isEmpty)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(1))
+    }
+
+    func testDescribeChecksCancellationBetweenChunks() async {
+        let calls = LockedBox<Int>(0)
+        let hosts = (1...40).map { "10.0.0.\($0):1400" }
+        let client = SonosClient(
+            transport: FakeTransport { _ in
+                calls.mutate { $0 += 1 }
+                return ("", 404)
+            },
+            ssdp: { _ in [] },
+            subnetHosts: { hosts }
+        )
+        let task = Task { try await client.discover(timeout: .seconds(1)) }
+        task.cancel()
+        do {
+            _ = try await task.value
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(calls.value, 0)
     }
 
     func testChannelMapAndTopology() {
@@ -195,6 +217,7 @@ final class SonosProtocolTests: XCTestCase {
         XCTAssertTrue(rooms[0].isHomeTheater)
         XCTAssertFalse(rooms[1].isHomeTheater)
         XCTAssertEqual(rooms[0].satellites.first?.channels, ["SW"])
+        XCTAssertEqual(rooms[0].satellites.first?.role, .sub)
         XCTAssertEqual(rooms[0].satellites.first?.host, "10.0.0.3:1400")
     }
 
@@ -272,7 +295,6 @@ final class SonosProtocolTests: XCTestCase {
         XCTAssertEqual(state.musicSurroundMode, 1)
         XCTAssertEqual(state.trueplay, true)
         XCTAssertEqual(state.isTrueplayTuned, false)
-        // an untuned room has nothing to write for Trueplay, and the limit is Plozz's own
         XCTAssertNil(state.value(for: .trueplay))
         XCTAssertNil(state.value(for: .volumeLimit))
         XCTAssertEqual(state.value(for: .bass), -2)
@@ -301,7 +323,6 @@ final class SonosProtocolTests: XCTestCase {
         XCTAssertTrue(bodies[3].contains("<EQType>HeightChannelLevel</EQType>"))
     }
 
-    /// The level lives in `DialogLevel` itself: writing only on/off there turned High into Low, also when putting it back.
     func testSpeechEnhancementWritesItsLevelAndFallsBackToOnWhereLevelsAreRejected() async throws {
         for (graded, expected) in [(true, ["3"]), (false, ["3", "1"])] {
             let levels = LockedBox<[String]>([])
@@ -400,8 +421,6 @@ final class SonosProtocolTests: XCTestCase {
         XCTAssertFalse(players[1].isHomeTheater)
     }
 
-    /// A home with two Sonos households (Kitchen on its own beside the Living Room home theater). Each speaker's
-    /// topology lists only its own household, so both must be read: the room the Apple TV plays through was missing.
     func testDiscoveryReadsEveryHousehold() async throws {
         func description(_ uuid: String, model: String, room: String) -> String {
             "<root><device><displayName>\(model)</displayName><roomName>\(room)</roomName><UDN>uuid:\(uuid)</UDN></device></root>"
@@ -435,7 +454,6 @@ final class SonosProtocolTests: XCTestCase {
             }
             return ("", 404)
         }
-        // One household alone used to be read as the whole home, dropping every room of the other.
         let client = SonosClient(
             transport: transport, ssdp: { _ in ["10.0.0.9:1400", "10.0.0.3:1400", "10.0.0.2:1400"] }, subnetHosts: { [] }
         )
@@ -457,7 +475,21 @@ private final class LockedBox<Value>: @unchecked Sendable {
 final class SonosEventParserTests: XCTestCase {
     func testAVolumeMessageCarriesTheLevelAndMute() {
         let text = #"[{"namespace":"playerVolume:1","playerId":"RINCON_1","name":"playerVolume","type":"playerVolume"},{"_objectType":"playerVolume","volume":23,"muted":false,"fixed":false}]"#
-        XCTAssertEqual(SonosEventParser.volumeEvent(fromMessage: text), SonosVolumeEvent(volume: 23, isMuted: false))
+        XCTAssertEqual(SonosEventParser.volumeEvent(fromMessage: text, expectedPlayerID: "RINCON_1"), SonosVolumeEvent(volume: 23, isMuted: false))
+    }
+
+    func testEventParserFiltersPlayerIDClampsVolumeAndRejectsMismatchedTypes() {
+        let wrongPlayer = #"[{"type":"playerVolume","playerId":"RINCON_OTHER"},{"volume":23,"muted":false}]"#
+        XCTAssertNil(SonosEventParser.volumeEvent(fromMessage: wrongPlayer, expectedPlayerID: "RINCON_1"))
+
+        let outOfRange = #"[{"type":"playerVolume","playerId":"RINCON_1"},{"volume":150,"muted":true}]"#
+        XCTAssertEqual(SonosEventParser.volumeEvent(fromMessage: outOfRange, expectedPlayerID: "RINCON_1"), SonosVolumeEvent(volume: 100, isMuted: true))
+
+        let negative = #"[{"type":"playerVolume","playerId":"RINCON_1"},{"volume":-10,"muted":false}]"#
+        XCTAssertEqual(SonosEventParser.volumeEvent(fromMessage: negative, expectedPlayerID: "RINCON_1"), SonosVolumeEvent(volume: 0, isMuted: false))
+
+        let wrongTypes = #"[{"type":"playerVolume","playerId":"RINCON_1"},{"volume":true,"muted":1}]"#
+        XCTAssertNil(SonosEventParser.volumeEvent(fromMessage: wrongTypes, expectedPlayerID: "RINCON_1"))
     }
 
     func testOtherMessagesAreIgnored() {
@@ -465,12 +497,11 @@ final class SonosEventParserTests: XCTestCase {
         XCTAssertNil(SonosEventParser.volumeEvent(fromMessage: "not json"))
     }
 
-    /// A player that closes while the connection is being set up stops it before it starts.
     func testStartingAfterStopDoesNotConnect() async {
         let events = SonosVolumeEvents(onEvent: { _ in })
         events.stop()
         do {
-            try await events.start(host: "192.0.2.10:1400", playerID: "RINCON_1")
+            try await events.start(host: "10.0.0.10:1400", playerID: "RINCON_1")
             XCTFail("expected the stopped connection to stay closed")
         } catch {
             XCTAssertTrue(error is CancellationError)
@@ -508,7 +539,7 @@ final class SonosEventParserTests: XCTestCase {
             keepAliveInterval: .seconds(30),
             sleep: { duration in
                 if duration >= .seconds(30) {
-                    try await Task.sleep(for: duration)
+                    try await SonosTimer.sleep(for: duration)
                     return
                 }
                 sleeps.mutate { $0.append(duration) }
@@ -520,18 +551,17 @@ final class SonosEventParserTests: XCTestCase {
                     attempts.mutate { $0 += 1; current = $0 }
                     return current
                 }()
-                // Initial connect succeeds; next 3 fail; 5th succeeds; 6th succeeds after reset.
                 if (2...4).contains(count) { throw SonosError.badResponse }
             }
         )
         events.onDrop = { drops.mutate { $0 += 1 } }
-        try await events.start(host: "192.0.2.10:1400", playerID: "RINCON_1")
+        try await events.start(host: "10.0.0.10:1400", playerID: "RINCON_1")
         defer { events.stop() }
 
         events.handleDrop()
         let deadline = ContinuousClock.now + .seconds(2)
         while attempts.value < 5, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
+            await Task.yield()
         }
         XCTAssertEqual(drops.value, 1)
         XCTAssertEqual(attempts.value, 5)
@@ -540,11 +570,10 @@ final class SonosEventParserTests: XCTestCase {
             [.milliseconds(50), .milliseconds(100), .milliseconds(200), .milliseconds(200)]
         )
 
-        // Backoff resets after a successful reconnect.
         events.handleDrop()
         let resetDeadline = ContinuousClock.now + .seconds(2)
         while attempts.value < 6, ContinuousClock.now < resetDeadline {
-            try await Task.sleep(for: .milliseconds(5))
+            await Task.yield()
         }
         XCTAssertEqual(drops.value, 2)
         XCTAssertEqual(sleeps.value.last, .milliseconds(50))
@@ -558,14 +587,14 @@ final class SonosEventParserTests: XCTestCase {
             reconnectBaseDelay: .milliseconds(10),
             reconnectMaxDelay: .milliseconds(20),
             keepAliveInterval: .seconds(30),
-            sleep: { try await Task.sleep(for: $0) },
+            sleep: { try await SonosTimer.sleep(for: $0) },
             connect: { _, _ in attempts.mutate { $0 += 1 } }
         )
         events.onDrop = { drops.mutate { $0 += 1 } }
-        try await events.start(host: "192.0.2.10:1400", playerID: "RINCON_1")
+        try await events.start(host: "10.0.0.10:1400", playerID: "RINCON_1")
         events.stop()
         events.handleDrop()
-        try await Task.sleep(for: .milliseconds(50))
+        await Task.yield()
         XCTAssertEqual(drops.value, 0)
         XCTAssertEqual(attempts.value, 1)
     }

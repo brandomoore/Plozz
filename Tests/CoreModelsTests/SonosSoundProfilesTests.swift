@@ -30,15 +30,57 @@ final class SonosSoundProfilesTests: XCTestCase {
         XCTAssertTrue(loaded.isSetUp)
     }
 
-    func testStoresAreScopedPerProfile() {
+    func testProfilePreferencesAreScopedWhileRoomSelectionIsDeviceScoped() {
         let defaults = makeDefaults()
         let primary = SonosSoundProfilesStore(defaults: defaults)
-        let other = SonosSoundProfilesStore(defaults: defaults, namespace: "kid")
-        primary.save(SonosSoundProfiles(selectedPlayerID: "A"))
-        XCTAssertNil(other.load().selectedPlayerID)
-        other.update { $0.selectedPlayerID = "B" }
-        XCTAssertEqual(primary.load().selectedPlayerID, "A")
-        XCTAssertEqual(other.load().selectedPlayerID, "B")
+        let secondary = SonosSoundProfilesStore(defaults: defaults, namespace: "profile-b")
+        primary.save(SonosSoundProfiles(
+            selectedPlayerID: "RINCON_LIVING",
+            selectedRoomName: "Living Room",
+            showVolumeOnScreen: false,
+            formatLabelMode: .never,
+            changes: [.movies: [SonosProfileChange(setting: .subLevel, value: -4)]],
+            nightSchedule: SonosNightSchedule(isEnabled: true, startMinutes: 23 * 60, endMinutes: 6 * 60)
+        ))
+
+        let loadedSecondary = secondary.load()
+        XCTAssertEqual(loadedSecondary.selectedPlayerID, "RINCON_LIVING", "physical speaker is shared by device")
+        XCTAssertEqual(loadedSecondary.selectedRoomName, "Living Room")
+        XCTAssertTrue(loadedSecondary.showVolumeOnScreen, "volume overlay preference is per-profile")
+        XCTAssertEqual(loadedSecondary.formatLabelMode, .whenItChanges, "format label preference is per-profile")
+        XCTAssertTrue(loadedSecondary.changes(for: .movies).isEmpty, "sound profile changes are per-profile")
+        XCTAssertFalse(loadedSecondary.nightSchedule.isEnabled, "night schedule is per-profile")
+
+        secondary.update {
+            $0.formatLabelMode = .always
+            $0.changes[.movies] = [SonosProfileChange(setting: .bass, value: 3)]
+        }
+        XCTAssertEqual(primary.load().formatLabelMode, .never)
+        XCTAssertEqual(primary.load().changes(for: .movies).first?.setting, .subLevel)
+        XCTAssertEqual(secondary.load().formatLabelMode, .always)
+        XCTAssertEqual(secondary.load().changes(for: .movies).first?.setting, .bass)
+    }
+
+    func testClearAllWipesDeviceSelectionAndAllProfileNamespaces() {
+        let defaults = makeDefaults()
+        let primary = SonosSoundProfilesStore(defaults: defaults)
+        let secondary = SonosSoundProfilesStore(defaults: defaults, namespace: "profile-2")
+        primary.save(SonosSoundProfiles(
+            selectedPlayerID: "RINCON_1",
+            selectedRoomName: "Living Room",
+            changes: [.movies: [SonosProfileChange(setting: .subLevel, value: -2)]]
+        ))
+        secondary.update {
+            $0.showVolumeOnScreen = false
+            $0.changes[.tvShows] = [SonosProfileChange(setting: .bass, value: 4)]
+        }
+        defaults.set(Data("disabled".utf8), forKey: SettingsKey.scoped(SonosSoundProfilesStore.disabledStorageKey, namespace: "profile-2"))
+
+        SonosSoundProfilesStore.clearAll(defaults: defaults, profileIDs: ["profile-2"])
+
+        XCTAssertEqual(primary.load(), .default)
+        XCTAssertEqual(secondary.load(), .default)
+        XCTAssertNil(defaults.data(forKey: SettingsKey.scoped(SonosSoundProfilesStore.disabledStorageKey, namespace: "profile-2")))
     }
 
     func testCorruptDataFallsBackToDefault() {
@@ -75,7 +117,7 @@ final class SonosSoundProfilesTests: XCTestCase {
     func testNewSettingsHaveTheMocksRanges() {
         XCTAssertEqual(SonosSetting.bass.range, -10...10)
         XCTAssertEqual(SonosSetting.heightLevel.range, -10...10)
-        XCTAssertEqual(SonosSetting.volumeLimit.range, 0...100)
+        XCTAssertEqual(SonosSetting.volume.range, 0...100)
         XCTAssertTrue(SonosSetting.loudness.isToggle && SonosSetting.trueplay.isToggle)
         XCTAssertTrue(SonosSetting.musicSurroundMode.isTwoState && !SonosSetting.musicSurroundMode.isToggle)
         XCTAssertEqual(SonosProfileChange(setting: .treble, value: 40).value, 10)
@@ -93,18 +135,29 @@ final class SonosSoundProfilesTests: XCTestCase {
         XCTAssertEqual(decoded.formatLabelMode, .always)
     }
 
-    func testANightStartVolumeStaysApartFromTheLimitOnceSaved() throws {
-        let night = [SonosProfileChange(setting: .volume, value: 15), SonosProfileChange(setting: .volumeLimit, value: 30)]
+    func testLegacyVolumeLimitNormalizesIntoUnifiedVolumeSetting() throws {
+        let night = [SonosProfileChange(setting: .volume, value: 30), SonosProfileChange(setting: .volumeLimit, value: 15)]
         let profiles = SonosSoundProfiles(changes: [.night: night])
         let decoded = try JSONDecoder().decode(SonosSoundProfiles.self, from: JSONEncoder().encode(profiles))
-        XCTAssertEqual(decoded.changes(for: .night), night)
+        XCTAssertEqual(decoded.changes(for: .night).map(\.setting), [.volume])
+        XCTAssertEqual(decoded.changes(for: .night).first?.value, 15)
     }
 
     func testOlderProfilesWithOnlyTheOnOffFlagStillDecode() throws {
-        let json = #"{"showVolumeOnScreen":true,"showFormatLabel":false,"changes":{"night":[{"id":"\#(UUID().uuidString)","setting":"volume","value":20}]}}"#
+        let json = #"{"showVolumeOnScreen":true,"showFormatLabel":false,"changes":{"night":[{"id":"\#(UUID().uuidString)","setting":"volumeLimit","value":20}]}}"#
         let decoded = try JSONDecoder().decode(SonosSoundProfiles.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.formatLabelMode, .never)
-        // night's volume row was the limit
-        XCTAssertEqual(decoded.changes(for: .night).first?.setting, .volumeLimit)
+        XCTAssertEqual(decoded.changes(for: .night).first?.setting, .volume)
+        XCTAssertEqual(decoded.changes(for: .night).first?.value, 20)
+    }
+
+    func testSettingsSearchCatalogIncludesSonosForAdultTVOnly() {
+        let tvAdult = SettingsSearchCatalog.entries(on: .television, isKids: false)
+        let tvKids = SettingsSearchCatalog.entries(on: .television, isKids: true)
+        let mobileAdult = SettingsSearchCatalog.entries(on: .phone, isKids: false)
+        XCTAssertTrue(tvAdult.contains { $0.id == "experimental-sonos" })
+        XCTAssertTrue(tvAdult.contains { $0.id == "sonos-sound-profiles" })
+        XCTAssertFalse(tvKids.contains { $0.id == "experimental-sonos" || $0.id == "sonos-sound-profiles" })
+        XCTAssertFalse(mobileAdult.contains { $0.id == "experimental-sonos" || $0.id == "sonos-sound-profiles" })
     }
 }

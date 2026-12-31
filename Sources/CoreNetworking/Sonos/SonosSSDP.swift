@@ -3,7 +3,40 @@ import Foundation
 import Darwin
 #endif
 
-/// SSDP search for Sonos `ZonePlayer`s. Pure helpers plus one blocking socket search.
+enum SonosNetworkPolicy {
+    static let upnpPort = 1400
+
+    static func isPrivateOrLinkLocalIPv4(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        var octets: [UInt8] = []
+        octets.reserveCapacity(4)
+        for part in parts {
+            guard !part.isEmpty, part.count <= 3,
+                  !(part.count > 1 && part.first == "0"),
+                  let value = UInt8(part) else { return false }
+            octets.append(value)
+        }
+        switch (octets[0], octets[1]) {
+        case (10, _): return true
+        case (172, 16...31): return true
+        case (192, 168): return true
+        case (169, 254): return true
+        default: return false
+        }
+    }
+
+    static func validatedHost(fromLocation location: String?, expectedIP: String? = nil) -> String? {
+        guard let location, let url = URL(string: location),
+              url.scheme?.lowercased() == "http",
+              let host = url.host,
+              (url.port ?? upnpPort) == upnpPort,
+              isPrivateOrLinkLocalIPv4(host) else { return nil }
+        if let expectedIP, host != expectedIP { return nil }
+        return "\(host):\(upnpPort)"
+    }
+}
+
 enum SonosSSDP {
     static let multicastAddress = "239.255.255.250"
     static let port: UInt16 = 1900
@@ -16,8 +49,9 @@ enum SonosSSDP {
         "MX: 1\r\n" +
         "ST: \(searchTarget)\r\n\r\n"
 
-    /// `ip:port` from an SSDP response's `LOCATION` header, or `nil` if it isn't a Sonos reply.
-    static func host(fromResponse response: String) -> String? {
+    private static let socketQueue = DispatchQueue(label: "com.plozz.sonos.ssdp", qos: .utility)
+
+    static func host(fromResponse response: String, expectedIP: String? = nil) -> String? {
         var location: String?
         var isSonos = false
         for line in response.components(separatedBy: "\r\n") {
@@ -31,16 +65,74 @@ enum SonosSSDP {
             default: break
             }
         }
-        guard isSonos, let location, let url = URL(string: location), let host = url.host else { return nil }
-        return "\(host):\(url.port ?? 1400)"
+        guard isSonos else { return nil }
+        return SonosNetworkPolicy.validatedHost(fromLocation: location, expectedIP: expectedIP)
     }
 
     #if canImport(Darwin)
-    /// Blocks for roughly `timeout` seconds collecting replies. Run off the main actor.
-    static func search(timeout: TimeInterval) -> [String] {
+    private final class SearchHandle: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        private var fd: Int32 = -1
+
+        var isCancelled: Bool { lock.withLock { cancelled } }
+
+        func register(fd: Int32) -> Bool {
+            lock.withLock {
+                if cancelled { return false }
+                self.fd = fd
+                return true
+            }
+        }
+
+        func cancel() {
+            let fdToClose = lock.withLock { () -> Int32 in
+                cancelled = true
+                let current = fd
+                fd = -1
+                return current
+            }
+            if fdToClose >= 0 {
+                _ = Darwin.shutdown(fdToClose, SHUT_RDWR)
+                _ = Darwin.close(fdToClose)
+            }
+        }
+
+        func finish() {
+            let fdToClose = lock.withLock { () -> Int32 in
+                let current = fd
+                fd = -1
+                return current
+            }
+            if fdToClose >= 0 {
+                _ = Darwin.close(fdToClose)
+            }
+        }
+    }
+
+    static func searchAsync(timeout: TimeInterval) async -> [String] {
+        guard !Task.isCancelled else { return [] }
+        let handle = SearchHandle()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                socketQueue.async {
+                    let result = runBlockingSearch(timeout: timeout, handle: handle)
+                    continuation.resume(returning: result)
+                }
+            }
+        } onCancel: {
+            handle.cancel()
+        }
+    }
+
+    private static func runBlockingSearch(timeout: TimeInterval, handle: SearchHandle) -> [String] {
         let fd = socket(AF_INET, SOCK_DGRAM, 0)
         guard fd >= 0 else { return [] }
-        defer { close(fd) }
+        guard handle.register(fd: fd) else {
+            _ = Darwin.close(fd)
+            return []
+        }
+        defer { handle.finish() }
 
         var slice = timeval(tv_sec: 0, tv_usec: 200_000)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &slice, socklen_t(MemoryLayout<timeval>.size))
@@ -67,20 +159,32 @@ enum SonosSSDP {
         let deadline = Date().addingTimeInterval(timeout)
         var nextSend = Date()
         var sends = 0
-        while Date() < deadline {
+        while Date() < deadline && !handle.isCancelled {
             if sends < 3, Date() >= nextSend {
                 sendSearch()
                 sends += 1
                 nextSend = Date().addingTimeInterval(0.6)
             }
-            let count = recv(fd, &buffer, buffer.count, 0)
-            guard count > 0 else { continue }
+            var sender = sockaddr_in()
+            var senderLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let count = withUnsafeMutablePointer(to: &sender) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    recvfrom(fd, &buffer, buffer.count, 0, $0, &senderLen)
+                }
+            }
+            guard count > 0, !handle.isCancelled else { continue }
+            var ipBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            var addr = sender.sin_addr
+            guard inet_ntop(AF_INET, &addr, &ipBuf, socklen_t(INET_ADDRSTRLEN)) != nil else { continue }
+            let senderIP = String(cString: ipBuf)
             let text = String(decoding: buffer[0..<count], as: UTF8.self)
-            if let host = host(fromResponse: text), !found.contains(host) { found.append(host) }
+            if let host = host(fromResponse: text, expectedIP: senderIP), !found.contains(host) {
+                found.append(host)
+            }
         }
         return found
     }
     #else
-    static func search(timeout: TimeInterval) -> [String] { [] }
+    static func searchAsync(timeout: TimeInterval) async -> [String] { [] }
     #endif
 }

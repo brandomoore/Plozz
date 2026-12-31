@@ -1,16 +1,12 @@
 import Foundation
 import CoreModels
 
-/// A Sonos room (zone) that can be controlled.
 public struct SonosPlayer: Sendable, Hashable, Identifiable {
-    /// RINCON uuid, e.g. `RINCON_949F3E1A2B3C01400`.
     public let id: String
     public let roomName: String
     public let modelName: String
-    /// `ip:port`, e.g. `192.168.1.20:1400`.
     public let host: String
     public let isHomeTheater: Bool
-    /// Bonded speakers in the room, e.g. `["Era 300", "Sub 4"]`.
     public let groupMembers: [String]
 
     public init(
@@ -30,8 +26,6 @@ public struct SonosPlayer: Sendable, Hashable, Identifiable {
     }
 }
 
-/// A snapshot of what the speaker is doing right now. `nil` means the speaker
-/// does not report that value.
 public struct SonosLiveState: Sendable, Equatable {
     public var volume: Int
     public var isMuted: Bool
@@ -39,7 +33,6 @@ public struct SonosLiveState: Sendable, Equatable {
     public var speechEnhancement: Bool?
     public var surroundLevel: Int?
     public var subLevel: Int?
-    /// e.g. "Dolby Atmos"; `nil` when no TV input is active or unknown.
     public var format: String?
     public var speechLevel: Int?
     public var tvDialogSync: Int?
@@ -48,11 +41,8 @@ public struct SonosLiveState: Sendable, Equatable {
     public var treble: Int?
     public var loudness: Bool?
     public var heightLevel: Int?
-    /// Trueplay on / off; `nil` when the speaker does not report it.
     public var trueplay: Bool?
-    /// Whether the room has been tuned with Trueplay; `nil` when unknown.
     public var isTrueplayTuned: Bool?
-    /// 0 = Ambient, 1 = Full; `nil` when the speaker does not report it.
     public var musicSurroundMode: Int?
 
     public init(
@@ -93,7 +83,6 @@ public struct SonosLiveState: Sendable, Equatable {
         self.musicSurroundMode = musicSurroundMode
     }
 
-    /// The current value of `setting` as written by `SonosControlling.set`; `nil` if unsupported.
     public func value(for setting: SonosSetting) -> Int? {
         switch setting {
         case .volume: volume
@@ -103,7 +92,7 @@ public struct SonosLiveState: Sendable, Equatable {
         case .surroundLevel: surroundLevel
         case .musicSurroundLevel: musicSurroundLevel
         case .subLevel: subLevel
-        case .volumeLimit: nil  // Plozz's own ceiling; the speaker has nothing to read
+        case .volumeLimit: nil
         case .bass: bass
         case .treble: treble
         case .loudness: loudness.map { $0 ? 1 : 0 }
@@ -120,11 +109,9 @@ public protocol SonosDiscovering: Sendable {
 
 public protocol SonosControlling: Sendable {
     func state(of player: SonosPlayer) async throws -> SonosLiveState
-    /// Booleans are 0 / 1.
     func set(_ setting: SonosSetting, to value: Int, on player: SonosPlayer) async throws
-    /// Only the level and mute: two small reads, fast enough to poll several times a second.
     func volume(of player: SonosPlayer) async throws -> SonosVolumeReading
-    /// Whether this very speaker still answers at its address. The network may have given the address to another one.
+    func format(of player: SonosPlayer) async -> String?
     func isPresent(_ player: SonosPlayer) async -> Bool
 }
 
@@ -143,30 +130,52 @@ public extension SonosControlling {
         return SonosVolumeReading(volume: state.volume, isMuted: state.isMuted)
     }
 
+    func format(of player: SonosPlayer) async -> String? {
+        (try? await state(of: player))?.format
+    }
+
     func isPresent(_ player: SonosPlayer) async -> Bool { (try? await volume(of: player)) != nil }
 }
 
 public enum SonosError: Error, Sendable, Equatable {
     case invalidHost
     case badResponse
-    /// The speaker answered with a UPnP fault (error code, when present).
+    case responseTooLarge
     case fault(code: Int?)
     case unsupported
 }
 
-/// Sends one HTTP request. Abstracted so SOAP handling is testable without a network.
 public protocol SonosHTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, Int)
 }
 
 public struct URLSessionSonosTransport: SonosHTTPTransport {
-    private let session: URLSession
+    public static let maxResponseBytes = 512 * 1024
 
-    public init(session: URLSession = .shared) { self.session = session }
+    private let session: URLSession
+    private let maxBytes: Int
+
+    public init(session: URLSession = .shared, maxBytes: Int = maxResponseBytes) {
+        self.session = session
+        self.maxBytes = maxBytes
+    }
 
     public func send(_ request: URLRequest) async throws -> (Data, Int) {
-        let (data, response) = try await session.data(for: request)
+        let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw SonosError.badResponse }
+        if http.expectedContentLength > Int64(maxBytes) {
+            throw SonosError.responseTooLarge
+        }
+        var data = Data()
+        if http.expectedContentLength > 0 {
+            data.reserveCapacity(min(Int(http.expectedContentLength), maxBytes))
+        }
+        for try await byte in bytes {
+            if data.count >= maxBytes {
+                throw SonosError.responseTooLarge
+            }
+            data.append(byte)
+        }
         return (data, http.statusCode)
     }
 }

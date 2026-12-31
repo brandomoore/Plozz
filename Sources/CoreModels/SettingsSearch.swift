@@ -62,7 +62,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
     case downloads, profiles, sync, metadata, diagnostics, trackers, liveTVSources
     case playerTabs, playbackAdvanced, streamingAdvanced, metadataDiagnostics, detailRatingSources
     case liveTVGuide, liveTVVisibility, profileAppearance, profileSettings, accountLibraries, seerr
-    case releaseNotes, publicMetaDB
+    case releaseNotes, publicMetaDB, experimental, sonos
     case trakt, simkl, wetrakr, anilist, myanimelist, lastfm
     case mdbList = "mdblist"
 
@@ -98,6 +98,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
 
     fileprivate func path(on platform: SettingsSearchEntry.Platform) -> [SettingsSearchLabel] {
         if self == .seerr { return [.verbatim("Seerr")] }
+        if self == .sonos { return [.localized("Experimental"), .verbatim("Sonos")] }
         if let trackerAccount { return SettingsSearchPage.trackers.path + [.verbatim(trackerAccount.name)] }
         return localizedPath(on: platform).map(SettingsSearchLabel.localized)
     }
@@ -157,7 +158,8 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .profileAppearance: ["Profiles", "Appearance"]
         case .profileSettings: ["Profiles", "Manage profile"]
         case .accountLibraries: ["Sources"]
-        case .seerr, .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist, .lastfm: []
+        case .seerr, .sonos, .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist, .lastfm: []
+        case .experimental: ["Experimental"]
         case .detail: platform == .television ? ["Screens & Navigation", "Movie & show details"] : ["Movie & show details"]
         case .liveTV: ["Live TV"]
         case .language: ["Language"]
@@ -187,12 +189,14 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .trackers, .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist, .lastfm: "link"
         case .seerr: "sparkles.tv"
         case .releaseNotes: "doc.text"
+        case .experimental: "flask"
+        case .sonos: "hifispeaker.2"
         }
     }
 
     public var requiresAdultProfile: Bool {
         switch self {
-        case .downloads, .profiles, .sync, .metadata, .metadataDiagnostics, .topShelf, .seerr, .searchScreen, .mdbList: true
+        case .downloads, .profiles, .sync, .metadata, .metadataDiagnostics, .topShelf, .seerr, .searchScreen, .mdbList, .experimental, .sonos: true
         default: false
         }
     }
@@ -204,7 +208,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
     public var platform: SettingsSearchEntry.Platform? {
         switch self {
         case .downloads, .streamingAdvanced, .detailRatingSources: .mobile
-        case .topShelf, .lastfm: .television
+        case .topShelf, .lastfm, .experimental, .sonos: .television
         default: nil
         }
     }

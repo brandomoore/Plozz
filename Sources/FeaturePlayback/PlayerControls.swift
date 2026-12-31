@@ -128,8 +128,6 @@ struct PlayerControls: View {
     let palette: ThemePalette
     let actions: PlayerOptionsActions
     let onExitToSurface: () -> Void
-    /// The Sonos session for this player. Handed in explicitly because the controls live in a
-    /// `UIHostingController`, which does not inherit the player's SwiftUI environment.
     var sonos: SonosPlaybackHolder? = nil
 
     enum Category: Hashable {
@@ -234,7 +232,6 @@ struct PlayerControls: View {
 
     enum FocusSlot: Hashable {
         case button(Category)
-        /// The Sonos Night moon beside Audio.
         case sonosNight
         case skipPreview, playFeature
         case infoExit
@@ -516,6 +513,10 @@ struct PlayerControls: View {
         case .down:
             guard openPanel == nil else { return }
             if model.cinemaSession == nil {
+                if focus == .sonosNight {
+                    onExitToSurface()
+                    return
+                }
                 guard case .button(let category) = focus, category != .info else { return }
             }
             onExitToSurface()
@@ -998,7 +999,7 @@ struct PlayerControls: View {
         guard let panel = openPanel else { return nil }
         return PlayerOptionsPanel.preferredFocus(
             for: panel, subtitleScreen: subtitleScreen, model: model, playbackScreen: playbackScreen,
-            additionalPlaybackRows: discRows
+            additionalPlaybackRows: discRows, hasSonos: sonos?.session != nil
         )
     }
 

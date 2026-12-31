@@ -1,18 +1,11 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// What a groove measures: a number against a range, or the hours of a night on a line that runs noon to noon.
 enum SonosGrooveScale: Equatable {
     case levels(range: ClosedRange<Int>, signed: Bool, reach: Int)
-    /// The hours the night covers, drawn on a line from noon to noon so the night sits in the middle.
     case hours(from: Int, to: Int)
 }
 
-/// Where everything sits on a groove, in points. A direct port of the design's `track()`.
-///
-/// Every groove is the same length, so neutral points line up down the table. A gap marks a point that
-/// matters: each level when there are only a few, neutral when a setting goes both ways, or the point a
-/// setting can't be taken past. The fill runs from neutral to the value, and the thumb is a bead of glass.
 struct SonosGrooveGeometry: Equatable {
     var scale: SonosGrooveScale
     var value: Int
@@ -33,7 +26,6 @@ struct SonosGrooveGeometry: Equatable {
         case .hours: 24
         }
     }
-    /// A handful of levels: the groove is cut into one piece per level.
     private var isFew: Bool { steps < 10 }
 
     private func edge(_ index: Int) -> CGFloat { (g0 + (g1 - g0) * CGFloat(index) / CGFloat(steps)).rounded() }
@@ -48,10 +40,8 @@ struct SonosGrooveGeometry: Equatable {
     }
     private func position(_ value: Int) -> CGFloat { at(index(of: value)) }
 
-    /// Where the thumb sits.
     var thumb: CGFloat { position(value) }
 
-    /// Neutral: zero for a signed setting, noon for the hours.
     private var zero: CGFloat {
         switch scale {
         case let .levels(range, signed, _): at(signed ? -range.lowerBound : 0)
@@ -59,7 +49,6 @@ struct SonosGrooveGeometry: Equatable {
         }
     }
 
-    /// The stretches that are filled.
     var spans: [ClosedRange<CGFloat>] {
         switch scale {
         case let .hours(from, to):
@@ -72,13 +61,11 @@ struct SonosGrooveGeometry: Equatable {
         }
     }
 
-    /// Where a setting can't be taken past its own range (Start volume), if it has such a point.
     var stop: CGFloat? {
         guard case let .levels(range, _, reach) = scale, reach < range.upperBound else { return nil }
         return position(reach)
     }
 
-    /// The edges of the pieces the groove is cut into, ends included.
     var cuts: [CGFloat] {
         var inner: [CGFloat] = []
         if isFew {
@@ -91,7 +78,6 @@ struct SonosGrooveGeometry: Equatable {
         return [g0] + inner + [g1]
     }
 
-    /// The pieces, with their gap (2 points off each cut) and where the fill falls inside them.
     var pieces: [Piece] {
         let ends = cuts
         let last = ends.count - 2
@@ -115,7 +101,6 @@ struct SonosGrooveGeometry: Equatable {
         var fills: [ClosedRange<CGFloat>]
     }
 
-    /// The value a tap at `x` (0…width) would pick, clamped into the range it can take.
     func value(atX x: CGFloat) -> Int {
         let fraction = min(max((x - x1) / length, 0), 1)
         switch scale {
@@ -128,8 +113,6 @@ struct SonosGrooveGeometry: Equatable {
     }
 }
 
-/// The slim, flat groove: pieces of a faint track, a brighter fill, and a thumb that is a bead of glass.
-/// `isOpen` grows the bead (it is the focus); `isFocusedPlate` flips everything dark for the white plate.
 struct SonosGroove: View {
     let geometry: SonosGrooveGeometry
     var isOpen = false
@@ -189,7 +172,6 @@ struct SonosGroove: View {
                     .overlay { shape.stroke(ink.plate.opacity(0.1), lineWidth: 6).padding(-3) }
                     .shadow(color: .black.opacity(0.55), radius: 8, y: 8)
             } else {
-                // a bead of clear glass: the groove shows through it
                 shape.fill(ink.text(reduceTransparency ? 0.5 : 0.13))
                     .overlay { shape.strokeBorder(ink.text(0.3), lineWidth: 1) }
                     .shadow(color: .black.opacity(0.42), radius: 5, y: 3)

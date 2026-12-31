@@ -3975,12 +3975,12 @@
       "reason": "Adds one speaker-supported adjustment to the open sound profile from the runtime choices.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosProfilesPage|tabs|Button|HStack(spacing: 9) { if candidate == .night { Image(systemName: \"moon\").font(.system(size: 23)).accessibilityHidden(true) } Text(candidate.title) }": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosProfilesPage|tabs|Button|HStack(spacing: 9) { if candidate == .night { Image(systemName: \"moon\") .font(PlozzTypography.font(size: 23, weight: .regular)) .accessibilityHidden(true) } Text(candidate.title) }": {
       "count": 1,
       "reason": "Switches the visible sound-profile or Now tab without changing saved preferences.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosProfilesPage|bottomBar|Button|Text(\"Clear \\(Text(tab.title))\")": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosProfilesPage|bottomBar|Button|Text(\"Clear \\(Text(tab.title))\", comment: \"Button that clears all sound profile settings for the selected tab.\")": {
       "count": 1,
       "reason": "Clears the adjustments saved in the currently selected sound profile.",
       "covered_by": []
@@ -3995,7 +3995,7 @@
       "reason": "Edits an adjustment already added to the selected sound profile; availability and range depend on the connected speaker and selected profile.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|settingRow|Button|Label { Text(\"Remove from \\(Text(tab.title))\") } icon: { Image(systemName: \"minus\") }": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPage.swift|SonosTableRows|settingRow|Button|Label { Text(\"Remove from \\(Text(tab.title))\", comment: \"Context menu action removing a setting from a Sonos profile tab.\") } icon: { Image(systemName: \"minus\") }": {
       "count": 1,
       "reason": "Removes one adjustment from the selected sound profile.",
       "covered_by": []
@@ -4040,7 +4040,7 @@
       "reason": "The compact Night end-hour stepper has no entry point in the iOS Settings shell; TV uses a separate schedule control.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosProfileSections|body|Button|SettingsRowLabel(icon: nil, title: Text(\"Clear \\(Text(tab.title))\"))": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosProfileSections|body|Button|SettingsRowLabel( icon: nil, title: Text(\"Clear \\(Text(tab.title))\", comment: \"Button that clears all sound profile settings for the selected tab.\") )": {
       "count": 1,
       "reason": "Clears saved adjustments for the selected compact sound profile.",
       "covered_by": []
@@ -4050,17 +4050,12 @@
       "reason": "The compact sound-profile enable switch has no entry point in the iOS Settings shell; TV uses a separate switch.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosSettingRow|body|Button|Label { Text(\"Remove from \\(Text(tab.title))\") } icon: { Image(systemName: \"minus.circle\") }": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosSettingRow|body|Button|Label { Text(\"Remove from \\(Text(tab.title))\", comment: \"Context menu action removing a setting from a Sonos profile tab.\") } icon: { Image(systemName: \"minus.circle\") }": {
       "count": 1,
       "reason": "Removes one adjustment from the selected compact sound profile.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosSettingRow|content|Button|SettingsRowLabel(icon: nil, title: Text(info.name), trailing: { HStack(spacing: 10) { valueText(change.value).font(.caption).settingsRowSecondary() Image(systemName: \"chevron.forward\").font(.caption.weight(.semibold)).settingsRowSecondary() } })": {
-      "count": 1,
-      "reason": "Opens one adjustment in place; this TV-only branch is compiled out of the non-TV implementation.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosSettingRow|stepper|SettingsStepper|info.name": {
+    "Sources/FeatureSettings/Sonos/SonosProfilesPageCompact.swift|SonosSettingRow|body|SettingsStepper|info.name": {
       "count": 1,
       "reason": "Changes an adjustment already added to the selected sound profile in the compact editor, which has no iOS Settings entry point.",
       "covered_by": []
@@ -4085,7 +4080,7 @@
       "reason": "Retries Sonos discovery from the result screen before connecting a room.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/Sonos/SonosStartFlowView.swift|SonosRoomsView|roomColumn|Button|HStack(spacing: 14) { Text(verbatim: room.roomName).font(.system(size: 26, weight: .semibold)) Text(verbatim: SonosRoomSummary.room(model: room.modelName, satellites: room.groupMembers)) .font(.system(size: 26)) .opacity(0.7) if mine { Image(systemName: \"checkmark\").font(.system(size: 26, weight: .semibold)) .foregroundStyle(Color(red: 0.29, green: 0.64, blue: 1)) } } .lineLimit(1) .padding(.horizontal, 32) .frame(height: 68) .background { if !isRoomFocused(room) { SonosGlass(shape: Capsule(), brighter: mine) } }": {
+    "Sources/FeatureSettings/Sonos/SonosStartFlowView.swift|SonosRoomsView|roomColumn|Button|HStack(spacing: 14) { Text(verbatim: room.roomName) .font(PlozzTypography.font(size: 26, weight: .semibold)) Text(verbatim: SonosRoomSummary.room(model: room.modelName, satellites: room.groupMembers)) .font(PlozzTypography.font(size: 26, weight: .regular)) .opacity(0.7) if mine { Image(systemName: \"checkmark\") .font(PlozzTypography.font(size: 26, weight: .semibold)) .foregroundStyle(Color(red: 0.29, green: 0.64, blue: 1)) } } .lineLimit(1) .padding(.horizontal, 32) .frame(height: 68) .background { if !isRoomFocused(room) { SonosGlass(shape: Capsule(), brighter: mine) } }": {
       "count": 1,
       "reason": "Connects the room explicitly chosen from discovered speakers; search must not select a room.",
       "covered_by": []

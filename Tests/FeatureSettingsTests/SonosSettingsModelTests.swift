@@ -35,9 +35,33 @@ private final class FakeControl: SonosControlling, @unchecked Sendable {
     private let lock = NSLock()
     private var current: SonosLiveState
     private var writes: [SonosSetting: Int] = [:]
+    private var shouldFail = false
+    private(set) var stateReads = 0
+    private(set) var volumeReads = 0
+    private(set) var formatReads = 0
     init(_ state: SonosLiveState) { current = state }
     var written: [SonosSetting: Int] { lock.withLock { writes } }
-    func state(of player: SonosPlayer) async throws -> SonosLiveState { lock.withLock { current } }
+    func setFailing(_ failing: Bool) { lock.withLock { shouldFail = failing } }
+    func state(of player: SonosPlayer) async throws -> SonosLiveState {
+        try lock.withLock {
+            stateReads += 1
+            if shouldFail { throw SonosError.badResponse }
+            return current
+        }
+    }
+    func volume(of player: SonosPlayer) async throws -> SonosVolumeReading {
+        try lock.withLock {
+            volumeReads += 1
+            if shouldFail { throw SonosError.badResponse }
+            return SonosVolumeReading(volume: current.volume, isMuted: current.isMuted)
+        }
+    }
+    func format(of player: SonosPlayer) async -> String? {
+        lock.withLock {
+            formatReads += 1
+            return shouldFail ? nil : current.format
+        }
+    }
     func set(_ setting: SonosSetting, to value: Int, on player: SonosPlayer) async throws {
         lock.withLock { writes[setting] = value }
     }
@@ -120,14 +144,12 @@ struct SonosSettingsModelTests {
         #expect(!model.addable(in: .movies).contains(.volume))
     }
 
-    @Test func startVolumeIsCappedButTheLimitIsNot() {
+    @Test func unifiedVolumeSettingCoversFullZeroToHundredRange() {
         let (model, _, _) = makeModel()
         model.add(.volume, to: .movies)
         model.set(.volume, to: 90, in: .movies)
-        #expect(model.value(of: .volume, in: .movies) == SonosProfileApplier.startVolumeCap)
-        model.add(.volumeLimit, to: .night)
-        model.set(.volumeLimit, to: 90, in: .night)
-        #expect(model.value(of: .volumeLimit, in: .night) == 90)
+        #expect(model.value(of: .volume, in: .movies) == 90)
+        #expect(!model.addable(in: .movies).contains(.volumeLimit))
     }
 
     @Test func removeAndClear() {
@@ -305,13 +327,34 @@ struct SonosSettingsModelTests {
         #expect(model.liveValue(for: .speechEnhancement) == 2)
     }
 
+    @Test func nowTabUsesLightweightVolumeAndFormatReadsAndInvalidatesAfterFailures() async {
+        let (model, _, control) = makeModel(
+            profiles: SonosSoundProfiles(selectedPlayerID: "RINCON_1"),
+            state: SonosLiveState(volume: 18, format: "Dolby Atmos")
+        )
+        model.tab = .now
+        await model.runSearch()
+        await model.refreshNowLive()
+        #expect(control.stateReads == 0)
+        #expect(control.volumeReads == 1)
+        #expect(control.formatReads == 1)
+        #expect(model.liveState?.volume == 18)
+        #expect(model.liveState?.format == "Dolby Atmos")
+
+        control.setFailing(true)
+        for _ in 0..<SonosSettingsModel.rediscoveryFailureThreshold {
+            await model.refreshNowLive()
+        }
+        #expect(model.room == nil, "consecutive failures invalidate stale DHCP room entry")
+    }
+
     @Test func settingInfoFormatsValues() {
         let sub = SonosSettingInfo.info(for: .subLevel)
         #expect(sub.numberText(3) == "+3")
         #expect(sub.numberText(-4) == "−4")
         #expect(sub.numberText(0) == "0")
         #expect(SonosSettingInfo.info(for: .nightMode).numberText(1) == nil)
-        #expect(SonosSettingInfo.info(for: .volume).options.last == SonosProfileApplier.startVolumeCap)
+        #expect(SonosSettingInfo.info(for: .volume).options.last == 100)
     }
 }
 #endif

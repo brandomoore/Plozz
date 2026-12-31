@@ -5,7 +5,6 @@ import CoreUI
 import SwiftUI
 
 extension View {
-    /// Back on Apple TV, for a step of the flow that handles it itself.
     @ViewBuilder func sonosExitCommand(_ action: @escaping () -> Void) -> some View {
         #if os(tvOS)
         onExitCommand(perform: action)
@@ -15,9 +14,7 @@ extension View {
     }
 }
 
-/// How a room's speakers read on one line: "Arc Ultra · 2 Era 300 · 2 Sub 4". Repeats are counted, in order.
 enum SonosRoomSummary {
-    /// "Arc Ultra · 2 Era 300 · 2 Sub 4": the room's own speaker, then its surrounds, then its subs.
     static func room(model: String, satellites: [String]) -> String {
         guard !satellites.isEmpty else { return model }
         let isSub = { (name: String) in name.hasPrefix("Sub") }
@@ -36,13 +33,10 @@ enum SonosRoomSummary {
     }
 }
 
-/// First run: Start → Looking → Found → Connected, or Nothing found. Nothing is looked for until the
-/// person presses "Find my Sonos", because looking is what makes Apple TV ask for local-network access.
 struct SonosStartFlowView: View {
     let model: SonosSettingsModel
     let onProfiles: () -> Void
     let onDone: () -> Void
-    /// Back to the profiles page, when a room is already chosen and another one is being looked for.
     var onCancel: (() -> Void)?
 
     var body: some View {
@@ -50,19 +44,20 @@ struct SonosStartFlowView: View {
             switch model.step {
             case .start:
                 SonosColumn(
-                    title: "Sonos",
+                    title: Text(verbatim: "Sonos"),
                     message: "See your speaker’s real volume on screen, and let Plozz set its sound for what you watch.",
                     action: "Find my Sonos",
                     fine: "Plozz looks on your home network, so Apple TV may ask for permission. Finding a speaker changes nothing on it.",
                     perform: { model.find() })
             case .looking:
                 SonosColumn(
-                    title: "Looking for Sonos", message: "Checking your home network. This takes a few seconds.",
+                    title: Text("Looking for Sonos"),
+                    message: "Checking your home network. This takes a few seconds.",
                     action: "Stop", fine: nil, rings: true, perform: stop)
                     .sonosExitCommand(stop)
             case .nothingFound:
                 SonosColumn(
-                    title: "No Sonos found",
+                    title: Text("No Sonos found"),
                     message: "Check that your Sonos and this Apple TV are on the same network, and that Plozz is allowed to use the local network in Apple TV’s privacy settings.",
                     action: "Look again", fine: nil, isDimmed: true, perform: { model.find() })
                     .sonosExitCommand(back)
@@ -83,10 +78,8 @@ struct SonosStartFlowView: View {
     }
 }
 
-/// One centred column: a glass disc with the speaker symbol, a title, a sentence, one button and a line of fine print.
-/// Start, Looking and Nothing found share it; the button always holds the focus.
 private struct SonosColumn: View {
-    let title: LocalizedStringResource
+    let title: Text
     let message: LocalizedStringResource
     let action: LocalizedStringResource
     let fine: LocalizedStringResource?
@@ -103,33 +96,36 @@ private struct SonosColumn: View {
         let ink = SonosInk(scheme: scheme)
         VStack(spacing: 0) {
             disc(ink)
-            Text(title)
-                .font(.system(size: 60, weight: .bold))
+            title
+                .font(PlozzTypography.font(size: 60, weight: .bold))
                 .tracking(-1.2)
                 .padding(.top, 40)
                 .accessibilityAddTraits(.isHeader)
             Text(message)
-                .font(.system(size: 28))
+                .font(PlozzTypography.font(size: 28, weight: .regular))
                 .lineSpacing(28 * 0.38 - 4)
                 .foregroundStyle(ink.text(SonosInk.secondary))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 860)
                 .padding(.top, 16)
             Button(action: perform) { Text(action) }
-                .buttonStyle(SonosPillStyle(height: 76, horizontalPadding: 50, font: .system(size: 28, weight: .semibold)))
+                .buttonStyle(SonosPillStyle(
+                    height: 76, horizontalPadding: 50,
+                    font: PlozzTypography.font(size: 28, weight: .semibold)
+                ))
                 .focused($buttonFocused)
                 .padding(.top, 46)
                 .accessibilityIdentifier("sonos-flow-action")
             Group {
                 if let fine { Text(fine) } else { Text(verbatim: " ") }
             }
-                .font(.system(size: 21))
-                .lineSpacing(21 * 0.42 - 4)
-                .foregroundStyle(ink.text(SonosInk.tertiary))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 800)
-                .padding(.top, 34)
-                .accessibilityHidden(fine == nil)
+            .font(PlozzTypography.font(size: 21, weight: .regular))
+            .lineSpacing(21 * 0.42 - 4)
+            .foregroundStyle(ink.text(SonosInk.tertiary))
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 800)
+            .padding(.top, 34)
+            .accessibilityHidden(fine == nil)
         }
         .frame(width: 1000)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -155,7 +151,7 @@ private struct SonosColumn: View {
             }
             SonosGlass(shape: Circle())
             Image(systemName: "speaker.wave.2")
-                .font(.system(size: 62))
+                .font(PlozzTypography.font(size: 62, weight: .regular))
                 .opacity(isDimmed ? 0.45 : 1)
         }
         .frame(width: 132, height: 132)
@@ -163,8 +159,6 @@ private struct SonosColumn: View {
     }
 }
 
-/// Found and Connected: one picture per room with the room's name as the choice, home theater rooms
-/// first. Select connects it; the two buttons under it then take the focus.
 private struct SonosRoomsView: View {
     let model: SonosSettingsModel
     let onProfiles: () -> Void
@@ -184,19 +178,17 @@ private struct SonosRoomsView: View {
         VStack(spacing: 0) {
             VStack(spacing: 12) {
                 headline
-                    .font(.system(size: 52, weight: .bold))
+                    .font(PlozzTypography.font(size: 52, weight: .bold))
                     .tracking(-1)
                     .accessibilityAddTraits(.isHeader)
                 subhead
-                    .font(.system(size: 26))
+                    .font(PlozzTypography.font(size: 26, weight: .regular))
                     .foregroundStyle(ink.text(SonosInk.secondary))
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: 1300)
             .padding(.top, 150 - 36)
 
-            // Columns of one width, centred as a group: each speaker sits over its own room pill.
-            // More than four are wider than the screen.
             Group {
                 if model.rooms.count > 4 {
                     ScrollView(.horizontal, showsIndicators: false) { roomColumns(ink) }
@@ -210,16 +202,25 @@ private struct SonosRoomsView: View {
             HStack(spacing: 12) {
                 if isConnected {
                     Button(action: onProfiles) { Text("Set up sound profiles") }
-                        .buttonStyle(SonosPillStyle(height: 60, horizontalPadding: 30, font: .system(size: 24, weight: .medium), focusScale: 1.05))
+                        .buttonStyle(SonosPillStyle(
+                            height: 60, horizontalPadding: 30,
+                            font: PlozzTypography.font(size: 24, weight: .medium), focusScale: 1.05
+                        ))
                         .focused($focus, equals: .profiles)
                         .accessibilityIdentifier("sonos-set-up-profiles")
                     Button(action: onDone) { Text("Done") }
-                        .buttonStyle(SonosPillStyle(height: 60, horizontalPadding: 30, font: .system(size: 24, weight: .medium), focusScale: 1.05))
+                        .buttonStyle(SonosPillStyle(
+                            height: 60, horizontalPadding: 30,
+                            font: PlozzTypography.font(size: 24, weight: .medium), focusScale: 1.05
+                        ))
                         .focused($focus, equals: .done)
                         .accessibilityIdentifier("sonos-done")
                 } else {
                     Button { model.find() } label: { Text("Look again") }
-                        .buttonStyle(SonosPillStyle(height: 60, horizontalPadding: 30, font: .system(size: 24, weight: .medium), quiet: true, focusScale: 1.05))
+                        .buttonStyle(SonosPillStyle(
+                            height: 60, horizontalPadding: 30,
+                            font: PlozzTypography.font(size: 24, weight: .medium), quiet: true, focusScale: 1.05
+                        ))
                         .focused($focus, equals: .again)
                         .accessibilityIdentifier("sonos-look-again")
                 }
@@ -247,7 +248,7 @@ private struct SonosRoomsView: View {
 
     @ViewBuilder private var headline: some View {
         if isConnected {
-            Text("\(model.roomName ?? "") is connected")
+            Text("\(model.roomName ?? "") is connected", comment: "Headline shown after connecting a Sonos room. Argument is the room name.")
         } else {
             Text("Found your Sonos")
         }
@@ -263,7 +264,6 @@ private struct SonosRoomsView: View {
         }
     }
 
-    /// Wide enough for the room pill; narrower with more rooms so four fit across the screen.
     private var columnWidth: CGFloat {
         switch model.rooms.count {
         case ...1: 760
@@ -283,12 +283,14 @@ private struct SonosRoomsView: View {
                 .frame(width: columnWidth, height: 260)
             Button { model.choose(room) } label: {
                 HStack(spacing: 14) {
-                    Text(verbatim: room.roomName).font(.system(size: 26, weight: .semibold))
+                    Text(verbatim: room.roomName)
+                        .font(PlozzTypography.font(size: 26, weight: .semibold))
                     Text(verbatim: SonosRoomSummary.room(model: room.modelName, satellites: room.groupMembers))
-                        .font(.system(size: 26))
+                        .font(PlozzTypography.font(size: 26, weight: .regular))
                         .opacity(0.7)
                     if mine {
-                        Image(systemName: "checkmark").font(.system(size: 26, weight: .semibold))
+                        Image(systemName: "checkmark")
+                            .font(PlozzTypography.font(size: 26, weight: .semibold))
                             .foregroundStyle(Color(red: 0.29, green: 0.64, blue: 1))
                     }
                 }
@@ -311,7 +313,6 @@ private struct SonosRoomsView: View {
     private func isRoomFocused(_ room: SonosPlayer) -> Bool { focus == .room(room.id) }
 }
 
-/// The room's name is the choice: glass at rest, the white plate (scaled up a touch) when focused.
 private struct SonosRoomStyle: ButtonStyle {
     var isFocusedRoom: Bool
     @Environment(\.colorScheme) private var scheme

@@ -26,7 +26,6 @@ enum TrackMenuBuilder {
         if track.isAtmos { profile += " Atmos" } // l10n:content - format token
         if track.isDTSX { profile += " DTS:X" } // l10n:content - format token
         var badges = MediaSourceMetadata.audioBadges(codec: track.codec, profile: profile, channels: track.channels)
-        // Hero badges omit stereo and mono. The volume overlay needs the actual layout.
         let layout = track.channels == 2 ? "2.0" : track.channels == 1 ? "1.0" : nil
         if badges.isEmpty, let codec = PlaybackDiagnostics.friendlyCodecName(track.codec), !codec.isEmpty {
             badges.append(MediaBadge(codec, style: .audio, detail: layout))

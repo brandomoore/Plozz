@@ -4,7 +4,6 @@ import CoreNetworking
 import CoreUI
 import SwiftUI
 
-/// The A3 Clean settings page: the room, a tab per kind of sound profile (and "Now"), and one table.
 struct SonosProfilesPage: View {
     @Bindable var model: SonosSettingsModel
     let onFind: () -> Void
@@ -12,7 +11,7 @@ struct SonosProfilesPage: View {
     @State private var confirmsRemoval = false
 
     var body: some View {
-        GroupedSettingsPage(title: "Sonos", backIdentifier: "sonos-settings-back") {
+        GroupedSettingsPage(verbatim: "Sonos", backIdentifier: "sonos-settings-back") {
             SonosRoomHeader(room: model.room, roomName: model.roomName)
             SonosTabBar(model: model)
             if model.tab == .now {
@@ -26,7 +25,6 @@ struct SonosProfilesPage: View {
     }
 }
 
-/// The room is the page: the room's name large and the speaker's name under it.
 private struct SonosRoomHeader: View {
     let room: SonosPlayer?
     let roomName: String?
@@ -72,9 +70,6 @@ private struct SonosTabBar: View {
     }
 }
 
-// MARK: - Now
-
-/// Now: the same table, read from the speaker, with the three things Plozz shows on screen.
 private struct SonosNowSections: View {
     @Bindable var model: SonosSettingsModel
     let onFind: () -> Void
@@ -126,13 +121,9 @@ private struct SonosNowSections: View {
     }
 }
 
-// MARK: - A sound profile
-
 private struct SonosProfileSections: View {
     @Bindable var model: SonosSettingsModel
     let tab: SonosTab
-    /// tvOS rows open in place on Select; this is the one that is open.
-    @State private var openSetting: SonosSetting?
 
     private var isOn: Bool { model.isOn(tab) }
     private var changes: [SonosProfileChange] { model.changes(in: tab) }
@@ -151,18 +142,21 @@ private struct SonosProfileSections: View {
                     label: "Ends", verbatimTitle: Self.hourText)
             }
             .opacity(isOn ? 1 : 0.45)
-            SettingsSectionGroup("Settings") { rows } footer: { hint }
+            SettingsSectionGroup("Settings") { rows }
                 .opacity(isOn ? 1 : 0.45)
         } else {
             SettingsSectionGroup {
                 header
                 rows
-            } footer: { hint }
+            }
         }
         if !changes.isEmpty {
             SettingsSectionGroup {
                 Button(role: .destructive) { model.clear(tab) } label: {
-                    SettingsRowLabel(icon: nil, title: Text("Clear \(Text(tab.title))"))
+                    SettingsRowLabel(
+                        icon: nil,
+                        title: Text("Clear \(Text(tab.title))", comment: "Button that clears all sound profile settings for the selected tab.")
+                    )
                 }
                 .settingsActionRow()
                 .accessibilityIdentifier("sonos-clear")
@@ -174,7 +168,6 @@ private struct SonosProfileSections: View {
         String(format: "%02d:00", hour)
     }
 
-    /// The first row switches the profile on or off.
     private var header: some View {
         Toggle(isOn: Binding(get: { isOn }, set: { model.setOn($0, for: tab) })) {
             VStack(alignment: .leading, spacing: 4) {
@@ -190,74 +183,43 @@ private struct SonosProfileSections: View {
 
     @ViewBuilder private var rows: some View {
         ForEach(changes) { change in
-            SonosSettingRow(model: model, tab: tab, change: change, openSetting: $openSetting)
+            SonosSettingRow(model: model, tab: tab, change: change)
                 .opacity(isOn ? 1 : 0.45)
         }
         if !model.addable(in: tab).isEmpty {
             SonosAddMenu(model: model, tab: tab)
         }
     }
-
-    @ViewBuilder private var hint: some View {
-        #if os(tvOS)
-        if !changes.isEmpty { Text("Hold Select to remove a setting") }
-        #endif
-    }
 }
 
-/// One setting the profile changes: its name and value at rest; Select opens it in place, ← → change it.
 private struct SonosSettingRow: View {
     let model: SonosSettingsModel
     let tab: SonosTab
     let change: SonosProfileChange
-    @Binding var openSetting: SonosSetting?
 
     private var setting: SonosSetting { change.setting ?? .volume }
     private var info: SonosSettingInfo { .info(for: setting) }
 
     var body: some View {
-        content
-            .contextMenu {
-                Button(role: .destructive) {
-                    model.remove(setting, from: tab)
-                } label: {
-                    Label {
-                        Text("Remove from \(Text(tab.title))")
-                    } icon: {
-                        Image(systemName: "minus.circle")
-                    }
-                }
-            }
-    }
-
-    @ViewBuilder private var content: some View {
-        #if os(tvOS)
-        if openSetting == setting {
-            stepper.sonosExitCommand { openSetting = nil }
-        } else {
-            Button { openSetting = setting } label: {
-                SettingsRowLabel(icon: nil, title: Text(info.name), trailing: {
-                    HStack(spacing: 10) {
-                        valueText(change.value).font(.caption).settingsRowSecondary()
-                        Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).settingsRowSecondary()
-                    }
-                })
-            }
-            .accessibilityValue(valueText(change.value))
-        }
-        #else
-        stepper
-        #endif
-    }
-
-    private var stepper: some View {
         SettingsStepper(
             options: info.options,
             selection: Binding(
                 get: { change.value },
                 set: { model.set(setting, to: $0, in: tab) }),
             label: info.name,
-            textTitle: { valueText($0) })
+            textTitle: { valueText($0) }
+        )
+        .contextMenu {
+            Button(role: .destructive) {
+                model.remove(setting, from: tab)
+            } label: {
+                Label {
+                    Text("Remove from \(Text(tab.title))", comment: "Context menu action removing a setting from a Sonos profile tab.")
+                } icon: {
+                    Image(systemName: "minus.circle")
+                }
+            }
+        }
     }
 
     private func valueText(_ value: Int) -> Text {
@@ -266,7 +228,6 @@ private struct SonosSettingRow: View {
     }
 }
 
-/// "Add a setting": a list of what the speaker can take, each starting where the speaker is now.
 private struct SonosAddMenu: View {
     let model: SonosSettingsModel
     let tab: SonosTab
@@ -281,10 +242,6 @@ private struct SonosAddMenu: View {
         } label: {
             SettingsRowLabel(icon: "plus", title: "Add a setting")
         }
-        #if os(tvOS)
-        .menuStyle(.button)
-        .buttonStyle(SettingsFocusButtonStyle(size: .contained))
-        #endif
         .accessibilityIdentifier("sonos-add-setting")
     }
 
@@ -316,8 +273,10 @@ private struct SonosAddMenu: View {
     private func nowText(_ setting: SonosSetting) -> Text? {
         guard let value = model.liveValue(for: setting) else { return nil }
         let info = SonosSettingInfo.info(for: setting)
-        if let word = info.words[value] { return Text("now \(Text(word))") }
-        return Text("now \(info.numberText(value) ?? String(value))")
+        if let word = info.words[value] {
+            return Text("now \(Text(word))", comment: "Current live value hint next to an addable Sonos setting.")
+        }
+        return Text("now \(info.numberText(value) ?? String(value))", comment: "Current live numeric value hint next to an addable Sonos setting.")
     }
 }
 #endif

@@ -47,7 +47,7 @@ struct SonosTableLayoutTests {
         let all: [SonosSetting] = SonosSettingInfo.order
         let layout = SonosTableLayout.make(isNight: false, settings: all, canAdd: false)
         #expect(layout.isTwoColumn)
-        #expect(layout.sections[0].columns.map(\.count) == [7, 7])
+        #expect(layout.sections[0].columns.map(\.count) == [7, 6])
         let eight = SonosTableLayout.make(isNight: false, settings: Array(all.prefix(7)), canAdd: true)
         #expect(eight.sections[0].columns.map(\.count) == [4, 4])
     }
@@ -138,16 +138,15 @@ struct SonosGrooveTests {
 @MainActor
 @Suite("Sonos settings the mock adds")
 struct SonosMockSettingsTests {
-    @Test func startAndLimitAreSeparateRowsInEveryProfile() {
+    @Test func unifiedVolumeSettingIsSingleRowInEveryProfile() {
         let model = makeModel()
         for tab in [SonosTab.movies, .night] {
             #expect(model.addable(in: tab).contains(.volume))
-            #expect(model.addable(in: tab).contains(.volumeLimit))
+            #expect(!model.addable(in: tab).contains(.volumeLimit))
         }
         model.add(.volume, to: .movies)
-        model.add(.volumeLimit, to: .movies)
-        #expect(model.value(of: .volumeLimit, in: .movies) == SonosModelDefaults.limit)
-        #expect(model.changes(in: .movies).compactMap(\.setting) == [.volume, .volumeLimit])
+        #expect(model.value(of: .volume, in: .movies) == SonosModelDefaults.limit)
+        #expect(model.changes(in: .movies).compactMap(\.setting) == [.volume])
     }
 
     @Test func rowsListInTheMockOrder() {
@@ -155,7 +154,7 @@ struct SonosMockSettingsTests {
         for setting in SonosSettingInfo.order.reversed() { model.add(setting, to: .tvShows) }
         #expect(model.changes(in: .tvShows).compactMap(\.setting) == [
             .speechEnhancement, .nightMode, .heightLevel, .tvDialogSync, .bass, .treble, .loudness, .trueplay,
-            .subLevel, .surroundLevel, .musicSurroundLevel, .musicSurroundMode, .volume, .volumeLimit,
+            .subLevel, .surroundLevel, .musicSurroundLevel, .musicSurroundMode, .volume,
         ])
     }
 

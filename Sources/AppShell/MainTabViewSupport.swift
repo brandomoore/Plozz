@@ -623,6 +623,7 @@ extension View {
         audioPolicy: AudioPolicy,
         seriesTrackStore: any SeriesTrackPreferenceStoring,
         subtitleProfileID: String,
+        sonosNamespace: String? = nil,
         isKids: Bool,
         disabledLibraryKeys: Set<String>,
         versionPreferences: any VersionPreferenceStoring,
@@ -737,7 +738,9 @@ extension View {
                     [$0.account.id, $0.provider.session.userID, $0.plexHomeUserID ?? "",
                      $0.credentialRevision.rawValue.uuidString]
                 },
-                playbackSettings: playbackSettingsModel.settings
+                playbackSettings: playbackSettingsModel.settings,
+                sonosNamespace: sonosNamespace,
+                isKids: isKids
             )
             .seerRequestDestination(seer)
         }

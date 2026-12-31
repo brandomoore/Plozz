@@ -3,21 +3,13 @@ import CoreNetworking
 import Foundation
 import Observation
 
-/// Reads the home-theater speaker once a second while the player is open, shows the volume
-/// toast when it moves, and applies the sound profile for what is playing, including the
-/// Night switch on the transport. All writes go through `SonosControlling` and are undone by
-/// `finish()`.
 @MainActor
 @Observable
 public final class SonosPlaybackSession {
-    /// The last reading from the speaker; nil until the first poll succeeds.
     public private(set) var live: SonosLiveState?
     public private(set) var isNightOn = false
-    /// The toast on screen now, if any.
     public private(set) var toast: SonosToast?
     static let unreachableFailureThreshold = 2
-    /// False after consecutive failed polls (or a single failed baseline read, or a dropped healthy event stream);
-    /// true again after the next good read or pushed event.
     public private(set) var isReachable = true
     @ObservationIgnored private(set) var consecutiveReadFailures = 0
     var speakerScale: Int?
@@ -25,9 +17,13 @@ public final class SonosPlaybackSession {
 
     @ObservationIgnored public let player: SonosPlayer
     @ObservationIgnored public var showsVolume: Bool
-    @ObservationIgnored public var showsFormat: Bool
+    @ObservationIgnored public var formatLabelMode: SonosFormatLabelMode
+    @ObservationIgnored public var showsFormat: Bool {
+        get { formatLabelMode != .never }
+        set { formatLabelMode = newValue ? (formatLabelMode == .never ? .always : formatLabelMode) : .never }
+    }
     @ObservationIgnored var contentBadges: [MediaBadge] = []
-    /// Clock time Night lasts until, as shown ("07:00").
+    @ObservationIgnored private var lastShownBadges: [MediaBadge]?
     @ObservationIgnored public var nightEnds: String
     @ObservationIgnored public var nightChanges: [SonosPlaybackChange]
 
@@ -37,25 +33,18 @@ public final class SonosPlaybackSession {
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private var base = SonosProfileLayer()
     @ObservationIgnored private var night = SonosProfileLayer()
-    @ObservationIgnored private var pollTask: Task<Void, Never>?
-    @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var pollTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var toastGeneration = 0
     @ObservationIgnored private var readsSinceFullState = 0
-    /// True while the speaker pushes its volume changes (`SonosVolumeEventHub`); polling then only backs it up.
     @ObservationIgnored var hasEvents = false
-    /// Counts pushed changes, so a read that was already under way when one arrived does not put the old level back.
     @ObservationIgnored private var eventCount = 0
-    /// The app-wide session stays quiet while a player shows its own toast.
     @ObservationIgnored var isAppWide = false
-    /// Changes Plozz itself just wrote are not announced as volume changes.
     @ObservationIgnored private var quietUntil = ContinuousClock.now
-    @ObservationIgnored private var eventsTask: Task<Void, Never>?
-    /// Receives the speaker's values from before Plozz's unrestored changes, or nil once all are back. Saved, they
-    /// outlive an app that is closed in the middle of a title.
+    @ObservationIgnored nonisolated(unsafe) private var eventsTask: Task<Void, Never>?
     @ObservationIgnored var keepOriginals: @MainActor (SonosSettingsSnapshot?) -> Void = { _ in }
-    /// Originals whose restoring write did not reach the speaker.
     @ObservationIgnored private var unrestored: [SonosSetting: Int] = [:]
-    @ObservationIgnored private var lastChange: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var lastChange: Task<Void, Never>?
     @ObservationIgnored private var isFinished = false
 
     public init(
@@ -65,24 +54,29 @@ public final class SonosPlaybackSession {
         nightEnds: String = "07:00",
         showsVolume: Bool = true,
         showsFormat: Bool = true,
+        formatLabelMode: SonosFormatLabelMode? = nil,
         interval: Duration = .seconds(1),
         toastDuration: Duration = .milliseconds(1600),
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await SonosTimer.sleep(for: $0) }
     ) {
         self.player = player
         self.controller = controller
         self.nightChanges = nightChanges
         self.nightEnds = nightEnds
         self.showsVolume = showsVolume
-        self.showsFormat = showsFormat
+        self.formatLabelMode = formatLabelMode ?? (showsFormat ? .always : .never)
         self.interval = interval
         self.toastDuration = toastDuration
         self.sleep = sleep
     }
 
-    // MARK: Polling
+    deinit {
+        pollTask?.cancel()
+        toastTask?.cancel()
+        eventsTask?.cancel()
+        lastChange?.cancel()
+    }
 
-    /// Starts reading the speaker: once a second until its events arrive, then a slow check every 15 s. Call when the player appears; idempotent.
     public func beginPolling() {
         guard pollTask == nil else { return }
         attachEvents()
@@ -102,15 +96,10 @@ public final class SonosPlaybackSession {
         detachEvents()
     }
 
-    // MARK: Events
-
-    /// Subscribes to the speaker's volume events so the toast follows a change at once.
     func attachEvents() {
         guard eventsTask == nil else { return }
         eventsTask = Task { [weak self] in
-            // Detached before this ran: subscribing now would leave a connection nobody closes.
             guard let self, !Task.isCancelled else { return }
-            // Events count as working once the first one arrives (`receive`); until then polling stays quick.
             _ = await SonosVolumeEventHub.shared.attach(self)
         }
     }
@@ -122,15 +111,10 @@ public final class SonosPlaybackSession {
         SonosVolumeEventHub.shared.detach(self)
     }
 
-    /// Called when the shared WebSocket drops. If events had been arriving, mark the session unreachable so the
-    /// monitor can reconnect/rediscover instead of assuming the event stream is still healthy.
     func handleEventsDropped() {
-        let wasHealthy = hasEvents
         hasEvents = false
-        if wasHealthy { isReachable = false }
     }
 
-    /// A pushed volume or mute change.
     func receive(_ event: SonosVolumeEvent) {
         if eventsTask != nil { hasEvents = true }
         recordReadSuccess()
@@ -143,10 +127,13 @@ public final class SonosPlaybackSession {
         updated.isMuted = muted
         live = updated
         let announce = isAppWide ? SonosPlaybackActivity.runningSessions == 0 : true
-        if announce, showsVolume, ContinuousClock.now >= quietUntil { showVolumeToast() }
+        if ContinuousClock.now >= quietUntil {
+            base.discardVolumeRestore()
+            night.discardVolumeRestore()
+            if announce, showsVolume { showVolumeToast() }
+        }
     }
 
-    /// One read. A change of volume or mute shows the toast when `announce` is set.
     public func refresh(announce: Bool) async {
         do {
             let eventsBefore = eventCount
@@ -158,19 +145,18 @@ public final class SonosPlaybackSession {
             }
             live = fresh
             recordReadSuccess()
-            if announce, showsVolume, let previous,
-               previous.volume != fresh.volume || previous.isMuted != fresh.isMuted {
-                showVolumeToast()
+            if let previous, previous.volume != fresh.volume || previous.isMuted != fresh.isMuted {
+                if ContinuousClock.now >= quietUntil {
+                    base.discardVolumeRestore()
+                    night.discardVolumeRestore()
+                }
+                if announce, showsVolume { showVolumeToast() }
             }
         } catch {
             recordReadFailure("state")
         }
     }
 
-    /// One poll: the volume and mute only, with the full state (the format line, Night) read every 20th time or when
-    /// nothing is known yet. The full read is many requests and waits for the slowest, which made the toast lag.
-    /// With healthy WebSocket events the idle app-wide monitor only sends a lightweight volume/reachability check,
-    /// avoiding 14 concurrent SOAP requests every 15 seconds.
     public func poll(announce: Bool) async {
         let needsFullState = live == nil
             || (!isAppWide && !hasEvents && readsSinceFullState >= 20)
@@ -185,10 +171,15 @@ public final class SonosPlaybackSession {
             let eventsBefore = eventCount
             let reading = try await controller.volume(of: player)
             recordReadSuccess()
-            guard eventCount == eventsBefore, var updated = live, updated.volume != reading.volume || updated.isMuted != reading.isMuted else { return }
+            guard eventCount == eventsBefore, var updated = live,
+                  updated.volume != reading.volume || updated.isMuted != reading.isMuted else { return }
             updated.volume = reading.volume
             updated.isMuted = reading.isMuted
             live = updated
+            if ContinuousClock.now >= quietUntil {
+                base.discardVolumeRestore()
+                night.discardVolumeRestore()
+            }
             if announce, showsVolume { showVolumeToast() }
         } catch {
             recordReadFailure("volume")
@@ -210,9 +201,6 @@ public final class SonosPlaybackSession {
         }
     }
 
-    // MARK: Profiles
-
-    /// Applies the profile for what is starting. Night's own profile is the Night switch.
     public func apply(kind: SonosProfileKind, changes: [SonosPlaybackChange]) async {
         if kind == .night {
             nightChanges = changes
@@ -226,8 +214,109 @@ public final class SonosPlaybackSession {
         }
     }
 
-    /// Changes to the speaker run one at a time, in the order they were asked for, and to the end: a Night press
-    /// still being written when the player closes is finished first and then undone.
+    func startInitialProfiles(
+        recover before: SonosSettingsSnapshot?,
+        titleChanges: [SonosPlaybackChange],
+        nightActive: Bool,
+        nightChanges: [SonosPlaybackChange]
+    ) async -> Bool {
+        var didWrite = false
+        await changeSpeaker { [self] in
+            guard !isFinished, !Task.isCancelled else { return }
+            let owed = before?.values.filter { $0.key != .volume } ?? [:]
+            if !owed.isEmpty { unrestored = owed }
+
+            let activeNight = nightActive ? nightChanges : []
+            guard !owed.isEmpty || !titleChanges.isEmpty || !activeNight.isEmpty else { return }
+
+            guard let initial = await currentState() else {
+                saveOriginals()
+                return
+            }
+            guard !Task.isCancelled else { return }
+
+            var virtualState = initial
+            var netOrder: [SonosSetting] = []
+            var netValues: [SonosSetting: Int] = [:]
+
+            func queue(_ setting: SonosSetting, _ value: Int) {
+                if netValues[setting] == nil { netOrder.append(setting) }
+                netValues[setting] = value
+                Self.applyLocally(setting, value, to: &virtualState)
+            }
+
+            let baseSettings = Set(titleChanges.map(\.setting))
+            let nightSettings = Set(activeNight.map(\.setting))
+
+            for setting in SonosSetting.allCases {
+                guard let saved = owed[setting] else { continue }
+                if !baseSettings.contains(setting) && !nightSettings.contains(setting) {
+                    if initial.value(for: setting) != saved {
+                        queue(setting, saved)
+                    } else {
+                        unrestored[setting] = nil
+                    }
+                } else {
+                    Self.applyLocally(setting, saved, to: &virtualState)
+                }
+            }
+
+            if !titleChanges.isEmpty {
+                let planned = base.plan(titleChanges, state: virtualState)
+                for change in planned {
+                    if let trueOriginal = owed[change.setting] {
+                        base.recordOverride(setting: change.setting, original: trueOriginal, written: change.value)
+                        unrestored[change.setting] = nil
+                    }
+                    if initial.value(for: change.setting) != change.value {
+                        queue(change.setting, change.value)
+                    }
+                }
+                for change in titleChanges where owed[change.setting] != nil && base.originals[change.setting] == nil {
+                    if let trueOriginal = owed[change.setting] {
+                        base.recordOverride(setting: change.setting, original: trueOriginal, written: change.value)
+                        unrestored[change.setting] = nil
+                    }
+                }
+            }
+
+            if nightActive, !activeNight.isEmpty {
+                let planned = night.plan(activeNight, state: virtualState)
+                for change in planned {
+                    if let trueOriginal = owed[change.setting], base.originals[change.setting] == nil {
+                        night.recordOverride(setting: change.setting, original: trueOriginal, written: change.value)
+                        unrestored[change.setting] = nil
+                    }
+                    if initial.value(for: change.setting) != change.value {
+                        queue(change.setting, change.value)
+                    }
+                }
+                isNightOn = true
+            }
+
+            let netWrites = netOrder.compactMap { setting in
+                netValues[setting].map { SonosPlaybackChange(setting: setting, value: $0) }
+            }
+            saveOriginals()
+            guard !netWrites.isEmpty else {
+                if isNightOn, showsVolume { present(nightToast()) }
+                return
+            }
+            didWrite = true
+            var updatedLive = initial
+            let failed = await sendCancellable(netWrites) { written in
+                Self.applyLocally(written.setting, written.value, to: &updatedLive)
+            }
+            live = updatedLive
+            for setting in owed.keys where !failed.contains(setting) && !baseSettings.contains(setting) && !nightSettings.contains(setting) {
+                unrestored[setting] = nil
+            }
+            saveOriginals()
+            if !Task.isCancelled, isNightOn, showsVolume { present(nightToast()) }
+        }
+        return didWrite
+    }
+
     private func changeSpeaker(_ change: @escaping @MainActor () async -> Void) async {
         let previous = lastChange
         let task = Task { @MainActor in
@@ -238,8 +327,6 @@ public final class SonosPlaybackSession {
         await task.value
     }
 
-    /// Puts back what an earlier run of the app left changed because it was closed mid-title. The volume stays where
-    /// it is: a profile never makes the room louder, and nobody knows who set it since.
     func recover(_ before: SonosSettingsSnapshot) async {
         await changeSpeaker { [self] in
             guard !isFinished else { return }
@@ -248,11 +335,9 @@ public final class SonosPlaybackSession {
         }
     }
 
-    /// Writes values that are still owed to the speaker. What gets no answer stays in `unrestored`.
     private func putBack(_ owed: [SonosSetting: Int]) async {
         guard let state = await currentState() else { return }
         let writes = SonosSetting.allCases.compactMap { setting -> SonosPlaybackChange? in
-            // A value the speaker did not report this time is written all the same, or it would be lost.
             guard let saved = owed[setting], state.value(for: setting) != saved else { return nil }
             return SonosPlaybackChange(setting: setting, value: saved)
         }
@@ -261,8 +346,6 @@ public final class SonosPlaybackSession {
         saveOriginals()
     }
 
-    /// The moon button / Night row. Turning it on lowers only what the profile says; turning it
-    /// off puts back what it changed and leaves the profile for the title as it was.
     public func setNight(_ on: Bool) async {
         await changeSpeaker { [self] in await switchNight(on) }
     }
@@ -286,15 +369,12 @@ public final class SonosPlaybackSession {
         }
     }
 
-    /// Puts the speaker back to how it was before the session and stops polling.
     public func finish() async {
         endPolling()
         toastTask?.cancel()
         toast = nil
         await changeSpeaker { [self] in
             isFinished = true
-            // Left over from a Night that could not be undone, or from an earlier run: one more try. A volume is not
-            // among them, as nobody knows who set it since.
             let owed = unrestored.filter { $0.key != .volume }
             await restore(\.night)
             await restore(\.base)
@@ -303,13 +383,28 @@ public final class SonosPlaybackSession {
         }
     }
 
-    // MARK: Toast
-
     private func showVolumeToast() {
         guard let live else { return }
+        let badges: [MediaBadge]
+        switch formatLabelMode {
+        case .never:
+            badges = []
+        case .always:
+            badges = contentBadges
+        case .whenItChanges:
+            if contentBadges.isEmpty {
+                lastShownBadges = nil
+                badges = []
+            } else if lastShownBadges == contentBadges {
+                badges = []
+            } else {
+                lastShownBadges = contentBadges
+                badges = contentBadges
+            }
+        }
         present(.volume(
             room: player.roomName, level: live.volume, isMuted: live.isMuted,
-            badges: showsFormat ? contentBadges : [],
+            badges: badges,
             nightLimit: isNightOn ? nightChanges.first { $0.setting == .volume }?.value : nil,
             nightUntil: isNightOn ? nightEnds : nil
         ))
@@ -335,8 +430,6 @@ public final class SonosPlaybackSession {
         }
     }
 
-    // MARK: Writing
-
     private func write(_ changes: [SonosPlaybackChange], into layer: ReferenceWritableKeyPath<SonosPlaybackSession, SonosProfileLayer>) async {
         guard !changes.isEmpty else { return }
         guard let state = await currentState() else { return }
@@ -351,18 +444,24 @@ public final class SonosPlaybackSession {
         guard !owned.isEmpty else { return }
         let fresh = try? await controller.state(of: player)
         if let fresh { live = fresh }
+        if layer == \.night, owned.originals[.volume] != nil {
+            if let fresh {
+                if fresh.isMuted || fresh.volume != owned.written[.volume] {
+                    base.discardVolumeRestore()
+                }
+            } else {
+                base.discardVolumeRestore()
+            }
+        }
         let writes = owned.restorePlan(state: fresh ?? live, isFresh: fresh != nil)
         self[keyPath: layer] = SonosProfileLayer()
         let failed = await send(writes)
-        // A value still owed from before this layer is the real one: it stays until it is written back.
         for (setting, value) in owned.originals where setting == .volume || unrestored[setting] == nil {
-            // Undoing Night can fail for a setting the title's profile also holds: that one's original is the real one.
             unrestored[setting] = failed.contains(setting) && base.originals[setting] == nil ? value : nil
         }
         saveOriginals()
     }
 
-    /// The oldest value wins: one that could not be put back, then what the title's profile found, then Night's.
     private func saveOriginals() {
         let originals = night.originals
             .merging(base.originals) { _, older in older }
@@ -378,7 +477,6 @@ public final class SonosPlaybackSession {
         return live
     }
 
-    /// Returns the settings that never got an answer. One the speaker refused is not worth trying again.
     @discardableResult
     private func send(_ writes: [SonosPlaybackChange]) async -> Set<SonosSetting> {
         var failed = Set<SonosSetting>()
@@ -393,5 +491,49 @@ public final class SonosPlaybackSession {
             }
         }
         return failed
+    }
+
+    private func sendCancellable(
+        _ writes: [SonosPlaybackChange],
+        onWritten: (SonosPlaybackChange) -> Void
+    ) async -> Set<SonosSetting> {
+        var failed = Set<SonosSetting>()
+        quietUntil = ContinuousClock.now + .milliseconds(1500)
+        for change in writes {
+            if Task.isCancelled {
+                failed.insert(change.setting)
+                continue
+            }
+            do {
+                try await controller.set(change.setting, to: change.value, on: player)
+                onWritten(change)
+            } catch {
+                PlozzLog.playback.debug("Sonos setting write failed: \(change.setting.rawValue)")
+                if case .fault = error as? SonosError { continue }
+                failed.insert(change.setting)
+            }
+        }
+        return failed
+    }
+
+    nonisolated private static func applyLocally(_ setting: SonosSetting, _ value: Int, to state: inout SonosLiveState) {
+        switch setting {
+        case .volume: state.volume = value
+        case .nightMode: state.nightMode = value != 0
+        case .speechEnhancement:
+            state.speechLevel = value
+            state.speechEnhancement = value != 0
+        case .tvDialogSync: state.tvDialogSync = value
+        case .surroundLevel: state.surroundLevel = value
+        case .musicSurroundLevel: state.musicSurroundLevel = value
+        case .subLevel: state.subLevel = value
+        case .volumeLimit: break
+        case .bass: state.bass = value
+        case .treble: state.treble = value
+        case .loudness: state.loudness = value != 0
+        case .trueplay: state.trueplay = value != 0
+        case .heightLevel: state.heightLevel = value
+        case .musicSurroundMode: state.musicSurroundMode = value
+        }
     }
 }

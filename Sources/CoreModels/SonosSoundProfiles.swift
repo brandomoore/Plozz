@@ -1,8 +1,5 @@
 import Foundation
 
-/// A speaker setting Plozz can read and write on a Sonos home-theater room.
-/// Boolean settings use 0 / 1. Lives in `CoreModels` so the persisted profiles
-/// can reference it; `CoreNetworking` re-uses it for the wire layer.
 public enum SonosSetting: String, Sendable, Codable, CaseIterable {
     case volume
     case nightMode
@@ -11,17 +8,14 @@ public enum SonosSetting: String, Sendable, Codable, CaseIterable {
     case surroundLevel
     case musicSurroundLevel
     case subLevel
-    /// The highest volume the profile starts at. A louder speaker is lowered to it once; nothing holds it there.
     case volumeLimit
     case bass
     case treble
     case loudness
     case trueplay
     case heightLevel
-    /// "Music in surrounds": 0 = Ambient, 1 = Full.
     case musicSurroundMode
 
-    /// Values the speaker accepts for this setting.
     public var range: ClosedRange<Int> {
         switch self {
         case .volume, .volumeLimit: 0...100
@@ -33,23 +27,15 @@ public enum SonosSetting: String, Sendable, Codable, CaseIterable {
         }
     }
 
-    /// `true` for on/off settings (written as 0 / 1).
     public var isToggle: Bool { self == .nightMode || self == .loudness || self == .trueplay }
-
-    /// `true` for on/off and either/or settings: they say their value instead of drawing a groove.
     public var isTwoState: Bool { isToggle || self == .musicSurroundMode }
-
-    /// `true` when the value can be negative (shown with a sign).
     public var isSigned: Bool { range.lowerBound < 0 }
 
-    /// Clamps `value` into ``range``.
     public func clamped(_ value: Int) -> Int {
         min(max(value, range.lowerBound), range.upperBound)
     }
 }
 
-/// What kind of video a profile applies to. `night` is layered on top of the
-/// others while the night schedule is active.
 public enum SonosProfileKind: String, Codable, Sendable, CaseIterable {
     case movies
     case tvShows
@@ -57,15 +43,12 @@ public enum SonosProfileKind: String, Codable, Sendable, CaseIterable {
     case night
 }
 
-/// When the on-screen format label is shown.
 public enum SonosFormatLabelMode: String, Codable, Sendable, CaseIterable {
     case whenItChanges
     case always
     case never
 }
 
-/// One row of a sound profile: a setting and the value to set it to.
-/// `setting == nil` is the "Don't change" placeholder row.
 public struct SonosProfileChange: Codable, Sendable, Hashable, Identifiable {
     public var id: UUID
     public var setting: SonosSetting?
@@ -78,8 +61,6 @@ public struct SonosProfileChange: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// Night schedule: minutes since local midnight. The window may wrap past
-/// midnight (22:00 → 07:00).
 public struct SonosNightSchedule: Codable, Sendable, Hashable {
     public var isEnabled: Bool
     public var startMinutes: Int
@@ -96,7 +77,6 @@ public struct SonosNightSchedule: Codable, Sendable, Hashable {
         return ((minutes % day) + day) % day
     }
 
-    /// Whether `minuteOfDay` falls inside the window. Disabled, or start == end → never.
     public func contains(minuteOfDay: Int) -> Bool {
         guard isEnabled, startMinutes != endMinutes else { return false }
         let minute = Self.normalized(minuteOfDay)
@@ -112,8 +92,6 @@ public struct SonosNightSchedule: Codable, Sendable, Hashable {
     }
 }
 
-/// The speaker's values captured before Plozz changed them, so
-/// "Restore speaker now" can put them back.
 public struct SonosSettingsSnapshot: Codable, Sendable, Hashable {
     private var storage: [String: Int]
 
@@ -137,23 +115,35 @@ public struct SonosSettingsSnapshot: Codable, Sendable, Hashable {
     }
 }
 
-/// Everything persisted for one Plozz profile's Sonos integration.
-public struct SonosSoundProfiles: Codable, Sendable, Equatable {
-    /// RINCON uuid of the chosen room; `nil` until set up.
+public struct SonosRoomSelection: Codable, Sendable, Equatable {
     public var selectedPlayerID: String?
-    /// Display copy of the room, so settings can show it before the speaker is found.
+    public var selectedRoomName: String?
+    public var before: SonosSettingsSnapshot?
+
+    public static let `default` = SonosRoomSelection()
+
+    public init(
+        selectedPlayerID: String? = nil,
+        selectedRoomName: String? = nil,
+        before: SonosSettingsSnapshot? = nil
+    ) {
+        self.selectedPlayerID = selectedPlayerID
+        self.selectedRoomName = selectedRoomName
+        self.before = before
+    }
+}
+
+public struct SonosSoundProfiles: Codable, Sendable, Equatable {
+    public var selectedPlayerID: String?
     public var selectedRoomName: String?
     public var showVolumeOnScreen: Bool
-    /// When the format label (e.g. "Dolby Atmos") is shown on screen.
     public var formatLabelMode: SonosFormatLabelMode
-    /// `true` unless the label is never shown. Kept for readers that only need on/off.
     public var showFormatLabel: Bool {
         get { formatLabelMode != .never }
         set { formatLabelMode = newValue ? (formatLabelMode == .never ? .whenItChanges : formatLabelMode) : .never }
     }
     public var changes: [SonosProfileKind: [SonosProfileChange]]
     public var nightSchedule: SonosNightSchedule
-    /// Speaker values before Plozz's first unrestored change.
     public var before: SonosSettingsSnapshot?
 
     public static let `default` = SonosSoundProfiles()
@@ -183,7 +173,25 @@ public struct SonosSoundProfiles: Codable, Sendable, Equatable {
 
     public var isSetUp: Bool { selectedPlayerID != nil }
 
-    // `[SonosProfileKind: …]` would encode as a flat array; use string keys.
+    public static func normalizeRows(_ rows: [SonosProfileChange]) -> [SonosProfileChange] {
+        var result: [SonosProfileChange] = []
+        var volumeIndex: Int?
+        for row in rows {
+            if row.setting == .volume || row.setting == .volumeLimit {
+                let value = SonosSetting.volume.clamped(row.value)
+                if let idx = volumeIndex {
+                    result[idx].value = min(result[idx].value, value)
+                } else {
+                    volumeIndex = result.count
+                    result.append(SonosProfileChange(id: row.id, setting: .volume, value: value))
+                }
+            } else {
+                result.append(row)
+            }
+        }
+        return result
+    }
+
     private enum CodingKeys: String, CodingKey {
         case selectedPlayerID, selectedRoomName, showVolumeOnScreen, showFormatLabel, formatLabelMode
         case changes, nightSchedule, before, hasVolumeLimit
@@ -198,15 +206,10 @@ public struct SonosSoundProfiles: Codable, Sendable, Equatable {
         formatLabelMode = try c.decodeIfPresent(SonosFormatLabelMode.self, forKey: .formatLabelMode)
             ?? (legacyShowsFormat ? .whenItChanges : .never)
         let raw = try c.decodeIfPresent([String: [SonosProfileChange]].self, forKey: .changes) ?? [:]
-        let hasVolumeLimit = try c.decodeIfPresent(Bool.self, forKey: .hasVolumeLimit) ?? false
         var decoded: [SonosProfileKind: [SonosProfileChange]] = [:]
         for (key, value) in raw {
             guard let kind = SonosProfileKind(rawValue: key) else { continue }
-            // Night's volume row was the limit before Start volume and Volume limit became separate settings. Data
-            // saved since then says so, and keeps a Start volume at night as it is.
-            decoded[kind] = kind == .night && !hasVolumeLimit
-                ? value.map { $0.setting == .volume ? SonosProfileChange(id: $0.id, setting: .volumeLimit, value: $0.value) : $0 }
-                : value
+            decoded[kind] = Self.normalizeRows(value)
         }
         changes = decoded
         nightSchedule = try c.decodeIfPresent(SonosNightSchedule.self, forKey: .nightSchedule) ?? SonosNightSchedule()
@@ -233,10 +236,18 @@ public protocol SonosSoundProfilesStoring: Sendable {
     func save(_ profiles: SonosSoundProfiles)
 }
 
-/// UserDefaults-backed store, scoped per Plozz profile (`namespace` = `Profile.id`;
-/// `nil` for the primary profile). Mirrors the other settings stores.
 public final class SonosSoundProfilesStore: SonosSoundProfilesStoring, @unchecked Sendable {
     public static let storageKey = "sonosSoundProfiles"
+    public static let deviceStorageKey = "sonosRoomSelection"
+    public static let disabledStorageKey = "sonosDisabledProfileChanges"
+    public static let didChangeNotification = Notification.Name("Plozz.SonosSoundProfilesStore.didChange")
+
+    private struct ProfilePreferences: Codable {
+        var showVolumeOnScreen: Bool
+        var formatLabelMode: SonosFormatLabelMode
+        var changes: [String: [SonosProfileChange]]
+        var nightSchedule: SonosNightSchedule
+    }
 
     private let defaults: UserDefaults
     private let key: String
@@ -247,27 +258,75 @@ public final class SonosSoundProfilesStore: SonosSoundProfilesStoring, @unchecke
     }
 
     public func load() -> SonosSoundProfiles {
-        guard let data = defaults.data(forKey: key),
-              let profiles = try? JSONDecoder().decode(SonosSoundProfiles.self, from: data) else {
-            return .default
+        let device = loadDeviceSelection()
+        var result: SonosSoundProfiles
+        if let data = defaults.data(forKey: key),
+           let decoded = try? JSONDecoder().decode(SonosSoundProfiles.self, from: data) {
+            result = decoded
+        } else {
+            result = .default
         }
-        return profiles
+        result.selectedPlayerID = device.selectedPlayerID
+        result.selectedRoomName = device.selectedRoomName
+        result.before = device.before
+        return result
     }
 
     public func save(_ profiles: SonosSoundProfiles) {
-        guard let data = try? JSONEncoder().encode(profiles) else { return }
-        defaults.set(data, forKey: key)
+        let device = SonosRoomSelection(
+            selectedPlayerID: profiles.selectedPlayerID,
+            selectedRoomName: profiles.selectedRoomName,
+            before: profiles.before
+        )
+        if let deviceData = try? JSONEncoder().encode(device) {
+            defaults.set(deviceData, forKey: Self.deviceStorageKey)
+        }
+        var profileOnly = profiles
+        profileOnly.selectedPlayerID = nil
+        profileOnly.selectedRoomName = nil
+        profileOnly.before = nil
+        if let data = try? JSONEncoder().encode(profileOnly) {
+            defaults.set(data, forKey: key)
+        }
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
     }
 
-    /// Read-modify-write helper.
     public func update(_ mutate: (inout SonosSoundProfiles) -> Void) {
         var profiles = load()
         mutate(&profiles)
         save(profiles)
     }
 
-    /// Forgets the room and every setting (used by a reset).
     public func clear() {
         defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: Self.deviceStorageKey)
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
+    }
+
+    public static func clearAll(defaults: UserDefaults = .standard, profileIDs: [String] = []) {
+        defaults.removeObject(forKey: deviceStorageKey)
+        defaults.removeObject(forKey: storageKey)
+        defaults.removeObject(forKey: disabledStorageKey)
+        for id in profileIDs {
+            defaults.removeObject(forKey: SettingsKey.scoped(storageKey, namespace: id))
+            defaults.removeObject(forKey: SettingsKey.scoped(disabledStorageKey, namespace: id))
+        }
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+
+    private func loadDeviceSelection() -> SonosRoomSelection {
+        if let data = defaults.data(forKey: Self.deviceStorageKey),
+           let decoded = try? JSONDecoder().decode(SonosRoomSelection.self, from: data) {
+            return decoded
+        }
+        if let legacyData = defaults.data(forKey: Self.storageKey),
+           let legacy = try? JSONDecoder().decode(SonosSoundProfiles.self, from: legacyData) {
+            return SonosRoomSelection(
+                selectedPlayerID: legacy.selectedPlayerID,
+                selectedRoomName: legacy.selectedRoomName,
+                before: legacy.before
+            )
+        }
+        return .default
     }
 }

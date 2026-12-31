@@ -68,9 +68,7 @@ public enum SettingsRoute: Hashable {
     case parentalPINSetup
     case parentalPIN
     case topShelf
-    /// Features still being tested (Manage Plozz › Experimental).
     case experimental
-    /// Experimental › Sonos: the Sonos speaker's sound profiles.
     case sonos
     case servers
     case myLibraries
@@ -114,7 +112,7 @@ extension SettingsRoute {
         switch self {
         case .searchResult(let id):
             return SettingsSearchCatalog.entry(id: id).map {
-                $0.page == .subtitleStyle || $0.page == .liveSubtitleStyle || $0.page == .profileAppearance
+                $0.page == .subtitleStyle || $0.page == .liveSubtitleStyle || $0.page == .profileAppearance || $0.page == .sonos
             } == true
         case .subtitleStyle, .profileAppearance, .profileLockSetup, .parentalPINSetup, .sonos:
             return true

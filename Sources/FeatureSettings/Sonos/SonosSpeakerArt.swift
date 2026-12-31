@@ -1,14 +1,10 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// The Plozz speaker illustrations from the design (soundbar, spatial speaker, sub, big stereo speaker), drawn
-/// plainly in a three-quarter view: no glow, no perspective. Drawn with `Canvas`, so they follow the theme and
-/// need no asset. Each is laid out in the design's own units and scaled to `width`.
 struct SonosSpeakerArt: View {
     typealias Kind = SonosArtKind
 
     let kind: Kind
-    /// 1 = lit (changed by this profile or in focus), lower = left alone.
     var opacity: Double = 1
 
     init(kind: Kind, opacity: Double = 1) {
@@ -16,7 +12,6 @@ struct SonosSpeakerArt: View {
         self.opacity = opacity
     }
 
-    /// A picture for a speaker's model name: a long soundbar, a pinched oval, a cube sub, a wide box.
     init(modelName: String, opacity: Double = 1) {
         self.init(kind: Self.kind(for: modelName), opacity: opacity)
     }
@@ -29,7 +24,6 @@ struct SonosSpeakerArt: View {
         return .box
     }
 
-    /// Width : height of the drawing area for a kind.
     static func aspect(_ kind: Kind) -> CGFloat {
         switch kind {
         case .soundbar: 400.0 / 90.0
@@ -65,7 +59,6 @@ struct SonosSpeakerArt: View {
         .accessibilityHidden(true)
     }
 
-    // The design lifts the artwork (brightness 1.6) so it reads on the dark wall; the greys below are already lifted.
     private static func grey(_ level: Double, _ alpha: Double = 1) -> Color {
         Color(white: min(1, level / 255 * 1.6), opacity: alpha)
     }
@@ -105,7 +98,6 @@ struct SonosSpeakerArt: View {
             layer.clip(to: body)
             dots(&layer, in: CGRect(x: 24, y: 23, width: 364, height: 34), pitch: 3.6, radius: 0.7, alpha: 0.5)
         }
-        // the open end nearest the viewer
         context.fill(Path(ellipseIn: CGRect(x: 12.5, y: 15, width: 23, height: 42)), with: .color(grey(42)))
         context.fill(
             Path(ellipseIn: CGRect(x: 15.8, y: 18, width: 18, height: 36)),
@@ -116,7 +108,6 @@ struct SonosSpeakerArt: View {
 
     private static func drawSpatial(_ context: inout GraphicsContext, grille: Bool) {
         context.fill(Path(ellipseIn: CGRect(x: 14, y: 135.5, width: 198, height: 11)), with: .color(.black.opacity(0.25)))
-        // the body behind the face
         context.fill(Path(ellipseIn: CGRect(x: 58, y: 24, width: 150, height: 96)), with: .color(grey(28)))
         let face = Path(ellipseIn: CGRect(x: 10.6, y: 33.6, width: 163.8, height: 102.8))
         context.fill(Path(ellipseIn: CGRect(x: 9.5, y: 32.5, width: 166, height: 105)), with: .color(grey(48)))
@@ -152,7 +143,6 @@ struct SonosSpeakerArt: View {
         context.fill(top, with: .color(grey(62)))
         let front = Path(roundedRect: CGRect(x: 22, y: 56, width: 132, height: 122), cornerRadius: 20)
         context.fill(front, with: vertical([(0, 43), (1, 12)], from: 56, to: 178))
-        // the through-opening
         context.fill(Path(roundedRect: CGRect(x: 73, y: 78, width: 30, height: 80), cornerRadius: 7), with: .color(grey(5)))
         context.stroke(
             Path(roundedRect: CGRect(x: 73, y: 78, width: 30, height: 80), cornerRadius: 7),
@@ -189,7 +179,6 @@ struct SonosSpeakerArt: View {
 }
 
 extension SonosSpeakerArt {
-    /// The picture for a profile page: the room's main speaker, sized to its kind.
     static func roomWidth(_ kind: Kind) -> CGFloat {
         switch kind {
         case .soundbar: 1240
