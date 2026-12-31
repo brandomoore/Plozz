@@ -720,6 +720,7 @@ struct MacMediaGrid<Content: View>: View {
 }
 
 struct MacGrid: View {
+    @Environment(MacSession.self) private var session
     let items: [MediaItem]
     var library: MacLibrary?
     var landscape = false
@@ -751,7 +752,8 @@ struct MacGrid: View {
 
     private func posters(width: CGFloat? = nil) -> some View {
         let catalog = captionView == .search ? library?.searchDiscovery?.seer : nil
-        return ForEach(items, id: \.stablePresentationID) { item in
+        return ForEach(items, id: \.stablePresentationID) { original in
+            let item = session.library?.refreshedItem(original) ?? original
             let poster = MacPoster(item: item, source: caption(for: item), appearance: .init(style: landscape ? .landscape : .poster),
                                    captionView: captionView, catalog: catalog, open: open)
                 .frame(width: width)

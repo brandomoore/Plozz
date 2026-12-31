@@ -19,8 +19,9 @@ final class MacPosterFadeTests: XCTestCase {
             let index = phase.withLock { $0 }
             guard request.method == "GET" else { return .init(status: 405) }
             if request.target.contains("Ids=film") {
-                let tag = index == 2 ? "second" : "first"
-                return .json(#"{"Items":[{"Id":"film","Name":"Film","Type":"Movie","ImageTags":{"Primary":"\#(tag)"}}]}"#)
+                let tag = index >= 2 ? "second" : "first"
+                let tags = index == 3 ? "{}" : #"{"Primary":"\#(tag)"}"#
+                return .json(#"{"Items":[{"Id":"film","Name":"Film \#(index)","Type":"Movie","ImageTags":\#(tags)}]}"#)
             }
             if request.target.hasPrefix("/Items/film/Images/Primary") {
                 let image = request.target.contains("second") ? 2 : min(index, 1)
@@ -35,22 +36,29 @@ final class MacPosterFadeTests: XCTestCase {
         defer { root.deactivate() }
         let item = try await root.provider.item(id: "film").taggingSource(root.account.id)
         let target = try XCTUnwrap(MacProviderActionTarget(item: item, root: root) { true })
-        let poster = MacArtwork(url: item.posterURL) { image in
-            if let image { image.resizable() } else { Color.black }
-        }.environment(session)
-        let window = makeWindow()
+        let poster = MacPoster(item: item).frame(width: 180).environment(session)
+        let window = offscreenWindow(size: CGSize(width: 180, height: 320))
         defer { window.close() }
         let host = NSHostingView(rootView: poster)
         window.contentView = host
         window.orderBack(nil)
-        for index in 0...2 {
+        for index in 0...4 {
             phase.withLock { $0 = index }
             if index > 0 { try await target.perform(.refreshMetadata) { true } }
+            let refreshed = root.refreshedItem(item)
+            XCTAssertEqual(refreshed.title, "Film \(index)")
+            XCTAssertEqual(refreshed.posterURL == nil, index == 3)
+            XCTAssertEqual(root.refreshedItem(item.taggingSource("other")), item.taggingSource("other"))
+            var sibling = item
+            sibling.id = "other"
+            XCTAssertEqual(root.refreshedItem(sibling), sibling)
+            let expected = min(index, 2)
             let deadline = ContinuousClock.now + .seconds(5)
             while true {
                 let color = try synchronousPixel(host)
                 let channels = [color.redComponent, color.greenComponent, color.blueComponent]
-                if channels[index] > 0.45 && channels[index] == channels.max() { break }
+                let matches = channels[expected] > 0.45 && channels[expected] - channels[(expected + 1) % 3] > 0.25
+                if matches == (index != 3) { break }
                 guard ContinuousClock.now < deadline else { return XCTFail("Poster phase \(index): \(channels)") }
                 try await Task.sleep(for: .milliseconds(20))
             }

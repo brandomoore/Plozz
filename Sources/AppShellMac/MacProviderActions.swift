@@ -218,10 +218,20 @@ struct MacProviderActionTarget {
             let current = try await refresher.refreshMetadata(itemID: item.id)
             guard active, authorized(), owner.authorized, root.discoveryScope == scope,
                   owner.provider.session == session else { throw AppError.accessRestricted }
-            root.artwork.refreshed.refreshLibrary(item, from: current)
-            if root !== owner { owner.artwork.refreshed.refreshLibrary(item, from: current) }
+            guard current.kind == item.kind, current.locallyValidatedPlayableSource,
+                  scope.allows(accountID: owner.account.id, libraryID: current.libraryID ?? item.libraryID)
+            else { throw AppError.accessRestricted }
+            let mutation = MediaItemMutation(itemIDs: [item.id], scopedItemIDs: ["\(owner.account.id):\(item.id)"],
+                                             refreshedMetadata: current.taggingSource(owner.account.id))
+            owner.metadataUpdates[item.id] = mutation
+            root.artwork.refreshed.refresh(item, from: current)
+            if root !== owner { owner.artwork.refreshed.refresh(item, from: current) }
             owner.revision = UUID()
             if root !== owner { root.revision = UUID() }
+            for model in owner.rowBrowsers.allObjects where model.scopeIsCurrent {
+                guard active, authorized(), owner.authorized, root.discoveryScope == scope else { throw AppError.accessRestricted }
+                await model.applyMutation(mutation)
+            }
         case .markWatchedUpToHere:
             guard let watch = owner.provider as? any WatchStateProviding else { throw AppError.accessRestricted }
             let scope = root.discoveryScope

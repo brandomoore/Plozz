@@ -1,5 +1,4 @@
 import Foundation
-
 import Observation
 
 /// Only sources whose item lookup reads the current server record.
@@ -14,38 +13,79 @@ extension MetadataRefreshing {
     }
 }
 
+extension MediaItem {
+    mutating func updateLibraryPresentation(from fresh: MediaItem) {
+        func update<Value>(_ key: WritableKeyPath<MediaItem, Value>, _ field: MetadataField) {
+            guard metadataProvenance[field]?.source ?? .server == .server else { return }
+            self[keyPath: key] = fresh[keyPath: key]
+            metadataProvenance[field] = fresh.metadataProvenance[field]
+        }
+        update(\.title, .title)
+        update(\.originalTitle, .originalTitle)
+        update(\.overview, .overview)
+        update(\.productionYear, .productionYear)
+        update(\.runtime, .runtime)
+        update(\.genres, .genres)
+        update(\.releaseDate, .premiereDate)
+        update(\.studios, .studios)
+        update(\.taglines, .taglines)
+        update(\.tags, .tags)
+        update(\.people, .cast)
+        officialRating = fresh.officialRating
+        var selections = fresh.artworkSelections
+        for selection in artworkSelections {
+            let retained = selection.references.filter {
+                guard case .remote(let url) = $0 else { return true }
+                return libraryArtworkURL(url) == nil
+            }
+            guard !retained.isEmpty else { continue }
+            if let index = selections.firstIndex(where: { $0.placement == selection.placement }) {
+                selections[index] = .init(placement: selection.placement, references: selections[index].references + retained)
+            } else {
+                selections.append(.init(placement: selection.placement, references: retained))
+            }
+        }
+        artworkSelections = selections
+        func replaceArtwork(_ key: WritableKeyPath<MediaItem, URL?>, _ field: MetadataField) {
+            if let url = self[keyPath: key], libraryArtworkURL(url) == nil { return }
+            self[keyPath: key] = fresh[keyPath: key]
+            metadataProvenance[field] = fresh.metadataProvenance[field]
+        }
+        if posterURL == nil || libraryArtworkURL(posterURL) != nil { primaryImageAspectRatio = fresh.primaryImageAspectRatio }
+        replaceArtwork(\.seriesPosterURL, .seasonPoster)
+        replaceArtwork(\.posterURL, .posterURL)
+        replaceArtwork(\.heroBackdropURL, .homeHero)
+        replaceArtwork(\.fallbackArtworkURL, .detailBackdrop)
+        replaceArtwork(\.backdropURL, .backdropURL)
+        replaceArtwork(\.logoURL, .logoURL)
+        let keys = Set(remoteArtworkURLs.map { SyncURLSanitizer.sanitize($0).absoluteString })
+        artworkSourceAccountIDsByURL = artworkSourceAccountIDsByURL.filter { keys.contains($0.key) }
+        artworkMetadataSourcesByURL = artworkMetadataSourcesByURL.filter { keys.contains($0.key) }
+        artworkSourceAccountIDsByURL.merge(fresh.artworkSourceAccountIDsByURL) { _, new in new }
+        artworkMetadataSourcesByURL.merge(fresh.artworkMetadataSourcesByURL) { _, new in new }
+    }
+}
+
 @MainActor @Observable
 public final class RefreshedArtwork {
     public static let shared = RefreshedArtwork()
     private var revisions: [URL: String] = [:]
-    private var replacements: [URL: URL] = [:]
-
     public init() {}
-
-    public func refreshLibrary(_ original: MediaItem, from current: MediaItem) {
-        for key in [\MediaItem.posterURL, \.backdropURL, \.heroBackdropURL, \.logoURL, \.seriesPosterURL, \.fallbackArtworkURL] {
-            guard let old = original[keyPath: key], let new = current[keyPath: key] else { continue }
-            for prior in replacements.keys where replacements[prior] == old {
-                replacements[prior] = new
-            }
-            replacements[old] = new
-        }
-        refresh(original, from: current)
-    }
 
     public func refresh(_ original: MediaItem, from current: MediaItem) {
         let revision = UUID().uuidString
-        for url in original.remoteArtworkURLs + current.remoteArtworkURLs where url.scheme == "https" || url.scheme == "http" {
-            revisions[url] = revision
+        for item in [original, current] {
+            for url in item.remoteArtworkURLs where item.libraryArtworkURL(url) != nil &&
+                (url.scheme == "https" || url.scheme == "http") {
+                revisions[url] = revision
+            }
         }
     }
 
     public func resolve(_ references: [ArtworkReference]) -> [ArtworkReference] {
         guard !revisions.isEmpty else { return references }
         return references.map { reference in
-            guard case let .remote(source) = reference else { return reference }
-            let url = replacements[source] ?? source
-            guard let revision = revisions[url] else { return reference }
+            guard case let .remote(url) = reference, let revision = revisions[url] else { return reference }
             return .remote(url.appending(queryItems: [.init(name: "plozzRefresh", value: revision)]))
         }
     }

@@ -229,24 +229,17 @@ public struct MediaItemMutation: Sendable, Equatable {
     }
 
     public func preservesNextUp(_ item: MediaItem) -> Bool {
-        played != true && targets(item) && ContinueWatchingPolicy.preservesSuggestion(item, afterResume: resumePosition)
+        refreshedMetadata == nil && played != true && targets(item) && ContinueWatchingPolicy.preservesSuggestion(item, afterResume: resumePosition)
     }
 
     public func applied(to item: MediaItem) -> MediaItem {
         if let fresh = refreshedMetadata {
-            guard let account = fresh.sourceAccountID, account == item.sourceAccountID,
-                  fresh.id == item.id, fresh.kind == item.kind, matches(accountID: account, itemID: item.id)
+            guard let account = fresh.sourceAccountID, fresh.kind == item.kind,
+                  matches(accountID: account, itemID: fresh.id),
+                  matches(accountID: item.sourceAccountID, itemID: item.id)
             else { return item }
             var copy = item
-            copy.title = fresh.title
-            copy.overview = fresh.overview
-            copy.posterURL = fresh.posterURL
-            copy.backdropURL = fresh.backdropURL
-            copy.heroBackdropURL = fresh.heroBackdropURL
-            copy.seriesPosterURL = fresh.seriesPosterURL
-            copy.fallbackArtworkURL = fresh.fallbackArtworkURL
-            copy.logoURL = fresh.logoURL
-            copy.artworkSourceAccountIDsByURL.merge(fresh.artworkSourceAccountIDsByURL) { _, new in new }
+            copy.updateLibraryPresentation(from: fresh)
             return copy
         }
         guard targets(item) else {

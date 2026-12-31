@@ -639,7 +639,7 @@ struct MacLogoArtwork<Content: View>: View {
                                                  session: session, locale: locale)
             guard !local.isEmpty || lookup != nil else { return nil }
             let settings = session.viewer?.cards.artwork ?? .default
-            return Request(owner: owner.artwork.id, candidates: local, lookup: lookup,
+            return Request(owner: owner.artwork.id, candidates: owner.artwork.refreshed.resolve(local), lookup: lookup,
                            onlineFirst: lookup != nil && settings.prefersOnlineArtwork(in: area, placement: .logo))
         }
         let cached = request.flatMap { request -> MacPreparedLogo? in
@@ -651,7 +651,7 @@ struct MacLogoArtwork<Content: View>: View {
                   request.onlineFirst == current.request.onlineFirst else { return nil }
             if current.request == request { return current.logo }
             guard unavailable != request else { return nil }
-            guard request.lookup == current.request.lookup, local.contains(current.reference) else { return nil }
+            guard request.lookup == current.request.lookup, request.candidates.contains(current.reference) else { return nil }
             return current.logo
         } ?? cached
         // A caption can have no children until the lookup finishes. Keep its task mounted.

@@ -601,6 +601,13 @@ final class PlozziOSAppModel {
             trackerOnlyWatchHistory: { [unowned self] in self.settings.playback.settings.trackerOnlyWatchHistory },
             trackerHistory: { [unowned self] in self.accountsProviders.trackerWatchHistory },
             activeNamespace: { [unowned self] in self.profiles.activeNamespace },
+            refreshGeneration: { [weak self] account, library in
+                guard let self, !isOfflineMode, allowsHomeContentAccess, accountsProviders.hasResolvedAccounts,
+                      accountsProviders.activeAccountIDs.contains(account),
+                      LibraryMatchScope(accountIDs: nil, disabledKeys: settings.homeVisibility.visibility.disabledKeys)
+                        .allows(accountID: account, libraryID: library) else { return nil }
+                return profiles.selectionGeneration
+            },
             scopedHistoryOutbox: { [weak self] namespace in
                 guard let self, !isOfflineMode, allowsHomeContentAccess, accountsProviders.hasResolvedAccounts,
                       profiles.activeNamespace == namespace else { return nil }

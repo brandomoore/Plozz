@@ -92,6 +92,25 @@ final class MediaItemVersionsCodableTests: XCTestCase {
 // MARK: - MediaItemMutation (optional played / favourite)
 
 final class MediaItemMutationOptionalTests: XCTestCase {
+    func testRefreshReplacesLibrarySelectionsWithoutDroppingIndependentArtwork() throws {
+        let old = try XCTUnwrap(URL(string: "https://library.invalid/old"))
+        let new = try XCTUnwrap(URL(string: "https://library.invalid/new"))
+        let online = try XCTUnwrap(URL(string: "https://online.invalid/art"))
+        var item = MediaItem(id: "42", title: "Original", kind: .movie, sourceAccountID: "a")
+        item.artworkSelections = [.init(placement: .landscapeCard, references: [.remote(old), .remote(online)])]
+        item.recordArtworkMetadataSource(.tmdb, for: online)
+        var fresh = MediaItem(id: "42", title: "Updated", kind: .movie, productionYear: 2025, runtime: 500)
+        for references in [[ArtworkReference.remote(new)], []] {
+            fresh.artworkSelections = [.init(placement: .landscapeCard, references: references)]
+            let mutation = MediaItemMutation(itemIDs: ["42"], scopedItemIDs: ["a:42"], refreshedMetadata: fresh.taggingSource("a"))
+            item = mutation.applied(to: item)
+            XCTAssertEqual(item.artworkReferences(for: .landscapeCard), references)
+            XCTAssertEqual(item.metadataArtworkURLs(for: .landscapeCard).map(\.value), [online])
+            XCTAssertEqual(item.productionYear, 2025)
+            XCTAssertEqual(item.runtime, 500)
+        }
+    }
+
     func testConfirmedEpisodeRequestsRefreshWithoutReapplyingWatchedState() throws {
         var confirmation = WatchMutation(
             capturedAt: Date(), canonicalMediaID: "episode", played: true, clearResume: true,

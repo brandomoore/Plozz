@@ -348,6 +348,13 @@ final class MacLibrary {
         }
     }
     var catalogRevision = UUID()
+    var metadataUpdates: [String: MediaItemMutation] = [:]
+
+    func refreshedItem(_ item: MediaItem) -> MediaItem {
+        guard let id = item.sourceAccountID, let owner = source(id), let update = owner.metadataUpdates[item.id],
+              discoveryScope.allows(accountID: id, libraryID: item.libraryID) else { return item }
+        return update.applied(to: item)
+    }
     private(set) var active = true
     private(set) var additional: [MacLibrary] = []
     private(set) var unavailableSource = false
@@ -500,6 +507,7 @@ final class MacLibrary {
 
     func deactivate() {
         active = false
+        metadataUpdates.removeAll()
         lastMusicLanding = nil
         feeds.retire()
         upcoming.retire()

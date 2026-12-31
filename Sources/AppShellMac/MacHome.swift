@@ -559,6 +559,7 @@ private struct MacContinueWatchingCard: View {
     @State private var download: MacDownloadRequest?
 
     var body: some View {
+        let item = session.library?.refreshedItem(self.item) ?? self.item
         let playable = [.movie, .episode, .video].contains(item.kind)
             && item.locallyValidatedPlayableSource && !item.opensExternalSource
         let plays = playable && !item.isUpcomingUnaired && action == .play
@@ -1093,6 +1094,7 @@ struct MacPoster: View {
     }
 
     var body: some View {
+        let item = session.library?.refreshedItem(self.item) ?? self.item
         let title = session.spoilers.title(for: item)
         let status = status(spoilers: session.spoilers, showsCount: showsCount)
         let style = appearance.style ?? .poster
