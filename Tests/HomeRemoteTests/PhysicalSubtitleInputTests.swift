@@ -17,6 +17,10 @@ final class PhysicalSubtitleInputTests: XCTestCase {
         app.launchEnvironment["PLOZZ_SYNC_RATE"] = env["PLOZZ_SYNC_RATE"]
         app.launch()
         defer { app.terminate() }
+        let playing = app.descendants(matching: .any)["subtitle-probe-playing"]
+        guard playing.waitForExistence(timeout: 40) else {
+            return XCTFail("No advancing subtitle probe video in the foreground")
+        }
         let first = Int(env["PLOZZ_SYNC_FIRST_MS"] ?? "") ?? 3000
         let interval = Int(env["PLOZZ_SYNC_INTERVAL_MS"] ?? "") ?? 1000
         let count = Int(env["PLOZZ_SYNC_COUNT"] ?? "") ?? 18

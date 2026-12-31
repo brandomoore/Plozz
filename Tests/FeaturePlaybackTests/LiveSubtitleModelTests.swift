@@ -7,6 +7,28 @@ import XCTest
 
 @MainActor
 final class LiveSubtitleModelTests: XCTestCase {
+    func testNativeSubtitleArtworkKeepsSinglePixelStrokesInACenteredVideo() async throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8,
+                                              bytesPerRow: 32, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        for x in stride(from: 0, to: 8, by: 2) {
+            context.fill(CGRect(x: x, y: 0, width: 1, height: 8))
+        }
+        let image = SubtitleImage(cgImage: try XCTUnwrap(context.makeImage()), normalizedRect: .zero)
+        let canvas = SubtitleSampleCanvas()
+        let sample = try await canvas.makeSample(
+            images: [image], rects: [CGRect(x: 0.5, y: 0, width: 8.0 / 3, height: 8.0 / 3)],
+            size: CGSize(width: 4, height: 4), scale: 3, time: 0
+        )
+        let buffer = try XCTUnwrap(sample.imageBuffer)
+        XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, .readOnly), kCVReturnSuccess)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self))
+        let row = 3 * CVPixelBufferGetBytesPerRow(buffer)
+        XCTAssertEqual((0..<12).map { bytes[row + $0 * 4 + 3] }, [0, 0, 255, 0, 255, 0, 255, 0, 255, 0, 0, 0])
+    }
+
     func testRecycledSubtitleSamplesKeepPresentationTimeAndErasePreviousInk() async throws {
         let canvas = SubtitleSampleCanvas()
         let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,

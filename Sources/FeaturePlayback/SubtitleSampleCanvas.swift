@@ -69,12 +69,19 @@ actor SubtitleSampleCanvas {
         } else {
             context.clear(CGRect(x: 0, y: 0, width: width, height: height))
         }
-        context.scaleBy(x: CGFloat(width) / size.width, y: CGFloat(height) / size.height)
+        let scaleX = CGFloat(width) / size.width
+        let scaleY = CGFloat(height) / size.height
         var ink: [NSValue] = []
         for (image, rect) in zip(images, rects) {
-            let target = CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
+            var target = CGRect(x: rect.minX * scaleX, y: (size.height - rect.maxY) * scaleY,
+                                width: rect.width * scaleX, height: rect.height * scaleY)
+            let native = CGSize(width: image.cgImage.width, height: image.cgImage.height)
+            if target.width.rounded() == native.width, target.height.rounded() == native.height {
+                target = CGRect(x: target.minX.rounded(), y: target.minY.rounded(),
+                                width: native.width, height: native.height)
+            }
             context.draw(image.cgImage, in: target)
-            ink.append(NSValue(cgRect: target.applying(context.ctm).integral))
+            ink.append(NSValue(cgRect: target.integral))
         }
         CVBufferSetAttachment(buffer, previousInk, ink as CFArray, .shouldNotPropagate)
     }

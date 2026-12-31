@@ -116,6 +116,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             if captureFrames || captureScreens {
                 if captureFrames { frames.record(engine: engine, overlay: overlay, model: model) }
                 let deadline = ContinuousClock.now + .seconds(90)
+                var announcedPlayback = false
                 while engine.currentTime < 75 && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(250))
                     guard overlay.window?.windowScene?.activationState == .foregroundActive else {
@@ -125,6 +126,12 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     if case .failed = engine.status {
                         print("SYNC failed playback")
                         return
+                    }
+                    if captureScreens, !announcedPlayback, engine.currentTime > 0.1,
+                       await engine.hasRenderedVideoFrame() {
+                        player.view.accessibilityIdentifier = "subtitle-probe-playing"
+                        player.view.isAccessibilityElement = true
+                        announcedPlayback = true
                     }
                     if engine.duration > 0, engine.currentTime >= engine.duration - 0.05 { break }
                 }
@@ -169,7 +176,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     frames.sample(engine.nowPlayingPlayer?.currentItem)
                     nextFrame = elapsed + 0.2
                 }
-                sawSubtitle = sawSubtitle || (!ids.isEmpty && pixels > 0)
+                sawSubtitle = sawSubtitle || pixels > 0
                 if ids != previous || pixels != ink || elapsed >= nextReport {
                     let position = engine.subtitlePresentationTime
                     let starts = model.primary.map(\.start)

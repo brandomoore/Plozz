@@ -181,8 +181,8 @@ player too. Screenshots sample the whole screen, not every refresh or the HDMI s
 Screenshot runs leave the per-refresh readback off. For a short occlusion,
 set `PLOZZ_SYNC_RATE=0.25`, `PLOZZ_SYNC_FIRST_MS=29000`,
 `PLOZZ_SYNC_INTERVAL_MS=1000` and `PLOZZ_SYNC_COUNT=12` to sample around
-eight seconds into the clip. These are wall-clock requests after launch,
-not media timestamps. Find the picture itself in the reference. Capturing
+eight seconds into the clip. Requests start after the host confirms advancing
+video, not at app launch. Find the picture itself in the reference. Capturing
 a 4K screen can take nearly a second; a shorter interval cannot force it
 to finish faster. Repeat at normal speed.
 
