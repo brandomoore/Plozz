@@ -62,6 +62,7 @@ struct DetailHeroView: View, Equatable {
             && lhs.fallbackTechnicalBadges == rhs.fallbackTechnicalBadges
             && lhs.isDiscoveryItem == rhs.isDiscoveryItem
             && lhs.requestCTA == rhs.requestCTA
+            && lhs.isRequestingMovie == rhs.isRequestingMovie
             && lhs.requestActingName == rhs.requestActingName
             && lhs.seasonRequestAvailability == rhs.seasonRequestAvailability
             && lhs.seasonRequestAvailabilityResolved == rhs.seasonRequestAvailabilityResolved
@@ -237,6 +238,7 @@ struct DetailHeroView: View, Equatable {
     /// (with any just-tapped optimistic override already applied by the parent).
     /// Ignored unless ``isDiscoveryItem`` is `true`.
     var requestCTA: HeroCTA = .play
+    var isRequestingMovie: Bool = false
     /// Display name of the Seerr user the request will be made as, when the active
     /// profile is mapped. When set and the CTA is `.request`, the pill reads
     /// "Request as <name>" so the acting identity is visible before the press.
@@ -1589,8 +1591,9 @@ struct DetailHeroView: View, Equatable {
         switch requestCTA {
         case .request:
             let label = requestActingName.map { "Request as \($0)" } ?? "Request"
+            let loading = isRequestingMovie || pendingPrimaryAction?.kind == .request
             Button {
-                guard pendingPrimaryAction == nil else { return }
+                guard !isRequestingMovie, pendingPrimaryAction == nil else { return }
                 preparePrimaryAction()
                 onRequest?()
             } label: {
@@ -1598,7 +1601,7 @@ struct DetailHeroView: View, Equatable {
                     Text(label)
                 } icon: {
                     ActionProgressIcon(
-                        systemName: "plus.circle", isLoading: pendingPrimaryAction?.kind == .request,
+                        systemName: "plus.circle", isLoading: loading,
                         onLight: heroActionRowFocus == .request || colorScheme == .light
                     )
                 }
@@ -1607,7 +1610,7 @@ struct DetailHeroView: View, Equatable {
             .prefersDefaultFocus(true, in: heroActionsScope)
             .focused($heroActionRowFocus, equals: .request)
             .accessibilityLabel(label)
-            .accessibilityValue(pendingPrimaryAction?.kind == .request ? Text("Loading") : Text(verbatim: ""))
+            .accessibilityValue(loading ? Text("Loading") : Text(verbatim: ""))
         case let .downloading(progress):
             let percent = Int((progress * 100).rounded())
             Button {} label: {

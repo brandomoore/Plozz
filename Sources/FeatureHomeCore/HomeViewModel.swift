@@ -584,6 +584,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     @ObservationIgnored private var retryCancelledPreparation = false
     /// A load was requested while one was already running; run once more after.
     @ObservationIgnored private var wantsReloadAfterCurrent = false
+    @ObservationIgnored private var loadPendingHistoryChange = false
     @ObservationIgnored private var isInvalidated = false
     @ObservationIgnored private var needsReenrichmentAfterPause = false
     private let isLoadingAllowed: @MainActor () -> Bool
@@ -727,9 +728,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isInvalidated else { return }
-                self.cancelPendingLoad()
                 let retained = self.state.value
-                let needsReload = self.isLoading || self.hasCompletedHomeLoad || self.isShowingCachedSnapshot || retained != nil
+                let needsReload = self.loadPendingHistoryChange || self.isLoading || self.hasCompletedHomeLoad
+                    || self.isShowingCachedSnapshot || retained != nil
+                self.cancelPendingLoad()
                 self.topShelfPublishTask?.cancel()
                 self.durableWatchlistSaveTask?.cancel()
                 self.heroPersistenceTask?.cancel()
@@ -880,6 +882,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// Settings/setup can pause the retained model without cancelling a valid
     /// load merely because SwiftUI re-hosted Home or pushed a detail page.
     public func cancelPendingLoad() {
+        loadPendingHistoryChange = false
         discardTrackerPreview()
         historyRemovalTask?.cancel()
         loadGeneration &+= 1
@@ -935,7 +938,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         trigger: String = "appear",
         forceRefresh: Bool = false
     ) async {
-        guard canLoadContent else { return }
+        guard acceptLoadRequest() else { return }
         if isLoading {
             if !Task.isCancelled { retryCancelledPreparation = true }
             if forceRefresh, publishedLoadRows.contains(.continueWatching) {
@@ -1041,12 +1044,20 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         needsContentRefresh = true
     }
 
+    private func acceptLoadRequest() -> Bool {
+        guard !isInvalidated, isLoadingAllowed() else { return false }
+        // The tracker revision changes before its main-actor observer runs.
+        if isHistoryCurrent { return true }
+        if !Task.isCancelled { loadPendingHistoryChange = true }
+        return false
+    }
+
     /// Re-aggregates Home content. `showLoadingState` is `false` for a *silent*
     /// refresh (e.g. surfacing a brand-new resume after playback) — the currently
     /// loaded rows stay on screen until the fresh content swaps in, so there's no
     /// skeleton flash or focus reset for a background update.
     public func load(showLoadingState requestedLoadingState: Bool) async {
-        guard canLoadContent else { return }
+        guard acceptLoadRequest() else { return }
         deferNavigationRefreshGeneration &+= 1
         // Coalesce concurrent loads. A load is a fan-out across every signed-in
         // account — measured at ~2.5s per account on a cold launch — so two
@@ -1088,6 +1099,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         liveHistoryPreviews = [:]
         defer {
             discardTrackerPreview()
+            if generation == loadGeneration, !isHistoryCurrent {
+                loadPendingHistoryChange = true
+            }
             // The view may be covered when settings change, so a discarded load
             // must arrange its own replacement instead of leaving loading rows.
             if canLoadContent, let loadingVisibility, loadingVisibility != currentVisibility() {

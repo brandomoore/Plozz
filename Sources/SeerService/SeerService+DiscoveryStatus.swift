@@ -14,13 +14,13 @@ public extension SeerService {
     /// (five seconds by default). Cancellation or a replaced connection discards
     /// the batch; timeouts and individual failures preserve completed statuses.
     func availabilityUpdates(for items: [MediaItem]) async -> [MediaItem] {
-        guard isConfigured, !Task.isCancelled else { return [] }
+        guard hasRequestDestination, !Task.isCancelled else { return [] }
         let revision = connectionRevision
         let candidates = Array(items.lazy.filter {
             $0.availability != nil && self.hasRequestIdentity(for: $0)
         }.prefix(HeroSettings.maxItemsRange.upperBound))
         guard !candidates.isEmpty else { return [] }
-        let updates = await discoveryStatusCoordinator.updates(for: candidates)
+        let updates = await discoveryStatusCoordinator.updates(for: candidates, coverage: requestCoverage)
         guard !Task.isCancelled, connectionRevision == revision else { return [] }
         return updates
     }

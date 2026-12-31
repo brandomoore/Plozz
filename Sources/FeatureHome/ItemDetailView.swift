@@ -110,11 +110,7 @@ public struct ItemDetailView: View {
     /// The user's explicit server override for this visit (an `Account.id`). `nil`
     /// means "use the cross-server best-source default". Cleared sources reset it.
     @State private var sourceOverride: String?
-    /// Optimistic availability override applied the instant the user taps Request
-    /// on a discovery title, so the pill flips to Requested/Downloading without
-    /// waiting for the next fetch; reconciled with the server's returned status
-    /// (or cleared on failure so Request returns for a retry). Mirrors the Home
-    /// hero's `requestOverrides` pattern.
+    @State private var isMovieRequestInFlight = false
     @State private var requestOverride: MediaAvailabilityStatus?
     /// A pending request failure to surface as an alert (title + optional message),
     /// set from the ``MediaRequestActionResult`` when a request is rejected.
@@ -358,6 +354,9 @@ public struct ItemDetailView: View {
                 Task { await viewModel.reload() }
             }
         }
+        .onChange(of: seasonRequestContextID) { _, _ in
+            if !isMovieRequestInFlight { requestOverride = nil }
+        }
         .task(id: seasonRequestRefreshKey) {
             await refreshVisibleSeasonRequests()
         }
@@ -505,26 +504,23 @@ public struct ItemDetailView: View {
         }
     }
 
-    /// Sends a one-tap Seerr request for a discovery title, optimistically flipping
-    /// the pill to Requested/Downloading immediately, then reconciling with the
-    /// returned result: a success keeps the new status; a failure clears the
-    /// optimistic override (so Request returns for a retry) and surfaces an alert.
     private func performRequest(_ intent: PendingRequestIntent) {
         if let seasons = intent.seasons {
             performSeasonRequest(intent.item, seasons: seasons)
             return
         }
-        guard let onRequest else { return }
-        requestOverride = .pending
+        guard let onRequest, !isMovieRequestInFlight else { return }
+        isMovieRequestInFlight = true
         Task {
             let result = await onRequest(intent.item)
+            isMovieRequestInFlight = false
             if let status = result.status {
                 requestOverride = status
                 if status == .pending { await viewModel.refreshDiscoveryStatusNow() }
             } else {
                 requestOverride = nil
                 if let message = result.confirmation {
-                    requestFailure = RequestFailureAlert(title: Text(verbatim: "Seerr"), message: .copy(message))
+                    requestFailure = RequestFailureAlert(title: Text("Requests"), message: .copy(message))
                 } else if let title = result.failureTitle {
                     requestFailure = RequestFailureAlert(title: Text(title), message: result.failureMessage)
                 }
@@ -549,7 +545,7 @@ public struct ItemDetailView: View {
             isSeasonRequestInFlight = false
             seasonRequestRetryToken += 1
             if let message = result.confirmation {
-                requestFailure = RequestFailureAlert(title: Text(verbatim: "Seerr"), message: .copy(message))
+                requestFailure = RequestFailureAlert(title: Text("Requests"), message: .copy(message))
             } else if let title = result.failureTitle {
                 requestFailure = RequestFailureAlert(title: Text(title), message: result.failureMessage)
             }
@@ -815,6 +811,7 @@ public struct ItemDetailView: View {
                         },
                         isDiscoveryItem: usesExternalDetail,
                         requestCTA: requestCTA,
+                        isRequestingMovie: isMovieRequestInFlight,
                         requestActingName: requestActingName,
                         onRequest: (
                             usesExternalDetail

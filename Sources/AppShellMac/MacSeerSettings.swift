@@ -21,6 +21,7 @@ struct MacSeerSettings: View {
         let seer = discovery.seer
         let state = seer.profileConnections
         let revision = seer.connectionRevision
+        let destinations = seer.requestDestinations
         Form {
             MacSettingsSection(title: "Accounts", systemImage: "person.2") {
                 if let message = seer.storageFailure {
@@ -48,23 +49,40 @@ struct MacSeerSettings: View {
                     } else if case .connecting = seer.phase { ProgressView().controlSize(.small) }
                 }
             }
-            if state.connections.count > 1 {
+            if destinations.count > 1 || state.connections.count > 1 {
                 MacSettingsSection(title: "Requests", systemImage: "tray") {
-                    Picker("Account", selection: Binding(get: { state.offersChoice ? nil : state.selected?.id }, set: { id in
-                        guard discovery.authorized else { return }
-                        do { try seer.setRequestAccount(id, expectedRevision: revision); failure = nil }
-                        catch { failure = "Couldn’t save the Seerr preferences." }
-                    })) {
-                        Text("Ask each time").tag(Optional<UUID>.none)
-                        ForEach(state.connections) { connection in
-                            Text(verbatim: connection.choiceLabel(in: state.connections, locale: locale)).tag(Optional(connection.id))
+                    if destinations.count > 1 {
+                        Picker("Default server", selection: Binding(
+                            get: { seer.preferredRequestDestination?.id },
+                            set: { id in
+                                guard discovery.authorized else { return }
+                                seer.setRequestDestination(id, expectedRevision: revision)
+                            }
+                        )) {
+                            Text("Ask each time").tag(Optional<String>.none)
+                            ForEach(destinations) { option in
+                                Text(verbatim: option.label).tag(Optional(option.id))
+                            }
                         }
+                        .toggleStyle(.automatic)
                     }
-                    .toggleStyle(.automatic)
-                    if state.offersChoice {
-                        Text("Expand an account above to set its request options.").foregroundStyle(.secondary)
+                    if state.connections.count > 1 {
+                        Picker("Account", selection: Binding(get: { state.offersChoice ? nil : state.selected?.id }, set: { id in
+                            guard discovery.authorized else { return }
+                            do { try seer.setRequestAccount(id, expectedRevision: revision); failure = nil }
+                            catch { failure = "Couldn’t save the Seerr preferences." }
+                        })) {
+                            Text("Ask each time").tag(Optional<UUID>.none)
+                            ForEach(state.connections) { connection in
+                                Text(verbatim: connection.choiceLabel(in: state.connections, locale: locale)).tag(Optional(connection.id))
+                            }
+                        }
+                        .toggleStyle(.automatic)
+                        if state.offersChoice {
+                            Text("Expand an account above to set its request options.").foregroundStyle(.secondary)
+                        }
+                        if let failure { Text(failure).foregroundStyle(.red) }
                     }
-                    if let failure { Text(failure).foregroundStyle(.red) }
                 }
             }
         }

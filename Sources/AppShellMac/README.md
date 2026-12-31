@@ -30,6 +30,10 @@ authenticated HTTP resolver. `EnginePlozzigenMac` hosts the pinned engine's
 AppKit surface. The iOS and tvOS `FeaturePlayback` presentation stack is not
 linked into the Mac app.
 
+Video, live TV and cinema previews keep the browser mounted for navigation
+continuity but move its native hover regions outside the window. Disabling
+buttons alone does not suppress AppKit tooltips. Music keeps browsing available.
+
 The native target uses the [shared localization pipeline](../../docs/localization.md),
 including profile and music resources and the iOS local-network permission prompt.
 
@@ -713,8 +717,8 @@ dismiss it without resizing the page, or pin it in place. The panel stays
 visible as the page moves aside, unless Reduce Motion skips the transition.
 The native Search field stays centered as the sidebar opens and closes.
 Back follows the pinned sidebar and sits beside Toggle Sidebar when collapsed.
-Back stays in place until the floating sidebar slides over it and returns
-when the panel has slid away.
+The floating sidebar slides over Back without removing it; it is revealed
+again as the panel slides away.
 While browsing details, only the open page scrolls. Back restores the
 underlying page at its previous scroll position.
 The window buttons show their colors on hover. Use Filter to the right

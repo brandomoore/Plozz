@@ -2814,7 +2814,7 @@ public struct MacRootView: View {
         _session = State(initialValue: session)
     }
 
-    private var content: some View {
+    private var browser: some View {
         ZStack {
             if session.cloud.service != nil && session.cloud.restoration.phase != .hidden {
                 MacCloudRestoration(cloud: session.cloud)
@@ -2828,6 +2828,12 @@ public struct MacRootView: View {
                         MacOfflineBrowser(library: library)
                     } else {
                         MacBrowser(library: library)
+                            .task(id: library.viewer.discovery?.mediaRequestServers, priority: .utility) {
+                                guard let discovery = library.viewer.discovery else { return }
+                                await discovery.seer.refreshRequestServers(discovery.mediaRequestServers) { [weak discovery] in
+                                    discovery?.mediaRequestServers
+                                }
+                            }
                             .preference(key: SidebarWindowControls.self, value: true)
                             .modifier(MacAmbientScope(session: session, library: library))
                             .modifier(MacLiveGuideLifecycle(library: library))
@@ -2851,6 +2857,20 @@ public struct MacRootView: View {
             } else {
                 MacWelcome()
             }
+        }
+    }
+
+    private var content: some View {
+        let covered = session.player?.isMusic == false || session.livePlayback != nil || session.cinema.player != nil
+        return ZStack {
+            browser
+                .allowsHitTesting(!covered)
+                .accessibilityHidden(covered)
+                // AppKit tracks tooltips even on disabled, transparent scroll views.
+                // Keep navigation mounted, but move its tracking regions outside the window.
+                .visualEffect { view, proxy in
+                    view.offset(y: covered ? proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom : 0)
+                }
             if session.musicLibrariesAvailable, session.unlockRequest == nil,
                session.player?.isMusic == true || session.preparingMusic {
                 MacMusicPresentation(dock: musicDock).ignoresSafeArea()

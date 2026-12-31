@@ -122,6 +122,8 @@ func seerRequestResult(_ outcome: SeerRequestOutcome, actingName: String?) -> Me
     case let .failure(reason):
         let who = actingName ?? "This account"
         switch reason {
+        case .mediaServer:
+            return .failure(title: "Request Failed", message: .copy(reason.userMessage))
         case .cancelled:
             return .init()
         case .signInRequired:
@@ -283,7 +285,7 @@ func makeHeroMetadataEnricher(
         },
         ratingsProvider: ratingsProvider,
         requestIdentityResolver: { item in
-            guard await seer?.isConfigured == true else { return nil }
+            guard await seer?.hasRequestDestination == true else { return nil }
             return await ExternalTitleMetadataResolver.shared.tmdbID(for: item)
         },
         libraryTargetResolver: heroLibraryTargetResolver(

@@ -1244,6 +1244,7 @@ final class MacBrowsePolishTests: XCTestCase {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.setContentSize(.init(width: 1100, height: 720))
+        library.viewer.appearance.theme = .dark
         let opaque = await useOpaqueFixtureSurface(window)
         let presentation = MacSidebarPresentation()
         let host = NSHostingView(rootView: MacBrowser(library: library, sidebar: presentation).environment(session)
@@ -1322,23 +1323,34 @@ final class MacBrowsePolishTests: XCTestCase {
         try await rendered("Search result", at: card, matches: orange)
         try click(window, at: .init(x: card.x, y: host.bounds.height - card.y))
         try await rendered("Search detail", at: hero, matches: blue)
-        func backFrame() -> CGRect? {
+        func nativeBackFrame() -> CGRect? {
             guard let back = window.toolbar?.visibleItems?.first(where: isBackButton)?.view else { return nil }
             return back.convert(back.bounds, to: nil)
         }
         try await waitFor("Back did not clear the pinned sidebar") {
-            guard let back = backFrame() else { return false }
+            guard let back = nativeBackFrame() else { return false }
             return back.minX >= presentation.width
         }
-        let pinned = try XCTUnwrap(backFrame())
+        let pinned = try XCTUnwrap(nativeBackFrame())
         presentation.toggle(reduceMotion: true)
-        try await waitFor("Back did not move next to the sidebar toggle") {
-            guard sidebar.isHiddenOrHasHiddenAncestor, let back = backFrame(),
-                  let controls = window.titlebarAccessoryViewControllers.first(where: { $0.layoutAttribute == .leading }) else { return false }
-            let gap = back.minX - controls.view.convert(controls.view.bounds, to: nil).maxX
-            return (0...12).contains(gap) && back.minX < pinned.minX
+        try await waitFor("Back remained in the toolbar above the floating sidebar") {
+            sidebar.isHiddenOrHasHiddenAncestor && nativeBackFrame() == nil
         }
-        let collapsed = try XCTUnwrap(backFrame())
+        let controls = try XCTUnwrap(window.titlebarAccessoryViewControllers.first { $0.layoutAttribute == .leading })
+        let start = controls.view.convert(controls.view.bounds, to: nil).maxX
+        let backPoint = CGPoint(x: start + 14, y: host.bounds.height - MacSidebarHeader.height / 2)
+        // Sample the actual chevron in the page layer, not the AppKit toolbar.
+        func hasBack() -> Bool {
+            let rect = CGRect(x: start, y: host.isFlipped ? MacSidebarHeader.height / 2 - 8 : backPoint.y - 8,
+                              width: 28, height: 16)
+            guard let image = capture(rect) else { return false }
+            for x in 0..<image.pixelsWide {
+                guard let pixel = image.colorAt(x: x, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB) else { continue }
+                if pixel.redComponent > 0.7 && pixel.greenComponent > 0.7 { return true }
+            }
+            return false
+        }
+        try await waitFor("Missing Back beside the toggle") { hasBack() }
         // AppKit can bring a key window back onscreen. SwiftUI samples the real
         // pointer on toolbar layout even when AppKit ignores mouse events.
         window.ignoresMouseEvents = true
@@ -1353,32 +1365,43 @@ final class MacBrowsePolishTests: XCTestCase {
             return layer.convert(layer.bounds, to: root).maxX
         }
         try await waitFor("Missing approach to Back") {
-            guard let edge = floatingEdge(), edge > 0, edge < collapsed.minX else { return false }
-            XCTAssertEqual(backFrame(), collapsed)
+            guard let edge = floatingEdge(), edge > 0, edge < start else { return false }
+            XCTAssertNil(nativeBackFrame())
             return true
         }
         presentation.hover(.ended)
         try await waitFor("Interrupted peek did not retract") {
-            XCTAssertEqual(backFrame(), collapsed)
-            return !presentation.peekMounted
+            XCTAssertNil(nativeBackFrame())
+            return !presentation.peekMounted && hasBack()
         }
         presentation.hover(.active(.init(x: 3, y: 200)))
         try await waitFor("Missing floating sidebar") {
             guard let edge = floatingEdge() else { return false }
-            if edge < collapsed.maxX { XCTAssertEqual(backFrame(), collapsed) }
-            return edge >= collapsed.maxX
+            XCTAssertNil(nativeBackFrame())
+            return edge >= presentation.width
         }
-        try await waitFor("Back floated above the sidebar") { backFrame() == nil }
+        XCTAssertFalse(hasBack(), "Back painted over the sidebar")
+        try click(window, at: backPoint)
         presentation.hover(.ended)
         try await waitFor("Floating sidebar did not retract") {
-            guard presentation.peekMounted else { return true }
-            XCTAssertNil(backFrame(), "Back reappeared while the sidebar was still retracting")
-            return false
+            XCTAssertNil(nativeBackFrame())
+            return !presentation.peekMounted && hasBack()
         }
-        try await waitFor("Back did not return beside the toggle") { backFrame() == collapsed }
         window.ignoresMouseEvents = false
+        let fullWidthCard = CGPoint(x: card.x - presentation.width, y: card.y)
+        for shortcut in [false, true] {
+            if shortcut { try goBack(window) }
+            else { try click(window, at: backPoint) }
+            try await rendered("Search after collapsed Back", at: fullWidthCard, matches: orange)
+            try await waitFor("The root still showed Back") { field() != nil && !hasBack() }
+            try click(window, at: .init(x: fullWidthCard.x, y: host.bounds.height - fullWidthCard.y))
+            try await rendered("Search detail", at: hero, matches: blue)
+            try await waitFor("Missing collapsed Back") { hasBack() }
+        }
         presentation.toggle(reduceMotion: true)
-        try await waitFor("Sidebar and Back did not return") { !sidebar.isHiddenOrHasHiddenAncestor && backFrame() == pinned }
+        try await waitFor("Sidebar and Back did not return") {
+            !sidebar.isHiddenOrHasHiddenAncestor && nativeBackFrame() == pinned
+        }
         let saved = try XCTUnwrap(session.searchHistory(for: library)).store.results()
         guard case .item(let selected) = saved.first else { return XCTFail("Opening a result didn't save the title") }
         XCTAssertEqual(selected.id, "sun")
