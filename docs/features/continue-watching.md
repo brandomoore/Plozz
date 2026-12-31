@@ -66,6 +66,9 @@ for a viewer with no history.
   should follow the last one played in Plozz even if a closer copy plays.
   Check writes separately on each account with **Sync across servers**
   on and off. [Tracker-only history](watch-history.md) replaces server history.
+- If a title sits paused here while another device plays it, leaving the old
+  player keeps the newer progress. Resuming or seeking here saves the new
+  position as usual.
 - **Progress only** hides the time. **Show progress bars** separately
   controls the bar. Hiding the row suspends Next Up merging without
   erasing the choice.

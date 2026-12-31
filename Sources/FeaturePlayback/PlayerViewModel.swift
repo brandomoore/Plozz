@@ -2874,7 +2874,7 @@ public final class PlayerViewModel {
             )
             if let request { await releaseStreamingSession(request, reason: .requested) }
             guard !isCinemaPreview else { return }
-            if suppressesShellProgress {
+            if suppressesShellProgress || progressReporter.wasPlayedElsewhere {
                 onPlaybackStoppedWithoutProgress()
             } else {
                 onPlaybackStopped(finalPosition, finishedAtCredits ? 100 : percent)

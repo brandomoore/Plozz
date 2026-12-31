@@ -288,6 +288,7 @@ final class WatchMutationServerPlaybackTests: XCTestCase {
             XCTAssertFalse(superseded)
         }
         var progress = mutation(nil)
+        progress.capturedAt = Date()
         progress.clearResume = false
         progress.resumePosition = 600
         let superseded = try await applier.serverPlaybackSupersedes(progress, on: target)
@@ -298,6 +299,29 @@ final class WatchMutationServerPlaybackTests: XCTestCase {
         XCTAssertFalse(superseded)
         XCTAssertFalse(newerThanCompletion)
         XCTAssertEqual(reads, 0)
+    }
+
+    func testPositionSavedBeforeSleepDoesNotReplaceNewerPlaybackElsewhere() async throws {
+        for (offset, expected) in [(3_600.0, []), (5.0, ["resume:600"])] {
+            let provider = PlaybackProbeProvider(lastPlayedAt: captured.addingTimeInterval(offset))
+            let reconciler = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier(provider))
+            var checkpoint = mutation(nil)
+            checkpoint.clearResume = false
+            checkpoint.isExplicitReset = false
+            checkpoint.resumePosition = 600
+            await reconciler.beginLiveSession(accountID: "account", itemID: "item")
+            await reconciler.enqueue(checkpoint)
+            await reconciler.drain()
+            let reads = await provider.reads
+            XCTAssertEqual(reads, 0)
+
+            await reconciler.finishLiveSession(accountID: "account", itemID: "item", mutation: nil)
+
+            let writes = await provider.writes
+            let pending = await reconciler.pendingCount
+            XCTAssertEqual(writes, expected)
+            XCTAssertEqual(pending, 0)
+        }
     }
 
     func testOlderRemovalPayloadAndRetriedCompletionStillCheckNewerPlayback() async throws {

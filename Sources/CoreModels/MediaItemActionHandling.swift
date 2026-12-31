@@ -177,6 +177,12 @@ public struct MediaItemMutation: Sendable, Equatable {
         )
     }
 
+    @MainActor
+    public static func postContinueWatchingRefresh(accountID: String?, itemID: String) {
+        Self(itemIDs: [itemID], scopedItemIDs: accountID.map { [scopeKey($0, itemID)] } ?? [],
+             kind: .episode, refreshContinueWatching: true).post()
+    }
+
     private enum Key {
         static let itemIDs = "itemIDs"
         static let scopedItemIDs = "scopedItemIDs"

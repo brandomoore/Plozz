@@ -765,6 +765,7 @@ public final class AppState {
                     await reconciler.finishLiveSession(
                         accountID: accountID, itemID: itemID, mutation: nil, serverScope: serverScope
                     )
+                    if isCurrent() { MediaItemMutation.postContinueWatchingRefresh(accountID: accountID, itemID: itemID) }
                 }
             }
         )
