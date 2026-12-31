@@ -8,6 +8,7 @@ the picture, sound and subtitles without leaving the player.
 - `player-start` Choose a copy, play or resume.
 - `player-controls` Pause, seek, skip or change speed.
 - `player-rotation` Turn or lock a full-screen iPhone video without changing the saved orientation.
+- `player-hdr` Choose how to play Dolby Vision Profile 7 and HDR10+ videos.
 - `player-tabs` Show or hide player tabs.
 - `player-info` Check playback details or [identify a song](music.md#identify-a-song-in-a-movie-or-show).
 - `player-chapters` Jump to a chapter.
@@ -48,6 +49,16 @@ Hold **Rotate player** to lock the current orientation, including which
 side is up. Tap or hold the lock to resume the previous rotation behavior.
 Closing the player clears the lock. Neither action changes Control Center
 or your profile. On iPad, rotate the device instead.
+
+In **Settings → Playback → Video**, **Dolby Vision Profile 7** defaults to
+**FEL Curves**. **Standard** converts to Profile 8.1 without adjusting scene
+brightness from the enhancement layer. **HDR10** uses only the base picture.
+On Apple TV, iPhone and iPad, change the mode for the current Profile 7
+video in playback options without changing the profile default.
+
+**Convert HDR10+ to Dolby Vision** is off by default on each device. Try it
+when the display supports Dolby Vision but the playback setup lacks HDR10+.
+It approximates scene brightness, not the original HDR10+ tone curves.
 
 ### Player tabs
 
@@ -124,6 +135,11 @@ With **Follow device orientation**, hold **Rotate player** in landscape.
 Check for **Orientation locked**, turn the phone to the other side and
 then upright. The picture should stay put. Hold the lock again and check
 that rotation follows the phone. Repeat, this time tapping to unlock.
+
+On a Dolby Vision display, switch a Profile 7 movie to HDR10 and back.
+Check the display mode and playback position. With HDMI passthrough off,
+open an HDR10+ movie without native Dolby Vision before and after enabling
+conversion. Check the display's signal information, not just the file badge.
 
 For a title with two versions, choose the second file and check its
 runtime or format. On a compatible server, lower **Quality** and check

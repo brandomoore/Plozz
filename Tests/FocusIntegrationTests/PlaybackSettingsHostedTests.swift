@@ -576,8 +576,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         )
         XCTAssertEqual(page.audioRows.map(\.id), ["audio-defaults", "lossless-surround"])
         XCTAssertTrue(page.videoGroup.hasGroupedContent)
-        XCTAssertEqual(page.pictureRows.map(\.id), ["video-upscaling"]
-            + (AppReleaseChannel.current.isBeta ? ["dolby-vision-fel"] : []))
+        XCTAssertEqual(page.pictureRows.map(\.id), ["video-upscaling", "dolby-vision-profile7", "hdr10-plus-conversion"])
         XCTAssertEqual(page.bufferRows.map(\.id), ["read-ahead", "live-buffer", "local-live-rewind"])
         let outputRow = try XCTUnwrap(page.audioRows.first { $0.id == "lossless-surround" })
         let window = UIWindow(windowScene: scene)

@@ -303,7 +303,10 @@ public struct PlaybackRequest: Hashable, Sendable {
     #if os(tvOS)
     package var hdmiAudioPassthrough: HDMIAudioPassthrough = .off
     #endif
-    public var dolbyVisionFELConversion: Bool = false
+    public var dolbyVisionProfile7: DolbyVisionProfile7Mode?
+    public var supportsDolbyVisionConversion: Bool {
+        !suppressOrdinaryWatchReporting && externalAudioURL == nil && discPlayback != .openMenu
+    }
     public var videoUpscaling: PlaybackVideoUpscaling?
     public var discPlayback: DiscPlaybackBehavior = .playVideo
     public var discRegionOverride: UInt32? = nil

@@ -135,7 +135,8 @@ struct MacSettingsCatalog {
         if viewer.spoilers.settings.isEnabled { add(.ratingsAndSpoilers, ["spoiler-treatment"]) }
         add(.appearance, Self.captions.map { "card-label-view-\($0.rawValue)" })
         add(.playback, ["skip-backward", "skip-forward", "auto-hide-controls", "audio-language", "read-ahead",
-                        "video-upscaling", "lossless-audio", "seek-without-pausing", PlayerOptionalTab.chapters.macSearchID])
+                        "video-upscaling", "dolby-vision-profile7", "hdr10-plus-conversion",
+                        "lossless-audio", "seek-without-pausing", PlayerOptionalTab.chapters.macSearchID])
         if viewer.playback.settings.controlsAutoHide != .never { add(.playback, ["auto-hide-delay"]) }
         add(.subtitles, ["subtitle-size", "subtitle-font", "subtitle-color", "style-weight", "style-text-opacity",
                          "style-opacity", "subtitle-reference", "subtitle-position", "style-extra-line",

@@ -1111,7 +1111,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
             viewModel.changeStreamingOptions(options)
             onInteraction()
         }
-        actions.setDolbyVisionFELConversion = { viewModel.setDolbyVisionFELConversion($0); onInteraction() }
+        actions.setDolbyVisionProfile7 = { viewModel.setDolbyVisionProfile7($0); onInteraction() }
         actions.setVideoUpscaling = { viewModel.setVideoUpscaling($0); onInteraction() }
         return actions
     }

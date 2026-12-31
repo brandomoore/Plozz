@@ -982,6 +982,24 @@ final class MacPlaybackTests: XCTestCase {
         return .init(status: 206, headers: headers, body: media.subdata(in: start..<(last + 1)))
     }
 
+    func testDolbyVisionUsesProfileModeAndDeviceConversionPreference() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = URL(fileURLWithPath: "/movie.mkv")
+        let request = PlaybackRequest(item: .init(id: "42", title: "Video", kind: .movie), streamURL: url)
+        let player = try MacPlayer(url: url, title: request.item.title, request: .video(request),
+                                   settings: .init(dolbyVisionProfile7: .hdr10))
+        defer { player.stop() }
+        player.deviceDefaults = defaults
+        XCTAssertFalse(player.onDemandLoadOptions().convertsHDR10PlusToDolbyVision)
+        defaults.set(true, forKey: HDR10PlusConversion.storageKey)
+        let options = player.onDemandLoadOptions()
+        XCTAssertTrue(options.convertsHDR10PlusToDolbyVision)
+        XCTAssertEqual(options.dolbyVisionHandling, .baseLayerOnlyForProfile7)
+        XCTAssertFalse(options.foldsDolbyVisionFEL)
+    }
+
     func testMatroskaUsesTheResolvedURLAndCurrentBufferPreference() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
