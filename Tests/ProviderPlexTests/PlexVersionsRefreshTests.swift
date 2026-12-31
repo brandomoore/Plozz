@@ -123,12 +123,13 @@ final class PlexVersionsRefreshTests: XCTestCase {
 
     // MARK: - Feature C: metadata refresh
 
-    func testRefreshMetadataIssuesPut() async throws {
+    func testRefreshMetadataReadsCurrentItem() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/library/metadata/55/refresh", json: "{}")
+        stub.stub(pathSuffix: "/library/metadata/55", json: #"{"MediaContainer":{"Metadata":[{"ratingKey":"55","type":"movie","title":"Updated"}]}}"#)
         let provider = PlexProvider(session: makeSession(), http: stub)
 
-        try await provider.refreshMetadata(itemID: "55")
-        XCTAssertEqual(stub.method(forPathSuffix: "/library/metadata/55/refresh"), .put)
+        let item = try await provider.refreshMetadata(itemID: "55")
+        XCTAssertEqual(item.title, "Updated")
+        XCTAssertEqual(stub.sentMethods, [.get])
     }
 }

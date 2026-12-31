@@ -392,7 +392,7 @@ public struct PosterCardView: View {
                 // A library without artwork has empty references both before and
                 // after loading, so readiness must independently restart the
                 // metadata fallback.
-                pinIdentity: (usesLogoArtwork ? seriesSource.pinIdentity : artworkPolicy.pinIdentity(for: item))
+                pinIdentity: refreshedPin(usesLogoArtwork ? seriesSource.pinIdentity : artworkPolicy.pinIdentity(for: item))
                     + (nativeUsesProtectedArtwork ? "|protected" : "")
                     + (nativeArtworkReady ? "" : "|pending-textless"),
                 content: { _ in Color.clear },
@@ -887,6 +887,11 @@ public struct PosterCardView: View {
 
     private var showsCaption: Bool { !captionsHidden }
 
+    private func refreshedPin(_ identity: String) -> String {
+        guard let revision = RefreshedArtwork.shared.revision(for: item.stablePresentationID) else { return identity }
+        return "\(identity)|refresh:\(revision)"
+    }
+
     private var placeholderTitle: Text? {
         guard captionsHidden else { return nil }
         return showsSeriesArtwork && style == .landscape ? seriesDisplayTitle : primaryText
@@ -1021,7 +1026,7 @@ public struct PosterCardView: View {
             asyncFallbackURL: asyncArtworkFallback,
             // Empty artwork lists still need item-specific keys or every posterless
             // card can inherit the first title's fallback image.
-            pinIdentity: artworkPolicy.pinIdentity(for: item),
+            pinIdentity: refreshedPin(artworkPolicy.pinIdentity(for: item)),
             content: { image in
                 Group {
                     if item.kind == .folder {
@@ -1077,7 +1082,7 @@ public struct PosterCardView: View {
             maxAspectRatio: posterAspectGuard,
             variant: artworkVariant,
             asyncFallbackURL: placeholderArtworkFallback,
-            pinIdentity: artworkPolicy.pinIdentity(for: item)
+            pinIdentity: refreshedPin(artworkPolicy.pinIdentity(for: item))
         ) {
             neutralPlaceholder
         }
@@ -1171,7 +1176,7 @@ public struct PosterCardView: View {
                 artworkAlreadyCarriesTitle = reference.map(titleBearingArtwork.contains) ?? false
                 resolvedLogoArtworkIdentity = reference == nil ? nil : seriesSource.identity
             },
-            pinIdentity: seriesSource.pinIdentity,
+            pinIdentity: refreshedPin(seriesSource.pinIdentity),
             content: { image in
                 Group {
                     if usesLandscapeTitleLogo {

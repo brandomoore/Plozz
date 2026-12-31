@@ -7,6 +7,15 @@ public protocol VideoPlaybackSessionReleasing: MediaProvider {
 private struct VideoHistoryDisabled: Error {}
 
 public extension MediaProvider {
+    static var playedElsewhereAllowance: TimeInterval { 60 }
+
+    func wasPlayedElsewhere(itemID: String, since date: Date) async -> Bool {
+        guard let item = try? await item(id: itemID), item.id == itemID, let lastPlayedAt = item.lastPlayedAt else {
+            return false
+        }
+        return lastPlayedAt > date.addingTimeInterval(Self.playedElsewhereAllowance)
+    }
+
     func reportVideoPlayback(
         _ progress: PlaybackProgress, event: PlaybackEvent, permitsSourceHistory: Bool = true
     ) async throws {

@@ -3,6 +3,18 @@ import CoreModels
 import Foundation
 
 package extension LoadOptions {
+    mutating func applyDolbyVision(_ mode: DolbyVisionProfile7Mode?, convertHDR10Plus: Bool) {
+        preferDualLayerDolbyVision = false
+        foldsDolbyVisionFEL = mode == .felCurves && AetherEngine.OptionalComponent.dolbyVisionFelCurves.isBuiltIn
+        switch mode {
+        case .felCurves: dolbyVisionHandling = foldsDolbyVisionFEL ? .profile7KnownLayers : .profile7MELOnly
+        case .standard: dolbyVisionHandling = .automatic
+        case .hdr10: dolbyVisionHandling = .baseLayerOnlyForProfile7
+        case nil: dolbyVisionHandling = .profile7MELOnly
+        }
+        convertsHDR10PlusToDolbyVision = convertHDR10Plus && !isLive && audioBitstreamPassthroughCodecs.isEmpty
+    }
+
     mutating func applyReadAhead(_ preference: PlaybackReadAhead) {
         switch preference {
         case .automatic: forwardBufferSegments = nil

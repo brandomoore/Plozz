@@ -4,7 +4,7 @@ Plozz's on-device decode engine, **Plozzigen** (the app's branding of the
 **AetherEngine** media engine), uses **FFmpeg** to demux and software-decode the
 formats `AVPlayer` can't. Plozz does **not** build FFmpeg itself — it is pulled
 in transitively, as prebuilt xcframeworks, by AetherEngine via the
-**FFmpegBuild** Swift package. This documents FFmpeg's licensing and the LGPL
+**FFmpegBuild-SPM** Swift package. This documents FFmpeg's licensing and the LGPL
 obligations Plozz must meet to ship it.
 
 ## TL;DR
@@ -21,15 +21,15 @@ embedded in the app bundle as frameworks (`AetherLibavcodec.framework`,
 
 | Component | Source (pinned) | License |
 |---|---|---|
-| AetherEngine (media engine; "Plozzigen") | `github.com/brandomoore/AetherEngine` @ `5dbd2ea54d2a33d53a3bc9bde440ab1509c34889` | LGPL-3.0 with Apple Store exception |
-| FFmpeg `libav*` (demux / decode / audio bridge / HLS-fMP4 and S/PDIF mux) | `github.com/superuser404notfound/FFmpegBuild` @ `4.2.0` (FFmpeg **n9.1**) | **LGPL-2.1-or-later** |
-| dav1d 1.5.5 (AV1 software decoder, separate xcframework) | bundled by FFmpegBuild | BSD-2-Clause (permissive) |
+| AetherEngine (media engine; "Plozzigen") | `github.com/brandomoore/AetherEngine` @ `f9bd574606d80a753a5c731342c781aabe5f10ea` | LGPL-3.0 with Apple Store exception |
+| FFmpeg `libav*` (demux / decode / audio bridge / HLS-fMP4 and S/PDIF mux) | `github.com/superuser404notfound/FFmpegBuild-SPM` @ `4.5.0` (FFmpeg **n9.1**) | **LGPL-2.1-or-later** |
+| dav1d 1.6.0 (AV1 software decoder, separate xcframework) | bundled by FFmpegBuild | BSD-2-Clause (permissive) |
 | zimg 3.0.6 (image scaling and color conversion) | bundled by FFmpegBuild | WTFPL |
-| libzvbi 0.2.46 (teletext decoder) | bundled by FFmpegBuild; GPL sources excluded by its build recipe | LGPL-2.0-or-later, conveyed under LGPL-2.1; `ure.c` MIT |
-| libdovi (Dolby Vision RPU parser) | `github.com/superuser404notfound/LibDovi` @ `2.2.0` | MIT |
+| libzvbi 0.2.47 (teletext decoder) | bundled by FFmpegBuild; GPL sources excluded by its build recipe | LGPL-2.0-or-later, conveyed under LGPL-2.1; `ure.c` MIT |
+| libdovi (Dolby Vision metadata parsing and generation) | `github.com/superuser404notfound/LibDovi` @ `2.4.0` | MIT |
 
 Plozz's own `Package.swift` declares **only** AetherEngine for this stack;
-FFmpegBuild and LibDovi are its transitive dependencies (AetherEngine owns their version
+FFmpegBuild-SPM and LibDovi are its transitive dependencies (AetherEngine owns their version
 alignment). The concrete pins live in the committed root `Package.resolved`.
 `tools/generate-project.sh` copies that canonical lock into generated Xcode
 projects at
@@ -55,7 +55,7 @@ not imply that height-channel conversion remains available.
 
 ## FFmpeg license facts
 
-The FFmpeg `libav*` components in FFmpegBuild 4.2.0 are **LGPL-2.1-or-later**.
+The FFmpeg `libav*` components in FFmpegBuild-SPM 4.5.0 are **LGPL-2.1-or-later**.
 This build includes the upstream LGPL relicensing patches for the AArch64 CRC
 and AC-3 assembly sources; do not substitute the original 4.1.0 binaries.
 The build enables neither `--enable-gpl` nor `--enable-version3`; the exact
@@ -78,10 +78,9 @@ The bundled LGPL libraries impose **relink**, **source-offer**, and
    modified FFmpeg. *(Before an App Store submission, confirm the embedded
    frameworks are the relink-eligible artifacts for that release.)*
 2. **Source offer.** Publish, or offer in writing, the complete corresponding
-   source for the exact FFmpeg version shipped. FFmpegBuild pins FFmpeg
-   **n9.1** and its build script (`build.sh`) is public at
-   `github.com/superuser404notfound/FFmpegBuild`, so the corresponding source is
-   fully reproducible from a pinned upstream.
+   source for the exact FFmpeg version shipped. FFmpegBuild-SPM 4.5.0 downloads
+   the binaries from [FFmpegBuild 4.5.0](https://github.com/superuser404notfound/FFmpegBuild/tree/4.5.0),
+   which contains the build script and patches for FFmpeg **n9.1**.
 3. **Attribution + license texts.** The shared in-app **Attributions** data
    (`Sources/CoreModels/PlozzAttributions.swift`) is displayed by both the tvOS
    and iOS/iPadOS settings screens and credits FFmpeg, libdovi and the other

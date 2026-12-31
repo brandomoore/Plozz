@@ -46,11 +46,13 @@ extension PlozziOSAppModel {
                     self?.finishPlayback(for: item, session: session, position: position, watchedPercent: watchedPercent)
                 }
             },
-            onPlaybackStoppedWithoutProgress: {
-                Task {
+            onPlaybackStoppedWithoutProgress: { [weak self] in
+                Task { @MainActor in
+                    let accountID = item.sourceAccountID ?? session.primaryAccountID
                     await session.reconciler.finishLiveSession(
-                        accountID: item.sourceAccountID ?? session.primaryAccountID,
-                        itemID: item.id, mutation: nil, serverScope: session.serverScope)
+                        accountID: accountID, itemID: item.id, mutation: nil, serverScope: session.serverScope)
+                    guard self?.isCurrentPlaybackSession(session) == true else { return }
+                    MediaItemMutation.postContinueWatchingRefresh(accountID: accountID, itemID: item.id, kind: item.kind)
                 }
             },
             onPlaybackStarted: { [weak self] resolved in
@@ -119,7 +121,6 @@ struct PlozziOSPlayerView: View {
     @State private var cinema = CinemaPreviewSession()
     private var displayedPlayer: PlayerViewModel? { cinema.player ?? viewModel }
     @State private var keyboardActions = PlozziOSPlayerKeyboardActions()
-    @State private var controlsHideClose = false
     @State private var tabletop = PlayerTabletop()
 
     private var playerLayout: PlayerTabletop {
@@ -163,7 +164,15 @@ struct PlozziOSPlayerView: View {
         _activePlaylist = State(initialValue: request.playlist)
     }
 
+    private var showsPlayerControls: Bool {
+        guard versionChoice.prompt == nil, let player = displayedPlayer,
+              player.phase == .ready, !player.showBringUpSpinner,
+              !player.isDiscMenuPlayback || player.videoEngine.discMenu?.presentsMenu != true else { return false }
+        return true
+    }
+
     var body: some View {
+        let showsControls = showsPlayerControls
         ZStack {
             Color.black.ignoresSafeArea()
 
@@ -186,17 +195,17 @@ struct PlozziOSPlayerView: View {
                 .tabletopPicture(playerLayout)
                 .disabled(versionChoice.prompt != nil)
                 .accessibilityHidden(versionChoice.prompt != nil)
-                if versionChoice.prompt == nil, viewModel.phase == .ready, !viewModel.showBringUpSpinner,
-                   (!viewModel.isDiscMenuPlayback ||
-                    viewModel.videoEngine.discMenu.map({ !$0.presentsMenu }) ?? true) {
+                if showsControls {
                     PlozziOSPlayerControlsOverlay(
                         viewModel: viewModel,
                         keyboardActions: keyboardActions,
                         hasVersions: cinema.player == nil && PlayerVersionSelection.versions(for: versionItem).count > 1,
                         versionsPresented: presentsVersions,
                         onShowVersions: { presentsVersions = true },
+                        onClose: dismiss,
                         tabletop: playerLayout
                     )
+                    .environment(orientation)
                     .id(ObjectIdentifier(viewModel))
                 }
             }
@@ -207,14 +216,10 @@ struct PlozziOSPlayerView: View {
         }
         .animation(orientation.isPlaybackActive ? nil : .easeInOut(duration: 0.2), value: versionChoice.prompt?.id)
         .overlay { loadingOverlay }
-        .onPreferenceChange(PlayerCloseHiddenKey.self) { controlsHideClose = $0 }
         .overlay {
-            if versionChoice.prompt == nil {
+            if versionChoice.prompt == nil, !showsControls {
                 closeButton
                     .tabletopControls(playerLayout)
-                    .opacity(controlsHideClose ? 0 : 1)
-                    .allowsHitTesting(!controlsHideClose)
-                    .accessibilityHidden(controlsHideClose)
             }
         }
         .observePlayerTabletop($tabletop)
@@ -233,6 +238,17 @@ struct PlozziOSPlayerView: View {
             TransientStatusView(presenter: appModel.transientStatusPresenter)
         }
         .statusBarHidden()
+        .sensoryFeedback(.impact(weight: .light), trigger: orientation.isLocked) { _, locked in locked }
+        .onChange(of: orientation.isLocked) { _, locked in
+            if locked {
+                playbackStatus.present(icon: "lock.rotation", text: "Orientation locked")
+            } else if playbackStatus.message?.icon == "lock.rotation" {
+                playbackStatus.dismiss()
+            }
+        }
+        .onChange(of: orientation.hasGeometryRequestFailed) { _, failed in
+            if failed { playbackStatus.present(icon: "exclamationmark.triangle", text: "Couldn’t rotate player") }
+        }
         .playerTouchLevelSession(isActive: displayedPlayer?.externalPlaybackRouteName == nil)
         .overlay(alignment: .top) {
             TransientStatusView(presenter: playbackStatus)

@@ -334,8 +334,8 @@ public final class AppState {
     public private(set) lazy var mediaItemActionHandler: any MediaItemActionHandling =
         MediaItemActionCoordinator(
             providerResolver: { [unowned self] accountID in
-                accountID.flatMap { self.accountsProviders.provider(forAccountID: $0) }
-                    ?? self.accountsProviders.primaryProvider
+                guard let accountID else { return self.accountsProviders.primaryProvider }
+                return self.accountsProviders.provider(forAccountID: accountID)
             },
             providerCapabilityResolver: { [unowned self] accountID in
                 let provider = accountID.flatMap { id in
@@ -362,6 +362,13 @@ public final class AppState {
             trackerOnlyWatchHistory: { [unowned self] in self.profileSettings.playbackModel.settings.trackerOnlyWatchHistory },
             trackerHistory: { [unowned self] in self.accountsProviders.trackerWatchHistory },
             activeNamespace: { [unowned self] in self.profilesModel.activeNamespace },
+            refreshGeneration: { [weak self] account, library in
+                guard let self, isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
+                      accountsProviders.activeAccountIDs.contains(account),
+                      LibraryMatchScope(accountIDs: nil, disabledKeys: profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys)
+                        .allows(accountID: account, libraryID: library) else { return nil }
+                return profilesModel.selectionGeneration
+            },
             scopedHistoryOutbox: { [weak self] namespace in
                 guard let self, isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
                       profilesModel.activeNamespace == namespace else { return nil }
@@ -760,11 +767,14 @@ public final class AppState {
                     if await trackerTargets.enqueue(sample, scope: serverScope, on: reconciler) { await reconciler.drain() }
                 }
             },
-            endWithoutProgress: { accountID, itemID in
+            endWithoutProgress: { accountID, itemID, kind in
                 Task {
                     await reconciler.finishLiveSession(
                         accountID: accountID, itemID: itemID, mutation: nil, serverScope: serverScope
                     )
+                    if isCurrent() {
+                        MediaItemMutation.postContinueWatchingRefresh(accountID: accountID, itemID: itemID, kind: kind)
+                    }
                 }
             }
         )

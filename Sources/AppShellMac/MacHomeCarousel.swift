@@ -264,6 +264,7 @@ struct MacHomeCarousel: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.appearsActive) private var active
     @Binding var selectedID: String?
+    @State private var snapshot = ContinuousClock.now
     @State private var visible = false
     @State private var dwellStart = Date()
     @State private var pointer = HeroPointerActivity()
@@ -295,7 +296,8 @@ struct MacHomeCarousel: View {
     }
 
     var body: some View {
-        if let item = titles.first(where: { $0.stablePresentationID == selectedID }) ?? titles.first {
+        if let original = titles.first(where: { $0.stablePresentationID == selectedID }) ?? titles.first {
+            let item = session.library?.refreshedItem(original, since: snapshot) ?? original
             let index = titles.firstIndex { $0.stablePresentationID == item.stablePresentationID } ?? 0
             let canPage = titles.count > 1 && !obscured && !session.busy && session.player?.isMusic != false
                 && !session.choosingServer && !session.importing && session.unlockRequest == nil && session.failure == nil
@@ -342,7 +344,7 @@ struct MacHomeCarousel: View {
             }
             .focused($focused)
             .onScrollVisibilityChange(threshold: 0.5) { visible = $0 }
-            hero
+            let presentation = hero
             .observeHeroExposure(item: item, isVisible: visible && active && !obscured && foregroundVisible && slide == nil,
                                  scopeID: session.library.map(ObjectIdentifier.init)) { exposed in
                 guard let library = session.library, session.unlockRequest == nil else { return }
@@ -362,6 +364,7 @@ struct MacHomeCarousel: View {
             .onChange(of: valid) { if !valid { cancelSlide() } }
             .onChange(of: backdrop == nil) { if backdrop == nil { landed = nil } }
             .onChange(of: session.library.map(ObjectIdentifier.init)) { cancelSlide() }
+            .onChange(of: session.library?.feeds.snapshotRevision) { snapshot = .now }
             .onChange(of: canPage) { if !canPage { cancelSlide() } }
             .onChange(of: reduceMotion) {
                 guard reduceMotion, let destination = selections.last else { return }
@@ -369,6 +372,7 @@ struct MacHomeCarousel: View {
                 if canPage, isValid(destination), destination.target != selectedID { commit(destination.target) }
             }
             .onDisappear { cancelSlide() }
+            presentation
             .background {
                 if let request, slide == nil, request.target != selectedID,
                    let destination = titles.first(where: { $0.stablePresentationID == request.target }) {
@@ -468,6 +472,7 @@ struct MacHomeCarousel: View {
     }
 
     private func select(_ item: MediaItem, forward: Bool, automatic: Bool = false) {
+        let item = session.library?.refreshedItem(item, since: snapshot) ?? item
         if preparingAutomatic { selections.removeAll() }
         let id = item.stablePresentationID
         guard id != (selections.last?.target ?? selectedID) else {
@@ -490,7 +495,8 @@ struct MacHomeCarousel: View {
     }
 
     private func isValid(_ request: Selection) -> Bool {
-        guard let item = titles.first(where: { $0.stablePresentationID == request.target }),
+        guard let original = titles.first(where: { $0.stablePresentationID == request.target }),
+              let item = session.library?.refreshedItem(original, since: snapshot),
               session.library?.artwork.id == request.owner, session.library?.active == true,
               lookup(item, request.artwork) == request.lookup else { return false }
         for case let .networkFile(file) in request.artwork.candidates {
