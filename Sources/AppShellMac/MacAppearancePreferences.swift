@@ -31,6 +31,21 @@ extension View {
     }
 }
 
+struct MacPromptPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.themePalette) private var palette
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(MacHeroButtonMetrics.font)
+            .foregroundStyle(palette.isLight ? Color.white : Color.black)
+            .padding(.horizontal, 18)
+            .frame(minHeight: MacHeroButtonMetrics.height)
+            .background(palette.accent, in: .capsule)
+            .contentShape(.capsule)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
 struct MacCardSurface: View {
     @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.themePalette) private var palette

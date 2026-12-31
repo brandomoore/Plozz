@@ -2024,7 +2024,7 @@ struct MacAppreciationCard: View {
                     Image(systemName: "star.fill").foregroundStyle(.yellow)
                 }
                 .font(.title3.weight(.semibold))
-                Text("A star helps spread the word.")
+                Text("Give it a star to let me know!")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -2043,7 +2043,7 @@ struct MacAppreciationCard: View {
                     }
                     .labelStyle(.titleAndIcon)
                 }
-                .macProviderPrimary(defaultAction: false)
+                .buttonStyle(MacPromptPrimaryButtonStyle())
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }

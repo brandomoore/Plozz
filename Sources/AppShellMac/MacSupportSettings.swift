@@ -204,7 +204,7 @@ struct MacDiagnosticConsent: View {
 
     @ViewBuilder private var choices: some View {
         Button { choose(true) } label: { Text(SettingsCopy.diagnosticsAccept).frame(minWidth: 84) }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(MacPromptPrimaryButtonStyle())
         Button { choose(false) } label: { Text(SettingsCopy.diagnosticsDecline).frame(minWidth: 84) }
             .buttonStyle(.bordered)
             .keyboardShortcut(.cancelAction)
