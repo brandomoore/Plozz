@@ -114,6 +114,7 @@ targets:
         PlozzReleaseChannel: "$(PLOZZ_RELEASE_CHANNEL)"
         PlozzReleaseID: "$(PLOZZ_RELEASE_ID)"
         PlozzReleaseVersion: "$(PLOZZ_RELEASE_VERSION)"
+        PlozzInsightsPolicyReady: true
         PlozzSentryDSN: "$(PLOZZ_SENTRY_DSN)"
         LSApplicationCategoryType: public.app-category.entertainment
         MDBListDeviceClientID: "$(MDBLIST_DEVICE_CLIENT_ID)"
@@ -336,6 +337,7 @@ targets:
         # Opt-in crash-reporting DSN, read at runtime by CrashReporting. Resolves
         # from the PLOZZ_SENTRY_DSN build setting (empty unless baked in), so
         # builds without a DSN never send anything.
+        PlozzInsightsPolicyReady: true
         PlozzSentryDSN: "$(PLOZZ_SENTRY_DSN)"
         # Build-time release channel, authoritative over receipt sniffing. Empty
         # for local builds, which fall back to runtime detection.
@@ -590,6 +592,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
+        PlozzInsightsPolicyReady: true
         PlozzSentryDSN: "$(PLOZZ_SENTRY_DSN)"
         PlozzReleaseChannel: "$(PLOZZ_RELEASE_CHANNEL)"
         PlozzReleaseID: "$(PLOZZ_RELEASE_ID)"

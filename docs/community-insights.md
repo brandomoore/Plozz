@@ -25,7 +25,7 @@ and double counting it. Reinstallations and forged submissions cannot be
 deduplicated without identifiers. Use these voluntary statistics for product
 improvement, not audience size or marketing.
 
-The [site implementation](https://github.com/brandomoore/plozz-website/blob/community-insights/INSIGHTS.md)
+The [site implementation](https://github.com/brandomoore/plozz-website/blob/main/INSIGHTS.md)
 documents the Worker, D1 retention and thresholds. A week closes after a
 further delivery week. Only marginal percentages are exposed, rounded to
 five points with 100 reports minimum and at least 20 reports on either side.
@@ -35,12 +35,11 @@ partial totals, raw submissions or automated README commits.
 ## Release gate
 
 The app does not count or upload usage unless `PlozzInsightsPolicyReady`
-is explicitly true in the built app's Info.plist. Leave it absent until
-the website policy and consent text are approved, translations reviewed,
-the endpoint and expiry job verified, processor logging and IP retention
-checked, and the privacy disclosure decision recorded. Verify the complete
-flow against an isolated test service before enabling production. No paid
-plan, public deployment or App Store change is implied by a branch push.
+is explicitly true in the built app's Info.plist and the viewer opts in.
+The site can independently disable intake using its Worker configuration.
+Plozz stores no IP addresses; Cloudflare may retain network data
+for security as explained in the privacy policy. Verify App Store disclosures
+separately before distribution.
 
 Apple's [Product Improvement Programs exception](https://developer.apple.com/app-store/app-privacy-details/#optional-disclosure)
 may apply to optional, unlinked usage counts used solely to improve Plozz.
