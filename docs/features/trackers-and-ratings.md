@@ -15,6 +15,7 @@ bring watch history into Plozz or give a title your own score.
 Open **Settings → Trackers**, choose a service and follow its sign-in steps.
 Connecting starts tracking. Turn off the service’s switch to pause it
 without signing out.
+On iPhone and iPad, a checkmark means the account is connected, even when paused.
 
 - **Movies and shows:** Trakt, Simkl, WeTrakr, MDBList and PublicMetaDB.
   To resume from tracker progress instead of server progress, see
@@ -32,6 +33,10 @@ for later changes.
 Preconditions: Use a [test tracker](README.md#live-test-setup) that
 reports completed movies and two matched, unwatched movies. Make sure
 no server plugin is reporting the same plays.
+
+On iPhone and iPad, return to Trackers after signing in and check the mark
+beside the service. With tracker-only history on and a matching paused movie,
+return to Home without relaunching. Check its progress in Continue Watching.
 
 Finish one movie muted. Check the title and account on the tracker itself.
 Pause tracking, finish the other movie and check that only the first

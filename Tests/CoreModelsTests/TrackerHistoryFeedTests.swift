@@ -289,6 +289,32 @@ final class TrackerHistoryFeedTests: XCTestCase {
         XCTAssertEqual(requests.sorted(), ["page:0", "page:200", "page:400", "page:600", "page:800"])
     }
 
+    func testMovieIndexDoesNotHideTraktEpisodesInAnUnindexedLibrary() async throws {
+        var provider = try catalog(failures: [:], shows: [])
+        provider.trackerWindowConcurrency = 4
+        provider.inventories["shows"] = [
+            MediaItem(id: "a", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
+        ]
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let rows = try await feed.items(.combined, excluding: ["hidden"]) { _ in }
+        XCTAssertEqual(rows.map(\.id), ["a-next", "movie"])
+        let requests = await provider.requests.values
+        XCTAssertEqual(requests.filter { $0 == "page:0" }.count, 1)
+        XCTAssertFalse(requests.contains("server"))
+        let scope = DiagnosticExportScope()
+        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let timeline = try XCTUnwrap(report["continueWatching"] as? [String: Any])
+        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        let events = entries.filter { $0["source"] as? String == scope.alias(for: "active") }
+            .compactMap { $0["milestone"] as? [String: Any] }
+        let inventory = try XCTUnwrap(events.compactMap { $0["inventory"] as? [String: Int] }.last)
+        XCTAssertEqual(inventory["scans"], 1)
+        XCTAssertEqual(inventory["indexedLookups"], 1)
+        XCTAssertEqual(inventory["matchedShows"], 1)
+        XCTAssertEqual(events.compactMap { $0["matched"] as? [String: Any] }.last?["returned"] as? Int, 2)
+    }
+
     func testRepeatedFailuresStopTheScanAndSurfaceTheErrorWithoutMatches() async throws {
         let provider = try catalog(failures: ["roster:a": .serverUnreachable, "roster:b": .serverUnreachable])
         let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
@@ -342,6 +368,9 @@ final class TrackerHistoryFeedTests: XCTestCase {
     ) throws -> FeedCatalog {
         let history = try makeHistory()
         let index = IdentityIndexSnapshotStore(.init(byIdentity: [
+            .external(source: "tvdb", value: "88"): [
+                .init(accountID: "active", itemID: "unrelated", libraryID: "hidden", kind: .series)
+            ],
             .external(source: "tvdb", value: "7"): shows.map {
                 .init(accountID: "active", itemID: $0, libraryID: "shows", kind: .series)
             },

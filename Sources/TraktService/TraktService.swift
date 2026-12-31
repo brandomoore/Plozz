@@ -121,7 +121,9 @@ public final class TraktService: TrackerHistorySyncReading {
         let store = tokenStore.snapshot()
         guard let access = try await coordinator.accessToken(store: store, auth: auth) else { throw AppError.unauthorized }
         try current()
-        let snapshot = try await TraktClient(config: config, http: http, historyRead: .init(cooldown: historyCooldown)).historySnapshot(
+        let attempt = TraktHistoryReadAttempt(cooldown: historyCooldown)
+        defer { attempt.reportSnapshotRequests() }
+        let snapshot = try await TraktClient(config: config, http: http, historyRead: attempt).historySnapshot(
             accessToken: access, connectionID: expectedConnectionID, cache: historyCache, cacheScope: cacheScope,
             validateScope: { try await current() }
         )

@@ -164,6 +164,7 @@ struct MacRequestAction: View {
     let item: MediaItem
     let children: [MediaItem]?
     var episodes: MacSeriesEpisodes?
+    var onLibraryMatch: ((MediaItem) -> Void)?
     @State private var state = MacRequestState()
     @State private var attempt = UUID()
     @State private var showRequests = false
@@ -172,6 +173,13 @@ struct MacRequestAction: View {
         let scope: MacDiscovery.Audience
         let itemKey: String
         let attempt: UUID
+    }
+
+    private var libraryLookup: MacHeroLibraryRequest? {
+        guard onLibraryMatch != nil, !state.refreshing, !showRequests, let coverage = state.status.availability,
+              coverage.status.reportsLibraryCopy || (item.kind == .series && coverage.hasNothingLeftToRequest(verifiedSeasons: []))
+        else { return nil }
+        return MacHeroLibraryRequest(item, in: discovery.root)
     }
 
     var body: some View {
@@ -194,6 +202,8 @@ struct MacRequestAction: View {
                             if availability.status.isRequestable {
                                 Button("Request Movie", systemImage: "plus.circle") { request(nil) }
                                 if let account { Text("Requests as \(account).").foregroundStyle(.secondary) }
+                            } else if availability.status.reportsLibraryCopy {
+                                Text("No matching title in your libraries.")
                             } else {
                                 Text(movieStatus(availability))
                             }
@@ -211,6 +221,11 @@ struct MacRequestAction: View {
             }
             .task(id: Refresh(scope: scope, itemKey: key, attempt: attempt)) {
                 await state.refresh(item, discovery: discovery, scope: scope)
+            }
+            .task(id: libraryLookup) {
+                guard let onLibraryMatch, let lookup = libraryLookup, let root = discovery.root,
+                      let copy = await lookup.resolve(in: root), discovery.permits(scope), libraryLookup == lookup else { return }
+                onLibraryMatch(copy)
             }
             .onChange(of: key) { showRequests = false }
             .sheet(isPresented: $showRequests) {
@@ -364,7 +379,11 @@ private struct MacSeasonRequestButton: View {
                 let symbol = coverage.requestableMissingSeasonNumbers.isEmpty ? presentation.systemImage : "plus.circle"
                 button(title: title, symbol: symbol, progress: coverage.downloadProgress)
             } else if children == nil {
-                MacSeriesRequestStatus(availability: coverage)
+                if coverage.status.reportsLibraryCopy || presentation.allSeasonsAvailable {
+                    Text("No matching title in your libraries.")
+                } else {
+                    MacSeriesRequestStatus(availability: coverage)
+                }
                 Button("Refresh Status", systemImage: "arrow.clockwise", action: refresh)
                     .labelStyle(.iconOnly).help("Refresh Status")
             }

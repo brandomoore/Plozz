@@ -450,6 +450,9 @@ final class CrashDiagnosticsTests: XCTestCase {
                         failure: .init(.serverHTTP(401)))
         let journal = await playback.export(scope: scope)
         let library = LibraryDiagnosticJournal()
+        library.recordHistory(.snapshot(service: .trakt, observations: 0, failure: .init(AppError.unknown(privateValues[0]))))
+        library.recordContinuing(.scanLimit(read: 1000, total: 1200), account: "private-account")
+        library.recordUpcoming(.catalog(provider: .plex, trackerRecords: 0), account: "private-account")
         library.record(.init(provider: .plex, operation: .libraryBrowse, failures: [
             .init(
                 section: .collections, error: .unknown(privateValues.joined(separator: " ")),
@@ -536,7 +539,19 @@ final class CrashDiagnosticsTests: XCTestCase {
                 XCTAssertEqual(searchFacts?["reason"] as? String, "unknown")
                 XCTAssertEqual(searchFacts?["availableLibraryCount"] as? Int, 3)
                 XCTAssertEqual((searchFacts?["http"] as? [[String: Any]])?.first?["httpStatus"] as? Int, 503)
-                let libraryEntry = (body["library"] as? [String: Any])?["entries"] as? [[String: Any]]
+                let libraryReport = body["library"] as? [String: Any]
+                func checkpoint(_ name: String) -> [String: Any]? {
+                    let timeline = libraryReport?[name] as? [String: Any]
+                    return (timeline?["entries"] as? [[String: Any]])?.first
+                }
+                let history = checkpoint("trackerHistory")?["milestone"] as? [String: Any]
+                let snapshot = history?["snapshot"] as? [String: Any]
+                XCTAssertEqual(snapshot?["service"] as? String, "trakt")
+                XCTAssertEqual((snapshot?["failure"] as? [String: Any])?["code"] as? String, "unknown")
+                let source = checkpoint("continueWatching")?["source"] as? String
+                XCTAssertNotNil(source)
+                XCTAssertEqual(source, checkpoint("upcoming")?["source"] as? String)
+                let libraryEntry = libraryReport?["entries"] as? [[String: Any]]
                 let libraryFacts = libraryEntry?.first?["facts"] as? [String: Any]
                 let libraryFailure = (libraryFacts?["failures"] as? [[String: Any]])?.first
                 XCTAssertEqual(libraryFailure?["section"] as? String, "collections")

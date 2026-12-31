@@ -96,13 +96,55 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 (!row.items.isEmpty || !row.sourceItems.isEmpty) && !row.canReuseListContent(in: context)
             }
         }
-        return HomePresentationRow.resolve(
+        let resolved = HomePresentationRow.resolve(
             rows: rows, content: content, visibility: visibility, liveTV: liveTV,
             upcoming: homeReleases(for: content, visibility: visibility, now: now),
             fallbacks: fallbacks, presentation: presentation,
             showsEmptySectionMessages: showsEmptySectionMessages, accounts: accounts,
             serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
         )
+        if trackerOnly {
+            let plan = HistoryRowPlan(rows: resolved)
+            if plan != lastHistoryPlan {
+                lastHistoryPlan = plan
+                LibraryDiagnosticJournal.shared.recordContinuing(.presentation(
+                    continuing: plan.continuing, upcoming: plan.upcoming
+                ))
+            }
+        }
+        return resolved
+    }
+
+    @ObservationIgnored private var lastHistoryPlan: HistoryRowPlan?
+
+    private struct HistoryRowPlan: Equatable {
+        var continuing = LibraryDiagnosticJournal.RowState.absent
+        var upcoming = LibraryDiagnosticJournal.RowState.absent
+
+        init(rows: [HomePresentationRow]) {
+            for row in rows {
+                if row.id.isUpcoming, upcoming != .populated { upcoming = Self.state(row) }
+                if continuing != .populated,
+                   row.id == .global(.continueWatching) || row.choice.serverRow?.section.kind == .continueWatching {
+                    continuing = Self.state(row)
+                }
+            }
+        }
+
+        static func state(_ row: HomePresentationRow) -> LibraryDiagnosticJournal.RowState {
+            if row.showsHomeMedia { return .populated }
+            switch row.source {
+            case .releases: return .loading
+            case .home(let home):
+                if home.failure != nil { return .failed }
+                return home.loadingPlaceholderCount > 0 ? .loading : .empty
+            case .library(let library):
+                if library.failure != nil { return .failed }
+                if case .failed = library.issue?.reason { return .failed }
+                return library.isLoading ? .loading : .empty
+            case .liveTV: return .absent
+            }
+        }
     }
 
     public func presentedContent(_ content: Content) -> Content {
@@ -1023,6 +1065,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         settleTrackerRows()
         rowFailures = loadFailures
         continueWatchingDiagnostic = loadContinueWatchingDiagnostic
+        if trackerOnly {
+            LibraryDiagnosticJournal.shared.recordContinuing(.home(
+                revision: historyVersion.revision, accounts: accounts.count,
+                continuing: content.continueWatching.count, failed: loadFailures[.continueWatching] != nil
+            ))
+        }
         if content.isEmpty, accounts.isEmpty {
             await scheduleSnapshotClear().value
             guard canLoadContent, generation == loadGeneration, currentVisibility() == visibility else { return }

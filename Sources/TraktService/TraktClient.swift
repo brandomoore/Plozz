@@ -366,7 +366,6 @@ struct TraktClient: Sendable {
         if let cache, let cacheScope, let generation {
             try await cache.save(updates, scope: cacheScope, generation: generation)
         }
-        await historyRead?.reportSnapshotRequests()
         return snapshot
     }
 

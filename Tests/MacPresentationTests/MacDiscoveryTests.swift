@@ -15,8 +15,30 @@ import XCTest
 @MainActor
 final class MacDiscoveryTests: XCTestCase {
     private func fixture(_ http: SeerRecordingHTTPClient, vault: SecureStore = InMemorySecureStore(),
-                         seriesArt: Data? = nil, provider: ProviderKind = .jellyfin) async throws -> MacSession {
+                         seriesArt: Data? = nil, movie: Data? = nil, provider: ProviderKind = .jellyfin) async throws -> MacSession {
         let server = try LoopbackHTTPServer { request in
+            if let movie {
+                let path = request.target.prefix { $0 != "?" }
+                let record = #"{"Id":"copy","Name":"Breakwater","Type":"Movie","ProviderIds":{"Tmdb":"71"}}"#
+                if request.target.contains("Ids=copy") ||
+                    (request.target.contains("searchTerm=Breakwater") && request.target.contains("Limit=25")) {
+                    return .json(#"{"Items":[\#(record)]}"#)
+                }
+                if path == "/Users/viewer/Items/copy" { return .json(record) }
+                if path == "/Items/copy/PlaybackInfo" {
+                    return .json("""
+                    {"MediaSources":[{"Id":"source","Container":"mp4","SupportsDirectPlay":true,
+                     "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}
+                    """)
+                }
+                if path == "/Videos/copy/stream.mp4" {
+                    return MacPlaybackTests.mediaResponse(request, media: movie, type: "video/mp4", etag: "copy")
+                }
+                if path.hasPrefix("/Sessions/Playing") { return .init(status: 204) }
+                if path.hasSuffix("/Latest") || path.hasSuffix("/SpecialFeatures") || path.hasSuffix("/LocalTrailers") {
+                    return .json("[]")
+                }
+            }
             if request.target.contains("searchTerm=Harbor") {
                 return .json(#"{"Items":[{"Id":"local","Name":"Harbor","Type":"Movie","ProviderIds":{"Tmdb":"10"}}]}"#)
             }
@@ -971,6 +993,38 @@ final class MacDiscoveryTests: XCTestCase {
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 
+    func testAvailableDiscoveryMovieFindsPlayableCopyAfterCatalogMiss() async throws {
+        let http = SeerRecordingHTTPClient()
+        let movie = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let session = try await fixture(http, movie: Data(contentsOf: movie))
+        let root = try XCTUnwrap(session.library)
+        let scope = try XCTUnwrap(root.searchDiscovery?.audience)
+        let item = MediaItem(id: "seer:movie:71", title: "Breakwater", kind: .movie, providerIDs: ["Tmdb": "71"],
+                             availability: .processing, locallyValidatedPlayableSource: false)
+        http.stub(pathSuffix: "/movie/71", json: #"{"id":71,"mediaInfo":{"status":5}}"#)
+        let host = NSHostingView(rootView: MacDiscoverDestination(library: root, route: .init(scope: scope, content: .title(item)))
+            .environment(session).macAppearance(root.viewer.appearance)
+            .environment(\.accessibilityEnabled, true).environment(\._accessibilityReduceTransparency, true)
+            .transaction { $0.disablesAnimations = true })
+        host.sizingOptions = []
+        let window = backgroundFixturePanel(size: .init(width: 760, height: 480))
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { session.cancelPreparation(); session.closePlayer(); window.close() }
+        let play = try await detailActionPoint("Play", in: host) { $0.accessibilityIdentifier?() == "detail-hero-play" }
+        try click(window, at: play)
+        try await wait("Play did not open the library movie") { session.player != nil }
+        let player = try XCTUnwrap(session.player)
+        XCTAssertEqual(player.request?.reportingIdentity?.0, "copy")
+        XCTAssertEqual(player.engine.volume, 0)
+        window.contentView = NSHostingView(rootView: MacRootView(session: session))
+        try await wait("The library movie did not start") {
+            player.state == .playing && player.engine.hasFirstFrameReadyForDisplay
+        }
+        XCTAssertNotNil(http.lastSent(pathSuffix: "/movie/71"))
+        XCTAssertNil(http.lastSent(pathSuffix: "/request"))
+    }
+
     func testMountedDiscoverySeriesRequestSheetRetriesWithoutSubmitting() async throws {
         let http = SeerRecordingHTTPClient()
         let poster = HStack(spacing: 0) {
@@ -1015,7 +1069,7 @@ final class MacDiscoveryTests: XCTestCase {
         _ = try await renderedPoint("Available on Server", in: content)
         try await clickRequestControl("sheet-close", in: sheet)
         try await waitForSheet(window, open: false)
-        try await rendered("Available on Server", in: host)
+        try await rendered("No matching title in your libraries.", in: host)
         XCTAssertNil(http.lastSent(pathSuffix: "/request"))
     }
 

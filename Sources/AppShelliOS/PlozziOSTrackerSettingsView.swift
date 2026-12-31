@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import MDBListService
+import SharedRendering
 import SwiftUI
 import FeatureSettings
 
@@ -40,6 +41,10 @@ struct PlozziOSTrackerSettingsView: View {
                                 HStack(spacing: 12) {
                                     TrackerMark(page: page, size: markSize)
                                     Text(verbatim: account.name)
+                                    if appModel.trackersAreScopedToActiveProfile,
+                                       case .connected = appModel.trackers.rowPhase(for: page) {
+                                        TrackerConnectedStatus().labelStyle(.iconOnly)
+                                    }
                                 }
                             }
                         }

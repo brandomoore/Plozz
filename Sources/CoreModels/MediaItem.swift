@@ -28,6 +28,8 @@ public enum MediaAvailabilityStatus: Int, Codable, Sendable, Equatable, CaseIter
     case available = 5
     case deleted = 6
 
+    public var reportsLibraryCopy: Bool { self == .available || self == .partiallyAvailable }
+
     public var isRequestable: Bool {
         switch self {
         case .unknown, .deleted: return true

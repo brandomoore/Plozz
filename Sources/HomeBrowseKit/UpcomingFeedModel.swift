@@ -289,6 +289,9 @@ public final class UpcomingFeedModel {
                         if self.refreshRevision == revision, revision == 0, !force {
                             self.refreshedAt = cached.savedAt
                             if !self.needsRefresh() {
+                                LibraryDiagnosticJournal.shared.recordUpcoming(.published(
+                                    releases: self.releases.count, hidden: self.hiddenTitles.count, stale: false, cached: true
+                                ))
                                 self.fallback = cached.failedSourceCount == 0 ? .empty : .failed
                                 return
                             }
@@ -348,6 +351,10 @@ public final class UpcomingFeedModel {
                         snapshot.releases.filter { !snapshot.failedEpisodeStateTitles.contains($0.titleKey) }
                 }
                 self.failedSourceCount = snapshot.failedSourceCount
+                LibraryDiagnosticJournal.shared.recordUpcoming(.published(
+                    releases: self.releases.count, hidden: self.hiddenTitles.count,
+                    stale: self.refreshRevision != revision, cached: false
+                ))
                 self.refreshedAt = self.refreshRevision == revision ? Date() : nil
                 if self.refreshRevision == revision, let cacheScope, let cache = self.cache {
                     await cache.save(
@@ -356,7 +363,9 @@ public final class UpcomingFeedModel {
                     )
                 }
             } catch is CancellationError {
+                LibraryDiagnosticJournal.shared.recordUpcoming(.cancelled)
             } catch {
+                LibraryDiagnosticJournal.shared.recordUpcoming(.interrupted(reason: .init(error)))
                 guard let self, self.generation == generation, isCurrent() else { return }
                 PlozzLog.networking.error("Upcoming releases could not be refreshed")
                 self.failedSourceCount = max(1, self.failedSourceCount)

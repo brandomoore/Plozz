@@ -4,6 +4,7 @@ import Foundation
 
 enum TraktHistoryDiagnostics {
     static func incomplete(_ source: StaticString, _ reason: StaticString) -> TrackerHistoryError {
+        LibraryDiagnosticJournal.shared.recordHistory(.traktValidation(.init(source, reason)))
         HandoffDiagnostics.emit("TRAKT_HISTORY incomplete source=\(source) reason=\(reason)")
         return .incompleteSnapshot
     }
@@ -38,8 +39,15 @@ final class TraktHistoryReadAttempt {
         else if path.hasPrefix("/users/me/history") { history += 1 }
         else if path.hasPrefix("/sync/playback") { playback += 1 }
         else if path.hasPrefix("/users/me/watched/") { summaries += 1 }
+        else { return }
+        let count = activity + history + playback + summaries
+        if count.nonzeroBitCount == 1 { reportSnapshotRequests(finished: false) }
     }
-    func reportSnapshotRequests() {
+    func reportSnapshotRequests(finished: Bool = true) {
+        LibraryDiagnosticJournal.shared.recordHistory(.traktRequests(
+            activity: activity, watches: history, playback: playback, summaries: summaries, finished: finished
+        ))
+        guard finished else { return }
         HandoffDiagnostics.emit("TRAKT_HISTORY requests activity=\(activity) watchPages=\(history) playbackPages=\(playback) summaries=\(summaries)")
     }
     func pause(after delay: TimeInterval?) async throws {

@@ -14,6 +14,7 @@ struct EpisodeBreadcrumbFixture: View {
     @State private var entered = false
     @State private var model = EpisodeBreadcrumbModel()
     @State private var playCount = 0
+    @State private var playedItemID: String?
     @State private var requestCount = 0
     @State private var requestService: SeerService?
     private let seriesNavigation = ProcessInfo.processInfo.arguments.contains("--series-navigation")
@@ -37,7 +38,7 @@ struct EpisodeBreadcrumbFixture: View {
                 .navigationDestination(for: MediaItem.self) { item in
                     ItemDetailView(
                         viewModel: item.kind == .episode ? model.episode : model.show,
-                        onPlay: { _ in playCount += 1 }, onSelectChild: { path.append($0) },
+                        onPlay: { playedItemID = $0.id; playCount += 1 }, onSelectChild: { path.append($0) },
                         onNavigate: { path.append($0) },
                         seerConnected: model.provider.isDiscovery,
                         onRequest: movieRequest,
@@ -81,6 +82,9 @@ struct EpisodeBreadcrumbFixture: View {
             if ProcessInfo.processInfo.arguments.contains("--delayed-series-entry") || model.provider.isDiscovery {
                 VStack {
                     Text(verbatim: "\(playCount)").accessibilityIdentifier("detail-entry-play-count")
+                    if let playedItemID {
+                        Text(verbatim: playedItemID).accessibilityIdentifier("detail-entry-play-item")
+                    }
                     Text(verbatim: "\(requestCount)").accessibilityIdentifier("detail-entry-request-count")
                     Text(verbatim: model.hasLoadedEpisodes ? "ready" : "loading")
                         .accessibilityIdentifier("detail-entry-load-state")
@@ -320,13 +324,21 @@ private final class EpisodeBreadcrumbModel {
         ItemDetailViewModel(
             provider: provider.isDiscovery ? nil : provider, itemID: item.id, initialItem: item,
             isDiscoveryItem: provider.isDiscovery,
+            discoveryStatusRefresh: { _ in
+                ProcessInfo.processInfo.arguments.contains("--movie-available") ? .init(status: .available) : nil
+            },
             externalMetadataResolver: { _, region in
                 ExternalTitleMetadata(enrichment: MetadataEnrichment(),
                                       availability: ExternalTitleAvailability(regionCode: region))
             },
             sourceAccountID: "breadcrumb-account",
             onlineTrailerResolver: { _ in [] }, playableVideoIDResolver: { _ in nil },
-            trailerCache: TrailerResolutionCache(), relatedTitlesLoader: relatedTitlesLoader
+            trailerCache: TrailerResolutionCache(),
+            alternateProviderResolver: { $0 == "breadcrumb-account" ? provider : nil },
+            crossServerSourceResolver: { item in
+                guard item.availability == .available else { return .init() }
+                return .init(sources: [.init(accountID: "breadcrumb-account", itemID: "local", kind: .movie)])
+            }, relatedTitlesLoader: relatedTitlesLoader
         )
     }
 }
@@ -559,6 +571,12 @@ private struct EpisodeBreadcrumbProvider: MediaRequestProviding {
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem {
+        if id == "local" {
+            var copy = series
+            copy.id = id
+            copy.locallyValidatedPlayableSource = true
+            return copy
+        }
         if movie, ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") {
             try await Task.sleep(for: .milliseconds(500))
         }

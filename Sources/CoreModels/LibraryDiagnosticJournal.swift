@@ -3,8 +3,88 @@ import Foundation
 public final class LibraryDiagnosticJournal: Sendable {
     public static let shared = LibraryDiagnosticJournal()
     private let buffer = DiagnosticRecordBuffer<Facts>()
+    private let history = DiagnosticRecordBuffer<Checkpoint>()
+    private let continuing = DiagnosticRecordBuffer<Checkpoint>()
+    private let upcoming = DiagnosticRecordBuffer<Checkpoint>()
 
     public init() {}
+
+    package enum Service: String, Encodable, Sendable {
+        case trakt, simkl, wetrakr, mdblist, publicmetadb, anilist, myanimelist, other
+    }
+
+    package struct Reason: Encodable, Sendable {
+        private let code: String
+
+        package init(_ error: Error) {
+            switch error {
+            case let error as AppError: code = HandoffDiagnostics.errorCode(error)
+            case is CancellationError: code = "cancelled"
+            case TrackerHistoryError.incompleteSnapshot: code = "incompleteSnapshot"
+            case TrackerHistoryError.invalidObservation: code = "invalidObservation"
+            case TrackerHistoryError.scopeChanged: code = "scopeChanged"
+            case is DecodingError: code = "decoding"
+            case let error as URLError: code = "url:\(error.errorCode)"
+            default: code = "unknown"
+            }
+        }
+    }
+
+    package enum Milestone: Encodable, Sendable {
+        case admission(enabled: Bool, authorized: Bool, foreground: Bool, services: [Service])
+        case reading(service: Service)
+        case snapshot(service: Service, observations: Int, failure: Reason?)
+        case installed(revision: UInt64, observations: Int, fresh: Int, retained: Int, failed: Bool)
+        case traktRequests(activity: Int, watches: Int, playback: Int, summaries: Int, finished: Bool)
+        case traktValidation(Validation)
+        case matching(provider: ProviderKind, revision: UInt64, evidence: Int)
+        case inventory(eligible: Int, excluded: Int, indexedLookups: Int, scans: Int, matchedShows: Int, cached: Int)
+        case scanLimit(read: Int, total: Int)
+        case matched(candidates: Int, visible: Int, returned: Int, failure: Reason?)
+        case interrupted(reason: Reason)
+        case home(revision: UInt64?, accounts: Int, continuing: Int, failed: Bool)
+        case presentation(continuing: RowState, upcoming: RowState)
+        case discovering(accounts: Int, saved: Int)
+        case catalog(provider: ProviderKind, trackerRecords: Int?)
+        case scanning(pages: Int, series: Int, watching: Int)
+        case catalogRead(pages: Int, series: Int, watching: Int, failure: Reason?)
+        case scheduling(watching: Bool, titles: Int)
+        case scheduleResult(watching: Bool, releases: Int, failures: Int, firstError: Reason?)
+        case refreshed(releases: Int, failedSources: Int, requestsFailed: Bool)
+        case published(releases: Int, hidden: Int, stale: Bool, cached: Bool)
+        case cancelled
+    }
+
+    package enum RowState: String, Encodable, Sendable {
+        case absent, loading, empty, failed, populated
+    }
+
+    package struct Validation: Encodable, Sendable {
+        private let source: String
+        private let reason: String
+
+        package init(_ source: StaticString, _ reason: StaticString) {
+            self.source = source.description
+            self.reason = reason.description
+        }
+    }
+
+    private struct Checkpoint: Sendable {
+        let source: String?
+        let milestone: Milestone
+    }
+
+    package func recordHistory(_ milestone: Milestone) {
+        history.append(.init(source: nil, milestone: milestone))
+    }
+
+    package func recordContinuing(_ milestone: Milestone, account: String? = nil) {
+        continuing.append(.init(source: account.map(HandoffDiagnostics.correlationID), milestone: milestone))
+    }
+
+    package func recordUpcoming(_ milestone: Milestone, account: String? = nil) {
+        upcoming.append(.init(source: account.map(HandoffDiagnostics.correlationID), milestone: milestone))
+    }
 
     public func record(_ diagnostic: LibraryLoadDiagnostic) {
         guard !Task.isCancelled else { return }
@@ -80,16 +160,41 @@ public final class LibraryDiagnosticJournal: Sendable {
     }
 
     public struct Export: Encodable, Sendable {
-        private let schema = 1
+        private let schema = 2
         private let dropped: Int
         private let entries: [ExportEntry]
+        private let trackerHistory: Timeline
+        private let continueWatching: Timeline
+        private let upcoming: Timeline
 
         fileprivate init(journal: LibraryDiagnosticJournal, scope: DiagnosticExportScope) {
+            trackerHistory = Timeline(journal.history, scope: scope)
+            continueWatching = Timeline(journal.continuing, scope: scope)
+            upcoming = Timeline(journal.upcoming, scope: scope)
             let snapshot = journal.buffer.snapshot()
             dropped = snapshot.dropped
             entries = snapshot.entries.map {
                 ExportEntry(ageMilliseconds: scope.ageMilliseconds(for: $0.timestamp),
                             record: scope.alias(for: $0.id.uuidString), facts: $0.value)
+            }
+        }
+    }
+
+    private struct Timeline: Encodable, Sendable {
+        struct Entry: Encodable, Sendable {
+            let ageMilliseconds: Int?
+            let source: String?
+            let milestone: Milestone
+        }
+        let dropped: Int
+        let entries: [Entry]
+
+        init(_ buffer: DiagnosticRecordBuffer<Checkpoint>, scope: DiagnosticExportScope) {
+            let snapshot = buffer.snapshot()
+            dropped = snapshot.dropped
+            entries = snapshot.entries.map {
+                Entry(ageMilliseconds: scope.ageMilliseconds(for: $0.timestamp),
+                      source: $0.value.source.map { scope.alias(forDigest: $0) }, milestone: $0.value.milestone)
             }
         }
     }

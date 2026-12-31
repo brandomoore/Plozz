@@ -595,6 +595,36 @@ final class HomeMultiServerLoadingTests: XCTestCase {
 
 @MainActor
 final class HomeSettingsReturnTests: XCTestCase {
+    func testConnectingAfterSettingsRefreshUpdatesTheExistingHome() async throws {
+        let namespace = UUID().uuidString
+        defer { UserDefaults.standard.removeObject(forKey: SettingsKey.scoped("com.plozz.playbackSettings", namespace: namespace)) }
+        let initial = PlozziOSSettingsModel(namespace: namespace)
+        let session = UserSession(server: .init(id: "server", name: "Server",
+            baseURL: URL(string: "https://server.invalid")!, provider: .emby),
+            userID: "viewer", userName: "Viewer", deviceID: "fixture", accessToken: "fixture")
+        let provider = MultiServerHomeProvider(session: session, requests: MultiServerHomeRequests(), artwork: nil,
+            slowLoading: false, trackerWatchHistory: initial.playback.trackerWatchHistory)
+        var covered = false
+        let home = HomeViewModel(accounts: [.init(account: .init(id: "account", from: session), provider: provider)],
+                                 layoutStore: InMemoryHomeLayoutStore(), isLoadingAllowed: { !covered })
+        defer { home.invalidate() }
+        await home.load()
+        covered = true
+        home.cancelPendingLoad()
+        let refreshed = PlozziOSSettingsModel(namespace: namespace, retainingLocalSettingsFrom: initial)
+        refreshed.playback.settings.trackerOnlyWatchHistory = true
+        refreshed.playback.trackerWatchHistory.replace(snapshots: [try .init(
+            trackerID: "trakt", connectionID: "viewer", observations: [
+                .init(recordID: "pause", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
+                      fact: .pausedPercentage(percent: 30, updatedAt: Date()))
+            ], expectedCount: 1)])
+        covered = false
+        await home.loadIfNeeded(for: .default)
+        try await wait { home.state.value?.continueWatching.first?.resumePosition == 300 }
+        let other = PlozziOSSettingsModel(namespace: UUID().uuidString, retainingLocalSettingsFrom: refreshed)
+        XCTAssertTrue(other.playback.trackerWatchHistory.observations.isEmpty)
+    }
+
     func testServerLayoutCannotLandBehindAPINOrAfterSettingsReplacement() async throws {
         let suite = "HomeLayoutScope.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -836,6 +866,7 @@ private struct MultiServerHomeProvider: MediaProvider {
     let slowLoading: Bool
     var gate: HomeStartupResponseGate? = nil
     var layoutGate: HomeStartupResponseGate? = nil
+    var trackerWatchHistory: TrackerWatchHistory? = nil
     var kind: ProviderKind { session.server.provider }
 
     func libraries() async throws -> [MediaLibrary] {
@@ -896,6 +927,10 @@ private struct MultiServerHomeProvider: MediaProvider {
     }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         try await gate?.wait()
+        if trackerWatchHistory != nil, kind == .movie {
+            let movie = MediaItem(id: "film", title: "Film", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "12"])
+            return .init(items: [movie], startIndex: 0, totalCount: 1)
+        }
         return .init(items: [], startIndex: 0, totalCount: 0)
     }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
