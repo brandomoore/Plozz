@@ -7,7 +7,7 @@ the picture, sound and subtitles without leaving the player.
 
 - `player-start` Choose a copy, play or resume.
 - `player-controls` Pause, seek, skip or change speed.
-- `player-rotation` Turn a full-screen iPhone video without changing the saved orientation.
+- `player-rotation` Turn or lock a full-screen iPhone video without changing the saved orientation.
 - `player-tabs` Show or hide player tabs.
 - `player-info` Check playback details or [identify a song](music.md#identify-a-song-in-a-movie-or-show).
 - `player-chapters` Jump to a chapter.
@@ -44,8 +44,10 @@ Tap **Rotate player** beside AirPlay to switch between portrait and
 landscape. In **Follow device orientation**, you can still turn the phone
 afterward. In other modes the switch lasts until you close the player.
 A saved left or right preference still determines which side to use.
-The button doesn't change Control Center or your profile. On iPad,
-rotate the device instead.
+Hold **Rotate player** to lock the current orientation, including which
+side is up. Tap the lock to resume the previous rotation behavior.
+Closing the player clears the lock. Neither action changes Control Center
+or your profile. On iPad, rotate the device instead.
 
 ### Player tabs
 
@@ -118,6 +120,9 @@ video with chapters and text subtitles, and another without chapters.
 On iPhone, show and hide the controls. Close should fade with AirPlay.
 Tap **Rotate player** twice without moving the phone. Check that the video
 turns both ways without restarting, then reopen it to check the saved mode.
+With **Follow device orientation**, hold **Rotate player** in landscape.
+Check for **Orientation locked**, turn the phone to the other side and
+then upright. The picture should stay put until you tap the lock.
 
 For a title with two versions, choose the second file and check its
 runtime or format. On a compatible server, lower **Quality** and check

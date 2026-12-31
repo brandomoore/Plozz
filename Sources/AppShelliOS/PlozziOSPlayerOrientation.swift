@@ -68,6 +68,8 @@ public enum PlozziOSWindowOrientation {
 final class PlozziOSPlayerOrientation {
     private var savedPreference: PlaybackOrientation
     private var playerOverride: PlaybackOrientation?
+    private var lockedMask: UIInterfaceOrientationMask?
+    var isLocked: Bool { lockedMask != nil }
     var preference: PlaybackOrientation { playerOverride ?? savedPreference }
     private(set) var isPlaybackActive: Bool
     private(set) var hasGeometryRequestFailed = false
@@ -83,7 +85,7 @@ final class PlozziOSPlayerOrientation {
     }
 
     var requestedMask: UIInterfaceOrientationMask {
-        isPlaybackActive ? Self.mask(for: preference) : .portrait
+        isPlaybackActive ? (lockedMask ?? Self.mask(for: preference)) : .portrait
     }
 
     var supportedMask: UIInterfaceOrientationMask { isAvailable ? requestedMask : .all }
@@ -140,7 +142,20 @@ final class PlozziOSPlayerOrientation {
         host?.applyOrientation()
     }
 
-    func rotatePlayer() {
+    func lockOrientation() {
+        guard isPlaybackActive, isAvailable, !isLocked, let host,
+              let current = host.viewIfLoaded?.window?.windowScene?.effectiveGeometry.interfaceOrientation,
+              let mask = Self.mask(for: current) else { return }
+        lockedMask = mask
+        host.applyOrientation()
+    }
+
+    func rotateOrUnlock() {
+        if isLocked {
+            lockedMask = nil
+            host?.applyOrientation()
+            return
+        }
         guard isPlaybackActive, isAvailable, let host,
               let current = host.viewIfLoaded?.window?.windowScene?.effectiveGeometry.interfaceOrientation,
               current.isPortrait || current.isLandscape else { return }
@@ -213,7 +228,7 @@ final class PlozziOSOrientationHostingController: UIHostingController<AnyView> {
     var tracksLandscapeMotion: Bool {
         guard let window = viewIfLoaded?.window else { return false }
         return hasAppeared && !motionSuspended && orientation.host === self
-            && orientation.isAvailable && orientation.isPlaybackActive && orientation.preference == .landscape
+            && orientation.isAvailable && orientation.requestedMask == .landscape
             && window.isKeyWindow && PlozziOSWindowOrientation.owner(for: window) === self
             && window.windowScene?.activationState == .foregroundActive
     }
@@ -475,7 +490,7 @@ final class PlozziOSOrientationHostingController: UIHostingController<AnyView> {
     }
 
     private var geometryMask: UIInterfaceOrientationMask {
-        if orientation.isPlaybackActive, orientation.preference == .landscape,
+        if orientation.supportedMask == .landscape,
            let landscapeTarget, let mask = PlozziOSPlayerOrientation.mask(for: landscapeTarget) {
             return mask
         }

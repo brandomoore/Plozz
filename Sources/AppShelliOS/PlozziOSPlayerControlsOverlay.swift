@@ -835,15 +835,28 @@ private struct PlozziOSPlayerTopBar: View {
                 }
 
                 if !tabletop, let orientation, orientation.isAvailable {
+                    let locked = orientation.isLocked
                     Button {
                         onInteraction()
-                        orientation.rotatePlayer()
+                        orientation.rotateOrUnlock()
                     } label: {
-                        Image(systemName: "rectangle.landscape.rotate")
+                        Image(systemName: locked ? "lock.rotation" : "rectangle.landscape.rotate")
                             .font(.headline)
                     }
                     .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
-                    .accessibilityLabel("Rotate player")
+                    .highPriorityGesture(LongPressGesture().onEnded { _ in
+                        onInteraction()
+                        orientation.lockOrientation()
+                    })
+                    .accessibilityLabel(locked ? "Unlock orientation" : "Rotate player")
+                    .accessibilityActions {
+                        if !locked {
+                            Button("Lock orientation") {
+                                onInteraction()
+                                orientation.lockOrientation()
+                            }
+                        }
+                    }
                     .accessibilityIdentifier("player-rotate")
                 }
             }

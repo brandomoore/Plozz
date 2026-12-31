@@ -62,6 +62,38 @@ final class PlayerRotationInteractionTests: XCTestCase {
         rotate(.landscapeRight)
     }
 
+    func testHoldPinsExactSideUntilTapOrDismissal() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        app.launchEnvironment["PLOZZ_SHOTS_NFS_HOST"] = "fixture.invalid"
+        app.launchEnvironment["PLOZZ_SHOTS_HOLD_CONTROLS"] = "1"
+        launch("--auto")
+        openPlayer()
+        rotate(.landscapeLeft)
+        let turn = app.buttons["player-rotate"]
+        let angle = app.staticTexts["rotation-interface-orientation"]
+        let side = angle.label
+        turn.press(forDuration: 0.8)
+        XCTAssertTrue(turn.wait(for: \.label, toEqual: "Unlock orientation", timeout: 3))
+        XCUIDevice.shared.orientation = .landscapeRight
+        let flipped = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", side), object: angle)
+        flipped.isInverted = true
+        XCTAssertEqual(XCTWaiter.wait(for: [flipped], timeout: 2), .completed)
+        XCUIDevice.shared.orientation = .portrait
+        assertStaysLandscape(true)
+        turn.tap()
+        XCTAssertTrue(turn.wait(for: \.label, toEqual: "Rotate player", timeout: 3))
+        rotate(.landscapeRight)
+        rotate(.portrait)
+        turn.press(forDuration: 0.8)
+        XCTAssertTrue(turn.wait(for: \.label, toEqual: "Unlock orientation", timeout: 3))
+        XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 1")
+        closePlayer()
+        XCTAssertEqual(app.staticTexts["saved-orientation"].label, "auto")
+        openPlayer()
+        XCTAssertEqual(turn.label, "Rotate player")
+        rotate(.landscapeLeft)
+    }
+
     func testAutoRotatesExistingPlayerWithoutChangingSettings() {
         launch("--auto")
         openPlayer()
@@ -414,11 +446,13 @@ final class PlayerRotationInteractionTests: XCTestCase {
     private func openPlayer() {
         app.buttons["Open rotation player"].tap()
         XCTAssertTrue(app.otherElements["rotation-video-surface"].firstMatch.waitForExistence(timeout: 25), app.debugDescription)
-        if app.launchEnvironment["PLOZZ_SHOTS_HOLD_CONTROLS"] != "1" {
+        if app.launchEnvironment["PLOZZ_SHOTS_HOLD_CONTROLS"] == "1" {
+            XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 30), app.debugDescription)
+        } else {
             XCTAssertTrue(app.buttons["Show controls"].waitForExistence(timeout: 25), app.debugDescription)
             revealControls()
+            XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5), app.debugDescription)
         }
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
     private func revealControls() {

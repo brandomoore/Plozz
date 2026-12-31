@@ -234,6 +234,14 @@ struct PlozziOSPlayerView: View {
             TransientStatusView(presenter: appModel.transientStatusPresenter)
         }
         .statusBarHidden()
+        .sensoryFeedback(.impact(weight: .light), trigger: orientation.isLocked) { _, locked in locked }
+        .onChange(of: orientation.isLocked) { _, locked in
+            if locked {
+                playbackStatus.present(icon: "lock.rotation", text: "Orientation locked")
+            } else if playbackStatus.message?.icon == "lock.rotation" {
+                playbackStatus.dismiss()
+            }
+        }
         .onChange(of: orientation.hasGeometryRequestFailed) { _, failed in
             if failed { playbackStatus.present(icon: "exclamationmark.triangle", text: "Couldn’t rotate player") }
         }
