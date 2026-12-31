@@ -4897,7 +4897,7 @@
       }
     },
     {
-      "reason": "Consent and disclosure actions belong to the prompt, not search results. The persistent toggle is independently anchored.",
+      "reason": "Preview shared data or answer the consent prompt for the indexed Share Diagnostics setting.",
       "covered_by": [
         "diagnostic-sharing"
       ],
@@ -4911,7 +4911,6 @@
     {
       "reason": "Describe a single incident and submit the report.",
       "covered_by": [
-        "diagnostic-sharing",
         "send-diagnostics"
       ],
       "controls": {
