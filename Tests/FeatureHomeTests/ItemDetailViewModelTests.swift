@@ -6362,6 +6362,92 @@ final class DetailReturnRefreshTests: XCTestCase {
         XCTAssertEqual(vm.serverResumeEpisode?.id, second.id)
     }
 
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testServerProgressRefreshReplacesAnEarlierLocalPositionOnAnOpenPage() async throws {
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, sourceAccountID: "account")
+        let provider = FakeMediaProvider(allItems: [movie], accountID: "account")
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: movie.id, initialItem: movie,
+            sourceAccountID: "account", onlineTrailerResolver: { _ in [] },
+            initialSources: [MediaSourceRef(accountID: "account", itemID: movie.id, kind: .movie)]
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        let scoped: Set = ["account:movie"]
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [movie.id], scopedItemIDs: scoped, favorite: true))
+        vm.applyWatchedState(MediaItemMutation(
+            itemIDs: [movie.id], scopedItemIDs: scoped, played: false, resumePosition: 600, playedPercentage: 0.5
+        ))
+        XCTAssertEqual(vm.state.value?.item.resumePosition, 600)
+
+        var finished = movie
+        finished.isPlayed = true
+        finished.hasBeenPlayed = true
+        finished.lastPlayedAt = Date()
+        provider.allItems = [finished]
+        vm.applyWatchedState(MediaItemMutation(
+            itemIDs: [movie.id], scopedItemIDs: scoped, kind: .movie, refreshContinueWatching: true
+        ))
+
+        try await waitUntil { vm.state.value?.item.isPlayed == true }
+        let item = try XCTUnwrap(vm.state.value?.item)
+        XCTAssertTrue(item.isPlayed)
+        XCTAssertNil(item.resumePosition)
+        XCTAssertTrue(item.isFavorite)
+        XCTAssertNil(vm.playbackSources.first?.resumePosition)
+    }
+
+    func testServerProgressRefreshAdvancesAnOpenSeriesPage() async throws {
+        let (series, first, second, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        XCTAssertEqual(vm.serverResumeEpisode?.id, first.id)
+
+        provider.resumeHandler = { _ in second }
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [first.id], kind: .episode, refreshContinueWatching: true))
+
+        try await waitUntil { vm.serverResumeEpisode?.id == second.id }
+        XCTAssertEqual(vm.serverResumeEpisode?.id, second.id)
+    }
+
+    func testServerProgressRefreshOnACoveredPageWaitsForItsReturn() async {
+        let (series, first, second, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        vm.suspendEnrichment()
+        provider.resumeHandler = { _ in second }
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [first.id], kind: .episode, refreshContinueWatching: true))
+        XCTAssertEqual(vm.serverResumeEpisode?.id, first.id)
+
+        vm.resumeEnrichmentIfNeeded()
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(vm.serverResumeEpisode?.id, second.id)
+    }
+
+    func testLeavingAMovieKeepsSeriesEpisodeCounts() {
+        var series = MediaItem(id: "series", title: "Series", kind: .series, sourceAccountID: "account")
+        series.unwatchedEpisodeCount = 4
+        let refresh = MediaItemMutation(
+            itemIDs: ["movie"], scopedItemIDs: ["account:movie"], kind: .movie, refreshContinueWatching: true
+        )
+        XCTAssertEqual(refresh.applied(to: series).unwatchedEpisodeCount, 4)
+    }
+
     func testReappearanceAfterAFavoriteChangeKeepsTheLoadedPage() async {
         let (series, _, _, provider) = resumeSeries()
         let vm = ItemDetailViewModel(

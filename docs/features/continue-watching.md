@@ -67,7 +67,8 @@ for a viewer with no history.
   Check writes separately on each account with **Sync across servers**
   on and off. [Tracker-only history](watch-history.md) replaces server history.
 - If a title sits paused here while another device plays it, leaving the old
-  player keeps the newer progress. Resuming or seeking here saves the new
+  player keeps the newer progress, and Home and an open detail page reload it.
+  Resuming or seeking here saves the new
   position as usual.
 - **Progress only** hides the time. **Show progress bars** separately
   controls the bar. Hiding the row suspends Next Up merging without

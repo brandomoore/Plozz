@@ -52,7 +52,7 @@ extension PlozziOSAppModel {
                     await session.reconciler.finishLiveSession(
                         accountID: accountID, itemID: item.id, mutation: nil, serverScope: session.serverScope)
                     guard self?.isCurrentPlaybackSession(session) == true else { return }
-                    MediaItemMutation.postContinueWatchingRefresh(accountID: accountID, itemID: item.id)
+                    MediaItemMutation.postContinueWatchingRefresh(accountID: accountID, itemID: item.id, kind: item.kind)
                 }
             },
             onPlaybackStarted: { [weak self] resolved in

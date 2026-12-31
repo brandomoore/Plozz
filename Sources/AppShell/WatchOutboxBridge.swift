@@ -27,6 +27,6 @@ struct WatchOutboxBridge: Sendable {
     let crossServerSync: @Sendable () -> Bool
     var identitySources: (@MainActor @Sendable (MediaItem) -> [MediaSourceRef])? = nil
     var trackerPlayback: @MainActor @Sendable (TrackerPlaybackSample) -> Void = { _ in }
-    var endWithoutProgress: @MainActor @Sendable (_ accountID: String?, _ itemID: String) -> Void = { _, _ in }
+    var endWithoutProgress: @MainActor @Sendable (_ accountID: String?, _ itemID: String, _ kind: MediaItemKind) -> Void = { _, _, _ in }
 }
 #endif
