@@ -1116,6 +1116,16 @@ final class MacPlaybackTests: XCTestCase {
         XCTAssertEqual(section.kind, .folder)
         let page = try await library.provider.items(in: section.id, kind: .folder, page: .init(limit: 10))
         let item = try XCTUnwrap(page.items.first { $0.kind == .video })
+        let preview = try XCTUnwrap(item.artworkReferences(for: .poster).first)
+        let grid = MacSectionPage(owner: library, section: section, request: .init(), mode: .titles, clearFilters: {})
+        XCTAssertTrue(grid.landscape)
+        setupWindow.contentView = NSHostingView(rootView: grid.environment(session))
+        setupWindow.orderBack(nil)
+        try await eventually("Personal video card did not load a frame") {
+            library.artwork.cachedBitmap(preview, maxPixels: 560, blurred: false) != nil
+        }
+        XCTAssertNil(session.player)
+        setupWindow.orderOut(nil)
         let detail = try await library.detail(for: item)
         XCTAssertNil(detail.resumePosition)
 

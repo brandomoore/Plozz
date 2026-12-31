@@ -184,6 +184,20 @@ final class EpisodeBreadcrumbRemoteTests: XCTestCase {
         waitFor { app.staticTexts["detail-entry-play-count"].label == "1" }
     }
 
+    func testAvailableMovieOffersPlayInsteadOfSubmittingAnotherRequest() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--request-primary",
+                               "--movie-browser", "--movie-available"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["detail-hero-play"].wait(for: \.hasFocus, toEqual: true, timeout: 15), app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        waitFor { app.staticTexts["detail-entry-play-count"].label == "1" }
+        XCTAssertEqual(app.staticTexts["detail-entry-play-item"].label, "local")
+        XCTAssertEqual(app.staticTexts["detail-entry-request-count"].label, "0")
+    }
+
     func testMovieRequestOffersSiloInTheExistingDestinationPicker() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")

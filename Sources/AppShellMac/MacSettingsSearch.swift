@@ -66,7 +66,7 @@ struct MacSettingsCatalog {
         }
         add(.language, ["language"])
         add(.appearance, MacAppearanceSearch.targets(for: viewer))
-        add(.appearance, ["artwork-preset", "plain-text-titles"] + MacArtworkPreferences.areas.map { "artwork-view-\($0.rawValue)" })
+        add(.appearance, ["artwork-preset", "plain-text-titles", "personal-video-previews"] + MacArtworkPreferences.areas.map { "artwork-view-\($0.rawValue)" })
         if MacNavigationSettings.canEdit(session) { add(.navigation, ["navigation-order"]) }
         if MacMetadataSettings.canEdit(session) {
             add(.metadata, MacMetadataSettings.searchIDs)

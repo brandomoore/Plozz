@@ -603,6 +603,13 @@ public actor ShareCatalogCoordinator: ShareCatalogCoordinating {
         return runtime
     }
 
+    package func permitsVideoPreview(_ reference: NetworkArtworkReference) async -> Bool {
+        guard backgroundWorkAllowed, let runtime = activeRuntime(for: reference),
+              runtime.scannerRevision == reference.credentialRevision,
+              runtime.scanner?.libraryConfiguration?.contentType == .personalVideos else { return false }
+        return await runtime.arbiter.permitsBackgroundWork()
+    }
+
     public func artworkLocator(
         for reference: NetworkArtworkReference
     ) async -> NetworkFileLocator? {

@@ -262,8 +262,20 @@ package final class MacPlayer {
     }
     var sidecars: [MediaTrack] {
         guard case .video(let video) = request else { return [] }
-        return video.subtitleTracks.filter { $0.isExternal && $0.deliverySource != nil && registered[$0.id] == nil }
+        return video.subtitleTracks.filter { track in
+            guard track.isExternal, track.deliverySource != nil, registered[track.id] == nil else { return false }
+            guard let clip = track.discClipID else { return true }
+            return engine.selectedDiscTitle?.clips.contains { $0.clipID == clip } == true
+        }
     }
+
+    fileprivate func captionCues(_ cues: [CoreModels.SubtitleCue], trackID: Int?) -> [CoreModels.SubtitleCue] {
+        guard let trackID, case .video(let video) = request,
+              let clip = video.subtitleTracks.first(where: { $0.isExternal && registered[$0.id] == trackID })?.discClipID
+        else { return cues }
+        return cues.placedInPlaylist(engine.selectedDiscTitle?.subtitleClipRanges[clip] ?? [])
+    }
+
     var backward: SkipInterval { settings.skipBackwardInterval }
     var forward: SkipInterval { settings.skipForwardInterval }
     package var isLive: Bool {
@@ -1293,7 +1305,7 @@ package struct MacPlayerView: View {
                 VideoWindowSurface(player: player)
                 MacVideoChrome(player: player, visible: player.showsVideoControls, close: close, multiview: multiview)
             } else {
-                MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay, controlsInset: 0)
+                MacCaptions(player: player, style: player.captionStyle, delay: player.subtitleDelay, controlsInset: 0)
                     .allowsHitTesting(false)
                 MacPlaybackStatus(engine: player.engine).frame(width: 32, height: 32).allowsHitTesting(false)
             }
@@ -1430,7 +1442,7 @@ struct MacVideoChrome: View {
         let showTransport = visible && !editing
         ZStack {
             if !player.pip.active {
-                MacCaptions(engine: player.engine, style: player.captionStyle, delay: player.subtitleDelay,
+                MacCaptions(player: player, style: player.captionStyle, delay: player.subtitleDelay,
                             controlsInset: showTransport ? MacVideoLayout.captionInset : 0,
                             editing: editing, samplePage: editing ? previewPage : nil, paused: editing && player.state == .paused)
                     .allowsHitTesting(false)
@@ -2547,7 +2559,8 @@ struct MacTrackOption: Identifiable {
 }
 
 private struct MacCaptions: View {
-    let engine: AetherEngine
+    let player: MacPlayer
+    private var engine: AetherEngine { player.engine }
     let style: SubtitleStyle
     let delay: Double
     let controlsInset: CGFloat
@@ -2557,24 +2570,39 @@ private struct MacCaptions: View {
     @State private var cues: [CoreModels.SubtitleCue] = []
     @State private var secondary: [CoreModels.SubtitleCue] = []
     @State private var dual = false
-    @State private var time: Double = 0
+    @State private var primaryTime: Double = 0
+    @State private var secondaryTime: Double = 0
     @State private var videoSize = CGSize.zero
+
+    private func captionTime(_ id: Int?, source: Double, elapsed: Double) -> Double {
+        engine.subtitleTracks.contains { $0.id == id && $0.isExternal } ? elapsed : source
+    }
+
+    private func updateTimes(source: Double, elapsed: Double) {
+        func changed(_ cues: [CoreModels.SubtitleCue], from old: Double, to new: Double) -> Bool {
+            cues.contains { cue in
+                let wasVisible = cue.start <= old - delay && old - delay < cue.end
+                let visible = cue.start <= new - delay && new - delay < cue.end
+                return wasVisible != visible
+            }
+        }
+        let first = captionTime(engine.activeSubtitleTrackIndex, source: source, elapsed: elapsed)
+        let second = captionTime(engine.activeSecondarySubtitleTrackIndex, source: source, elapsed: elapsed)
+        if changed(cues, from: primaryTime, to: first) { primaryTime = first }
+        if changed(secondary, from: secondaryTime, to: second) { secondaryTime = second }
+    }
 
     var body: some View {
         ZStack {
             if samplePage != nil || !cues.isEmpty || !secondary.isEmpty {
                 let canSample = paused || (engine.activeSubtitleTrackIndex == nil && !dual)
                 MacCaptionStack(style: style, size: 28, dual: dual || !secondary.isEmpty,
-                                primary: cues.active(at: time, offset: delay), secondary: secondary.active(at: time, offset: delay),
+                                primary: cues.active(at: primaryTime, offset: delay),
+                                secondary: secondary.active(at: secondaryTime, offset: delay),
                                 videoSize: videoSize, controlsInset: controlsInset,
                                 editing: editing, samplePage: canSample ? samplePage : nil)
-                    .onReceive(engine.clock.$sourceTime) { now in
-                        let changed: (CoreModels.SubtitleCue) -> Bool = { cue in
-                            let wasVisible = cue.start <= time - delay && time - delay < cue.end
-                            let visible = cue.start <= now - delay && now - delay < cue.end
-                            return wasVisible != visible
-                        }
-                        if cues.contains(where: changed) || secondary.contains(where: changed) { time = now }
+                    .onReceive(engine.clock.$sourceTime.combineLatest(engine.clock.$currentTime)) { source, elapsed in
+                        updateTimes(source: source, elapsed: elapsed)
                     }
             }
         }
@@ -2582,9 +2610,16 @@ private struct MacCaptions: View {
             videoSize = size ?? CGSize(width: Double(width) * engine.sourceVideoPixelAspectRatio, height: Double(height))
         }
         .onReceive(engine.$isSecondarySubtitleActive) { dual = $0 }
-        .onReceive(engine.$subtitleCues) { cues = $0.map(CoreModels.SubtitleCue.init(decoding:)); time = engine.clock.sourceTime }
-        .onReceive(engine.$secondarySubtitleCues) { secondary = $0.map(CoreModels.SubtitleCue.init(decoding:)); time = engine.clock.sourceTime }
-        .onChange(of: delay) { time = engine.clock.sourceTime }
+        .onReceive(engine.$subtitleCues) {
+            cues = player.captionCues($0.map(CoreModels.SubtitleCue.init(decoding:)), trackID: engine.activeSubtitleTrackIndex)
+            primaryTime = captionTime(engine.activeSubtitleTrackIndex, source: engine.sourceTime, elapsed: engine.currentTime)
+        }
+        .onReceive(engine.$secondarySubtitleCues) {
+            let id = engine.activeSecondarySubtitleTrackIndex
+            secondary = player.captionCues($0.map(CoreModels.SubtitleCue.init(decoding:)), trackID: id)
+            secondaryTime = captionTime(id, source: engine.sourceTime, elapsed: engine.currentTime)
+        }
+        .onChange(of: delay) { updateTimes(source: engine.sourceTime, elapsed: engine.currentTime) }
     }
 }
 

@@ -863,7 +863,7 @@ private struct MacSection: View {
     }
 }
 
-private struct MacSectionPage: View {
+struct MacSectionPage: View {
     let owner: MacLibrary
     let section: MediaLibrary
     let request: PageRequest
@@ -876,7 +876,10 @@ private struct MacSectionPage: View {
     @State private var more = true
     @State private var failure: LocalizedStringResource?
 
-    private var landscape: Bool {
+    var landscape: Bool {
+        if mode == .titles, !collectionMembers, let query = owner.provider as? any MediaLibraryQueryProviding {
+            return query.libraryQueryCapabilities(in: section.id, kind: section.kind).isPersonalVideoLibrary
+        }
         guard mode == .collections else { return false }
         let address = LibraryPresentationSettings.collectionCoverAddress(accountID: owner.account.id, libraryID: section.id)
         return owner.homePresentation.settings.collectionCoverLayout(at: address).style(for: items) == .landscape

@@ -101,6 +101,19 @@ final class MediaFolderCardLayoutTests: XCTestCase {
         }
     }
 
+    func testPersonalVideoFolderMatchesLandscapeRecordingHeight() {
+        let folder = MediaItem(id: "d:Trips", title: "Trips", kind: .folder)
+        let video = MediaItem(id: "f:clip.mov", title: "Clip", kind: .video, isPersonalVideo: true)
+        for style in [CardStyle.framed, .borderless] {
+            XCTAssertEqual(
+                height(MediaFolderCardLabel(item: folder, style: .landscape), width: 260, style: style),
+                height(PosterCardView(item: video, style: .landscape, enablesAsyncArtworkFallback: false, action: {}),
+                       width: 260, style: style),
+                accuracy: 0.5
+            )
+        }
+    }
+
     private func height<Content: View>(
         _ content: Content, width: CGFloat, style: CardStyle, captionsHidden: Bool = false
     ) -> CGFloat {

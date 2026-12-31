@@ -1,5 +1,6 @@
 import Foundation
 import CoreModels
+import MediaTransportCore
 
 public protocol ShareCatalogReading: Sendable {
     func hasCompletePlayableInventory() async -> Bool
@@ -66,6 +67,7 @@ public protocol ShareCatalogReading: Sendable {
     func browseItems(_ items: [MediaItem]) async -> [MediaItem]
 
     func foldersWithCovers(_ items: [MediaItem], usingInventory: Bool) async -> [MediaItem]
+    func personalVideoPreviews(_ items: [MediaItem], entries: [RemoteFileEntry]) async -> [MediaItem]
 }
 
 extension ShareCatalogStore: ShareCatalogReading {}
@@ -109,4 +111,7 @@ public extension ShareCatalogReading {
     func extraResumeBehavior(fileID: String) async -> Bool? { nil }
     func browseItems(_ items: [MediaItem]) async -> [MediaItem] { items }
     func foldersWithCovers(_ items: [MediaItem], usingInventory: Bool) async -> [MediaItem] { items }
+    func personalVideoPreviews(_ items: [MediaItem], entries: [RemoteFileEntry]) async -> [MediaItem] {
+        items
+    }
 }

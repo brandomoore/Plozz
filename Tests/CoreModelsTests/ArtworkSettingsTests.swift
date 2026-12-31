@@ -6,6 +6,8 @@ final class ArtworkSettingsTests: XCTestCase {
         let legacy = Data(#"{"preference":"recommended","overrides":{"home":"online","browse":"library"}}"#.utf8)
         var settings = try JSONDecoder().decode(ArtworkSettings.self, from: legacy)
         XCTAssertFalse(settings.usesPlainTextTitles)
+        XCTAssertTrue(settings.generatesVideoPreviews)
+        settings.generatesVideoPreviews = false
         for area in [ArtworkArea.home, .homeRows, .recommended, .recommendedHero] {
             XCTAssertEqual(settings.preference(in: area), .online)
         }

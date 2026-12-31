@@ -4,6 +4,7 @@ import Foundation
 
 enum TraktHistoryDiagnostics {
     static func incomplete(_ source: StaticString, _ reason: StaticString) -> TrackerHistoryError {
+        LibraryDiagnosticJournal.shared.recordHistory(.traktValidation(.init(source, reason)))
         HandoffDiagnostics.emit("TRAKT_HISTORY incomplete source=\(source) reason=\(reason)")
         return .incompleteSnapshot
     }
@@ -12,6 +13,7 @@ enum TraktHistoryDiagnostics {
 struct TraktCorrectedWatchTotal: Error {
     let ids: Set<Int>
     let count: Int
+    let disputedIDs: Set<Int>
 }
 
 @MainActor
@@ -38,8 +40,15 @@ final class TraktHistoryReadAttempt {
         else if path.hasPrefix("/users/me/history") { history += 1 }
         else if path.hasPrefix("/sync/playback") { playback += 1 }
         else if path.hasPrefix("/users/me/watched/") { summaries += 1 }
+        else { return }
+        let count = activity + history + playback + summaries
+        if count.nonzeroBitCount == 1 { reportSnapshotRequests(finished: false) }
     }
-    func reportSnapshotRequests() {
+    func reportSnapshotRequests(finished: Bool = true) {
+        LibraryDiagnosticJournal.shared.recordHistory(.traktRequests(
+            activity: activity, watches: history, playback: playback, summaries: summaries, finished: finished
+        ))
+        guard finished else { return }
         HandoffDiagnostics.emit("TRAKT_HISTORY requests activity=\(activity) watchPages=\(history) playbackPages=\(playback) summaries=\(summaries)")
     }
     func pause(after delay: TimeInterval?) async throws {
@@ -101,10 +110,43 @@ extension TraktClient {
                 }
             }
         }
-        guard verified.count == correction.count, correction.ids.isSubset(of: verified.keys) else {
+        if verified.count == correction.count, correction.ids.isSubset(of: verified.keys) {
+            return verified.values.sorted { $0.id < $1.id }
+        }
+        LibraryDiagnosticJournal.shared.recordHistory(.watchRangeMismatch(
+            expected: correction.count, known: correction.ids.count, ranged: verified.count,
+            missingKnown: correction.ids.subtracting(verified.keys).count
+        ))
+
+        var partition: [Int: TraktHistoryRecord] = [:]
+        var movieCount = 0
+        for group in [TraktHistoryGroup.movieWatches, .episodeWatches] {
+            let records: [TraktHistoryRecord] = try await paginatedGET(
+                path: "/users/me/history/\(group.movies ? "movies" : "episodes")",
+                accessToken: accessToken, requiresCompleteEvidence: true, validateScope: validateScope
+            )
+            guard partition.count + records.count <= 100_000 else {
+                throw TraktHistoryDiagnostics.incomplete("watches", "category-limit")
+            }
+            for record in records {
+                guard record.type == group.type, partition.updateValue(record, forKey: record.id) == nil else {
+                    throw TraktHistoryDiagnostics.incomplete("watches", "category-membership")
+                }
+            }
+            if group.movies { movieCount = records.count }
+        }
+        let requiredIDs = correction.ids.union(correction.disputedIDs.intersection(verified.keys))
+        let includesKnown = requiredIDs.isSubset(of: partition.keys)
+        let matchesOriginal = partition.count == correction.count && includesKnown
+        let matchesRanges = partition == verified
+        LibraryDiagnosticJournal.shared.recordHistory(.watchVerification(
+            movies: movieCount, episodes: partition.count - movieCount,
+            matchesOriginal: matchesOriginal, matchesRanges: matchesRanges
+        ))
+        guard matchesOriginal || (matchesRanges && includesKnown) else {
             throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
         }
-        return verified.values.sorted { $0.id < $1.id }
+        return partition.values.sorted { $0.id < $1.id }
     }
 }
 

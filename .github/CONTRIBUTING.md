@@ -9,8 +9,9 @@ Plozz is a free, open source media client for Apple TV, iPhone, iPad and Mac.
 - Submit one bug fix, feature, or refactor with its tests and documentation.
   Split independently useful changes; leave unrelated cleanup, formatting,
   dependency upgrades, and features for separate PRs.
-- [Keep changes small](../AGENTS.md#keep-changes-small). The same code and
-  comment standards apply to human and agent contributions.
+- Apply the [product principles](../AGENTS.md#product-principles) and
+  [keep changes small](../AGENTS.md#keep-changes-small). The same standards
+  apply to human and agent contributions.
 - Add regression tests that fail without the fix, including relevant failure
   and cancellation paths. Build and test affected platforms and sources using
   the [smallest meaningful checks](#tests).
@@ -338,7 +339,10 @@ stay thin. Start with the relevant owner:
 | Metadata, ratings, tracking | [MetadataKit](../Sources/MetadataKit/README.md), [RatingsService](../Sources/RatingsService/README.md), [TraktService](../Sources/TraktService/README.md), [WetrakrService](../Sources/WetrakrService/README.md), [CoreTrackerAuth](../Sources/CoreTrackerAuth/README.md) |
 | Downloads and Top Shelf | [MediaDownloads](../Sources/MediaDownloads/README.md), [TopShelfKit](../Sources/TopShelfKit/README.md) |
 
-Keep cross-view/platform state in core or runtime modules, not app shells.
+Give a product rule one owner in core or runtime. For example, share which
+copy Play selects, not how a viewer selects it. Keep OS services and UI at
+the edges. Prefer portable rules, but don't add abstractions for hypothetical
+ports or force unlike native interactions through one component.
 
 ## Coding norms
 

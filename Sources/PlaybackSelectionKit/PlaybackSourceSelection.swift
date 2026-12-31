@@ -26,7 +26,7 @@ public enum PlaybackSourceSelection {
     private static func selectPlayItem(
         _ item: MediaItem, accounts: [ResolvedAccount], identitySources: (MediaItem) -> [MediaSourceRef]
     ) -> MediaItem {
-        if !item.discoverySources.isEmpty, !item.locallyValidatedPlayableSource {
+        if !item.locallyValidatedPlayableSource, !item.discoverySources.isEmpty || item.needsRequestLibraryVerification {
             return item.removingDiscoveryOwnership()
         }
         let activeAccountIDs = Set(accounts.map(\.account.id))
@@ -47,7 +47,7 @@ public enum PlaybackSourceSelection {
         }
 
         var unioned = item.sources
-        let indexed = item.discoverySources.isEmpty ? identitySources(item) : []
+        let indexed = item.discoverySources.isEmpty ? identitySources(item).filter { !item.rejectedSourceIDs.contains($0.id) } : []
         var seen = Set(unioned.map(\.id))
         for ref in indexed where seen.insert(ref.id).inserted {
             unioned.append(ref)

@@ -696,7 +696,7 @@ private struct PlozziOSLibraryItemCell: View {
     private var card: some View {
         Group {
             if let item = slot?.item, item.kind == .folder {
-                MediaFolderCardLabel(item: item)
+                MediaFolderCardLabel(item: item, style: style)
             } else {
                 PlozziOSPosterCard(
                     item: slot?.item,

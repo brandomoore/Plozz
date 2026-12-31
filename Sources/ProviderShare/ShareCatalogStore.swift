@@ -3,6 +3,7 @@ import SQLite3
 import CoreModels
 import CoreNetworking
 import MetadataKit
+import MediaTransportCore
 
 struct ShareScanResumeCheckpoint: Sendable, Equatable {
     let scanGeneration: UUID
@@ -69,6 +70,7 @@ actor ShareCatalogStore {
     private var activeScanGeneration: UUID?
     private var pendingMergedSeriesLocalRepairs = Set<String>()
     private var artworkReferenceContext: (accountID: String, credentialRevision: CredentialRevision)?
+    private let personalArtwork = PersonalVideoArtwork()
     private let unlistedCoverFolders: NSCache<NSString, NSString> = {
         let paths = NSCache<NSString, NSString>()
         paths.countLimit = 8_192
@@ -723,7 +725,10 @@ actor ShareCatalogStore {
     }
 
     func artworkLocator(for reference: NetworkArtworkReference) async -> NetworkFileLocator? {
-        await withCatalogRead(unavailable: nil) {
+        if let context = artworkReferenceContext, context.accountID == reference.accountID,
+           context.credentialRevision == reference.credentialRevision,
+           let locator = personalArtwork.locator(for: reference) { return locator }
+        return await withCatalogRead(unavailable: nil) {
             guard let context = artworkReferenceContext,
                 context.accountID == reference.accountID,
                 context.credentialRevision == reference.credentialRevision,
@@ -1262,6 +1267,12 @@ actor ShareCatalogStore {
             contentType: row.contentType,
             dimensions: dimensions(width: row.width, height: row.height)
         )
+    }
+
+    func personalVideoPreviews(_ items: [MediaItem], entries: [RemoteFileEntry]) async -> [MediaItem] {
+        guard let context = artworkReferenceContext else { return items }
+        return personalArtwork.attach(to: items, entries: entries,
+                                      accountID: context.accountID, revision: context.credentialRevision)
     }
 
     // MARK: - Folder covers

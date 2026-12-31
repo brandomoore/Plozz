@@ -40,6 +40,7 @@ public struct MediaTrack: Hashable, Identifiable, Sendable {
     /// evidence of a bitmap track.
     public var isImageBasedSubtitle: Bool
     public var isExternal: Bool
+    public var discClipID: String?
 
     public init(
         id: Int,

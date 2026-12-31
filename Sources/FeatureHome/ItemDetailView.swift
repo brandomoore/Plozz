@@ -59,6 +59,7 @@ public struct ItemDetailView: View {
     @State private var linkedPlaybackItem: MediaItem?
     @State private var sourceOverride: String?
     @State private var isMovieRequestInFlight = false
+    @State private var checkingLibrary = false
     @State private var requestOverride: MediaAvailabilityStatus?
     @State private var requestFailure: RequestFailureAlert?
     @State private var showingAdminConfirm = false
@@ -275,6 +276,14 @@ public struct ItemDetailView: View {
         }
         .task(id: seasonRequestRefreshKey) {
             await refreshVisibleSeasonRequests()
+        }
+        .task(id: checkingLibrary) {
+            guard checkingLibrary else { return }
+            defer { checkingLibrary = false }
+            await viewModel.refreshDiscoveryStatusNow()
+            if !Task.isCancelled, isDiscoveryItem, viewModel.state.value?.item.availability?.reportsLibraryCopy == true {
+                requestFailure = RequestFailureAlert(title: Text("No matching title in your libraries."), message: nil)
+            }
         }
         .task(id: heroBackground.settings.trailerSources) {
             await viewModel.refreshTrailerPolicy()
@@ -665,6 +674,8 @@ public struct ItemDetailView: View {
                                 && onRequest != nil
                                 && requestCTA == .request
                         ) ? { requestTapped(detail.item) } : nil,
+                        onCheckLibrary: isDiscoveryItem && detail.item.kind == .movie
+                            && detail.item.availability?.reportsLibraryCopy == true ? { checkingLibrary = true } : nil,
                         seasonRequestAvailability:
                             usesExternalDetail && detail.item.kind == .series
                                 ? seasonRequestAvailability

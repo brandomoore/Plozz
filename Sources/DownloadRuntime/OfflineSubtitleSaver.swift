@@ -83,7 +83,7 @@ public enum OfflineSubtitleSaver {
                     allowsConstrained: !policy.pausesOnConstrainedNetwork,
                     onChunk: { try await limiter.waitToTransfer(byteCount: $0) }
                 )
-                guard let text = SubtitleCueParser.decodeText(data),
+                guard let text = SubtitleCueParser.decodeText(data, language: track.language),
                       !SubtitleCueParser.parseCues(text).isEmpty else { throw AppError.invalidResponse }
                 bytes += data.count
                 assets.append(.init(track: track, data: data, format: format))

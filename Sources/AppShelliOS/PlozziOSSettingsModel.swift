@@ -65,9 +65,6 @@ final class PlozziOSSettingsModel {
             librariesSnapshotStore: NavigationLibrariesSnapshotStore(namespace: namespace)
         )
         navigation.setDiscoveryPolicy(allowsDiscovery)
-        playback = PlaybackSettingsModel(
-            store: PlaybackSettingsStore(namespace: namespace)
-        )
         subtitleBehavior = SubtitleBehaviorModel(
             store: SubtitleBehaviorStore(namespace: namespace)
         )
@@ -90,9 +87,12 @@ final class PlozziOSSettingsModel {
             store: SpoilerSettingsStore(namespace: namespace)
         )
         if let previous, previous.namespace == namespace {
+            playback = previous.playback
+            playback.reloadStoredValues()
             self.appLanguage = previous.appLanguage
             nightShift = previous.nightShift
         } else {
+            playback = PlaybackSettingsModel(store: PlaybackSettingsStore(namespace: namespace))
             self.appLanguage = appLanguage ?? AppLanguageSettingsModel(store: AppLanguageSettingsStore(namespace: namespace))
             nightShift = NightShiftSettingsModel(store: NightShiftSettingsStore(namespace: namespace))
         }

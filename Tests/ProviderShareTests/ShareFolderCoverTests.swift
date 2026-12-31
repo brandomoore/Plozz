@@ -12,6 +12,96 @@ import UIKit
 final class ShareFolderCoverTests: XCTestCase {
     private let revision = CredentialRevision()
 
+    func testPersonalPreviewUsesListingAndRetiresWithCredentials() async throws {
+        let share = CoverShare(["": [file("Private.mov"), file("Private-thumb.jpg"), file("other.jpg"),
+                                     file("link.strmlnk"), file("disc.iso")]])
+        let fixture = makeFixture(share, contentType: .personalVideos)
+        let page = try await fixture.provider.items(in: "share:root", kind: .video, page: PageRequest())
+        let video = try XCTUnwrap(page.items.first { $0.id == "f:Private.mov" })
+        let references = video.artworkReferences(for: .poster)
+        XCTAssertEqual(references.count, 2)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(references), as: UTF8.self).contains("Private"))
+        XCTAssertTrue(page.items.filter { $0.id != video.id }.allSatisfy { $0.artworkSelections.isEmpty })
+        var settings = ArtworkSettings()
+        XCTAssertEqual(settings.artworkReferences(for: video, placement: .poster, in: .home), references)
+        settings.generatesVideoPreviews = false
+        XCTAssertEqual(settings.artworkReferences(for: video, placement: .poster, in: .home), Array(references.prefix(1)))
+        let sidecar = try XCTUnwrap(networkReference(video))
+        let picture = await fixture.locator(for: sidecar)
+        XCTAssertEqual(picture?.relativePath, "Private-thumb.jpg")
+        guard case .networkFile(let frame) = references.last else { return XCTFail("Missing frame") }
+        let source = await fixture.locator(for: frame)
+        XCTAssertEqual(source?.relativePath, "Private.mov")
+        let downloads = await share.downloads
+        XCTAssertTrue(downloads.isEmpty)
+        await share.replace("", with: [file("Private.mov", size: 2_000)])
+        let changed = try await fixture.provider.children(of: "share:root")
+        let replacement = try XCTUnwrap(networkReference(changed.first))
+        XCTAssertNotEqual(frame.sourceRevision, replacement.sourceRevision)
+        await fixture.rotateCredentials()
+        let stale = await fixture.locator(for: replacement)
+        XCTAssertNil(stale)
+    }
+
+    func testNestedFileBrowserResolvesPreviewsWithinTheListedFolder() async throws {
+        let share = CoverShare(["Trips": [file("Trips/Clip.mov"), file("Trips/Clip.jpg")]])
+        let fixture = makeFixture(share, contentType: .personalVideos)
+        let folder = ShareCatalogID.fileBrowserID(for: "d:Trips")
+        let children = try await fixture.provider.children(of: folder)
+        let video = try XCTUnwrap(children.first)
+        let page = try await fixture.provider.items(in: folder, kind: .video, page: PageRequest())
+        XCTAssertEqual(page.items.first?.artworkSelections, video.artworkSelections)
+        let references = video.artworkReferences(for: .poster)
+        guard case .networkFile(let cover) = references.first,
+              case .networkFile(let frame) = references.last else { return XCTFail("Missing previews") }
+        let picture = await fixture.locator(for: cover)
+        let source = await fixture.locator(for: frame)
+        XCTAssertEqual(picture?.relativePath, "Trips/Clip.jpg")
+        XCTAssertEqual(source?.relativePath, "Trips/Clip.mov")
+    }
+
+    #if targetEnvironment(simulator)
+    func testPersonalVideoDecodesFromShareOnlyOutsidePlayback() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("EnginePlozzigenTests/Fixtures/chapters.mp4")
+        let bytes = try Data(contentsOf: url)
+        let share = CoverShare(["": [file("clip.mp4", size: Int64(bytes.count))]])
+        await share.setContents(bytes, of: "clip.mp4")
+        let fixture = makeFixture(share, contentType: .personalVideos)
+        let items = try await fixture.provider.children(of: "share:root")
+        let preview = try XCTUnwrap(networkReference(items.first))
+        let loader = try await makeLoader(fixture)
+        let lease = try await fixture.coordinator.acquirePlayback(accountKey: fixture.accountID)
+        do {
+            _ = try await loader.loadArtwork(preview, maximumBytes: 1 << 20)
+            XCTFail("Playback must take priority")
+        } catch is CancellationError {}
+        await lease.releaseAndWait()
+        let before = await share.downloads
+        XCTAssertTrue(before.isEmpty)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let disk = LocalArtworkDerivedCache(directory: directory)
+        func cache() -> ArtworkImageCache {
+            let cache = ArtworkImageCache(derivedCache: disk)
+            cache.configure(networkFileService: .init(loader: loader, failureReporter: loader))
+            return cache
+        }
+        let reference = ArtworkReference.networkFile(preview)
+        let first = cache()
+        XCTAssertNil(first.prefetch(reference, variant: .landscapeCard))
+        let decoded = await first.image(for: reference, variant: .landscapeCard)
+        let image = try XCTUnwrap(decoded?.cgImage)
+        XCTAssertLessThanOrEqual(max(image.width, image.height), 640)
+        let reads = await share.downloads
+        XCTAssertFalse(reads.isEmpty)
+        let cached = await cache().image(for: reference, variant: .landscapeCard)
+        XCTAssertNotNil(cached)
+        let after = await share.downloads
+        XCTAssertEqual(after, reads)
+    }
+    #endif
+
     // MARK: - Folders a scan has listed
 
     func testScannedFolderShowsItsCoverWithoutAnotherRequest() async throws {

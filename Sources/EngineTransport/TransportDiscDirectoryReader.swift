@@ -6,6 +6,19 @@ import Foundation
 import MediaTransportCore
 import os
 
+package extension TitleInfo {
+    var subtitleClipRanges: [String: [Range<Double>]] {
+        var result: [String: [Range<Double>]] = [:]
+        var elapsed = 0.0
+        for clip in clips where clip.durationSeconds > 0 {
+            let end = elapsed + clip.durationSeconds
+            result[clip.clipID, default: []].append(elapsed..<end)
+            elapsed = end
+        }
+        return result
+    }
+}
+
 public final class TransportDiscDirectoryReader: DiscDirectoryReader, @unchecked Sendable {
     private let locator: NetworkDiscLocator
     private let scope: DiscTransportScope

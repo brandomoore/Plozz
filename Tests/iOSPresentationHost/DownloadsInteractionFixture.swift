@@ -31,8 +31,9 @@ struct DownloadsInteractionFixture: View {
         )
         let defaults = UserDefaults(suiteName: "DownloadsInteractionFixture.profiles")!
         defaults.removePersistentDomain(forName: "DownloadsInteractionFixture.profiles")
+        let http = SeasonActionsHTTP()
         let seer = seasonActions ? SeerService(
-            connectionStore: InMemorySeerConnectionStore(connection: connection), http: SeasonActionsHTTP(),
+            connectionStore: InMemorySeerConnectionStore(connection: connection), http: http,
             requestDefaults: defaults
         ) : nil
         let app = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults), seerService: seer)
@@ -41,7 +42,7 @@ struct DownloadsInteractionFixture: View {
         }
         if seasonActions { SeasonActionsHTTP.seedEpisodeStill() }
         if seasonActions || ProcessInfo.processInfo.arguments.contains("--download-details") {
-            let provider = DownloadFixtureProvider(lookupGate: gate)
+            let provider = DownloadFixtureProvider(lookupGate: gate, http: http)
             app.accountsProviders.registry.register(.jellyfin) { _ in provider }
             do {
                 try accounts.add(provider.account, token: "fixture")
@@ -207,6 +208,7 @@ private final class SeasonActionsLookupGate {
 
 private struct DownloadFixtureProvider: MediaRequestProviding {
     var lookupGate: SeasonActionsLookupGate?
+    var http: SeasonActionsHTTP?
     var isRequestServer = false
     var kind: ProviderKind { isRequestServer ? .silo : .jellyfin }
     func mediaRequestsAllowed() async throws -> Bool { isRequestServer }
@@ -236,7 +238,7 @@ private struct DownloadFixtureProvider: MediaRequestProviding {
         return seasonActionShow
     }
     private var libraryMovie: MediaItem {
-        MediaItem(id: "movie", title: "Downloaded Movie", kind: .movie,
+        MediaItem(id: "movie", title: ProcessInfo.processInfo.arguments.contains("--movie-available") ? "Catalog Movie" : "Downloaded Movie", kind: .movie,
                   overview: "Downloaded movie fixture details.", providerIDs: ["Tmdb": "100"],
                   allowsTitleBasedMetadataMatching: false, sourceAccountID: "fixture")
     }
@@ -323,13 +325,18 @@ private struct DownloadFixtureProvider: MediaRequestProviding {
         }
         return []
     }
-    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func search(query: String, limit: Int) async throws -> [MediaItem] {
+        guard let reports = await http?.availableReports,
+              reports >= (ProcessInfo.processInfo.arguments.contains("--delayed-library-copy") ? 2 : 1) else { return [] }
+        return [libraryMovie]
+    }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 }
 
 private actor SeasonActionsHTTP: HTTPClient {
+    private(set) var availableReports = 0
     private var movieRequested = false
     private var deletedSeasonRequested = false
     private var didFailSeasonLookup = false
@@ -420,7 +427,9 @@ private actor SeasonActionsHTTP: HTTPClient {
              {"id":1,"name":"One Year Later","episodeNumber":1,"seasonNumber":2,"airDate":"2025-04-22"},
              {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"\(secondAirDate)","stillPath":"\(Self.stillPath)"}]}
             """
-        case "/api/v1/movie/100": json = #"{"id":100,"mediaInfo":{"status":\#(movieRequested ? 2 : 1)}}"#
+        case "/api/v1/movie/100":
+            if ProcessInfo.processInfo.arguments.contains("--movie-available") { availableReports += 1 }
+            json = #"{"id":100,"mediaInfo":{"status":\#(availableReports > 0 ? 5 : movieRequested ? 2 : 1)}}"#
         case "/api/v1/service/radarr" where ProcessInfo.processInfo.arguments.contains("--request-preferences"):
             json = #"[{"id":0,"name":"Main","isDefault":true},{"id":1,"name":"Archive"}]"#
         case "/api/v1/service/radarr/0":

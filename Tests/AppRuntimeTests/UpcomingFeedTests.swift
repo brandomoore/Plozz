@@ -71,6 +71,42 @@ final class UpcomingFeedTests: XCTestCase {
         }
     }
 
+    func testTrackerOnlyUpcomingDoesNotScanSeriesWhileWaitingForHistory() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let show = MediaItem(id: "returning", title: "Returning", kind: .series, providerIDs: ["Tvdb": "7"])
+        let provider = UpcomingFixtureProvider(kind: .emby, items: [show], history: history)
+        let account = ResolvedAccount(account: Account(id: "account", from: provider.session), provider: provider)
+        let episode = Self.episode()
+        func load() async throws -> UpcomingFeedSnapshot {
+            try await UpcomingFeedLoader.load(
+                accounts: [account], watchlist: [], regionCode: nil, interval: Self.interval,
+                requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in [episode] }
+            )
+        }
+        let empty = try await load()
+        XCTAssertTrue(empty.releases.isEmpty)
+        let pages = await provider.pages
+        XCTAssertTrue(pages.isEmpty)
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer", observations: [
+            .init(recordID: "watch", kind: .episode, identities: [.external(source: "series-tvdb:s1e1", value: "7")],
+                  season: 1, episode: 1, fact: .watched(at: Date()))
+        ], expectedCount: 1)])
+        let result = try await load()
+        XCTAssertEqual(result.releases.map(\.item.id), ["returning"])
+        let reads = await provider.historyReads
+        XCTAssertEqual(reads, 0)
+        let scope = DiagnosticExportScope()
+        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let timeline = try XCTUnwrap(report["upcoming"] as? [String: Any])
+        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        let events = entries.compactMap { $0["milestone"] as? [String: Any] }
+        let catalogs = events.compactMap { $0["catalog"] as? [String: Any] }
+        XCTAssertEqual(catalogs.suffix(2).compactMap { $0["trackerRecords"] as? Int }, [0, 1])
+        XCTAssertEqual(events.compactMap { $0["catalogRead"] as? [String: Any] }.last?["watching"] as? Int, 1)
+        XCTAssertEqual(events.compactMap { $0["refreshed"] as? [String: Any] }.last?["releases"] as? Int, 1)
+    }
+
     func testWatchlistedAndRequestedShowsAndMoviesCarryTheirInterests() async throws {
         let film = MediaItem(id: "saved", title: "Film", kind: .movie, providerIDs: ["Tmdb": "17"])
         let request = MediaItem(id: "request", title: "Film", kind: .movie, providerIDs: ["Tmdb": "17"])
@@ -794,6 +830,7 @@ private actor UpcomingTestGate {
 }
 
 private actor UpcomingFixtureProvider: MediaProvider {
+    nonisolated let trackerWatchHistory: TrackerWatchHistory?
     nonisolated let session: UserSession
     nonisolated let kind: ProviderKind
     nonisolated let connectionLocality: SourceLocality = .remote
@@ -812,8 +849,10 @@ private actor UpcomingFixtureProvider: MediaProvider {
     init(
         kind: ProviderKind, items: [MediaItem], continuing: [MediaItem] = [], failsContinuing: Bool = false,
         libraries: [MediaLibrary] = [.init(id: "shows", title: "Shows", kind: .series)],
-        failsLibraries: Bool = false, children: [String: [MediaItem]] = [:], failingChildID: String? = nil
+        failsLibraries: Bool = false, children: [String: [MediaItem]] = [:], failingChildID: String? = nil,
+        history: TrackerWatchHistory? = nil
     ) {
+        trackerWatchHistory = history
         self.kind = kind
         catalog = items
         self.continuing = continuing

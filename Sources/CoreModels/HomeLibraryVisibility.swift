@@ -4,7 +4,7 @@ public struct LibraryMatchScope: Equatable, Sendable {
     public static let unrestricted = Self(accountIDs: nil, disabledKeys: [])
 
     private let accountIDs: Set<String>?
-    private let disabledKeys: Set<String>
+    package let disabledKeys: Set<String>
 
     public init(accountIDs: Set<String>?, disabledKeys: Set<String>) {
         self.accountIDs = accountIDs

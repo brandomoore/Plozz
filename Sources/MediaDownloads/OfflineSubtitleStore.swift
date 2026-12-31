@@ -56,7 +56,7 @@ public enum OfflineSubtitleStore {
                 total += asset.data.count
                 guard asset.data.count <= maximumFileBytes, total <= maximumTotalBytes,
                       let format = supportedFormat(asset.format),
-                      let text = SubtitleCueParser.decodeText(asset.data),
+                      let text = SubtitleCueParser.decodeText(asset.data, language: asset.track.language),
                       !SubtitleCueParser.parseCues(text).isEmpty else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
