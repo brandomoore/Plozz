@@ -2024,7 +2024,7 @@ struct MacAppreciationCard: View {
                     Image(systemName: "star.fill").foregroundStyle(.yellow)
                 }
                 .font(.title3.weight(.semibold))
-                Text("Give it a star to let me know!")
+                Text("A star means a lot to me and helps others find the app.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -154278,6 +154278,238 @@
         }
       }
     },
+    "A star means a lot to me and helps others find the app." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "كل نجمة تعني لي الكثير وتساعد الآخرين على اكتشاف التطبيق."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Всяка звезда означава много за мен и помага на другите да открият приложението."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "একটা স্টার আমার কাছে অনেক মূল্যবান, আর এটা অন্যদের অ্যাপটা খুঁজে পেতে সাহায্য করে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Una estrella significa molt per a mi i ajuda altres persones a descobrir l’app."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hvězdička pro mě hodně znamená a pomáhá ostatním najít aplikaci."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En stjerne betyder meget for mig og hjælper andre med at finde appen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ein Stern bedeutet mir viel und hilft anderen, die App zu entdecken."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ένα αστέρι σημαίνει πολλά για μένα και βοηθά άλλους να βρουν την εφαρμογή."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Una estrella significa mucho para mí y ayuda a otros a encontrar la app."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یک ستاره برایم خیلی ارزش دارد و کمک می‌کند دیگران هم برنامه را پیدا کنند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jokainen tähti merkitsee minulle paljon ja auttaa muita löytämään sovelluksen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Une étoile compte beaucoup pour moi et aide d’autres personnes à découvrir l’app."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "כל כוכב חשוב לי מאוד ועוזר לאחרים לגלות את האפליקציה."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "एक स्टार मेरे लिए बहुत मायने रखता है और दूसरों को ऐप ढूँढने में मदद करता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zvjezdica mi puno znači i pomaže drugima da pronađu aplikaciju."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Egy csillag sokat jelent nekem, és segít, hogy mások is rátaláljanak az appra."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Setiap bintang sangat berarti bagi saya dan membantu orang lain menemukan aplikasi ini."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Una stella significa molto per me e aiuta altre persone a scoprire l’app."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "スターは私の励みになり、ほかの人がこのアプリを見つけるきっかけにもなります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "스타 하나가 제게는 큰 힘이 되고, 다른 분들이 이 앱을 발견하는 데도 도움이 돼요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Setiap bintang amat bermakna buat saya dan membantu orang lain menemui aplikasi ini."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En stjerne betyr mye for meg og hjelper andre med å finne appen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Een ster betekent veel voor me en helpt anderen de app te vinden."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gwiazdka wiele dla mnie znaczy i pomaga innym znaleźć aplikację."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uma estrela significa muito para mim e ajuda outras pessoas a encontrar o app."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O stea înseamnă mult pentru mine și îi ajută pe alții să descopere aplicația."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Звёздочка много для меня значит и помогает другим найти приложение."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hviezdička pre mňa veľa znamená a pomáha ostatným objaviť aplikáciu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zvezdica mi veliko pomeni in drugim pomaga najti aplikacijo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zvezdica mi mnogo znači i pomaže drugima da pronađu aplikaciju."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En stjärna betyder mycket för mig och hjälper andra att hitta appen."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ทุกดาวมีความหมายกับฉันมากและช่วยให้คนอื่นเจอแอปนี้ง่ายขึ้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Her yıldız benim için çok değerli ve başkalarının uygulamayı bulmasını kolaylaştırıyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Зірка багато для мене означає й допомагає іншим знайти застосунок."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ایک اسٹار میرے لیے بہت معنی رکھتا ہے اور دوسروں کو ایپ ڈھونڈنے میں مدد دیتا ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mỗi lượt gắn sao rất có ý nghĩa với mình và giúp người khác tìm thấy ứng dụng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "每一颗星对我都很重要，也能让更多人发现这款应用。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "每一顆星對我都很重要，也能讓更多人發現這款 App。"
+          }
+        }
+      }
+    },
     "A tracker record could not be read safely." : {
       "localizations" : {
         "ar" : {
