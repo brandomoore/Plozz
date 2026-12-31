@@ -45,6 +45,109 @@ class EvaluateTests(unittest.TestCase):
         log = PASSING + "Test Case '-[A.B testTwo]' started.\n"
         self.assertIn("A.B testTwo", RUNNER.evaluate(log, None)["reason"])
 
+    def test_parallel_bundle_execution_preserves_suite_order_and_runs_concurrently(self):
+        import json
+        import tempfile
+        import threading
+        import time
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            products = Path(tmp) / "Products"
+            results_dir = Path(tmp) / "Results"
+            suites = ["AlphaTests", "BetaTests", "GammaTests"]
+            for s in suites:
+                (products / f"{s}.xctest").mkdir(parents=True)
+
+            active = 0
+            peak = 0
+            guard = threading.Lock()
+
+            def fake_run_bundle(bundle, simulator, developer, log_path, silence, platform="tvos"):
+                nonlocal active, peak
+                with guard:
+                    active += 1
+                    peak = max(peak, active)
+                time.sleep(0.15)
+                log_path.write_text(PASSING, encoding="utf-8")
+                with guard:
+                    active -= 1
+                return 0
+
+            with patch.object(RUNNER, "run_bundle", side_effect=fake_run_bundle), \
+                 patch.object(RUNNER.subprocess, "run") as mock_sdk, \
+                 patch.object(RUNNER.sys, "argv", [
+                     "run-test-bundles.py", "--products", str(products),
+                     "--simulator", "SIM-UUID", "--results", str(results_dir),
+                     "--jobs", "3", *suites,
+                 ]):
+                mock_sdk.return_value.stdout = "/Applications/Xcode.app/Contents/Developer/Platforms/AppleTVSimulator.platform"
+                rc = RUNNER.main()
+
+            self.assertEqual(rc, 0)
+            self.assertGreaterEqual(peak, 2)
+            written = json.loads((results_dir / "results.json").read_text(encoding="utf-8"))
+            self.assertEqual(list(written.keys()), suites)
+            self.assertTrue(all(written[s]["passed"] for s in suites))
+
+    def test_macos_platform_runs_without_simulator_or_tvos_sdk(self):
+        import json
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            products = Path(tmp) / "Debug"
+            results_dir = Path(tmp) / "Results"
+            (products / "TraktServiceTests.xctest").mkdir(parents=True)
+            seen = []
+
+            def fake_run_bundle(bundle, simulator, developer, log_path, silence, platform="tvos"):
+                seen.append((platform, simulator, developer))
+                log_path.write_text(PASSING, encoding="utf-8")
+                return 0
+
+            with patch.object(RUNNER, "run_bundle", side_effect=fake_run_bundle), \
+                 patch.object(RUNNER.subprocess, "run") as mock_sdk, \
+                 patch.object(RUNNER.sys, "argv", [
+                     "run-test-bundles.py", "--platform", "macos",
+                     "--products", str(products), "--results", str(results_dir),
+                     "TraktServiceTests",
+                 ]):
+                rc = RUNNER.main()
+
+            self.assertEqual(rc, 0)
+            mock_sdk.assert_not_called()
+            self.assertEqual(seen, [("macos", None, None)])
+            written = json.loads((results_dir / "results.json").read_text(encoding="utf-8"))
+            self.assertTrue(written["TraktServiceTests"]["passed"])
+
+    def test_resolve_test_targets_maps_class_names_and_selectors_to_owning_targets(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tests_root = Path(tmp)
+            (tests_root / "ProviderPlexTests").mkdir()
+            (tests_root / "ProviderPlexTests/PlexVersionsRefreshTests.swift").write_text(
+                "final class PlexVersionsRefreshTests: XCTestCase {}\n", encoding="utf-8"
+            )
+            (tests_root / "ProviderJellyfinTests").mkdir()
+            (tests_root / "ProviderJellyfinTests/JellyfinVersionsWatchlistRefreshTests.swift").write_text(
+                "@Suite struct JellyfinVersionsWatchlistRefreshTests {}\n", encoding="utf-8"
+            )
+            known = ["CoreModelsTests", "ProviderPlexTests", "ProviderJellyfinTests"]
+            resolved, notes = RUNNER.resolve_test_targets(
+                [
+                    "PlexVersionsRefreshTests",
+                    "JellyfinVersionsWatchlistRefreshTests",
+                    "ProviderPlexTests/PlexVersionsRefreshTests/testFoo",
+                    "CoreModelsTests",
+                ],
+                known,
+                tests_root,
+            )
+            self.assertEqual(resolved, ["ProviderPlexTests", "ProviderJellyfinTests", "CoreModelsTests"])
+            self.assertEqual(len(notes), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

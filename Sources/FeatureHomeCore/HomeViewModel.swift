@@ -1494,7 +1494,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public func applyWatchedState(_ mutation: MediaItemMutation) {
         recommendationContext.refresh()
         var mutation = mutation
-        if let history = trackerWatchHistory, history.enabled {
+        if let history = trackerWatchHistory, history.enabled, mutation.refreshedMetadata == nil {
             guard let favorite = mutation.favorite else { return }
             mutation = MediaItemMutation(itemIDs: mutation.itemIDs, scopedItemIDs: mutation.scopedItemIDs,
                                          favorite: favorite, item: mutation.item.map(history.project), kind: mutation.kind)

@@ -786,11 +786,14 @@ struct PlaybackDetailView: View {
         [SettingsSplitRow(id: "video-upscaling", title: "Video upscaling") {
             VideoUpscalingControl(selection: $playback.settings.videoUpscaling)
                 .settingsSearchAnchor("video-upscaling")
-        }.labeledControl()] + (AppReleaseChannel.current.isBeta ? [
-            SettingsSplitRow(id: "dolby-vision-fel", title: "P7 FEL → P8.1 conversion") {
-                DolbyVisionFELConversionControl(isOn: $playback.settings.dolbyVisionFELConversion)
-            }.labeledControl()
-        ] : [])
+        }.labeledControl(),
+        SettingsSplitRow(id: "dolby-vision-profile7", title: "Dolby Vision Profile 7") {
+            DolbyVisionProfile7Control(selection: $playback.settings.dolbyVisionProfile7)
+                .settingsSearchAnchor("dolby-vision-profile7")
+        }.labeledControl(),
+        SettingsSplitRow(id: "hdr10-plus-conversion", title: "Convert HDR10+ to Dolby Vision") {
+            HDR10PlusConversionControl().settingsSearchAnchor("hdr10-plus-conversion")
+        }.labeledControl()]
     }
 
     private var advancedRows: [SettingsSplitRow] {

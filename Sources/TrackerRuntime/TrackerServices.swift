@@ -128,6 +128,7 @@ package struct TrackerServices {
               (receiver.historySyncNamespace ?? ProfileStore.defaultProfileID) == delivery.serverScope.profileID,
               receiver.playbackConnectionID == delivery.connectionID else { throw TrackerPlaybackDeliveryError.connectionChanged }
         try await receiver.reportPlayback(delivery)
+        CommunityInsights.shared.record(.trackers)
     }
 
     package var destinations: [any WatchlistDestination] {

@@ -14,6 +14,61 @@ import XCTest
 
 @MainActor
 final class NativeLibraryCardHostedTests: XCTestCase {
+    func testRefreshReplacesMountedNativePoster() async throws {
+        let server = try LibraryArtworkServer(images: ["first": artworkData(.red), "next": artworkData(.blue)])
+        defer { server.stop() }
+        let port = try await server.start()
+        let id = UUID().uuidString
+        let first = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/first/\(id)"))
+        let next = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/next/\(id)"))
+        let original = MediaItem(id: id, title: "Poster", kind: .movie, posterURL: first, sourceAccountID: "a")
+        var environment = EnvironmentValues()
+        environment.plozzCardFocusStyle = .system
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let model = AttachedStatusModel(item: original)
+        let controller = UIHostingController(rootView: SpoilerArtworkFixture(model: model))
+        window.rootViewController = controller
+        let cell = NativeTVLibraryCell(frame: CGRect(x: 400, y: 200, width: 280,
+            height: NativeTVLibraryCell.height(for: 280, environment: environment)))
+        controller.view.addSubview(cell)
+        window.makeKeyAndVisible()
+        defer {
+            cell.prepareForReuse()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        cell.configure(item: original, spoilerSettings: .default, environment: environment)
+        window.layoutIfNeeded()
+        let view = try XCTUnwrap(cell.subviews.compactMap { $0 as? NativePosterImageView }.first)
+        let poster = try XCTUnwrap(descendant(NativePosterButton.self, in: window))
+        for (step, index) in [0, nil, 0, 1, 2].enumerated() {
+            if step > 0 {
+                var fresh = original
+                if index == nil { fresh.posterURL = nil }
+                if index == 1 { server.replace("first", with: try artworkData(.green)) }
+                if index == 2 { fresh.posterURL = next }
+                RefreshedArtwork.shared.refresh(model.item, from: fresh)
+                let mutation = MediaItemMutation(itemIDs: [id], scopedItemIDs: ["a:\(id)"], refreshedMetadata: fresh)
+                mutation.post()
+                model.item = mutation.applied(to: model.item)
+            }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while true {
+                if let grid = view.image, let card = poster.image, try [grid, card].allSatisfy({ image in
+                    let center = CGPoint(x: image.size.width * image.scale / 2, y: image.size.height * image.scale / 2)
+                    let channels = try pixel(image, at: center)
+                    guard let index else { return abs(Int(channels[0]) - Int(channels[1])) < 40 }
+                    return channels[index] > 180 && channels[(index + 1) % 3] < 100
+                }) { break }
+                guard ContinuousClock.now < deadline else { return XCTFail("Missing poster phase \(step): grid=\(view.image != nil), card=\(poster.image != nil)") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+    }
+
     private var savedProviders = MetadataProviderSettings.default
 
     func testLibraryCaptionsHonorHomeLibraryOverrideAcrossCardAndFocusStyles() async throws {
@@ -3428,7 +3483,11 @@ private final class LibraryFocusController: UIViewController {
 
 final class LibraryArtworkServer: @unchecked Sendable {
     private let listener: NWListener
-    private let images: [String: Data]
+    private var images: [String: Data]
+
+    func replace(_ key: String, with data: Data) {
+        queue.sync { images[key] = data }
+    }
     private let delays: [String: TimeInterval]
     private let queue = DispatchQueue(label: "NativeLibraryCardHostedTests.artwork")
     private var connections: [NWConnection] = []

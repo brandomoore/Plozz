@@ -3,6 +3,78 @@ import XCTest
 
 @MainActor
 final class CrashReportingConsentDefaultTests: XCTestCase {
+    func testShareUsageKeepsTheTotalAndOnlyCountsRecognizedShareProtocols() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
+        model.isEnabled = true
+        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
+        insights.setActive(true)
+        for scheme in ["smb", "http", "https", "nfs", "sftp", "ftp", "ftps", "unknown"] {
+            insights.source(.mediaShare, transport: MediaShareTransportKind(mediaShareScheme: scheme))
+        }
+        insights.source(.plex, transport: .webDAV)
+        let preview = try XCTUnwrap(insights.preview)
+        let batch = try JSONDecoder().decode(CommunityInsights.Batch.self, from: Data(preview.utf8))
+        XCTAssertEqual(batch.counts, ["mediaShare": 8, "smb": 1, "webDAV": 2, "nfs": 1,
+                                      "sftp": 1, "ftp": 2, "plex": 1])
+    }
+
+    func testWeeklyCountersRequirePolicyAndConsentAndClearOnRevocation() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
+        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
+        insights.setActive(true)
+        insights.record(.music)
+        model.isEnabled = true
+        let unready = CommunityInsights(defaults: defaults, ready: false) { _ in XCTFail(); return nil }
+        unready.setActive(true)
+        unready.record(.video)
+        XCTAssertNil(insights.preview)
+        for _ in 0..<25 { insights.record(.video) }
+        let preview = try XCTUnwrap(insights.preview)
+        let batch = try JSONDecoder().decode(CommunityInsights.Batch.self, from: Data(preview.utf8))
+        XCTAssertEqual(batch.counts, ["video": 20])
+        model.isEnabled = false
+        model.isEnabled = true
+        XCTAssertNil(insights.preview)
+    }
+
+    func testRolloverSendsOnlyOneClosedWeekWithoutHistoryOrIdentity() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
+        model.isEnabled = true
+        var sent: [Data] = []
+        let insights = CommunityInsights(defaults: defaults, ready: true) { sent.append($0); return nil }
+        insights.setActive(true)
+        let monday = Date(timeIntervalSince1970: 345600 + 604800 * 10)
+        insights.record(.video, now: monday.addingTimeInterval(-1))
+        XCTAssertTrue(sent.isEmpty)
+        insights.record(.music, now: monday)
+        insights.record(.music, now: monday)
+        insights.record(.live, now: monday.addingTimeInterval(604800 * 2))
+        XCTAssertEqual(sent.count, 1)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(sent.first)) as? [String: Any])
+        XCTAssertEqual(Set(payload.keys), ["week", "platform", "counts"])
+        XCTAssertEqual(payload["week"] as? Int, 9)
+        XCTAssertEqual(payload["counts"] as? [String: Int], ["video": 1])
+    }
+
+    func testAppreciationRequiresThreeSessionsAndIsConsumedOnce() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for index in 1...5 {
+            Appreciation.completedSession(defaults: defaults)
+            XCTAssertEqual(Appreciation.consume(defaults: defaults), index == 3)
+        }
+    }
+
     private final class MemoryStore: CrashReportingSettingsStoring, @unchecked Sendable {
         private var stored: CrashReportingSettings?
         init(stored: CrashReportingSettings?) { self.stored = stored }
@@ -26,6 +98,20 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
             XCTAssertTrue(model.needsConsent)
             XCTAssertFalse(model.isEnabled, "Legacy beta defaults cannot authorize reporting.")
             XCTAssertEqual(store.loadStored(), legacy, "Merely opening the prompt is not a choice.")
+        }
+    }
+
+    func testVersionOneOnlyPromptsPriorParticipantsAndNeverAuthorizesReporting() {
+        for enabled in [false, true] {
+            let previous = CrashReportingSettings(isEnabled: enabled, consentVersion: 1)
+            let store = MemoryStore(stored: previous)
+            let model = CrashReportingSettingsModel(store: store)
+            XCTAssertEqual(model.needsConsent, enabled)
+            XCTAssertEqual(model.diagnosticsHaveChanged, enabled)
+            XCTAssertFalse(model.isEnabled)
+            XCTAssertEqual(store.loadStored(), previous)
+            model.isEnabled = false
+            XCTAssertFalse(CrashReportingSettingsModel(store: store).needsConsent)
         }
     }
 

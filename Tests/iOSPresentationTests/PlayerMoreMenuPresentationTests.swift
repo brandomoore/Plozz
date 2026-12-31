@@ -153,29 +153,30 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
     func testFELOverrideAppearsOnlyWhenAvailableAndHonorsStaleMenuGuard() throws {
         let model = controls()
         let availability = PlayerMoreMenuAvailability(video: false)
-        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: availability).contains(.fel))
-        model.felConversion.isAvailable = true
-        var choices: [Bool] = []
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: availability).contains(.profile7))
+        model.profile7.isAvailable = true
+        var choices: [DolbyVisionProfile7Mode] = []
         var current = true
         var actions = PlayerMoreMenuActions()
         actions.isCurrent = { current }
-        actions.setDolbyVisionFELConversion = { choices.append($0) }
+        actions.setDolbyVisionProfile7 = { choices.append($0) }
         let menu = PlayerMoreMenu.make(
             model: model, availability: availability, locale: .init(identifier: "en"),
-            section: .fel, actions: actions
+            section: .profile7, actions: actions
         )
-        let toggle = try XCTUnwrap(menu.children.first as? UIAction)
-        XCTAssertEqual(toggle.title, "P7 FEL → P8.1 conversion")
-        XCTAssertEqual(toggle.state, .on)
-        perform(toggle)
-        XCTAssertEqual(choices, [false])
+        XCTAssertEqual(menu.title, "Dolby Vision Profile 7")
+        let modes = try XCTUnwrap(menu.children as? [UIAction])
+        XCTAssertEqual(modes.map(\.title), ["FEL Curves", "Standard", "HDR10"])
+        XCTAssertEqual(modes.map(\.state), [.on, .off, .off])
+        perform(modes[1])
+        XCTAssertEqual(choices, [.standard])
         current = false
-        perform(toggle)
-        XCTAssertEqual(choices, [false])
-        model.felConversion.isEnabled = false
+        perform(modes[2])
+        XCTAssertEqual(choices, [.standard])
+        model.profile7.selection = .standard
         let disabled = PlayerMoreMenu.make(
             model: model, availability: availability, locale: .init(identifier: "en"),
-            section: .fel, actions: actions
+            section: .profile7, actions: actions
         )
         XCTAssertEqual((disabled.children.first as? UIAction)?.state, .off)
     }

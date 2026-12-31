@@ -152,10 +152,14 @@ struct PlaybackOptionsPane: View {
                 summary: Text(model.upscaling.selection.title), open: { openScreen(.upscaling) }
             )))
         }
-        if model.felConversion.isAvailable {
-            rows.append(.init(slot: 3, title: "P7 FEL → P8.1 conversion", kind: .toggle(
-                isOn: model.felConversion.isEnabled,
-                flip: { actions.setDolbyVisionFELConversion(!model.felConversion.isEnabled) }
+        if model.profile7.isAvailable {
+            func step(_ delta: Int) {
+                let modes = DolbyVisionProfile7Mode.allCases
+                guard let index = modes.firstIndex(of: model.profile7.selection) else { return }
+                actions.setDolbyVisionProfile7(modes[(index + delta + modes.count) % modes.count])
+            }
+            rows.append(.init(slot: 3, title: "Dolby Vision Profile 7", kind: .choice(
+                value: Text(model.profile7.selection.title), prev: { step(-1) }, next: { step(1) }
             )))
         }
         if model.versions.isAvailable {

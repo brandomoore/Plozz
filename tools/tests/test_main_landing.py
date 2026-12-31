@@ -89,15 +89,16 @@ class MainLandingTests(unittest.TestCase):
         lock.assert_not_called()
         run.assert_not_called()
 
-    def test_main_push_keeps_all_localization_gates_and_inherited_lock(self):
-        with patch.object(MAIN.subprocess, "check_output", return_value=".git\n"), \
+    def test_main_push_runs_shared_preflight_without_redirecting_nested_repositories(self):
+        with patch.dict(os.environ, {"GIT_DIR": ".git"}), \
+                patch.object(MAIN.subprocess, "check_output", side_effect=[".git\n", "GIT_DIR\n"]), \
                 patch.object(MAIN.subprocess, "run") as run:
             MAIN.pre_push(self.root, "refs/heads/feature a refs/heads/main b\n")
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(len(commands), 4)
-        self.assertEqual(commands[0], [sys.executable, "tools/testflight-resolutions.py", "--lint", "b", "a"])
-        self.assertEqual(commands[1], ["tools/l10n-guard.sh"])
-        self.assertIn("--validate-only", commands[2])
-        self.assertNotIn("--reuse-if-unchanged", commands[2])
-        self.assertIn("--check-snapshot", commands[3])
+        self.assertEqual(commands, [
+            [sys.executable, "tools/testflight-resolutions.py", "--lint", "b", "a"],
+            ["tools/check.sh", "--ci"],
+        ])
+        self.assertNotIn("GIT_DIR", run.call_args.kwargs["env"])
+        self.assertNotIn("PLOZZ_MAIN_LANDING_FD", run.call_args.kwargs["env"])
         self.assertTrue(all(call.kwargs["pass_fds"] for call in run.call_args_list))

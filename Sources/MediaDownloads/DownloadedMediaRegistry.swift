@@ -405,6 +405,7 @@ public actor DownloadedMediaRegistry {
         identityKey: String, totalBytes: Int64, subtitleStatus: DownloadSubtitleStatus? = nil
     ) throws {
         guard var record = state.records[identityKey] else { return }
+        let newlyCompleted = record.status != .completed
         record.status = .completed
         record.bytesDownloaded = totalBytes
         record.totalBytes = totalBytes
@@ -415,6 +416,9 @@ public actor DownloadedMediaRegistry {
         record.updatedAt = Date()
         lastProgressPersistence[identityKey] = nil
         try persist(record)
+        if newlyCompleted {
+            Task { @MainActor in CommunityInsights.shared.record(.downloads) }
+        }
     }
 
     public func setSubtitleStatus(identityKey: String, _ status: DownloadSubtitleStatus) throws {

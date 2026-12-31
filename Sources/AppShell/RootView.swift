@@ -623,7 +623,7 @@ public struct RootView: View {
                         launchView
                             .background { AppBackground(palette: resolvedPalette) }
                     } else if needsDiagnosticConsent {
-                        CrashReportingConsentView { enabled in
+                        CrashReportingConsentView(changed: appState.crashReportingModel.diagnosticsHaveChanged) { enabled in
                             appState.crashReportingModel.isEnabled = enabled
                         }
                     } else if appState.syncSetup.needsOnboardingChoice {

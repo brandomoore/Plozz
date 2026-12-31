@@ -6,6 +6,7 @@ import AVFoundation
 import os
 import XCTest
 @testable import EnginePlozzigen
+import EngineTransport
 @testable import TestSupportNetworking
 
 final class AetherReleaseIntegrationTests: XCTestCase {
@@ -39,7 +40,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         defer { engine.stop() }
         engine.configureLiveOutput(.init(isAudible: false))
 
-        // Identical AAC in two containers isolates native playback from local decoding.
+        // Live MP4 requires fragments. Both containers carry the same AAC packets.
         for ext in ["m4a", "mka"] {
             let file = try XCTUnwrap(Bundle.module.url(forResource: "radio-boost", withExtension: ext, subdirectory: "Fixtures"))
             let audio = try Data(contentsOf: file)
@@ -676,21 +677,24 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                           startPosition: 0)
         let player = try XCTUnwrap(native.underlyingPlayer)
         let item = try XCTUnwrap(player.currentItem)
-        try await waitForAudio { native.capabilities.contains(.volumeBoost) }
+        try await waitForAudio { native.audioTracks.count == 2 }
         let group = try await item.asset.loadMediaSelectionGroup(for: .audible)
         let soundtracks = try XCTUnwrap(group)
         XCTAssertEqual(soundtracks.options.count, 2)
-        for option in soundtracks.options {
-            item.select(option, in: soundtracks)
-            try await waitForAudio { item.currentMediaSelection.selectedMediaOption(in: soundtracks) == option }
-            native.setVolumeBoost(.double, replacingSpatialAudio: false)
-            try await waitForAudio { native.volumeBoost == .double }
-            let target = option == soundtracks.defaultOption ? 9.0 : 2.0
-            let reached = await player.seek(to: CMTime(seconds: target, preferredTimescale: 48_000),
-                                            toleranceBefore: .zero, toleranceAfter: .zero)
-            XCTAssertTrue(reached)
+        for (track, option) in zip(native.audioTracks, soundtracks.options) {
+            native.selectAudioTrack(track)
             try await waitForAudio {
-                (target + 0.3..<target + 4).contains(player.currentTime().seconds) && native.volumeBoost == .double
+                native.currentAudioTrackID == track.id && native.capabilities.contains(.volumeBoost)
+                    && item.currentMediaSelection.selectedMediaOption(in: soundtracks) == option
+            }
+            native.setVolumeBoost(.double, replacingSpatialAudio: false)
+            try await waitForAudio { player.timeControlStatus == .playing && native.volumeBoost == .double }
+            let target = option == soundtracks.defaultOption ? 9.0 : 2.0
+            await native.seek(to: target)
+            let landed = player.currentTime().seconds
+            XCTAssertEqual(landed, target, accuracy: 1, "Native HLS seeks allow one second of tolerance")
+            try await waitForAudio {
+                (landed + 0.3..<landed + 4).contains(player.currentTime().seconds) && native.volumeBoost == .double
             }
             XCTAssertEqual(item.currentMediaSelection.selectedMediaOption(in: soundtracks), option)
             XCTAssertTrue(player.currentItem === item && player.isMuted)
@@ -1744,15 +1748,26 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         }
     }
 
-    func testFELConversionRequiresHostOptInAndPreservesMELWhenOff() {
+    func testProfile7ModesAreIndependentOfHDR10PlusConversion() {
         XCTAssertTrue(AetherEngine.OptionalComponent.dolbyVisionFelCurves.isBuiltIn)
-        let enabled = PlozzigenVideoEngine.onDemandLoadOptions(dolbyVisionFELConversion: true)
-        XCTAssertEqual(enabled.dolbyVisionHandling, .profile7KnownLayers)
-        XCTAssertTrue(enabled.foldsDolbyVisionFEL)
-        XCTAssertFalse(enabled.preferDualLayerDolbyVision)
-        let disabled = PlozzigenVideoEngine.onDemandLoadOptions(dolbyVisionFELConversion: false)
-        XCTAssertEqual(disabled.dolbyVisionHandling, .profile7MELOnly)
-        XCTAssertFalse(disabled.foldsDolbyVisionFEL)
+        XCTAssertFalse(AetherEngine.OptionalComponent.dualLayerDolbyVision.isBuiltIn)
+        var options = PlozzigenVideoEngine.onDemandLoadOptions()
+        for convert in [true, false] {
+            for mode in DolbyVisionProfile7Mode.allCases {
+                options.applyDolbyVision(mode, convertHDR10Plus: convert)
+                XCTAssertEqual(options.convertsHDR10PlusToDolbyVision, convert)
+                XCTAssertEqual(options.foldsDolbyVisionFEL, mode == .felCurves)
+                XCTAssertFalse(options.preferDualLayerDolbyVision)
+                switch mode {
+                case .felCurves: XCTAssertEqual(options.dolbyVisionHandling, .profile7KnownLayers)
+                case .standard: XCTAssertEqual(options.dolbyVisionHandling, .automatic)
+                case .hdr10: XCTAssertEqual(options.dolbyVisionHandling, .baseLayerOnlyForProfile7)
+                }
+            }
+        }
+        options.audioBitstreamPassthroughCodecs = [.ac3]
+        options.applyDolbyVision(.standard, convertHDR10Plus: true)
+        XCTAssertFalse(options.convertsHDR10PlusToDolbyVision)
     }
 
     @MainActor
@@ -1763,10 +1778,10 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             item: MediaItem(id: "fel", title: "FEL fixture", kind: .movie),
             streamURL: URL(string: "https://media.example/movie.mkv")!
         )
-        request.dolbyVisionFELConversion = true
+        request.dolbyVisionProfile7 = .felCurves
         XCTAssertTrue(engine.onDemandLoadOptions(for: request).foldsDolbyVisionFEL)
         request.externalAudioURL = URL(string: "https://media.example/audio.m4a")!
-        XCTAssertFalse(PlozzigenVideoEngine.supportsFELConversion(for: request))
+        XCTAssertFalse(request.supportsDolbyVisionConversion)
         XCTAssertFalse(engine.onDemandLoadOptions(for: request).foldsDolbyVisionFEL)
         request.externalAudioURL = nil
         request.suppressOrdinaryWatchReporting = true
@@ -1807,7 +1822,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testResolvedEngineAndSourceCreditIdentifyPinnedReleaseIntegration() throws {
-        XCTAssertEqual(AetherEngine.version, "7.84.0")
+        XCTAssertEqual(AetherEngine.version, "8.0.0")
         XCTAssertTrue(PlozzigenVideoEngine.onDemandLoadOptions().readsContainerAttachmentsAtOpen)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).readsContainerAttachmentsAtOpen)
         let credit = try XCTUnwrap(PlozzAttributions.entries.first { $0.title == "AetherEngine" })

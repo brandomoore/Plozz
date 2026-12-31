@@ -259,8 +259,8 @@ final class PublicMetaDBLiveTVTests: XCTestCase {
         XCTAssertNil(url.query)
         XCTAssertFalse(user.isEmpty)
 
-        if app.buttons["Don't Share"].waitForExistence(timeout: 3) {
-            try PublicMetaDBLiveNavigation.select(app.buttons["Don't Share"], moving: .right)
+        if app.buttons["diagnostics-consent-decline"].waitForExistence(timeout: 3) {
+            try PublicMetaDBLiveNavigation.select(app.buttons["diagnostics-consent-decline"], moving: .right)
         }
         XCTAssertTrue(app.buttons["Emby"].waitForExistence(timeout: 10))
         try PublicMetaDBLiveNavigation.select(app.buttons["Emby"], moving: .down)
@@ -356,8 +356,8 @@ final class PublicMetaDBLiveTVTests: XCTestCase {
     }
 
     func testSavedConnectionAfterRelaunch() throws {
-        if app.buttons["Don't Share"].waitForExistence(timeout: 3) {
-            try PublicMetaDBLiveNavigation.select(app.buttons["Don't Share"], moving: .right)
+        if app.buttons["diagnostics-consent-decline"].waitForExistence(timeout: 3) {
+            try PublicMetaDBLiveNavigation.select(app.buttons["diagnostics-consent-decline"], moving: .right)
         }
         try PublicMetaDBLiveNavigation.openSettings(in: app)
         try assertConnected()

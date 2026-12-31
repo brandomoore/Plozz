@@ -162,6 +162,21 @@ final class WatchlistArtworkBatchTests: XCTestCase {
         }
     }
 
+    func testSharedServerArtworkUsesTheAccountTokenExceptForAPendingHomeUser() async throws {
+        let host = try await UniversalWatchlistHostDouble(plexAccountToken: "ACCOUNT-TOKEN")
+        let url = URL(string: "https://discover.provider.plex.tv/library/metadata/title/thumb/1")!
+        let item = MediaItem(id: "title", title: "Title", kind: .movie, posterURL: url, sourceAccountID: "acct")
+
+        let signed = try XCTUnwrap(host.rehydratedPersistedArtwork([item]).first?.posterURL)
+        XCTAssertTrue(signed.absoluteString.contains("ACCOUNT-TOKEN"))
+
+        host.profiles.update(host.profiles.activeProfile.settingHomeUserBinding(
+            .init(homeUserID: "child", name: "Child", requiresPIN: true), forPlexAccount: "acct"
+        ))
+        let pending = try XCTUnwrap(host.rehydratedPersistedArtwork([item]).first?.posterURL)
+        XCTAssertFalse(pending.absoluteString.contains("TOKEN"))
+    }
+
     func testLaterBatchUsesChangedDiscoverCredentialsAndPreservesDuplicateCredits() async throws {
         let host = try await UniversalWatchlistHostDouble()
         let url = URL(string: "https://discover.provider.plex.tv/library/metadata/person/thumb/1")!

@@ -157,14 +157,17 @@ final class MacContinueWatchingActionTests: XCTestCase {
             let root = try library(kind, http: http)
             defer { root.deactivate() }
             let item = MediaItem(id: "42", title: "Show", kind: .series, sourceAccountID: root.account.id)
-            let path = kind == .plex ? "/library/metadata/42/refresh" : "/Items/42/Refresh"
-            http.stub(pathSuffix: path, json: "{}")
+            let path = kind == .plex ? "/library/metadata/42" : kind == .emby ? "/Users/viewer/Items/42" : "/Users/viewer/Items"
+            let record = #"{"Id":"42","Type":"Series","Name":"Updated"}"#
+            http.stub(pathSuffix: path, json: kind == .plex
+                ? #"{"MediaContainer":{"Metadata":[{"ratingKey":"42","type":"show","title":"Updated"}]}}"#
+                : kind == .emby ? record : #"{"Items":[\#(record)]}"#)
             var current = true
             let target = try XCTUnwrap(MacProviderActionTarget(item: item, root: root) { current })
             let revision = root.revision
             XCTAssertEqual(target.actions, [.refreshMetadata])
             try await target.perform(.refreshMetadata) { true }
-            XCTAssertEqual(root.revision, revision, "Queueing a refresh is not completion")
+            XCTAssertNotEqual(root.revision, revision)
             do {
                 try await target.perform(.refreshMetadata) { false }
                 XCTFail("A revoked grant refreshed the title")
@@ -180,7 +183,7 @@ final class MacContinueWatchingActionTests: XCTestCase {
             external.locallyValidatedPlayableSource = false
             XCTAssertNil(MacProviderActionTarget(item: external, root: root) { true })
             XCTAssertEqual(http.sentPaths, [path])
-            XCTAssertEqual(http.sentMethods, [kind == .plex ? .put : .post])
+            XCTAssertEqual(http.sentMethods, [.get])
         }
     }
 

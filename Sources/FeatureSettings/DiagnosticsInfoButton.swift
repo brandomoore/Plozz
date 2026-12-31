@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import CoreUI
+import CoreModels
 import SwiftUI
 
 public struct DiagnosticsInfoButton: View {
@@ -21,7 +22,7 @@ public struct DiagnosticsInfoButton: View {
     }
 }
 
-private struct DiagnosticsInformationView: View {
+struct DiagnosticsInformationView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -32,11 +33,21 @@ private struct DiagnosticsInformationView: View {
                         Text("Automatic Reports").font(.headline)
                         Text(SettingsCopy.automaticDiagnostics)
                         Text(SettingsCopy.automaticDiagnosticsExclusions)
-                        Text("Sharing is optional. Change anytime in Settings > Help & Diagnostics.")
+                        Text(SettingsCopy.sharingChoice)
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Manual Reports").font(.headline)
                         Text(SettingsCopy.manualDiagnostics)
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Community Insights").font(.headline)
+                        Text(SettingsCopy.publicInsights)
+                        Text(SettingsCopy.weeklyCounts)
+                        if let preview = CommunityInsights.shared.preview {
+                            Text(verbatim: preview).font(.body.monospaced())
+                        } else {
+                            Text(SettingsCopy.emptyCounts)
+                        }
                     }
                     PrivacyPolicyLink()
                         .plozzActionButton(role: .secondary)

@@ -46,21 +46,21 @@ release_plozz_project_lock() {
   exec 4>&-
 }
 
-# Ordinary builds can read an existing project concurrently. Generation and
-# package scheme discovery mutate the same project even across platforms.
+plozz_debug_project_current() {
+  [[ -f Plozz.xcodeproj/project.pbxproj ]] &&
+    { [[ ! -f Package.resolved ]] || cmp -s Package.resolved Plozz.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved; }
+}
+
 prepare_plozz_debug_project() {
   local lane="$1" regen="${2:-0}"
-  if [[ "$regen" == 1 || ! -f Plozz.xcodeproj/project.pbxproj ]]; then
-    lock_plozz_build "$lane" write
-    if [[ "$regen" == 1 || ! -f Plozz.xcodeproj/project.pbxproj ]]; then
-      tools/generate-project.sh
-    fi
-  else
+  if [[ "$regen" != 1 ]] && plozz_debug_project_current; then
     lock_plozz_build "$lane" read
-    if [[ ! -f Plozz.xcodeproj/project.pbxproj ]]; then
-      echo "Xcode project disappeared while waiting for a build lock" >&2
-      return 75
-    fi
+    if plozz_debug_project_current; then return 0; fi
+    release_plozz_project_lock
+  fi
+  lock_plozz_build "$lane" write
+  if [[ "$regen" == 1 ]] || ! plozz_debug_project_current; then
+    tools/generate-project.sh
   fi
 }
 

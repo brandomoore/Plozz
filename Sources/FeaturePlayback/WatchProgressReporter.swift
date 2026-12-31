@@ -26,11 +26,14 @@ final class WatchProgressReporter {
     private let trackerSessionID = UUID()
     private var trackerStartedAt: Date?
     private var duration = WatchProgressDuration()
+    private let now: () -> Date
 
     private var checkpointTask: Task<Void, Never>?
     private var lastCheckpointPosition: TimeInterval = 0
 
     private var hasEnqueuedPlaybackStart = false
+    private var lastActivity: (date: Date, position: TimeInterval)?
+    private(set) var wasPlayedElsewhere = false
     private var pendingPlaybackStateReport: Bool?
     private var isEndingSession = false
     private var reportTail: Task<Void, Never>?
@@ -62,7 +65,8 @@ final class WatchProgressReporter {
         checkpointInterval: TimeInterval,
         scrobblesLibraryItem: Bool = true,
         onCheckpoint: @escaping @Sendable (_ position: TimeInterval, _ watchedPercent: Double) -> Void,
-        onTrackerPlayback: @escaping @Sendable (TrackerPlaybackSample) -> Void = { _ in }
+        onTrackerPlayback: @escaping @Sendable (TrackerPlaybackSample) -> Void = { _ in },
+        now: @escaping () -> Date = Date.init
     ) {
         self.host = host
         self.provider = provider
@@ -72,6 +76,7 @@ final class WatchProgressReporter {
         self.scrobblesLibraryItem = scrobblesLibraryItem
         self.onCheckpoint = onCheckpoint
         self.onTrackerPlayback = onTrackerPlayback
+        self.now = now
     }
 
     // MARK: - Reporting
@@ -125,9 +130,8 @@ final class WatchProgressReporter {
         if event == .start, trackerStartedAt == nil { trackerStartedAt = Date() }
         captureTrackerDuration()
         let position = positionOverride ?? host.reporterEngineCurrentTime
-        if event == .stop, scrobble {
-            emitTrackerSample(item: request.item, position: position, isFinal: true)
-        }
+        let finalSample = event == .stop && scrobble
+            ? trackerSample(item: request.item, position: position, isFinal: true) : nil
         let knownDuration = WatchProgressMath.knownDuration(
             engineDuration: durationOverride ?? 0,
             controlsDuration: knownPlaybackDuration() ?? 0,
@@ -150,6 +154,13 @@ final class WatchProgressReporter {
                 && !request.item.isExtra && !request.item.isTrailer && !request.item.isYouTubeTrailer,
             permitsSourceHistory: provider.trackerWatchHistory?.enabled != true
         )
+        let idleSince = event == .stop && report.permitsSourceHistory && percent < PlaybackProgress.finishedThreshold
+            ? lastActivity.flatMap { abs($0.position - position) < 5 ? $0.date : nil } : nil
+        let checksOtherDevices = idleSince.map {
+            now().timeIntervalSince($0) >= type(of: provider).playedElsewhereAllowance
+        } ?? false
+        if event != .stop { lastActivity = (now(), position) }
+        if let finalSample, !checksOtherDevices, !wasPlayedElsewhere { onTrackerPlayback(finalSample) }
         if event == .progress, let pendingProgress {
             pendingProgress.entry.report = report
             return pendingProgress.task
@@ -159,6 +170,7 @@ final class WatchProgressReporter {
         let previous = reportTail
         let provider = provider
         let scrobbler = scrobbler
+        let onTrackerPlayback = onTrackerPlayback
         // Capture the request and timing before waiting for the previous report, or an
         // engine swap can attribute the event to a different request.
         let task = Task { [weak self] in
@@ -176,6 +188,13 @@ final class WatchProgressReporter {
             }
             let progress = delivery.progress
             let event = delivery.event
+            if checksOtherDevices, let idleSince, self?.wasPlayedElsewhere == false {
+                let playedElsewhere = await provider.wasPlayedElsewhere(itemID: progress.itemID, since: idleSince)
+                self?.wasPlayedElsewhere = playedElsewhere
+                if let finalSample, !playedElsewhere { onTrackerPlayback(finalSample) }
+            }
+            let playedElsewhere = event == .stop && self?.wasPlayedElsewhere == true
+            if playedElsewhere { HandoffDiagnostics.emit("session STOP_SKIPPED reason=played-elsewhere") }
             HandoffDiagnostics.emit(
                 "session REPORT_INTENT origin=watch-progress provider=\(provider.kind.rawValue)"
                     + " item=\(HandoffDiagnostics.correlationID(progress.itemID))"
@@ -183,7 +202,8 @@ final class WatchProgressReporter {
             )
             do {
                 try await provider.reportVideoPlayback(
-                    progress, event: event, permitsSourceHistory: delivery.permitsSourceHistory
+                    progress, event: event,
+                    permitsSourceHistory: delivery.permitsSourceHistory && !playedElsewhere
                 )
             } catch {
                 if event == .stop {
@@ -192,7 +212,7 @@ final class WatchProgressReporter {
                     PlozzLog.playback.debug("Progress report failed (non-fatal)")
                 }
             }
-            if delivery.scrobble {
+            if delivery.scrobble, !playedElsewhere {
                 await scrobbler.scrobble(item: delivery.item, progress: delivery.percent, event: event)
                 if event == .stop { provider.trackerWatchHistory?.requestRefresh() }
             }
@@ -209,6 +229,10 @@ final class WatchProgressReporter {
     }
 
     func reportStart(isPaused: Bool, positionOverride: TimeInterval?) async {
+        if wasPlayedElsewhere {
+            guard !isPaused else { return }
+            wasPlayedElsewhere = false
+        }
         guard let start = enqueueReport(
             event: .start, isPaused: isPaused, positionOverride: positionOverride
         ) else { return }
@@ -227,7 +251,12 @@ final class WatchProgressReporter {
 
     func reportStateChange(paused: Bool) {
         guard !isEndingSession else { return }
-        if hasEnqueuedPlaybackStart {
+        if wasPlayedElsewhere {
+            guard !paused else { return }
+            wasPlayedElsewhere = false
+            hasEnqueuedPlaybackStart = true
+            enqueueReport(event: .start, isPaused: false)
+        } else if hasEnqueuedPlaybackStart {
             enqueueReport(event: paused ? .pause : .unpause, isPaused: paused)
         } else {
             pendingPlaybackStateReport = paused
@@ -277,32 +306,35 @@ final class WatchProgressReporter {
 
     func emitCheckpoint(includingPaused: Bool = false) {
         guard let host, let request = host.reporterRequest,
-              !isEndingSession,
+              !isEndingSession, !wasPlayedElsewhere,
               !request.suppressOrdinaryWatchReporting,
               includingPaused || !host.reporterEngineIsPaused else { return }
         let position = host.reporterResumePosition
         guard position > 1, abs(position - lastCheckpointPosition) >= 1 else { return }
         lastCheckpointPosition = position
         onCheckpoint(position, watchedPercent(at: position))
-        emitTrackerSample(item: request.item, position: position, isFinal: false)
+        if let sample = trackerSample(item: request.item, position: position, isFinal: false) {
+            onTrackerPlayback(sample)
+        }
     }
 
     private func captureTrackerDuration() {
         duration.capture(engineDuration: host?.reporterEngineDuration, request: host?.reporterRequest)
     }
 
-    private func emitTrackerSample(item: MediaItem, position: TimeInterval, isFinal: Bool) {
+    private func trackerSample(item: MediaItem, position: TimeInterval, isFinal: Bool) -> TrackerPlaybackSample? {
         captureTrackerDuration()
         guard scrobblesLibraryItem, !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer,
               item.kind == .movie || item.kind == .episode,
-              let trackerStartedAt, let trackerDuration = duration.measured, position > 1 else { return }
+              let trackerStartedAt, let trackerDuration = duration.measured, position > 1 else { return nil }
         do {
-            onTrackerPlayback(try TrackerPlaybackSample(
+            return try TrackerPlaybackSample(
                 sessionID: trackerSessionID, startedAt: trackerStartedAt, item: item,
                 position: position, duration: trackerDuration, isFinal: isFinal
-            ))
+            )
         } catch {
             PlozzLog.playback.error("Invalid player-clock evidence could not be queued for tracker reporting")
+            return nil
         }
     }
 

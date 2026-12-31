@@ -285,11 +285,11 @@ public final class SkipSegmentsModel {
 @MainActor
 @Observable
 public final class PlayerControlsModel {
-    public struct FELConversionState {
+    public struct Profile7State {
         public var isAvailable = false
-        public var isEnabled = PlaybackSettings.default.dolbyVisionFELConversion
+        public var selection = PlaybackSettings.default.dolbyVisionProfile7
     }
-    public var felConversion = FELConversionState()
+    public var profile7 = Profile7State()
     public var artworkPolicy = ArtworkPresentationPolicy(area: .playback)
     @ObservationIgnored weak var cinemaSession: CinemaPreviewSession?
     // MARK: Live playback (written by the view model)

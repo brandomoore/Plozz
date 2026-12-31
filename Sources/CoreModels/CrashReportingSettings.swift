@@ -70,10 +70,12 @@ package final class InstallChannel: Sendable {
 /// Only current, app-wide consent authorizes crash reporting. A legacy preference or profile
 /// selection cannot grant consent.
 public struct CrashReportingSettings: Codable, Equatable, Sendable {
-    public static let currentConsentVersion = 1
+    public static let currentConsentVersion = 2
 
     public var isEnabled: Bool
     public let consentVersion: Int?
+
+    public var authorizesSharing: Bool { isEnabled && consentVersion == Self.currentConsentVersion }
 
     public init(isEnabled: Bool = false, consentVersion: Int? = nil) {
         self.isEnabled = isEnabled
@@ -107,6 +109,11 @@ public final class CrashReportingSettingsStore: CrashReportingSettingsStoring, @
         loadStored() ?? .default
     }
 
+    @MainActor
+    fileprivate func clearInsights() {
+        CommunityInsights.revoke(in: defaults)
+    }
+
     public func loadStored() -> CrashReportingSettings? {
         guard let data = defaults.data(forKey: key),
               let settings = try? JSONDecoder().decode(CrashReportingSettings.self, from: data) else {
@@ -127,18 +134,26 @@ public final class CrashReportingSettingsStore: CrashReportingSettingsStoring, @
 public final class CrashReportingSettingsModel {
     public private(set) var settings: CrashReportingSettings
 
+    public var diagnosticsHaveChanged: Bool {
+        settings.consentVersion == 1 && settings.isEnabled
+    }
+
     public var needsConsent: Bool {
-        settings.consentVersion != CrashReportingSettings.currentConsentVersion
+        if settings.consentVersion == 1 { return diagnosticsHaveChanged }
+        return settings.consentVersion != CrashReportingSettings.currentConsentVersion
     }
 
     public var isEnabled: Bool {
-        get { !needsConsent && settings.isEnabled }
+        get { settings.authorizesSharing }
         set {
             settings = CrashReportingSettings(
                 isEnabled: newValue,
                 consentVersion: CrashReportingSettings.currentConsentVersion
             )
             store.save(settings)
+            if !newValue, let store = store as? CrashReportingSettingsStore {
+                store.clearInsights()
+            }
         }
     }
 

@@ -173,6 +173,35 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 
+    def test_button_coverage_follows_the_title_not_its_decoration(self):
+        def inventory(label):
+            return self.parse(f'''
+                struct Settings: View {{
+                    var body: some View {{
+                        Button {{ open() }} label: {{ {label} }}
+                    }}
+                }}
+            ''')
+        policy = {"roots": ["Settings"], "directories": [], "traversable_directories": [],
+                  "exclusions": {'Sources/Settings.swift|Settings|body|Button|account.name':
+                                 {"reason": "Open account details", "count": 1}}}
+        for label in ('Text(verbatim: account.name)',
+                      'SettingsRowLabel(title: account.name, secondary: { Text("Online") })',
+                      'HStack { Text(account.name).bold(); if connected { Image(systemName: "checkmark") } }'):
+            self.assertEqual(GUARD.check(inventory(label), policy), [])
+        for label in ('Text("Delete account")', 'Text(account.name); Toggle("Sync", isOn: $sync)'):
+            self.assertTrue(any("unregistered" in e for e in GUARD.check(inventory(label), policy)))
+
+    def test_same_title_cannot_move_from_confirmation_to_direct_action(self):
+        def buttons(content):
+            item, = self.parse('struct Settings: View { var body: some View { ' + content + ' } }')
+            return [GUARD.control_key(item, c) for c in item["controls"]]
+        trigger = 'Button("Remove") { confirm = true }'
+        action = 'Button("Remove") { remove() }'
+        keys = buttons(trigger + '.confirmationDialog("Remove?", isPresented: $confirm) { ' + action + ' }')
+        self.assertEqual(len(set(keys)), 2)
+        self.assertNotEqual(keys, buttons(trigger + '; ' + action))
+
     def test_nested_menu_preferences_are_not_skipped(self):
         inventory = self.parse('''
             struct Settings: View {
@@ -312,6 +341,7 @@ class RepositoryCoverageTests(unittest.TestCase):
         errors = GUARD.check(self.inventory, self.policy)
         if errors:
             self.fail("\n".join(errors))
+        print(f"Settings search coverage: {len(GUARD.discover(self.inventory, self.policy))} source components checked")
 
     def test_tracker_preferences_require_account_row_anchors(self):
         account = next(item for item in self.inventory if item["name"] == "TrackerActivationRow")

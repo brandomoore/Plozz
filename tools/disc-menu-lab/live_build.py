@@ -110,9 +110,9 @@ def build(lab, configuration, *, region, simulator=False):
     shutil.copy2(source / "COPYING", licenses / "libbluray.txt")
     shutil.copy2(source / "contrib/libudfread/COPYING", licenses / "libudfread.txt")
     checkouts = ROOT / ".build/package-workspaces/disc-menu-player/checkouts"
-    for package in ("AetherEngine", "FFmpegBuild", "LibDovi"):
+    for package in ("AetherEngine", "FFmpegBuild-SPM", "LibDovi"):
         shutil.copy2(checkouts / package / "LICENSE", licenses / f"{package}.txt")
-    shutil.copytree(checkouts / "FFmpegBuild/LICENSES", licenses / "multimedia")
+    shutil.copytree(checkouts / "FFmpegBuild-SPM/LICENSES", licenses / "multimedia")
     jdk_source = WORK / jdk_builds[0].name.replace(f"-{variant}-build", "-tvos-source")
     shutil.copy2(jdk_source / "src/java.desktop/share/legal/freetype.md", licenses)
     for name in ("LICENSE", "ADDITIONAL_LICENSE_INFO", "ASSEMBLY_EXCEPTION"):

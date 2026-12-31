@@ -3681,8 +3681,4 @@ extension JellyfinProvider: WatchlistProviding {
 
 // MARK: - Metadata refresh
 
-extension JellyfinProvider: MetadataRefreshing {
-    public func refreshMetadata(itemID: String) async throws {
-        try await client.refreshMetadata(itemID: itemID)
-    }
-}
+extension JellyfinProvider: MetadataRefreshing {}

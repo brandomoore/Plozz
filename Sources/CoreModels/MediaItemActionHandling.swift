@@ -109,6 +109,7 @@ public struct MediaItemMutation: Sendable, Equatable {
     public let kind: MediaItemKind?
     public let refreshContinueWatching: Bool
     public let refreshEpisodeCounts: Bool
+    public let refreshedMetadata: MediaItem?
 
     public init(
         itemIDs: Set<String>,
@@ -122,7 +123,8 @@ public struct MediaItemMutation: Sendable, Equatable {
         item: MediaItem? = nil,
         kind: MediaItemKind? = nil,
         refreshContinueWatching: Bool = false,
-        refreshEpisodeCounts: Bool = false
+        refreshEpisodeCounts: Bool = false,
+        refreshedMetadata: MediaItem? = nil
     ) {
         self.itemIDs = itemIDs
         self.scopedItemIDs = scopedItemIDs
@@ -136,10 +138,11 @@ public struct MediaItemMutation: Sendable, Equatable {
         self.kind = kind ?? item?.kind
         self.refreshContinueWatching = refreshContinueWatching
         self.refreshEpisodeCounts = refreshEpisodeCounts
+        self.refreshedMetadata = refreshedMetadata
     }
 
     package func allowed(by history: TrackerWatchHistory?) -> Self? {
-        guard history?.enabled == true else { return self }
+        guard history?.enabled == true, refreshedMetadata == nil else { return self }
         guard let favorite else { return nil }
         return Self(itemIDs: itemIDs, scopedItemIDs: scopedItemIDs, favorite: favorite, item: item, kind: kind)
     }
@@ -177,6 +180,25 @@ public struct MediaItemMutation: Sendable, Equatable {
         )
     }
 
+    @MainActor
+    public static func postContinueWatchingRefresh(accountID: String?, itemID: String, kind: MediaItemKind?) {
+        Self(itemIDs: [itemID], scopedItemIDs: accountID.map { [scopeKey($0, itemID)] } ?? [],
+             kind: kind, refreshContinueWatching: true).post()
+    }
+
+    package var reloadsServerWatchState: Bool { refreshContinueWatching && !refreshEpisodeCounts }
+
+    package func replacesWatchState(of earlier: Self) -> Bool {
+        guard !earlier.cascadesToSeasonEpisodes,
+              earlier.played != nil || earlier.resumePosition != nil || earlier.playedPercentage != nil else {
+            return false
+        }
+        if !scopedItemIDs.isEmpty, !earlier.scopedItemIDs.isEmpty {
+            return !scopedItemIDs.isDisjoint(with: earlier.scopedItemIDs)
+        }
+        return !itemIDs.isDisjoint(with: earlier.itemIDs)
+    }
+
     private enum Key {
         static let itemIDs = "itemIDs"
         static let scopedItemIDs = "scopedItemIDs"
@@ -190,6 +212,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         static let kind = "kind"
         static let refreshContinueWatching = "refreshContinueWatching"
         static let refreshEpisodeCounts = "refreshEpisodeCounts"
+        static let refreshedMetadata = "refreshedMetadata"
     }
 
     private static func scopeKey(_ accountID: String, _ itemID: String) -> String {
@@ -225,10 +248,19 @@ public struct MediaItemMutation: Sendable, Equatable {
     }
 
     public func preservesNextUp(_ item: MediaItem) -> Bool {
-        played != true && targets(item) && ContinueWatchingPolicy.preservesSuggestion(item, afterResume: resumePosition)
+        refreshedMetadata == nil && played != true && targets(item) && ContinueWatchingPolicy.preservesSuggestion(item, afterResume: resumePosition)
     }
 
     public func applied(to item: MediaItem) -> MediaItem {
+        if let fresh = refreshedMetadata {
+            guard let account = fresh.sourceAccountID, fresh.kind == item.kind,
+                  matches(accountID: account, itemID: fresh.id),
+                  matches(accountID: item.sourceAccountID, itemID: item.id)
+            else { return item }
+            var copy = item
+            copy.updateLibraryPresentation(from: fresh)
+            return copy
+        }
         guard targets(item) else {
             guard affectsEpisodeCount(in: item) else { return item }
             var copy = item
@@ -322,6 +354,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         if let kind { userInfo[Key.kind] = kind.rawValue }
         if refreshContinueWatching { userInfo[Key.refreshContinueWatching] = true }
         if refreshEpisodeCounts { userInfo[Key.refreshEpisodeCounts] = true }
+        if let refreshedMetadata { userInfo[Key.refreshedMetadata] = refreshedMetadata }
         NotificationCenter.default.post(
             name: .mediaItemDidMutate,
             object: nil,
@@ -338,7 +371,8 @@ public struct MediaItemMutation: Sendable, Equatable {
         let playedPercentage = notification.userInfo?[Key.playedPercentage] as? Double
         let refreshContinueWatching = notification.userInfo?[Key.refreshContinueWatching] as? Bool ?? false
         let refreshEpisodeCounts = notification.userInfo?[Key.refreshEpisodeCounts] as? Bool ?? false
-        guard played != nil || favorite != nil || resumePosition != nil || playedPercentage != nil
+        let refreshedMetadata = notification.userInfo?[Key.refreshedMetadata] as? MediaItem
+        guard refreshedMetadata != nil || played != nil || favorite != nil || resumePosition != nil || playedPercentage != nil
                 || refreshContinueWatching || refreshEpisodeCounts else {
             return nil
         }
@@ -354,7 +388,8 @@ public struct MediaItemMutation: Sendable, Equatable {
             item: notification.userInfo?[Key.item] as? MediaItem,
             kind: (notification.userInfo?[Key.kind] as? String).flatMap(MediaItemKind.init(rawValue:)),
             refreshContinueWatching: refreshContinueWatching,
-            refreshEpisodeCounts: refreshEpisodeCounts
+            refreshEpisodeCounts: refreshEpisodeCounts,
+            refreshedMetadata: refreshedMetadata
         )
     }
 }

@@ -6,7 +6,7 @@ import FeatureLiveTVCore
 import MediaTransportCore
 import MediaDownloads
 import ProviderIPTV
-import ProviderPlex
+@testable import ProviderPlex
 import SharedRendering
 import XCTest
 import SwiftUI
@@ -84,6 +84,25 @@ final class MacLibraryTests: XCTestCase {
         XCTAssertEqual(session.failure, "Couldn’t open your accounts.")
         XCTAssertEqual(store.loadAccounts().count, 1)
         XCTAssertFalse(try session.profiles.hasPersistedProfiles())
+    }
+
+    func testSharedPlexServerSendsTheLinkedAccountTokenToPlex() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "s", name: "Test", baseURL: try XCTUnwrap(URL(string: "https://example.invalid")), provider: .plex)
+        var login = UserSession(server: server, userID: "u1", userName: "Viewer", deviceID: "test", accessToken: "friend-server")
+        login.plexAccountToken = "friend-cloud"
+        let account = try store.registerAuthenticatedSession(login).account
+        let library = try MacLibrary(account: account, store: store, http: StubHTTPClient(), profileID: "guest",
+                                     viewer: MacViewer(profileID: "guest", defaults: defaults))
+        defer { library.deactivate() }
+        let provider = try XCTUnwrap(library.provider as? PlexProvider)
+        XCTAssertTrue(provider.session.accessToken == "friend-server")
+        let cloud = try await provider.client.resolvingAccountToken()
+        XCTAssertTrue(cloud.discoverImageURL(path: "/library/metadata/1/thumb")?.query == "X-Plex-Token=friend-cloud")
+        XCTAssertTrue(library.plexAccountToken == "friend-cloud")
     }
 
     func testFeaturedTitlesRespectProfileSourcesWatchHistoryAndLibraryScope() async throws {

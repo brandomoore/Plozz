@@ -82,8 +82,7 @@ public enum SeerProfileAuthentication {
                     if account.server.provider == .plex {
                         let token = try await plex.resolveCloudToken(for: account, expectedRevision: revision)
                         try requireCurrent()
-                        if profile.homeUserBinding(forPlexAccount: account.id) != nil, token == nil { throw AppError.unauthorized }
-                        guard let token = token ?? accounts.accountStore.token(for: account.id) else { throw AppError.unauthorized }
+                        guard let token else { throw AppError.unauthorized }
                         expectedID = profile.homeUserBinding(forPlexAccount: account.id)?.homeUserID ?? account.userID
                         result = try await auth.plex(token: token)
                     } else {

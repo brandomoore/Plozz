@@ -81,6 +81,7 @@ final class MacLibrary {
                         plexHomeUserID: plexGrant?.user.id, credentialRevision: account.credentialRevision)
     }
     private let store: AccountStore
+    var plexAccountToken: String? { store.plexAccountToken(for: account.id) }
     let shares: MacShares?
     var authorized: Bool {
         guard active, let current = store.sessionAccounts().first(where: { $0.id == account.id }) else { return false }
@@ -348,6 +349,19 @@ final class MacLibrary {
         }
     }
     var catalogRevision = UUID()
+    private var metadataUpdates: [String: (time: ContinuousClock.Instant, mutation: MediaItemMutation)] = [:]
+
+    func recordRefresh(_ mutation: MediaItemMutation) {
+        guard let fresh = mutation.refreshedMetadata, fresh.sourceAccountID == account.id else { return }
+        metadataUpdates[fresh.id] = (.now, mutation)
+    }
+
+    func refreshedItem(_ item: MediaItem, since snapshot: ContinuousClock.Instant) -> MediaItem {
+        guard let id = item.sourceAccountID, let owner = source(id), let update = owner.metadataUpdates[item.id],
+              snapshot < update.time, discoveryScope.allows(accountID: id, libraryID: item.libraryID)
+        else { return item }
+        return update.mutation.applied(to: item)
+    }
     private(set) var active = true
     private(set) var additional: [MacLibrary] = []
     private(set) var unavailableSource = false
@@ -460,8 +474,9 @@ final class MacLibrary {
                                         catalogSchedule: SeriesScheduleResolver.catalogEpisodes)
         case .plex:
             provider = PlexProvider(session: session, accountID: account.id,
-                                    credentialRevision: account.credentialRevision, trackerWatchHistory: history,
-                                    http: http, hybridEngineEnabled: true,
+                                    credentialRevision: account.credentialRevision,
+                                    cloudTokenResolver: { plexGrant?.discoverToken ?? store.plexAccountToken(for: account.id) },
+                                    trackerWatchHistory: history, http: http, hybridEngineEnabled: true,
                                     connectionRefresh: PlexProvider.connectionRefresh(for: session))
         case .silo:
             let context = ProviderResolutionContext(session: session, accountID: account.id,
@@ -501,6 +516,7 @@ final class MacLibrary {
 
     func deactivate() {
         active = false
+        metadataUpdates.removeAll()
         lastMusicLanding = nil
         feeds.retire()
         upcoming.retire()

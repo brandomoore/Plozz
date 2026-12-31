@@ -1984,16 +1984,24 @@ public final class ItemDetailViewModel {
         let targetsDetail = matchingItem.map(mutation.targets) == true
         let changesWatchState = mutation.played != nil || mutation.resumePosition != nil
             || mutation.playedPercentage != nil || mutation.cascadesToSeasonEpisodes
+        let reloadsWatchState = mutation.reloadsServerWatchState
         let pageItemID = state.value?.item.id
         let mayBelongToSeries = state.value?.item.kind == .series && mutation.item == nil
             && (mutation.kind == nil || mutation.kind == .episode || mutation.kind == .season)
-        if changesWatchState, targetsDetail || mayBelongToSeries
+        if changesWatchState || reloadsWatchState, targetsDetail || mayBelongToSeries
             || (pageItemID != nil && mutation.item?.seriesID == pageItemID)
             || state.value?.serverResumeEpisode.map(mutation.targets) == true
             || state.value?.children.contains(where: mutation.targets) == true
             || seasonStates.values.contains(where: { $0.episodes?.contains(where: mutation.targets) == true }) {
             watchChangeCount &+= 1
             seriesSelection.pendingSwitchTargetSE = nil
+            if reloadsWatchState {
+                detailWatchMutations.removeAll { mutation.replacesWatchState(of: $0.mutation) }
+                seasonWatchMutations.removeAll { mutation.replacesWatchState(of: $0) }
+                if !seasonLoadingSuspended {
+                    Task { [weak self] in await self?.refreshAfterReturn() }
+                }
+            }
         }
         if targetsDetail,
            mutation.played != nil || mutation.favorite != nil

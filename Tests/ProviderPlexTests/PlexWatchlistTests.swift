@@ -416,6 +416,78 @@ final class PlexWatchlistTests: XCTestCase {
         XCTAssertNil(unresolvedBinding)
     }
 
+    private struct AccountOnlyHTTP: HTTPClient {
+        let accountToken: String
+
+        func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            let (data, response) = try await sendRaw(endpoint, baseURL: baseURL)
+            guard response.statusCode == 200 else { throw AppError.unauthorized }
+            return (data, response)
+        }
+
+        func sendRaw(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+            let query = endpoint.queryItems.first { $0.name == "X-Plex-Token" }?.value
+            let accepted = endpoint.headers["X-Plex-Token"] == accountToken && (query == nil || query == accountToken)
+            let body: String
+            if endpoint.path.hasSuffix("/commonsensemedia") {
+                body = #"{"MediaContainer":{"CommonSenseMedia":[{"parentsNeedToKnow":"Fixture"}]}}"#
+            } else if endpoint.path.hasSuffix("/userState") {
+                body = #"{"MediaContainer":{"UserState":[{"ratingKey":"0123456789abcdef01234567","watchlistedAt":1800000000}]}}"#
+            } else {
+                body = """
+                {"MediaContainer":{"size":1,"totalSize":1,"Metadata":[
+                  {"ratingKey":"0123456789abcdef01234567","guid":"plex://movie/0123456789abcdef01234567",
+                   "type":"movie","title":"Movie","thumb":"/library/metadata/1/thumb/1"}]}}
+                """
+            }
+            return (Data(body.utf8), HTTPURLResponse(
+                url: baseURL, statusCode: accepted ? 200 : 401, httpVersion: nil, headerFields: nil
+            )!)
+        }
+    }
+
+    func testSharedServerUsesTheAccountTokenForEveryPlexAccountRequest() async throws {
+        let id = "0123456789abcdef01234567"
+        let provider = PlexProvider(
+            session: makeSession(), cloudTokenResolver: { "ACCOUNT" }, http: AccountOnlyHTTP(accountToken: "ACCOUNT")
+        )
+        let destination = try XCTUnwrap(PlexWatchlistDestination(provider: provider))
+
+        let entries = try await destination.fetchEntries()
+        XCTAssertEqual(entries.count, 1)
+        XCTAssertEqual(entries.first?.addedAt, Date(timeIntervalSince1970: 1_800_000_000))
+        let listed = try await provider.watchlist()
+        XCTAssertTrue(listed.first?.posterURL?.query?.contains("X-Plex-Token=ACCOUNT") == true)
+
+        var item = MediaItem(id: "local", title: "Movie", kind: .movie)
+        item.providerIDs["PlexGuid"] = "plex://movie/\(id)"
+        let resolved = try await destination.resolve(WatchlistMutationTarget(aliasID: MediaAliasID(), item: item)!)
+        let binding = try XCTUnwrap(resolved)
+        try await destination.apply(.present, to: binding)
+        try await destination.apply(.absent, to: binding)
+
+        let detail = try await provider.item(id: id)
+        XCTAssertTrue(detail.posterURL?.query?.contains("X-Plex-Token=ACCOUNT") == true)
+        guard case .available = try await provider.familyGuidance(for: item, accountToken: nil) else {
+            return XCTFail("Guidance needs the account token too.")
+        }
+    }
+
+    func testPendingHomeUserNeverFallsBackToTheAccountToken() async throws {
+        let provider = PlexProvider(
+            session: makeSession(), cloudTokenResolver: { "OWNER" }, http: AccountOnlyHTTP(accountToken: "OWNER")
+        )
+        let destination = try XCTUnwrap(PlexWatchlistDestination(
+            provider: provider, requiresHomeUserToken: true, discoverToken: { nil }
+        ))
+        do {
+            _ = try await destination.fetchEntries()
+            XCTFail("A pending Home user must not read the owner's Watchlist.")
+        } catch let error as WatchlistDestinationError {
+            XCTAssertEqual(error, .transient)
+        }
+    }
+
     func testHomeUserTokenChangeInvalidatesDestinationScope() throws {
         let token = MutablePlexDiscoverToken("home-user-a")
         let provider = PlexProvider(session: makeSession())
