@@ -119,6 +119,27 @@ public struct SubtitleOverlayView: View {
         .frame(width: size.width, height: size.height)
     }
 
+    static func dialogueImage(_ text: SubtitleText, style: SubtitleStyle, in bounds: CGRect,
+                              scale: CGFloat) -> (SubtitleImage, CGRect)? {
+        let line = SubtitleLineView()
+        let fill = style.textColor
+        let color = Color(.sRGB, red: fill.red, green: fill.green, blue: fill.blue, opacity: fill.alpha)
+        line.configure(StyledCueText(text: text, fontSize: baseFontSize * style.fontScale,
+                                     fillColor: color, style: style).renderedLine.configuration)
+        let measured = line.measure(maxWidth: bounds.width * 0.92)
+        guard measured.width > 0, measured.height > 0, measured.height <= bounds.height else { return nil }
+        line.bounds = CGRect(origin: .zero, size: measured)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(size: measured, format: format).image { _ in
+            line.draw(line.bounds)
+        }
+        guard let cgImage = image.cgImage else { return nil }
+        let rect = LetterboxDialogueSurface.placement(measured, in: bounds, style: style)
+        return (.init(cgImage: cgImage, normalizedRect: .zero), rect)
+    }
+
     private static let titleSafeFraction: CGFloat = 0.05
 
     @ViewBuilder
@@ -274,15 +295,19 @@ private struct LetterboxDialogueSurface: UIViewRepresentable {
         let scale = context.environment.displayScale
         let top = ceil(videoBottom * scale) / scale
         let band = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
-        let layout = SubtitlePositionLayout(verticalPosition: style.verticalPosition, verticalAnchor: .bottom,
-                                            spacing: 0, controlsFrames: [])
         UIView.performWithoutAnimation {
             surface.line.configureDialogue(line, in: band, maxWidth: size.width * 0.92) { measured in
-                CGRect(x: screen.midX + style.horizontalOffset * (size.width * 0.25) - measured.width / 2,
-                       y: layout.blockOrigin(height: measured.height, in: screen),
-                       width: measured.width, height: measured.height)
+                Self.placement(measured, in: screen, style: style)
             }
         }
+    }
+
+    static func placement(_ measured: CGSize, in screen: CGRect, style: SubtitleStyle) -> CGRect {
+        let layout = SubtitlePositionLayout(verticalPosition: style.verticalPosition, verticalAnchor: style.verticalAnchor,
+                                            spacing: 0, controlsFrames: [])
+        return CGRect(x: screen.midX + style.horizontalOffset * (screen.width * 0.25) - measured.width / 2,
+                      y: layout.blockOrigin(height: measured.height, in: screen),
+                      width: measured.width, height: measured.height)
     }
 }
 

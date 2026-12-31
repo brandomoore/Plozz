@@ -11,6 +11,60 @@ import XCTest
 
 @MainActor
 final class NativeSubtitlePresentationTests: XCTestCase {
+    func testScheduledArtworkFollowsPausedVideoThroughReplacementResizeAndClear() async throws {
+        let item = AVPlayerItem(url: try fixtureURL("glow-hd.mp4"))
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        let model = LiveSubtitleModel()
+        let window = try await mount(NativeVideoEngine(startsMuted: true), subtitles: model)
+        defer {
+            player.replaceCurrentItem(with: nil)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let surface = ScheduledASSArtworkView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        surface.bitmapLayout = .init(style: .default, videoRect: nil, activePictureRect: nil,
+                                     sourceAspectRatio: nil, controls: [])
+        window.addSubview(surface)
+        try await waitUntil { item.status == .readyToPlay && item.timebase != nil }
+        let clock = try XCTUnwrap(item.timebase)
+        let bitmap = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 20, height: 10)).image { context in
+            UIColor.green.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 20, height: 10))
+        }.cgImage)
+        func sign(_ x: Double) -> SubtitleCue {
+            .init(id: 1, start: 0, end: 10, body: .image(.init(
+                cgImage: bitmap, normalizedRect: CGRect(x: x, y: 0.2, width: 0.2, height: 0.1),
+                controlAvoidance: .fixed
+            )))
+        }
+        surface.display([sign(0.1)], at: 0, clock: .player(item))
+        let layer = try XCTUnwrap(surface.layer.sublayers?.compactMap { $0 as? AVSampleBufferDisplayLayer }.first)
+        XCTAssertTrue(layer.controlTimebase === clock)
+        func shows(_ left: Bool, _ right: Bool) -> Bool {
+            guard let pixels = layer.sampleBufferRenderer.displayedPixelBuffer(),
+                  CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return false }
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return false }
+            let row = CVPixelBufferGetHeight(pixels) / 4 * CVPixelBufferGetBytesPerRow(pixels)
+            let width = CVPixelBufferGetWidth(pixels)
+            return width == Int(surface.bounds.width * surface.traitCollection.displayScale)
+                && (base[row + (width / 5) * 4 + 3] > 128) == left
+                && (base[row + (width * 4 / 5) * 4 + 3] > 128) == right
+        }
+        try await waitUntil { shows(true, false) }
+        surface.display([sign(0.7)], at: 0, clock: .player(item))
+        surface.frame.size = CGSize(width: 480, height: 270)
+        surface.layoutIfNeeded()
+        try await waitUntil { shows(false, true) }
+        surface.display([], at: 0, clock: .player(item))
+        try await waitUntil { shows(false, false) }
+        surface.display([sign(0.1)], at: 0, clock: .player(item))
+        surface.reset()
+        XCTAssertNil(layer.superlayer)
+        XCTAssertTrue(surface.layer.sublayers?.isEmpty ?? true)
+    }
+
     func testLocalASSVideoBoundaryTiming() async throws {
         guard ProcessInfo.processInfo.environment["PLOZZ_ASS_VIDEO_TIMING_PROBE"] == "1" else {
             throw XCTSkip("Opt-in mounted video/ASS marker probe; record the screen separately for presentation timing.")

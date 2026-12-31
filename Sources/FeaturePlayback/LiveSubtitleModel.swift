@@ -26,7 +26,10 @@ public final class LiveSubtitleModel {
     /// against the playhead.
     @ObservationIgnored private var isLiveFeed = false
     @ObservationIgnored private var liveFeedPermitsTimingOffsets = true
-    @ObservationIgnored private var liveCues: [SubtitleCue] = []
+    @ObservationIgnored private var liveCues: [SubtitleCue] = [] {
+        didSet { decodedStore = nil }
+    }
+    @ObservationIgnored private var decodedStore: SubtitleCueStore?
     @ObservationIgnored private var isSecondaryLiveFeed = false
     @ObservationIgnored private var secondaryLiveCues: [SubtitleCue] = []
     @ObservationIgnored private var lastTickTime: Double = 0
@@ -60,6 +63,7 @@ public final class LiveSubtitleModel {
 
     public func loadPrimary(_ stream: SubtitleCueStream?) {
         isLiveFeed = false
+        liveCues = []
         if let stream {
             primaryTimeline = SubtitleCueTimeline(stream: stream, offset: storedOffset)
         } else {
@@ -80,6 +84,27 @@ public final class LiveSubtitleModel {
         guard isLiveFeed else { return }
         liveCues = cues
         recomputeLiveActive(at: lastTickTime)
+    }
+
+    var canScheduleDecoded: Bool {
+        permitsScheduledASSArtwork && liveFeedPermitsTimingOffsets && !hasSecondaryTrack && !liveCues.isEmpty
+    }
+
+    func decodedChanges(for pictures: [SubtitlePicture]) -> [DecodedSubtitleChange]? {
+        guard canScheduleDecoded else { return nil }
+        if decodedStore == nil { decodedStore = SubtitleCueStore(cues: liveCues) }
+        guard let decodedStore else { return nil }
+        var changes: [DecodedSubtitleChange] = []
+        for picture in pictures {
+            let active = decodedStore.active(at: picture.source, offset: storedOffset)
+            if changes.last?.cues == active { continue }
+            for cue in active {
+                if case .text(let text) = cue.body,
+                   active.count != 1 || text.layout != nil || text.rawASS != nil { return nil }
+            }
+            changes.append(.init(start: picture.presentation, cues: active))
+        }
+        return changes
     }
 
     private func recomputeLiveActive(at time: Double) {
@@ -215,14 +240,27 @@ private struct ScheduledASSArtworkSurface: UIViewRepresentable {
     }
 }
 
-/// Replacing bitmap layers every frame can make even opaque subtitle regions pulse on Apple TV.
+struct DecodedSubtitleChange: Equatable {
+    let start: Double
+    let cues: [SubtitleCue]
+}
+
 final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
     private struct Frame {
         let start: Double
         let images: [SubtitleImage]
         var rects: [CGRect]
     }
-    private var timeline: AVSynchronizedLayer?
+    private var clock: SubtitlePresentationClock?
+    private var timeline: CALayer?
+    private var sampleLayer: AVSampleBufferDisplayLayer?
+    private var canvas = SubtitleSampleCanvas()
+    private var drawing: Task<Void, Never>?
+    private var enqueuedThrough: Double?
+    private var usesFallback = false
+    private var decoded: [DecodedSubtitleChange] = []
+    private var decodedLayout: SubtitleOverlayGeometry.BitmapLayout?
+    private var decodedBounds = CGRect.zero
     private var frames: [Frame] = []
     private var slots: [CALayer] = []
     private static let maximumFrames = 64
@@ -235,23 +273,65 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
         }
     }
 
-    func display(_ cues: [CoreModels.SubtitleCue], at itemTime: Double, item: AVPlayerItem) {
+    func scheduleDecoded(_ model: LiveSubtitleModel, engine: any VideoEngine) -> Bool {
+        guard model.canScheduleDecoded, let layout = bitmapLayout, !bounds.isEmpty,
+              let clock = engine.decodedSubtitleClock, clock.timebase != nil else { return stopDecoded() }
+        let now = clock.seconds
+        let pictures = engine.decodedSubtitlePictures(from: now, through: now + 0.2)
+        guard !pictures.isEmpty, let changes = model.decodedChanges(for: pictures),
+              let first = changes.first else { return stopDecoded() }
+        if layout.style.positionReference != .screen || !layout.controls.isEmpty,
+           changes.contains(where: { $0.cues.first?.text != nil }) {
+            return stopDecoded()
+        }
+        if decoded.isEmpty, changes.count == 1, first.cues.isEmpty { return false }
+        while decoded.count > 1, decoded[1].start <= first.start { decoded.removeFirst() }
+        if decodedLayout != layout || decodedBounds != bounds || self.clock != clock
+            || decoded.first.map({ $0.start > first.start || $0.cues != first.cues }) == true
+            || !changes.dropFirst().starts(with: decoded.dropFirst()) {
+            reset()
+        }
+        for change in changes.dropFirst(decoded.count) {
+            if case .text(let text)? = change.cues.first?.body {
+                guard let line = SubtitleOverlayView.dialogueImage(text, style: layout.style, in: bounds,
+                                                                   scale: traitCollection.displayScale) else {
+                    return stopDecoded()
+                }
+                display([], at: change.start, clock: clock, line: line)
+            } else {
+                display(change.cues, at: change.start, clock: clock)
+            }
+            decoded.append(change)
+        }
+        decodedLayout = layout
+        decodedBounds = bounds
+        return true
+    }
+
+    private func stopDecoded() -> Bool {
+        if !decoded.isEmpty { reset() }
+        return false
+    }
+
+    func display(_ cues: [CoreModels.SubtitleCue], at time: Double, clock: SubtitlePresentationClock) {
+        display(cues, at: time, clock: clock, line: nil)
+    }
+
+    private func display(_ cues: [CoreModels.SubtitleCue], at itemTime: Double, clock: SubtitlePresentationClock,
+                         line: (SubtitleImage, CGRect)?) {
         guard itemTime.isFinite else { reset(); return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        if timeline?.playerItem !== item {
+        if self.clock != clock {
             reset()
-            let timeline = AVSynchronizedLayer(playerItem: item)
-            timeline.frame = bounds
-            layer.addSublayer(timeline)
-            self.timeline = timeline
+            self.clock = clock
         }
         let start = max(AVCoreAnimationBeginTimeAtZero, itemTime)
+        if let last = frames.last, last.start >= start { flushSamples() }
         while let last = frames.last, last.start >= start {
             frames.removeLast()
         }
-        pruneElapsedFrames()
         if frames.count == Self.maximumFrames {
             frames.removeLast()
         }
@@ -259,12 +339,93 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
             guard case .image(let image) = cue.body else { return nil }
             return image
         }
-        frames.append(Frame(start: start, images: images, rects: bitmapLayout?.frames(for: images, in: bounds) ?? []))
+        if let (image, rect) = line {
+            frames.append(Frame(start: start, images: [image], rects: [rect]))
+        } else {
+            frames.append(Frame(start: start, images: images, rects: bitmapLayout?.frames(for: images, in: bounds) ?? []))
+        }
+        pruneElapsedFrames()
+        if sampleLayer == nil { rebuildSlots() }
+    }
+
+    private func flushSamples() {
+        drawing?.cancel()
+        drawing = nil
+        enqueuedThrough = nil
+        sampleLayer?.sampleBufferRenderer.flush()
+    }
+
+    private func submitNext(at now: Double, clock: CMTimebase) {
+        guard !usesFallback, window != nil, !bounds.isEmpty, bitmapLayout != nil else { return }
+        if sampleLayer?.controlTimebase !== clock {
+            flushSamples()
+            sampleLayer?.removeFromSuperlayer()
+            slots.forEach { $0.removeFromSuperlayer() }
+            slots.removeAll()
+            let output = AVSampleBufferDisplayLayer()
+            output.isOpaque = false
+            output.backgroundColor = UIColor.clear.cgColor
+            output.controlTimebase = clock
+            output.frame = bounds
+            output.videoGravity = .resize
+            layer.addSublayer(output)
+            sampleLayer = output
+        }
+        guard let output = sampleLayer else { return }
+        if output.sampleBufferRenderer.status == .failed {
+            fallBackToAnimations("video renderer failed")
+            return
+        }
+        // Keep the long lookahead as cropped regions, not full 4K surfaces.
+        guard drawing == nil, let index = frames.firstIndex(where: { $0.start > (enqueuedThrough ?? -.infinity) }),
+              index < 10, frames[index].start <= now + 0.16 else { return }
+        let frame = frames[index]
+        let size = bounds.size
+        let scale = min(traitCollection.displayScale, 3840 / max(size.width, size.height),
+                        2160 / min(size.width, size.height))
+        drawing = Task(priority: .userInitiated) { [weak self, canvas] in
+            do {
+                let sample = try await canvas.makeSample(images: frame.images, rects: frame.rects,
+                                                         size: size, scale: scale, time: frame.start)
+                guard !Task.isCancelled, let self, self.sampleLayer === output else { return }
+                output.sampleBufferRenderer.enqueue(sample)
+                self.enqueuedThrough = frame.start
+                self.drawing = nil
+                self.pruneElapsedFrames()
+            } catch SubtitleSampleCanvas.Failure.busy {
+                guard !Task.isCancelled else { return }
+                self?.drawing = nil
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.fallBackToAnimations(String(describing: error))
+            }
+        }
+    }
+
+    private func fallBackToAnimations(_ reason: String) {
+        PlozzLog.playback.error("Subtitle sample presentation unavailable: \(reason)")
+        usesFallback = true
+        flushSamples()
+        sampleLayer?.removeFromSuperlayer()
+        sampleLayer = nil
         rebuildSlots()
     }
 
     private func rebuildSlots() {
-        guard let first = frames.first, let last = frames.last else { return }
+        guard let first = frames.first, let last = frames.last, let clock else { return }
+        if timeline == nil {
+            let fallback: CALayer
+            switch clock {
+            case .player(let item): fallback = AVSynchronizedLayer(playerItem: item)
+            case .software:
+                fallback = CALayer()
+                fallback.speed = 0
+                fallback.timeOffset = clock.seconds
+            }
+            fallback.frame = bounds
+            layer.addSublayer(fallback)
+            timeline = fallback
+        }
         let duration = last.start - first.start + 1
         let times = frames.map { NSNumber(value: ($0.start - first.start) / duration) }
         let count = frames.map(\.images.count).max() ?? 0
@@ -299,29 +460,48 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
     }
 
     func pruneElapsedFrames() {
-        guard frames.count > 1, let now = timeline?.playerItem?.currentTime().seconds, now.isFinite else { return }
-        while frames.count > 1, frames[1].start < now - 0.5 {
+        guard !frames.isEmpty, let clock else { return }
+        let now = clock.seconds
+        guard now.isFinite else { return }
+        if case .software = clock { timeline?.timeOffset = now }
+        while frames.count > 1, frames[1].start <= now {
             frames.removeFirst()
         }
+        if let timebase = clock.timebase { submitNext(at: now, clock: timebase) }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let timeline else { return }
+        guard decoded.isEmpty else { return }
+        guard clock != nil else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        timeline.frame = bounds
+        timeline?.frame = bounds
+        var changed = sampleLayer?.frame != bounds
+        sampleLayer?.frame = bounds
         for i in frames.indices {
-            frames[i].rects = bitmapLayout?.frames(for: frames[i].images, in: bounds) ?? []
+            let rects = bitmapLayout?.frames(for: frames[i].images, in: bounds) ?? []
+            if frames[i].rects != rects { changed = true }
+            frames[i].rects = rects
         }
-        rebuildSlots()
+        if changed { flushSamples() }
+        pruneElapsedFrames()
+        if sampleLayer == nil { rebuildSlots() }
         CATransaction.commit()
     }
 
     func reset() {
+        decoded.removeAll()
+        decodedLayout = nil
+        flushSamples()
+        usesFallback = false
+        canvas = SubtitleSampleCanvas()
+        sampleLayer?.removeFromSuperlayer()
+        sampleLayer = nil
         timeline?.removeFromSuperlayer()
-        timeline?.playerItem = nil
+        (timeline as? AVSynchronizedLayer)?.playerItem = nil
         timeline = nil
+        clock = nil
         frames.removeAll()
         slots.removeAll()
     }

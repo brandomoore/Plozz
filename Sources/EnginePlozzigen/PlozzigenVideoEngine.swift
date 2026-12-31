@@ -76,6 +76,22 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         engine.selectedDiscTitle?.subtitleClipRanges ?? [:]
     }
     public var audioTapPresentationTime: TimeInterval { engine.sourceTime }
+    public var decodedSubtitleClock: SubtitlePresentationClock? {
+        guard assDocument == nil, !engine.isLive, !engine.isSeeking, engine.hasFirstFrameReadyForDisplay,
+              engine.activeSubtitleTrackIndex != nil, !usesNativeSubtitleCues, !wantsNativeSubtitles else { return nil }
+        return pictureClock
+    }
+
+    private var pictureClock: SubtitlePresentationClock? {
+        if let clock = engine.softwarePresentationTimebase { return .software(clock) }
+        return engine.currentAVPlayer?.currentItem.map(SubtitlePresentationClock.player)
+    }
+
+    public func decodedSubtitlePictures(from start: Double, through end: Double) -> [SubtitlePicture] {
+        let pictures = engine.softwarePresentationTimebase == nil ? nativePictures : softwarePictures
+        return pictures.pictures(from: start, through: end)
+    }
+
     public var subtitlePresentationTime: TimeInterval {
         if usesNativeSubtitleCues, let time = engine.currentAVPlayer?.currentTime().seconds, time.isFinite {
             return time
@@ -2307,7 +2323,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private weak var artworkSink: (any ScheduledASSArtworkSink)?
-    private var scheduledItem: AVPlayerItem?
+    private var scheduledClock: SubtitlePresentationClock?
     private var scheduledOffset = 0.0
     #if PLOZZ_FRAME_ASS
     private var nextFrameSelection: (@MainActor ([MediaTrack]) -> Int?)?
@@ -2350,7 +2366,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public func setScheduledASSArtworkSink(_ sink: (any ScheduledASSArtworkSink)?) {
         guard artworkSink !== sink else { return }
-        if scheduledItem != nil { resetASSFrameForSeek() }
+        if scheduledClock != nil { resetASSFrameForSeek() }
         artworkSink = sink
     }
 
@@ -2384,37 +2400,39 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 assRenderer.update(document: document, events: assEvents)
             }
         }
-        let item = canSchedule && artworkSink != nil && engine.softwarePresentationTimebase == nil
-            && engine.hasFirstFrameReadyForDisplay && !engine.isSeeking
-            && engine.presentationAxisMap.itemSeconds(forSourceSeconds: presentationTime) != nil
-            ? engine.currentAVPlayer?.currentItem : nil
+        let clock = canSchedule && artworkSink != nil && engine.hasFirstFrameReadyForDisplay && !engine.isSeeking
+            && (engine.softwarePresentationTimebase != nil && !engine.isLive
+                || engine.presentationAxisMap.itemSeconds(forSourceSeconds: presentationTime) != nil)
+            ? pictureClock : nil
         let jumped = previousScheduledTime.map { presentationTime < $0 - 0.05 || presentationTime > $0 + 1 } ?? false
-        if item !== scheduledItem || (item != nil && (scheduledOffset != offset || jumped)) {
+        if clock != scheduledClock || (clock != nil && (scheduledOffset != offset || jumped)) {
             resetASSFrameForSeek()
-            scheduledItem = item
+            scheduledClock = clock
             scheduledOffset = offset
             scheduleStart = presentationTime
         }
-        previousScheduledTime = item == nil ? nil : presentationTime
-        let ahead = item == nil ? 0 : min(ASSSubtitleRenderer.scheduleLookahead, max(0, presentationTime - scheduleStart))
-        if let item, !engine.isLive,
-           let frame = nativePictures.frame(at: item.currentTime().seconds + ahead) {
-            assRenderer.tick(frame.source - offset, timing: .nativePicture(nativePictures, frame, offset: offset))
-            return
+        previousScheduledTime = clock == nil ? nil : presentationTime
+        let ahead = clock == nil ? 0 : min(ASSSubtitleRenderer.scheduleLookahead, max(0, presentationTime - scheduleStart))
+        if let clock, !engine.isLive {
+            let pictures = engine.softwarePresentationTimebase == nil ? nativePictures : softwarePictures
+            if let frame = pictures.frame(at: clock.seconds + ahead) {
+                assRenderer.tick(frame.source - offset, timing: .picture(pictures, frame, offset: offset))
+                return
+            }
         }
-        if canSchedule, item == nil, !engine.isLive, !engine.isSeeking,
+        if canSchedule, clock == nil, !engine.isLive, !engine.isSeeking,
            let timebase = engine.softwarePresentationTimebase,
            let frame = softwarePictures.frame(at: CMTimebaseGetTime(timebase).seconds) {
             assRenderer.tick(frame.source - offset, timing: .softwarePicture)
             return
         }
         assRenderer.tick(presentationTime - offset + ahead, frameRate: engine.sourceVideoFrameRate,
-                         timing: item == nil ? .immediate : .scheduled)
+                         timing: clock == nil ? .immediate : .scheduled)
     }
 
     private func resetScheduledArtwork() {
         artworkSink?.reset()
-        scheduledItem = nil
+        scheduledClock = nil
         previousScheduledTime = nil
     }
 
@@ -2467,13 +2485,16 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         assEvents = events
         assRenderer.onFrame = { [weak self] cues in
             guard let self, self.assDocument != nil, !self.wantsNativeSubtitles, self.rendersAuthoredASS else { return }
-            if let item = self.scheduledItem, let sink = self.artworkSink {
+            if let clock = self.scheduledClock, let sink = self.artworkSink {
                 guard let time = self.assRenderer.sampledTime,
-                      item === self.engine.currentAVPlayer?.currentItem,
-                      let deadline = self.assRenderer.sampledDeadline
-                        ?? self.engine.presentationAxisMap.itemSeconds(forSourceSeconds: time + self.scheduledOffset)
-                else { sink.reset(); return }
-                sink.display(cues, at: deadline, item: item)
+                      clock == self.pictureClock else { sink.reset(); return }
+                let source = time + self.scheduledOffset
+                let deadline: Double? = switch clock {
+                case .player: self.engine.presentationAxisMap.itemSeconds(forSourceSeconds: source)
+                case .software: source
+                }
+                guard let presentation = self.assRenderer.sampledDeadline ?? deadline else { sink.reset(); return }
+                sink.display(cues, at: presentation, clock: clock)
                 return
             }
             self.onSubtitleCues?(cues)

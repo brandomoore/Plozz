@@ -126,8 +126,8 @@ negotiation, watch reporting and server transcoding.
 
 For a short muted run, pass `PLOZZ_SYNC_FRAMES=1` and, for HDR styling,
 `PLOZZ_SYNC_HDR=1` to the child using the same devicectl prefix as above.
-This starts at zero, without the seek. Each `SYNC refresh` records
-the overlay's presentation-layer pixels and a **new** AVPlayer video frame's
+This starts at zero, without the seek. Each `SYNC refresh` samples the
+displayed subtitle buffer (or the overlay layer for untimed captions) and a **new** AVPlayer video frame's
 item PTS (`-1` means no new buffer). A software route with no native samples
 cannot pass this comparison.
 
@@ -168,6 +168,14 @@ center, independently of the top marker. Repeated or indistinguishable
 pictures are inconclusive. Inspect unmarked playback against a reference
 player too. Screenshots sample the whole screen, not every refresh or the HDMI signal.
 
+Screenshot runs leave the per-refresh readback off. For a short occlusion,
+set `PLOZZ_SYNC_RATE=0.25`, `PLOZZ_SYNC_FIRST_MS=29000`,
+`PLOZZ_SYNC_INTERVAL_MS=1000` and `PLOZZ_SYNC_COUNT=12` to sample around
+eight seconds into the clip. These are wall-clock requests after launch,
+not media timestamps. Find the picture itself in the reference. Capturing
+a 4K screen can take nearly a second; a shorter interval cannot force it
+to finish faster. Repeat at normal speed.
+
 For near-identical anime pictures, make a **separate 1080p SDR diagnostic
 copy** with a white box in the video itself. The white and green boxes
 should line up horizontally in every screenshot. This re-encodes the video,
@@ -177,6 +185,39 @@ so never use it as the remux, HDR or performance check.
 filter=$(python3 "$ROOT/tools/subtitle-frame-probe.py" marked.mkv --witness-filter)
 ffmpeg -i marked.mkv -map 0 -map_chapters -1 -vf "$filter" -c copy -c:v libx265 \
   -preset ultrafast -crf 15 -fps_mode:v passthrough -max_interleave_delta 0 witness.mkv
+```
+
+Serve `witness.mkv` and repeat the screenshot run. Check the new export:
+
+```sh
+python3 tools/subtitle-frame-probe.py "$RUN/frames" --witness-screens
+```
+
+Require both boxes in every frame, advancing video, matching positions and
+the requested screenshot count. The marker repeats every 28 frames; check
+the real scene as well to distinguish a whole-cycle offset.
+
+To test the bitmap decoder, replace the ASS track in the witness with
+one PGS display set per picture. Run the same two-box check.
+
+```sh
+python3 "$ROOT/tools/subtitle-frame-probe.py" witness.mkv --mark-pgs > marker.sup
+ffmpeg -i witness.mkv -i marker.sup -map 0:v:0 -map 0:a:0 -map 1:s -c copy \
+  -max_interleave_delta 0 bitmap.mkv
+```
+
+For one-picture text transitions use a default TV style and a separate SDR
+copy. Alternate narrow and wide lines against the video marker. This detects
+an odd-frame displacement, not a two-frame shift. Repeat with `-c:s webvtt`
+instead of `-c:s copy` for embedded WebVTT.
+
+```sh
+python3 "$ROOT/tools/subtitle-frame-probe.py" clip.mkv --mark-text > marker.srt
+filter=$(python3 "$ROOT/tools/subtitle-frame-probe.py" clip.mkv --witness-filter --text)
+ffmpeg -i clip.mkv -i marker.srt -map 0:v:0 -map 0:a:0 -map 1:s -vf "$filter" \
+  -c:v libx264 -c:a copy -c:s copy -fps_mode:v passthrough -max_interleave_delta 0 text.mkv
+# After capturing text.mkv:
+python3 "$ROOT/tools/subtitle-frame-probe.py" "$RUN/frames" --witness-screens --text
 ```
 
 ## Apple TV grid

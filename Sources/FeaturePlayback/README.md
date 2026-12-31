@@ -131,8 +131,10 @@ File-based subtitle timelines use elapsed playback time instead. A single
 frame can need both clocks when an embedded track and an SRT play together.
 
 For on-demand playback, Plozzigen uses the source PTS of the current video
-picture when available. Scheduled ASS samples use that picture's paired
-AVPlayer item deadline, not an estimated frame rate. Keep libass storage
+picture when available. ASS, decoded bitmaps and single, unpositioned
+dialogue lines use the picture's paired deadline on AVPlayer or the software
+renderer. A transparent sample layer shares the video timebase without
+replacing HDR video. Keep libass storage
 dimensions separate from the displayed pixel size. Verify with the
 [frame probe](../../docs/physical-device-checks.md#frame-by-frame-subtitles).
 

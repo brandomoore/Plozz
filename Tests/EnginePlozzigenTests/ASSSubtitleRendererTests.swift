@@ -15,9 +15,11 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertEqual(clock.frame(at: 2.0419)?.source, 0)
         XCTAssertEqual(clock.frame(at: 2.042)?.source, 0.042)
         XCTAssertEqual(clock.frame(at: 2.13, after: 2.042), .init(source: 0.083, presentation: 2.083))
+        XCTAssertEqual(clock.pictures(from: 2.078, through: 2.125).map(\.source), [0.042, 0.083, 0.125])
         clock.record(source: 81, presentation: 2, generation: 11)
         clock.record(source: 0.16, presentation: 2.16, generation: 10)
         XCTAssertEqual(clock.frame(at: 2.16)?.source, 81)
+        XCTAssertEqual(clock.pictures(from: 2.16, through: 2.36).map(\.source), [81])
         XCTAssertNil(clock.frame(at: 1.99))
         XCTAssertNil(clock.frame(at: 3))
     }
@@ -224,8 +226,8 @@ final class ASSSubtitleRendererTests: XCTestCase {
         for time in [0.0, 0.042, 0.083] {
             clock.record(source: time, presentation: time + 2, generation: 1)
         }
-        renderer.tick(0, timing: .nativePicture(clock, try XCTUnwrap(clock.frame(at: 2)), offset: 0))
-        renderer.tick(0.083, timing: .nativePicture(clock, try XCTUnwrap(clock.frame(at: 2.083)), offset: 0))
+        renderer.tick(0, timing: .picture(clock, try XCTUnwrap(clock.frame(at: 2)), offset: 0))
+        renderer.tick(0.083, timing: .picture(clock, try XCTUnwrap(clock.frame(at: 2.083)), offset: 0))
         let end = ContinuousClock.now + .seconds(3)
         while !frames.contains(2.083), ContinuousClock.now < end {
             try await Task.sleep(for: .milliseconds(5))

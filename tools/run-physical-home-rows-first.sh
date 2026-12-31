@@ -159,6 +159,10 @@ PY
 
 if [[ "$MODE" == "--capture-subtitles" ]]; then
   export TEST_RUNNER_PLOZZ_SYNC_STREAM="$PLOZZ_SYNC_STREAM" TEST_RUNNER_PLOZZ_SYNC_HDR="${PLOZZ_SYNC_HDR:-0}"
+  export TEST_RUNNER_PLOZZ_SYNC_RATE="${PLOZZ_SYNC_RATE:-1}"
+  export TEST_RUNNER_PLOZZ_SYNC_FIRST_MS="${PLOZZ_SYNC_FIRST_MS:-3000}"
+  export TEST_RUNNER_PLOZZ_SYNC_INTERVAL_MS="${PLOZZ_SYNC_INTERVAL_MS:-1000}"
+  export TEST_RUNNER_PLOZZ_SYNC_COUNT="${PLOZZ_SYNC_COUNT:-18}"
   python3 tools/run-bounded.py 120 "physical subtitle screenshots" -- \
     xcodebuild test-without-building -xctestrun "$RUN_FILE" \
     -destination "platform=tvOS,id=$DEVICE" -destination-timeout 35 -parallel-testing-enabled NO \

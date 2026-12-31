@@ -38,8 +38,17 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 engine.stop()
             }
             let request = PlaybackRequest(item: MediaItem(id: "probe", title: "Probe", kind: .movie), streamURL: url)
+            let captureScreens = environment["PLOZZ_SYNC_SCREENS"] == "1"
             let captureFrames = environment["PLOZZ_SYNC_FRAMES"] == "1"
-            await engine.load(request: request, startPosition: captureFrames ? 0 : 600)
+            let activation = ContinuousClock.now + .seconds(10)
+            while overlay.window?.windowScene?.activationState != .foregroundActive {
+                guard ContinuousClock.now < activation else {
+                    print("SYNC failed foreground activation")
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            await engine.load(request: request, startPosition: captureFrames || captureScreens ? 0 : 600)
             let deadline = ContinuousClock.now + .seconds(40)
             while !engine.isPlaybackPositionReady || engine.subtitleTracks.isEmpty {
                 guard ContinuousClock.now < deadline else {
@@ -53,12 +62,19 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 return
             }
             engine.selectSubtitleTrack(track)
+            if let speed = environment["PLOZZ_SYNC_RATE"] {
+                guard let rate = Double(speed), (0.25...engine.maximumPlaybackSpeed).contains(rate) else {
+                    print("SYNC failed invalid speed")
+                    return
+                }
+                engine.setPlaybackSpeed(rate)
+            }
             engine.play()
             print("SYNC selected codec=\(track.codec ?? "unknown")")
             let frames = FrameClock()
             defer { frames.detach() }
-            if captureFrames {
-                frames.record(engine: engine, overlay: overlay)
+            if captureFrames || captureScreens {
+                if captureFrames { frames.record(engine: engine, overlay: overlay) }
                 let deadline = ContinuousClock.now + .seconds(90)
                 while engine.currentTime < 75 && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(250))
@@ -71,6 +87,10 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                         return
                     }
                     if engine.duration > 0, engine.currentTime >= engine.duration - 0.05 { break }
+                }
+                guard ContinuousClock.now < deadline, !captureFrames || frames.count > 0 else {
+                    print("SYNC failed incomplete capture")
+                    return
                 }
                 print("SYNC capture samples=\(frames.count) route=\(String(describing: engine.diagnosticRoute)) "
                       + "drops=\(String(describing: engine.liveTelemetry?.droppedFrameCount))")
@@ -140,6 +160,27 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
 
     private static func inkCount(_ view: UIView, marker: inout Int) -> Int? {
         guard !view.bounds.isEmpty else { return nil }
+        if let output = sampleLayer(in: view.layer) {
+            guard let buffer = output.sampleBufferRenderer.displayedPixelBuffer() else { return 0 }
+            guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+                  CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            guard let bytes = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+            let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+            let row = CVPixelBufferGetBytesPerRow(buffer)
+            var ink = 0
+            for y in 0..<135 {
+                let start = ((2 * y + 1) * height / 270) * row
+                for x in 0..<240 {
+                    let i = start + ((2 * x + 1) * width / 480) * 4
+                    if bytes[i + 3] > 32 { ink += 1 }
+                    if y == 4, marker == -1, bytes[i + 1] > 160, bytes[i] < 80, bytes[i + 2] < 80 {
+                        marker = x
+                    }
+                }
+            }
+            return ink
+        }
         let width = 240, height = 135
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         return pixels.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) -> Int? in
@@ -156,6 +197,14 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             } ?? -1
             return stride(from: 3, to: bytes.count, by: 4).count { bytes[$0] > 32 }
         }
+    }
+
+    private static func sampleLayer(in layer: CALayer) -> AVSampleBufferDisplayLayer? {
+        if let output = layer as? AVSampleBufferDisplayLayer { return output }
+        for child in layer.sublayers ?? [] {
+            if let output = sampleLayer(in: child) { return output }
+        }
+        return nil
     }
 
     @MainActor

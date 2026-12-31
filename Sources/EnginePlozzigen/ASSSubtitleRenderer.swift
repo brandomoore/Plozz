@@ -385,7 +385,7 @@ final class ASSSubtitleRenderer {
     private(set) var sampledTime: Double?
     enum Timing {
         case immediate, scheduled, softwarePicture
-        case nativePicture(SubtitlePictureClock, SubtitlePictureClock.Frame, offset: Double)
+        case picture(SubtitlePictureClock, SubtitlePictureClock.Frame, offset: Double)
     }
     private var timing = Timing.immediate
     private var lastPicture: Double?
@@ -414,7 +414,7 @@ final class ASSSubtitleRenderer {
         let renderTime: Double
         let deadline: Double?
         switch timing {
-        case .nativePicture(let clock, let target, let offset):
+        case .picture(let clock, let target, let offset):
             // Drain actual pictures between display ticks, even on a 24 Hz display.
             guard let frame = clock.frame(at: target.presentation, after: lastPicture) else { return }
             renderTime = frame.source - offset

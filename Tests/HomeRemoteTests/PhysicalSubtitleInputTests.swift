@@ -12,16 +12,26 @@ final class PhysicalSubtitleInputTests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--stream-sync-probe"]
         app.launchEnvironment["PLOZZ_SYNC_STREAM"] = address
-        app.launchEnvironment["PLOZZ_SYNC_FRAMES"] = "1"
+        app.launchEnvironment["PLOZZ_SYNC_SCREENS"] = "1"
         app.launchEnvironment["PLOZZ_SYNC_HDR"] = env["PLOZZ_SYNC_HDR"]
+        app.launchEnvironment["PLOZZ_SYNC_RATE"] = env["PLOZZ_SYNC_RATE"]
         app.launch()
         defer { app.terminate() }
+        let first = Int(env["PLOZZ_SYNC_FIRST_MS"] ?? "") ?? 3000
+        let interval = Int(env["PLOZZ_SYNC_INTERVAL_MS"] ?? "") ?? 1000
+        let count = Int(env["PLOZZ_SYNC_COUNT"] ?? "") ?? 18
+        guard (0...60000).contains(first), (500...5000).contains(interval),
+              (1...80).contains(count), first + interval * (count - 1) <= 75000 else {
+            return XCTFail("Invalid subtitle capture window")
+        }
         let start = ContinuousClock.now
-        for second in 3...20 {
-            try await ContinuousClock().sleep(until: start + .seconds(second))
+        for index in 0..<count {
+            let milliseconds = first + index * interval
+            try await ContinuousClock().sleep(until: start + .milliseconds(milliseconds))
             guard app.state == .runningForeground else { return XCTFail("Playback left the foreground") }
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            image.name = "subtitle-\(second)"
+            let elapsed = start.duration(to: .now).components
+            image.name = "subtitle-\(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)"
             image.lifetime = .keepAlways
             add(image)
         }

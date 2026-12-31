@@ -7,6 +7,70 @@ import XCTest
 
 @MainActor
 final class LiveSubtitleModelTests: XCTestCase {
+    func testRecycledSubtitleSamplesKeepPresentationTimeAndErasePreviousInk() async throws {
+        let canvas = SubtitleSampleCanvas()
+        let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        let glyph = SubtitleImage(cgImage: try XCTUnwrap(context.makeImage()), normalizedRect: .zero)
+        for i in 0..<24 {
+            let time = Double(i) * 1001 / 24_000
+            let visible = i % 3 != 2
+            let target = CGRect(x: i % 3 == 0 ? 2 : 18, y: 2, width: 4, height: 4)
+            let sample = try await canvas.makeSample(images: visible ? [glyph] : [], rects: visible ? [target] : [],
+                                                     size: CGSize(width: 24, height: 16), scale: 2, time: time)
+            XCTAssertEqual(sample.presentationTimeStamp, CMTime(value: Int64(i * 1001), timescale: 24_000))
+            let buffer = try XCTUnwrap(sample.imageBuffer)
+            XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, .readOnly), kCVReturnSuccess)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self))
+            let stride = CVPixelBufferGetBytesPerRow(buffer)
+            XCTAssertEqual(bytes[8 * stride + 8 * 4 + 3], i % 3 == 0 ? 255 : 0)
+            XCTAssertEqual(bytes[8 * stride + 40 * 4 + 3], i % 3 == 1 ? 255 : 0)
+            XCTAssertEqual(bytes[24 * stride + 8 * 4 + 3], 0)
+        }
+    }
+
+    func testDecodedChangesUseSourcePTSForSelectionAndItemPTSForDelivery() throws {
+        let model = LiveSubtitleModel()
+        model.beginLiveFeed()
+        let pictures = [SubtitlePicture(source: 9.96, presentation: 0.0),
+                        SubtitlePicture(source: 10.0, presentation: 0.04),
+                        SubtitlePicture(source: 10.04, presentation: 0.08),
+                        SubtitlePicture(source: 10.08, presentation: 0.12)]
+        var cue = SubtitleCue(id: 1, start: 9.99, end: 10.03, body: .text(.init("First")))
+        model.updateLiveCues([cue])
+        XCTAssertEqual(model.decodedChanges(for: pictures), [
+            .init(start: 0, cues: []), .init(start: 0.04, cues: [cue]), .init(start: 0.08, cues: [])
+        ])
+        model.offset = 0.04
+        cue.body = .text(.init("Replacement"))
+        model.updateLiveCues([cue])
+        XCTAssertEqual(model.decodedChanges(for: pictures), [
+            .init(start: 0, cues: []), .init(start: 0.08, cues: [cue]), .init(start: 0.12, cues: [])
+        ])
+        XCTAssertTrue(model.primary.isEmpty, "Preparing future samples must not move the playhead.")
+        model.clear()
+        XCTAssertNil(model.decodedChanges(for: pictures))
+    }
+
+    func testDecodedArtworkLeavesDualPositionedAndOverlappingTextInTheExistingOverlay() {
+        let model = LiveSubtitleModel()
+        model.beginLiveFeed()
+        let pictures = [SubtitlePicture(source: 2, presentation: 0)]
+        model.updateLiveCues([cue("First"), cue("Second")])
+        XCTAssertNil(model.decodedChanges(for: pictures))
+        model.updateLiveCues([.init(id: 2, start: 1, end: 4, body: .text(.init("Sign", alignment: .topLeft)))])
+        XCTAssertNil(model.decodedChanges(for: pictures))
+        model.updateLiveCues([cue("Dialogue")])
+        model.beginSecondaryLiveFeed()
+        XCTAssertNil(model.decodedChanges(for: pictures))
+        model.loadSecondary(nil)
+        XCTAssertNotNil(model.decodedChanges(for: pictures))
+    }
+
     func testScheduledArtworkUsesItemIntervalsAndRelayoutsAlreadyQueuedRegions() throws {
         let view = ScheduledASSArtworkView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
         var style = SubtitleStyle.default
@@ -26,8 +90,8 @@ final class LiveSubtitleModelTests: XCTestCase {
         let line = SubtitleImage(cgImage: bitmap, normalizedRect: CGRect(x: 0.25, y: 0.75, width: 0.5, height: 0.25))
         let cues = [sign, line].enumerated().map { SubtitleCue(id: $0.offset, start: 0, end: 100, body: .image($0.element)) }
         let item = AVPlayerItem(asset: AVMutableComposition())
-        view.display(cues, at: 7, item: item)
-        view.display([], at: 7.25, item: item)
+        view.display(cues, at: 7, clock: .player(item))
+        view.display([], at: 7.25, clock: .player(item))
 
         let timeline = try XCTUnwrap(view.layer.sublayers?.first as? AVSynchronizedLayer)
         let regions = try XCTUnwrap(timeline.sublayers)
@@ -63,18 +127,18 @@ final class LiveSubtitleModelTests: XCTestCase {
         let bitmap = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
         let cues = [SubtitleCue(id: 1, start: 0, end: 200, body: .image(.init(cgImage: bitmap, normalizedRect: .zero)))]
-        for n in 1...200 { view.display(cues, at: Double(n), item: first) }
+        for n in 1...200 { view.display(cues, at: Double(n), clock: .player(first)) }
         let old = try XCTUnwrap(view.layer.sublayers?.first as? AVSynchronizedLayer)
         let slot = try XCTUnwrap(old.sublayers?.first)
         let animation = try XCTUnwrap(slot.animation(forKey: "contents") as? CAKeyframeAnimation)
         XCTAssertLessThan(try XCTUnwrap(animation.keyTimes).count, 200)
         XCTAssertEqual(animation.beginTime, 1)
-        view.display([], at: 1, item: first)
+        view.display([], at: 1, clock: .player(first))
         XCTAssertEqual(old.sublayers?.count, 1)
         XCTAssertTrue(old.sublayers?.first === slot)
 
         let next = AVPlayerItem(asset: AVMutableComposition())
-        view.display(cues, at: 0, item: next)
+        view.display(cues, at: 0, clock: .player(next))
         let fresh = try XCTUnwrap(view.layer.sublayers?.first as? AVSynchronizedLayer)
         XCTAssertNil(old.superlayer)
         XCTAssertNil(old.playerItem)

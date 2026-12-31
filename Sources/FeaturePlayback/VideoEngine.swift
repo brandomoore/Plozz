@@ -55,8 +55,37 @@ extension PlayerVolumeBoost {
 
 @MainActor
 public protocol ScheduledASSArtworkSink: AnyObject {
-    func display(_ cues: [CoreModels.SubtitleCue], at itemTime: Double, item: AVPlayerItem)
+    func display(_ cues: [CoreModels.SubtitleCue], at time: Double, clock: SubtitlePresentationClock)
     func reset()
+}
+
+public enum SubtitlePresentationClock: Equatable {
+    case player(AVPlayerItem)
+    case software(CMTimebase)
+
+    public var timebase: CMTimebase? {
+        switch self {
+        case .player(let item): item.timebase
+        case .software(let clock): clock
+        }
+    }
+
+    public var seconds: Double {
+        switch self {
+        case .player(let item): item.currentTime().seconds
+        case .software(let clock): CMTimebaseGetTime(clock).seconds
+        }
+    }
+}
+
+public struct SubtitlePicture: Sendable, Equatable {
+    public let source: Double
+    public let presentation: Double
+
+    public init(source: Double, presentation: Double) {
+        self.source = source
+        self.presentation = presentation
+    }
 }
 
 @MainActor
@@ -158,6 +187,8 @@ public protocol VideoEngine: AnyObject {
     var currentTime: TimeInterval { get }
     var audioTapPresentationTime: TimeInterval { get }
     var subtitlePresentationTime: TimeInterval { get }
+    var decodedSubtitleClock: SubtitlePresentationClock? { get }
+    func decodedSubtitlePictures(from start: Double, through end: Double) -> [SubtitlePicture]
     func renderSubtitles(at time: TimeInterval, style: SubtitleStyle)
     func renderSubtitles(at presentationTime: TimeInterval, offset: TimeInterval, style: SubtitleStyle)
     func setScheduledASSArtworkSink(_ sink: (any ScheduledASSArtworkSink)?)
@@ -244,6 +275,8 @@ public extension VideoEngine {
     func stopActivePictureAnalysis() {}
     var subtitleClipRanges: [String: [Range<Double>]] { [:] }
     var subtitlePresentationTime: TimeInterval { currentTime }
+    var decodedSubtitleClock: SubtitlePresentationClock? { nil }
+    func decodedSubtitlePictures(from start: Double, through end: Double) -> [SubtitlePicture] { [] }
     var audioTapPresentationTime: TimeInterval { currentTime }
     func renderSubtitles(at time: TimeInterval, style: SubtitleStyle) {}
     func renderSubtitles(at presentationTime: TimeInterval, offset: TimeInterval, style: SubtitleStyle) {

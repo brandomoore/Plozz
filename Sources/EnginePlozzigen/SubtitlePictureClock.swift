@@ -1,12 +1,10 @@
 import Foundation
+import FeaturePlayback
 import os
 
 /// Producer callbacks can arrive in decode order, long before the picture is displayed.
 final class SubtitlePictureClock: Sendable {
-    struct Frame: Equatable {
-        let source: Double
-        let presentation: Double
-    }
+    typealias Frame = SubtitlePicture
 
     private struct Window {
         var generation: UInt64 = 0
@@ -52,6 +50,15 @@ final class SubtitlePictureClock: Sendable {
                 return state.frames[min(end - 1, state.upperBound(previous))]
             }
             return state.frames[end - 1]
+        }
+    }
+
+    func pictures(from start: Double, through end: Double) -> [Frame] {
+        guard start.isFinite, end.isFinite, start <= end else { return [] }
+        return window.withLock { state in
+            let first = state.upperBound(start) - 1
+            guard first >= 0, start - state.frames[first].presentation < 0.25 else { return [] }
+            return Array(state.frames[first..<state.upperBound(end)])
         }
     }
 }

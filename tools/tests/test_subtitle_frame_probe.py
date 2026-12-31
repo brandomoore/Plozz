@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 
@@ -13,6 +14,36 @@ SPEC.loader.exec_module(PROBE)
 
 
 class SubtitleFrameProbeTests(unittest.TestCase):
+    def test_partial_occlusion_requires_agreement_across_uncovered_scanlines(self):
+        class Capture:
+            def getpixel(self, xy):
+                x, y = xy
+                start = 64 if y < 228 else 192
+                return (255, 255, 255) if start <= x < start + (48 if y < 228 or self.conflict else 170) else (0, 0, 0)
+
+        capture = Capture()
+        capture.conflict = False
+        self.assertEqual(PROBE.read_box(capture, video=True), 1)
+        capture.conflict = True
+        self.assertIsNone(PROBE.read_box(capture, video=True))
+
+    def test_bitmap_and_text_witnesses_change_between_the_same_variable_rate_pictures(self):
+        times = [0, 0.042, 0.122]
+        segments = list(PROBE.bitmap_markers(times))
+        pictures = [segment for segment in segments if segment[10] == 0x16]
+        self.assertEqual([struct.unpack_from(">I", p, 2)[0] for p in pictures], [0, 1890, 7380])
+        self.assertEqual([struct.unpack_from(">H", p, -4)[0] for p in pictures], [64, 128, 192])
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            PROBE.mark_text(times)
+        self.assertIn("00:00:00,021 --> 00:00:00,082\nMMMMMMMM\n", output.getvalue())
+
+    def test_video_marker_requires_one_complete_box_not_a_highlight_or_adjacent_frames(self):
+        self.assertEqual(PROBE.box_index([12, 13, *range(128, 176), 830]), 2)
+        self.assertEqual(PROBE.box_index(range(1793, 1839)), 28)
+        self.assertIsNone(PROBE.box_index([*range(64, 112), *range(128, 176)]))
+        self.assertIsNone(PROBE.box_index(range(64, 80)))
+        self.assertIsNone(PROBE.box_index(range(1260, 1308)))
+
     def test_variable_rate_marker_changes_between_pictures_and_keeps_existing_events(self):
         with tempfile.TemporaryDirectory() as directory:
             track = Path(directory) / "input.ass"
