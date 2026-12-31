@@ -74,6 +74,12 @@ only cards strictly newer than every unresolved show's activity across all
 libraries. Withhold ties. Finish the same traversal for the full row and
 scoped paging. Never cache a preview as a complete library.
 
+Index distinct tracker title keys once per history snapshot. Upcoming can
+skip just-checked shows without a continuing episode from the same Home
+load, but never reuse a playable card. For sparse series matches, keep
+only IDs from a complete scan matching every tracked show. Recheck them in
+the authorized library, and rescan on missing matches or new interests.
+
 ## Ongoing tracker import
 
 Ongoing consent is local to the device, profile, tracker connection and

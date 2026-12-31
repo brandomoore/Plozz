@@ -470,6 +470,11 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
             }
         )
         XCTAssertEqual(upcoming.releases.map(\.item.id), ["show"])
+        let activityReads = http.sentPaths.filter { $0 == "/sync/last_activities" }.count
+        history.requestRefresh()
+        try await wait { http.sentPaths.filter { $0 == "/sync/last_activities" }.count > activityReads }
+        XCTAssertTrue(history.refreshFailed)
+        XCTAssertEqual(http.sentPaths.filter { $0 == path + "/movies" }.count, 1)
         let connection = try XCTUnwrap(service.historyConnectionID)
         do {
             _ = try await service.historySnapshot(expectedConnectionID: connection)
@@ -482,7 +487,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertEqual(http.sentPaths.filter { $0 == path + "/movies" }.count, 3)
         let updated = history.project(movie)
         XCTAssertFalse(history.canDismiss(updated))
-        history.requestRefresh()
+        history.requestRefresh(retryIncomplete: true)
         try await wait { !history.refreshFailed }
         XCTAssertTrue(history.canDismiss(updated))
         XCTAssertNotNil(history.prepareUnwatch)

@@ -116,10 +116,14 @@ public final class TraktService: TrackerHistorySyncReading {
         return snapshot
     }
 
-    package func readHistory(expectedConnectionID: String, allowPartial: Bool) async throws -> TrackerWatchHistory.Read {
+    package func readHistory(
+        expectedConnectionID: String, allowPartial: Bool, retryPartial: Bool = false
+    ) async throws -> TrackerWatchHistory.Read {
+        let activation = historyActivationID
         let current: @MainActor @Sendable () throws -> Void = { [weak self] in
             try Task.checkCancellation()
-            guard self?.historyConnectionID == expectedConnectionID else { throw TrackerHistoryError.scopeChanged }
+            guard self?.historyConnectionID == expectedConnectionID, self?.historyActivationID == activation
+            else { throw TrackerHistoryError.scopeChanged }
         }
         try current()
         try historyCooldown.requireReady()
@@ -131,7 +135,7 @@ public final class TraktService: TrackerHistorySyncReading {
         defer { attempt.reportSnapshotRequests() }
         let snapshot = try await TraktClient(config: config, http: http, historyRead: attempt).readHistory(
             accessToken: access, connectionID: expectedConnectionID, cache: historyCache, cacheScope: cacheScope,
-            allowPartial: allowPartial, validateScope: { try await current() }
+            allowPartial: allowPartial, retryPartial: retryPartial, validateScope: { try await current() }
         )
         try current()
         return snapshot

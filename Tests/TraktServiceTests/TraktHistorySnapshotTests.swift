@@ -362,7 +362,7 @@ final class TraktHistorySnapshotTests: XCTestCase {
     }
 
     @MainActor
-    func testLargeHistoryWithChangingCategoryTotalIsDisplayOnlyAndNeverCached() async throws {
+    func testLargeHistoryReusesOnlyDisplayEvidenceUntilWatchesChange() async throws {
         let path = "/users/me/history"
         let pages = (1...41).map { number in
             let http = RecordingHTTPClient()
@@ -391,6 +391,40 @@ final class TraktHistorySnapshotTests: XCTestCase {
         XCTAssertEqual(Set(read.observations.map(\.recordID)), Set((1...10_070).map { "watched/\($0)" } + ["resume/1"]))
         let cached = await cache.load(scope: "grant")
         XCTAssertTrue(cached.isEmpty)
+
+        let repeatRead = RecordingHTTPClient()
+        repeatRead.stub(pathSuffix: "/sync/last_activities", json: activity())
+        let repeated = try await TraktClient(config: .init(clientID: "fixture"), http: repeatRead).readHistory(
+            accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant",
+            allowPartial: true, validateScope: {}
+        )
+        XCTAssertNil(repeated.snapshot)
+        XCTAssertEqual(repeated.observations, read.observations)
+        XCTAssertEqual(repeatRead.sentPaths, ["/sync/last_activities"])
+
+        let moved = "2026-10-25T12:00:00Z"
+        let paused = RecordingHTTPClient()
+        paused.stub(pathSuffix: "/sync/last_activities", json: activity(moviePause: moved))
+        paused.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
+        let cleared = try await TraktClient(config: .init(clientID: "fixture"), http: paused).readHistory(
+            accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant",
+            allowPartial: true, validateScope: {}
+        )
+        XCTAssertNil(cleared.snapshot)
+        XCTAssertEqual(cleared.observations.count, 10_070)
+        XCTAssertEqual(paused.sentPaths, ["/sync/last_activities", "/sync/playback", "/sync/last_activities"])
+
+        let updated = RecordingHTTPClient()
+        updated.stub(pathSuffix: "/sync/last_activities", json: activity(movieWatch: moved))
+        updated.stub(pathSuffix: path, json: "[]", headers: headers())
+        updated.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
+        let complete = try await TraktClient(config: .init(clientID: "fixture"), http: updated).readHistory(
+            accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant",
+            allowPartial: true, validateScope: {}
+        )
+        XCTAssertNotNil(complete.snapshot)
+        XCTAssertTrue(complete.observations.isEmpty)
+        XCTAssertTrue(updated.sentPaths.contains(path))
     }
 
     @MainActor

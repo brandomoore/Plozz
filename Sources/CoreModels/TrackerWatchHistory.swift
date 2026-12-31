@@ -55,6 +55,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     @MainActor package private(set) var authorityRevision: UInt64 = 0
     @MainActor public private(set) var refreshGeneration: UInt64 = 0
     @MainActor package var pendingTraktWrite = false
+    @MainActor package var retryIncomplete = false
     @MainActor public var refreshFailed = false
     @MainActor package var preparingSnapshot = false
     @MainActor private var dismissalKey: String?
@@ -174,7 +175,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
 
     public var enabled: Bool { lock.withLock { index != nil } }
     public var observations: [TrackerHistoryObservation] { lock.withLock { index?.observations ?? [] } }
-    var feedEvidence: [TrackerHistoryObservation] { lock.withLock { index?.displayRecords ?? [] } }
+    var feedEvidence: TrackerFeedEvidence { lock.withLock { index?.feedEvidence ?? .init() } }
 
     struct EpisodeProgress {
         typealias Position = EpisodePresenceIndex.SeasonEpisode
@@ -207,14 +208,16 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         preparingSnapshot = false
         refreshFailed = false
         pendingTraktWrite = false
+        retryIncomplete = false
         refreshGeneration &+= 1
         authorityRevision &+= 1
         revision &+= 1
     }
 
-    @MainActor public func requestRefresh(afterWriting trackers: Set<String> = []) {
+    @MainActor public func requestRefresh(afterWriting trackers: Set<String> = [], retryIncomplete: Bool = false) {
         guard enabled else { return }
         if trackers.contains("trakt") { pendingTraktWrite = true }
+        if retryIncomplete { self.retryIncomplete = true }
         refreshGeneration &+= 1
     }
 
@@ -274,6 +277,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     package struct Index: Sendable {
         let observations: [TrackerHistoryObservation]
         let displayRecords: [TrackerHistoryObservation]
+        let feedEvidence: TrackerFeedEvidence
         private let byIdentity: [MediaIdentity: [Int]]
         private let seriesCounts: [MediaIdentity: [Int]]
         private let mappedOriginals: IndexSet
@@ -334,15 +338,20 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             trackerRanges = ranges
             var lookup: [MediaIdentity: [Int]] = [:]
             var counts: [MediaIdentity: [Int]] = [:]
+            var evidence = TrackerFeedEvidence()
             for (i, record) in records.enumerated() {
                 if record.kind == .series, case .animeList = record.fact {
                     for id in record.identities { counts[id, default: []].append(i) }
                 }
-                let parents = i < absoluteStart ? record.seriesIdentities : []
+                let series = record.seriesIdentities
+                evidence.add(record, parents: series)
+                let parents = i < absoluteStart ? series : []
                 for id in Set((record.verifiedEpisodeIdentities ?? record.identities) + parents) {
                     lookup[id, default: []].append(i)
                 }
             }
+            for range in animeRanges { evidence.add(range.hint, parents: range.hint.seriesIdentities) }
+            feedEvidence = evidence
             byIdentity = lookup
             seriesCounts = counts
         }

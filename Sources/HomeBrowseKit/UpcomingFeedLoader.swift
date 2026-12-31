@@ -284,7 +284,10 @@ public enum UpcomingFeedLoader {
         )
         if records == 0 { return WatchingHistory() }
         let libraries = try await account.provider.libraries().filter(\.supportsUpcomingReleases)
+        try await checkScope(isCurrent)
         guard !libraries.isEmpty else { return WatchingHistory() }
+        let feed = records == nil ? nil : TrackerHistoryFeed(account: account, upcomingLibraries: libraries)
+        let keys = try await feed?.upcomingSeriesKeys()
         var series: [MediaItem] = []
         var continuingEpisodes: [MediaItem] = []
         var failure: LibraryDiagnosticJournal.Reason?
@@ -293,7 +296,33 @@ public enum UpcomingFeedLoader {
         for library in libraries where [.series, .mixedLibrary, .folder, .unknown].contains(library.kind) {
             do {
                 var offset = 0
+                var total: Int?
                 var seen = Set<String>()
+                var matching: [String: [MediaIdentity]] = [:]
+                func collect(_ candidates: [MediaItem]) throws {
+                    for candidate in candidates {
+                        guard seen.insert(candidate.id).inserted else { throw AppError.invalidResponse }
+                        guard candidate.kind == .series else { continue }
+                        if let keys {
+                            let ids = MediaItemIdentity.identities(for: candidate)
+                            guard !keys.isDisjoint(with: ids) else { continue }
+                            matching[candidate.id] = ids
+                        }
+                        var item = history?.project(candidate) ?? candidate
+                        guard item.hasBeenPlayed || item.isPlayed
+                                || (item.playedPercentage ?? 0) > 0 || (item.resumePosition ?? 0) > 0
+                        else { continue }
+                        item.sourceAccountID = account.account.id
+                        item.libraryID = library.id
+                        series.append(item)
+                    }
+                }
+                if keys?.isEmpty == true { continue }
+                if let candidates = try await feed?.upcomingSeries(in: library) {
+                    try await checkScope(isCurrent)
+                    try collect(candidates)
+                    continue
+                }
                 while true {
                     try await checkScope(isCurrent)
                     let page = try await account.provider.items(
@@ -301,21 +330,13 @@ public enum UpcomingFeedLoader {
                     )
                     try await checkScope(isCurrent)
                     guard page.startIndex == offset,
+                        feed == nil || (page.endIndex <= page.totalCount && (total == nil || total == page.totalCount)),
                         !page.items.isEmpty || !page.hasMore
                     else { throw AppError.invalidResponse }
+                    total = page.totalCount
                     pages += 1
                     scanned += page.items.count
-                    for candidate in page.items {
-                        var item = account.provider.trackerWatchHistory?.project(candidate) ?? candidate
-                        guard seen.insert(item.id).inserted else { throw AppError.invalidResponse }
-                        guard item.kind == .series,
-                            item.hasBeenPlayed || item.isPlayed
-                                || (item.playedPercentage ?? 0) > 0 || (item.resumePosition ?? 0) > 0
-                        else { continue }
-                        item.sourceAccountID = account.account.id
-                        item.libraryID = library.id
-                        series.append(item)
-                    }
+                    try collect(page.items)
                     if pages.nonzeroBitCount == 1 {
                         LibraryDiagnosticJournal.shared.recordUpcoming(
                             .scanning(pages: pages, series: scanned, watching: series.count), account: account.account.id
@@ -325,8 +346,13 @@ public enum UpcomingFeedLoader {
                     guard page.endIndex > offset else { throw AppError.invalidResponse }
                     offset = page.endIndex
                 }
+                if matching.count * 4 < seen.count {
+                    try await feed?.rememberUpcomingSeries(matching, in: library)
+                }
             } catch is CancellationError {
                 throw CancellationError()
+            } catch let error as AppError where feed != nil && error.deniesLibraryAccess {
+                throw error
             } catch {
                 failure = .init(error)
                 PlozzLog.networking.error("Upcoming library history could not be refreshed")
@@ -334,9 +360,12 @@ public enum UpcomingFeedLoader {
         }
         try await checkScope(isCurrent)
         do {
-            let continuing = try await account.provider.trackerWatchHistory?.enabled == true
-                ? TrackerHistoryFeed(provider: account.provider, accountID: account.account.id).items(.combined, inLibraries: libraries.map(\.id))
-                : account.provider.continueWatching(limit: .max, includeSeriesRecency: false)
+            let continuing: [MediaItem]
+            if let feed {
+                continuing = try await feed.items(.combined)
+            } else {
+                continuing = try await account.provider.continueWatching(limit: .max, includeSeriesRecency: false)
+            }
             for var movie in continuing where movie.kind == .movie {
                 movie.sourceAccountID = account.account.id
                 series.append(movie)
@@ -353,6 +382,8 @@ public enum UpcomingFeedLoader {
             }
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as AppError where feed != nil && error.deniesLibraryAccess {
+            throw error
         } catch {
             failure = .init(error)
             PlozzLog.networking.error("Upcoming in-progress history could not be refreshed")

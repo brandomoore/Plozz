@@ -121,6 +121,7 @@ package final class TrackerWatchHistoryLoader {
             let snapshots = await read(next, refreshing: refreshing, forDisplay: true)
             guard !Task.isCancelled, current()?.0 == next else { return }
             history.pendingTraktWrite = false
+            history.retryIncomplete = false
             let failed = snapshots.count != next.connections.count || snapshots.values.contains { $0.snapshot == nil }
             let fresh = cache.merging(snapshots) { _, updated in updated }
             let previous = cache
@@ -308,7 +309,10 @@ package final class TrackerWatchHistoryLoader {
             }
         }
         if allowPartial, let trakt = reader as? TraktService {
-            return try await trakt.readHistory(expectedConnectionID: connection.connection, allowPartial: true)
+            return try await trakt.readHistory(
+                expectedConnectionID: connection.connection, allowPartial: true,
+                retryPartial: refreshing || owner?.retryIncomplete == true || cache[connection] == nil
+            )
         }
         return .complete(try await reader.historySnapshot(expectedConnectionID: connection.connection))
     }
