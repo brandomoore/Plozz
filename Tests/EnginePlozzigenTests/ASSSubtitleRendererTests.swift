@@ -243,6 +243,16 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertNil(past.nextCueBoundary)
         let rewind = try await renderer.render(document: doc, events: events, time: 1.99, snapshotRevision: 1)
         XCTAssertEqual(rewind.nextCueBoundary, 2)
+        let inside = try await renderer.render(document: doc, events: events, time: 2.02, snapshotRevision: 1)
+        XCTAssertEqual(inside.nextCueBoundary, 3)
+        let oneFrameBack = try await renderer.render(document: doc, events: events, time: 1.98, snapshotRevision: 1)
+        XCTAssertEqual(oneFrameBack.nextCueBoundary, 2)
+        XCTAssertTrue(oneFrameBack.images.isEmpty)
+        let picture = try await renderer.render(document: doc, events: events, time: 2.01,
+                                                snapshotRevision: 1, needsBoundary: false)
+        XCTAssertFalse(picture.images.isEmpty)
+        let fallback = try await renderer.render(document: doc, events: events, time: 2.03, snapshotRevision: 1)
+        XCTAssertEqual(fallback.nextCueBoundary, 3)
     }
 
     func testSlowSteadyStateASSFramesMatchTheMediaTimeAtCompletion() async throws {

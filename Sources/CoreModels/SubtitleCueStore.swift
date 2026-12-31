@@ -41,17 +41,26 @@ public struct SubtitleCueStore: Sendable {
             if cue.start <= t, t < cue.end { result.append(cue) }
             i += 1
         }
-        guard result.isEmpty, hi < cues.count, dialogueFrameDuration.isFinite, dialogueFrameDuration > 0 else {
+        guard dialogueFrameDuration.isFinite, dialogueFrameDuration > 0 else { return result }
+        let split: Int
+        if result.isEmpty, hi < cues.count {
+            split = hi
+        } else if result.count == 2, t < cues[hi - 2].end, t < cues[hi - 1].end {
+            split = hi - 1
+        } else {
             return result
         }
-        let previous = cues[hi - 1], next = cues[hi]
+        let previous = cues[split - 1], next = cues[split]
         let gap = next.start - previous.end
-        guard gap > 0, gap + 1e-9 < min(dialogueFrameDuration, 0.042),
-              Self.isDialogue(previous), Self.isDialogue(next),
-              hi + 1 == cues.count || next.end <= cues[hi + 1].start else { return [] }
+        guard abs(gap) + 1e-9 < min(dialogueFrameDuration, 0.042),
+              previous.end < next.end, Self.isDialogue(previous), Self.isDialogue(next),
+              split + 1 == cues.count || next.end <= cues[split + 1].start else { return result }
         let earliest = lowerBound(of: previous.start - maxDuration)
-        guard !cues[earliest..<(hi - 1)].contains(where: { $0.end > previous.start }) else { return [] }
-        return [previous]
+        guard !cues[earliest..<(split - 1)].contains(where: { $0.end > previous.start }) else { return result }
+        if gap > 0 { return [previous] }
+        guard case .text(let a) = previous.body, case .text(let b) = next.body,
+              a.isItalic == b.isItalic, a.isBold == b.isBold, a.runs == nil, b.runs == nil else { return result }
+        return [next]
     }
 
     private static func isDialogue(_ cue: SubtitleCue) -> Bool {

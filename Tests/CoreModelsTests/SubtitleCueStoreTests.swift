@@ -78,6 +78,20 @@ final class SubtitleCueStoreTests: XCTestCase {
         XCTAssertTrue(store.active(at: 21.795, dialogueFrameDuration: frame).isEmpty)
     }
 
+    func testTinyDialogueOverlapSwitchesOnceWithoutFlashingTwoLines() {
+        let first = textCue(1, 1, 2.015), next = textCue(2, 2, 3)
+        let store = SubtitleCueStore(cues: [first, next])
+        XCTAssertEqual(store.active(at: 2), [first, next])
+        XCTAssertEqual(store.active(at: 2.49, offset: 0.5, dialogueFrameDuration: 0.04), [first])
+        XCTAssertEqual(store.active(at: 2.5, offset: 0.5, dialogueFrameDuration: 0.04), [next])
+        var voice = next
+        voice.body = .text(.init("Aside", isItalic: true))
+        for cues in [[first, voice], [first, textCue(2, 2, 3, alignment: .topCenter)],
+                     [textCue(1, 1, 2.04), next], [first, next, textCue(3, 2, 4)]] {
+            XCTAssertEqual(SubtitleCueStore(cues: cues).active(at: 2, dialogueFrameDuration: 0.04), cues)
+        }
+    }
+
     func testDialogueContinuityPreservesFullFramesFastEffectsAndPositionedClears() {
         let first = textCue(1, 1, 2)
         let second = textCue(2, 2.035, 3)

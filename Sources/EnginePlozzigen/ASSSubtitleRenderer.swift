@@ -82,7 +82,7 @@ actor ASSSubtitleRasterizer {
     private var snapshot: [ASSSubtitleEvent] = []
     private var snapshotRevision: Int?
     private var admittedThrough = -Double.infinity
-    private var nextCueBoundary = Double.infinity
+    private var nextCueBoundary = -Double.infinity
     private var lastTime: Double?
 
     struct Frame: Sendable {
@@ -94,7 +94,7 @@ actor ASSSubtitleRasterizer {
     }
 
     func render(document: ASSSubtitleDocument, events incoming: [ASSSubtitleEvent], time: Double,
-                snapshotRevision revision: Int? = nil) throws -> Frame {
+                snapshotRevision revision: Int? = nil, needsBoundary: Bool = true) throws -> Frame {
         let started = ProcessInfo.processInfo.systemUptime
         guard time.isFinite, abs(time) < Double(Int64.max) / 2_000 else { throw ASSSubtitleRenderError.invalidCanvas }
         if identity != document.identity {
@@ -107,10 +107,11 @@ actor ASSSubtitleRasterizer {
             snapshot = []
             snapshotRevision = nil
             admittedThrough = -.infinity
-            nextCueBoundary = .infinity
+            nextCueBoundary = -.infinity
             lastTime = nil
         }
         guard let context else { throw ASSSubtitleRenderError.initialization }
+        let rewound = lastTime.map { time < $0 } ?? false
         let movedBackward = lastTime.map { time < $0 - 0.1 } ?? false
         if movedBackward {
             ass_flush_events(context.track)
@@ -144,7 +145,9 @@ actor ASSSubtitleRasterizer {
             snapshot = incoming
             snapshotRevision = revision
         }
-        if movedBackward || changedSnapshot || time >= nextCueBoundary {
+        if !needsBoundary {
+            nextCueBoundary = -.infinity
+        } else if rewound || changedSnapshot || time >= nextCueBoundary {
             nextCueBoundary = .infinity
             for event in incoming where event.start.isFinite && event.end.isFinite && event.end > event.start {
                 if event.start > time { nextCueBoundary = min(nextCueBoundary, event.start) }
@@ -165,7 +168,7 @@ actor ASSSubtitleRasterizer {
             addedEvents += 1
         }
         var changed: Int32 = 0
-        let images = ass_render_frame(context.renderer, context.track, Int64(floor(time * 1_000 + 1e-6)), &changed)
+        let images = ass_render_frame(context.renderer, context.track, Self.timestamp(time), &changed)
         guard changed != 0 else {
             return Frame(changed: false, images: [],
                          renderSeconds: ProcessInfo.processInfo.systemUptime - started, addedEvents: addedEvents,
@@ -175,6 +178,10 @@ actor ASSSubtitleRasterizer {
         return Frame(changed: true, images: composited,
                      renderSeconds: ProcessInfo.processInfo.systemUptime - started, addedEvents: addedEvents,
                      nextCueBoundary: nextCueBoundary.isFinite ? nextCueBoundary : nil)
+    }
+
+    static func timestamp(_ seconds: Double) -> Int64 {
+        Int64(floor(seconds * 1_000 + 1e-6))
     }
 
     final class Context {
@@ -448,7 +455,7 @@ final class ASSSubtitleRenderer {
         pending = Task(priority: .userInitiated) { [weak self] in
             do {
                 let frame = try await rasterizer.render(document: document, events: events, time: renderTime,
-                                                        snapshotRevision: eventSnapshotRevision)
+                                                        snapshotRevision: eventSnapshotRevision, needsBoundary: deadline == nil)
                 guard let self, !Task.isCancelled, self.revision == revision else { return }
                 pending = nil
                 renderLead.complete(elapsed: ProcessInfo.processInfo.systemUptime - started)

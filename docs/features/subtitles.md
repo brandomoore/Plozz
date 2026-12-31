@@ -58,7 +58,9 @@ the original timing. Choose **Off** and replay again: the line should be gone.
   the first and last visible pictures with the
   [Apple TV frame probe](../physical-device-checks.md#frame-by-frame-subtitles).
 - **HDR dialogue:** Check that an embedded SRT line stays visible through
-  the whole cue, clears in a gap and returns with the next line.
+  the whole cue, clears in a real pause and returns with the next line.
+  Adjacent plain lines should not briefly disappear or stack. Repeat with
+  an external file and the [Apple TV network gate](../physical-device-checks.md#apple-tv-4k-subtitle-gate).
 - **Two languages:** Swap their placement and change size. Show and hide
   the controls. Both lines should be readable when due and gone in a gap.
 - **Next episode:** With **Remember subtitles per series** on, choose a

@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 from pathlib import Path
+import runpy
 import struct
 import tempfile
 import unittest
@@ -11,9 +12,75 @@ SCRIPT = Path(__file__).resolve().parents[1] / "subtitle-frame-probe.py"
 SPEC = importlib.util.spec_from_file_location("subtitle_frame_probe", SCRIPT)
 PROBE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PROBE)
+GATE = runpy.run_path(str(SCRIPT.with_name("run-subtitle-gate.py")))
+
+
+class SubtitleHardwareGateTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.log = Path(temp.name) / "capture.log"
+        self.cues = [(start, start + 3) for start in range(2, 38, 5)]
+
+    def replay(self, case="dialogue", link="clean", *, missing=None, blank=None, freeze=0, flash=False,
+               wrong_marker=None, count=975, transferred=1, delay=0):
+        codec = "ass" if case == "animation" else "srt"
+        lines = [f"SYNC selected codec={codec}", "SYNC route=Optional(Route.localHLS)"]
+        for i in range(count):
+            pts = i * GATE["STEP"]
+            visible = any(start <= pts < end for start, end in self.cues)
+            marker = PROBE.marker(i + (1 if i == wrong_marker else 0)) if case == "animation" else -1
+            pixels = 90 if (visible or case == "animation") and i != blank else 0
+            wall = pts + (freeze if i > 200 else 0)
+            lines.append(f"SYNC refresh={wall} frame={-1 if i == missing else pts} elapsed={pts} "
+                         f"source={pts} pixels={pixels} marker={marker}")
+            if i == 200:
+                for step in range(1, freeze * 24 + 1):
+                    ink = 0 if flash and step == 20 else pixels
+                    lines.append(f"SYNC refresh={wall + step / 24} frame=-1 elapsed={pts} "
+                                 f"source={pts} pixels={ink} marker={marker}")
+        self.log.write_text("\n".join(lines))
+        with contextlib.redirect_stdout(io.StringIO()):
+            return GATE["evaluate"](self.log, case, link, self.cues, bytes_sent=transferred, clip_bytes=1,
+                                    delay=delay)["errors"]
+
+    def test_second_read_of_the_movie_fails_unless_an_advance_was_requested(self):
+        self.assertIn("excess subtitle network reads", self.replay(transferred=2))
+        self.assertIn("excess subtitle network reads", self.replay(transferred=2, delay=1))
+        self.assertEqual(self.replay(transferred=2, delay=-1), [])
+
+    def test_gate_rejects_a_missing_picture_blank_cue_and_partial_run(self):
+        self.assertEqual(self.replay(), [])
+        self.assertIn("video cadence", self.replay(missing=170))
+        self.assertIn("missing ink at 7.000", self.replay(blank=200))
+        with self.assertRaises(ValueError):
+            self.replay(count=850)
+
+    def test_network_pause_requires_a_real_hold_stable_pixels_and_recovery(self):
+        self.assertTrue(self.replay(link="outage"))
+        self.assertEqual(self.replay(link="outage", freeze=2), [])
+        self.assertIn("unexpected stall", self.replay(link="remote", freeze=2))
+        self.assertIn("subtitle changed over frozen video", self.replay(link="outage", freeze=2, flash=True))
+
+    def test_marker_sequence_must_advance_once_per_picture_even_across_wrap(self):
+        self.assertEqual(self.replay(case="animation"), [])
+        self.assertTrue(self.replay(case="animation", wrong_marker=111))
 
 
 class SubtitleFrameProbeTests(unittest.TestCase):
+    def test_redundant_video_band_can_survive_a_mask_but_must_not_disagree(self):
+        class Capture:
+            def getpixel(self, xy):
+                x, y = xy
+                start = self.upper if y < 600 else 128
+                return (255, 255, 255) if start <= x < start + 48 else (0, 0, 0)
+
+        capture = Capture()
+        capture.upper = -100
+        self.assertEqual(PROBE.read_box(capture, video=True), 2)
+        capture.upper = 64
+        self.assertIsNone(PROBE.read_box(capture, video=True))
+
     def test_continuity_counts_pictures_not_refreshes_or_leading_and_trailing_blanks(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             log = Path(directory) / "capture.log"

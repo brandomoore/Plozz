@@ -51,6 +51,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 try await Task.sleep(for: .milliseconds(50))
             }
             let sidecar = environment["PLOZZ_SYNC_SIDECAR"] == "1"
+            let off = environment["PLOZZ_SYNC_OFF"] == "1"
             await engine.load(request: request, startPosition: captureFrames || captureScreens ? 0 : 600)
             let deadline = ContinuousClock.now + .seconds(40)
             while !engine.isPlaybackPositionReady || (!sidecar && engine.subtitleTracks.isEmpty) {
@@ -60,7 +61,11 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            if sidecar {
+            if off {
+                engine.selectSubtitleTrack(nil)
+                model.clear()
+                print("SYNC selected off")
+            } else if sidecar {
                 engine.selectSubtitleTrack(nil)
                 do {
                     let data = try await SubtitleFileLoader().load(
@@ -88,6 +93,15 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             } else {
                 print("SYNC failed no full track")
                 return
+            }
+            if let value = environment["PLOZZ_SYNC_DELAY"] {
+                guard let delay = Double(value), (-10...10).contains(delay) else {
+                    print("SYNC failed invalid delay")
+                    return
+                }
+                engine.setSubtitleDelay(delay)
+                model.offset = delay
+                print("SYNC delay=\(delay)")
             }
             if let speed = environment["PLOZZ_SYNC_RATE"] {
                 guard let rate = Double(speed), (0.25...engine.maximumPlaybackSpeed).contains(rate) else {

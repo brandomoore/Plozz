@@ -130,6 +130,11 @@ item presentation time, not callback arrival or the scrubber position.
 File-based subtitle timelines use elapsed playback time instead. A single
 frame can need both clocks when an embedded track and an SRT play together.
 
+Plozz applies the offset in the overlay. Tell Aether only how far **earlier**
+the viewer wants subtitles. Its default 60-second advance can read an
+interleaved movie twice. At zero or later offsets, the playback reader
+already supplies the packets; bitmap seek recovery remains available.
+
 For on-demand playback, Plozzigen uses the source PTS of the current video
 picture when available. ASS, decoded bitmaps and single, unpositioned
 dialogue lines use the picture's paired deadline on AVPlayer or the software
@@ -139,9 +144,13 @@ dimensions separate from the displayed pixel size. Verify with the
 [frame probe](../../docs/physical-device-checks.md#frame-by-frame-subtitles).
 
 For plain on-demand dialogue, hold the outgoing line across a gap shorter
-than one source frame, never advancing the next line. Keep the original
-timestamps for sync, and preserve full-frame gaps, brief effects, authored
-ASS, positioned text, bitmap and native clears.
+than one source frame. At a sub-frame overlap between isolated, matching
+plain lines, switch at the incoming start instead of briefly stacking both.
+This follows [mpv's timing approach](https://github.com/mpv-player/mpv/blob/master/sub/sd_ass.c)
+with a narrower limit. Keep authored ASS, styled overlaps, short effects,
+positioned text, bitmap and native clears on their original timestamps.
+Run the [first-generation 4K gate](../../docs/physical-device-checks.md#apple-tv-4k-subtitle-gate)
+before drawing conclusions from simulator timing.
 
 Keep the output when reselecting the active track. On a switch, remove the
 old output before registering its replacement. Overlapping registrations

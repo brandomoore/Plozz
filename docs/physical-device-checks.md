@@ -187,8 +187,9 @@ a 4K screen can take nearly a second; a shorter interval cannot force it
 to finish faster. Repeat at normal speed.
 
 For near-identical anime pictures, make a **separate 1080p SDR diagnostic
-copy** with a white box in the video itself. The white and green boxes
-should line up horizontally in every screenshot. This re-encodes the video,
+copy** with two white boxes in different bands of the video. One can be
+obscured by an authored mask. All readable boxes must line up horizontally
+with the green subtitle marker in every screenshot. This re-encodes the video,
 so never use it as the remux, HDR or performance check.
 
 ```sh
@@ -229,6 +230,46 @@ ffmpeg -i clip.mkv -i marker.srt -map 0:v:0 -map 0:a:0 -map 1:s -vf "$filter" \
 # After capturing text.mkv:
 python3 "$ROOT/tools/subtitle-frame-probe.py" "$RUN/frames" --witness-screens --text
 ```
+
+### Apple TV 4K subtitle gate
+
+Use the [optimized host and runner](#frame-by-frame-subtitles) on a physical
+AppleTV6,2. Set `PLOZZ_HOME_DEVICE_ID` and its LAN IPv4 `TV_IP`. The locked
+runner serves only this TV. It tests direct streams, not Emby negotiation or transcodes.
+Use private 42–75 second, zero-based, 23.976 fps MKVs with one non-forced track:
+UHD PQ with embedded SRT and matching sibling `.srt`, UHD PQ with DVD subtitles
+(five long lines and real pauses in seconds 1–40), plus marked ASS and its witness.
+
+```sh
+failed=0
+gate() { python3 tools/run-subtitle-gate.py --tv "$TV_IP" "$@" || failed=1; }
+for track in off dialogue sidecar; do
+  for link in clean remote outage; do gate "$FILM" --case "$track" --link "$link"; done
+done
+for link in clean remote; do
+  gate "$BITMAP" --case bitmap --link "$link"
+  gate "$MARKED" --case animation --link "$link"
+done
+gate "$WITNESS" --case witness --link remote
+gate "$FILM" --case dialogue --link clean --delay 1
+gate "$FILM" --case dialogue --link clean --delay -1
+test "$failed" = 0
+```
+
+`remote` adds 120 ms per request and caps aggregate delivery at 34 Mbps.
+`outage` also interrupts delivery for 19 seconds after five seconds of
+playback. Require one actual 1–30 s freeze, stable ink and continuous picture
+timestamps through recovery. Compare bytes against Off. Only an earlier
+offset may exceed the embedded SRT budget of 125% of the clip's size.
+
+The gate requires at least 920 native pictures in seconds 1–40, no missing
+picture timestamps, p95 new-picture interval ≤51 ms (three 59.94 Hz refreshes),
+and no unexpected stalls or sampling holes over 100 ms. Dialogue checks
+look for brief clears, missing ink and stuck lines outside a 150 ms boundary
+margin. Animation checks require real artwork and ordered marker changes.
+Readback can lead the compositor: only `witness` compares the two markers
+on screen, requiring all 24 screenshots to match across at least eight marker
+positions. Keep `.build/subtitle-runs` evidence, including failed attempts.
 
 ## Apple TV grid
 

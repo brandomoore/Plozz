@@ -30,11 +30,13 @@ def marker(index):
 
 
 def witness_filter(text=False):
-    boxes = ["drawbox=x=0:y=202:w=1920:h=60:color=black:t=fill"]
+    bands = (202,) if text else (202, 682)
+    boxes = [f"drawbox=x=0:y={y}:w=1920:h=60:color=black:t=fill" for y in bands]
     if text:
         boxes.append("drawbox=x=0:y=840:w=1920:h=240:color=black:t=fill")
     for i in range(28):
-        boxes.append(f"drawbox=x={marker(i) * 8}:y=208:w=48:h=48:color=white:t=fill:enable='eq(mod(n,28),{i})'")
+        for y in bands:
+            boxes.append(f"drawbox=x={marker(i) * 8}:y={y + 6}:w=48:h=48:color=white:t=fill:enable='eq(mod(n,28),{i})'")
     return ",".join(boxes)
 
 
@@ -58,11 +60,16 @@ def read_box(rgb, *, video):
 
     rows = range(212, 256, 8) if video else range(20, 56, 8)
     indices = [box_index(x for x in range(1920) if lit(rgb.getpixel((x, y)))) for y in rows]
+    if video:
+        for y in range(692, 736, 8):
+            pixels = [rgb.getpixel((x, y)) for x in range(1920)]
+            if sum(max(pixel) < 32 for pixel in pixels) >= 1600:
+                indices.append(box_index(x for x, pixel in enumerate(pixels) if lit(pixel)))
     visible = [i for i in indices if i is not None]
     return visible[0] if len(visible) >= 2 and len(set(visible)) == 1 else None
 
 
-def check_witness(folder, text=False):
+def check_witness(folder, text=False, *, minimum_positions=2):
     from PIL import Image
 
     positions = set()
@@ -86,8 +93,8 @@ def check_witness(folder, text=False):
         if video is None or subtitle is None or expected != subtitle:
             failed += 1
             print(f"{path.name} video={video} expected={expected} subtitle={subtitle}")
-    if len(positions) < 2 or (text and len({x % 2 for x in positions}) != 2):
-        raise ValueError("No advancing video marker in screenshots")
+    if len(positions) < minimum_positions or (text and len({x % 2 for x in positions}) != 2):
+        raise ValueError("Insufficient advancing video markers in screenshots")
     print(f"screens={total} matches={total - failed} mismatches={failed}")
     return int(failed != 0)
 

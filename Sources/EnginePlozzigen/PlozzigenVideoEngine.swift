@@ -567,6 +567,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         playbackPreferences: PlaybackPreferencesStore? = nil
     ) throws {
         self.engine = try AEEngine()
+        engine.maximumSubtitleAdvanceSeconds = 0
         // Plozz owns this audio session. Leaving it active after passthrough playback can
         // make the HDMI receiver loop the last MAT frame.
         engine.deactivatesAudioSessionOnStop = true
@@ -2002,7 +2003,13 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
               !engine.isSeeking, !outputLoadInProgress, outputPolicyReload == nil else { return false }
         return engine.setAudioDelayLive(seconds)
     }
-    public func setSubtitleDelay(_ seconds: TimeInterval) {}
+    public func setSubtitleDelay(_ seconds: TimeInterval) {
+        guard seconds.isFinite else { return }
+        let advance = max(0, -seconds)
+        if engine.maximumSubtitleAdvanceSeconds != advance {
+            engine.maximumSubtitleAdvanceSeconds = advance
+        }
+    }
     public func setDialogEnhanceEnabled(_ enabled: Bool) {}
 
     // MARK: - Tracks
