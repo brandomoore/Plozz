@@ -29,6 +29,20 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         }
     }
 
+    func testVersionOneOnlyPromptsPriorParticipantsAndNeverAuthorizesReporting() {
+        for enabled in [false, true] {
+            let previous = CrashReportingSettings(isEnabled: enabled, consentVersion: 1)
+            let store = MemoryStore(stored: previous)
+            let model = CrashReportingSettingsModel(store: store)
+            XCTAssertEqual(model.needsConsent, enabled)
+            XCTAssertEqual(model.diagnosticsHaveChanged, enabled)
+            XCTAssertFalse(model.isEnabled)
+            XCTAssertEqual(store.loadStored(), previous)
+            model.isEnabled = false
+            XCTAssertFalse(CrashReportingSettingsModel(store: store).needsConsent)
+        }
+    }
+
     func testDefaultIsNotPersistedUntilUserChoosesSomething() {
         let store = MemoryStore(stored: nil)
         _ = CrashReportingSettingsModel(store: store)

@@ -70,7 +70,7 @@ package final class InstallChannel: Sendable {
 /// Only current, app-wide consent authorizes crash reporting. A legacy preference or profile
 /// selection cannot grant consent.
 public struct CrashReportingSettings: Codable, Equatable, Sendable {
-    public static let currentConsentVersion = 1
+    public static let currentConsentVersion = 2
 
     public var isEnabled: Bool
     public let consentVersion: Int?
@@ -127,12 +127,17 @@ public final class CrashReportingSettingsStore: CrashReportingSettingsStoring, @
 public final class CrashReportingSettingsModel {
     public private(set) var settings: CrashReportingSettings
 
+    public var diagnosticsHaveChanged: Bool {
+        settings.consentVersion == 1 && settings.isEnabled
+    }
+
     public var needsConsent: Bool {
-        settings.consentVersion != CrashReportingSettings.currentConsentVersion
+        if settings.consentVersion == 1 { return diagnosticsHaveChanged }
+        return settings.consentVersion != CrashReportingSettings.currentConsentVersion
     }
 
     public var isEnabled: Bool {
-        get { !needsConsent && settings.isEnabled }
+        get { settings.consentVersion == CrashReportingSettings.currentConsentVersion && settings.isEnabled }
         set {
             settings = CrashReportingSettings(
                 isEnabled: newValue,
