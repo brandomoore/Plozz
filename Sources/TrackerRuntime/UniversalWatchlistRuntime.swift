@@ -14,6 +14,7 @@ public protocol WatchlistAccountsProviding: AnyObject {
     var homeAccounts: [ResolvedAccount] { get }
     var credentialRevision: @MainActor (Account) -> CredentialRevision { get }
     func provider(forAccountID id: String) -> (any MediaProvider)?
+    func plexAccountToken(for accountID: String) -> String?
 }
 
 private struct WatchlistArtworkRequest: Hashable {
@@ -507,9 +508,10 @@ public extension UniversalWatchlistHost {
                 return nil
             }
             let accountID = resolved.account.id
-            let token = plexDiscoverTokens.token(for: accountID)
             let requiresHomeUserToken =
                 activeProfile.homeUserBinding(forPlexAccount: accountID) != nil
+            let token = plexDiscoverTokens.token(for: accountID)
+                ?? (requiresHomeUserToken ? nil : accountsProviders.plexAccountToken(for: accountID))
             guard token != nil || !requiresHomeUserToken else { return nil }
             return (accountID, provider, token)
         }

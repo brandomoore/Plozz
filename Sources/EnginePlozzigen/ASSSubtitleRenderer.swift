@@ -422,7 +422,6 @@ final class ASSSubtitleRenderer {
         let deadline: Double?
         switch timing {
         case .picture(let clock, let target, let offset):
-            // Drain actual pictures between display ticks, even on a 24 Hz display.
             guard let frame = clock.frame(at: target.presentation, after: lastPicture) else { return }
             renderTime = frame.source - offset
             deadline = frame.presentation

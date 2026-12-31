@@ -215,6 +215,12 @@ public struct PlexClient: Sendable {
         return copy
     }
 
+    /// A shared server's grant works on that server but plex.tv rejects it.
+    func resolvingAccountToken() async throws -> PlexClient {
+        guard discoverToken == nil, let accountToken = try await cloudTokenResolver?() else { return self }
+        return withDiscoverToken(accountToken)
+    }
+
     public init(
         resolver: PlexConnectionResolver,
         deviceProfile: PlexDeviceProfile,
@@ -1371,9 +1377,10 @@ public struct PlexClient: Sendable {
             PlozzLog.networking.error("Invalid Plex global identifier for family guidance")
             throw AppError.invalidResponse
         }
+        let cloud = try await resolvingAccountToken()
         let endpoint = Endpoint(
             path: "/library/metadata/\(metadataID)/commonsensemedia",
-            headers: plexTVHeaders,
+            headers: cloud.plexTVHeaders,
             redirectPolicy: .sameOrigin
         )
         let (data, response) = try await http.sendRaw(endpoint, baseURL: Self.familyGuidanceBase)
@@ -1460,13 +1467,14 @@ public struct PlexClient: Sendable {
     }
 
     func discoverMetadata(metadataID: String) async throws -> PlexMetadata {
+        let cloud = try await resolvingAccountToken()
         let endpoint = Endpoint(
             path: "/library/metadata/\(metadataID)",
             queryItems: [
-                URLQueryItem(name: "X-Plex-Token", value: plexTVToken),
+                URLQueryItem(name: "X-Plex-Token", value: cloud.plexTVToken),
                 URLQueryItem(name: "includeGuids", value: "1")
             ],
-            headers: plexTVHeaders
+            headers: cloud.plexTVHeaders
         )
         let (data, _) = try await http.send(endpoint, baseURL: Self.watchlistBase)
         do {
@@ -1484,10 +1492,11 @@ public struct PlexClient: Sendable {
     }
 
     func discoverPerson(id: String) async throws -> PlexPersonRecord {
+        let cloud = try await resolvingAccountToken()
         let endpoint = Endpoint(
             path: "/library/people/\(id)",
-            queryItems: [URLQueryItem(name: "X-Plex-Token", value: plexTVToken)],
-            headers: plexTVHeaders
+            queryItems: [URLQueryItem(name: "X-Plex-Token", value: cloud.plexTVToken)],
+            headers: cloud.plexTVHeaders
         )
         let (data, response): (Data, URLResponse)
         do {
@@ -1509,14 +1518,15 @@ public struct PlexClient: Sendable {
     }
 
     func setWatchlisted(_ on: Bool, metadataID: String) async throws {
+        let cloud = try await resolvingAccountToken()
         let endpoint = Endpoint(
             method: .put,
             path: "/actions/\(on ? "addToWatchlist" : "removeFromWatchlist")",
             queryItems: [
                 URLQueryItem(name: "ratingKey", value: metadataID),
-                URLQueryItem(name: "X-Plex-Token", value: plexTVToken)
+                URLQueryItem(name: "X-Plex-Token", value: cloud.plexTVToken)
             ],
-            headers: plexTVHeaders
+            headers: cloud.plexTVHeaders
         )
         let (data, response) = try await http.sendRaw(endpoint, baseURL: Self.watchlistBase)
         guard (200...299).contains(response.statusCode) else {
@@ -1554,16 +1564,17 @@ public struct PlexClient: Sendable {
     }
 
     func watchlist() async throws -> [PlexMetadata] {
+        let cloud = try await resolvingAccountToken()
         let items: [PlexMetadata]
         do {
-            items = try await readWatchlist(sort: Self.watchlistSort)
+            items = try await cloud.readWatchlist(sort: Self.watchlistSort)
         } catch WatchlistPageError.unsupportedSort {
             PlozzLog.networking.error(
                 "Plex refused the watchlist sort; re-reading in the service's own order"
             )
-            items = try await readWatchlist(sort: nil)
+            items = try await cloud.readWatchlist(sort: nil)
         }
-        return try await fillingWatchlistDates(in: items)
+        return try await cloud.fillingWatchlistDates(in: items)
     }
 
     /// Discover can sort by watchlistedAt but omit it from the results. The account's userState
