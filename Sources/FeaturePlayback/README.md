@@ -138,6 +138,11 @@ replacing HDR video. Keep libass storage
 dimensions separate from the displayed pixel size. Verify with the
 [frame probe](../../docs/physical-device-checks.md#frame-by-frame-subtitles).
 
+For plain on-demand dialogue, hold the outgoing line across a gap shorter
+than one source frame, never advancing the next line. Keep the original
+timestamps for sync, and preserve full-frame gaps, brief effects, authored
+ASS, positioned text, bitmap and native clears.
+
 Keep the output when reselecting the active track. On a switch, remove the
 old output before registering its replacement. Overlapping registrations
 can lose paused cues. For an active embedded `tx3g` track, deselect and yield

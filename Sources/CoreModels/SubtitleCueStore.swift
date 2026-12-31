@@ -27,7 +27,7 @@ public struct SubtitleCueStore: Sendable {
     public var isEmpty: Bool { cues.isEmpty }
     public var count: Int { cues.count }
 
-    public func active(at time: Double, offset: Double = 0) -> [SubtitleCue] {
+    public func active(at time: Double, offset: Double = 0, dialogueFrameDuration: Double = 0) -> [SubtitleCue] {
         guard !cues.isEmpty else { return [] }
         let t = time - offset
         let hi = upperBound(of: t)                       // first cue with start > t
@@ -41,7 +41,22 @@ public struct SubtitleCueStore: Sendable {
             if cue.start <= t, t < cue.end { result.append(cue) }
             i += 1
         }
-        return result
+        guard result.isEmpty, hi < cues.count, dialogueFrameDuration.isFinite, dialogueFrameDuration > 0 else {
+            return result
+        }
+        let previous = cues[hi - 1], next = cues[hi]
+        let gap = next.start - previous.end
+        guard gap > 0, gap + 1e-9 < min(dialogueFrameDuration, 0.042),
+              Self.isDialogue(previous), Self.isDialogue(next),
+              hi + 1 == cues.count || next.end <= cues[hi + 1].start else { return [] }
+        let earliest = lowerBound(of: previous.start - maxDuration)
+        guard !cues[earliest..<(hi - 1)].contains(where: { $0.end > previous.start }) else { return [] }
+        return [previous]
+    }
+
+    private static func isDialogue(_ cue: SubtitleCue) -> Bool {
+        guard cue.end - cue.start >= 0.4, case .text(let text) = cue.body else { return false }
+        return text.layout == nil && text.rawASS == nil && text.string.contains { !$0.isWhitespace }
     }
 
     // MARK: Binary search over `starts`
@@ -93,8 +108,9 @@ public final class SubtitleCueTimeline {
     }
 
     @discardableResult
-    public func update(to time: Double) -> Bool {
-        let next = store.active(at: time, offset: offset)
+    public func update(to time: Double, dialogueFrameDuration: Double = 0) -> Bool {
+        let isDialogueFile = metadata.format == .srt || metadata.format == .webVTT
+        let next = store.active(at: time, offset: offset, dialogueFrameDuration: isDialogueFile ? dialogueFrameDuration : 0)
         let ids = next.map(\.id)
         if let last = lastActiveIDs, last == ids { return false }
         lastActiveIDs = ids

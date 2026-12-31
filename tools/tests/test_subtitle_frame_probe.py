@@ -14,6 +14,21 @@ SPEC.loader.exec_module(PROBE)
 
 
 class SubtitleFrameProbeTests(unittest.TestCase):
+    def test_continuity_counts_pictures_not_refreshes_or_leading_and_trailing_blanks(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            log = Path(directory) / "capture.log"
+
+            def check(ink):
+                log.write_text("".join(f"SYNC refresh={i / 60} frame={i / 60 if i % 2 == 0 else -1} pixels={pixels}\n"
+                                       for i, pixels in enumerate(ink)))
+                return PROBE.continuity(log)
+
+            self.assertEqual(check([0, 3, 0, 0, 0, 0, 4, 0]), 0)
+            self.assertNotEqual(check([0, 3, 0, 0, 4, 4, 4, 0]), 0)
+            self.assertNotEqual(check([3, 0, 3]), 0)
+            with self.assertRaises(ValueError):
+                check([0, 0, 0])
+
     def test_partial_occlusion_requires_agreement_across_uncovered_scanlines(self):
         class Capture:
             def getpixel(self, xy):

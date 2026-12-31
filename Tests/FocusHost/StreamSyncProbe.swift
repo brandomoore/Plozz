@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreModels
+import CoreNetworking
 import EnginePlozzigen
 @testable import FeaturePlayback
 import SwiftUI
@@ -19,13 +20,14 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         let model = LiveSubtitleModel()
         let environment = ProcessInfo.processInfo.environment
         model.isHDR = environment["PLOZZ_SYNC_HDR"] == "1"
+        model.style.followsSystemStyle = environment["PLOZZ_SYNC_SYSTEM_STYLE"] == "1"
         model.beginLiveFeed()
         player.loadViewIfNeeded()
         player.attachVideoSurface()
         player.attachSubtitleOverlay(model)
         engine.onSubtitleCues = { [weak engine] cues in
             guard let engine else { return }
-            model.tick(engine.subtitlePresentationTime)
+            model.tick(engine: engine)
             model.updateLiveCues(cues)
         }
         guard let overlay = player.children.first(where: { $0 is UIHostingController<LiveSubtitleOverlay> })?.view else {
@@ -48,20 +50,45 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 }
                 try await Task.sleep(for: .milliseconds(50))
             }
+            let sidecar = environment["PLOZZ_SYNC_SIDECAR"] == "1"
             await engine.load(request: request, startPosition: captureFrames || captureScreens ? 0 : 600)
             let deadline = ContinuousClock.now + .seconds(40)
-            while !engine.isPlaybackPositionReady || engine.subtitleTracks.isEmpty {
+            while !engine.isPlaybackPositionReady || (!sidecar && engine.subtitleTracks.isEmpty) {
                 guard ContinuousClock.now < deadline else {
                     print("SYNC failed readiness tracks=\(engine.subtitleTracks.count)")
                     return
                 }
                 try await Task.sleep(for: .milliseconds(50))
             }
-            guard let track = engine.subtitleTracks.first(where: { !$0.isForced }) else {
+            if sidecar {
+                engine.selectSubtitleTrack(nil)
+                do {
+                    let data = try await SubtitleFileLoader().load(
+                        url.deletingPathExtension().appendingPathExtension("srt"),
+                        maximumBytes: 4 * 1024 * 1024, allowsCellular: false, allowsConstrained: false
+                    )
+                    guard let text = SubtitleCueParser.decodeText(data) else {
+                        print("SYNC failed sidecar encoding")
+                        return
+                    }
+                    let stream = SubtitleCueParser.parse(text)
+                    guard !stream.isEmpty else {
+                        print("SYNC failed empty sidecar")
+                        return
+                    }
+                    model.loadPrimary(stream)
+                    print("SYNC selected sidecar cues=\(stream.cues.count)")
+                } catch {
+                    print("SYNC failed sidecar request")
+                    return
+                }
+            } else if let track = engine.subtitleTracks.first(where: { !$0.isForced }) {
+                engine.selectSubtitleTrack(track)
+                print("SYNC selected codec=\(track.codec ?? "unknown")")
+            } else {
                 print("SYNC failed no full track")
                 return
             }
-            engine.selectSubtitleTrack(track)
             if let speed = environment["PLOZZ_SYNC_RATE"] {
                 guard let rate = Double(speed), (0.25...engine.maximumPlaybackSpeed).contains(rate) else {
                     print("SYNC failed invalid speed")
@@ -70,11 +97,10 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 engine.setPlaybackSpeed(rate)
             }
             engine.play()
-            print("SYNC selected codec=\(track.codec ?? "unknown")")
             let frames = FrameClock()
             defer { frames.detach() }
             if captureFrames || captureScreens {
-                if captureFrames { frames.record(engine: engine, overlay: overlay) }
+                if captureFrames { frames.record(engine: engine, overlay: overlay, model: model) }
                 let deadline = ContinuousClock.now + .seconds(90)
                 while engine.currentTime < 75 && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(250))
@@ -214,11 +240,13 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         private var link: CADisplayLink?
         private weak var engine: PlozzigenVideoEngine?
         private weak var overlay: UIView?
+        private weak var model: LiveSubtitleModel?
         private(set) var count = 0
 
-        func record(engine: PlozzigenVideoEngine, overlay: UIView) {
+        func record(engine: PlozzigenVideoEngine, overlay: UIView, model: LiveSubtitleModel) {
             self.engine = engine
             self.overlay = overlay
+            self.model = model
             let link = CADisplayLink(target: self, selector: #selector(refresh(_:)))
             link.add(to: .main, forMode: .common)
             self.link = link
@@ -229,13 +257,15 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         }
 
         @objc private func refresh(_ link: CADisplayLink) {
-            guard let engine, let overlay else { return }
+            guard let engine, let overlay, let model else { return }
             var marker = -1
             guard let pixels = StreamSyncProbe.inkCount(overlay, marker: &marker) else { return }
             let current = engine.nowPlayingPlayer?.currentItem
             let pts = sample(current, hostTime: link.timestamp)
             count += 1
-            print("SYNC refresh=\(link.timestamp) frame=\(pts ?? -1) source=\(engine.subtitlePresentationTime) pixels=\(pixels) marker=\(marker)")
+            let cue = model.primary.first
+            print("SYNC refresh=\(link.timestamp) frame=\(pts ?? -1) source=\(engine.subtitlePresentationTime) pixels=\(pixels) marker=\(marker)"
+                  + " elapsed=\(engine.currentTime) start=\(cue?.start ?? -1) end=\(cue?.end ?? -1) plane=\(model.primaryInVideoFrame)")
         }
 
         func detach() {

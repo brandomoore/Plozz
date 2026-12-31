@@ -56,6 +56,91 @@ final class LiveSubtitleModelTests: XCTestCase {
         XCTAssertNil(model.decodedChanges(for: pictures))
     }
 
+    func testDialogueDoesNotScheduleATransparentPictureBetweenAdjacentLines() {
+        let model = LiveSubtitleModel()
+        model.beginLiveFeed()
+        let first = SubtitleCue(id: 1, start: 1, end: 2, body: .text(.init("First")))
+        let second = SubtitleCue(id: 2, start: 2.035, end: 3, body: .text(.init("Second")))
+        let pictures = [SubtitlePicture(source: 1.96, presentation: 0),
+                        SubtitlePicture(source: 2, presentation: 0.04),
+                        SubtitlePicture(source: 2.04, presentation: 0.08)]
+        model.updateLiveCues([first, second])
+        XCTAssertEqual(model.decodedChanges(for: pictures, frameDuration: 0.04), [
+            .init(start: 0, cues: [first]), .init(start: 0.08, cues: [second])
+        ])
+        model.updateLiveCues([first])
+        XCTAssertEqual(model.decodedChanges(for: pictures, frameDuration: 0.04), [
+            .init(start: 0, cues: [first]), .init(start: 0.04, cues: [])
+        ])
+    }
+
+    #if DEBUG
+    func testSidecarUsesElapsedTimeAndNativeClearsRemainExact() {
+        let engine = LiveEngineSpy()
+        engine.dialogueFrameDuration = 0.04
+        engine.liveSnapshot.position = 2.01
+        engine.presentedSubtitleTime = 4202.01
+        let model = LiveSubtitleModel()
+        model.loadPrimary(SubtitleCueParser.parse("""
+        1
+        00:00:01,000 --> 00:00:02,000
+        First
+
+        2
+        00:00:02,035 --> 00:00:03,000
+        Second
+        """))
+        model.tick(engine: engine)
+        XCTAssertEqual(model.primary.first?.text, "First")
+        engine.liveSnapshot.position = 2.04
+        model.tick(engine: engine)
+        XCTAssertEqual(model.primary.first?.text, "Second")
+        model.beginLiveFeed(permitsTimingOffsets: false)
+        model.updateLiveCues([
+            .init(id: 1, start: 4201, end: 4202, body: .text(.init("First"))),
+            .init(id: 2, start: 4202.035, end: 4203, body: .text(.init("Second")))
+        ])
+        XCTAssertTrue(model.primary.isEmpty)
+    }
+
+    func testReplacingQueuedArtworkOnTheSameClockKeepsTheSurfaceUntilOff() throws {
+        var clock: CMTimebase?
+        XCTAssertEqual(CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault,
+                                                       sourceClock: CMClockGetHostTimeClock(),
+                                                       timebaseOut: &clock), noErr)
+        let timebase = try XCTUnwrap(clock)
+        CMTimebaseSetTime(timebase, time: .zero)
+        let engine = LiveEngineSpy()
+        engine.decodedSubtitleClock = .software(timebase)
+        engine.subtitlePictures = [.init(source: 2, presentation: 0), .init(source: 2.04, presentation: 0.04)]
+        let model = LiveSubtitleModel()
+        model.beginLiveFeed()
+        let view = ScheduledASSArtworkView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        view.bitmapLayout = .init(style: .default, videoRect: view.bounds, activePictureRect: nil,
+                                  sourceAspectRatio: nil, controls: [])
+        let bitmap = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let image = SubtitleImage(cgImage: bitmap, normalizedRect: CGRect(x: 0.2, y: 0.5, width: 0.6, height: 0.1))
+        var line = SubtitleCue(id: 1, start: 1, end: 2.03, body: .image(image))
+        model.updateLiveCues([line])
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        let surface = try XCTUnwrap(view.layer.sublayers?.first)
+        let slot = try XCTUnwrap(surface.sublayers?.first)
+        func lastSize() -> CGRect? {
+            ((slot.animation(forKey: "bounds") as? CAKeyframeAnimation)?.values?.last as? NSValue)?.cgRectValue
+        }
+        XCTAssertEqual(lastSize(), .zero)
+        line.end = 3
+        model.updateLiveCues([line])
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        XCTAssertTrue(view.layer.sublayers?.first === surface)
+        XCTAssertFalse(try XCTUnwrap(lastSize()).isEmpty)
+        model.clear()
+        XCTAssertFalse(view.scheduleDecoded(model, engine: engine))
+        XCTAssertNil(surface.superlayer)
+    }
+    #endif
+
     func testDecodedArtworkLeavesDualPositionedAndOverlappingTextInTheExistingOverlay() {
         let model = LiveSubtitleModel()
         model.beginLiveFeed()

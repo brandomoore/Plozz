@@ -76,6 +76,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         engine.selectedDiscTitle?.subtitleClipRanges ?? [:]
     }
     public var audioTapPresentationTime: TimeInterval { engine.sourceTime }
+    public var dialogueFrameDuration: TimeInterval {
+        guard !engine.isLive, assDocument == nil, let rate = engine.sourceVideoFrameRate,
+              rate.isFinite, rate > 0 else { return 0 }
+        return 1 / rate
+    }
+
     public var decodedSubtitleClock: SubtitlePresentationClock? {
         guard assDocument == nil, !engine.isLive, !engine.isSeeking, engine.hasFirstFrameReadyForDisplay,
               engine.activeSubtitleTrackIndex != nil, !usesNativeSubtitleCues, !wantsNativeSubtitles else { return nil }

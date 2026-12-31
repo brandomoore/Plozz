@@ -131,6 +131,16 @@ displayed subtitle buffer (or the overlay layer for untimed captions) and a **ne
 item PTS (`-1` means no new buffer). A software route with no native samples
 cannot pass this comparison.
 
+For unmarked dialogue, compare the same interval with embedded captions
+and `PLOZZ_SYNC_SIDECAR=1` (serve a sibling `.srt` with the same stem).
+Set `PLOZZ_SYNC_SYSTEM_STYLE=1` for the device caption style. Run
+`python3 tools/subtitle-frame-probe.py capture.log --continuity` on each
+normal-speed log. It flags interior blanks with zero or one new video
+picture, not leading or trailing silence. Check the reported range, frame
+coverage and original cue times. A flag can be an authored gap or missing
+video samples; longer dropouts need separate inspection. `start` and `end`
+are model cue times, not the sample layer's display deadlines.
+
 Use a private zero-based 16:9 clip up to 75 seconds long. For a 1920×1080
 ASS script, add a green marker that moves once per source picture. Retain
 the original font attachments and interleave packets in timestamp order.

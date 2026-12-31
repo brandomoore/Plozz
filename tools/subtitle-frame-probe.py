@@ -3,6 +3,7 @@
 
 import argparse
 import bisect
+import itertools
 import json
 from pathlib import Path
 import re
@@ -166,6 +167,35 @@ def compare(times, log, shift):
     return int(bool(missing or errors))
 
 
+def continuity(log):
+    """Flag short interior clears. Readbacks can lead the compositor; inspect the scene before assigning cause."""
+    samples = []
+    for line in log.read_text().splitlines():
+        if "SYNC failed" in line:
+            raise ValueError("Playback probe failed")
+        if "SYNC refresh=" in line:
+            row = dict(re.findall(r"(\w+)=(\S+)", line))
+            samples.append((float(row["refresh"]), float(row["frame"]), int(row["pixels"])))
+    frames = [pts for _, pts, _ in samples if pts >= 0]
+    if len(frames) < 2 or frames[-1] <= frames[0] or not any(ink for _, _, ink in samples):
+        raise ValueError("Need advancing native video and visible subtitle samples")
+    if any(b[0] <= a[0] for a, b in zip(samples, samples[1:])):
+        raise ValueError("Use one continuous capture")
+    gaps = short = 0
+    groups = [list(run) for _, run in itertools.groupby(samples, key=lambda s: s[2] == 0)]
+    for i, run in enumerate(groups[1:-1], 1):
+        if run[0][2]:
+            continue
+        gaps += 1
+        pictures = [pts for _, pts, _ in run if pts >= 0]
+        if len(pictures) <= 1:
+            short += 1
+            duration = groups[i + 1][0][0] - run[0][0]
+            print(f"refresh={run[0][0]:.6f} blank_ms={duration * 1000:.1f} new_frames={pictures}")
+    print(f"frames={len(frames)} range={frames[0]:.3f}..{frames[-1]:.3f} gaps={gaps} short={short}")
+    return int(short > 0)
+
+
 def screens(movie, times, folder):
     """Match the picture independently of the marker, ignoring the top and bottom subtitle bands."""
     import numpy as np
@@ -203,10 +233,11 @@ def screens(movie, times, folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", type=Path, help="Video clip or, for --witness-screens, screenshot directory")
+    parser.add_argument("input", type=Path, help="Video clip, --continuity log or --witness-screens directory")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--mark", type=Path, metavar="ASS")
     mode.add_argument("--compare", type=Path, metavar="LOG")
+    mode.add_argument("--continuity", action="store_true", help="Flag interior clears spanning at most one new picture")
     mode.add_argument("--screens", type=Path, metavar="FRAMES")
     mode.add_argument("--witness-filter", action="store_true", help="Print a 1080p SDR video-side reference filter")
     mode.add_argument("--witness-screens", action="store_true", help="Compare the white and green boxes in a screenshot directory")
@@ -219,6 +250,8 @@ if __name__ == "__main__":
         parser.error("--text requires --witness-filter or --witness-screens")
     if args.witness_screens:
         raise SystemExit(check_witness(args.input, args.text))
+    if args.continuity:
+        raise SystemExit(continuity(args.input))
     frames = timestamps(args.input)
     if args.witness_filter:
         print(witness_filter(args.text))

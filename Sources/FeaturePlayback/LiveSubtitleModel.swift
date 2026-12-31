@@ -33,6 +33,7 @@ public final class LiveSubtitleModel {
     @ObservationIgnored private var isSecondaryLiveFeed = false
     @ObservationIgnored private var secondaryLiveCues: [SubtitleCue] = []
     @ObservationIgnored private var lastTickTime: Double = 0
+    @ObservationIgnored private var dialogueFrameDuration: Double = 0
 
     public init() {}
 
@@ -90,13 +91,19 @@ public final class LiveSubtitleModel {
         permitsScheduledASSArtwork && liveFeedPermitsTimingOffsets && !hasSecondaryTrack && !liveCues.isEmpty
     }
 
-    func decodedChanges(for pictures: [SubtitlePicture]) -> [DecodedSubtitleChange]? {
+    private var indexedLiveCues: SubtitleCueStore {
+        if let decodedStore { return decodedStore }
+        let store = SubtitleCueStore(cues: liveCues)
+        decodedStore = store
+        return store
+    }
+
+    func decodedChanges(for pictures: [SubtitlePicture], frameDuration: Double = 0) -> [DecodedSubtitleChange]? {
         guard canScheduleDecoded else { return nil }
-        if decodedStore == nil { decodedStore = SubtitleCueStore(cues: liveCues) }
-        guard let decodedStore else { return nil }
+        let store = indexedLiveCues
         var changes: [DecodedSubtitleChange] = []
         for picture in pictures {
-            let active = decodedStore.active(at: picture.source, offset: storedOffset)
+            let active = store.active(at: picture.source, offset: storedOffset, dialogueFrameDuration: frameDuration)
             if changes.last?.cues == active { continue }
             for cue in active {
                 if case .text(let text) = cue.body,
@@ -108,7 +115,9 @@ public final class LiveSubtitleModel {
     }
 
     private func recomputeLiveActive(at time: Double) {
-        let active = liveCues.active(at: time, offset: liveFeedPermitsTimingOffsets ? storedOffset : 0)
+        let active = liveFeedPermitsTimingOffsets && dialogueFrameDuration > 0 && liveCues.first?.text != nil
+            ? indexedLiveCues.active(at: time, offset: storedOffset, dialogueFrameDuration: dialogueFrameDuration)
+            : liveCues.active(at: time, offset: liveFeedPermitsTimingOffsets ? storedOffset : 0)
         if active != primary {
             primary = active
         }
@@ -148,6 +157,7 @@ public final class LiveSubtitleModel {
     }
 
     public func clear() {
+        dialogueFrameDuration = 0
         isLiveFeed = false
         isSecondaryLiveFeed = false
         hasSecondaryTrack = false
@@ -160,6 +170,7 @@ public final class LiveSubtitleModel {
     }
 
     func tick(engine: any VideoEngine) {
+        dialogueFrameDuration = engine.dialogueFrameDuration
         tick(engine.subtitlePresentationTime, elapsed: engine.currentTime)
     }
 
@@ -168,12 +179,12 @@ public final class LiveSubtitleModel {
         lastTickTime = time
         if isLiveFeed {
             recomputeLiveActive(at: time)
-        } else if let p = primaryTimeline, p.update(to: fileTime) {
+        } else if let p = primaryTimeline, p.update(to: fileTime, dialogueFrameDuration: dialogueFrameDuration) {
             primary = p.active
         }
         if isSecondaryLiveFeed {
             recomputeSecondaryLiveActive(at: time)
-        } else if let s = secondaryTimeline, s.update(to: fileTime) {
+        } else if let s = secondaryTimeline, s.update(to: fileTime, dialogueFrameDuration: dialogueFrameDuration) {
             secondary = s.active
         }
     }
@@ -278,7 +289,7 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
               let clock = engine.decodedSubtitleClock, clock.timebase != nil else { return stopDecoded() }
         let now = clock.seconds
         let pictures = engine.decodedSubtitlePictures(from: now, through: now + 0.2)
-        guard !pictures.isEmpty, let changes = model.decodedChanges(for: pictures),
+        guard !pictures.isEmpty, let changes = model.decodedChanges(for: pictures, frameDuration: engine.dialogueFrameDuration),
               let first = changes.first else { return stopDecoded() }
         if layout.style.positionReference != .screen || !layout.controls.isEmpty,
            changes.contains(where: { $0.cues.first?.text != nil }) {
@@ -286,10 +297,14 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
         }
         if decoded.isEmpty, changes.count == 1, first.cues.isEmpty { return false }
         while decoded.count > 1, decoded[1].start <= first.start { decoded.removeFirst() }
-        if decodedLayout != layout || decodedBounds != bounds || self.clock != clock
-            || decoded.first.map({ $0.start > first.start || $0.cues != first.cues }) == true
-            || !changes.dropFirst().starts(with: decoded.dropFirst()) {
+        if self.clock != clock || decodedBounds != bounds || decoded.first.map({ $0.start > first.start }) == true {
             reset()
+        } else if decodedLayout != layout
+            || decoded.first?.cues != first.cues
+            || !changes.dropFirst().starts(with: decoded.dropFirst()) {
+            flushSamples()
+            frames.removeAll(keepingCapacity: true)
+            decoded.removeAll(keepingCapacity: true)
         }
         for change in changes.dropFirst(decoded.count) {
             if case .text(let text)? = change.cues.first?.body {

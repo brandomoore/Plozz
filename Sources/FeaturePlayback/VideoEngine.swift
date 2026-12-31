@@ -187,6 +187,7 @@ public protocol VideoEngine: AnyObject {
     var currentTime: TimeInterval { get }
     var audioTapPresentationTime: TimeInterval { get }
     var subtitlePresentationTime: TimeInterval { get }
+    var dialogueFrameDuration: TimeInterval { get }
     var decodedSubtitleClock: SubtitlePresentationClock? { get }
     func decodedSubtitlePictures(from start: Double, through end: Double) -> [SubtitlePicture]
     func renderSubtitles(at time: TimeInterval, style: SubtitleStyle)
@@ -275,6 +276,7 @@ public extension VideoEngine {
     func stopActivePictureAnalysis() {}
     var subtitleClipRanges: [String: [Range<Double>]] { [:] }
     var subtitlePresentationTime: TimeInterval { currentTime }
+    var dialogueFrameDuration: TimeInterval { 0 }
     var decodedSubtitleClock: SubtitlePresentationClock? { nil }
     func decodedSubtitlePictures(from start: Double, through end: Double) -> [SubtitlePicture] { [] }
     var audioTapPresentationTime: TimeInterval { currentTime }

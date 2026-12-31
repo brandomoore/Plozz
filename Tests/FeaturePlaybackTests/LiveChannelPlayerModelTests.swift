@@ -2227,6 +2227,12 @@ final class LiveEngineSpy: LiveChannelEngine {
     var currentTime: TimeInterval { liveSnapshot.position }
     var presentedSubtitleTime: TimeInterval?
     var subtitlePresentationTime: TimeInterval { presentedSubtitleTime ?? currentTime }
+    var dialogueFrameDuration: TimeInterval = 0
+    var decodedSubtitleClock: SubtitlePresentationClock?
+    var subtitlePictures: [SubtitlePicture] = []
+    func decodedSubtitlePictures(from start: Double, through end: Double) -> [SubtitlePicture] {
+        subtitlePictures.filter { (start...end).contains($0.presentation) }
+    }
     var duration: TimeInterval = 0
     var furthestObservedPosition: TimeInterval { 0 }
     var audioTracks: [MediaTrack] = []
