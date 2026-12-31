@@ -18,12 +18,14 @@ extension SpoilerSettings {
 struct MacEpisodeArtwork: Equatable {
     let candidates: [ArtworkReference]
     let blurred: Bool
+    private var refreshedCandidates: [ArtworkReference]?
 
     @MainActor init(hero item: MediaItem, session: MacSession, detail: Bool = false) {
         let settings = session.viewer?.cards.artwork ?? .default
         let candidates = settings.artworkReferences(for: item, placement: detail ? .detailBackdrop : .homeHero,
                                                      in: detail ? .details : .home)
         self.init(item, candidates: candidates, spoilers: session.spoilers)
+        refreshedCandidates = session.library?.artwork.refreshed.resolve(self.candidates)
     }
 
     init(_ item: MediaItem, candidates: [ArtworkReference], spoilers: SpoilerSettings, portrait: Bool = false) {

@@ -171,6 +171,7 @@ struct MacHeroSeed {
     private let preference: ArtworkPreference
     private let policy: String
     private let revision: Int
+    private let artworkRevision: UUID?
     private let locale: Locale
 
     @MainActor fileprivate init?(_ picture: MacHeroPicture?, slide: MediaItem, session: MacSession, locale: Locale) {
@@ -199,6 +200,7 @@ struct MacHeroSeed {
         preference = root.cards.artwork.preference(in: .home)
         policy = session.metadata.providers.settings.artworkPolicyIdentity
         revision = session.metadata.credentialRevision
+        artworkRevision = root.artwork.refreshed.revision(for: subject)
         self.locale = locale
         guard image(for: item, session: session, locale: locale) != nil else { return nil }
     }
@@ -207,6 +209,7 @@ struct MacHeroSeed {
         guard subject == item.stablePresentationID, itemID == item.id, kind == item.kind, account == item.sourceAccountID,
               !session.switchingProfile, profile == session.profileID, self.locale == locale,
               let root = session.library, root.viewer === session.viewer,
+              root.artwork.refreshed.revision(for: subject) == artworkRevision,
               let source = root.source(account), source.artwork.id == owner, source.authorized,
               root.cards.artwork.preference(in: .details) == preference,
               root.cards.artwork.preference(in: .home) == preference,

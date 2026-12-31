@@ -44,12 +44,13 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         window.layoutIfNeeded()
         let view = try XCTUnwrap(cell.subviews.compactMap { $0 as? NativePosterImageView }.first)
         let poster = try XCTUnwrap(descendant(NativePosterButton.self, in: window))
-        for index in 0...2 {
-            if index > 0 {
+        for (step, index) in [0, nil, 0, 1, 2].enumerated() {
+            if step > 0 {
                 var fresh = original
+                if index == nil { fresh.posterURL = nil }
                 if index == 1 { server.replace("first", with: try artworkData(.green)) }
                 if index == 2 { fresh.posterURL = next }
-                RefreshedArtwork.shared.refresh(original, from: fresh)
+                RefreshedArtwork.shared.refresh(model.item, from: fresh)
                 let mutation = MediaItemMutation(itemIDs: [id], scopedItemIDs: ["a:\(id)"], refreshedMetadata: fresh)
                 mutation.post()
                 model.item = mutation.applied(to: model.item)
@@ -59,9 +60,10 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 if let grid = view.image, let card = poster.image, try [grid, card].allSatisfy({ image in
                     let center = CGPoint(x: image.size.width * image.scale / 2, y: image.size.height * image.scale / 2)
                     let channels = try pixel(image, at: center)
+                    guard let index else { return abs(Int(channels[0]) - Int(channels[1])) < 40 }
                     return channels[index] > 180 && channels[(index + 1) % 3] < 100
                 }) { break }
-                guard ContinuousClock.now < deadline else { return XCTFail("Missing poster phase \(index)") }
+                guard ContinuousClock.now < deadline else { return XCTFail("Missing poster phase \(step): grid=\(view.image != nil), card=\(poster.image != nil)") }
                 try await Task.sleep(for: .milliseconds(20))
             }
         }

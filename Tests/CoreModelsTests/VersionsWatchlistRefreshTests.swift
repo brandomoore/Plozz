@@ -19,6 +19,8 @@ final class MediaItemVersionsCodableTests: XCTestCase {
         artwork.refresh(item, from: fresh)
         let first = artwork.resolve(refs)
         XCTAssertNotEqual(first, refs)
+        XCTAssertEqual(first.map { artwork.original(for: $0) }, refs)
+        XCTAssertNil(artwork.revision(for: item.taggingSource("b").stablePresentationID))
         artwork.refresh(item, from: fresh)
         XCTAssertNotEqual(artwork.resolve(refs), first)
     }

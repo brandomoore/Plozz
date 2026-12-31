@@ -1899,11 +1899,13 @@ struct MacArtwork<Content: View>: View {
         let retained = resolved.flatMap { prior -> CGImage? in
             guard !current, prior.request.owner == request?.owner, prior.request.blurred == blurred,
                   prior.request.maxPixels == maxPixels, prior.request.prefersLandscape == prefersLandscape,
-                  let previous = prior.reference, candidates.contains(previous) else { return nil }
+                  let previous = prior.reference, request?.candidates.contains(previous) == true else { return nil }
             if prefersLandscape, let image = prior.image, image.width <= image.height { return nil }
             return prior.image
         }
         let unavailable = !selectingArtwork && (request == nil || (current && visible == nil))
+        let selected = visible == nil && retained != nil ? resolved?.reference : reference
+        let logicalReference = selected.map { library?.artwork.refreshed.original(for: $0) ?? $0 }
         Group {
             if retainWhileLoading {
                 let held = !unavailable && visible == nil && resolved?.request.owner == request?.owner
@@ -1912,17 +1914,17 @@ struct MacArtwork<Content: View>: View {
                 } : nil
                 let shown = (held ? resolved?.image : visible) ?? thumbnail
                 let identity = held ? resolved?.reference : reference
-                content(shown, identity, unavailable)
+                content(shown, identity.map { library?.artwork.refreshed.original(for: $0) ?? $0 }, unavailable)
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: identity)
             } else if fadeIn {
                 MacPosterReveal(image: visible ?? retained, unavailable: unavailable) { image in
-                    content(image, visible == nil && retained != nil ? resolved?.reference : reference, unavailable)
+                    content(image, logicalReference, unavailable)
                 }
                 .id(request)
                 .transition(.identity)
             } else {
-                content(visible ?? retained, visible == nil && retained != nil ? resolved?.reference : reference, unavailable)
+                content(visible ?? retained, logicalReference, unavailable)
             }
         }
         .task(id: request) {

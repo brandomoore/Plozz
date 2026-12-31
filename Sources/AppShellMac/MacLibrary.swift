@@ -348,12 +348,18 @@ final class MacLibrary {
         }
     }
     var catalogRevision = UUID()
-    var metadataUpdates: [String: MediaItemMutation] = [:]
+    private var metadataUpdates: [String: (time: ContinuousClock.Instant, mutation: MediaItemMutation)] = [:]
 
-    func refreshedItem(_ item: MediaItem) -> MediaItem {
+    func recordRefresh(_ mutation: MediaItemMutation) {
+        guard let fresh = mutation.refreshedMetadata, fresh.sourceAccountID == account.id else { return }
+        metadataUpdates[fresh.id] = (.now, mutation)
+    }
+
+    func refreshedItem(_ item: MediaItem, since snapshot: ContinuousClock.Instant) -> MediaItem {
         guard let id = item.sourceAccountID, let owner = source(id), let update = owner.metadataUpdates[item.id],
-              discoveryScope.allows(accountID: id, libraryID: item.libraryID) else { return item }
-        return update.applied(to: item)
+              snapshot < update.time, discoveryScope.allows(accountID: id, libraryID: item.libraryID)
+        else { return item }
+        return update.mutation.applied(to: item)
     }
     private(set) var active = true
     private(set) var additional: [MacLibrary] = []

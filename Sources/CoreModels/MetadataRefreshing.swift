@@ -69,24 +69,33 @@ extension MediaItem {
 @MainActor @Observable
 public final class RefreshedArtwork {
     public static let shared = RefreshedArtwork()
-    private var revisions: [URL: String] = [:]
+    private var revisions: [String: UUID] = [:]
+    private var requests: [ArtworkReference: ArtworkReference] = [:]
+    private var originals: [ArtworkReference: ArtworkReference] = [:]
     public init() {}
 
+    public func revision(for subject: String) -> UUID? { revisions[subject] }
+
     public func refresh(_ original: MediaItem, from current: MediaItem) {
-        let revision = UUID().uuidString
+        let revision = UUID()
         for item in [original, current] {
+            revisions[item.stablePresentationID] = revision
             for url in item.remoteArtworkURLs where item.libraryArtworkURL(url) != nil &&
                 (url.scheme == "https" || url.scheme == "http") {
-                revisions[url] = revision
+                let reference = ArtworkReference.remote(url)
+                let request = ArtworkReference.remote(url.appending(queryItems: [.init(name: "plozzRefresh", value: revision.uuidString)]))
+                if let old = requests.updateValue(request, forKey: reference) { originals[old] = nil }
+                originals[request] = reference
             }
         }
     }
 
     public func resolve(_ references: [ArtworkReference]) -> [ArtworkReference] {
-        guard !revisions.isEmpty else { return references }
-        return references.map { reference in
-            guard case let .remote(url) = reference, let revision = revisions[url] else { return reference }
-            return .remote(url.appending(queryItems: [.init(name: "plozzRefresh", value: revision)]))
-        }
+        guard !requests.isEmpty else { return references }
+        return references.map { requests[$0] ?? $0 }
+    }
+
+    public func original(for request: ArtworkReference) -> ArtworkReference {
+        originals[request] ?? request
     }
 }

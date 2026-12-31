@@ -221,11 +221,12 @@ struct MacProviderActionTarget {
             guard current.kind == item.kind, current.locallyValidatedPlayableSource,
                   scope.allows(accountID: owner.account.id, libraryID: current.libraryID ?? item.libraryID)
             else { throw AppError.accessRestricted }
+            let tagged = current.taggingSource(owner.account.id)
             let mutation = MediaItemMutation(itemIDs: [item.id], scopedItemIDs: ["\(owner.account.id):\(item.id)"],
-                                             refreshedMetadata: current.taggingSource(owner.account.id))
-            owner.metadataUpdates[item.id] = mutation
-            root.artwork.refreshed.refresh(item, from: current)
-            if root !== owner { owner.artwork.refreshed.refresh(item, from: current) }
+                                             refreshedMetadata: tagged)
+            owner.recordRefresh(mutation)
+            root.artwork.refreshed.refresh(item, from: tagged)
+            if root !== owner { owner.artwork.refreshed.refresh(item, from: tagged) }
             owner.revision = UUID()
             if root !== owner { root.revision = UUID() }
             for model in owner.rowBrowsers.allObjects where model.scopeIsCurrent {

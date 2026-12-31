@@ -68,7 +68,9 @@ public struct FallbackAsyncImage<Content: View, Placeholder: View>: View {
         self.previewVariant = previewVariant
         self.asyncFallbackURL = asyncFallbackURL
         self.artworkPolicy = artworkPolicy
-        self.onResolveReference = onResolveReference
+        self.onResolveReference = onResolveReference.map { callback in
+            { request in callback(request.map { RefreshedArtwork.shared.original(for: $0) }) }
+        }
         self.pinIdentity = pinIdentity
         self.sharedResolutionIdentity = sharedResolutionIdentity
         self.lookupIdentity = lookupIdentity

@@ -70,6 +70,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     @objc private func metadataChanged(_ notification: Notification) {
         guard isConfiguredForDisplay, let item, let mutation = MediaItemMutation.from(notification),
               mutation.refreshedMetadata != nil, mutation.matches(accountID: item.sourceAccountID, itemID: item.id) else { return }
+        artworkDisplayIdentity = nil
         configure(item: mutation.applied(to: item), spoilerSettings: spoilerSettings, environment: environment,
                   style: style, isPendingRemoval: removalOverlay != nil)
     }

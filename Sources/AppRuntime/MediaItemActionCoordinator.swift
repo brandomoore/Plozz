@@ -612,9 +612,10 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
                       current.kind == item.kind, current.locallyValidatedPlayableSource else { return }
                 var scoped: Set<String> = ["\(target.account):\(target.id)"]
                 if let account = item.sourceAccountID { scoped.insert("\(account):\(item.id)") }
-                RefreshedArtwork.shared.refresh(item, from: current)
+                let tagged = current.taggingSource(target.account)
+                RefreshedArtwork.shared.refresh(item, from: tagged)
                 MediaItemMutation(itemIDs: [item.id, target.id], scopedItemIDs: scoped,
-                                  refreshedMetadata: current.taggingSource(target.account)).post()
+                                  refreshedMetadata: tagged).post()
             } catch {
                 PlozzLog.app.error("Refresh metadata failed for item \(item.id)")
             }
