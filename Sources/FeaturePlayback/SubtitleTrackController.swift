@@ -470,9 +470,13 @@ final class SubtitleTrackController {
         return matched + originals.filter { !engineIDs.contains($0.id) } + hotLoadedSubtitleTracks.filter(matchesDiscTitle)
     }
 
+    var availableProviderSubtitles: [MediaTrack] {
+        host?.trackRequest?.subtitleTracks.filter(matchesDiscTitle) ?? []
+    }
+
     private func matchesDiscTitle(_ track: MediaTrack) -> Bool {
         guard let clip = track.discClipID else { return true }
-        return host?.trackEngine.selectedDiscClipIDs.contains(clip) == true
+        return host?.trackEngine.subtitleClipRanges[clip] != nil
     }
 
     func frameSubtitleCandidate(_ probed: [MediaTrack], request: PlaybackRequest) -> Int? {
@@ -542,7 +546,7 @@ final class SubtitleTrackController {
                 #if DEBUG
                 setPrimarySubtitleDiagnostic(route: "overlay · hot-loaded")
                 #endif
-                host.trackSubtitleOverlay.loadPrimary(hot)
+                host.trackSubtitleOverlay.loadPrimary(hot, ranges: hot.discClipID.flatMap { engine.subtitleClipRanges[$0] })
                 loadTrackOptions()
             }
             return
@@ -608,7 +612,7 @@ final class SubtitleTrackController {
     private func eligibleSecondarySubtitleTracks() -> [MediaTrack] {
         guard let host else { return [] }
         let engineTracks = host.trackEngineKind == .plozzigen ? selectableSubtitles : host.trackEngine.subtitleTracks
-        let providerTracks = host.trackRequest?.subtitleTracks.filter(matchesDiscTitle) ?? []
+        let providerTracks = availableProviderSubtitles
         guard TrackMenuBuilder.imagePrimaryFormat(
             selectedPrimaryID: selectedSubtitleTrackID,
             engineTracks: engineTracks,
@@ -666,7 +670,7 @@ final class SubtitleTrackController {
             engine.selectSecondarySubtitleTrack(track)
         } else {
             if engineDual { engine.selectSecondarySubtitleTrack(nil) }
-            host.trackSubtitleOverlay.loadSecondary(track)
+            host.trackSubtitleOverlay.loadSecondary(track, ranges: track.discClipID.flatMap { engine.subtitleClipRanges[$0] })
         }
         loadTrackOptions()
     }

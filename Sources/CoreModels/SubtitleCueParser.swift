@@ -55,9 +55,7 @@ public enum SubtitleCueParser {
         ))
         switch LanguageMatch.normalized(language) {
         case "el":
-            for encoding in [String.Encoding.windowsCP1253, isoGreek] {
-                if let text = String(data: data, encoding: encoding) { return text }
-            }
+            return decodeGreek(data, isoGreek: isoGreek)
         case "ru", "uk", "bg", "be", "mk":
             if let text = String(data: data, encoding: .windowsCP1251) { return text }
         case nil, "und":
@@ -65,8 +63,10 @@ public enum SubtitleCueParser {
                 for: data, encodingOptions: nil, convertedString: nil, usedLossyConversion: nil
             )
             let encoding = String.Encoding(rawValue: detected)
-            if [String.Encoding.windowsCP1253, isoGreek, .windowsCP1251].contains(encoding),
-               let text = String(data: data, encoding: encoding) { return text }
+            if encoding == .windowsCP1253 || encoding == isoGreek {
+                return decodeGreek(data, isoGreek: isoGreek)
+            }
+            if encoding == .windowsCP1251 { return String(data: data, encoding: encoding) }
         default:
             break
         }
@@ -74,6 +74,13 @@ public enum SubtitleCueParser {
             if let decoded = String(data: data, encoding: encoding) { return decoded }
         }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func decodeGreek(_ data: Data, isoGreek: String.Encoding) -> String? {
+        // ISO-8859-7 uses B6 for Ά; Windows-1253 decodes it as a paragraph sign.
+        let iso = data.contains(0xB6) && !data.contains { (0x80...0x9F).contains($0) }
+        return String(data: data, encoding: iso ? isoGreek : .windowsCP1253)
+            ?? String(data: data, encoding: iso ? .windowsCP1253 : isoGreek)
     }
 
     private static func looksLikeUTF8(_ data: Data) -> Bool {

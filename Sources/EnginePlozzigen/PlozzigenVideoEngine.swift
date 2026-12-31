@@ -72,8 +72,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var liveSourceResetCancellable: AnyCancellable?
 
     public var currentTime: TimeInterval { engine.currentTime }
-    public var selectedDiscClipIDs: Set<String> {
-        Set(engine.selectedDiscTitle?.clips.map(\.clipID) ?? [])
+    public var subtitleClipRanges: [String: [Range<Double>]] {
+        engine.selectedDiscTitle?.subtitleClipRanges ?? [:]
     }
     public var audioTapPresentationTime: TimeInterval { engine.sourceTime }
     public var subtitlePresentationTime: TimeInterval {

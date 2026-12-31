@@ -783,7 +783,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
     func testDiscSidecarsFollowTheSelectedPlaylist() async throws {
         let (sut, host, engine) = makeSUT(engineKind: .plozzigen)
         let tracks = ["00001", "00002"].enumerated().map { index, clip in
-            var track = textSidecar(index)
+            var track = textSidecar(index, language: index == 0 ? "el" : "en")
             track.isExternal = true
             track.discClipID = clip
             return track
@@ -792,15 +792,23 @@ final class SubtitleTrackControllerTests: XCTestCase {
                                        streamURL: URL(fileURLWithPath: "/BDMV/index.bdmv"), subtitleTracks: tracks)
         sut.loadTrackOptions()
         XCTAssertFalse(host.controls.subtitleOptions.contains { $0.id >= 900_000 })
-        engine.selectedDiscClipIDs = ["00001"]
+        engine.subtitleClipRanges = ["00001": [8..<16]]
         sut.loadTrackOptions()
+        XCTAssertTrue(sut.availableProviderSubtitles.hasSuitableSubtitle(forLanguage: "el"))
         let first = try XCTUnwrap(host.controls.subtitleOptions.first { $0.id >= 900_000 })
         XCTAssertEqual(sut.subtitleTrack(id: first.id)?.discClipID, "00001")
         XCTAssertEqual(host.controls.secondarySubtitleOptions.filter { $0.id >= 900_000 }.count, 1)
         sut.selectSubtitleOption(id: first.id)
         await waitUntil { host.liveSubtitles.rendersPrimary }
-        engine.selectedDiscClipIDs = ["00002"]
+        host.liveSubtitles.tick(5)
+        XCTAssertTrue(host.liveSubtitles.primary.isEmpty)
+        host.liveSubtitles.tick(13)
+        XCTAssertEqual(host.liveSubtitles.primary.first?.text, "Downloaded dialogue.")
+        host.liveSubtitles.tick(16)
+        XCTAssertTrue(host.liveSubtitles.primary.isEmpty)
+        engine.subtitleClipRanges = ["00002": [0..<8]]
         sut.loadTrackOptions()
+        XCTAssertFalse(sut.availableProviderSubtitles.hasSuitableSubtitle(forLanguage: "el"))
         XCTAssertNil(sut.subtitleTrack(id: first.id))
         XCTAssertFalse(host.liveSubtitles.rendersPrimary)
         XCTAssertEqual(host.controls.subtitleOptions.compactMap { sut.subtitleTrack(id: $0.id)?.discClipID }, ["00002"])
@@ -1085,7 +1093,7 @@ private final class SpyTrackEngine: VideoEngine {
     var preventsDisplaySleep = false
     var currentTime: TimeInterval = 0
     var subtitlePresentationTime: TimeInterval = 0
-    var selectedDiscClipIDs: Set<String> = []
+    var subtitleClipRanges: [String: [Range<Double>]] = [:]
     var duration: TimeInterval = 1_000
     var furthestObservedPosition: TimeInterval = 0
     var capabilities: PlayerEngineCapabilities = []

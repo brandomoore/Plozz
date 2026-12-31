@@ -2914,7 +2914,9 @@ public final class PlayerViewModel {
         player.map(ObjectIdentifier.init)
     }
 
-    public var availableSubtitleTracks: [MediaTrack] { request?.subtitleTracks ?? [] }
+    public var availableSubtitleTracks: [MediaTrack] {
+        subtitleController.availableProviderSubtitles
+    }
     public var availableAudioTracks: [MediaTrack] { request?.audioTracks ?? [] }
 
     public var isTranscoding: Bool { request?.isTranscoding ?? false }
@@ -3176,7 +3178,7 @@ extension PlayerViewModel: RemoteSubtitleAcquisitionHost {
         guard let request, !didStop, phase == .ready, !OfflineMode.shared.isEnabled,
               request.burnedInSubtitleTrackID == nil, !subtitleController.viewerChangedSubtitleThisSession,
               rememberedSubtitle(for: request.item) != .off else { return false }
-        return !(request.subtitleTracks + engine.subtitleTracks).hasSuitableSubtitle(
+        return !(availableSubtitleTracks + engine.subtitleTracks).hasSuitableSubtitle(
             forLanguage: language, mode: mode, hearingImpairedPreference: preference.hearingImpaired
         )
     }
