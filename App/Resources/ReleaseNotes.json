@@ -2,6 +2,40 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/082.2",
+      "version": "2026.12.30",
+      "marketingVersion": "2026.12.27",
+      "build": "82.2",
+      "releasedAt": "2026-12-30",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Browse Upcoming by week or month from View > Upcoming.", "platforms": ["macOS"]},
+            {"text": "Drop a show from Home and Upcoming without losing watch history.", "platforms": ["macOS"]},
+            {"text": "Replace logos with plain text titles.", "platforms": ["macOS"]},
+            {"text": "Set the volume for autoplay trailers separately for each profile.", "platforms": ["macOS"]},
+            {"text": "Request movies and seasons through Silo.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Choose a version from Play or Resume, or switch servers under More actions.", "platforms": ["macOS"]},
+            {"text": "The player window fits the video before playback starts.", "platforms": ["macOS"]},
+            {"text": "Unlock profiles directly on the profile screen.", "platforms": ["macOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "The sidebar no longer stretches the page or makes Back disappear as it slides over it.", "platforms": ["macOS"]},
+            {"text": "Browser tooltips no longer appear over the video player.", "platforms": ["macOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/082.1",
       "version": "2026.12.30",
       "marketingVersion": "2026.12.23",
