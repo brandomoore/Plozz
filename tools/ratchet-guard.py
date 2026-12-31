@@ -32,6 +32,7 @@ SWIFT_RULES = {
 }
 FIXES = {name: fix for name, (_, fix) in SWIFT_RULES.items()} | {
     "timed-wait": "Use a readiness event for UI work. Keep real deadlines and debounces explicit.",
+    "comment-lines": "Default to no comments. Keep only non-obvious constraints; see AGENTS.md.",
     "long-comment": "Keep comments to three lines. State only what the code can't show.",
     "source-text-test": "Test what the app does, not what its source says.",
     "long-doc": "Keep docs under 300 lines. Delete what the code, feature map or tests already say.",
@@ -57,22 +58,25 @@ def count(files):
             continue
         if not name.endswith(".swift") or not name.startswith(APP):
             continue
+        comments = {}
+        code = code_lines(lines, comments=comments)
         if "sleep" in text:
-            waits = len(SLEEP.findall("\n".join(code_lines(lines))))
+            waits = len(SLEEP.findall("\n".join(code)))
             if waits:
                 found["timed-wait"][name] = waits
         for rule, (pattern, _) in SWIFT_RULES.items():
             total = sum(len(re.findall(pattern, strip_comment(line))) for line in lines)
             if total:
                 found[rule][name] += total
-        run = 0
-        for line in [*lines, ""]:
-            if line.lstrip().startswith("//"):
-                run += 1
+        previous, run = -2, 0
+        for index, comment in comments.items():
+            if re.match(r"//\s*(?:Copyright\b|SPDX-|swiftlint:|swiftformat:|l10n:content\b)", comment):
                 continue
-            if run > 3:
+            found["comment-lines"][name] += 1
+            run = 0 if code[index].strip() else (run + 1 if index == previous + 1 else 1)
+            previous = index
+            if run == 4:
                 found["long-comment"][name] += 1
-            run = 0
     return found
 
 

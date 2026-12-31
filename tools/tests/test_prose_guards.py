@@ -50,6 +50,24 @@ class StaleNamesTests(unittest.TestCase):
 
 
 class RatchetTests(unittest.TestCase):
+    def test_short_comments_cannot_accumulate_or_move_inline(self):
+        source = '''
+        // Copyright 2026 Plozz
+        // swiftlint:disable:next force_try
+        let title = "https://example.org" // l10n:content
+        let example = """
+        // Not a comment
+        """
+        /// First
+        let value = 1 // Second
+        /* Third
+           Fourth */
+        '''
+        found = RATCHET.count({"Sources/A.swift": source, "Tests/A.swift": source})
+        self.assertEqual(found["comment-lines"], {"Sources/A.swift": 4})
+        self.assertFalse(found["long-comment"])
+        self.assertTrue(RATCHET.compare(found, {"comment-lines": 3})[0])
+
     def test_counts_production_waits_across_lines_without_counting_examples(self):
         source = '''
         // Task.sleep(for: delay)

@@ -9,17 +9,24 @@ understanding it and proving it works.
 2. The [feature map](docs/features/README.md) says what a viewer should be able to do.
 3. **Running it** shows whether those match.
 
-Comments and docs can be wrong. When they disagree with code, trust the code and
-fix or delete the prose. Git keeps the history; the repository doesn't. Write a
-comment only for something the code can't show, in three lines or fewer.
+When prose disagrees with code, correct or delete it. Git keeps the history.
+
+## Keep changes small
+
+- Start with the existing owner. Can deleting a workaround or changing one
+  decision solve the whole problem? Share behavior across platforms; keep
+  platform presentation in the shells.
+- Before handing off, remove anything the current behavior doesn't need:
+  duplicate paths, pass-through wrappers, speculative options and extra state.
+  Keep clear names, failure handling and tests. Don't compress code to save lines.
+- Default to no comments. Explain only a constraint the code can't express,
+  in three lines or fewer. Preserve legal notices and tooling directives.
 
 ## Before editing
 
 - Check the working tree and leave other people's uncommitted work alone.
 - Read the code and its module README. [CONTRIBUTING](.github/CONTRIBUTING.md)
   covers setup, sources and [module ownership](.github/CONTRIBUTING.md#architecture).
-- Reuse what exists. Shared behavior belongs in core, runtime or `Feature*Core`
-  modules; app shells stay thin.
 - Consider every [supported source](.github/CONTRIBUTING.md#supported-sources) and
   platform a change touches. Use `MediaProvider` above the provider layer. Say so
   when something can't work somewhere.

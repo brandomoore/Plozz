@@ -1,6 +1,6 @@
 # Contributing to Plozz
 
-Plozz is a free, open source media client for Apple TV, iPhone, and iPad.
+Plozz is a free, open source media client for Apple TV, iPhone, iPad and Mac.
 **One PR, one focused change:** make it easy to understand, reproduce, and verify.
 
 ## Development pipeline
@@ -9,8 +9,8 @@ Plozz is a free, open source media client for Apple TV, iPhone, and iPad.
 - Submit one bug fix, feature, or refactor with its tests and documentation.
   Split independently useful changes; leave unrelated cleanup, formatting,
   dependency upgrades, and features for separate PRs.
-- Follow [coding norms](#coding-norms) and reuse shared behavior rather than
-  copying it between providers or platforms.
+- [Keep changes small](../AGENTS.md#keep-changes-small). The same code and
+  comment standards apply to human and agent contributions.
 - Add regression tests that fail without the fix, including relevant failure
   and cancellation paths. Build and test affected platforms and sources using
   the [smallest meaningful checks](#tests).
@@ -38,8 +38,8 @@ compile.
 
 ### Before opening a PR
 
-Review the final diff yourself. **Independent agent review before submission
-is strongly recommended**, including for human-written code. Check correctness,
+Run `tools/check.sh` and review the final diff yourself. **Independent agent
+review is strongly recommended**, including for human-written code. Check correctness,
 regressions, provider/platform assumptions, and test gaps; resolve or explain
 findings. No specific tool/model is required. Agent review does not replace
 tests or author responsibility. See [agent guidance](../AGENTS.md).

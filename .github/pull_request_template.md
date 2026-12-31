@@ -10,7 +10,7 @@ the reference must survive a squash or cherry-pick, not only live in this PR. --
 
 ## Affected platforms and sources
 
-<!-- Name affected tvOS/iOS/iPadOS paths and servers, share protocols, or IPTV
+<!-- Name affected tvOS/iOS/iPadOS/macOS paths and servers, share protocols, or IPTV
 sources. Include shared and mixed-source effects, or explain why not applicable. -->
 
 ## Verification
@@ -26,6 +26,8 @@ Distinguish fixtures/live servers and simulators/physical devices. -->
 <!-- Maintainer: before merging a community PR, verify its entry in CONTRIBUTORS.md
 per CONTRIBUTING.md#preserving-contribution-credit. -->
 
-<!-- Review the final diff yourself. Independent agent review before submission
+<!-- Apply AGENTS.md#keep-changes-small. What can you remove and still pass
+the same checks? If a new layer or second path remains, explain why.
+Independent agent review before submission
 is strongly recommended: name the tool and summarize findings/resolutions,
 or state that it was not run. You remain responsible for the submitted code. -->
