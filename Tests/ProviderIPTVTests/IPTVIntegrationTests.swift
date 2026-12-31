@@ -2366,7 +2366,9 @@ final class IPTVIntegrationTests: XCTestCase {
                     item: MediaItem(id: "live:11", title: "Bravo", kind: .video, libraryID: "live"),
                     streamID: "11", isLive: true
                 ))
-            ], token: ["", stamp, "", "", "", "2"].joined(separator: "|"))
+            ], token: [stamp, "", "", "", "2"].joined(separator: "|"))
+            // A pre-upgrade saved lineup must open without decoding the full catalog.
+            try legacy.execute("UPDATE entries SET payload = x'00' WHERE live = 1")
         }
         let started = expectation(description: "Legacy Xtream live refresh started")
         let gate = DispatchSemaphore(value: 0)

@@ -1086,8 +1086,10 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     private func liveLineupToken() throws -> String {
-        let scopes = [Self.liveCatalogScope, "live", Self.playlistCatalogScope, "playlist", "playlist-v4"]
-        let committed = try scopes.map { try catalog.state($0) ?? "" }
+        // Keep the existing token layout so saved lineups remain readable during the upgrade.
+        let live = try catalog.state(Self.liveCatalogScope) ?? catalog.state("live") ?? ""
+        let scopes = [Self.playlistCatalogScope, "playlist", "playlist-v4"]
+        let committed = try [live] + scopes.map { try catalog.state($0) ?? "" }
         return (committed + [String(try catalog.count(where: "live = 1"))]).joined(separator: "|")
     }
 
