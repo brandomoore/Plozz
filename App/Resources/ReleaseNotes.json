@@ -2,6 +2,31 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/082.3",
+      "version": "2026.12.30",
+      "marketingVersion": "2026.12.23",
+      "build": "82.3",
+      "releasedAt": "2026-12-30",
+      "sections": [
+        {
+          "category": "Updated",
+          "items": [
+            "Diagnostic reports now show where Continue Watching or Upcoming stopped loading.",
+            {"text": "On iPhone and iPad, a checkmark shows which trackers are connected.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Continue Watching could miss shows while libraries were still being indexed.",
+            {"text": "On iPhone and iPad, Home could miss new tracker history until you restarted the app.", "platforms": ["iOS"]},
+            {"text": "On iOS 27, the next video could start with a black screen.", "platforms": ["iOS"]},
+            {"text": "On Apple TV, the remote could stop responding after entering a profile PIN.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/082.2",
       "version": "2026.12.30",
       "marketingVersion": "2026.12.27",
