@@ -62,7 +62,7 @@ final class PlayerRotationInteractionTests: XCTestCase {
         rotate(.landscapeRight)
     }
 
-    func testHoldPinsExactSideUntilTapOrDismissal() throws {
+    func testHoldPinsExactSideUntilHoldTapOrDismissal() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
         app.launchEnvironment["PLOZZ_SHOTS_NFS_HOST"] = "fixture.invalid"
         app.launchEnvironment["PLOZZ_SHOTS_HOLD_CONTROLS"] = "1"
@@ -80,6 +80,12 @@ final class PlayerRotationInteractionTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [flipped], timeout: 2), .completed)
         XCUIDevice.shared.orientation = .portrait
         assertStaysLandscape(true)
+        turn.press(forDuration: 0.8)
+        XCTAssertTrue(turn.wait(for: \.label, toEqual: "Rotate player", timeout: 3))
+        rotate(.landscapeRight)
+        rotate(.portrait)
+        turn.press(forDuration: 0.8)
+        XCTAssertTrue(turn.wait(for: \.label, toEqual: "Unlock orientation", timeout: 3))
         turn.tap()
         XCTAssertTrue(turn.wait(for: \.label, toEqual: "Rotate player", timeout: 3))
         rotate(.landscapeRight)

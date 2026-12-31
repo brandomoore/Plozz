@@ -142,8 +142,13 @@ final class PlozziOSPlayerOrientation {
         host?.applyOrientation()
     }
 
-    func lockOrientation() {
-        guard isPlaybackActive, isAvailable, !isLocked, let host,
+    func toggleOrientationLock() {
+        if isLocked {
+            lockedMask = nil
+            host?.applyOrientation()
+            return
+        }
+        guard isPlaybackActive, isAvailable, let host,
               let current = host.viewIfLoaded?.window?.windowScene?.effectiveGeometry.interfaceOrientation,
               let mask = Self.mask(for: current) else { return }
         lockedMask = mask
@@ -152,8 +157,7 @@ final class PlozziOSPlayerOrientation {
 
     func rotateOrUnlock() {
         if isLocked {
-            lockedMask = nil
-            host?.applyOrientation()
+            toggleOrientationLock()
             return
         }
         guard isPlaybackActive, isAvailable, let host,

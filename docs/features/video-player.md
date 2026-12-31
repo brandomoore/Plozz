@@ -45,7 +45,7 @@ landscape. In **Follow device orientation**, you can still turn the phone
 afterward. In other modes the switch lasts until you close the player.
 A saved left or right preference still determines which side to use.
 Hold **Rotate player** to lock the current orientation, including which
-side is up. Tap the lock to resume the previous rotation behavior.
+side is up. Tap or hold the lock to resume the previous rotation behavior.
 Closing the player clears the lock. Neither action changes Control Center
 or your profile. On iPad, rotate the device instead.
 
@@ -122,7 +122,8 @@ Tap **Rotate player** twice without moving the phone. Check that the video
 turns both ways without restarting, then reopen it to check the saved mode.
 With **Follow device orientation**, hold **Rotate player** in landscape.
 Check for **Orientation locked**, turn the phone to the other side and
-then upright. The picture should stay put until you tap the lock.
+then upright. The picture should stay put. Hold the lock again and check
+that rotation follows the phone. Repeat, this time tapping to unlock.
 
 For a title with two versions, choose the second file and check its
 runtime or format. On a compatible server, lower **Quality** and check

@@ -846,14 +846,14 @@ private struct PlozziOSPlayerTopBar: View {
                     .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
                     .highPriorityGesture(LongPressGesture().onEnded { _ in
                         onInteraction()
-                        orientation.lockOrientation()
+                        orientation.toggleOrientationLock()
                     })
                     .accessibilityLabel(locked ? "Unlock orientation" : "Rotate player")
                     .accessibilityActions {
                         if !locked {
                             Button("Lock orientation") {
                                 onInteraction()
-                                orientation.lockOrientation()
+                                orientation.toggleOrientationLock()
                             }
                         }
                     }
