@@ -266,6 +266,8 @@ extension SettingsSearchCatalog {
         .init("tracker-enabled-lastfm", page: .lastfm, title: "Use Last.fm", keywords: "enable tracker scrobble music listening history"),
         .init("seerr-profile-user", page: .seerr, title: "Requests are made as",
               keywords: "requests Seerr user identity"),
+        .init("request-destination", page: .seerr, title: "Default server",
+              keywords: "requests Silo Seerr destination ask each time"),
         .init("top-shelf-enabled", page: .topShelf, title: "Show Top Shelf",
               keywords: "Apple TV top shelf launcher home screen preview", platform: .television),
         .init("top-shelf-style", page: .topShelf, title: "Top Shelf style",

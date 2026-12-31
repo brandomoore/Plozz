@@ -22,6 +22,13 @@ proven non-delivery or an explicit `503 provider_unavailable` or
 `503 dependency_unavailable`. For those refusals, persist the retry deadline.
 An arbitrary 503 or lost response does not make a rotating token safe to reuse.
 
+## Media requests
+
+Recheck `/requests/status`, the selected profile and the title before posting.
+Always send explicit season numbers: omitting them requests every incomplete
+aired season. Never replay a create after a redirect, lost response or sign-in.
+Only a matching active receipt confirms the request.
+
 ## Catalog and Home
 
 Silo binds `limit` into each catalog cursor. Keep it fixed through the last

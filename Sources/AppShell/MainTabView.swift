@@ -736,7 +736,7 @@ struct MainTabView: View {
             libraries: railLibraries,
             discoveredAccountIDs: navigationStyleModel.discoveredAccountIDs,
             disabledLibraryKeys: homeVisibility.visibility.disabledKeys,
-            hasDiscoverySearch: seer.isConfigured,
+            hasDiscoverySearch: seer.hasRequestDestination,
             hasWatchlistItems: navigationStyleModel.hasWatchlistItems,
             hasWatchlistTitles: navigationStyleModel.hasWatchlistTitles
         )

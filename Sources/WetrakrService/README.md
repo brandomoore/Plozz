@@ -10,7 +10,8 @@ authorization. It does not prove that the grant expired.
 
 WeTrakr reports `X-Quota-Reset` in seconds until reset, not Unix time.
 Without it, use the next UTC midnight relative to the server's date.
-Even a successful response can exhaust the daily allowance. Keep app-wide
+Zero app or user quota stops requests even on success. The plan counter
+`X-Quota-Remaining` is advisory until `QUOTA_EXCEEDED`. Keep app-wide
 and credential cooldowns separate.
 
 Run network authorization before entering the serial export write gate.

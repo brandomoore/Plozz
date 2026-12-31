@@ -11,6 +11,68 @@ import XCTest
 
 @MainActor
 final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
+    func testFirstHomeLoadDuringHistoryAuthorityChangeIsNotLost() async throws {
+        let history = TrackerWatchHistory(enabled: false)
+        let model = HomeViewModel(accounts: [], trackerWatchHistory: history,
+                                  layoutStore: InMemoryHomeLayoutStore(),
+                                  contentStore: InMemoryHomeContentStore())
+        defer { model.invalidate() }
+        history.setEnabled(true)
+        await model.loadIfNeeded(for: .default)
+        try await Fixture.waitUntil { model.hasCompletedLiveLoad }
+    }
+
+    func testHistoryChangeDuringFirstHomePreparationRestartsLoad() async throws {
+        let history = TrackerWatchHistory(enabled: false)
+        var preparations = 0
+        let model = HomeViewModel(
+            accounts: [], trackerWatchHistory: history,
+            layoutStore: InMemoryHomeLayoutStore(), contentStore: InMemoryHomeContentStore(),
+            prepareVisibility: {
+                preparations += 1
+                history.setEnabled(true)
+            }
+        )
+        defer { model.invalidate() }
+        await model.load()
+        try await Fixture.waitUntil { model.hasCompletedLiveLoad }
+        XCTAssertEqual(preparations, 2)
+    }
+
+    func testMountedHomeLoadsReplacementModelWithUnchangedRowSettings() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let runtime = HomeHeroRuntimeState()
+        let background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore())
+        let trailer = HeroTrailerController()
+        func home(_ model: HomeViewModel) -> HomeView {
+            HomeView(viewModel: model, visibility: visibility, heroBackground: background,
+                     heroTrailerController: trailer, heroIsFrontmost: false, heroRuntime: runtime,
+                     onSelectItem: { _ in }, onPlayItem: { _ in }, onSelectLibrary: { _ in }, onBrowse: { _ in })
+        }
+        func makeModel() -> HomeViewModel {
+            HomeViewModel(accounts: [], layoutStore: InMemoryHomeLayoutStore(),
+                          contentStore: InMemoryHomeContentStore(), currentVisibility: { visibility.visibility })
+        }
+        let original = makeModel()
+        let host = UIHostingController(rootView: home(original))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        try await Fixture.waitUntil { original.hasCompletedLiveLoad }
+        original.invalidate()
+        let replacement = makeModel()
+        defer { replacement.invalidate() }
+        host.rootView = home(replacement)
+        try await Fixture.waitUntil { replacement.hasCompletedLiveLoad }
+    }
+
     @MainActor
     private final class HeroMetadata {
         var revision = 0

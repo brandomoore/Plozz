@@ -5,6 +5,10 @@
 
 ## Home loading
 
+Replacing the TV shell's Home model restarts loading even with identical
+row settings. A tracker revision change during the first load must restart
+it for the authorized viewer.
+
 Use the authorized viewer's prepared snapshot for stable rows and the
 hero. Never treat a launch snapshot as current Continue Watching evidence.
 Keep that row's placeholder until live history and library matching are

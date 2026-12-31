@@ -39,7 +39,7 @@ in **Settings → Sources**.
 | [Search](search.md) | Find something to watch or listen to across servers, or browse Discover before typing |
 | [Libraries](libraries.md) | Browse one library or all together, sort and filter titles, customize recommendations and open collections, playlists or folders |
 | [Movie & Show Details](movie-and-show-details.md) | Explore episodes, ratings, guidance, trailers and extras. Discover related titles or open a cast member's page to see their other work |
-| [Seerr Requests](seerr-requests.md) | Connect Seerr to request missing movies, shows or seasons and follow their status |
+| [Requests](seerr-requests.md) | Request missing movies, shows or seasons through Seerr or Silo and follow their status |
 | [Upcoming](upcoming.md) | Check episode and digital movie dates, filter your calendar, hide a title or drop a show |
 
 ## Watch history, lists & tracking

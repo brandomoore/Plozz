@@ -721,7 +721,8 @@ private struct PlozziOSSeasonDownloadPicker: View {
                         if mode == .requests, (season.number ?? 0) > 0 {
                             SeasonEpisodeRequestControls(
                                 state: requestState,
-                                hasUnavailableEpisodes: episodes.coverage?.hasGapsOtherThanUnaired == true,
+                                hasUnavailableEpisodes: requestState?.hasConfirmedGaps == true
+                                    || episodes.coverage?.hasGapsOtherThanUnaired == true,
                                 isSubmitting: isRequestingSeasons,
                                 isRefreshing: isRefreshingSeasons || isRefreshingEpisodes,
                                 refreshFailed: seasonRequestRefreshFailed,

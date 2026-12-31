@@ -2,8 +2,10 @@ import CoreModels
 import CoreUI
 import FeatureHome
 import FeatureHomeCore
+import FeatureSettings
 import MetadataKit
 import Observation
+import SeerService
 import SwiftUI
 import UIKit
 
@@ -13,6 +15,7 @@ struct EpisodeBreadcrumbFixture: View {
     @State private var model = EpisodeBreadcrumbModel()
     @State private var playCount = 0
     @State private var requestCount = 0
+    @State private var requestService: SeerService?
     private let seriesNavigation = ProcessInfo.processInfo.arguments.contains("--series-navigation")
     private var focusStyle: CardFocusStyle {
         let arguments = ProcessInfo.processInfo.arguments
@@ -37,6 +40,7 @@ struct EpisodeBreadcrumbFixture: View {
                         onPlay: { _ in playCount += 1 }, onSelectChild: { path.append($0) },
                         onNavigate: { path.append($0) },
                         seerConnected: model.provider.isDiscovery,
+                        onRequest: movieRequest,
                         requestAvailabilityRefresh: requestAvailabilityRefresh,
                         onRequestSeasons: requestSeasons
                     )
@@ -46,7 +50,8 @@ struct EpisodeBreadcrumbFixture: View {
                     .environment(\.seasonRequestContextID, model.actions.contextID)
                     .overlay(alignment: .topTrailing) {
                         if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry")
-                            || ProcessInfo.processInfo.arguments.contains("--row-drift") {
+                            || ProcessInfo.processInfo.arguments.contains("--row-drift")
+                            || ProcessInfo.processInfo.arguments.contains("--movie-cast-landing") {
                             MovieOpeningProbe().frame(width: 2, height: 2)
                         }
                         if !model.provider.movie {
@@ -56,6 +61,11 @@ struct EpisodeBreadcrumbFixture: View {
                         }
                     }
                 }
+        }
+        .background {
+            if let requestService {
+                Color.clear.seerRequestDestination(requestService)
+            }
         }
         .overlay(alignment: .topLeading) {
             if ProcessInfo.processInfo.arguments.contains("--episode-menu") {
@@ -99,6 +109,20 @@ struct EpisodeBreadcrumbFixture: View {
             entered = true
             if seriesNavigation {
                 await model.prepareRelated()
+                if ProcessInfo.processInfo.arguments.contains("--silo-requests") {
+                    let profile = Profile(id: UUID().uuidString, name: "Viewer")
+                    let service = SeerService(connectionStore: InMemorySeerConnectionStore(
+                        connection: .init(baseURL: URL(string: "https://seerr.invalid")!, apiKey: "fixture")
+                    ))
+                    service.configureProfiles(store: InMemorySeerAccountConnectionStore(),
+                                              profiles: [profile], current: { profile })
+                    let provider = model.provider
+                    let scope = MediaRequestServers(profile: profile, accounts: [
+                        .init(account: Account(from: provider.session), provider: provider)
+                    ])
+                    await service.refreshRequestServers(scope) { scope }
+                    requestService = service
+                }
                 if ProcessInfo.processInfo.arguments.contains("--manual-movie-entry") { return }
                 DetailTransitionNavigation.prepare(for: model.provider.series)
                 path.append(model.provider.series)
@@ -119,6 +143,18 @@ struct EpisodeBreadcrumbFixture: View {
                     resumePosition: Double(revision % 2 + 1) / 10
                 ))
             }
+        }
+    }
+
+    private var movieRequest: ((MediaItem) async -> MediaRequestActionResult)? {
+        guard let requestService else { return nil }
+        return { item in
+            let outcome = await requestService.request(item)
+            if case let .success(status) = outcome {
+                requestCount += 1
+                return .success(status)
+            }
+            return .init()
         }
     }
 
@@ -154,13 +190,15 @@ private struct MovieOpeningProbe: UIViewRepresentable {
         private weak var page: UIScrollView?
         private var horizontalStart: CGFloat?
         private let measuresHorizontalMoves = ProcessInfo.processInfo.arguments.contains("--row-drift")
+        private let measuresCast = ProcessInfo.processInfo.arguments.contains("--movie-cast-landing")
+        private var startingOffset: CGFloat = 0
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             link?.invalidate()
             NotificationCenter.default.removeObserver(self)
             guard window != nil else { return }
-            if measuresHorizontalMoves {
+            if measuresHorizontalMoves || measuresCast {
                 NotificationCenter.default.addObserver(
                     self, selector: #selector(moved(_:)), name: UIFocusSystem.didUpdateNotification, object: nil
                 )
@@ -173,8 +211,15 @@ private struct MovieOpeningProbe: UIViewRepresentable {
         }
 
         @objc private func moved(_ notification: Notification) {
-            guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext,
-                  !context.focusHeading.intersection([.left, .right]).isEmpty,
+            guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
+            if measuresCast {
+                guard context.focusHeading.contains(.down), let page, let layer = page.layer.presentation() else { return }
+                startingOffset = layer.bounds.minY + page.adjustedContentInset.top
+                maximum = startingOffset
+                accessibilityValue = nil
+                return
+            }
+            guard !context.focusHeading.intersection([.left, .right]).isEmpty,
                   horizontalStart == nil, let page else { return }
             horizontalStart = page.layer.presentation()?.bounds.minY
             maximum = 0
@@ -193,6 +238,17 @@ private struct MovieOpeningProbe: UIViewRepresentable {
                 }
             }
             guard let page, let layer = page.layer.presentation() else { return }
+            if measuresCast {
+                if (200...650).contains(page.bounds.minY - layer.bounds.minY), accessibilityLabel != "travelled" {
+                    accessibilityLabel = "travelled"
+                }
+                // A rapid reversal can start partway back from Related. Only
+                // motion beyond both endpoints is an overshoot.
+                let offset = layer.bounds.minY + page.adjustedContentInset.top
+                maximum = max(maximum, offset)
+                accessibilityValue = "\(Int((maximum - max(startingOffset, offset)).rounded()))"
+                return
+            }
             if measuresHorizontalMoves && horizontalStart == nil { return }
             maximum = max(maximum, abs(layer.bounds.minY - (horizontalStart ?? -page.adjustedContentInset.top)))
             accessibilityValue = "\(Int(maximum.rounded()))"
@@ -376,7 +432,7 @@ private final class MenuAppearanceObserver: UIView {
     }
 }
 
-private struct EpisodeBreadcrumbProvider: MediaProvider {
+private struct EpisodeBreadcrumbProvider: MediaRequestProviding {
     let movie: Bool
     let trailer: Bool
     let isUpcoming: Bool
@@ -386,12 +442,20 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     let castCount: Int
     let relatedCount: Int
 
-    var kind: ProviderKind { .jellyfin }
+    var kind: ProviderKind { ProcessInfo.processInfo.arguments.contains("--silo-requests") ? .silo : .jellyfin }
+    func mediaRequestsAllowed() async throws -> Bool { kind == .silo }
+    func searchRequestMedia(_ query: String) async throws -> [MediaItem] { [series] }
+    func mediaRequestAvailability(for item: MediaItem) async throws -> MediaRequestAvailability { .init(status: .unknown) }
+    func submitMediaRequest(for item: MediaItem, seasons: [Int]?,
+                            isCurrent: @escaping @MainActor @Sendable () -> Bool) async throws -> MediaAvailabilityStatus {
+        guard await isCurrent(), kind == .silo, item.kind == .movie, seasons == nil else { throw AppError.conflict }
+        return .processing
+    }
     var session: UserSession {
         UserSession(
-            server: MediaServer(id: "breadcrumb-account", name: "Fixture",
+            server: MediaServer(id: "breadcrumb-account", name: kind == .silo ? "Silo" : "Fixture",
                                baseURL: URL(string: "https://fixture.invalid")!, provider: kind),
-            userID: "fixture", userName: "Fixture", deviceID: "fixture", accessToken: ""
+            userID: "fixture", userName: kind == .silo ? "Viewer" : "Fixture", deviceID: "fixture", accessToken: ""
         )
     }
     var series: MediaItem {
@@ -417,6 +481,11 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
                     role: long ? "Character \(i) · First Officer of the Night Watch" : "Character \(i)"
                 )
             }
+        }
+        if ProcessInfo.processInfo.arguments.contains("--movie-cast-landing") {
+            item.runtime = 7200
+            item.productionYear = 2026
+            item.people.append(MediaPerson(id: "crew", name: "Director", kind: "Director"))
         }
         return item
     }
@@ -445,8 +514,14 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     }
 
     func extras(for itemID: String) async throws -> [MediaExtra] {
+        if ProcessInfo.processInfo.arguments.contains("--pending-empty-extras") {
+            try await Task.sleep(for: .seconds(3))
+            return []
+        }
         guard movie, trailer, itemID == "show" else { return [] }
-        if ProcessInfo.processInfo.arguments.contains("--late-movie-extras") {
+        if ProcessInfo.processInfo.arguments.contains("--delayed-first-down") {
+            try await Task.sleep(for: .seconds(8))
+        } else if ProcessInfo.processInfo.arguments.contains("--late-movie-extras") {
             try await Task.sleep(for: .seconds(5))
         } else if ProcessInfo.processInfo.arguments.contains("--slow-movie-extras") {
             try await Task.sleep(for: .seconds(3))

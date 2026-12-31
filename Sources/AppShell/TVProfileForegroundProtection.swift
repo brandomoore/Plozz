@@ -97,8 +97,14 @@ struct TVProfilePlaybackPresence: UIViewRepresentable {
 
 @MainActor
 final class TVProfileForegroundWindow<Content: View> {
+    private struct ShieldRoot: View {
+        let content: Content
+
+        var body: some View { content.correctsUnannouncedForeground() }
+    }
+
     private(set) var window: UIWindow?
-    private var updateContent: ((Content) -> Void)?
+    private weak var shieldHost: UIHostingController<ShieldRoot>?
     private weak var coveredWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
     private var previousInteractionEnabled = true
@@ -106,8 +112,9 @@ final class TVProfileForegroundWindow<Content: View> {
 
     func show(over source: UIWindow, content: Content) {
         guard let scene = source.windowScene else { return }
-        if let updateContent {
-            updateContent(content)
+        let root = ShieldRoot(content: content)
+        if let shieldHost {
+            shieldHost.rootView = root
             return
         }
         coveredWindow = source
@@ -119,11 +126,11 @@ final class TVProfileForegroundWindow<Content: View> {
         let shield = UIWindow(windowScene: scene)
         shield.windowLevel = source.windowLevel + 1
         shield.backgroundColor = .black
-        let host = UIHostingController(rootView: content.correctsUnannouncedForeground())
+        let host = UIHostingController(rootView: root)
         host.view.backgroundColor = .black
         shield.rootViewController = host
+        shieldHost = host
         window = shield
-        updateContent = { [weak host] in host?.rootView = $0.correctsUnannouncedForeground() }
         shield.makeKeyAndVisible()
     }
 
@@ -131,9 +138,9 @@ final class TVProfileForegroundWindow<Content: View> {
         guard let window else { return }
         let restoreKeyWindow = window.isKeyWindow
         window.isHidden = true
+        shieldHost = nil
         window.rootViewController = nil
         self.window = nil
-        updateContent = nil
         coveredWindow?.isUserInteractionEnabled = previousInteractionEnabled
         coveredWindow?.accessibilityElementsHidden = previousAccessibilityHidden
         if restoreKeyWindow, let previousKeyWindow, !previousKeyWindow.isHidden {

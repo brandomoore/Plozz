@@ -7,6 +7,149 @@ final class SeerAccountConnectionsTests: XCTestCase {
     private let url = URL(string: "https://requests.example.test/seerr")!
 
     @MainActor
+    func testNativeOnlySupportsSearchCoverageAndSeasonSubmissionWithoutSeerr() async throws {
+        let profile = Profile(id: UUID().uuidString, name: "Viewer")
+        let native = RequestProvider()
+        let scope = MediaRequestServers(profile: profile, accounts: [native.resolved])
+        let http = SeerRecordingHTTPClient()
+        let service = configuredService(profile: profile, http: http)
+        await service.refreshRequestServers(scope) { scope }
+        XCTAssertFalse(service.isConfigured)
+        XCTAssertTrue(service.hasRequestDestination)
+        XCTAssertFalse(service.needsAdminConfirmation)
+        let items = try await service.searchWithPeople(native.title.title).items
+        let item = try XCTUnwrap(items.first)
+        let availability = await service.requestAvailability(for: item)
+        XCTAssertEqual(availability?.requestableSeasonNumbers, [2])
+        let updates = await service.availabilityUpdates(for: items)
+        XCTAssertEqual(updates.first?.availability, .partiallyAvailable)
+        let outcome = await service.request(item, seasons: [2])
+        XCTAssertEqual(outcome, .success(.pending))
+        let submissions = await native.submissions
+        XCTAssertEqual(submissions, [[2]])
+        XCTAssertTrue(http.sentPaths.isEmpty)
+    }
+
+    @MainActor
+    func testMixedServersRememberFirstChoiceAllowAskingAndNeverFailOver() async throws {
+        let profile = Profile(id: UUID().uuidString, name: "Viewer")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: profile.id))
+        defer { defaults.removePersistentDomain(forName: profile.id) }
+        let native = RequestProvider()
+        let scope = MediaRequestServers(profile: profile, accounts: [native.resolved])
+        let http = SeerRecordingHTTPClient()
+        let store = InMemorySeerAccountConnectionStore()
+        func makeService() -> SeerService {
+            let service = SeerService(connectionStore: InMemorySeerConnectionStore(), http: http, requestDefaults: defaults)
+            service.configureProfiles(store: store, profiles: [profile], current: { profile })
+            return service
+        }
+        let service = makeService()
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        await service.refreshRequestServers(scope) { scope }
+        let item = native.title
+        let first = Task { await service.request(item, seasons: [2]) }
+        try await waitForDestination(service)
+        let prompt = SeerChoiceStep(seer: service, locale: Locale(identifier: "en"), id: try XCTUnwrap(service.pendingDestination))
+        XCTAssertEqual(prompt.options.map(\.label), ["Seerr", "Silo · Viewer", "Ask each time"])
+        service.chooseDestination(prompt.options[1].id)
+        let result = await first.value
+        XCTAssertEqual(result, .success(.pending))
+        let restored = makeService()
+        await restored.refreshRequestServers(scope) { scope }
+        XCTAssertEqual(restored.preferredRequestDestination?.label, "Silo · Viewer")
+        await native.deny()
+        let refused = await restored.request(item, seasons: [2])
+        XCTAssertEqual(refused, .failure(.mediaServer(.unauthorized)))
+        XCTAssertTrue(http.sentPaths.isEmpty)
+        restored.setRequestDestination(nil, expectedRevision: restored.connectionRevision)
+        let next = Task { await restored.request(item, seasons: [2]) }
+        try await waitForDestination(restored)
+        XCTAssertNil(restored.pendingAskEachTime)
+        restored.chooseDestination(nil)
+        let cancelled = await next.value
+        XCTAssertEqual(cancelled, .failure(.cancelled))
+        XCTAssertNil(restored.preferredRequestDestination)
+        XCTAssertTrue(http.sentPaths.isEmpty)
+    }
+
+    @MainActor
+    func testNativePickerCancellationDuringPreflightDoesNotSubmitOrSave() async throws {
+        let profile = Profile(id: UUID().uuidString, name: "Viewer")
+        let service = configuredService(profile: profile, http: SeerRecordingHTTPClient())
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let native = RequestProvider()
+        let scope = MediaRequestServers(profile: profile, accounts: [native.resolved])
+        await service.refreshRequestServers(scope) { scope }
+        await native.beforeDelivery { service.chooseDestination(nil) }
+        let request = Task { await service.request(native.title, seasons: [2]) }
+        try await waitForDestination(service)
+        service.chooseDestination(try XCTUnwrap(service.pendingRequestServers.last?.id))
+        let outcome = await request.value
+        XCTAssertEqual(outcome, .failure(.cancelled))
+        let sent = await native.submissions
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertNil(service.preferredRequestDestination)
+    }
+
+    @MainActor
+    func testMixedServerCoverageAndFirstUseAskEachTime() async throws {
+        let profile = Profile(id: UUID().uuidString, name: "Viewer")
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/movie/42", json: #"{"mediaInfo":{"status":2}}"#)
+        http.stub(pathSuffix: "/tv/123", json: #"{"seasons":[{"seasonNumber":2}],"mediaInfo":{"status":5,"seasons":[{"seasonNumber":2,"status":5}]}}"#)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: profile.id))
+        defer { defaults.removePersistentDomain(forName: profile.id) }
+        let service = SeerService(connectionStore: InMemorySeerConnectionStore(), http: http, requestDefaults: defaults)
+        service.configureProfiles(store: InMemorySeerAccountConnectionStore(), profiles: [profile], current: { profile })
+        try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let native = RequestProvider()
+        let scope = MediaRequestServers(profile: profile, accounts: [native.resolved])
+        await service.refreshRequestServers(scope) { scope }
+        let movie = MediaItem(id: "seer:movie:42", title: "Movie", kind: .movie)
+        let result = await service.requestAvailability(for: movie)
+        XCTAssertEqual(result?.status, .unknown)
+        let series = await service.requestAvailability(for: native.title)
+        XCTAssertEqual(series?.requestableSeasonNumbers, [2])
+        let request = Task { await service.request(native.title, seasons: [2]) }
+        try await waitForDestination(service)
+        service.chooseDestination(try XCTUnwrap(service.pendingAskEachTime))
+        try await waitForDestination(service)
+        XCTAssertNil(service.pendingAskEachTime)
+        service.chooseDestination(try XCTUnwrap(service.pendingRequestServers.last?.id))
+        let outcome = await request.value
+        guard case .successElsewhere = outcome else { return XCTFail("Expected a destination-specific receipt") }
+        XCTAssertEqual(service.requestPreference, SeerService.askForDestination)
+        service.setRequestDestination("seerr", expectedRevision: service.connectionRevision)
+        let preferred = await service.requestAvailability(for: movie)
+        XCTAssertEqual(preferred?.status, .pending)
+    }
+
+    @MainActor
+    func testRequestServerAccessEndsOnProfileChangeOrRestriction() async throws {
+        let profile = Profile(id: UUID().uuidString, name: "Viewer")
+        let native = RequestProvider()
+        let scope = MediaRequestServers(profile: profile, accounts: [native.resolved])
+        let service = configuredService(profile: profile, http: SeerRecordingHTTPClient())
+        let current = RequestScopeBox()
+        current.scope = scope
+        await service.refreshRequestServers(scope) { current.scope }
+        current.scope = nil
+        let revoked = await service.request(native.title, seasons: [2])
+        XCTAssertEqual(revoked, .failure(.cancelled))
+        let submissions = await native.submissions
+        XCTAssertTrue(submissions.isEmpty)
+        await service.refreshRequestServers(nil) { nil }
+        XCTAssertFalse(service.hasRequestDestination)
+        var child = profile
+        child.replaceKidsProfile(with: true)
+        XCTAssertTrue(MediaRequestServers(profile: child, accounts: [native.resolved]).sources.isEmpty)
+        await native.deny()
+        await service.refreshRequestServers(scope) { scope }
+        XCTAssertFalse(service.hasRequestDestination)
+    }
+
+    @MainActor
     func testCardMarksUseSelectedViewerRightsWithoutFetchingPerItem() async throws {
         let profile = Profile(id: "first", name: "First")
         let http = SeerRecordingHTTPClient()
@@ -1346,4 +1489,50 @@ final class SeerAccountConnectionsTests: XCTestCase {
         .init(baseURL: url, credential: .session(credential(userID: userID)),
               user: SeerUser(id: userID, name: "User \(userID)"))
     }
+}
+
+@MainActor
+private final class RequestScopeBox {
+    var scope: MediaRequestServers?
+}
+
+private actor RequestProvider: MediaRequestProviding {
+    let kind: ProviderKind = .silo
+    let session = UserSession(
+        server: MediaServer(id: "silo", name: "Silo", baseURL: URL(string: "https://silo.example.test")!, provider: .silo),
+        userID: "user:viewer", userName: "Viewer", deviceID: "device", accessToken: "fixture"
+    )
+    let title = MediaItem(id: "seer:series:123", title: "Series", kind: .series, availability: .unknown,
+                          locallyValidatedPlayableSource: false)
+    nonisolated var resolved: ResolvedAccount { .init(account: Account(from: session), provider: self) }
+    private var allowed = true
+    private var onPreflight: (@MainActor @Sendable () -> Void)?
+    func beforeDelivery(_ action: @escaping @MainActor @Sendable () -> Void) { onPreflight = action }
+    private(set) var submissions: [[Int]] = []
+    func deny() { allowed = false }
+    func mediaRequestsAllowed() async throws -> Bool { allowed }
+    func searchRequestMedia(_ query: String) async throws -> [MediaItem] { [title] }
+    func mediaRequestAvailability(for item: MediaItem) async throws -> MediaRequestAvailability {
+        if item.kind == .movie { return .init(status: .unknown) }
+        return .init(status: .partiallyAvailable, seasons: [.init(number: 2, title: "Season 2", status: .unknown)])
+    }
+    func submitMediaRequest(for item: MediaItem, seasons: [Int]?,
+                            isCurrent: @escaping @MainActor @Sendable () -> Bool) async throws -> MediaAvailabilityStatus {
+        await onPreflight?()
+        guard await isCurrent(), allowed else { throw AppError.unauthorized }
+        submissions.append(seasons ?? [])
+        return .pending
+    }
+    func libraries() async throws -> [MediaLibrary] { [] }
+    func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
+    func latest(limit: Int) async throws -> [MediaItem] { [] }
+    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
+    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        MediaPage(items: [], startIndex: 0, totalCount: 0)
+    }
+    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
+    func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
+    nonisolated func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 }

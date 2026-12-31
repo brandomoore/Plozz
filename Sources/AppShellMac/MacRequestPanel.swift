@@ -6,7 +6,7 @@ import SwiftUI
 
 private extension MacDiscovery {
     func allowsRequest(for item: MediaItem, scope: Audience) -> Bool {
-        guard !Task.isCancelled, audience == scope, !item.isPersonalVideo, seer.isConfigured else { return false }
+        guard !Task.isCancelled, audience == scope, !item.isPersonalVideo, seer.hasRequestDestination else { return false }
         guard let account = item.sourceAccountID else { return permits(scope) }
         guard scope.accounts.contains(account), let owner = root?.source(account), owner.authorized else { return false }
         return owner.discoveryScope.allows(accountID: account, libraryID: item.libraryID)
@@ -104,7 +104,8 @@ final class MacRequestState {
 
     func canRequestGaps(in row: SeriesDownloadSeason, discovery: MacDiscovery) -> Bool {
         row.hasLibraryContent && row.requestState?.isRequestable == true && row.id == episodeSeasonID
-            && discovery.root?.revision == episodeRevision && episodeList?.coverage?.hasGapsOtherThanUnaired == true
+            && discovery.root?.revision == episodeRevision
+            && (row.requestState?.hasConfirmedGaps == true || episodeList?.coverage?.hasGapsOtherThanUnaired == true)
     }
 
     func submit(_ item: MediaItem, seasons: [Int]?, children: [MediaItem] = [],
@@ -119,7 +120,7 @@ final class MacRequestState {
             guard let seasons, !seasons.isEmpty else { return }
             if !Set(seasons).isSubset(of: eligible.requestableSeasonNumbers) {
                 guard seasons.count == 1, let row = eligible.rows.first(where: { $0.number == seasons.first }),
-                      canRequestGaps(in: row, discovery: discovery) else { return }
+                      row.canRequest || canRequestGaps(in: row, discovery: discovery) else { return }
             }
         } else {
             guard item.kind == .movie, seasons == nil, !item.hasPlayableLibraryTarget(), availability.status.isRequestable else { return }
@@ -175,7 +176,7 @@ struct MacRequestAction: View {
 
     var body: some View {
         let seer = discovery.seer
-        if let scope = discovery.audience, !item.isPersonalVideo, seer.isConfigured {
+        if let scope = discovery.audience, !item.isPersonalVideo, seer.hasRequestDestination {
             let account = seer.profileConnections.offersChoice ? nil : seer.requestAccountName
             let key = SeasonRequestState.itemKey(for: item)
             HStack {

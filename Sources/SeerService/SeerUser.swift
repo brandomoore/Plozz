@@ -69,6 +69,7 @@ public enum SeerRequestOutcome: Equatable, Sendable {
 }
 
 public enum SeerRequestFailure: Error, Equatable, Sendable {
+    case mediaServer(AppError)
     case cancelled
     case signInRequired
     case noDefaults
@@ -109,6 +110,11 @@ public enum SeerRequestFailure: Error, Equatable, Sendable {
 
     public var userMessage: LocalizedStringResource {
         switch self {
+        case .mediaServer(.rateLimited): return "This user has reached their request limit."
+        case .mediaServer(.conflict): return "Request unavailable. Refresh the title and try again."
+        case .mediaServer(.unauthorized), .mediaServer(.accessRestricted):
+            return "This user doesn’t have permission to make that request."
+        case .mediaServer(let error): return error.userMessage
         case .cancelled:
             return "Request cancelled."
         case .signInRequired:

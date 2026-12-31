@@ -6,6 +6,18 @@ import XCTest
 
 @MainActor
 final class SettingsWorkspaceNavigationTests: XCTestCase {
+    func testRequestServerSearchFollowsAvailableDestinations() async throws {
+        let worker = SettingsSearchWorker()
+        var scope = SettingsSearchScope(locale: Locale(identifier: "en_US"), platform: .television,
+                                        isKids: false, wetrakrConfigured: false, hasMDBList: false,
+                                        supportsCinemaPreviews: false, featureFlags: .buildDefault)
+        for available in [false, true, false] {
+            scope.canChooseRequestServer = available
+            let results = try await worker.results(for: "Silo requests", in: scope)
+            XCTAssertEqual(results.contains { $0.page == .seerr && $0.anchorID == "request-destination" }, available)
+        }
+    }
+
     func testSearchIndexCannotCarryUnavailableControlsIntoAnotherScope() async throws {
         let worker = SettingsSearchWorker()
         func search(kids: Bool, previews: Bool) async throws -> [String] {

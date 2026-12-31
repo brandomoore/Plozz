@@ -1,19 +1,20 @@
-# Seerr Requests
+# Requests
 
-Ask Seerr to add a missing movie, show or season to your server.
+Ask Seerr or Silo to add a missing movie, show or season to your server.
 To save something you already have for offline viewing, use
 [Downloads](downloads-and-offline.md) instead.
 
 ## Sub-features
 
 - `seerr-connect` Connect Seerr for the active profile and choose request defaults where permitted.
+- `request-destination` Use an authorized Silo server without Seerr, or choose where to send requests.
 - `seerr-request` Request a missing title or select missing seasons of a show you already watch.
 - `seerr-episodes` Check for missing episodes on iPhone, iPad and Mac.
 - `seerr-status` Tell what's available, what you can request and what's already been requested.
 
 ## How to get to it (user POV)
 
-Connect during [profile setup](profiles.md#set-up-a-profile) or in
+Connect Seerr during [profile setup](profiles.md#set-up-a-profile) or in
 **Settings → Seerr**. When offered, choose **Continue as [name]** to sign
 in with your existing Plex or Jellyfin account without re-entering your
 password. Emby also offers this during initial setup if you just signed
@@ -22,6 +23,11 @@ in with your Emby password.
 With several connected accounts, choose a request account or **Ask each
 time**. Where permitted, set separate server and quality defaults for
 movies and TV.
+
+If your Silo profile allows requests, use **Request** without connecting
+Seerr. With multiple destinations, choose a default or **Ask each time**.
+Change it in **Settings → Seerr → Requests → Default server**. The choice
+applies to this profile on this device.
 
 You can browse [Search and Discover](search.md) without Seerr.
 To request a missing title, open its
@@ -51,12 +57,12 @@ On iPhone, iPad and Mac, open **Downloads** for the same show. Only the
 available season should be offered for download.
 
 In **Requests**, submit the missing season once. Check the account, show
-and season in Seerr, then reopen the show in Plozz and check the status.
+and season on the chosen server, then reopen the show in Plozz and check the status.
 No local download should have started.
 
 ## Gotchas
 
-- Check the selected Seerr account and permissions before submitting. If
-  the result is unclear, check Seerr before trying again.
+- Check the selected account and permissions before submitting. If the
+  result is unclear, check the chosen server before trying again.
 - **Requested** doesn't mean playable. A request may still be waiting for
   approval or release.

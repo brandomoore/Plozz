@@ -36,7 +36,7 @@ public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
     }
 
     public var statusTitle: LocalizedStringResource {
-        if canRequest { return "Missing" }
+        if canRequest && requestState?.hasConfirmedGaps != true { return "Missing" }
         guard let requestState else { return "In Library" }
         if requestState.coverageStatus == .available {
             return hasLibraryContent ? "In Library" : "Available on Server"
@@ -78,7 +78,7 @@ public struct SeriesDownloadSeasons: Equatable, Sendable {
     public let requestAvailability: MediaRequestAvailability?
 
     public var requestableSeasonNumbers: [Int] {
-        rows.filter(\.canRequest).compactMap(\.number)
+        rows.filter { $0.canRequest && $0.requestState?.hasConfirmedGaps != true }.compactMap(\.number)
     }
 
     public init(

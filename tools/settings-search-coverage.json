@@ -4273,13 +4273,15 @@
       }
     },
     {
-      "reason": "The account choices live inside the visible Requests menu. Search must reveal the menu without choosing a user.",
+      "reason": "Search reveals the Requests menus without choosing a server or account.",
       "requires_inputs": [
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|body|SettingsMenuRow|\"Default server\"",
         "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|body|SettingsMenuRow|\"Account\""
       ],
       "covered_by": [],
       "controls": {
-        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|body|Picker|\"Account\"": 1
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|body|Picker|\"Account\"": 1,
+        "Sources/FeatureSettings/SeerConnectionsView.swift|SeerRequestSettings|body|Picker|\"Default server\"": 1
       }
     },
     {

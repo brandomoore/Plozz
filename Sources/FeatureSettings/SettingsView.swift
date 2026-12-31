@@ -397,7 +397,7 @@ public struct SettingsView: View {
     private var settingsRoot: some View {
         SettingsSearchTelevisionView(
             isKids: activeProfile.isKids, wetrakrConfigured: wetrakr.isConfigured,
-            supportsCinemaPreviews: cinemaPreviewSupport != nil
+            supportsCinemaPreviews: cinemaPreviewSupport != nil, canChooseRequestServer: seer.requestDestinations.count > 1
         ) {
             VStack(alignment: .leading, spacing: 28) {
                 profileContainer

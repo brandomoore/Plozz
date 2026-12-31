@@ -509,7 +509,7 @@ struct PlozziOSHomeHeroCarousel: View {
               ),
               item.kind == .series,
               appModel.seerService.hasRequestIdentity(for: item),
-              appModel.seerService.isConfigured,
+              appModel.seerService.hasRequestDestination,
               scenePhase == .active,
               let onRefreshSeasonRequests else {
             return
@@ -575,7 +575,7 @@ struct PlozziOSHomeHeroCarousel: View {
         let isSeries = item.kind == .series
         let supportsSeasonRequests = isSeries
             && appModel.seerService.hasRequestIdentity(for: item)
-            && appModel.seerService.isConfigured
+            && appModel.seerService.hasRequestDestination
         let seasonState = supportsSeasonRequests
             ? seasonRequestState(item)
             : nil
@@ -590,7 +590,7 @@ struct PlozziOSHomeHeroCarousel: View {
                 downloadProgress: item.downloadProgress,
                 hasValidatedPlayableSource:
                     item.hasPlayableLibraryTarget(additionalSources: indexed),
-                seerConnected: appModel.seerService.isConfigured
+                seerConnected: appModel.seerService.hasRequestDestination
                     && appModel.seerService.hasRequestIdentity(for: item),
                 releaseDate: item.releaseDate,
                 hasDownloadActivity: item.hasRequestDownloadActivity == true

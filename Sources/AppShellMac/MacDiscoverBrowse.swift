@@ -272,7 +272,7 @@ struct MacDiscoverDestination: View {
                                             .foregroundStyle(.secondary)
                                         if resolved != nil {
                                             MacPersonalRatingAction()
-                                            if discovery.seer.isConfigured, discovery.seer.hasRequestIdentity(for: item) {
+                                            if discovery.seer.hasRequestDestination, discovery.seer.hasRequestIdentity(for: item) {
                                                 MacRequestAction(discovery: discovery, item: item, children: nil)
                                                     .id(SeasonRequestState.itemKey(for: item))
                                             } else {

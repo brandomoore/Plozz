@@ -29,11 +29,12 @@ struct DownloadsInteractionFixture: View {
         let connection: SeerConnection? = ProcessInfo.processInfo.arguments.contains("--without-seerr") ? nil : .init(
                 baseURL: URL(string: "https://season-actions.invalid")!, apiKey: "fixture"
         )
-        let seer = seasonActions ? SeerService(
-            connectionStore: InMemorySeerConnectionStore(connection: connection), http: SeasonActionsHTTP()
-        ) : nil
         let defaults = UserDefaults(suiteName: "DownloadsInteractionFixture.profiles")!
         defaults.removePersistentDomain(forName: "DownloadsInteractionFixture.profiles")
+        let seer = seasonActions ? SeerService(
+            connectionStore: InMemorySeerConnectionStore(connection: connection), http: SeasonActionsHTTP(),
+            requestDefaults: defaults
+        ) : nil
         let app = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults), seerService: seer)
         if ProcessInfo.processInfo.arguments.contains("--confirm-admin-request") {
             _ = app.profiles.add(name: "Other viewer", isAwaitingSetup: false)
@@ -163,6 +164,13 @@ struct DownloadsInteractionFixture: View {
         .environment(trailer)
         .environment(sidebar)
         .seerRequestDestination(appModel.seerService)
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("--silo-requests") else { return }
+            let provider = DownloadFixtureProvider(isRequestServer: true)
+            let scope = MediaRequestServers(profile: appModel.profiles.activeProfile,
+                                            accounts: [.init(account: provider.account, provider: provider)])
+            await appModel.seerService.refreshRequestServers(scope) { scope }
+        }
         .transientStatusOverlay(presenter: appModel.transientStatusPresenter, palette: .dark)
         .tint(ThemePalette.dark.primaryText)
         .environment(\.locale, Locale(identifier: "en"))
@@ -197,9 +205,20 @@ private final class SeasonActionsLookupGate {
     }
 }
 
-private struct DownloadFixtureProvider: MediaProvider {
+private struct DownloadFixtureProvider: MediaRequestProviding {
     var lookupGate: SeasonActionsLookupGate?
-    let kind = ProviderKind.jellyfin
+    var isRequestServer = false
+    var kind: ProviderKind { isRequestServer ? .silo : .jellyfin }
+    func mediaRequestsAllowed() async throws -> Bool { isRequestServer }
+    func searchRequestMedia(_ query: String) async throws -> [MediaItem] { [actionTitle] }
+    func mediaRequestAvailability(for item: MediaItem) async throws -> MediaRequestAvailability {
+        .init(status: .unknown)
+    }
+    func submitMediaRequest(for item: MediaItem, seasons: [Int]?,
+                            isCurrent: @escaping @MainActor @Sendable () -> Bool) async throws -> MediaAvailabilityStatus {
+        guard await isCurrent(), isRequestServer, item.kind == .movie, seasons == nil else { throw AppError.conflict }
+        return .processing
+    }
     var actionTitle: MediaItem {
         if ProcessInfo.processInfo.arguments.contains("--owned-movie") {
             return libraryMovie
@@ -230,7 +249,7 @@ private struct DownloadFixtureProvider: MediaProvider {
         Account(
             id: "fixture",
             server: MediaServer(
-                id: "fixture", name: "Downloads fixture",
+                id: "fixture", name: isRequestServer ? "Silo" : "Downloads fixture",
                 baseURL: URL(string: "https://downloads.invalid")!, provider: kind
             ),
             userID: "viewer", userName: "Viewer", deviceID: "fixture"

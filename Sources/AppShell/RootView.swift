@@ -21,8 +21,15 @@ import FeatureSyncCloud
 import MDBListService
 import MetadataKit
 import RatingsService
+import SeerService
 
 extension AppState: SiriMediaSource {
+    var mediaRequestServers: MediaRequestServers? {
+        guard isActiveProfileAuthorized, !profilesModel.activeProfile.isKids,
+              !profilesModel.activeProfile.needsSetup, !OfflineMode.shared.isEnabled else { return nil }
+        return MediaRequestServers(profile: profilesModel.activeProfile, accounts: accountsProviders.homeAccounts)
+    }
+
     package var siriMediaContext: SiriMediaContext? {
         guard isActiveProfileAuthorized, !profilesModel.activeProfile.needsSetup,
               plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
@@ -1043,7 +1050,12 @@ public struct RootView: View {
         .environment(\.plozzShowsUnwatchedEpisodeCount, appState.profileSettings.watchStatusIndicatorModel.showsUnwatchedEpisodeCount)
         .environment(\.plozzShowsProgressBars, appState.profileSettings.watchStatusIndicatorModel.showsProgressBars)
         .environment(\.plozzEpisodeCountBadgeStyle, appState.profileSettings.watchStatusIndicatorModel.episodeCountStyle)
-        .environment(\.plozzSeerConnected, appState.seerService.isConfigured)
+        .environment(\.plozzSeerConnected, appState.seerService.hasRequestDestination)
+        .task(id: appState.mediaRequestServers, priority: .utility) {
+            await appState.seerService.refreshRequestServers(appState.mediaRequestServers) { [weak appState] in
+                appState?.mediaRequestServers
+            }
+        }
         .environment(\.plozzNavigationStyle, appState.profileSettings.navigationStyleModel.style)
         .environment(
             \.plozzReduceTransparency,

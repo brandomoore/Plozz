@@ -11,6 +11,7 @@ struct SettingsSearchScope: Equatable, Sendable {
     let wetrakrConfigured: Bool
     let hasMDBList: Bool
     let supportsCinemaPreviews: Bool
+    var canChooseRequestServer = false
     let featureFlags: RuntimeFeatureFlags
 
     var entries: [SettingsSearchEntry] {
@@ -18,6 +19,7 @@ struct SettingsSearchScope: Equatable, Sendable {
             .filter { $0.page != .wetrakr || wetrakrConfigured }
             .filter { $0.page != .mdbList || hasMDBList }
             .filter { $0.id != "cinema-previews" || supportsCinemaPreviews }
+            .filter { $0.id != "request-destination" || canChooseRequestServer }
             .filter { $0.id != "subtitle-opensubtitles" || OpenSubtitlesClient.configured != nil }
     }
 }
@@ -45,6 +47,7 @@ public struct SettingsSearchResults: View {
     let isKids: Bool
     let wetrakrConfigured: Bool
     let supportsCinemaPreviews: Bool
+    let canChooseRequestServer: Bool
     let featureFlags: RuntimeFeatureFlags
     let onSelect: (SettingsSearchEntry, UUID?) -> Void
     @Environment(\.locale) private var locale
@@ -60,6 +63,7 @@ public struct SettingsSearchResults: View {
     public init(
         query: String, platform: SettingsSearchEntry.Platform, isKids: Bool = false,
         wetrakrConfigured: Bool = false, supportsCinemaPreviews: Bool = false,
+        canChooseRequestServer: Bool = false,
         featureFlags: RuntimeFeatureFlags = .buildDefault,
         onSelect: @escaping (SettingsSearchEntry, UUID?) -> Void
     ) {
@@ -68,6 +72,7 @@ public struct SettingsSearchResults: View {
         self.isKids = isKids
         self.wetrakrConfigured = wetrakrConfigured
         self.supportsCinemaPreviews = supportsCinemaPreviews
+        self.canChooseRequestServer = canChooseRequestServer
         self.featureFlags = featureFlags
         self.onSelect = onSelect
     }
@@ -76,7 +81,8 @@ public struct SettingsSearchResults: View {
     public var body: some View {
         let scope = SettingsSearchScope(
             locale: locale, platform: platform, isKids: isKids, wetrakrConfigured: wetrakrConfigured,
-            hasMDBList: mdbList != nil, supportsCinemaPreviews: supportsCinemaPreviews, featureFlags: featureFlags
+            hasMDBList: mdbList != nil, supportsCinemaPreviews: supportsCinemaPreviews,
+            canChooseRequestServer: canChooseRequestServer, featureFlags: featureFlags
         )
         let request = Request(scope: scope, query: query)
         Group {
@@ -184,6 +190,7 @@ struct SettingsSearchTelevisionView<Content: View>: View {
     var isKids = false
     var wetrakrConfigured: Bool
     var supportsCinemaPreviews = false
+    var canChooseRequestServer = false
     @ViewBuilder var content: () -> Content
     @Environment(SettingsNavigationModel.self) private var navigation
     @Environment(\.settingsPageContext) private var page
@@ -226,7 +233,7 @@ struct SettingsSearchTelevisionView<Content: View>: View {
     private var searchResults: some View {
         SettingsSearchResults(
             query: navigation.searchQuery, platform: .television, isKids: isKids, wetrakrConfigured: wetrakrConfigured,
-            supportsCinemaPreviews: supportsCinemaPreviews
+            supportsCinemaPreviews: supportsCinemaPreviews, canChooseRequestServer: canChooseRequestServer
         ) { entry, source in
             navigation.pages.push(.searchResult(entry.id), sourceID: source)
         }

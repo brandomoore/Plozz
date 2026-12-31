@@ -13,7 +13,7 @@ don't have to remember which server has the movie.
 - `search-artwork` Recognize results by their posters, episode stills, portraits and cover art.
 - `search-credits` Open a person's filmography or find a studio's movies.
 - `search-ranking` Start with Top Results, then narrow by type without retyping.
-- `search-availability` Tell playable titles from missing ones. With [Seerr Requests](seerr-requests.md), see what you can request and what's pending.
+- `search-availability` Tell playable titles from missing ones. With [Requests](seerr-requests.md), see what you can request and what's pending.
 - `search-return` Open a result and go back to the same query and results.
 - `search-recents` Reopen a title or person, or clear this profile's recent selections on this device.
 - `search-recovery` Change a search while results arrive, clear it or retry after a failure.
@@ -52,7 +52,7 @@ with the libraries needed for the path you're checking.
 
 - **Discover:** With **Show Discover in Search** on for a non-kids viewer,
   hide watched titles. A known watched card should disappear. A missing
-  movie shouldn't play. With Seerr, distinguish a pending request (clock)
+  movie shouldn't play. With Seerr or Silo, distinguish a pending request (clock)
   from a title you can request (plus).
 - **Across servers:** Pick one query matching a movie only on A, one only
   on B and one on both. In **Movies**, find each once. Switch between

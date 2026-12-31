@@ -284,7 +284,16 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @State private var caughtUpSeasonNumbers = Set<Int>()
     @State private var isRefreshingSeasonRequests = false
     @State private var seasonRequestRetryToken = 0
-    @State private var requestStatusOverride: MediaAvailabilityStatus?
+    @State private var movieReceipt: (context: String, status: MediaAvailabilityStatus)?
+    private var requestStatusOverride: MediaAvailabilityStatus? {
+        get {
+            guard let movieReceipt, movieReceipt.context == appModel.plozziOSSeasonRequestContextID else { return nil }
+            return movieReceipt.status
+        }
+        nonmutating set {
+            movieReceipt = newValue.map { (appModel.plozziOSSeasonRequestContextID, $0) }
+        }
+    }
     @State private var sourceOverride: String?
     @State private var versionOverride: String?
     @State private var seasonSheet: PlozziOSSeasonPickerMode?
@@ -488,10 +497,10 @@ private struct PlozziOSCanonicalItemDetailView: View {
                     }
                 case .requests:
                     Group {
-                        if seerService?.isConfigured != true || detail.item.requestTMDbID == nil {
+                        if seerService?.hasRequestDestination != true || detail.item.requestTMDbID == nil {
                             actionInfoSheet(title: "Requests") {
                                 ContentUnavailableView("Requests Unavailable", systemImage: "plus.circle",
-                                    description: seerService?.isConfigured == true
+                                    description: seerService?.hasRequestDestination == true
                                         ? Text("This title has no matching TMDb ID.")
                                         : Text("Connect Seerr in Settings to request titles."))
                             }
@@ -531,7 +540,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
             requestConfirmationItem = nil
             requestConfirmationSeasons = nil
             requestConfirmationContext = nil
-            requestStatusOverride = nil
             requestError = nil
         }
         .task(id: locale.identifier) {
@@ -892,7 +900,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
             )
         }
         guard !hasPlayAction, isDiscoveryItem, item.kind == .movie,
-              let seerService, seerService.isConfigured, seerService.hasRequestIdentity(for: item) else { return nil }
+              let seerService, seerService.hasRequestDestination, seerService.hasRequestIdentity(for: item) else { return nil }
         let availability = requestStatusOverride ?? item.availability
         return PlozziOSHeroRequest(
             cta: MediaItem.heroCTA(
@@ -923,7 +931,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
             item: detail.item,
             children: viewModel.seriesLibraryChildren(for: detail, requiringPlayableEpisodes: true),
             isDiscoveryItem: isDiscoveryItem,
-            seerConnected: seerService?.isConfigured == true
+            seerConnected: seerService?.hasRequestDestination == true
         )
     }
 
@@ -1395,7 +1403,12 @@ private struct PlozziOSCanonicalItemDetailView: View {
             appModel.transientStatusPresenter.present(icon: "checkmark", text: message)
             return
         }
-        guard context == appModel.plozziOSSeasonRequestContextID else { return }
+        // Remembering the first destination refreshes coverage, but does not
+        // invalidate this same viewer's accepted movie request.
+        if context != appModel.plozziOSSeasonRequestContextID {
+            if seasons == nil, case let .success(status) = outcome { requestStatusOverride = status }
+            return
+        }
         switch outcome {
         case .successElsewhere: break
         case let .success(status):
@@ -1479,7 +1492,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
         seasonRequestRefreshID = refreshID
         guard scope != "disabled",
               let seerService,
-              seerService.isConfigured else {
+              seerService.hasRequestDestination else {
             seasonRequestState.reset()
             seasonRequestRefreshFailed = false
             isRefreshingSeasonRequests = false

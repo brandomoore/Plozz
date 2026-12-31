@@ -2033,6 +2033,12 @@ public struct MacRootView: View {
                         MacOfflineBrowser(library: library)
                     } else {
                         MacBrowser(library: library)
+                            .task(id: library.viewer.discovery?.mediaRequestServers, priority: .utility) {
+                                guard let discovery = library.viewer.discovery else { return }
+                                await discovery.seer.refreshRequestServers(discovery.mediaRequestServers) { [weak discovery] in
+                                    discovery?.mediaRequestServers
+                                }
+                            }
                             .preference(key: SidebarWindowControls.self, value: true)
                             .modifier(MacAmbientScope(session: session, library: library))
                             .modifier(MacLiveGuideLifecycle(library: library))

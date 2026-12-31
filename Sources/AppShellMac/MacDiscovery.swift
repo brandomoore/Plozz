@@ -61,6 +61,11 @@ final class MacDiscovery {
         seer.needsAdminConfirmation && (session?.roster.count ?? 0) > 1
     }
 
+    var mediaRequestServers: MediaRequestServers? {
+        guard authorized, let root, let profile = session?.activeProfile else { return nil }
+        return MediaRequestServers(profile: profile, accounts: root.customRowAccounts)
+    }
+
     var releaseRequests: MacHomeReleaseRequests? {
         guard seer.isConfigured, let server = seer.savedBaseURLString, let scope = audience else { return nil }
         let identity = seer.requestIdentity

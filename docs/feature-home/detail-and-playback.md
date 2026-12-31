@@ -77,6 +77,10 @@ after each asynchronous lookup. Don't reuse a reservation for another file.
 
 ## Presentation boundaries
 
+On Apple TV, the first Down transfers from the loading card to the first
+available row without replaying the reveal. Up cancels the transfer.
+On older TVs, focus uses the destination layout while the page moves.
+
 On mobile, reveal a late backdrop and its reflections together once the
 page is visible. Ready artwork and Reduce Motion skip that fade.
 

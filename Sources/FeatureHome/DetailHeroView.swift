@@ -39,6 +39,7 @@ struct DetailHeroView: View, Equatable {
             && lhs.fallbackTechnicalBadges == rhs.fallbackTechnicalBadges
             && lhs.isDiscoveryItem == rhs.isDiscoveryItem
             && lhs.requestCTA == rhs.requestCTA
+            && lhs.isRequestingMovie == rhs.isRequestingMovie
             && lhs.requestActingName == rhs.requestActingName
             && lhs.seasonRequestAvailability == rhs.seasonRequestAvailability
             && lhs.seasonRequestAvailabilityResolved == rhs.seasonRequestAvailabilityResolved
@@ -126,6 +127,7 @@ struct DetailHeroView: View, Equatable {
     var onHeroActionBlurred: (() -> Void)? = nil
     var isDiscoveryItem: Bool = false
     var requestCTA: HeroCTA = .play
+    var isRequestingMovie: Bool = false
     var requestActingName: String? = nil
     var onRequest: (() -> Void)? = nil
     var seasonRequestAvailability: MediaRequestAvailability? = nil
@@ -1104,8 +1106,9 @@ struct DetailHeroView: View, Equatable {
         switch requestCTA {
         case .request:
             let label = requestActingName.map { "Request as \($0)" } ?? "Request"
+            let loading = isRequestingMovie || pendingPrimaryAction?.kind == .request
             Button {
-                guard pendingPrimaryAction == nil else { return }
+                guard !isRequestingMovie, pendingPrimaryAction == nil else { return }
                 preparePrimaryAction()
                 onRequest?()
             } label: {
@@ -1113,7 +1116,7 @@ struct DetailHeroView: View, Equatable {
                     Text(label)
                 } icon: {
                     ActionProgressIcon(
-                        systemName: "plus.circle", isLoading: pendingPrimaryAction?.kind == .request,
+                        systemName: "plus.circle", isLoading: loading,
                         onLight: heroActionRowFocus == .request || colorScheme == .light
                     )
                 }
@@ -1122,7 +1125,7 @@ struct DetailHeroView: View, Equatable {
             .prefersDefaultFocus(true, in: heroActionsScope)
             .focused($heroActionRowFocus, equals: .request)
             .accessibilityLabel(label)
-            .accessibilityValue(pendingPrimaryAction?.kind == .request ? Text("Loading") : Text(verbatim: ""))
+            .accessibilityValue(loading ? Text("Loading") : Text(verbatim: ""))
         case let .downloading(progress):
             let percent = Int((progress * 100).rounded())
             Button {} label: {
@@ -1559,10 +1562,13 @@ final class HeroPresentationCache {
 
 private struct DetailHeroContentLiftModifier: ViewModifier {
     @Binding var receded: Bool
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
+    let isMovie: Bool
     let restingDrop: CGFloat
     let returnFade: Animation
 
     init(browserReceded: Binding<Bool>?, restingDrop: CGFloat, isMovie: Bool) {
+        self.isMovie = isMovie
         _receded = browserReceded ?? .constant(false)
         self.restingDrop = browserReceded == nil ? 0 : restingDrop
         returnFade = isMovie ? SeriesHeroRevealTransition.movieContentReturn : SeriesHeroRevealTransition.ambient
@@ -1571,9 +1577,11 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let pageMoves = legacyTV && isMovie
         content
             .geometryGroup()
             .offset(y: heroOffset(receded: receded))
+            .transaction(value: receded) { if pageMoves { $0.animation = nil } }
             // UIKit won't focus a zero-alpha view, so mask the hero to keep Up working
             // from the season bar. Extend the mask to fit the focus halo.
             .mask {
@@ -1588,6 +1596,7 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
     }
 
     private func heroOffset(receded: Bool) -> CGFloat {
+        if legacyTV && isMovie && receded { return restingDrop - SeriesEpisodeBrowserLayout.movieTravel }
         return receded
             ? -SeriesEpisodeBrowserLayout.heroContentRecedeLift
             : restingDrop
@@ -1595,6 +1604,7 @@ private struct DetailHeroContentLiftModifier: ViewModifier {
 }
 
 private struct SeriesDetailHeroBackdrop: View {
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     let references: [ArtworkReference]
     let asyncFallbackURL: (@Sendable () async -> URL?)?
     let itemID: String
@@ -1613,6 +1623,8 @@ private struct SeriesDetailHeroBackdrop: View {
     #endif
 
     var body: some View {
+        let pageMoves = legacyTV && isMovie
+        let lift = pageMoves ? SeriesEpisodeBrowserLayout.movieTravel : SeriesEpisodeBrowserLayout.heroBackdropRecedeLift
         HeroBackdropLayer(
             references: references,
             asyncFallbackURL: asyncFallbackURL,
@@ -1648,9 +1660,9 @@ private struct SeriesDetailHeroBackdrop: View {
             if showing { detailEntrance?.resolvedDestinationVideo() }
         }
         #endif
-        .offset(y: receded ? -SeriesEpisodeBrowserLayout.heroBackdropRecedeLift : 0)
+        .offset(y: receded ? -lift : 0)
         .animation(
-            reduceMotion ? nil : (isMovie && !receded ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.ambient),
+            reduceMotion || pageMoves ? nil : (isMovie && !receded ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.ambient),
             value: receded
         )
     }

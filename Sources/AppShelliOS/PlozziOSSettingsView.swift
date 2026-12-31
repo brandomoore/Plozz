@@ -1270,6 +1270,7 @@ private struct PlozziOSSettingsSearch: ViewModifier {
                         isKids: appModel.profiles.activeProfile.isKids,
                         wetrakrConfigured: appModel.wetrakrService.isConfigured,
                         supportsCinemaPreviews: appModel.cinemaPreviewSupport != nil,
+                        canChooseRequestServer: appModel.seerService.requestDestinations.count > 1,
                         featureFlags: appModel.runtimeFeatureFlags
                     ) { entry, _ in
                         isFocused = false

@@ -122,7 +122,7 @@ final class MacSearchState {
         let eligible = ([library] + library.additional).filter { $0.provider.kind != .subsonic }
         let search: (@Sendable (String) async throws -> MediaSearchPage)?
         let availability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
-        if let seer = library.searchDiscovery?.seer, seer.isConfigured {
+        if let seer = library.searchDiscovery?.seer, seer.hasRequestDestination {
             search = { @MainActor term in
                 guard isCurrent() else { throw CancellationError() }
                 let page = try await seer.searchWithPeople(term)

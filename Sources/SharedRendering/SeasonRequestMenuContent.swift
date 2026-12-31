@@ -41,7 +41,7 @@ public struct SeasonRequestMenuContent: View {
             Divider()
         }
         ForEach(seasons) { season in
-            if season.isMissingSeasonRequestable {
+            if season.canRequestIndividually {
                 Button("Request \(season.title)") {
                     onRequest([season.number])
                 }

@@ -45,6 +45,7 @@ public struct ItemDetailView: View {
     @State private var movieReceded = false
     @State private var movieTransitionID: UUID?
     @State private var movieHeroReady = false
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
@@ -57,6 +58,7 @@ public struct ItemDetailView: View {
     @State private var versionOverride: String?
     @State private var linkedPlaybackItem: MediaItem?
     @State private var sourceOverride: String?
+    @State private var isMovieRequestInFlight = false
     @State private var requestOverride: MediaAvailabilityStatus?
     @State private var requestFailure: RequestFailureAlert?
     @State private var showingAdminConfirm = false
@@ -268,6 +270,9 @@ public struct ItemDetailView: View {
                 Task { await viewModel.reload() }
             }
         }
+        .onChange(of: seasonRequestContextID) { _, _ in
+            if !isMovieRequestInFlight { requestOverride = nil }
+        }
         .task(id: seasonRequestRefreshKey) {
             await refreshVisibleSeasonRequests()
         }
@@ -396,17 +401,18 @@ public struct ItemDetailView: View {
             performSeasonRequest(intent.item, seasons: seasons)
             return
         }
-        guard let onRequest else { return }
-        requestOverride = .pending
+        guard let onRequest, !isMovieRequestInFlight else { return }
+        isMovieRequestInFlight = true
         Task {
             let result = await onRequest(intent.item)
+            isMovieRequestInFlight = false
             if let status = result.status {
                 requestOverride = status
                 if status == .pending { await viewModel.refreshDiscoveryStatusNow() }
             } else {
                 requestOverride = nil
                 if let message = result.confirmation {
-                    requestFailure = RequestFailureAlert(title: Text(verbatim: "Seerr"), message: .copy(message))
+                    requestFailure = RequestFailureAlert(title: Text("Requests"), message: .copy(message))
                 } else if let title = result.failureTitle {
                     requestFailure = RequestFailureAlert(title: Text(title), message: result.failureMessage)
                 }
@@ -431,7 +437,7 @@ public struct ItemDetailView: View {
             isSeasonRequestInFlight = false
             seasonRequestRetryToken += 1
             if let message = result.confirmation {
-                requestFailure = RequestFailureAlert(title: Text(verbatim: "Seerr"), message: .copy(message))
+                requestFailure = RequestFailureAlert(title: Text("Requests"), message: .copy(message))
             } else if let title = result.failureTitle {
                 requestFailure = RequestFailureAlert(title: Text(title), message: result.failureMessage)
             }
@@ -651,6 +657,7 @@ public struct ItemDetailView: View {
                         },
                         isDiscoveryItem: usesExternalDetail,
                         requestCTA: requestCTA,
+                        isRequestingMovie: isMovieRequestInFlight,
                         requestActingName: requestActingName,
                         onRequest: (
                             usesExternalDetail
@@ -704,7 +711,10 @@ public struct ItemDetailView: View {
                                 ?? MediaVersion.synthesized(from: detail.item),
                         leadingInset: PlozzTheme.Metrics.heroLeadingPadding,
                         movieReceded: stagesMovie ? $movieReceded : nil,
-                        movieHeroReady: movieHeroReady && isPageVisible && !hasChildOnTop && scenePhase == .active,
+                        // The compositor can start a queued Down as soon as the
+                        // destination mounts, without a round trip through Play.
+                        movieHeroReady: (movieHeroReady || legacyTV)
+                            && isPageVisible && !hasChildOnTop && scenePhase == .active,
                         movieTransitionInFlight: movieTransitionID != nil,
                         onMovieLoadingUp: {
                             guard !hasChildOnTop else { return }
@@ -767,6 +777,10 @@ public struct ItemDetailView: View {
         if stagesMovie {
             movieHeroReady = true
             guard movieReceded else { return }
+            #if os(tvOS)
+            if let item = viewModel.state.value?.item,
+               DetailTransitionNavigation.isTransferringMovieFocus(for: item) { return }
+            #endif
         }
         let animation = stagesMovie ? SeriesHeroRevealTransition.movieReturn : Animation.easeInOut(duration: 0.4)
         let returning = stagesMovie ? UUID() : nil

@@ -19,6 +19,10 @@ requests there. Never retry a failed request as another user.
 
 ## Requests
 
+Use `hasRequestDestination` for requests and `isConfigured` for Seerr feeds.
+Silo can accept requests without Seerr. Save a destination only after acceptance,
+on this device for this profile. Never retry on another server.
+
 An unmapped API key can act as administrator. Recheck Kids restrictions
 and the current identity before submission. A saved user mapping belongs
 to its server. Replacing the API key must not bypass required relinking.

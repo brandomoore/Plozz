@@ -9,7 +9,7 @@ cast and related recommendations.
 - `details-ratings` Compare scores in **Ratings** beyond the header limit. Connect [MDBList](mdblist.md#compare-scores-and-rate-a-title) for more sources and personal ratings.
 - `details-episodes` Browse seasons and episodes, resume a show or choose a different episode.
 - `details-availability` Check technical details for your copy or see where else a title is available.
-- `details-actions` Play an available copy, choose a version, save to [Watchlist](watchlist.md) or check [Seerr Requests](seerr-requests.md).
+- `details-actions` Play an available copy, choose a version, save to [Watchlist](watchlist.md) or check [Requests](seerr-requests.md).
 - `details-cast` See who worked on the title and open a cast or crew member's own page.
 - `details-credits` Browse a person's **Known for** titles and credits in your libraries.
 - `details-related` Discover related movies and shows without starting a new search.

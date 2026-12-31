@@ -13,6 +13,7 @@ import FeatureSettings
 import FeatureSyncSetup
 import Foundation
 import MDBListService
+import SeerService
 import SwiftUI
 import UIKit
 
@@ -37,6 +38,12 @@ extension PlozziOSAppModel {
             scope: navigationLibrariesScopeKey, selection: generation, accounts: accountsProviders,
             visibility: settings.homeVisibility, settings: settings.hero.effectiveSettings
         )
+    }
+
+    var mediaRequestServers: MediaRequestServers? {
+        guard allowsHomeContentAccess, !isOfflineMode, !isChangingOfflineMode,
+              !profiles.activeProfile.isKids, !profiles.activeProfile.needsSetup else { return nil }
+        return MediaRequestServers(profile: profiles.activeProfile, accounts: accountsProviders.homeAccounts)
     }
 
     var activeMDBListService: MDBListService? {
@@ -673,7 +680,12 @@ public struct PlozziOSRootView: View {
         .environment(\.plozzShowsProgressBars, appModel.settings.watchIndicator.showsProgressBars)
         .environment(\.plozzEpisodeCountBadgeStyle, appModel.settings.watchIndicator.episodeCountStyle)
         .environment(\.plozzWatchIndicatorColor, appModel.settings.watchIndicator.color)
-        .environment(\.plozzSeerConnected, appModel.seerService.isConfigured)
+        .environment(\.plozzSeerConnected, appModel.seerService.hasRequestDestination)
+        .task(id: appModel.mediaRequestServers, priority: .utility) {
+            await appModel.seerService.refreshRequestServers(appModel.mediaRequestServers) { [weak appModel] in
+                appModel?.mediaRequestServers
+            }
+        }
         .environment(
             \.colorScheme,
             resolvedPalette.isLight ? .light : .dark
@@ -1551,7 +1563,7 @@ struct PlozziOSTabShell: View {
             libraries: navigation.contentLibraries,
             discoveredAccountIDs: navigation.discoveredAccountIDs,
             disabledLibraryKeys: appModel.settings.homeVisibility.visibility.disabledKeys,
-            hasDiscoverySearch: appModel.seerService.isConfigured,
+            hasDiscoverySearch: appModel.seerService.hasRequestDestination,
             hasWatchlistItems: navigation.hasWatchlistItems,
             hasWatchlistTitles: navigation.hasWatchlistTitles
         )

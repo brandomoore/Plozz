@@ -184,6 +184,26 @@ final class EpisodeBreadcrumbRemoteTests: XCTestCase {
         waitFor { app.staticTexts["detail-entry-play-count"].label == "1" }
     }
 
+    func testMovieRequestOffersSiloInTheExistingDestinationPicker() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation", "--request-primary",
+                               "--movie-browser", "--silo-requests"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["Request"].wait(for: \.hasFocus, toEqual: true, timeout: 15))
+        XCUIRemote.shared.press(.select)
+        let server = app.alerts.buttons.matching(identifier: "Silo · Viewer").firstMatch
+        XCTAssertTrue(server.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Seerr"].exists)
+        XCTAssertTrue(app.buttons["Ask each time"].exists)
+        attach(app.screenshot(), name: "TV request destination")
+        for _ in 0..<3 where !server.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(server.hasFocus)
+        XCUIRemote.shared.press(.select)
+        waitFor { app.staticTexts["detail-entry-request-count"].label == "1" }
+    }
+
     func testLoadingRequestQueuesChooserNotSubmission() throws {
         let app = loadingRequestApp()
         defer { app.terminate() }

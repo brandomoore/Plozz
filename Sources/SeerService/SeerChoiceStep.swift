@@ -57,7 +57,18 @@ public struct SeerChoiceStep: Identifiable {
         self.id = id
         let qualities = seer.pendingQualities
         let prompt: LocalizedStringResource
-        if let introduction = seer.pendingIntroduction {
+        if !seer.pendingRequestServers.isEmpty {
+            let ask = seer.pendingAskEachTime
+            prompt = ask == nil
+                ? LocalizedStringResource("Choose a server", locale: locale)
+                : LocalizedStringResource("Default server", locale: locale)
+            detail = nil
+            var choices = seer.pendingRequestServers.map { ($0.id, $0.server.label) }
+            if let ask {
+                choices.append((ask, String(localized: LocalizedStringResource("Ask each time", locale: locale)))) // l10n:content - UIKit action label rebuilt in the current profile language.
+            }
+            options = choices
+        } else if let introduction = seer.pendingIntroduction {
             switch (introduction.isTV, introduction.scope) {
             case (false, .quality):
                 prompt = LocalizedStringResource("How should movie quality be selected?", locale: locale)

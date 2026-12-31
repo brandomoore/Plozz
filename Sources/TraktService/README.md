@@ -30,8 +30,8 @@ Refresh changed playback lists in full. There is no pause deletion cursor.
 History and playback pages require pagination headers, unique record IDs
 and stable activity timestamps. If filtered pages overlap or totals change,
 discard them and try the complete list once.
-Page one of the full history can reflect a new watch before later pages do.
-The last page can also correct the total downward. Never append a stale page.
+After a watch or removal, pages can overlap or disagree on the total.
+Never append a stale page.
 Verify the count and known IDs with independent date ranges. Overlap by one
 second for exclusive boundaries and accept only identical duplicates in
 that overlap. This recovery is not for playback or export.

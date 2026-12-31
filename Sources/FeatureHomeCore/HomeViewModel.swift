@@ -341,6 +341,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     @ObservationIgnored private var loadingVisibility: HomeLibraryVisibility?
     @ObservationIgnored private var retryCancelledPreparation = false
     @ObservationIgnored private var wantsReloadAfterCurrent = false
+    @ObservationIgnored private var loadPendingHistoryChange = false
     @ObservationIgnored private var isInvalidated = false
     @ObservationIgnored private var needsReenrichmentAfterPause = false
     private let isLoadingAllowed: @MainActor () -> Bool
@@ -481,9 +482,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isInvalidated else { return }
-                self.cancelPendingLoad()
                 let retained = self.state.value
-                let needsReload = self.isLoading || self.hasCompletedHomeLoad || self.isShowingCachedSnapshot || retained != nil
+                let needsReload = self.loadPendingHistoryChange || self.isLoading || self.hasCompletedHomeLoad
+                    || self.isShowingCachedSnapshot || retained != nil
+                self.cancelPendingLoad()
                 self.topShelfPublishTask?.cancel()
                 self.durableWatchlistSaveTask?.cancel()
                 self.heroPersistenceTask?.cancel()
@@ -602,6 +604,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     public func cancelPendingLoad() {
+        loadPendingHistoryChange = false
         discardTrackerPreview()
         historyRemovalTask?.cancel()
         loadGeneration &+= 1
@@ -650,7 +653,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         trigger: String = "appear",
         forceRefresh: Bool = false
     ) async {
-        guard canLoadContent else { return }
+        guard acceptLoadRequest() else { return }
         if isLoading {
             if !Task.isCancelled { retryCancelledPreparation = true }
             if forceRefresh, publishedLoadRows.contains(.continueWatching) {
@@ -724,8 +727,15 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         needsContentRefresh = true
     }
 
+    private func acceptLoadRequest() -> Bool {
+        guard !isInvalidated, isLoadingAllowed() else { return false }
+        if isHistoryCurrent { return true }
+        if !Task.isCancelled { loadPendingHistoryChange = true }
+        return false
+    }
+
     public func load(showLoadingState requestedLoadingState: Bool) async {
-        guard canLoadContent else { return }
+        guard acceptLoadRequest() else { return }
         deferNavigationRefreshGeneration &+= 1
         guard !isLoading else {
             wantsReloadAfterCurrent = true
@@ -759,6 +769,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         liveHistoryPreviews = [:]
         defer {
             discardTrackerPreview()
+            if generation == loadGeneration, !isHistoryCurrent {
+                loadPendingHistoryChange = true
+            }
             // A covered Home view may not see a settings change. The discarded load
             // must schedule its own replacement.
             if canLoadContent, let loadingVisibility, loadingVisibility != currentVisibility() {

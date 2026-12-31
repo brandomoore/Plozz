@@ -104,7 +104,7 @@ private struct PlozziOSSearchPage: View {
         ), accounts: accounts)
         let search: (@Sendable (String) async throws -> MediaSearchPage)?
         let availability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
-        if audience.allowsDiscovery, appModel.seerService.isConfigured {
+        if audience.allowsDiscovery, appModel.seerService.hasRequestDestination {
             search = { @MainActor [weak appModel] query in
                 guard let appModel, !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { throw CancellationError() }
                 let hits = try await appModel.seerService.searchWithPeople(query)

@@ -41,8 +41,18 @@ enum SeriesFocusTrace {
 enum SeriesHeroRevealTransition {
     static let duration: TimeInterval = 0.9
     static let pageScrollDuration: TimeInterval = 0.6
-    static var ambient: Animation { .timingCurve(0.4, 0, 0.2, 1, duration: duration) }
-    static var movieReturn: Animation { .timingCurve(0.35, 0, 0.32, 1, duration: 0.6) }
+    static let arrival = Timing(x1: 0.4, x2: 0.2, duration: duration)
+    static var ambient: Animation { arrival.animation }
+    static let departure = Timing(x1: 0.35, x2: 0.32, duration: 0.6)
+    static var movieReturn: Animation { departure.animation }
+
+    struct Timing {
+        let x1: Double
+        let x2: Double
+        let duration: TimeInterval
+
+        var animation: Animation { .timingCurve(x1, 0, x2, 1, duration: duration) }
+    }
 
     static var logoExit: Animation { .easeInOut(duration: 0.45) }
 
@@ -62,6 +72,8 @@ enum SeriesEpisodeBrowserLayout {
 
     static let browserColumnTopInset: CGFloat = 272
     static let heroOverlap: CGFloat = screenHeightReference - browserColumnTopInset
+    static let movieGap: CGFloat = 32
+    static let movieTravel = heroOverlap + movieGap
 
     static let recededLogoHeight: CGFloat = 200
     static let seasonBarHeight: CGFloat = 88
@@ -198,7 +210,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
     final class GuardView: UIView {
         var isActive = false
         var movieRow: MovieRow?
-        private var horizontalHold: NSKeyValueObservation?
+        private var landingHold: NSKeyValueObservation?
         private var restoringLanding = false
         var reduceMotion = false
         private weak var scrollView: UIScrollView?
@@ -208,7 +220,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            horizontalHold = nil
+            landingHold = nil
             NotificationCenter.default.removeObserver(self)
             if window != nil {
                 NotificationCenter.default.addObserver(
@@ -256,13 +268,13 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
                     as? UIFocusUpdateContext else { return }
             if movieRow != nil {
                 let horizontal = !context.focusHeading.intersection([.left, .right]).isEmpty
-                if horizontal || (horizontalHold != nil && context.focusHeading.isEmpty),
+                if horizontal || (landingHold != nil && context.focusHeading.isEmpty),
                    let frame = NativeFocusRegion.frame(of: context.nextFocusedItem, in: self),
                    (bounds.minY...bounds.maxY).contains(frame.midY) {
                     holdVerticalLanding()
                     return
                 }
-                horizontalHold = nil
+                landingHold = nil
                 if movieRow == .lower { return }
             }
             let isInside = NativeFocusRegion.contains(context.nextFocusedItem, in: self)
@@ -279,6 +291,11 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
                   let coordinator = notification.userInfo?[UIFocusSystem.animationCoordinatorUserInfoKey]
                     as? UIFocusAnimationCoordinator,
                   let scroll = enclosingScrollView else { return }
+            if movieRow == .leading {
+                // The column travels into place independently. A native focus reveal
+                // of its offscreen starting frame would move the page a second time.
+                holdVerticalLanding(at: -scroll.adjustedContentInset.top)
+            }
             let reveal = { [weak self, weak scroll] in
                 guard let self, window != nil, let scroll,
                       NativeFocusRegion.contains(
@@ -310,11 +327,11 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
             }
         }
 
-        private func holdVerticalLanding() {
-            guard horizontalHold == nil, !UIAccessibility.isVoiceOverRunning,
+        private func holdVerticalLanding(at offset: CGFloat? = nil) {
+            guard landingHold == nil, !UIAccessibility.isVoiceOverRunning,
                   !UIAccessibility.isSwitchControlRunning, let page = enclosingScrollView else { return }
-            let landing = page.contentOffset.y
-            horizontalHold = page.observe(\.contentOffset) { [weak self] page, _ in
+            let landing = offset ?? page.contentOffset.y
+            landingHold = page.observe(\.contentOffset) { [weak self] page, _ in
                 MainActor.assumeIsolated {
                     guard let self, !self.restoringLanding else { return }
                     let top = -page.adjustedContentInset.top
@@ -335,7 +352,7 @@ struct SeriesBrowserRevealScrollGuard: UIViewRepresentable {
 
         func stop() {
             NotificationCenter.default.removeObserver(self)
-            horizontalHold = nil
+            landingHold = nil
             pageReturnGeneration &+= 1
             pageReturnInFlight = false
             restore()
@@ -348,12 +365,14 @@ struct DetailRecededLogo: View {
     let item: MediaItem
     @Binding var isReceded: Bool
 
+    @Environment(\.plozzPrefersFlatCompositing) private var legacyTV
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let revealed = isReceded
+        let pageMoves = legacyTV && item.kind == .movie
         let exit = item.kind == .movie ? SeriesHeroRevealTransition.movieReturn : SeriesHeroRevealTransition.logoExit
-        HeroLogoArtwork(
+        let logo = HeroLogoArtwork(
             references: item.artworkReferences(for: .logo),
             asyncFallbackURL: logoFallback,
             displayedArtworkID: "detail:\(item.id)",
@@ -371,7 +390,7 @@ struct DetailRecededLogo: View {
         }
         .frame(width: 620, height: SeriesEpisodeBrowserLayout.recededLogoHeight, alignment: .center)
         .opacity(revealed ? 1 : 0)
-        .offset(y: revealed || reduceMotion ? 0 : SeriesEpisodeBrowserLayout.logoParallaxDrop)
+        .offset(y: revealed || reduceMotion || pageMoves ? 0 : SeriesEpisodeBrowserLayout.logoParallaxDrop)
         .animation(
             reduceMotion ? nil : (revealed ? SeriesHeroRevealTransition.ambient : exit),
             value: revealed
@@ -380,6 +399,14 @@ struct DetailRecededLogo: View {
         .offset(y: -SeriesEpisodeBrowserLayout.recededLogoHeight)
         .allowsHitTesting(false)
         .accessibilityHidden(!revealed)
+
+        if pageMoves {
+            // Keep the logo fade local so it doesn't animate the page offset
+            // a second time and cross the cast as it travels.
+            logo.geometryGroup()
+        } else {
+            logo
+        }
     }
 
     private var logoFallback: HeroLogoFallback? {

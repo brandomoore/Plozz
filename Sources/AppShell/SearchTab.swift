@@ -141,7 +141,7 @@ struct SearchTab: View {
     @ViewBuilder private func searchRoot(_ access: SearchDiscoveryAccess) -> some View {
         if isProfileAuthorized(), profilesModel?.activeProfileID == profileID {
             let allowed = allowsDiscovery
-            let searchesSeerr = allowed && seer.isConfigured
+            let searchesSeerr = allowed && seer.hasRequestDestination
             let scope = discoveryScope
             let visibility = homeVisibility.visibility
             SearchView(viewModel: SearchViewModel(
@@ -247,7 +247,7 @@ struct SearchTab: View {
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         initialSeasonID: item.seasonID,
-                        seerConnected: allowsDiscovery && seer.isConfigured,
+                        seerConnected: allowsDiscovery && seer.hasRequestDestination,
                         onRequest: allowsDiscovery ? { await access.request($0) } : nil,
                         requestAvailabilityRefresh: availability,
                         onRequestSeasons: requestSeasons,
@@ -317,7 +317,7 @@ struct SearchTab: View {
                         onSelectTag: openTag,
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
-                        seerConnected: allowsDiscovery && seer.isConfigured,
+                        seerConnected: allowsDiscovery && seer.hasRequestDestination,
                         requestAvailabilityRefresh: availability,
                         onRequestSeasons: requestSeasons,
                         requestActingName: requestActingName,
@@ -348,7 +348,7 @@ struct SearchTab: View {
                         stackDepth: detailStackDepth,
                         heroTrailerResolver: makeHeroTrailerResolver(),
                         initialSeasonID: route.season.id,
-                        seerConnected: allowsDiscovery && seer.isConfigured,
+                        seerConnected: allowsDiscovery && seer.hasRequestDestination,
                         requestAvailabilityRefresh: availability,
                         onRequestSeasons: requestSeasons,
                         requestActingName: requestActingName,
@@ -531,8 +531,11 @@ private struct SearchDiscoveryAccess {
 
     func request(_ item: MediaItem, seasons: [Int]? = nil) async -> MediaRequestActionResult {
         guard !Task.isCancelled, isCurrent() else { return .init() }
-        let result = await seer.request(item, seasons: seasons, identity: identity)
-        guard !Task.isCancelled, isCurrent() else { return .init() }
+        let generation = seer.requestAuthorizationGeneration
+        let result = await seer.request(item, seasons: seasons, identity: identity, isCurrent: isCurrent)
+        // Saving the first destination changes the search revision after acceptance.
+        guard !Task.isCancelled, generation == seer.requestAuthorizationGeneration else { return .init() }
+        if !isCurrent(), case .failure = result { return .init() }
         return seerRequestResult(result, actingName: actingName)
     }
 }

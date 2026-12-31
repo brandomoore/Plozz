@@ -72,10 +72,11 @@ struct MacSettingsCatalog {
             add(.metadata, MacMetadataSettings.searchIDs)
             nativeEntries += MacMetadataSettings.searchEntries
         }
-        if viewer.discovery?.authorized == true {
+        if let discovery = viewer.discovery, discovery.authorized {
             add(.navigation, ["discover-in-search"])
             add(.seerr, ["mac-seerr"])
-            if let discovery = viewer.discovery, discovery.seer.profileConnections.connections.count > 1 {
+            if discovery.seer.requestDestinations.count > 1 { add(.seerr, ["request-destination"]) }
+            if discovery.seer.profileConnections.connections.count > 1 {
                 add(.seerr, ["seerr-profile-user"])
             }
             nativeEntries.append(.init("mac-seerr", page: .seerr, title: .verbatim("Seerr"),

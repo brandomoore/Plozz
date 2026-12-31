@@ -404,6 +404,30 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["No Downloads Available"].exists)
     }
 
+    func testSiloUsesTheMovieRequestActionAndSharesTheDestinationPicker() {
+        for mixed in [false, true] {
+            app.terminate()
+            app.launchArguments = ["--downloads-interaction-fixture", "--season-actions", "--unowned-movie", "--silo-requests"]
+            if !mixed { app.launchArguments.append("--without-seerr") }
+            app.launch()
+            let request = app.buttons["Request Movie"]
+            XCTAssertTrue(request.waitForExistence(timeout: 10), app.debugDescription)
+            request.tap()
+            if mixed {
+                let server = app.buttons["Silo · Viewer"]
+                XCTAssertTrue(server.waitForExistence(timeout: 5), app.debugDescription)
+                XCTAssertTrue(app.buttons["Seerr"].exists)
+                XCTAssertTrue(app.buttons["Ask each time"].exists)
+                let capture = XCTAttachment(screenshot: app.screenshot())
+                capture.name = "Request destination"
+                capture.lifetime = .keepAlways
+                add(capture)
+                server.tap()
+            }
+            XCTAssertTrue(app.buttons["Requested"].waitForExistence(timeout: 5), app.debugDescription)
+        }
+    }
+
     func testFirstMovieRequestDismissesOutsideAndCanChooseADefault() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--unowned-movie", "--request-preferences"]

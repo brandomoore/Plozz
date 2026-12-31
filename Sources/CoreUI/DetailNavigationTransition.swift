@@ -580,6 +580,11 @@ public enum DetailTransitionNavigation {
             .flatMap(\.windows).first(where: \.isKeyWindow)
     }
 
+    package static func isTransferringMovieFocus(for item: MediaItem) -> Bool {
+        guard let window = activeWindow, let press = MovieOpeningPress.matching(item, in: window) else { return false }
+        return press.pendingDown && press.loadingTarget?.window === window
+    }
+
     public static func prepare(
         for item: MediaItem, artworkSnapshot: UIImage? = nil, preservingVideo: Bool = false
     ) {
@@ -1746,6 +1751,11 @@ package final class MovieOpeningPress: UIGestureRecognizer {
     package private(set) var pendingDown = false
     package var onDown: (() -> Void)?
     package var onUp: (() -> Void)?
+    package weak var waitingTarget: UIView? {
+        didSet {
+            if oldValue != nil && waitingTarget == nil && view != nil { expireIfUnclaimed() }
+        }
+    }
     package weak var loadingTarget: UIView?
     package var onStop: (() -> Void)? {
         didSet {
@@ -1778,7 +1788,7 @@ package final class MovieOpeningPress: UIGestureRecognizer {
         expiry?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            if let target = self.loadingTarget, target.window === self.view { return }
+            if let target = self.loadingTarget ?? self.waitingTarget, target.window === self.view { return }
             self.stop()
         }
         expiry = work
@@ -1815,6 +1825,7 @@ package final class MovieOpeningPress: UIGestureRecognizer {
         onDown = nil
         onUp = nil
         view?.removeGestureRecognizer(self)
+        waitingTarget = nil
         onStop?()
         onStop = nil
     }

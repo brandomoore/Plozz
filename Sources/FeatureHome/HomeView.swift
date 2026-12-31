@@ -54,7 +54,7 @@ public struct HomeDetailSelection: Hashable {
 public struct HomeView: View {
     @Environment(\.homeLiveTVSnapshot) private var liveTV
     @Environment(LibraryPresentationSettingsModel.self) private var libraryPresentation: LibraryPresentationSettingsModel?
-    @State private var viewModel: HomeViewModel
+    private let viewModel: HomeViewModel
     private var visibility: HomeLibraryVisibilityModel
     private let spoilerSettings: SpoilerSettings
     private let openDetail: (HomeDetailSelection) -> Void
@@ -196,7 +196,7 @@ public struct HomeView: View {
         configuredServerCount: Int = 1,
         enabledServerCount: Int = 1
     ) {
-        _viewModel = State(initialValue: viewModel)
+        self.viewModel = viewModel
         self.visibility = visibility
         self.spoilerSettings = spoilerSettings
         self.heroSettings = heroSettings
@@ -250,6 +250,7 @@ public struct HomeView: View {
                 #endif
                 .environment(\.mediaRowHeaderTrailingInset,
                              navigationStyle == .rail ? geometry.safeAreaInsets.trailing : 0)
+                .id(ObjectIdentifier(viewModel))
         }
     }
 
