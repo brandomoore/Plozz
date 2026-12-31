@@ -109,10 +109,42 @@ extension TraktClient {
                 }
             }
         }
-        guard verified.count == correction.count, correction.ids.isSubset(of: verified.keys) else {
+        if verified.count == correction.count, correction.ids.isSubset(of: verified.keys) {
+            return verified.values.sorted { $0.id < $1.id }
+        }
+        LibraryDiagnosticJournal.shared.recordHistory(.watchRangeMismatch(
+            expected: correction.count, known: correction.ids.count, ranged: verified.count,
+            missingKnown: correction.ids.subtracting(verified.keys).count
+        ))
+
+        var partition: [Int: TraktHistoryRecord] = [:]
+        var movieCount = 0
+        for group in [TraktHistoryGroup.movieWatches, .episodeWatches] {
+            let records: [TraktHistoryRecord] = try await paginatedGET(
+                path: "/users/me/history/\(group.movies ? "movies" : "episodes")",
+                accessToken: accessToken, requiresCompleteEvidence: true, validateScope: validateScope
+            )
+            guard partition.count + records.count <= 100_000 else {
+                throw TraktHistoryDiagnostics.incomplete("watches", "category-limit")
+            }
+            for record in records {
+                guard record.type == group.type, partition.updateValue(record, forKey: record.id) == nil else {
+                    throw TraktHistoryDiagnostics.incomplete("watches", "category-membership")
+                }
+            }
+            if group.movies { movieCount = records.count }
+        }
+        let includesKnown = correction.ids.isSubset(of: partition.keys)
+        let matchesOriginal = partition.count == correction.count && includesKnown
+        let matchesRanges = partition == verified
+        LibraryDiagnosticJournal.shared.recordHistory(.watchVerification(
+            movies: movieCount, episodes: partition.count - movieCount,
+            matchesOriginal: matchesOriginal, matchesRanges: matchesRanges
+        ))
+        guard matchesOriginal || (matchesRanges && includesKnown) else {
             throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
         }
-        return verified.values.sorted { $0.id < $1.id }
+        return partition.values.sorted { $0.id < $1.id }
     }
 }
 

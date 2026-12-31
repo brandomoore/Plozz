@@ -197,7 +197,10 @@ final class TraktHistorySnapshotTests: XCTestCase {
         let old = (1...100).map { watch($0).replacingOccurrences(of: date, with: "2000-05-01T12:00:00Z") }
         let recent = watch(101).replacingOccurrences(of: date, with: "2090-05-01T12:00:00Z")
         let unexpectedID = recent.replacingOccurrences(of: #""id":101"#, with: #""id":102"#)
-        for (lastRange, count, activityChanged) in [(recent, 1, false), ("", 0, false), (unexpectedID, 1, false), (recent, 1, true)] {
+        for (lastRange, count, verifyByType, activityChanged) in [
+            (recent, 1, false, false), ("", 0, false, false), (unexpectedID, 1, false, false),
+            (recent, 1, false, true), (unexpectedID, 1, true, false), (unexpectedID, 1, true, true)
+        ] {
             let http = RecordingHTTPClient()
             http.stub(pathSuffix: "/sync/last_activities", json: activity())
             if activityChanged {
@@ -209,8 +212,13 @@ final class TraktHistorySnapshotTests: XCTestCase {
             http.stub(pathSuffix: path, json: "[\(recent)]", headers: headers(page: 2, count: 101))
             http.stub(pathSuffix: path, json: full, headers: headers(count: 100))
             http.stub(pathSuffix: path, json: "[\(lastRange)]", headers: headers(count: count))
+            http.stub(pathSuffix: path + "/movies", json: full, headers: headers(count: verifyByType ? 101 : 100))
+            if verifyByType {
+                http.stub(pathSuffix: path + "/movies", json: "[\(recent)]", headers: headers(page: 2, count: 101))
+            }
+            http.stub(pathSuffix: path + "/episodes", json: "[]", headers: headers())
             http.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
-            if lastRange == recent && !activityChanged {
+            if (lastRange == recent || verifyByType) && !activityChanged {
                 let result = try await snapshot(http)
                 XCTAssertEqual(Set(result.observations.map(\.recordID)), Set((1...101).map { "watched/\($0)" }))
             } else {
@@ -220,6 +228,7 @@ final class TraktHistorySnapshotTests: XCTestCase {
             }
             XCTAssertEqual(http.sent.filter { $0.path == path }.map { $0.queryItems.map(\.name) },
                            [["page", "limit"], ["page", "limit"], ["end_at", "page", "limit"], ["start_at", "page", "limit"]])
+            XCTAssertEqual(http.sentPaths.contains(path + "/movies"), lastRange != recent)
         }
     }
 
@@ -237,6 +246,8 @@ final class TraktHistorySnapshotTests: XCTestCase {
             let verified = replacement.map { full.replacingOccurrences(of: #""id":1,"#, with: "\"id\":\($0),") } ?? full
             http.stub(pathSuffix: path, json: verified, headers: headers(count: 250, limit: 250))
             http.stub(pathSuffix: path, json: "[\(watch(251))]", headers: headers(count: 1, limit: 250))
+            http.stub(pathSuffix: path + "/movies", json: verified, headers: headers(count: 250, limit: 250))
+            http.stub(pathSuffix: path + "/episodes", json: "[]", headers: headers(limit: 250))
             http.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
             let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
             do {
@@ -246,6 +257,43 @@ final class TraktHistorySnapshotTests: XCTestCase {
             } catch TrackerHistoryError.incompleteSnapshot {
                 XCTAssertNotNil(replacement)
             }
+        }
+    }
+
+    @MainActor
+    func testRangeMismatchRequiresIndependentMovieAndEpisodeVerificationBeforeReadingPauses() async throws {
+        let path = "/users/me/history"
+        let movies = "[" + (1...250).map {
+            watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z")
+        }.joined(separator: ",") + "]"
+        let episode = watch(251, media: #""type":"episode","episode":{"season":1,"number":2,"ids":{"trakt":8}},"show":{"ids":{"trakt":7}}"#)
+        for (count, rangeEpisode, typedEpisode, succeeds) in [
+            (251, false, true, true), (252, true, true, true), (251, false, false, true), (252, true, false, false)
+        ] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "/sync/last_activities", json: activity())
+            http.stub(pathSuffix: path, json: movies, headers: headers(count: count, limit: 250))
+            http.stub(pathSuffix: path, json: "[]", headers: headers(page: 2, count: 250, limit: 250))
+            http.stub(pathSuffix: path, json: movies, headers: headers(count: 250, limit: 250))
+            http.stub(pathSuffix: path, json: rangeEpisode ? "[\(episode)]" : "[]",
+                      headers: headers(count: rangeEpisode ? 1 : 0, limit: 250))
+            http.stub(pathSuffix: path + "/movies", json: movies, headers: headers(count: 250, limit: 250))
+            http.stub(pathSuffix: path + "/episodes", json: typedEpisode ? "[\(episode)]" : "[]",
+                      headers: headers(count: typedEpisode ? 1 : 0, limit: 250))
+            http.stub(pathSuffix: "/sync/playback", json: """
+                [{"id":1,"progress":35,"paused_at":"\(date)","type":"movie","movie":{"ids":{"tmdb":42}}}]
+                """, headers: headers(count: 1))
+            let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
+            do {
+                let result = try await client.historySnapshot(accessToken: "fixture", connectionID: "test", validateScope: {})
+                XCTAssertTrue(succeeds)
+                XCTAssertEqual(result.observations.count, typedEpisode ? 252 : 251)
+                XCTAssertEqual(result.observations.contains { $0.recordID == "watched/251" }, typedEpisode)
+                XCTAssertTrue(result.observations.contains { $0.recordID == "resume/1" })
+            } catch TrackerHistoryError.incompleteSnapshot {
+                XCTAssertFalse(succeeds)
+            }
+            XCTAssertEqual(http.sentPaths.contains("/sync/playback"), succeeds)
         }
     }
 

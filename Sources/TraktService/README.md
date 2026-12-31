@@ -34,7 +34,10 @@ After a watch or removal, pages can overlap or disagree on the total.
 Never append a stale page.
 Verify the count and known IDs with independent date ranges. Overlap by one
 second for exclusive boundaries and accept only identical duplicates in
-that overlap. This recovery is not for playback or export.
+that overlap. If range membership disagrees, read movies and episodes
+separately. Require every known play ID and either the original count or
+exact agreement with the range records. Never merge inconsistent reads.
+This recovery is not for playback or export.
 
 Trakt stores dropped shows in `/users/hidden/dropped`, not the watchlist.
 
