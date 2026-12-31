@@ -134,8 +134,11 @@ public final class LiveSubtitleModel {
         secondary = []
     }
 
+    func tick(engine: any VideoEngine) {
+        tick(engine.subtitlePresentationTime, elapsed: engine.currentTime)
+    }
+
     public func tick(_ time: Double, elapsed: Double? = nil) {
-        // File timelines start at zero; decoded cues retain the stream's PTS.
         let fileTime = elapsed ?? time
         lastTickTime = time
         if isLiveFeed {

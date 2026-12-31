@@ -168,7 +168,7 @@ final class SubtitleOverlayLoader {
     ) async throws -> ParsedSubtitlePayload? {
         let data = try await fetch(url)
         try Task.checkCancellation()
-        guard let text = SubtitleCueParser.decodeText(data) else {
+        guard let text = SubtitleCueParser.decodeText(data, language: language) else {
             PlozzLog.playback.error(
                 "Subtitle sidecar decode failed (\(data.count) bytes); unknown text encoding"
             )

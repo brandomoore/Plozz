@@ -148,6 +148,11 @@ final class SubtitleTrackController {
             if host.trackEngineKind == .plozzigen { registerProviderSidecars(request.subtitleTracks) }
         }
         let engine = host.trackEngine
+        if let selected = hotLoadedSubtitleTracks.first(where: { $0.id == selectedSubtitleTrackID }),
+           !matchesDiscTitle(selected) {
+            selectedSubtitleTrackID = nil
+            host.trackSubtitleOverlay.clearPrimary()
+        }
         #if canImport(UIKit)
         if let disc = engine.discMenu {
             pendingAudioTrackID = nil
@@ -462,7 +467,12 @@ final class SubtitleTrackController {
                     && ($0.language == nil || track.language == nil || LanguageMatch.matches($0.language, track.language))
             })
         }
-        return matched + originals.filter { !engineIDs.contains($0.id) } + hotLoadedSubtitleTracks
+        return matched + originals.filter { !engineIDs.contains($0.id) } + hotLoadedSubtitleTracks.filter(matchesDiscTitle)
+    }
+
+    private func matchesDiscTitle(_ track: MediaTrack) -> Bool {
+        guard let clip = track.discClipID else { return true }
+        return host?.trackEngine.selectedDiscClipIDs.contains(clip) == true
     }
 
     func frameSubtitleCandidate(_ probed: [MediaTrack], request: PlaybackRequest) -> Int? {
@@ -598,7 +608,7 @@ final class SubtitleTrackController {
     private func eligibleSecondarySubtitleTracks() -> [MediaTrack] {
         guard let host else { return [] }
         let engineTracks = host.trackEngineKind == .plozzigen ? selectableSubtitles : host.trackEngine.subtitleTracks
-        let providerTracks = host.trackRequest?.subtitleTracks ?? []
+        let providerTracks = host.trackRequest?.subtitleTracks.filter(matchesDiscTitle) ?? []
         guard TrackMenuBuilder.imagePrimaryFormat(
             selectedPrimaryID: selectedSubtitleTrackID,
             engineTracks: engineTracks,
@@ -614,7 +624,7 @@ final class SubtitleTrackController {
             return eligible
         }
         let sidecars = hotLoadedSubtitleTracks.filter {
-            $0.id != selectedSubtitleTrackID && $0.deliverySource != nil && !$0.isBitmapSubtitle
+            matchesDiscTitle($0) && $0.id != selectedSubtitleTrackID && $0.deliverySource != nil && !$0.isBitmapSubtitle
         }
         let sources = Set(hotLoadedSubtitleTracks.compactMap(\.deliverySource))
         return eligible.filter { track in

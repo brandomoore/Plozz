@@ -149,6 +149,7 @@ final class ShareProviderLocatorTests: XCTestCase {
             itemID: "f:BDMV/index.bdmv", mediaSourceID: index.relativePath
         ))
         XCTAssertEqual(tracks.map(\.language), ["el"])
+        XCTAssertEqual(tracks.map(\.discClipID), ["00001"])
     }
 
     func testOfflineSubtitlesMatchExactVideoAndPreserveFlags() async throws {

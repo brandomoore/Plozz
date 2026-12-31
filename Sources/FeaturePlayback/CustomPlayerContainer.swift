@@ -564,7 +564,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             engine.renderSubtitles(at: time, offset: subtitleModel.offset, style: subtitleModel.style)
         }
         scheduledArtwork.pruneElapsedFrames()
-        subtitleModel?.tick(time, elapsed: engine.currentTime)
+        subtitleModel?.tick(engine: engine)
     }
 
     /// Keep the controls mounted but noninteractive outside the bar so they cannot intercept

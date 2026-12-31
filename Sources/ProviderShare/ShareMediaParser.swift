@@ -35,6 +35,7 @@ enum ShareMediaParser {
 
     struct Sidecar: Equatable {
         var stem: String
+        var discClipID: String?
         var language: String?
         var isForced: Bool
         var isSDH: Bool

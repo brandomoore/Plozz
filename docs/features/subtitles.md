@@ -42,6 +42,12 @@ Choose what comes on automatically, then change it without leaving the video.
 Preconditions: Play a muted test episode with text subtitles. Pick a line
 that coincides with a visible action.
 
+On Apple TV, keep the interface in English and choose Greek in subtitle
+settings. Play an M2TS with a nonzero start timestamp and a matching
+Windows-1253 `.el.srt`. Check that Greek text appears at the elapsed time
+in the file, not at the stream timestamp. Switch to an embedded track
+and check that it still follows the dialogue.
+
 Delay the track by one second (on Mac, **Later** four times). Replay the
 action: the line should appear one second later. Reset and replay to see
 the original timing. Choose **Off** and replay again: the line should be gone.

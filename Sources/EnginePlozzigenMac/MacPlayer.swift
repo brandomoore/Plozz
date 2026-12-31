@@ -262,7 +262,11 @@ package final class MacPlayer {
     }
     var sidecars: [MediaTrack] {
         guard case .video(let video) = request else { return [] }
-        return video.subtitleTracks.filter { $0.isExternal && $0.deliverySource != nil && registered[$0.id] == nil }
+        return video.subtitleTracks.filter { track in
+            guard track.isExternal, track.deliverySource != nil, registered[track.id] == nil else { return false }
+            guard let clip = track.discClipID else { return true }
+            return engine.selectedDiscTitle?.clips.contains { $0.clipID == clip } == true
+        }
     }
     var backward: SkipInterval { settings.skipBackwardInterval }
     var forward: SkipInterval { settings.skipForwardInterval }

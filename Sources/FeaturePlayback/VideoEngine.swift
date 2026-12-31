@@ -61,6 +61,7 @@ public protocol ScheduledASSArtworkSink: AnyObject {
 
 @MainActor
 public protocol VideoEngine: AnyObject {
+    var selectedDiscClipIDs: Set<String> { get }
     var canChangeDolbyVisionFELConversion: Bool { get }
     var canChangeVideoUpscaling: Bool { get }
     func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws
@@ -241,6 +242,7 @@ public extension VideoEngine {
     var activePictureSourceID: UUID? { nil }
     func sampleActivePicture() async -> VideoActivePictureState { .unsupported }
     func stopActivePictureAnalysis() {}
+    var selectedDiscClipIDs: Set<String> { [] }
     var subtitlePresentationTime: TimeInterval { currentTime }
     var audioTapPresentationTime: TimeInterval { currentTime }
     func renderSubtitles(at time: TimeInterval, style: SubtitleStyle) {}

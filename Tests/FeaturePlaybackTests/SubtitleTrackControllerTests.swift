@@ -780,6 +780,32 @@ final class SubtitleTrackControllerTests: XCTestCase {
         XCTAssertEqual(sut.streamSnapshot().secondary?.providerSubtitleID, "sub1")
     }
 
+    func testDiscSidecarsFollowTheSelectedPlaylist() async throws {
+        let (sut, host, engine) = makeSUT(engineKind: .plozzigen)
+        let tracks = ["00001", "00002"].enumerated().map { index, clip in
+            var track = textSidecar(index)
+            track.isExternal = true
+            track.discClipID = clip
+            return track
+        }
+        host.request = PlaybackRequest(item: .init(id: "disc", title: "Disc", kind: .movie),
+                                       streamURL: URL(fileURLWithPath: "/BDMV/index.bdmv"), subtitleTracks: tracks)
+        sut.loadTrackOptions()
+        XCTAssertFalse(host.controls.subtitleOptions.contains { $0.id >= 900_000 })
+        engine.selectedDiscClipIDs = ["00001"]
+        sut.loadTrackOptions()
+        let first = try XCTUnwrap(host.controls.subtitleOptions.first { $0.id >= 900_000 })
+        XCTAssertEqual(sut.subtitleTrack(id: first.id)?.discClipID, "00001")
+        XCTAssertEqual(host.controls.secondarySubtitleOptions.filter { $0.id >= 900_000 }.count, 1)
+        sut.selectSubtitleOption(id: first.id)
+        await waitUntil { host.liveSubtitles.rendersPrimary }
+        engine.selectedDiscClipIDs = ["00002"]
+        sut.loadTrackOptions()
+        XCTAssertNil(sut.subtitleTrack(id: first.id))
+        XCTAssertFalse(host.liveSubtitles.rendersPrimary)
+        XCTAssertEqual(host.controls.subtitleOptions.compactMap { sut.subtitleTrack(id: $0.id)?.discClipID }, ["00002"])
+    }
+
     func testServerSidecarRemainsAvailableOnReplayWithoutCollidingWithPGS() async throws {
         let (sut, host, engine) = makeSUT(engineKind: .plozzigen, capabilities: [.dualSubtitleDecode])
         var sidecar = textSidecar(5)
@@ -803,7 +829,9 @@ final class SubtitleTrackControllerTests: XCTestCase {
         XCTAssertNil(host.controls.secondarySubtitleImagePrimaryFormat)
         XCTAssertTrue(engine.lastSubtitleSelectionCleared)
         await waitUntil { host.liveSubtitles.rendersPrimary }
-        host.liveSubtitles.tick(5)
+        engine.currentTime = 5
+        engine.subtitlePresentationTime = 4_205
+        host.liveSubtitles.tick(engine: engine)
         XCTAssertEqual(host.liveSubtitles.primary.first?.text, "Downloaded dialogue.")
         var moved = host.style
         moved.verticalPosition = 0.5
@@ -847,7 +875,9 @@ final class SubtitleTrackControllerTests: XCTestCase {
         sut.selectSecondarySubtitleOption(id: sidecarID)
         XCTAssertTrue(engine.secondarySelections.last.map { $0 == nil } ?? false)
         await waitUntil { host.controls.secondarySubtitleStatus == .loaded(cueCount: 1) }
-        host.liveSubtitles.tick(5)
+        engine.currentTime = 5
+        engine.subtitlePresentationTime = 4_205
+        host.liveSubtitles.tick(engine: engine)
         XCTAssertEqual(host.liveSubtitles.secondary.first?.text, "Downloaded dialogue.")
     }
 
@@ -1054,6 +1084,8 @@ private final class SpyTrackEngine: VideoEngine {
     var isPaused = false
     var preventsDisplaySleep = false
     var currentTime: TimeInterval = 0
+    var subtitlePresentationTime: TimeInterval = 0
+    var selectedDiscClipIDs: Set<String> = []
     var duration: TimeInterval = 1_000
     var furthestObservedPosition: TimeInterval = 0
     var capabilities: PlayerEngineCapabilities = []

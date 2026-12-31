@@ -800,9 +800,13 @@ final class WebDAVDiscPlaybackHostedTests: XCTestCase {
             await engine.load(request: request, startPosition: 0)
             XCTAssertNil(engine.discMenu)
             try await waitForPlayback(engine, after: 1, before: selected.duration)
+            XCTAssertEqual(engine.selectedDiscClipIDs, ["00002"])
             let rendered = await engine.hasRenderedVideoFrame()
             XCTAssertTrue(rendered)
             return
+        }
+        if case .networkDisc = request.playbackSource, !discMenus {
+            XCTAssertEqual(engine.selectedDiscClipIDs, ["00001", "00002"])
         }
         if discJava {
             let menu = try XCTUnwrap(engine.discMenu)

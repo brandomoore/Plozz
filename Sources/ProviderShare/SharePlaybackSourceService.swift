@@ -428,8 +428,9 @@ struct SharePlaybackSourceService: Sendable {
                     $0.kind == .file && $0.name.lowercased().hasSuffix(".m2ts")
                 }.map { ShareMediaParser.videoStem($0.name).lowercased() })
                 for file in files where file.kind == .file && ShareMediaParser.isSubtitleFile(file.name) {
-                    guard let sidecar = ShareMediaParser.parseSidecar(file.name),
+                    guard var sidecar = ShareMediaParser.parseSidecar(file.name),
                           clips.contains(sidecar.stem.lowercased()) else { continue }
+                    sidecar.discClipID = sidecar.stem
                     candidates.append(("\(path)/\(file.name)", sidecar))
                 }
             }
@@ -487,7 +488,7 @@ struct SharePlaybackSourceService: Sendable {
             var title = langName ?? language ?? "Subtitle"
             if sidecar.isForced { title += " (Forced)" }
             if sidecar.isSDH { title += " (SDH)" }
-            tracks.append(MediaTrack(
+            var track = MediaTrack(
                 id: nextID,
                 kind: .subtitle,
                 displayTitle: title,
@@ -498,7 +499,9 @@ struct SharePlaybackSourceService: Sendable {
                 deliverySource: .localFile(localURL),
                 isImageBasedSubtitle: false,
                 isExternal: true
-            ))
+            )
+            track.discClipID = sidecar.discClipID
+            tracks.append(track)
             nextID += 1
         }
         return tracks

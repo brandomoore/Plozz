@@ -5,6 +5,14 @@ import CoreGraphics
 final class SubtitleCueParserTests: XCTestCase {
     func testLegacyGreekSubtitle() {
         XCTAssertEqual(SubtitleCueParser.decodeText(Data([0xCA, 0xE1, 0xEB, 0xE7, 0xEC, 0xDD, 0xF1, 0xE1])), "Καλημέρα")
+        XCTAssertEqual(SubtitleCueParser.decodeText(Data([0xCD, 0xE1, 0xE9]), language: "ell"), "Ναι")
+        XCTAssertEqual(SubtitleCueParser.decodeText(Data("Ναι".utf8), language: "gre"), "Ναι")
+    }
+
+    func testLegacyCyrillicIsNotInterpretedAsGreek() throws {
+        let data = try XCTUnwrap("Привет".data(using: .windowsCP1251))
+        XCTAssertEqual(SubtitleCueParser.decodeText(data), "Привет")
+        XCTAssertEqual(SubtitleCueParser.decodeText(data, language: "rus"), "Привет")
     }
 
     // MARK: - SubRip

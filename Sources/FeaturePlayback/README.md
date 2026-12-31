@@ -127,6 +127,8 @@ automatically. Fetch the returned SRT without forwarding API credentials.
 AVFoundation sends complete caption states, including empty clears. Use
 item presentation time, not callback arrival or the scrubber position.
 `subtitlePresentationTime` also handles decoded tracks on the source clock.
+File-based subtitle timelines use elapsed playback time instead. A single
+frame can need both clocks when an embedded track and an SRT play together.
 
 Keep the output when reselecting the active track. On a switch, remove the
 old output before registering its replacement. Overlapping registrations

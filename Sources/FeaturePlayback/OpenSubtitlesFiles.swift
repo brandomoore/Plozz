@@ -84,7 +84,7 @@ actor OpenSubtitlesFiles {
         }
         try Task.checkCancellation()
         let data = try await fetch(link)
-        guard let text = SubtitleCueParser.decodeText(data), !SubtitleCueParser.parseCues(text).isEmpty else {
+        guard let text = SubtitleCueParser.decodeText(data, language: language), !SubtitleCueParser.parseCues(text).isEmpty else {
             throw AppError.invalidResponse
         }
         try data.write(to: url, options: .atomic)
