@@ -29,16 +29,21 @@ simulator UUID in `PLOZZ_SIM_ID` for the selected platform. Serialize builds
 in a checkout. Keep playback muted.
 
 - `tools/check.sh` runs every fast guard without building.
+- `tools/with-sim.py <tvos|ios|ipad> -- <command...>` acquires a warm,
+  lock-serialized pooled simulator (`Plozz-Pool-*`) and exports `PLOZZ_SIM_ID`
+  automatically so sessions don't create or cold-boot disposable simulators.
 - `python3 tools/ratchet-guard.py --list timed-wait` locates production sleeps.
   Use data or focus events for readiness. After removing delays, run
   `python3 tools/ratchet-guard.py --update` to lower the limit.
 - Preview package selection with `tools/test-fast.sh --dry-run`. Pass named
   suites to `tools/run-tests.sh`; no names selects the full package matrix.
-  Locally it runs built bundles directly, avoiding Xcode's test launcher,
-  which can hang. Results are in `results.json` beside the logs. Set
-  `PLOZZ_TEST_LAUNCHER=xcode` when you need an `.xcresult`.
-- For hosted checks use `tools/xcbuild.sh` with `test` and
-  `-only-testing:Target/Class/Method`. Choose the scheme in [project.yml](../project.yml).
+  Locally it runs built bundles directly in parallel (`PLOZZ_TEST_BUNDLE_JOBS=4`
+  default), avoiding Xcode's test launcher, which can hang. Results are in
+  `results.json` beside the logs. Set `PLOZZ_TEST_LAUNCHER=xcode` when you need
+  an `.xcresult`.
+- For hosted checks use `tools/xcbuild.sh` with `test` (or `test-without-building`
+  for fast repeat `-only-testing:Target/Class/Method` runs on unchanged code
+  without waiting on a build slot). Choose the scheme in [project.yml](../project.yml).
   Use the [platform drivers](../.github/skills/plozz-verification/SKILL.md#choose-drivers)
   for host setup. Use a feature's example only if it exercises the affected
   path. Group related selectors in one invocation for the same host.

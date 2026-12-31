@@ -5,6 +5,7 @@ A bundle passes only when it runs at least one test, reports no failures and exi
 cleanly. One that skips every test is reported separately, never as a pass. Logs and results.json are kept in --results.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 XCTEST = re.compile(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?")
@@ -84,6 +86,12 @@ def main():
     parser.add_argument("--simulator", required=True, help="booted tvOS simulator UUID")
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--silence", type=float, default=180, help="seconds without output before a bundle fails")
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=int(os.environ.get("PLOZZ_TEST_BUNDLE_JOBS", "4")),
+        help="max test bundles to execute concurrently (default 4 or PLOZZ_TEST_BUNDLE_JOBS)",
+    )
     parser.add_argument("suites", nargs="+")
     arguments = parser.parse_args()
     products = arguments.products.resolve()
@@ -92,23 +100,42 @@ def main():
         parser.error(f"not built: {', '.join(missing)}")
     platform = subprocess.run(["xcrun", "--sdk", "appletvsimulator", "--show-sdk-platform-path"],
                               check=True, capture_output=True, text=True).stdout.strip()
+    developer = Path(platform) / "Developer"
     arguments.results.mkdir(parents=True, exist_ok=True)
-    results = {}
-    for suite in arguments.suites:
+
+    jobs = max(1, min(arguments.jobs, len(arguments.suites)))
+    print_lock = threading.Lock()
+    raw_results = {}
+
+    def _execute(suite: str):
         started = time.monotonic()
         log_path = arguments.results / f"{suite}.log"
-        code = run_bundle(products / f"{suite}.xctest", arguments.simulator, Path(platform) / "Developer",
+        code = run_bundle(products / f"{suite}.xctest", arguments.simulator, developer,
                           log_path, arguments.silence)
         result = evaluate(log_path.read_text(errors="replace"), code)
         result["seconds"] = round(time.monotonic() - started, 1)
-        results[suite] = result
         verdict = "PASS" if result["passed"] else "SKIP" if result["all_skipped"] else "FAIL"
-        print(f"{verdict} {suite}: {result['tests']} tests, "
-              f"{result['skipped']} skipped, {result['seconds']}s", flush=True)
-        if not result["passed"]:
-            print(f"     {result['reason']}: {log_path}", flush=True)
-            for name in result["failed"][:20]:
-                print(f"     ✗ {name}", flush=True)
+        with print_lock:
+            print(f"{verdict} {suite}: {result['tests']} tests, "
+                  f"{result['skipped']} skipped, {result['seconds']}s", flush=True)
+            if not result["passed"]:
+                print(f"     {result['reason']}: {log_path}", flush=True)
+                for name in result["failed"][:20]:
+                    print(f"     ✗ {name}", flush=True)
+        return suite, result
+
+    if jobs == 1:
+        for suite in arguments.suites:
+            name, res = _execute(suite)
+            raw_results[name] = res
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            futures = [pool.submit(_execute, suite) for suite in arguments.suites]
+            for fut in as_completed(futures):
+                name, res = fut.result()
+                raw_results[name] = res
+
+    results = {suite: raw_results[suite] for suite in arguments.suites}
     with tempfile.NamedTemporaryFile("w", dir=arguments.results, delete=False) as output:
         json.dump(results, output, indent=2)
     os.replace(output.name, arguments.results / "results.json")
