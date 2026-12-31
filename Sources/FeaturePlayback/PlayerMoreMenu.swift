@@ -21,7 +21,7 @@ public enum PlayerMenuLayout: Equatable {
 }
 
 public enum PlayerMenuSection: String, CaseIterable, Identifiable {
-    case subtitles, audio, speed = "playback-speed", quality, multiview, zoom, ambientMode, circadian, versions, upscaling, fel
+    case subtitles, audio, speed = "playback-speed", quality, multiview, zoom, ambientMode, circadian, versions, upscaling, profile7
     case discMenu, discVideos, playVideo, discRegion
     public var id: Self { self }
 
@@ -35,7 +35,7 @@ public enum PlayerMenuSection: String, CaseIterable, Identifiable {
         case .ambientMode: "Ambient Mode"
         case .circadian: "Circadian Mode"
         case .upscaling: "Upscaling"
-        case .fel: "P7 FEL → P8.1 conversion"
+        case .profile7: "Dolby Vision Profile 7"
         case .versions: "Version"
         case .multiview: "Multiview"
         case .discMenu: "Disc menu"
@@ -155,7 +155,7 @@ public struct PlayerMoreMenuActions {
     public var setVolumeBoost: (PlayerVolumeBoost, Bool) -> Void = { _, _ in }
     public var setSpeed: (Double) -> Void = { _ in }
     public var setQuality: (StreamingQuality) -> Void = { _ in }
-    public var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
+    public var setDolbyVisionProfile7: (DolbyVisionProfile7Mode) -> Void = { _ in }
     public var setVideoUpscaling: (VideoUpscaling) -> Void = { _ in }
     public var request: (PlayerMenuDestination) -> Void = { _ in }
     public init() {}
@@ -202,7 +202,7 @@ public enum PlayerMoreMenu {
         }
         if availability.versions { sections.append(.versions) }
         if model.upscaling.isAvailable { sections.append(.upscaling) }
-        if model.felConversion.isAvailable { sections.append(.fel) }
+        if model.profile7.isAvailable { sections.append(.profile7) }
         if let disc = availability.disc {
             if disc.canNavigate { sections.append(.discMenu) }
             sections.append(.discVideos)
@@ -305,12 +305,16 @@ public enum PlayerMoreMenu {
                 }
             )
         }
-        if model.felConversion.isAvailable {
-            let enabled = model.felConversion.isEnabled
-            entries[.fel] = UIAction(title: localized(PlayerMenuSection.fel.title), state: enabled ? .on : .off) { _ in
-                guard actions.isCurrent() else { return }
-                actions.setDolbyVisionFELConversion(!enabled)
-            }
+        if model.profile7.isAvailable {
+            entries[.profile7] = UIMenu(
+                title: localized(PlayerMenuSection.profile7.title), options: .singleSelection,
+                children: DolbyVisionProfile7Mode.allCases.map { mode in
+                    UIAction(title: localized(mode.title), state: model.profile7.selection == mode ? .on : .off) { _ in
+                        guard actions.isCurrent() else { return }
+                        actions.setDolbyVisionProfile7(mode)
+                    }
+                }
+            )
         }
         if availability.video, model.engineCapabilities.contains(.videoZoom) {
             let zoom = PlayerZoomMenu.make(model: availability.videoModel ?? model.videoZoom, locale: locale, isCurrent: actions.isCurrent) {
@@ -595,7 +599,7 @@ private struct PlayerNativeSectionMenu: View {
                 guarded.setVolumeBoost = { if isCurrent() { actions.setVolumeBoost($0, $1) } }
                 guarded.setSpeed = { if isCurrent() { actions.setSpeed($0) } }
                 guarded.setQuality = { if isCurrent() { actions.setQuality($0) } }
-                guarded.setDolbyVisionFELConversion = { if isCurrent() { actions.setDolbyVisionFELConversion($0) } }
+                guarded.setDolbyVisionProfile7 = { if isCurrent() { actions.setDolbyVisionProfile7($0) } }
                 guarded.setVideoUpscaling = { if isCurrent() { actions.setVideoUpscaling($0) } }
                 guarded.request = { [weak button] destination in
                     guard isCurrent() else { return }

@@ -921,7 +921,7 @@ struct HomeHeroView: View {
         }
         var result: [String: [ArtworkReference]] = [:]
         for target in targets where result[target.id] == nil {
-            result[target.id] = target.artworkReferences(for: .logo)
+            result[target.id] = RefreshedArtwork.shared.resolve(target.artworkReferences(for: .logo))
         }
         return result
     }

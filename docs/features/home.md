@@ -38,6 +38,11 @@ for a card’s menu. Depending on the source and title, change its
 [watched status](watch-history.md), save it, refresh metadata or
 [drop a show](upcoming.md#hide-a-title-or-drop-a-show).
 
+**Refresh Metadata** reads the current Plex, Jellyfin, Emby or Silo record
+without changing the server. Replace a poster on the server without changing
+its URL, then refresh and check the new image. Network shares read a local
+index, so use a share scan instead.
+
 ### See all titles in a row
 
 On Apple TV, move past the last card and choose **See all**. On iPhone,

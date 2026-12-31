@@ -2991,8 +2991,4 @@ extension PlexProvider: WatchlistProviding {
 
 // MARK: - Metadata refresh
 
-extension PlexProvider: MetadataRefreshing {
-    public func refreshMetadata(itemID: String) async throws {
-        try await client.refreshMetadata(ratingKey: itemID)
-    }
-}
+extension PlexProvider: MetadataRefreshing {}

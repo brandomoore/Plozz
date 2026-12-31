@@ -13,6 +13,27 @@ import XCTest
 
 @MainActor
 final class HeroLogoPresentationHostedTests: XCTestCase {
+    func testSameURLRefreshReplacesMountedLibraryLogo() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        let size = CGSize(width: 300, height: 80)
+        let server = try LibraryArtworkServer(images: ["logo": try XCTUnwrap(logoImage(size: size, color: .red).pngData())])
+        defer { server.stop() }
+        let port = try await server.start()
+        let address = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/logo/\(UUID())"))
+        let item = MediaItem(id: UUID().uuidString, title: "Film", kind: .movie, logoURL: address)
+        fixture.window.rootViewController = UIHostingController(rootView:
+            HeroLogoArtwork(primaryURL: address, maxWidth: 300, maxHeight: 80, presentationPolicy: .whenResolved) {
+                Color.black
+            }.environment(\.plozzArtworkSettings, .init(preference: .library))
+        )
+        try await waitUntil { try redBounds(in: fixture.window) != nil }
+        server.replace("logo", with: try XCTUnwrap(logoImage(size: size, color: .green).pngData()))
+        RefreshedArtwork.shared.refresh(item, from: item)
+        try await waitUntil { try colorBounds(in: fixture.window, channel: 1) != nil }
+        XCTAssertNil(try redBounds(in: fixture.window))
+    }
+
     func testDelayedCatalogLogoCannotReplaceAnUpgradedServerWordmark() async throws {
         let catalog = try seedLogo(size: CGSize(width: 100, height: 100))
         let server = try seedLogo(size: CGSize(width: 600, height: 100))
@@ -2035,6 +2056,10 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
     }
 
     private func seedLogo(size: CGSize, color: UIColor = .red) throws -> URL {
+        try cacheLogo(logoImage(size: size, color: color))
+    }
+
+    private func logoImage(size: CGSize, color: UIColor) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
@@ -2045,7 +2070,7 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
             color.setFill()
             context.fill(CGRect(origin: CGPoint(x: 10, y: 10), size: size))
         }
-        return try cacheLogo(image)
+        return image
     }
 
     private func cacheLogo(_ image: UIImage) throws -> URL {

@@ -111,7 +111,7 @@ class AttributionTests(unittest.TestCase):
             with self.subTest(package=package["identity"]):
                 ref = package["state"].get("version") or package["state"]["revision"]
                 self.assertIn(package["location"].removesuffix(".git") + "/tree/" + ref, attributions)
-        for identity in ("ffmpegbuild", "libdovi"):
+        for identity in ("ffmpegbuild-spm", "libdovi"):
             self.assertIn(f'`{pins[identity]["version"]}`', notice)
         self.assertNotIn("libtruehd", pins)
 

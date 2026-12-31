@@ -3511,10 +3511,20 @@
       "reason": "Reviewed setting; behavior is covered by its owning component tests.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/VideoUpscalingControl.swift|DolbyVisionFELConversionControl|body|Toggle|\"P7 FEL → P8.1 conversion\"": {
+    "Sources/FeatureSettings/VideoUpscalingControl.swift|DolbyVisionProfile7Control|body|SettingsMenuRow|\"Dolby Vision Profile 7\"": {
       "count": 1,
-      "reason": "Reviewed setting; behavior is covered by its owning component tests.",
-      "covered_by": []
+      "reason": "The playback picture row owns the search anchor.",
+      "covered_by": ["dolby-vision-profile7"]
+    },
+    "Sources/FeatureSettings/VideoUpscalingControl.swift|DolbyVisionProfile7Control|picker|Picker|\"Dolby Vision Profile 7\"": {
+      "count": 1,
+      "reason": "The playback picture row owns the search anchor.",
+      "covered_by": ["dolby-vision-profile7"]
+    },
+    "Sources/FeatureSettings/VideoUpscalingControl.swift|HDR10PlusConversionControl|body|Toggle|\"Convert HDR10+ to Dolby Vision\"": {
+      "count": 1,
+      "reason": "The playback picture row owns the search anchor.",
+      "covered_by": ["hdr10-plus-conversion"]
     },
     "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|playerControlsRows.rows|Picker|\"Auto-hide controls\"": {
       "count": 1,
