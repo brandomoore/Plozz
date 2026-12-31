@@ -95,6 +95,16 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(result.releases.map(\.item.id), ["returning"])
         let reads = await provider.historyReads
         XCTAssertEqual(reads, 0)
+        let scope = DiagnosticExportScope()
+        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let timeline = try XCTUnwrap(report["upcoming"] as? [String: Any])
+        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        let events = entries.compactMap { $0["milestone"] as? [String: Any] }
+        let catalogs = events.compactMap { $0["catalog"] as? [String: Any] }
+        XCTAssertEqual(catalogs.suffix(2).compactMap { $0["trackerRecords"] as? Int }, [0, 1])
+        XCTAssertEqual(events.compactMap { $0["catalogRead"] as? [String: Any] }.last?["watching"] as? Int, 1)
+        XCTAssertEqual(events.compactMap { $0["refreshed"] as? [String: Any] }.last?["releases"] as? Int, 1)
     }
 
     func testWatchlistedAndRequestedShowsAndMoviesCarryTheirInterests() async throws {

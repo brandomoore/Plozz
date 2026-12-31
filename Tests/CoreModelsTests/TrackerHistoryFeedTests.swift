@@ -301,6 +301,18 @@ final class TrackerHistoryFeedTests: XCTestCase {
         let requests = await provider.requests.values
         XCTAssertEqual(requests.filter { $0 == "page:0" }.count, 1)
         XCTAssertFalse(requests.contains("server"))
+        let scope = DiagnosticExportScope()
+        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let timeline = try XCTUnwrap(report["continueWatching"] as? [String: Any])
+        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        let events = entries.filter { $0["source"] as? String == scope.alias(for: "active") }
+            .compactMap { $0["milestone"] as? [String: Any] }
+        let inventory = try XCTUnwrap(events.compactMap { $0["inventory"] as? [String: Int] }.last)
+        XCTAssertEqual(inventory["scans"], 1)
+        XCTAssertEqual(inventory["indexedLookups"], 1)
+        XCTAssertEqual(inventory["matchedShows"], 1)
+        XCTAssertEqual(events.compactMap { $0["matched"] as? [String: Any] }.last?["returned"] as? Int, 2)
     }
 
     func testRepeatedFailuresStopTheScanAndSurfaceTheErrorWithoutMatches() async throws {

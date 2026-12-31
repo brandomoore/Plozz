@@ -12,6 +12,7 @@ package final class TrackerWatchHistoryLoader {
         let tracker: String
         let connection: String
         let activation: String
+        var service: LibraryDiagnosticJournal.Service { .init(rawValue: tracker) ?? .other }
     }
 
     private struct Request: Equatable {
@@ -46,7 +47,7 @@ package final class TrackerWatchHistoryLoader {
         observe()
     }
 
-    private func current() -> (Request, TrackerWatchHistory)? {
+    private func current() -> (Request, TrackerWatchHistory, Bool, Bool)? {
         guard let (history, namespace, authorized, foreground) = scope() else { return nil }
         let refresh = history.refreshGeneration
         let sources = history.enabled && authorized ? readers.compactMap { reader -> Connection? in
@@ -56,20 +57,24 @@ package final class TrackerWatchHistoryLoader {
             return Connection(tracker: reader.historySyncTrackerID, connection: connection, activation: activation)
         } : []
         return (Request(owner: ObjectIdentifier(history), refresh: refresh, connections: sources,
-                        foreground: foreground && authorized && history.enabled), history)
+                        foreground: foreground && authorized && history.enabled), history, authorized, foreground)
     }
 
     private func observe() {
         let state = withObservationTracking { current() } onChange: { [weak self] in
             Task { @MainActor in self?.observe() }
         }
-        guard let (next, history) = state else {
+        guard let (next, history, authorized, foreground) = state else {
             load?.cancel()
             owner?.preparingSnapshot = false
             owner?.prepareUnwatch = nil
             request = nil
             return
         }
+        LibraryDiagnosticJournal.shared.recordHistory(.admission(
+            enabled: history.enabled, authorized: authorized, foreground: foreground,
+            services: next.connections.map(\.service)
+        ))
         guard next != request else { return }
         load?.cancel()
         owner?.prepareUnwatch = nil
@@ -155,6 +160,10 @@ package final class TrackerWatchHistoryLoader {
             }
             history.refreshFailed = failed
             history.preparingSnapshot = false
+            LibraryDiagnosticJournal.shared.recordHistory(.installed(
+                revision: history.revision, observations: history.observations.count,
+                fresh: snapshots.count, retained: fresh.count - snapshots.count, failed: failed
+            ))
             if !failed {
                 history.prepareUnwatch = { [weak self] selection, validate in
                     self?.prepareUnwatch(selection, request: next, validateSource: validate)
@@ -233,12 +242,19 @@ package final class TrackerWatchHistoryLoader {
     private func read(_ connection: Connection, from reader: any TrackerHistorySyncReading,
                       request: Request, refreshing: Bool) async -> TrackerHistorySnapshot? {
         guard !Task.isCancelled, current()?.0 == request else { return nil }
+        LibraryDiagnosticJournal.shared.recordHistory(.reading(service: connection.service))
         do {
             let result = try await snapshot(for: connection, reader: reader, request: request, refreshing: refreshing)
             guard result.trackerID == connection.tracker,
                   result.connectionID == connection.connection else { throw TrackerHistoryError.scopeChanged }
+            LibraryDiagnosticJournal.shared.recordHistory(.snapshot(
+                service: connection.service, observations: result.observations.count, failure: nil
+            ))
             return result
         } catch {
+            LibraryDiagnosticJournal.shared.recordHistory(.snapshot(
+                service: connection.service, observations: 0, failure: .init(error)
+            ))
             guard !Task.isCancelled, current()?.0 == request else { return nil }
             if connection.tracker == "anilist" || connection.tracker == "myanimelist",
                case AppError.rateLimited(let seconds) = error {
