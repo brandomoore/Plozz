@@ -66,7 +66,9 @@ public enum PlozziOSWindowOrientation {
 @MainActor
 @Observable
 final class PlozziOSPlayerOrientation {
-    private(set) var preference: PlaybackOrientation
+    private var savedPreference: PlaybackOrientation
+    private var playerOverride: PlaybackOrientation?
+    var preference: PlaybackOrientation { playerOverride ?? savedPreference }
     private(set) var isPlaybackActive: Bool
     private(set) var hasGeometryRequestFailed = false
     private(set) var isAvailable = false
@@ -76,7 +78,7 @@ final class PlozziOSPlayerOrientation {
     fileprivate let slideTransition = PlozziOSPlayerSlideTransition()
 
     init(preference: PlaybackOrientation, isPlaybackActive: Bool = true) {
-        self.preference = preference
+        self.savedPreference = preference
         self.isPlaybackActive = isPlaybackActive
     }
 
@@ -132,9 +134,26 @@ final class PlozziOSPlayerOrientation {
     }
 
     func updatePreference(_ value: PlaybackOrientation) {
-        guard preference != value else { return }
-        preference = value
+        guard savedPreference != value else { return }
+        savedPreference = value
+        playerOverride = nil
         host?.applyOrientation()
+    }
+
+    func rotatePlayer() {
+        guard isPlaybackActive, isAvailable, let host,
+              let current = host.viewIfLoaded?.window?.windowScene?.effectiveGeometry.interfaceOrientation,
+              current.isPortrait || current.isLandscape else { return }
+        if savedPreference == .auto {
+            host.turnOnce(to: current.isLandscape ? .portrait : .landscape)
+            return
+        }
+        if current.isLandscape {
+            playerOverride = .portrait
+        } else {
+            playerOverride = savedPreference == .portrait ? .landscape : savedPreference
+        }
+        host.applyOrientation()
     }
 
     func beginPlayback() {
@@ -364,6 +383,15 @@ final class PlozziOSOrientationHostingController: UIHostingController<AnyView> {
         presentingViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         if ownsWindowOrientation {
             viewIfLoaded?.window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+    }
+
+    fileprivate func turnOnce(to mask: UIInterfaceOrientationMask) {
+        guard let scene = viewIfLoaded?.window?.windowScene else { return }
+        orientation.clearGeometryFailure()
+        requestGeometry(scene, mask) { [weak self] error in
+            guard let self, self.orientation.host === self else { return }
+            self.orientation.geometryRequestFailed(error)
         }
     }
 

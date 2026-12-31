@@ -7,6 +7,7 @@ the picture, sound and subtitles without leaving the player.
 
 - `player-start` Choose a copy, play or resume.
 - `player-controls` Pause, seek, skip or change speed.
+- `player-rotation` Turn a full-screen iPhone video without changing the saved orientation.
 - `player-tabs` Show or hide player tabs.
 - `player-info` Check playback details or [identify a song](music.md#identify-a-song-in-a-movie-or-show).
 - `player-chapters` Jump to a chapter.
@@ -31,6 +32,20 @@ For a Blu-ray folder or DVD image, see [Disc playback](disc-playback.md).
   to skip. Swipe vertically on the left for brightness or right for volume.
 - **Mac:** Move the pointer for controls. Click the **title** for tabs
   (a menu in narrow windows). Double-click the video for full screen.
+
+### Player orientation
+
+On iPhone, **Settings → Playback → Player orientation** sets how videos
+start. **Follow device orientation** respects the system rotation lock.
+**Landscape auto** stays sideways but lets you flip sides. **Portrait**,
+**Landscape left** and **Landscape right** keep one orientation.
+
+Tap **Rotate player** beside AirPlay to switch between portrait and
+landscape. In **Follow device orientation**, you can still turn the phone
+afterward. In other modes the switch lasts until you close the player.
+A saved left or right preference still determines which side to use.
+The button doesn't change Control Center or your profile. On iPad,
+rotate the device instead.
 
 ### Player tabs
 
@@ -99,6 +114,10 @@ video with chapters and text subtitles, and another without chapters.
 3. Hide **Chapters** and reopen the same video. **Info** should remain
    but **Chapters** should be gone. Turn it back on. The tab should return
    for the first video but stay absent for the second.
+
+On iPhone, show and hide the controls. Close should fade with AirPlay.
+Tap **Rotate player** twice without moving the phone. Check that the video
+turns both ways without restarting, then reopen it to check the saved mode.
 
 For a title with two versions, choose the second file and check its
 runtime or format. On a compatible server, lower **Quality** and check

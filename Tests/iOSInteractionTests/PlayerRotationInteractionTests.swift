@@ -24,10 +24,48 @@ final class PlayerRotationInteractionTests: XCTestCase {
         super.tearDown()
     }
 
-    func testAutoRotatesExistingPlayerWithoutPlayerOrientationControls() {
+    func testRotateButtonTurnsOnlyTheOpenPhonePlayer() {
+        app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = "10"
+        launch("--auto", "--gesture-player-fixture")
+        openPlayer()
+        let close = app.buttons["Close player"]
+        let turn = app.buttons["player-rotate"]
+        let video = app.otherElements["rotation-video-surface"].firstMatch
+        XCTAssertTrue(close.isHittable)
+        video.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForNonExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Show controls"].waitForExistence(timeout: 2))
+        XCTAssertFalse(close.exists)
+        XCTAssertFalse(turn.exists)
+        revealControls()
+        XCTAssertTrue(close.waitForExistence(timeout: 2))
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertFalse(turn.exists)
+            rotate(.landscapeLeft)
+            XCTAssertFalse(turn.exists)
+        } else {
+            for landscape in [true, false] {
+                revealControls()
+                XCTAssertTrue(turn.wait(for: \.isHittable, toEqual: true, timeout: 3))
+                XCTAssertLessThan(close.frame.midX, app.windows.firstMatch.frame.midX)
+                XCTAssertGreaterThan(turn.frame.midX, app.windows.firstMatch.frame.midX)
+                turn.tap()
+                assertOrientation(landscape: landscape)
+            }
+            rotate(.landscapeLeft)
+            rotate(.portrait)
+        }
+        XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 1")
+        closePlayer()
+        XCTAssertEqual(app.staticTexts["saved-orientation"].label, "auto")
+        openPlayer()
+        rotate(.landscapeRight)
+    }
+
+    func testAutoRotatesExistingPlayerWithoutChangingSettings() {
         launch("--auto")
         openPlayer()
-        assertNoPlayerOrientationControls()
+        assertNoOrientationInPlaybackOptions()
         rotate(.landscapeLeft)
         rotate(.landscapeRight)
         rotate(.portrait)
@@ -97,17 +135,20 @@ final class PlayerRotationInteractionTests: XCTestCase {
             rotate(.landscapeLeft)
             rotate(.landscapeRight)
             rotate(.portrait)
-            assertNoPlayerOrientationControls()
+            assertNoOrientationInPlaybackOptions()
             closePlayer()
             XCTAssertEqual(app.staticTexts["saved-orientation"].label, "landscape")
             return
         }
         assertOrientation(landscape: true)
-        assertNoPlayerOrientationControls()
+        assertNoOrientationInPlaybackOptions()
         rotate(.landscapeLeft)
         rotate(.landscapeRight)
         XCUIDevice.shared.orientation = .portrait
         assertStaysLandscape(true)
+        revealControls()
+        app.buttons["player-rotate"].tap()
+        assertOrientation(landscape: false)
         XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 1")
         closePlayer()
         XCTAssertEqual(app.staticTexts["saved-orientation"].label, "landscape")
@@ -126,14 +167,14 @@ final class PlayerRotationInteractionTests: XCTestCase {
             assertOrientation(landscape: true)
             rotate(.portrait)
             rotate(.landscapeRight)
-            assertNoPlayerOrientationControls()
+            assertNoOrientationInPlaybackOptions()
             closePlayer()
             XCTAssertEqual(app.staticTexts["saved-orientation"].label, "portrait")
             return
         }
 
         assertOrientation(landscape: false)
-        assertNoPlayerOrientationControls()
+        assertNoOrientationInPlaybackOptions()
         XCUIDevice.shared.orientation = .landscapeRight
         assertStaysLandscape(false)
         closePlayer()
@@ -387,15 +428,18 @@ final class PlayerRotationInteractionTests: XCTestCase {
         }
     }
 
-    private func assertNoPlayerOrientationControls() {
+    private func assertNoOrientationInPlaybackOptions() {
         revealControls()
-        app.buttons["Playback options"].tap()
-        XCTAssertTrue(app.buttons["Playback Speed"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons.matching(NSPredicate(
+            format: "identifier IN %@", ["player-playback-options", "player-settings"]
+        )).firstMatch.tap()
+        let speed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Playback Speed'")).firstMatch
+        XCTAssertTrue(speed.waitForExistence(timeout: 5), app.debugDescription)
         for title in ["Lock rotation", "Unlock rotation", "Orientation", "Player orientation"] {
             XCTAssertFalse(app.buttons[title].exists, app.debugDescription)
         }
         app.otherElements["rotation-video-surface"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Playback Speed"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(speed.waitForNonExistence(timeout: 5))
     }
 
     private func closePlayer() {

@@ -28,13 +28,6 @@ private struct SkipButtonFramePreference: PreferenceKey {
     }
 }
 
-struct PlayerCloseHiddenKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = value || nextValue()
-    }
-}
-
 struct PlozziOSPlayerControlsOverlay: View {
     let viewModel: PlayerViewModel
     let keyboardActions: PlozziOSPlayerKeyboardActions
@@ -175,6 +168,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                                 pictureInPicture.toggle()
                                 noteInteraction()
                             },
+                            onInteraction: noteInteraction,
                             onClose: onClose
                         )
                         .playerCameraSafeRow()
@@ -385,7 +379,6 @@ struct PlozziOSPlayerControlsOverlay: View {
 
     var body: some View {
         interactiveControls
-        .preference(key: PlayerCloseHiddenKey.self, value: !controlsVisible || (isScrubbing && !usesTiles))
         .plozzSheet(item: $presentedSheet, onDismiss: { scheduleAutoHide() }) { sheet in
             switch sheet {
             case .speed:
@@ -809,10 +802,12 @@ struct PlozziOSPlayerCloseButton: View {
 
 private struct PlozziOSPlayerTopBar: View {
     @Environment(\.playerTabletopControls) private var tabletop
+    @Environment(PlozziOSPlayerOrientation.self) private var orientation: PlozziOSPlayerOrientation?
     let subtitleLayout: SubtitleControlsLayout
     let externalDisplayActive: Bool
     let pictureInPictureAvailable: Bool
     let onTogglePictureInPicture: () -> Void
+    let onInteraction: () -> Void
     let onClose: (() -> Void)?
 
     var body: some View {
@@ -826,6 +821,7 @@ private struct PlozziOSPlayerTopBar: View {
             }
             .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
 
+            if !tabletop { Spacer(minLength: 0) }
             PlayerGlassControlGroup {
                 PlozziOSAirPlayRouteButton()
 
@@ -837,10 +833,22 @@ private struct PlozziOSPlayerTopBar: View {
                     .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
                     .accessibilityLabel("Picture in Picture")
                 }
+
+                if !tabletop, let orientation, orientation.isAvailable {
+                    Button {
+                        onInteraction()
+                        orientation.rotatePlayer()
+                    } label: {
+                        Image(systemName: "rectangle.landscape.rotate")
+                            .font(.headline)
+                    }
+                    .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
+                    .accessibilityLabel("Rotate player")
+                    .accessibilityIdentifier("player-rotate")
+                }
             }
             .reportSubtitleControlsFrame(in: subtitleLayout, region: .topControls)
 
-            if !tabletop { Spacer(minLength: 0) }
             if externalDisplayActive {
                 Label("External display", systemImage: "display")
                     .font(.headline)
@@ -931,7 +939,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                     PlozziOSPlayerTopBar(
                         subtitleLayout: viewModel.controls.subtitleLayout,
                         externalDisplayActive: false, pictureInPictureAvailable: pictureInPictureAvailable,
-                        onTogglePictureInPicture: onTogglePictureInPicture, onClose: onClose
+                        onTogglePictureInPicture: onTogglePictureInPicture, onInteraction: onInteraction, onClose: onClose
                     )
                 }
                 VStack(alignment: .leading, spacing: 1) {
