@@ -908,7 +908,7 @@ public final class PlayerViewModel {
         }
         engine.onSubtitleCues = { [weak self] cues in
             guard let self, self.engineToken == callbackEngineToken else { return }
-            self.liveSubtitles.tick(self.engine.subtitlePresentationTime)
+            self.liveSubtitles.tick(engine: self.engine)
             self.liveSubtitles.updateLiveCues(cues)
             #if DEBUG
             if self.subtitleController.selectedSubtitleTrackID != nil {
@@ -920,7 +920,7 @@ public final class PlayerViewModel {
         // secondary live feed is active.
         engine.onSecondarySubtitleCues = { [weak self] cues in
             guard let self, self.engineToken == callbackEngineToken else { return }
-            self.liveSubtitles.tick(self.engine.subtitlePresentationTime)
+            self.liveSubtitles.tick(engine: self.engine)
             self.liveSubtitles.updateSecondaryLiveCues(cues)
             if self.subtitleController.selectedSecondarySubtitleTrackID != nil {
                 self.controls.secondarySubtitleStatus = .loaded(cueCount: cues.count)
@@ -2914,7 +2914,9 @@ public final class PlayerViewModel {
         player.map(ObjectIdentifier.init)
     }
 
-    public var availableSubtitleTracks: [MediaTrack] { request?.subtitleTracks ?? [] }
+    public var availableSubtitleTracks: [MediaTrack] {
+        subtitleController.availableProviderSubtitles
+    }
     public var availableAudioTracks: [MediaTrack] { request?.audioTracks ?? [] }
 
     public var isTranscoding: Bool { request?.isTranscoding ?? false }
@@ -3176,7 +3178,7 @@ extension PlayerViewModel: RemoteSubtitleAcquisitionHost {
         guard let request, !didStop, phase == .ready, !OfflineMode.shared.isEnabled,
               request.burnedInSubtitleTrackID == nil, !subtitleController.viewerChangedSubtitleThisSession,
               rememberedSubtitle(for: request.item) != .off else { return false }
-        return !(request.subtitleTracks + engine.subtitleTracks).hasSuitableSubtitle(
+        return !(availableSubtitleTracks + engine.subtitleTracks).hasSuitableSubtitle(
             forLanguage: language, mode: mode, hearingImpairedPreference: preference.hearingImpaired
         )
     }

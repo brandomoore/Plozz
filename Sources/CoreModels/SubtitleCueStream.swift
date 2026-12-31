@@ -75,6 +75,21 @@ public struct SubtitleCueStream: Identifiable, Sendable {
     public var isEmpty: Bool { cues.isEmpty }
 }
 
+public extension Array where Element == SubtitleCue {
+    func placedInPlaylist(_ ranges: [Range<Double>]) -> [SubtitleCue] {
+        var placed: [SubtitleCue] = []
+        for range in ranges {
+            for cue in self {
+                let start = Swift.max(range.lowerBound, range.lowerBound + cue.start)
+                let end = Swift.min(range.upperBound, range.lowerBound + cue.end)
+                guard start < end else { continue }
+                placed.append(SubtitleCue(id: placed.count, start: start, end: end, body: cue.body))
+            }
+        }
+        return placed
+    }
+}
+
 extension SubtitleCueStream: Equatable {
     public static func == (lhs: SubtitleCueStream, rhs: SubtitleCueStream) -> Bool {
         lhs.id == rhs.id && lhs.metadata == rhs.metadata && lhs.cues == rhs.cues

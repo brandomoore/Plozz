@@ -3,6 +3,29 @@ import CoreGraphics
 @testable import CoreModels
 
 final class SubtitleCueParserTests: XCTestCase {
+    func testPlaylistRepeatsAndTrimsClipCuesWithoutChangingTheSource() {
+        let source = SubtitleCueParser.parseCues("1\n00:00:05,000 --> 00:00:09,000\nHello\n")
+        let placed = source.placedInPlaylist([8..<16, 20..<24, 30..<40])
+        XCTAssertEqual(placed.map(\.start), [13, 35])
+        XCTAssertEqual(placed.map(\.end), [16, 39])
+        XCTAssertEqual(Set(placed.map(\.id)).count, 2)
+        XCTAssertEqual(source.first?.start, 5)
+    }
+
+    func testLegacyGreekSubtitle() {
+        XCTAssertEqual(SubtitleCueParser.decodeText(Data([0xCA, 0xE1, 0xEB, 0xE7, 0xEC, 0xDD, 0xF1, 0xE1])), "Καλημέρα")
+        XCTAssertEqual(SubtitleCueParser.decodeText(Data([0xCD, 0xE1, 0xE9]), language: "ell"), "Ναι")
+        XCTAssertEqual(SubtitleCueParser.decodeText(Data("Ναι".utf8), language: "gre"), "Ναι")
+        for first: UInt8 in [0xB6, 0xA2] {
+            XCTAssertEqual(SubtitleCueParser.decodeText(Data([first, 0xED, 0xED, 0xE1]), language: "el"), "Άννα")
+        }
+    }
+
+    func testLegacyCyrillicIsNotInterpretedAsGreek() throws {
+        let data = try XCTUnwrap("Привет".data(using: .windowsCP1251))
+        XCTAssertEqual(SubtitleCueParser.decodeText(data), "Привет")
+        XCTAssertEqual(SubtitleCueParser.decodeText(data, language: "rus"), "Привет")
+    }
 
     // MARK: - SubRip
 

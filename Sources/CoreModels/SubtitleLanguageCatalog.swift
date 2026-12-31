@@ -6,7 +6,7 @@ public enum SubtitleLanguageCatalog {
         ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"), ("sv", "Swedish"),
         ("no", "Norwegian"), ("da", "Danish"), ("fi", "Finnish"), ("pl", "Polish"),
         ("ru", "Russian"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"),
-        ("ar", "Arabic"), ("tr", "Turkish")
+        ("ar", "Arabic"), ("tr", "Turkish"), ("el", "Greek")
     ]
 
     public static func displayName(

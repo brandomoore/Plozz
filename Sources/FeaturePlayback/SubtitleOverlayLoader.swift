@@ -51,7 +51,7 @@ final class SubtitleOverlayLoader {
 
     // MARK: - Primary
 
-    func loadPrimary(_ track: MediaTrack) {
+    func loadPrimary(_ track: MediaTrack, ranges: [Range<Double>]? = nil) {
         cancelPrimary()
         host?.overlayApplyPrimaryCues(nil)
         guard track.deliverySource != nil else {
@@ -73,6 +73,7 @@ final class SubtitleOverlayLoader {
                     language: language,
                     title: title,
                     forced: forced,
+                    ranges: ranges,
                     shouldDetectLanguage: needsDetection
                 ) else {
                     guard host.primarySubtitleSelectionID == id else { return }
@@ -107,7 +108,7 @@ final class SubtitleOverlayLoader {
 
     // MARK: - Secondary (dual)
 
-    func loadSecondary(_ track: MediaTrack) {
+    func loadSecondary(_ track: MediaTrack, ranges: [Range<Double>]? = nil) {
         cancelSecondary()
         host?.overlayApplySecondaryCues(nil)
         guard track.deliverySource != nil else {
@@ -129,6 +130,7 @@ final class SubtitleOverlayLoader {
                           language: language,
                           title: title,
                           forced: forced,
+                          ranges: ranges,
                           shouldDetectLanguage: false
                       ) else {
                     guard host.secondarySubtitleSelectionID == id else { return }
@@ -164,17 +166,18 @@ final class SubtitleOverlayLoader {
         language: String?,
         title: String,   // l10n:content — subtitle track name from the server
         forced: Bool,
+        ranges: [Range<Double>]?,
         shouldDetectLanguage: Bool
     ) async throws -> ParsedSubtitlePayload? {
         let data = try await fetch(url)
         try Task.checkCancellation()
-        guard let text = SubtitleCueParser.decodeText(data) else {
+        guard let text = SubtitleCueParser.decodeText(data, language: language) else {
             PlozzLog.playback.error(
                 "Subtitle sidecar decode failed (\(data.count) bytes); unknown text encoding"
             )
             return nil
         }
-        let stream = SubtitleCueParser.parse(
+        var stream = SubtitleCueParser.parse(
             text,
             id: id,
             language: language,
@@ -182,6 +185,7 @@ final class SubtitleOverlayLoader {
             sourceTrackID: id,
             isForced: forced
         )
+        if let ranges { stream.cues = stream.cues.placedInPlaylist(ranges) }
         try Task.checkCancellation()
         let detected = shouldDetectLanguage ? Self.detectLanguage(in: stream.cues) : nil
         return ParsedSubtitlePayload(
