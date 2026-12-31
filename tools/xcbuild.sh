@@ -98,6 +98,7 @@ fi
 echo "Incremental Debug products: $PLOZZ_DEBUG_ROOT"
 build_action="$action"
 if [[ "$action" == test ]]; then
+  source_stamp="$(python3 tools/verify-change.py --stamp)"
   build_action=build-for-testing
   build_args=("${args[@]:0:${#args[@]}-1}" "$run/Build.xcresult")
 else
@@ -139,4 +140,9 @@ if [[ "$action" == test ]]; then
   python3 tools/run-bounded.py 60 "hosted test summary" -- \
     xcrun xcresulttool get test-results summary --path "$run/Test.xcresult" > "$run/summary.json"
   python3 tools/xcresult-summary.py verdict "$run/summary.json"
+  if [[ "$(python3 tools/verify-change.py --stamp)" != "$source_stamp" ]]; then
+    echo "Build inputs changed during the run; cannot use it for verification." >&2
+    exit 1
+  fi
+  printf '%s\n' "$source_stamp" > "$run/source.sha256"
 fi

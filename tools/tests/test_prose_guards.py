@@ -50,6 +50,28 @@ class StaleNamesTests(unittest.TestCase):
 
 
 class RatchetTests(unittest.TestCase):
+    def test_substantial_cross_shell_copies_keep_string_literals_and_ignore_indentation(self):
+        body = '''
+        let marker = "}"
+        guard let entry = lookup(id) else { return }
+        if entry.isVisible {
+            present(entry)
+        } else {
+            clear()
+        }
+        record(marker)
+        '''
+        first = f"func show(id: String) {{\n{body}\n}}"
+        second = f"func open(\n    id: String\n) {{\n{body.replace('    ', '  ')}\n}}"
+        files = {"Sources/AppShell/Detail.swift": first, "Sources/AppShell/Other.swift": first,
+                 "Sources/AppShellMac/Detail.swift": second.replace('"}"', '"other"'),
+                 "Tests/Detail.swift": second}
+        self.assertFalse(RATCHET.count(files)["copied-shell-function"])
+        files["Sources/AppShelliOS/Detail.swift"] = second
+        copies = RATCHET.count(files)["copied-shell-function"]
+        self.assertEqual(sum(copies.values()), 1)
+        self.assertIn("AppShelliOS/Detail.swift:1", next(iter(copies)))
+
     def test_short_comments_cannot_accumulate_or_move_inline(self):
         source = '''
         // Copyright 2026 Plozz

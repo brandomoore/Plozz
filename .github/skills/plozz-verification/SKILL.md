@@ -50,6 +50,8 @@ Check the driver's evidence for every selected case. Missing or skipped
 isn't passed. Keep [visual evidence](../../../docs/feature-review.md) private.
 Restore disposable state, stop only owned resources on every exit and
 confirm evidence survives cleanup.
+For app code, [record the journey](../../../docs/testing-policy.md#record-a-journey)
+before landing. A missing surface is a gap, not a pass.
 
 Lead with what the viewer could or couldn't do, not test totals. For each
 claim, identify the entry point and sub-feature ID where mapped, action,

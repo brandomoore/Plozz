@@ -41,7 +41,8 @@ or a check instead of adding another sentence here.
 
 ## Prove it
 
-- `tools/check.sh` runs every fast check. Run it before each commit.
+- Run `tools/check.sh` before each commit. It lists affected surfaces and
+  checks for copied shell logic. [Record the journey](docs/testing-policy.md#record-a-journey) before landing app code.
 - `tools/run-tests.sh <Suite>` runs package tests on a simulator.
 - Choose tests by [risk](docs/testing-policy.md). A bug fix needs a test that fails
   without the fix. Test what the app does, not its source text.

@@ -49,6 +49,8 @@ affected sources/platforms, [verification](#tests), and review status. For UI
 changes, a screenshot or short recording is a helpful courtesy, not a PR
 requirement. See [visual review](../docs/feature-review.md).
 Keep evidence current and address CI failures before requesting merge.
+`tools/check.sh` lists affected surfaces and flags copied shell functions.
+For local `main` pushes, [record the journey](../docs/testing-policy.md#record-a-journey).
 
 Keep defects from active, unreleased work in its current task or existing issue.
 Do not open a new bug issue merely to fix or commit them. A branch push, main

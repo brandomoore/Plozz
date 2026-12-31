@@ -55,6 +55,7 @@ jobs:
         run: |
           python3 tools/feature-map-guard.py
           python3 -m unittest discover -s tools/tests -p 'test_feature_map_guard.py'
+          python3 -m unittest discover -s tools/tests -p 'test_main_landing.py'
 
       - name: Stale names and ratchet
         run: |
