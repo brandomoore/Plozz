@@ -134,16 +134,18 @@ public final class LiveSubtitleModel {
         secondary = []
     }
 
-    public func tick(_ time: Double) {
+    public func tick(_ time: Double, elapsed: Double? = nil) {
+        // File timelines start at zero; decoded cues retain the stream's PTS.
+        let fileTime = elapsed ?? time
         lastTickTime = time
         if isLiveFeed {
             recomputeLiveActive(at: time)
-        } else if let p = primaryTimeline, p.update(to: time) {
+        } else if let p = primaryTimeline, p.update(to: fileTime) {
             primary = p.active
         }
         if isSecondaryLiveFeed {
             recomputeSecondaryLiveActive(at: time)
-        } else if let s = secondaryTimeline, s.update(to: time) {
+        } else if let s = secondaryTimeline, s.update(to: fileTime) {
             secondary = s.active
         }
     }

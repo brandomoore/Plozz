@@ -3,6 +3,9 @@ import CoreGraphics
 @testable import CoreModels
 
 final class SubtitleCueParserTests: XCTestCase {
+    func testLegacyGreekSubtitle() {
+        XCTAssertEqual(SubtitleCueParser.decodeText(Data([0xCA, 0xE1, 0xEB, 0xE7, 0xEC, 0xDD, 0xF1, 0xE1])), "Καλημέρα")
+    }
 
     // MARK: - SubRip
 

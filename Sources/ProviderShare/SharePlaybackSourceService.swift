@@ -311,7 +311,8 @@ struct SharePlaybackSourceService: Sendable {
         exactStemOnly: Bool = false,
         requiresCompleteResult: Bool = false
     ) async throws -> [MediaTrack] {
-        let directory = (relPath as NSString).deletingLastPathComponent
+        let video = ShareBluRayFolder.classificationPath(relPath)
+        let directory = (video as NSString).deletingLastPathComponent
         let entries = try await sidecarDirectoryEntries(directory, requiresCompleteResult: requiresCompleteResult)
         return try await discoverSidecarSubtitles(
             forVideoRelPath: relPath, exactStemOnly: exactStemOnly, directoryEntries: entries,
@@ -413,10 +414,26 @@ struct SharePlaybackSourceService: Sendable {
         directoryEntries ownEntries: [RemoteFileEntry]?,
         requiresCompleteResult: Bool = false
     ) async throws -> [MediaTrack] {
-        let candidates = try await matchingSidecars(
-            forVideoRelPath: relPath, exactStemOnly: exactStemOnly,
+        var candidates = try await matchingSidecars(
+            forVideoRelPath: ShareBluRayFolder.classificationPath(relPath), exactStemOnly: exactStemOnly,
             directoryEntries: ownEntries, requiresCompleteResult: requiresCompleteResult
         )
+        if ShareBluRayFolder.isIndex(relPath) {
+            let parent = (relPath as NSString).deletingLastPathComponent
+            let folders = try await sidecarDirectoryEntries(parent, requiresCompleteResult: requiresCompleteResult)
+            if let stream = folders?.first(where: { $0.kind == .directory && $0.name.lowercased() == "stream" }) {
+                let path = parent.isEmpty ? stream.name : "\(parent)/\(stream.name)"
+                let files = try await sidecarDirectoryEntries(path, requiresCompleteResult: requiresCompleteResult) ?? []
+                let clips = Set(files.filter {
+                    $0.kind == .file && $0.name.lowercased().hasSuffix(".m2ts")
+                }.map { ShareMediaParser.videoStem($0.name).lowercased() })
+                for file in files where file.kind == .file && ShareMediaParser.isSubtitleFile(file.name) {
+                    guard let sidecar = ShareMediaParser.parseSidecar(file.name),
+                          clips.contains(sidecar.stem.lowercased()) else { continue }
+                    candidates.append(("\(path)/\(file.name)", sidecar))
+                }
+            }
+        }
         guard !candidates.isEmpty else { return [] }
 
         var tracks: [MediaTrack] = []

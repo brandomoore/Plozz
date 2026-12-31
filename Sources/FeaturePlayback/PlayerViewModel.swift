@@ -908,7 +908,7 @@ public final class PlayerViewModel {
         }
         engine.onSubtitleCues = { [weak self] cues in
             guard let self, self.engineToken == callbackEngineToken else { return }
-            self.liveSubtitles.tick(self.engine.subtitlePresentationTime)
+            self.liveSubtitles.tick(self.engine.subtitlePresentationTime, elapsed: self.engine.currentTime)
             self.liveSubtitles.updateLiveCues(cues)
             #if DEBUG
             if self.subtitleController.selectedSubtitleTrackID != nil {
@@ -920,7 +920,7 @@ public final class PlayerViewModel {
         // secondary live feed is active.
         engine.onSecondarySubtitleCues = { [weak self] cues in
             guard let self, self.engineToken == callbackEngineToken else { return }
-            self.liveSubtitles.tick(self.engine.subtitlePresentationTime)
+            self.liveSubtitles.tick(self.engine.subtitlePresentationTime, elapsed: self.engine.currentTime)
             self.liveSubtitles.updateSecondaryLiveCues(cues)
             if self.subtitleController.selectedSecondarySubtitleTrackID != nil {
                 self.controls.secondarySubtitleStatus = .loaded(cueCount: cues.count)

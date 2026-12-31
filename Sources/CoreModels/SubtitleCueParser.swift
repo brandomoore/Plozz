@@ -50,6 +50,16 @@ public enum SubtitleCueParser {
         // A few stray bytes can invalidate an otherwise UTF-8 file. Falling straight back
         // to CP1252 corrupts every valid multibyte character.
         if looksLikeUTF8(data) { return String(decoding: data, as: UTF8.self) }
+        // Greek legacy encodings share their alphabet. Require runs of high bytes
+        // rather than treating isolated Western accents as Greek.
+        if data.split(whereSeparator: { $0 < 0xC0 }).contains(where: { $0.count >= 4 }) {
+            let isoGreek = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+                CFStringEncoding(CFStringEncodings.isoLatinGreek.rawValue)
+            ))
+            for encoding in [String.Encoding.windowsCP1253, isoGreek] {
+                if let text = String(data: data, encoding: encoding) { return text }
+            }
+        }
         for encoding: String.Encoding in [.windowsCP1252, .isoLatin1] {
             if let decoded = String(data: data, encoding: encoding) { return decoded }
         }

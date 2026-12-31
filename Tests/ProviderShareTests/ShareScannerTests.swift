@@ -512,7 +512,8 @@ final class ShareScannerTests: XCTestCase {
     func testFolderNamedBDMVWithoutDiscStructureDoesNotHideOrdinaryVideos() async {
         let store = ShareCatalogStore(accountKey: "not-bdmv", directory: tempDir())
         let fake = FakeShare([
-            "": [dir("BDMV")],
+            "": [dir("BDMV"), dir(".@__thumb")],
+            ".@__thumb": [file("s800Home Movie (2026).m2ts")],
             "BDMV": [file("Home Movie (2026).m2ts")]
         ])
         await makeScanner(store: store, fake: fake).scan()
