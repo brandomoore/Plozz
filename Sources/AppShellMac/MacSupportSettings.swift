@@ -175,15 +175,15 @@ struct MacDiagnosticConsent: View {
             Text(session.diagnosticSharing.diagnosticsHaveChanged ? SettingsCopy.diagnosticsChanged : SettingsCopy.communityDisclosure)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 16) {
-                Button { choose(true) } label: { Text(SettingsCopy.diagnosticsAccept) }
-                Button { choose(false) } label: { Text(SettingsCopy.diagnosticsDecline) }
-                    .keyboardShortcut(.cancelAction)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { choices }.fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 12) { choices }
             }
-            .controlSize(.large)
+            .macPageControl()
         }
         .padding(32)
         .frame(width: 420)
+        .presentationBackground { MacCardSurface() }
         .overlay(alignment: .topTrailing) {
             Button("About Diagnostic Sharing", systemImage: "info.circle") { details = true }
                 .labelStyle(.iconOnly)
@@ -200,6 +200,14 @@ struct MacDiagnosticConsent: View {
         }
         .tint(.primary)
         .interactiveDismissDisabled()
+    }
+
+    @ViewBuilder private var choices: some View {
+        Button { choose(true) } label: { Text(SettingsCopy.diagnosticsAccept).frame(minWidth: 84) }
+            .buttonStyle(.borderedProminent)
+        Button { choose(false) } label: { Text(SettingsCopy.diagnosticsDecline).frame(minWidth: 84) }
+            .buttonStyle(.bordered)
+            .keyboardShortcut(.cancelAction)
     }
 
     private func choose(_ enabled: Bool) {

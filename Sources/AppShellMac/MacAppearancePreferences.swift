@@ -31,7 +31,7 @@ extension View {
     }
 }
 
-private struct MacCardSurface: View {
+struct MacCardSurface: View {
     @Environment(\.macReduceTransparency) private var opaque
     @Environment(\.themePalette) private var palette
 

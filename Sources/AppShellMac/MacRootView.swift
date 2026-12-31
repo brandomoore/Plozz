@@ -2050,13 +2050,7 @@ struct MacAppreciationCard: View {
         .frame(idealWidth: 246)
         .fixedSize()
         .padding(18)
-        .background {
-            if #available(macOS 26, *) {
-                Color.clear.glassEffect(.regular, in: .rect(cornerRadius: 18))
-            } else {
-                RoundedRectangle(cornerRadius: 18).fill(.regularMaterial)
-            }
-        }
+        .background { MacCardSurface() }
         .padding()
     }
 }
