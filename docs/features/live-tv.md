@@ -40,6 +40,8 @@ separate from the main [Search](search.md) page.
 
 - **Apple TV:** Move through the guide with the remote. With previews
   enabled, focus a channel to preview it and select it to watch.
+  While watching, **Back** closes an open card, then the controls, then
+  the channel.
 - **iPhone and iPad:** Pick a channel to preview it above the guide.
   Choose **Watch channel** to go full screen.
 - **Mac:** Select a channel to start it. Browsing alone won’t tune in.

@@ -461,20 +461,22 @@ final class RemoteSubtitleAcquisitionTests: XCTestCase {
         let acq = makeAcquisition(provider: provider, host: host)
 
         acq.download(RemoteSubtitle(id: "dl1", name: "English", language: "eng"), preference: .default)
-        await waitUntil { host.downloadStates.last == .added }
+        await waitUntil { host.downloadStates.count == 2 }
 
+        XCTAssertEqual(host.downloadStates.last, .unavailable(RemoteSubtitleError.uncertainDownload.userMessage))
         XCTAssertTrue(host.hotLoaded.isEmpty)
         XCTAssertTrue(host.selected.isEmpty)
     }
 
-    func testDownloadWithNoNewTrackStillReportsAddedAndDoesNotSelect() async {
+    func testDownloadWithNoNewTrackReportsUnconfirmedInsteadOfAdded() async {
         let provider = FakeSubtitleProvider()
         let host = SpyAcquisitionHost()
         let acq = makeAcquisition(provider: provider, host: host)
 
         acq.download(RemoteSubtitle(id: "dl1", name: "n", language: "eng"), preference: .default)
-        await waitUntil { host.downloadStates.last == .added }
+        await waitUntil { host.downloadStates.count == 2 }
 
+        XCTAssertEqual(host.downloadStates.last, .unavailable(RemoteSubtitleError.uncertainDownload.userMessage))
         XCTAssertTrue(host.hotLoaded.isEmpty)
         XCTAssertTrue(host.selected.isEmpty)
     }

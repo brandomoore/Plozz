@@ -102,13 +102,16 @@ struct LibraryChannelActionsFixture: View {
                     : .libraryChannel(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, authorizationID: "fixture"),
                 logoURL: nil, makeEngine: { engine }, onPreviousChannel: {}, onNextChannel: {},
                 isFavorite: false, canToggleFavorite: true, onToggleFavorite: {},
-                isExpanded: expanded, usesNativeFullscreen: ToolbarFootageView.requested,
+                isExpanded: expanded, usesNativeFullscreen: ToolbarFootageView.requested
+                    || ProcessInfo.processInfo.arguments.contains("--fullscreen"),
                 isActive: opened == nil, onReturnToGuide: { expanded = false },
                 onMultiview: ToolbarFootageView.requested ? { true } : nil,
                 displayTransitionSettings: {
-                    ToolbarFootageView.requested
+                    var settings = ToolbarFootageView.requested
                         ? PlaybackSettings(fadeOnDynamicRangeChange: false, fadeOnFrameRateChange: false)
                         : .default
+                    if ProcessInfo.processInfo.arguments.contains("--keep-controls") { settings.controlsAutoHide = .never }
+                    return settings
                 },
                 onOpenLibraryItem: { opened = $0.navigationSubject },
                 program: ToolbarFootageView.requested ? .init(title: "Big Buck Bunny", start: now.addingTimeInterval(-240),

@@ -6,6 +6,7 @@ import AppRuntime
 import FeatureHomeCore
 import FeaturePlayback
 import FeatureSettings
+import StoreKit
 import SwiftUI
 
 extension PlozziOSAppModel {
@@ -110,6 +111,7 @@ struct PlozziOSPlayerView: View {
     @Environment(HeroTrailerController.self) private var trailerController
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.requestReview) private var requestReview
     let orientation: PlozziOSPlayerOrientation
     @Environment(\.mediaItemNavigator) private var navigateToItem
     @Environment(\.mediaPersonSourceNavigator) private var navigateToPerson
@@ -252,6 +254,11 @@ struct PlozziOSPlayerView: View {
             // explicitly to free its decoders and buffers.
             let outgoing = viewModel
             viewModel = nil
+            if outgoing?.presentedMainFeature == true, scenePhase == .active,
+               appModel.isActiveProfileAuthorized, !appModel.profiles.activeProfile.isKids {
+                Appreciation.completedSession()
+                if Appreciation.consume() { requestReview() }
+            }
             let heroOwner = heroPlaybackOwner
             let heroController = trailerController
             heroPlaybackOwner = nil

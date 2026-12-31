@@ -185,7 +185,7 @@ public struct PlozziOSRootView: View {
     private var rootContent: some View {
         Group {
             if needsDiagnosticConsent {
-                CrashReportingConsentView { enabled in
+                CrashReportingConsentView(changed: appModel.crashReporting.diagnosticsHaveChanged) { enabled in
                     appModel.crashReporting.isEnabled = enabled
                     appModel.applyCrashReportingPreference()
                 }

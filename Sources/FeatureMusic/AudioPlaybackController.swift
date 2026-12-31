@@ -168,6 +168,7 @@ public final class AudioPlaybackController {
     @ObservationIgnored private let scrobbles = MusicPlaybackReportQueue()
     public var scrobbleObserver: PlaybackReporter?
     private var reportedTrack: MusicTrack?
+    @ObservationIgnored private var countedCurrentTrack = false
     private var trackTransitionGeneration = 0
     private var lastProgressReportAt: Date?
     private var timeObserver: Any?
@@ -1072,6 +1073,7 @@ public final class AudioPlaybackController {
     }
 
     private func reportStart(_ track: MusicTrack) {
+        countedCurrentTrack = false
         reportedTrack = track
         lastProgressReportAt = Date()
         fireReport(.start, for: track, position: 0)
@@ -1117,6 +1119,10 @@ public final class AudioPlaybackController {
                 self.detectAndRecoverStuckPlayback()
                 guard !self.startPending else { return }
                 let seconds = self.player.currentTime().seconds
+                if tc == .playing, seconds > 0, self.reportedTrack != nil, !self.countedCurrentTrack {
+                    self.countedCurrentTrack = true
+                    CommunityInsights.shared.record(.music)
+                }
                 let previousEnabled = self.step(.previous) != nil
                 if seconds.isFinite { self.currentTime = seconds }
                 #if canImport(MediaPlayer)
