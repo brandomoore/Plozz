@@ -5,6 +5,30 @@ import Observation
 /// different viewer mid-read.
 @Observable
 public final class TrackerWatchHistory: @unchecked Sendable {
+    package enum Read: Sendable {
+        case complete(TrackerHistorySnapshot)
+        case partialTrakt(connectionID: String, observations: [TrackerHistoryObservation])
+
+        package var snapshot: TrackerHistorySnapshot? {
+            if case .complete(let snapshot) = self { return snapshot }
+            return nil
+        }
+
+        package var trackerID: String { snapshot?.trackerID ?? "trakt" }
+        package var connectionID: String {
+            switch self {
+            case .complete(let snapshot): snapshot.connectionID
+            case .partialTrakt(let connectionID, _): connectionID
+            }
+        }
+        package var observations: [TrackerHistoryObservation] {
+            switch self {
+            case .complete(let snapshot): snapshot.observations
+            case .partialTrakt(_, let observations): observations
+            }
+        }
+    }
+
     package struct SeriesSelection: Sendable {
         package static let notification = Notification.Name("PlozzTrackerSeriesSelected")
         package let history: TrackerWatchHistory
@@ -118,8 +142,11 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     @MainActor package func canDismiss(_ item: MediaItem) -> Bool {
-        enabled && dismissalKey != nil && (item.kind == .movie || item.kind == .episode)
-            && Self.dismissalID(item) != nil
+        guard dismissalKey != nil, item.kind == .movie || item.kind == .episode,
+              Self.dismissalID(item) != nil, let current = lock.withLock({ index }) else { return false }
+        guard current.partialTrakt else { return true }
+        do { return try current.traktPause(for: item) == nil }
+        catch { return false }
     }
 
     @MainActor package func dismiss(_ item: MediaItem) async throws {
@@ -199,6 +226,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         guard enabled else { return }
         let previous = lock.withLock { index }
         guard previous?.numberedEpisodeRecords != replacement.numberedEpisodeRecords
+                || previous?.partialTrakt != replacement.partialTrakt
                 || previous?.traktRecords != replacement.traktRecords
                 || previous?.trackerRanges != replacement.trackerRanges
                 || previous?.displayRecords != replacement.displayRecords
@@ -251,11 +279,17 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         private let mappedOriginals: IndexSet
         let numberedEpisodeRecords: IndexSet
         let traktRecords: IndexSet
+        let partialTrakt: Bool
         let trackerRanges: [String: Range<Int>]
         let animeRanges: [String: [AnimeRange]]
 
         package init(_ snapshots: [TrackerHistorySnapshot], animeAliases: [AnimeAlias] = [],
                      animeRanges: [AnimeRange] = []) {
+            self.init(reads: snapshots.map(Read.complete), animeAliases: animeAliases, animeRanges: animeRanges)
+        }
+
+        package init(reads: [Read], animeAliases: [AnimeAlias] = [], animeRanges: [AnimeRange] = []) {
+            partialTrakt = reads.contains { $0.snapshot == nil }
             var records: [TrackerHistoryObservation] = []
             var numbered = IndexSet()
             var trakt = IndexSet()
@@ -263,7 +297,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             var ranges: [String: Range<Int>] = [:]
             var remappedIDs = Dictionary(grouping: animeRanges, by: \.trackerID).mapValues { Set($0.map(\.hint.recordID)) }
             if !animeAliases.isEmpty { remappedIDs["simkl"] = Set(animeAliases.map(\.relative.recordID)) }
-            for snapshot in snapshots.sorted(by: { $0.trackerID < $1.trackerID }) {
+            for snapshot in reads.sorted(by: { $0.trackerID < $1.trackerID }) {
                 let start = records.count
                 records.append(contentsOf: snapshot.observations)
                 if start < records.count { ranges[snapshot.trackerID] = start..<records.count }

@@ -27,7 +27,7 @@ package final class TrackerWatchHistoryLoader {
     private let scope: @MainActor () -> (TrackerWatchHistory, String?, Bool, Bool)?
     private var request: Request?
     private weak var owner: TrackerWatchHistory?
-    private var cache: [Connection: TrackerHistorySnapshot] = [:]
+    private var cache: [Connection: TrackerWatchHistory.Read] = [:]
     private var retryAfter: [Connection: Date] = [:]
     private var load: Task<Void, Never>?
     private var animeMappings: AnimeEpisodeMappings?
@@ -90,7 +90,7 @@ package final class TrackerWatchHistoryLoader {
         cache = cache.filter { next.connections.contains($0.key) }
         retryAfter = retryAfter.filter { next.connections.contains($0.key) && $0.value > Date() }
         if cache.count != previousCount {
-            history.replace(snapshots: Array(cache.values))
+            history.install(.init(reads: Array(cache.values)), replacingAuthority: true)
             installedRevision = nil
         }
         let refreshing = history.pendingTraktWrite
@@ -109,7 +109,7 @@ package final class TrackerWatchHistoryLoader {
             guard let pause else { return }
             guard let trakt = self?.readers.compactMap({ $0 as? TraktService }).first,
                   let grant = next.connections.first(where: { $0.tracker == "trakt" }),
-                  self?.cache[grant]?.observations.contains(pause) == true else { throw TrackerHistoryError.scopeChanged }
+                  self?.cache[grant]?.snapshot?.observations.contains(pause) == true else { throw TrackerHistoryError.scopeChanged }
             try await trakt.removePause(pause, validate: validate)
             try validate()
         }
@@ -118,16 +118,18 @@ package final class TrackerWatchHistoryLoader {
         guard next.foreground, !next.connections.isEmpty else { return }
         load = Task(priority: .utility) { [weak self] in
             guard let self else { return }
-            let snapshots = await read(next, refreshing: refreshing)
+            let snapshots = await read(next, refreshing: refreshing, forDisplay: true)
             guard !Task.isCancelled, current()?.0 == next else { return }
             history.pendingTraktWrite = false
-            let failed = snapshots.count != next.connections.count
+            let failed = snapshots.count != next.connections.count || snapshots.values.contains { $0.snapshot == nil }
             let fresh = cache.merging(snapshots) { _, updated in updated }
             let previous = cache
             let reuse = installedRevision == history.revision
             let inputs = await Task.detached(priority: .utility) { [fresh, needsMappings] in
-                if reuse, previous.count == fresh.count,
-                   fresh.allSatisfy({ previous[$0.key]?.observations == $0.value.observations }) {
+                if reuse, previous.count == fresh.count, fresh.allSatisfy({ key, read in
+                    (previous[key]?.snapshot == nil) == (read.snapshot == nil)
+                        && previous[key]?.observations == read.observations
+                }) {
                     return (changed: false, anime: needsMappings)
                 }
                 let anime = fresh.values.contains { snapshot in
@@ -205,9 +207,11 @@ package final class TrackerWatchHistoryLoader {
             guard let self else { throw TrackerHistoryError.scopeChanged }
             // Recheck every service before deleting. Even a noncontributor may have
             // gained a play since the menu opened.
-            let fresh = await self.read(request, refreshing: false)
+            let fresh = await self.read(request, refreshing: false, forDisplay: false)
             try validate()
-            guard fresh.count == request.connections.count else { throw TrackerHistoryError.incompleteSnapshot }
+            guard fresh.count == request.connections.count, fresh.values.allSatisfy({ $0.snapshot != nil }) else {
+                throw TrackerHistoryError.incompleteSnapshot
+            }
             let index = await Self.index(Array(fresh.values), mappings: self.animeMappings)
             try validate()
             guard selection.allSatisfy({ index.removableWatches(for: $0.item) == $0.watches }) else {
@@ -224,27 +228,28 @@ package final class TrackerWatchHistoryLoader {
 
     // Publish the combined snapshot only. A late service response must not briefly restore an
     // older pause.
-    private func read(_ next: Request, refreshing: Bool) async -> [Connection: TrackerHistorySnapshot] {
-        await withTaskGroup(of: (Connection, TrackerHistorySnapshot?).self) { group in
+    private func read(_ next: Request, refreshing: Bool, forDisplay: Bool) async -> [Connection: TrackerWatchHistory.Read] {
+        await withTaskGroup(of: (Connection, TrackerWatchHistory.Read?).self) { group in
             for connection in next.connections {
                 guard (retryAfter[connection] ?? .distantPast) <= Date(),
                       let reader = readers.first(where: { $0.historySyncTrackerID == connection.tracker }) else { continue }
+                let allowPartial = forDisplay && cache[connection]?.snapshot == nil
                 group.addTask {
-                    await (connection, self.read(connection, from: reader, request: next, refreshing: refreshing))
+                    await (connection, self.read(connection, from: reader, request: next, refreshing: refreshing, allowPartial: allowPartial))
                 }
             }
-            var result: [Connection: TrackerHistorySnapshot] = [:]
+            var result: [Connection: TrackerWatchHistory.Read] = [:]
             for await (connection, snapshot) in group { result[connection] = snapshot }
             return result
         }
     }
 
     private func read(_ connection: Connection, from reader: any TrackerHistorySyncReading,
-                      request: Request, refreshing: Bool) async -> TrackerHistorySnapshot? {
+                      request: Request, refreshing: Bool, allowPartial: Bool) async -> TrackerWatchHistory.Read? {
         guard !Task.isCancelled, current()?.0 == request else { return nil }
         LibraryDiagnosticJournal.shared.recordHistory(.reading(service: connection.service))
         do {
-            let result = try await snapshot(for: connection, reader: reader, request: request, refreshing: refreshing)
+            let result = try await snapshot(for: connection, reader: reader, request: request, refreshing: refreshing, allowPartial: allowPartial)
             guard result.trackerID == connection.tracker,
                   result.connectionID == connection.connection else { throw TrackerHistoryError.scopeChanged }
             LibraryDiagnosticJournal.shared.recordHistory(.snapshot(
@@ -268,33 +273,33 @@ package final class TrackerWatchHistoryLoader {
     }
 
     private static func index(
-        _ snapshots: [TrackerHistorySnapshot], mappings: AnimeEpisodeMappings?
+        _ snapshots: [TrackerWatchHistory.Read], mappings: AnimeEpisodeMappings?
     ) async -> TrackerWatchHistory.Index {
         await Task.detached(priority: .utility) {
             do {
                 let anime = snapshots.first { $0.trackerID == "simkl" }?.observations ?? []
                 let aliases = try mappings.map { try anime.compactMap($0.alias(for:)) } ?? []
                 let ordered = snapshots.sorted { $0.trackerID < $1.trackerID }
-                let ranges = try mappings.map { try ordered.flatMap($0.listRanges(for:)) } ?? []
-                return TrackerWatchHistory.Index(snapshots, animeAliases: aliases, animeRanges: ranges)
+                let ranges = try mappings.map { try ordered.compactMap(\.snapshot).flatMap($0.listRanges(for:)) } ?? []
+                return TrackerWatchHistory.Index(reads: snapshots, animeAliases: aliases, animeRanges: ranges)
             } catch {
                 PlozzLog.app.error("Could not index anime episode mappings")
-                return TrackerWatchHistory.Index(snapshots)
+                return TrackerWatchHistory.Index(reads: snapshots)
             }
         }.value
     }
 
     private func snapshot(
-        for connection: Connection, reader: any TrackerHistorySyncReading, request: Request, refreshing: Bool
-    ) async throws -> TrackerHistorySnapshot {
+        for connection: Connection, reader: any TrackerHistorySyncReading, request: Request, refreshing: Bool, allowPartial: Bool
+    ) async throws -> TrackerWatchHistory.Read {
         // Trakt receipts may precede activity stamps and consistent pagination. Retry reads
         // only, never the mutation.
-        if refreshing, connection.tracker == "trakt", let prior = cache[connection] {
+        if refreshing, connection.tracker == "trakt", let prior = cache[connection]?.snapshot {
             for delay in [Duration.seconds(1), .seconds(3), .seconds(6)] {
                 do {
                     let result = try await reader.historySnapshot(expectedConnectionID: connection.connection)
                     guard result.connectionID == connection.connection, result.trackerID == connection.tracker,
-                          result.observations == prior.observations else { return result }
+                          result.observations == prior.observations else { return .complete(result) }
                 } catch TrackerHistoryError.incompleteSnapshot {
                     HandoffDiagnostics.emit("TRAKT_HISTORY retry=post-write-incomplete")
                 }
@@ -302,7 +307,10 @@ package final class TrackerWatchHistoryLoader {
                 guard current()?.0 == request else { throw TrackerHistoryError.scopeChanged }
             }
         }
-        return try await reader.historySnapshot(expectedConnectionID: connection.connection)
+        if allowPartial, let trakt = reader as? TraktService {
+            return try await trakt.readHistory(expectedConnectionID: connection.connection, allowPartial: true)
+        }
+        return .complete(try await reader.historySnapshot(expectedConnectionID: connection.connection))
     }
 
     deinit { load?.cancel() }

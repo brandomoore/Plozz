@@ -39,6 +39,7 @@ public final class LibraryDiagnosticJournal: Sendable {
         case traktValidation(Validation)
         case watchRangeMismatch(expected: Int, known: Int, ranged: Int, missingKnown: Int)
         case watchVerification(movies: Int, episodes: Int, matchesOriginal: Bool, matchesRanges: Bool)
+        case traktDisplayOnly(watches: Int, pauses: Int)
         case matching(provider: ProviderKind, revision: UInt64, evidence: Int)
         case inventory(eligible: Int, excluded: Int, indexedLookups: Int, scans: Int, matchedShows: Int, cached: Int)
         case scanLimit(read: Int, total: Int)

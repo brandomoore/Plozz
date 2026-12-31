@@ -311,6 +311,18 @@ struct TraktClient: Sendable {
         cache: TraktHistoryCache? = nil, cacheScope: String? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
+        let read = try await readHistory(accessToken: accessToken, connectionID: connectionID, cache: cache,
+                                         cacheScope: cacheScope, allowPartial: false, validateScope: validateScope)
+        guard let snapshot = read.snapshot else { throw TrackerHistoryError.incompleteSnapshot }
+        return snapshot
+    }
+
+    func readHistory(
+        accessToken: String, connectionID: String,
+        cache: TraktHistoryCache?, cacheScope: String?, allowPartial: Bool,
+        validateScope: @escaping @Sendable () async throws -> Void
+    ) async throws -> TrackerWatchHistory.Read {
+        var displayOnly = false
         let generation = await cache?.generation
         async let activity = historyActivity(accessToken: accessToken, validateScope: validateScope)
         var entries: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
@@ -343,7 +355,12 @@ struct TraktClient: Sendable {
             } catch let correction as TraktCorrectedWatchTotal {
                 let boundary = correction.ids.count < correction.count
                     ? Self.parseTimestamp(before.all).map { Date(timeIntervalSince1970: floor($0.timeIntervalSince1970)) } : nil
-                all = try await verifyWatchRanges(correction, boundary: boundary, accessToken: accessToken, validateScope: validateScope)
+                let ranges = try await verifyWatchRanges(correction, boundary: boundary, accessToken: accessToken, validateScope: validateScope)
+                guard ranges.complete || allowPartial else {
+                    throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
+                }
+                displayOnly = !ranges.complete
+                all = ranges.records
                 for group in groups where !changed.contains(group) {
                     guard let cached = entries[group] else { continue }
                     let recoveredIDs = Set(all.lazy.filter { $0.type == group.type }.map(\.id))
@@ -364,8 +381,18 @@ struct TraktClient: Sendable {
             guard before.sameHistory(as: after) else { throw TraktHistoryDiagnostics.incomplete("activity", "changed-during-read") }
             entries.merge(updates) { _, new in new }
         }
+        let observations = TraktHistoryGroup.allCases.flatMap { entries[$0]?.observations ?? [] }
+        if displayOnly {
+            guard Set(observations.map(\.recordID)).count == observations.count else {
+                throw TraktHistoryDiagnostics.incomplete("watches", "duplicate-record")
+            }
+            try await validateScope()
+            let watches = TraktHistoryGroup.allCases.filter { !$0.playback }.reduce(0) { $0 + (entries[$1]?.records.count ?? 0) }
+            LibraryDiagnosticJournal.shared.recordHistory(.traktDisplayOnly(watches: watches, pauses: observations.count - watches))
+            return .partialTrakt(connectionID: connectionID, observations: observations)
+        }
         let snapshot = try TrackerHistorySnapshot(
-            trackerID: "trakt", connectionID: connectionID, observations: TraktHistoryGroup.allCases.flatMap { entries[$0]?.observations ?? [] },
+            trackerID: "trakt", connectionID: connectionID, observations: observations,
             completeness: .apiCount(entries.values.reduce(0) { $0 + $1.records.count }),
             isStillCurrent: { try await self.historyActivity(accessToken: accessToken, validateScope: validateScope).sameHistory(as: before) }
         )
@@ -373,7 +400,7 @@ struct TraktClient: Sendable {
         if let cache, let cacheScope, let generation {
             try await cache.save(updates, scope: cacheScope, generation: generation)
         }
-        return snapshot
+        return .complete(snapshot)
     }
 
     private func historyActivity(

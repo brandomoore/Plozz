@@ -251,8 +251,10 @@ final class TraktHistorySnapshotTests: XCTestCase {
             http.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
             let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
             do {
-                let result = try await client.historySnapshot(accessToken: "fixture", connectionID: "test", validateScope: {})
+                let result = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: nil,
+                                                          cacheScope: nil, allowPartial: true, validateScope: {})
                 XCTAssertNil(replacement)
+                XCTAssertNotNil(result.snapshot)
                 XCTAssertEqual(result.observations.count, 251)
             } catch TrackerHistoryError.incompleteSnapshot {
                 XCTAssertNotNil(replacement)
@@ -357,6 +359,65 @@ final class TraktHistorySnapshotTests: XCTestCase {
         let entries = await cache.load(scope: "grant")
         XCTAssertEqual(entries[.episodeWatches]?.records.map(\.id), [251])
         XCTAssertNil(entries[.movieWatches])
+    }
+
+    @MainActor
+    func testLargeHistoryWithChangingCategoryTotalIsDisplayOnlyAndNeverCached() async throws {
+        let path = "/users/me/history"
+        let pages = (1...41).map { number in
+            let http = RecordingHTTPClient()
+            let first = (number - 1) * 250 + 1
+            let records = (first...min(first + 249, 10_070)).map {
+                watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z")
+            }
+            let json = "[" + records.joined(separator: ",") + "]"
+            let total = number == 41 ? 10_000 : 10_216
+            http.stub(pathSuffix: path, json: number == 41 ? "[]" : json, headers: headers(page: number, count: total, limit: 250))
+            http.stub(pathSuffix: path, json: json, headers: headers(page: number, count: 10_070, limit: 250))
+            http.stub(pathSuffix: path + "/movies", json: number == 41 ? "[]" : json, headers: headers(page: number, count: total, limit: 250))
+            return http
+        }
+        pages[0].stub(pathSuffix: path, json: "[]", headers: headers(limit: 250))
+        pages[0].stub(pathSuffix: "/sync/last_activities", json: activity())
+        pages[0].stub(pathSuffix: "/sync/playback", json: """
+            [{"id":1,"progress":35,"paused_at":"\(date)","type":"movie","movie":{"ids":{"tmdb":42}}}]
+            """, headers: headers(count: 1))
+        let cache = TraktHistoryCache()
+        let client = TraktClient(config: .init(clientID: "fixture"), http: PagedHistoryHTTP(pages: pages),
+                                 historyRead: .init(cooldown: .init()))
+        let read = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: cache,
+                                                cacheScope: "grant", allowPartial: true, validateScope: {})
+        XCTAssertNil(read.snapshot)
+        XCTAssertEqual(Set(read.observations.map(\.recordID)), Set((1...10_070).map { "watched/\($0)" } + ["resume/1"]))
+        let cached = await cache.load(scope: "grant")
+        XCTAssertTrue(cached.isEmpty)
+    }
+
+    @MainActor
+    func testDisplayRecoveryStillRequiresStableActivityAndCompletePlayback() async throws {
+        let path = "/users/me/history"
+        let movies = "[" + (1...250).map {
+            watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z")
+        }.joined(separator: ",") + "]"
+        for changed in [false, true] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "/sync/last_activities", json: activity())
+            if changed { http.stub(pathSuffix: "/sync/last_activities", json: activity("2026-10-25T12:00:00Z")) }
+            http.stub(pathSuffix: path, json: movies, headers: headers(count: 251, limit: 250))
+            http.stub(pathSuffix: path, json: "[]", headers: headers(page: 2, count: 250, limit: 250))
+            http.stub(pathSuffix: path, json: movies, headers: headers(count: 250, limit: 250))
+            http.stub(pathSuffix: path, json: "[]", headers: headers(limit: 250))
+            http.stub(pathSuffix: path + "/movies", json: movies, headers: headers(count: 251, limit: 250))
+            http.stub(pathSuffix: path + "/movies", json: "[]", headers: headers(page: 2, count: 250, limit: 250))
+            http.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers(count: changed ? 0 : 1))
+            let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
+            do {
+                _ = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: nil,
+                                                 cacheScope: nil, allowPartial: true, validateScope: {})
+                XCTFail("Partial watches cannot bypass playback or activity validation")
+            } catch TrackerHistoryError.incompleteSnapshot {}
+            XCTAssertEqual(http.sentPaths.last, changed ? "/sync/last_activities" : "/sync/playback")
+        }
     }
 
     func testActivityChangesInvalidateTheWholeSnapshot() async {
@@ -669,15 +730,15 @@ final class TraktHistorySnapshotTests: XCTestCase {
 
 private struct PagedHistoryHTTP: HTTPClient {
     let pages: [RecordingHTTPClient]
-    let gate: AsyncStream<Void>
-    let overlapping: XCTestExpectation
+    var gate: AsyncStream<Void>?
+    var overlapping: XCTestExpectation?
 
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
-        guard let page = endpoint.queryItems.first(where: { $0.name == "page" })?.value.flatMap(Int.init),
-              pages.indices.contains(page - 1) else { throw AppError.invalidResponse }
-        if page == 2 { for await _ in gate {} }
+        let page = endpoint.queryItems.first { $0.name == "page" }?.value.flatMap(Int.init) ?? 1
+        guard pages.indices.contains(page - 1) else { throw AppError.invalidResponse }
+        if page == 2, let gate { for await _ in gate {} }
         let result = try await pages[page - 1].sendRaw(endpoint, baseURL: baseURL)
-        if (3...5).contains(page) { overlapping.fulfill() }
+        if (3...5).contains(page) { overlapping?.fulfill() }
         return result
     }
 }

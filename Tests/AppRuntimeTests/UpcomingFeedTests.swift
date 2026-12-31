@@ -829,7 +829,7 @@ private actor UpcomingTestGate {
     }
 }
 
-private actor UpcomingFixtureProvider: MediaProvider {
+actor UpcomingFixtureProvider: MediaProvider {
     nonisolated let trackerWatchHistory: TrackerWatchHistory?
     nonisolated let session: UserSession
     nonisolated let kind: ProviderKind

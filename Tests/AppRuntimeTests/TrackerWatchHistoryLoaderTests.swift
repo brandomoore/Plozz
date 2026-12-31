@@ -406,6 +406,88 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertTrue(http.sentPaths.isEmpty)
     }
 
+    func testUnconfirmedTraktRangesPopulateHomeButCannotAuthorizeSyncOrRemoval() async throws {
+        let http = RecordingHTTPClient()
+        let path = "/users/me/history"
+        let stamp = "2026-01-02T12:00:00Z"
+        func page(_ count: Int, _ number: Int = 1, limit: Int = 250) -> [String: String] {
+            ["X-Pagination-Page": String(number), "X-Pagination-Limit": String(limit),
+             "X-Pagination-Item-Count": String(count), "X-Pagination-Page-Count": String((count + limit - 1) / limit)]
+        }
+        http.stub(pathSuffix: "/users/settings", json: #"{"user":{"username":"fixture"}}"#)
+        http.stub(pathSuffix: "/sync/last_activities", json: """
+            {"all":"\(stamp)","movies":{"watched_at":"\(stamp)","paused_at":"\(stamp)"},
+             "episodes":{"watched_at":"\(stamp)","paused_at":"\(stamp)"}}
+            """)
+        let watches = "[" + (1...250).map { id in
+            """
+            {"id":\(id),"type":"episode","watched_at":"2026-01-01T12:00:00Z","action":"watch",
+             "episode":{"season":1,"number":1,"ids":{"tmdb":200}},"show":{"ids":{"tvdb":7}}}
+            """
+        }.joined(separator: ",") + "]"
+        for _ in 0..<3 {
+            http.stub(pathSuffix: path, json: watches, headers: page(251))
+            http.stub(pathSuffix: path, json: "[]", headers: page(250, 2))
+            http.stub(pathSuffix: path, json: watches, headers: page(250))
+            http.stub(pathSuffix: path, json: "[]", headers: page(0))
+            http.stub(pathSuffix: path + "/movies", json: "[]", headers: page(0))
+            http.stub(pathSuffix: path + "/episodes", json: watches, headers: page(251))
+            http.stub(pathSuffix: path + "/episodes", json: "[]", headers: page(250, 2))
+        }
+        http.stub(pathSuffix: path, json: watches, headers: page(250))
+        for progress in [35, 45] {
+            http.stub(pathSuffix: "/sync/playback", json: """
+                [{"id":1,"progress":\(progress),"paused_at":"\(stamp)","type":"movie","movie":{"ids":{"tmdb":42}}}]
+                """, headers: page(1, limit: 100))
+        }
+        let service = TraktService(config: .init(clientID: "fixture"), http: http, tokenStore: InMemoryTraktTokenStore(
+            tokens: .init(accessToken: "fixture", refreshToken: "fixture", expiresAt: .distantFuture, accountIdentity: "fixture")
+        ), namespace: "range-test")
+        await service.refreshStatus()
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [service]) { (history, "range-test", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { !history.preparingSnapshot }
+        XCTAssertTrue(history.refreshFailed)
+        XCTAssertNil(history.prepareUnwatch)
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "42"])
+        let movies = UpcomingFixtureProvider(kind: .emby, items: [movie],
+                                            libraries: [.init(id: "movies", title: "Movies", kind: .movie)], history: history)
+        let rows = try await TrackerHistoryFeed(provider: movies, accountID: "account").items(.combined)
+        let resumed = try XCTUnwrap(rows.first)
+        XCTAssertEqual(resumed.resumePosition, 350)
+        XCTAssertFalse(history.canDismiss(resumed))
+
+        let show = MediaItem(id: "show", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
+        let shows = UpcomingFixtureProvider(kind: .emby, items: [show], history: history)
+        let day = Date(timeIntervalSince1970: 1_900_000_000)
+        let upcoming = try await UpcomingFeedLoader.load(
+            accounts: [.init(account: Account(id: "account", from: shows.session), provider: shows)],
+            watchlist: [], regionCode: nil, interval: DateInterval(start: day, duration: 86_400),
+            requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in
+                [.init(seriesIdentity: .external(source: "tvdb", value: "7"), seasonNumber: 2, episodeNumber: 1,
+                       airDate: day, datePrecision: .dateOnly, source: .tvmaze, refreshedAt: day)]
+            }
+        )
+        XCTAssertEqual(upcoming.releases.map(\.item.id), ["show"])
+        let connection = try XCTUnwrap(service.historyConnectionID)
+        do {
+            _ = try await service.historySnapshot(expectedConnectionID: connection)
+            XCTFail("An incomplete Home read cannot authorize sync")
+        } catch TrackerHistoryError.incompleteSnapshot {}
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/playback" }.count, 1)
+        history.requestRefresh(afterWriting: ["trakt"])
+        try await wait { history.project(movie).resumePosition == 450 }
+        XCTAssertTrue(history.refreshFailed)
+        XCTAssertEqual(http.sentPaths.filter { $0 == path + "/movies" }.count, 3)
+        let updated = history.project(movie)
+        XCTAssertFalse(history.canDismiss(updated))
+        history.requestRefresh()
+        try await wait { !history.refreshFailed }
+        XCTAssertTrue(history.canDismiss(updated))
+        XCTAssertNotNil(history.prepareUnwatch)
+    }
+
     func testJellyfinRailMarkWatchedSurvivesChangingTraktTotalsAndReopening() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let library = RecordingHTTPClient(), detail = RecordingHTTPClient()

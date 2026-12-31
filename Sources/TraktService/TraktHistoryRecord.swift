@@ -83,7 +83,7 @@ extension TraktClient {
     func verifyWatchRanges(
         _ correction: TraktCorrectedWatchTotal, boundary: Date? = nil, accessToken: String,
         validateScope: @escaping @Sendable () async throws -> Void
-    ) async throws -> [TraktHistoryRecord] {
+    ) async throws -> (records: [TraktHistoryRecord], complete: Bool) {
         var calendar = Calendar(identifier: .iso8601)
         calendar.timeZone = .gmt
         guard let boundary = boundary ?? calendar.dateInterval(of: .year, for: Date())?.start else {
@@ -110,20 +110,41 @@ extension TraktClient {
                 }
             }
         }
-        if verified.count == correction.count, correction.ids.isSubset(of: verified.keys) {
-            return verified.values.sorted { $0.id < $1.id }
+        let coversKnown = correction.ids.isSubset(of: verified.keys)
+        if verified.count == correction.count, coversKnown {
+            return (verified.values.sorted { $0.id < $1.id }, true)
         }
         LibraryDiagnosticJournal.shared.recordHistory(.watchRangeMismatch(
             expected: correction.count, known: correction.ids.count, ranged: verified.count,
             missingKnown: correction.ids.subtracting(verified.keys).count
         ))
 
+        do {
+            if let confirmed = try await verifyWatchCategories(
+                correction, verified: verified, accessToken: accessToken, validateScope: validateScope
+            ) {
+                return (confirmed, true)
+            }
+        } catch is TraktFilteredPaginationChanged {
+            LibraryDiagnosticJournal.shared.recordHistory(.traktValidation(.init("watch-categories", "pagination-changed")))
+        }
+        guard coversKnown, !verified.isEmpty, verified.count <= 100_000 else {
+            throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
+        }
+        return (verified.values.sorted { $0.id < $1.id }, false)
+    }
+
+    private func verifyWatchCategories(
+        _ correction: TraktCorrectedWatchTotal, verified: [Int: TraktHistoryRecord], accessToken: String,
+        validateScope: @escaping @Sendable () async throws -> Void
+    ) async throws -> [TraktHistoryRecord]? {
         var partition: [Int: TraktHistoryRecord] = [:]
         var movieCount = 0
         for group in [TraktHistoryGroup.movieWatches, .episodeWatches] {
             let records: [TraktHistoryRecord] = try await paginatedGET(
                 path: "/users/me/history/\(group.movies ? "movies" : "episodes")",
-                accessToken: accessToken, requiresCompleteEvidence: true, validateScope: validateScope
+                accessToken: accessToken, requiresCompleteEvidence: true,
+                reportFilteredPaginationChange: true, validateScope: validateScope
             )
             guard partition.count + records.count <= 100_000 else {
                 throw TraktHistoryDiagnostics.incomplete("watches", "category-limit")
@@ -143,9 +164,7 @@ extension TraktClient {
             movies: movieCount, episodes: partition.count - movieCount,
             matchesOriginal: matchesOriginal, matchesRanges: matchesRanges
         ))
-        guard matchesOriginal || (matchesRanges && includesKnown) else {
-            throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
-        }
+        guard matchesOriginal || (matchesRanges && includesKnown) else { return nil }
         return partition.values.sorted { $0.id < $1.id }
     }
 }
