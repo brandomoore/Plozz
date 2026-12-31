@@ -202,9 +202,7 @@ class LocalBuildTests(unittest.TestCase):
         self.env["PLOZZ_HOST_BUILD_SLOTS_DIR"] = str(self.root / ".host-build-slots")
         tools = self.root / "tools"
         (tools / "lib").mkdir(parents=True)
-        subprocess.run(["git", "init", "-q", self.root], check=True)
-        for path in ("xcbuild.sh", "run-bounded.py", "xcresult-summary.py", "verify-change.py",
-                     "lib/l10n_freshness.py", "lib/local-build.sh", "lib/swift-package-storage.sh"):
+        for path in ("xcbuild.sh", "run-bounded.py", "xcresult-summary.py", "lib/local-build.sh", "lib/swift-package-storage.sh"):
             shutil.copy(ROOT / "tools" / path, tools / path)
         (tools / "lib/apple-build-lease.sh").write_text(
             "acquire_apple_build_shared_lease() { :; }\ninstall_apple_build_lease_traps() { :; }\n"

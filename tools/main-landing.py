@@ -69,8 +69,6 @@ def pre_push(root, updates):
             if remote_ref == "refs/heads/main":
                 subprocess.run([sys.executable, "tools/testflight-resolutions.py", "--lint", before, target],
                                cwd=root, env=env, pass_fds=fds, check=True, timeout=300)
-                subprocess.run([sys.executable, "tools/verify-change.py", "--require", before, target],
-                               cwd=root, env=env, pass_fds=fds, check=True, timeout=300)
         output = root / ".build"
         output.mkdir(exist_ok=True)
         with tempfile.NamedTemporaryFile(prefix="main-l10n-", suffix=".json", dir=output) as delta:

@@ -80,33 +80,6 @@ only for its supported scope. Missing setup blocks the claim.
 
 ## Landing and distribution
 
-### Record a journey
-
-`tools/check.sh` shows which apps build the changed code, using the SwiftPM
-and XcodeGen graphs. Check the actual route on each affected surface. After
-committing, record the [feature ID](features/README.md) and the `Test evidence:`
-paths printed by `tools/xcbuild.sh test`:
-
-```bash
-python3 tools/verify-change.py --journey details-actions \
-  --run "$PHONE_RESULT" --run "$PAD_RESULT" --run "$TV_RESULT" --run "$MAC_RESULT"
-```
-
-Use `--manual tv "$CAPTURE" "Selected Play; the matching movie started"`
-for a probe or device check. Use distinct, private artifacts. Surface names
-are `iphone`, `ipad`, `tv`, `mac`. For an overinclusive build graph, use
-`--unaffected ipad "The changed button is iPhone-only"`. A blocked test
-isn't an unaffected platform. For a purely internal change use `--internal`
-with the reason instead of `--journey`.
-
-The local `.githooks/pre-push` checks the exact update to `main`, not branch
-pushes. It reopens the results, rejects skips and stale inputs, and checks
-manual artifacts against the local record in `.build/verification/`. It
-can't judge whether an assertion or a manual observation proves the journey.
-After a rebase, record again. Never commit private evidence.
-
-### Release checks
-
 Select by risk, not a blanket full sweep. Keep architecture, hygiene,
 localization, clean-tree and fresh-main checks. Reuse evidence only for
 matching consumed source, configuration, dependencies, toolchain, runtime

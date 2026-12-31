@@ -71,10 +71,6 @@ def command(repo: Path, *args: str, timeout: int = 30) -> bytes:
 
 
 def phase_paths(repo: Path, scope: str) -> tuple[set[str], set[str]]:
-    return phase_graph(repo)(scope)
-
-
-def phase_graph(repo: Path):
     """Resolve ownership from the package and XcodeGen graphs, never a suite list.
 
     Unowned paths remain inputs to every phase. Dependency conditions and source
@@ -134,9 +130,19 @@ def phase_graph(repo: Path):
         "package": {"package:" + t["name"] for t in targets if t["type"] == "test"},
         "tvos-hosted": scheme_roots("PlozzFocusTests", tests=True),
         "ios-hosted": scheme_roots("PlozziOSPresentationTests", tests=True),
-        **{f"{key}-build": scheme_roots(target.scheme) for key, target in PLATFORMS.items()},
+        "tvos-build": scheme_roots("Plozz"),
+        "ios-build": scheme_roots("PlozziOS"),
         "extraction": set().union(*(scheme_roots(target.scheme) for target in PLATFORMS.values())),
     }
+    pending = list(roots[scope])
+    visited = set()
+    while pending:
+        name = pending.pop()
+        if name not in visited:
+            if name not in paths:
+                raise FreshnessError(f"Unresolved validation target: {name}")
+            visited.add(name)
+            pending.extend(dependencies[name])
     def normalized(names):
         result = set()
         for name in names:
@@ -146,21 +152,7 @@ def phase_graph(repo: Path):
                     raise FreshnessError("Validation source path leaves the worktree")
                 result.add(value.as_posix().rstrip("/"))
         return result
-    owned = normalized(paths)
-
-    def resolve(scope: str) -> tuple[set[str], set[str]]:
-        pending = list(roots[scope])
-        visited = set()
-        while pending:
-            name = pending.pop()
-            if name not in visited:
-                if name not in paths:
-                    raise FreshnessError(f"Unresolved validation target: {name}")
-                visited.add(name)
-                pending.extend(dependencies[name])
-        return owned, normalized(visited)
-
-    return resolve
+    return normalized(paths), normalized(visited)
 
 
 def source_fingerprint(repo: Path, *, exclude: set[str] | None = None, scope: str = "all") -> str:
@@ -179,10 +171,7 @@ def source_fingerprint(repo: Path, *, exclude: set[str] | None = None, scope: st
         "Plozz.xcodeproj/project.pbxproj",
         "Plozz.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
     })
-    if scope == "journey":
-        names = {name for name in names if name.startswith(("App/", "Sources/", "Tests/", "Widgets/", "TopShelf/", "Config/"))
-                 or name in {"Package.swift", "Package.resolved", "project.yml"}}
-    elif scope != "all":
+    if scope != "all":
         owned, selected = phase_paths(repo, scope)
         def under(name, roots):
             return any(root == "." or name == root or name.startswith(root + "/") for root in roots)

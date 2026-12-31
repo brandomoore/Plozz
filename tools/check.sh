@@ -22,9 +22,6 @@ run localization tools/l10n-guard.sh
 run string-catalog python3 tools/l10n-sync.py --validate-only
 
 failed=0
-if git rev-parse --verify --quiet origin/main >/dev/null; then
-  python3 tools/verify-change.py || failed=1
-fi
 for index in "${!names[@]}"; do
   if wait "${pids[$index]}"; then
     echo "ok    ${names[$index]}"

@@ -462,9 +462,8 @@ class HostedRunnerTests(unittest.TestCase):
         (self.root / "tools/lib").mkdir(parents=True)
         (self.root / "Plozz.xcodeproj").mkdir()
         (self.root / "Plozz.xcodeproj/project.pbxproj").touch()
-        subprocess.run(["git", "init", "-q", self.root], check=True)
         for name in ("run-focus-tests.sh", "run-bounded.py", "xcresult-summary.py", "lib/local-build.sh",
-                     "ci-hosted.py", "lib/swift_source.py", "xcbuild.sh", "verify-change.py", "lib/l10n_freshness.py"):
+                     "ci-hosted.py", "lib/swift_source.py", "xcbuild.sh"):
             shutil.copy(ROOT / "tools" / name, self.root / "tools" / name)
         for platform, folder in (("ios", "iOSPresentationTests"), ("macos", "MacPresentationTests")):
             directory = self.root / "Tests" / folder

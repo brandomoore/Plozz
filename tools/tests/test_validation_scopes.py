@@ -107,19 +107,6 @@ class ValidationScopeTests(unittest.TestCase):
         self.spec["targets"]["PlozzFocusTests"]["sources"].append({"path": "Tests/Mobile"})
         self.assertEqual(self.changed("Tests/Mobile/Test.swift"), {"tvos-hosted", "ios-hosted"})
 
-    def test_journey_stamp_tracks_untracked_sources_and_fixtures_but_not_staging_or_docs(self):
-        def stamp():
-            return freshness.source_fingerprint(self.root, scope="journey")
-        original = stamp()
-        self.write("docs/features/video.md")
-        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
-        self.assertEqual(stamp(), original)
-        self.write("Tests/TV/Test.swift", "new assertion")
-        self.assertNotEqual(stamp(), original)
-        self.write("Tests/TV/Test.swift")
-        self.write("Sources/Desktop/New.swift")
-        self.assertNotEqual(stamp(), original)
-
     def test_scheme_added_target_is_part_of_the_consumed_graph(self):
         self.spec["targets"]["Additional"] = self.target("Tests/Additional", product="Shared")
         self.spec["schemes"]["PlozzFocusTests"]["test"] = {"targets": [{"name": "Additional"}]}

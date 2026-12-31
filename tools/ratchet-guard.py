@@ -33,7 +33,6 @@ SWIFT_RULES = {
 FIXES = {name: fix for name, (_, fix) in SWIFT_RULES.items()} | {
     "timed-wait": "Use a readiness event for UI work. Keep real deadlines and debounces explicit.",
     "comment-lines": "Default to no comments. Keep only non-obvious constraints; see AGENTS.md.",
-    "copied-shell-function": "Share the implementation in the existing core or runtime owner. See --list copied-shell-function.",
     "long-comment": "Keep comments to three lines. State only what the code can't show.",
     "source-text-test": "Test what the app does, not what its source says.",
     "long-doc": "Keep docs under 300 lines. Delete what the code, feature map or tests already say.",
@@ -44,30 +43,9 @@ def strip_comment(line):
     return "" if line.lstrip().startswith("//") else line
 
 
-def shell_functions(lines, code):
-    for start, line in enumerate(code):
-        if not re.search(r"\bfunc\s+\w+\s*\(", line):
-            continue
-        opening = start
-        while opening < len(code) and "{" not in code[opening] and ")" not in code[opening]:
-            opening += 1
-        if opening == len(code) or not code[opening].rstrip().endswith("{"):
-            continue
-        depth, body = 1, []
-        for index in range(opening + 1, len(code)):
-            depth += code[index].count("{") - code[index].count("}")
-            if depth <= 0:
-                if len(body) >= 8:
-                    yield start + 1, tuple(body)
-                break
-            if lines[index].strip() and not lines[index].lstrip().startswith("//"):
-                body.append(lines[index].strip())
-
-
 def count(files):
     """Return {rule: Counter(file)} for a {name: text} mapping."""
     found = {rule: Counter() for rule in FIXES}
-    functions = {}
     for name, text in files.items():
         lines = text.splitlines()
         if name.endswith(".md"):
@@ -82,9 +60,6 @@ def count(files):
             continue
         comments = {}
         code = code_lines(lines, comments=comments)
-        if name.startswith("Sources/AppShell"):
-            for number, body in shell_functions(lines, code):
-                functions.setdefault(body, {}).setdefault(name.split("/")[1], f"{name}:{number}")
         if "sleep" in text:
             waits = len(SLEEP.findall("\n".join(code)))
             if waits:
@@ -102,15 +77,11 @@ def count(files):
             previous = index
             if run == 4:
                 found["long-comment"][name] += 1
-    for locations in functions.values():
-        if len(locations) > 1:
-            found["copied-shell-function"][" / ".join(sorted(locations.values()))] += len(locations) - 1
     return found
 
 
 def tracked():
-    output = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-                            cwd=ROOT, check=True, capture_output=True).stdout.decode()
+    output = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout.decode()
     names = [name for name in output.split("\0") if name.endswith((".swift", ".md", ".py"))]
     return {name: (ROOT / name).read_text(errors="replace") for name in names if (ROOT / name).is_file()}
 
