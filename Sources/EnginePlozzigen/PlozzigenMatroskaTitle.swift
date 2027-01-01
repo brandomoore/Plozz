@@ -1,5 +1,41 @@
 import AetherEngine
+import CoreModels
+import CoreNetworking
+import EngineTransport
 import Foundation
+
+extension MatroskaPicture {
+    static func read(from url: URL, request: PlaybackRequest) async -> MatroskaPicture? {
+        guard !request.isTranscoding, !request.isManifestStream, request.sourceProvider != .iptv,
+              url.pathExtension.lowercased() == "mkv" ||
+                ["matroska", "mkv"].contains(request.sourceMetadata?.container?.lowercased() ?? "") else { return nil }
+        if url.isFileURL {
+            do {
+                let file = try FileHandle(forReadingFrom: url)
+                defer { file.closeFile() }
+                guard let data = try file.read(upToCount: prefixLength) else { return nil }
+                return MatroskaPicture(prefix: data)
+            } catch {
+                PlozzLog.playback.debug("Could not inspect local Matroska framing")
+                return nil
+            }
+        }
+        guard HDR10PlusHTTPRangeSource.sameOrigin(url, url), !Task.isCancelled else { return nil }
+        let limits = HDR10PlusProbeLimits(networkBytes: prefixLength, rangeBytes: prefixLength,
+                                          requestTimeout: 0.75, wallTimeout: 0.75)
+        let budget = HDR10PlusProbeBudget(limits: limits)
+        let http = HDR10PlusHTTPRangeSource(url: url, budget: budget)
+        let bytes = await PlozzigenStreamProbeExecutor.runBoundedProbe(
+            reader: HDR10PlusAVIOReader(source: http, budget: budget), limits: limits, budget: budget
+        ) { _, _, _ in
+            guard let prefix = http.read(at: 0, count: prefixLength) else {
+                throw URLError(.cannotLoadFromNetwork)
+            }
+            return prefix
+        }
+        return bytes.flatMap(MatroskaPicture.init(prefix:))
+    }
+}
 
 public enum PlozzigenMatroskaTitle {
     public static func read(from url: URL) async -> String? {

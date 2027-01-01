@@ -16,9 +16,13 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             return UIViewController()
         }
         engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
-        let player = PlayerInputViewController(engine: engine, model: PlayerControlsModel(), actions: PlayerActions())
-        let model = LiveSubtitleModel()
         let environment = ProcessInfo.processInfo.environment
+        let controls = PlayerControlsModel()
+        if environment["PLOZZ_SYNC_AUTO_CROP"] == "1" {
+            controls.videoZoom.settings = .init(mode: .picture)
+        }
+        let player = PlayerInputViewController(engine: engine, model: controls, actions: PlayerActions())
+        let model = LiveSubtitleModel()
         model.isHDR = environment["PLOZZ_SYNC_HDR"] == "1"
         model.style.followsSystemStyle = environment["PLOZZ_SYNC_SYSTEM_STYLE"] == "1"
         model.beginLiveFeed()

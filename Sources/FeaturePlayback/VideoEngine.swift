@@ -211,6 +211,7 @@ public protocol VideoEngine: AnyObject {
     var probedSourceFacts: EngineProbedSourceFacts? { get }
 
     var videoAspectRatio: Double? { get }
+    var croppedSurfaceAspectRatio: Double? { get }
 
     // MARK: Tracks
 
@@ -317,6 +318,7 @@ public extension VideoEngine {
 
     var bufferedPosition: TimeInterval { 0 }
 
+    var croppedSurfaceAspectRatio: Double? { nil }
     var videoAspectRatio: Double? {
         guard let width = probedSourceFacts?.videoWidth,
               let height = probedSourceFacts?.videoHeight,

@@ -152,6 +152,14 @@ positioned text, bitmap and native clears on their original timestamps.
 Run the [first-generation 4K gate](../../docs/physical-device-checks.md#apple-tv-4k-subtitle-gate)
 before drawing conclusions from simulator timing.
 
+For private simulator checks, pass `TEST_RUNNER_PLOZZ_MARKED_ASS` (local
+zero-based 23.976 fps marked MKV) and `TEST_RUNNER_PLOZZ_MARKED_TIMES`
+(comma-separated source picture PTS in seconds) to
+`NativeSubtitlePresentationTests/testLocalMarkedASSAtPictureBoundaries`.
+It saves the paused subtitle planes, not composite playback timing.
+`VideoZoomPresentationTests/testLocalMatroskaApertureAcrossZoomAndReload`
+uses `TEST_RUNNER_PLOZZ_CROP_MKV` for a square-pixel file with crop flags.
+
 Keep the output when reselecting the active track. On a switch, remove the
 old output before registering its replacement. Overlapping registrations
 can lose paused cues. For an active embedded `tx3g` track, deselect and yield

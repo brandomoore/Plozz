@@ -65,6 +65,43 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         XCTAssertTrue(surface.layer.sublayers?.isEmpty ?? true)
     }
 
+    func testLateArtworkReplacesBlankWhenPausedOneMediaTickBeforePicturePTS() async throws {
+        let window = try await mount(NativeVideoEngine(startsMuted: true), subtitles: LiveSubtitleModel())
+        defer { window.isHidden = true; window.rootViewController = nil }
+        var clock: CMTimebase?
+        XCTAssertEqual(CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(),
+                                                       timebaseOut: &clock), noErr)
+        let held = try XCTUnwrap(clock)
+        let pts = CMTime(value: 1_756_710, timescale: 90_000)
+        let tick = CMTime(value: 1, timescale: 90_000)
+        XCTAssertEqual(CMTimebaseSetTime(held, time: pts - tick), noErr)
+        let view = ScheduledASSArtworkView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        view.bitmapLayout = .init(style: .default, videoRect: nil, activePictureRect: nil,
+                                  sourceAspectRatio: nil, controls: [])
+        window.addSubview(view)
+        view.display([], at: pts.seconds - 0.005, clock: .software(held))
+        let layer = try XCTUnwrap(view.layer.sublayers?.compactMap { $0 as? AVSampleBufferDisplayLayer }.first)
+        func painted() -> Bool? {
+            guard let buffer = layer.sampleBufferRenderer.displayedPixelBuffer(),
+                  CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            return CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self)[3] == 255
+        }
+        try await waitUntil { painted() == false }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { ctx in
+            ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let sign = SubtitleImage(cgImage: try XCTUnwrap(image.cgImage),
+                                 normalizedRect: CGRect(x: 0, y: 0, width: 1, height: 1))
+        view.display([.init(id: 1, start: 0, end: 30, body: .image(sign))], at: pts.seconds, clock: .software(held))
+        try await waitUntil { painted() == true }
+        view.display([], at: pts.seconds + 0.04, clock: .software(held))
+        try await waitUntil { layer.sampleBufferRenderer.status == .rendering }
+        XCTAssertEqual(painted(), true)
+        XCTAssertEqual(CMTimebaseSetTime(held, time: pts + CMTime(value: 1, timescale: 24)), noErr)
+        try await waitUntil { painted() == false }
+    }
+
     func testScheduledASSFollowsThePictureAcrossPauseOffReselectionAndSeek() async throws {
         let engine = try PlozzigenVideoEngine()
         engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
@@ -78,13 +115,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         let track = try XCTUnwrap(engine.subtitleTracks.first { $0.codec == "ass" })
         engine.selectSubtitleTrack(track)
         engine.play()
-        func artwork(in view: UIView) -> ScheduledASSArtworkView? {
-            if let view = view as? ScheduledASSArtworkView { return view }
-            for child in view.subviews {
-                if let found = artwork(in: child) { return found }
-            }
-            return nil
-        }
         try await waitUntil { artwork(in: window) != nil && model.videoRect != nil }
         let view = try XCTUnwrap(artwork(in: window))
         func marker() -> Bool? {
@@ -120,6 +150,72 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         await engine.seek(to: 3.25)
         try await waitUntil { abs(engine.subtitlePresentationTime - 3.25) < 0.1 && marker() == true }
         XCTAssertTrue(engine.isPaused)
+    }
+
+    private func artwork(in view: UIView) -> ScheduledASSArtworkView? {
+        if let view = view as? ScheduledASSArtworkView { return view }
+        for child in view.subviews {
+            if let found = artwork(in: child) { return found }
+        }
+        return nil
+    }
+
+    func testLocalMarkedASSAtPictureBoundaries() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["PLOZZ_MARKED_ASS"], let points = env["PLOZZ_MARKED_TIMES"] else {
+            throw XCTSkip("Supply a private 23.976 fps marked clip and source picture times.")
+        }
+        let times = try points.split(separator: ",").map { try XCTUnwrap(Double($0)) }
+        guard !times.isEmpty, times.allSatisfy({ $0.isFinite && (0...75).contains($0) }) else {
+            return XCTFail("Use source picture times from a short marked clip.")
+        }
+        let engine = try PlozzigenVideoEngine()
+        engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
+        let model = LiveSubtitleModel()
+        model.beginLiveFeed()
+        engine.onSubtitleCues = { model.updateLiveCues($0) }
+        let window = try await mount(engine, subtitles: model)
+        defer { engine.onSubtitleCues = nil; engine.stop(); window.isHidden = true; window.rootViewController = nil }
+        let source = PlaybackRequest(item: MediaItem(id: "marked", title: "Fixture", kind: .movie),
+                                     streamURL: URL(fileURLWithPath: path))
+        await engine.load(request: source, startPosition: 0)
+        try await waitUntil(timeout: 30) { engine.isPlaybackPositionReady && !engine.subtitleTracks.isEmpty }
+        engine.selectSubtitleTrack(try XCTUnwrap(engine.subtitleTracks.first { $0.codec == "ass" }))
+        engine.play()
+        try await waitUntil { engine.subtitlePresentationTime > 0.5 }
+        engine.pause()
+        let context = CIContext()
+        for time in times {
+            let frame = Int((time * 24_000 / 1001).rounded())
+            await engine.seek(to: max(0, time - 0.005), kind: .exact)
+            try await waitUntil { engine.isPlaybackPositionReady && model.videoRect != nil &&
+                abs(engine.subtitlePresentationTime - time) < 0.002 }
+            let view = try XCTUnwrap(artwork(in: window))
+            func matchingPlane() -> CVPixelBuffer? {
+                guard let layer = view.layer.sublayers?.compactMap({ $0 as? AVSampleBufferDisplayLayer }).first,
+                      let pixels = layer.sampleBufferRenderer.displayedPixelBuffer(),
+                      let video = model.videoRect, !view.bounds.isEmpty else { return nil }
+                let sx = CGFloat(CVPixelBufferGetWidth(pixels)) / view.bounds.width
+                let sy = CGFloat(CVPixelBufferGetHeight(pixels)) / view.bounds.height
+                let x = Int((video.minX + video.width * CGFloat((frame % 28 + 1) * 64 + 24) / 1920) * sx)
+                let y = Int((video.minY + video.height * 36 / 1080) * sy)
+                guard (0..<CVPixelBufferGetWidth(pixels)).contains(x), (0..<CVPixelBufferGetHeight(pixels)).contains(y),
+                      CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_32BGRA,
+                      CVPixelBufferLockBaseAddress(pixels, .readOnly) == kCVReturnSuccess else { return nil }
+                defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+                guard let bytes = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+                let i = y * CVPixelBufferGetBytesPerRow(pixels) + x * 4
+                return bytes[i + 1] > 160 && bytes[i] < 80 && bytes[i + 2] < 80 ? pixels : nil
+            }
+            try await waitUntil(timeout: 3, detail: "Missing ASS at paused frame \(frame)") { matchingPlane() != nil }
+            XCTAssertEqual(engine.subtitlePresentationTime, time, accuracy: 0.002)
+            let rendered = CIImage(cvPixelBuffer: try XCTUnwrap(matchingPlane()))
+            let image = try XCTUnwrap(context.createCGImage(rendered, from: rendered.extent))
+            let evidence = XCTAttachment(image: UIImage(cgImage: image))
+            evidence.name = "Subtitle plane frame \(frame)"
+            evidence.lifetime = .keepAlways
+            add(evidence)
+        }
     }
 
     func testEmbeddedMP4CaptionsRecoverAfterOffAndPausedReselection() async throws {

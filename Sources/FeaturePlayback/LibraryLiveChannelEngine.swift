@@ -600,6 +600,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     }
     #endif
     public var videoAspectRatio: Double? { underlyingEngine.videoAspectRatio }
+    public var croppedSurfaceAspectRatio: Double? { underlyingEngine.croppedSurfaceAspectRatio }
     public var audioTracks: [MediaTrack] { underlyingEngine.audioTracks }
     public var subtitleTracks: [MediaTrack] { underlyingEngine.subtitleTracks }
     public var currentAudioTrackID: Int? { underlyingEngine.currentAudioTrackID }

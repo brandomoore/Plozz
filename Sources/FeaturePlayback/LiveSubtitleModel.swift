@@ -342,7 +342,13 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
             reset()
             self.clock = clock
         }
-        let start = max(AVCoreAnimationBeginTimeAtZero, itemTime)
+        var start = max(AVCoreAnimationBeginTimeAtZero, itemTime)
+        if case .software(let timebase) = clock, CMTimebaseGetRate(timebase) == 0 {
+            let held = clock.seconds
+            if held >= 0, start > held, start - held <= 1 / 90_000.0 + 1e-9 {
+                start = max(AVCoreAnimationBeginTimeAtZero, held)
+            }
+        }
         if let last = frames.last, last.start >= start { flushSamples() }
         while let last = frames.last, last.start >= start {
             frames.removeLast()

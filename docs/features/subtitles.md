@@ -54,7 +54,9 @@ the original timing. Choose **Off** and replay again: the line should be gone.
 
 - **Authored ASS:** Choose a sign that changes at a hard cut and a moving
   karaoke line. Keep source formatting. When something passes in front of
-  the sign, look for lettering or a mask covering it. Compare placement, sharpness and
+  the sign, look for lettering or a mask covering it. Pause and seek to
+  the first translated picture. Check that the sign appears without resuming.
+  Compare placement, sharpness and
   the first and last visible pictures with the
   [Apple TV frame probe](../physical-device-checks.md#frame-by-frame-subtitles).
 - **HDR dialogue:** Check that an embedded SRT line stays visible through

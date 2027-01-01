@@ -595,6 +595,27 @@ final class PlayerVideoZoomTests: XCTestCase {
         ).isEmpty)
     }
 
+    func testSourceApertureClipsTheLayerBeforeZoomAndDoesNotLeakIntoTheNextFile() throws {
+        let engine = ZoomVideoEngine()
+        engine.croppedSurfaceAspectRatio = 16 / 9
+        engine.videoAspectRatio = 1920 / 814.0
+        let host = VideoPresentationView(frame: television)
+        host.attach(engine)
+        for mode in [PlayerVideoZoom.Mode.fit, .picture] {
+            host.update(zoom: .init(mode: mode))
+            let visible = CGRect(x: 0, y: 133, width: 1920, height: 814)
+            assertRect(engine.output.frame, equals: visible)
+            assertRect(try XCTUnwrap(host.videoRect), equals: visible)
+        }
+        host.update(zoom: .init(mode: .fill))
+        XCTAssertEqual(engine.output.frame.height, 1080, accuracy: 0.01)
+        XCTAssertEqual(engine.output.frame.width, 1920 * 1080 / 814.0, accuracy: 0.01)
+        engine.croppedSurfaceAspectRatio = nil
+        engine.videoAspectRatio = 16 / 9
+        host.update(zoom: .init(mode: .fit))
+        XCTAssertEqual(engine.output.frame, television)
+    }
+
     func testVideoSurfaceChangesWithoutResizingOverlaysOrRestartingTheEngine() throws {
         let engine = ZoomVideoEngine()
         let parent = UIView(frame: television)
@@ -675,6 +696,7 @@ final class PlayerVideoZoomTests: XCTestCase {
 
 @MainActor
 private final class ZoomVideoEngine: VideoEngine {
+    var croppedSurfaceAspectRatio: Double?
     let output = UIView()
     var videoAspectRatio: Double? = 4 / 3
     var surfaceRequests = 0

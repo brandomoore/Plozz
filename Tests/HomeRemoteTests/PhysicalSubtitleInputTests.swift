@@ -14,6 +14,7 @@ final class PhysicalSubtitleInputTests: XCTestCase {
         app.launchEnvironment["PLOZZ_SYNC_STREAM"] = address
         app.launchEnvironment["PLOZZ_SYNC_SCREENS"] = "1"
         app.launchEnvironment["PLOZZ_SYNC_HDR"] = env["PLOZZ_SYNC_HDR"]
+        app.launchEnvironment["PLOZZ_SYNC_AUTO_CROP"] = env["PLOZZ_SYNC_AUTO_CROP"]
         app.launchEnvironment["PLOZZ_SYNC_RATE"] = env["PLOZZ_SYNC_RATE"]
         app.launch()
         defer { app.terminate() }

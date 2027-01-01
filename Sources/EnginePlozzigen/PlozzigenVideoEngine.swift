@@ -147,7 +147,43 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         return sourceRange(for: engine.sourceVideoFormat)
     }
 
+    private var matroskaPicture: MatroskaPicture?
+    var videoAperture: CGRect? { matroskaPicture?.area }
+
+    public var croppedSurfaceAspectRatio: Double? {
+        guard let picture = matroskaPicture else { return nil }
+        let size = engine.softwareDisplaySize ?? engine.currentAVPlayer?.currentItem?.presentationSize
+        if let size, size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite {
+            let plane = size.width / size.height
+            return engine.fillPictureArea == nil ? plane : plane * picture.area.width / picture.area.height
+        }
+        return videoAspectRatio
+    }
+
+    private func applyMatroskaPicture(_ picture: MatroskaPicture?) {
+        guard let picture, picture.size.width == CGFloat(engine.sourceVideoWidth),
+              picture.size.height == CGFloat(engine.sourceVideoHeight),
+              engine.sourceContainerFormat?.contains("matroska") == true else { return }
+        matroskaPicture = picture
+        let nativeSDR = engine.videoRoute == .loopback && engine.sourceVideoFormat == .sdr
+        let area = picture.area
+        let padding = (1 - area.width) * picture.size.width <= 16.001 &&
+            (1 - area.height) * picture.size.height <= 16.001
+        if !nativeSDR && !(engine.videoRoute == .loopback && padding) {
+            engine.setFillPictureArea(area, scaling: .fit)
+        }
+    }
+
+    private func clearMatroskaPicture() {
+        guard videoAperture != nil else { return }
+        matroskaPicture = nil
+        engine.setFillPictureArea(nil)
+    }
+
     public var videoAspectRatio: Double? {
+        if let matroskaPicture {
+            return matroskaPicture.aspectRatio(pixelAspect: engine.sourceVideoPixelAspectRatio)
+        }
         if let size = engine.softwareDisplaySize ?? engine.currentAVPlayer?.currentItem?.presentationSize,
            size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 {
             return Double(size.width / size.height)
@@ -178,7 +214,20 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             }
         }
         #endif
-        return VideoActivePictureState(engineState: state)
+        let sampled = VideoActivePictureState(engineState: state)
+        guard let area = videoAperture, let aspect = videoAspectRatio, let surface = croppedSurfaceAspectRatio,
+              case .measured(let rect, let size) = sampled, size.height > 0 else { return sampled }
+        let display = CGSize(width: size.height * aspect, height: size.height)
+        if abs(size.width / size.height - surface) < 0.01 {
+            return .measured(normalizedRect: rect, displaySize: display)
+        }
+        guard abs(size.width / size.height - surface * area.height / area.width) < 0.01 else { return sampled }
+        let inside = rect.intersection(area)
+        guard !inside.isNull, !inside.isEmpty else { return .unavailable }
+        return .measured(normalizedRect: CGRect(
+            x: (inside.minX - area.minX) / area.width, y: (inside.minY - area.minY) / area.height,
+            width: inside.width / area.width, height: inside.height / area.height
+        ), displaySize: display)
     }
 
     public func stopActivePictureAnalysis() { engine.stopActivePictureAnalysis() }
@@ -784,6 +833,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         options.preferredSubtitleLanguages = request.preferredSubtitleLanguages
         let audioSourceStreamIndex = request.isTranscoding ? nil : request.preferredAudioTrackID.map(Int32.init)
 
+        var picture: MatroskaPicture?
         var stage = "audioSession"
         do {
             if request.discPlayback == .openMenu {
@@ -822,6 +872,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     options: options,
                     audioSourceStreamIndex: audioSourceStreamIndex
                 )
+                picture = reader.matroskaPicture
             } else if case .some(.networkDisc(let locator)) = request.playbackSource {
                 guard let networkFileResolver else {
                     throw MediaTransportError.unsupportedCapability("network-disc playback resolver")
@@ -990,6 +1041,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     guard outputLoadGeneration == outputGeneration, !Task.isCancelled else { return }
                 }
                 options.applyRemoteMatroskaStartup(for: request, url: url)
+                async let framing = MatroskaPicture.read(from: url, request: request)
                 let boundedProbe = PlozzigenRemoteProbePolicy.apply(to: &options, request: request, url: url)
                 if boundedProbe {
                     HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-file")
@@ -1015,6 +1067,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                         audioSourceStreamIndex: audioSourceStreamIndex
                     )
                 }
+                picture = await framing
             }
             // Aether can start playing before load returns. Use generation rather than
             // transient status to detect stop or replacement across the await.
@@ -1028,6 +1081,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 probeGeneration,
                 engineHasError: engineHasError
             ) else { return }
+            applyMatroskaPicture(picture)
             publishProbedSourceFacts(
                 format: engine.sourceVideoFormat,
                 generation: probeGeneration
@@ -1323,6 +1377,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginOutputLoad() async -> UUID? {
+        clearMatroskaPicture()
         openedGrant = nil
         preparingDiscResume = false
         resetVolumeBoost()
@@ -1864,6 +1919,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func stopEngine(resetDisplayCriteria: Bool) {
+        clearMatroskaPicture()
         networkFileOpening = nil
         networkFileFailure = nil
         resetVolumeBoost()

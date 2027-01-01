@@ -2,6 +2,7 @@
 import Foundation
 import XCTest
 import AetherEngine
+import EngineTransport
 @testable import EnginePlozzigen
 
 private final class FakeTransportByteSource: TransportByteSource, @unchecked Sendable {
@@ -1260,6 +1261,39 @@ final class TransportIOReaderReadAheadTests: XCTestCase {
 }
 
 final class TransportIOReaderTests: XCTestCase {
+    func testMatroskaCropUsesThePlaybackReadAndIgnoresNonVideoData() throws {
+        func element(_ id: [UInt8], _ payload: [UInt8]) -> [UInt8] {
+            id + [0x80 | UInt8(payload.count)] + payload
+        }
+        let header: [UInt8] = [0x1a, 0x45, 0xdf, 0xa3, 0x80, 0x18, 0x53, 0x80, 0x67, 0xff]
+        let geometry: [UInt8] = [0xb0, 0x82, 0x07, 0x80, 0xba, 0x82, 0x04, 0x38]
+        let crop: [UInt8] = [0x54, 0xbb, 0x81, 133, 0x54, 0xaa, 0x81, 133]
+        func movie(_ fields: [UInt8]) -> Data {
+            let audio = element([0xae], [0x83, 0x81, 2] + element([0x63, 0xa2], crop))
+            let video = element([0xae], [0x83, 0x81, 1] + element([0xe0], geometry + fields))
+            return Data(header + element([0x16, 0x54, 0xae, 0x6b], audio + video))
+        }
+        let bytes = movie(crop)
+        let source = CountingTransportByteSource(bytes)
+        let reader = TransportIOReader(source: source)
+        defer { reader.close() }
+        XCTAssertEqual(read(reader, count: bytes.count).data, bytes)
+        let picture = try XCTUnwrap(reader.matroskaPicture)
+        XCTAssertEqual(picture.size, CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(picture.area, CGRect(x: 0, y: 133 / 1080.0, width: 1, height: 814 / 1080.0))
+        XCTAssertEqual(source.readCount, 1)
+        let stale = try XCTUnwrap(MatroskaPicture(prefix: movie(crop + [
+            0x54, 0xb0, 0x82, 0x07, 0x80, 0x54, 0xba, 0x82, 0x04, 0x38
+        ])))
+        XCTAssertEqual(stale.aspectRatio(pixelAspect: 407 / 540), 1920 / 814, accuracy: 0.0001)
+        XCTAssertEqual(picture.aspectRatio(pixelAspect: 407 / 540), 16 / 9, accuracy: 0.0001)
+        XCTAssertNil(MatroskaPicture(prefix: movie([])))
+        XCTAssertNil(MatroskaPicture(prefix: movie([0x54, 0xbb, 0x82, 0xff, 0xff])))
+        for count in 0..<bytes.count {
+            XCTAssertNil(MatroskaPicture(prefix: bytes.prefix(count)))
+        }
+    }
+
     private let payload = Data((0..<256).map { UInt8($0) })
 
     func testSequentialReadAdvancesCursor() {

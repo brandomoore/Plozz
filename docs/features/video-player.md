@@ -92,7 +92,8 @@ On Apple TV, iPhone and iPad, look for these in-player controls:
 - **Audio:** Enhance Dialogue, Volume Boost and Audio Sync where supported.
 - **Zoom Mode** (**Zoom** on mobile): Normal, Crop, Stretch, Custom or
   Auto-crop black bars. Plozz remembers the choice per movie or series
-  for each device type.
+  for each device type. On direct MKV playback, Normal respects the file's
+  crop when available. Auto-crop looks for remaining bars inside that area.
 - **Ambient Mode** lights the black bars. **Upscaling** sharpens supported video.
 - [Circadian Mode](appearance.md#circadian-mode) changes the whole app,
   even after you leave the player.
@@ -140,6 +141,11 @@ On a Dolby Vision display, switch a Profile 7 movie to HDR10 and back.
 Check the display mode and playback position. With HDMI passthrough off,
 open an HDR10+ movie without native Dolby Vision before and after enabling
 conversion. Check the display's signal information, not just the file badge.
+
+Compare a direct MKV with and without top and bottom crop flags in Normal
+and Auto-crop. In landscape, check that the excluded rows disappear exactly
+once, faces retain their shape and subtitles follow the picture. Repeat with
+SDR and Dolby Vision. Return to the unflagged copy to check for a stale crop.
 
 With **Ask every time**, start a title with two versions while holding
 the device sideways. The chooser stays portrait on iPhone and follows
