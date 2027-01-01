@@ -68,6 +68,8 @@ public enum SettingsRoute: Hashable {
     case parentalPINSetup
     case parentalPIN
     case topShelf
+    case experimental
+    case sonos
     case servers
     case myLibraries
     case appearance
@@ -110,9 +112,9 @@ extension SettingsRoute {
         switch self {
         case .searchResult(let id):
             return SettingsSearchCatalog.entry(id: id).map {
-                $0.page == .subtitleStyle || $0.page == .liveSubtitleStyle || $0.page == .profileAppearance
+                $0.page == .subtitleStyle || $0.page == .liveSubtitleStyle || $0.page == .profileAppearance || $0.page == .sonos
             } == true
-        case .subtitleStyle, .profileAppearance, .profileLockSetup, .parentalPINSetup:
+        case .subtitleStyle, .profileAppearance, .profileLockSetup, .parentalPINSetup, .sonos:
             return true
         default:
             return false
@@ -126,7 +128,7 @@ extension SettingsRoute {
             guard let entry = SettingsSearchCatalog.entry(id: id) else { return .allowed }
             if entry.requiresAdultProfile { return .adultProfile }
             return entry.page.requiresParentalAuthorization && isParentalSealed ? .parentalPIN : .allowed
-        case .profile, .servers, .server, .parentalPIN, .topShelf, .searchScreen,
+        case .profile, .servers, .server, .parentalPIN, .topShelf, .experimental, .sonos, .searchScreen,
              .metadata, .metadataDiagnostics, .seerr, .seerUserPicker,
              .syncSetup, .syncTroubleshooting:
             return .adultProfile

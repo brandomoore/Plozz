@@ -1708,6 +1708,7 @@ struct MainTabView: View {
             audioPolicy: audioPolicyModel.resolvedPolicy(settings: playbackModel.settings),
             seriesTrackStore: seriesTrackStore,
             subtitleProfileID: activeProfile.id,
+            sonosNamespace: liveTVPreferencesNamespace,
             isKids: activeProfile.isKids,
             disabledLibraryKeys: homeVisibility.visibility.disabledKeys,
             versionPreferences: VersionPreferenceStore(namespace: liveTVPreferencesNamespace),

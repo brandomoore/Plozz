@@ -34,6 +34,7 @@ struct PlayerOptionsPanel: View {
     @State private var headerHeight: CGFloat = 0
     @State private var measuredFor: Category?
     @State private var syncControlHasReceivedFocus = false
+    @Environment(SonosPlaybackSession.self) private var sonos: SonosPlaybackSession?
     @State private var circadianEntrySlot: Int?
 
     init(
@@ -84,9 +85,10 @@ struct PlayerOptionsPanel: View {
             }
             .onChange(of: model.systemAudio.availableSettings) { _, _ in
                 guard category == .audio, audioScreen == .options else { return }
-                let rows = Self.audioRows(model: model, actions: actions)
-                if case let .row(id) = focus, !rows.contains(where: { $0.id == id }) {
-                    restoreFocus(rows.first.map { .row($0.id) } ?? .subBack)
+                let rows = Self.audioRows(model: model, actions: actions, hasSonos: sonos != nil)
+                let fallback: FocusSlot = sonos != nil ? .row(AudioPaneView.sonosSlot) : .subBack
+                if case let .row(id) = focus, id != AudioPaneView.sonosSlot, !rows.contains(where: { $0.id == id }) {
+                    restoreFocus(rows.first.map { .row($0.id) } ?? fallback)
                 } else if focus == .subBack, let first = rows.first {
                     restoreFocus(.row(first.id))
                 }
@@ -147,7 +149,8 @@ struct PlayerOptionsPanel: View {
         Self.preferredFocus(
             for: category, subtitleScreen: subtitleScreen, model: model,
             offersDualSubtitles: offersDualSubtitles, playbackScreen: playbackScreen,
-            zoomMode: videoZoom.settings.mode, audioScreen: audioScreen, additionalPlaybackRows: additionalPlaybackRows
+            zoomMode: videoZoom.settings.mode, audioScreen: audioScreen,
+            additionalPlaybackRows: additionalPlaybackRows, hasSonos: sonos != nil
         )
     }
 
@@ -157,7 +160,8 @@ struct PlayerOptionsPanel: View {
         playbackScreen: PlaybackScreen = .options,
         zoomMode: PlayerVideoZoom.Mode? = nil,
         audioScreen: AudioScreen = .options,
-        additionalPlaybackRows: [PlayerOptionsRowSpec] = []
+        additionalPlaybackRows: [PlayerOptionsRowSpec] = [],
+        hasSonos: Bool = false
     ) -> FocusSlot? {
         let subtitleScreen = model.subtitleStyleAdjustable ? subtitleScreen : availableSubtitleScreen(
             subtitleScreen, model: model, offersDualSubtitles: offersDualSubtitles
@@ -216,10 +220,13 @@ struct PlayerOptionsPanel: View {
             if audioScreen == .dialogue {
                 return dialogueRows(model: model).first(where: \.isSelected).map { .row($0.id) } ?? .subBack
             }
-            return audioRows(model: model, actions: PlayerOptionsActions()).isEmpty
-                ? .subBack : .row(selectedRowIndex(for: panel, model: model))
+            let rows = audioRows(model: model, actions: PlayerOptionsActions(), hasSonos: hasSonos)
+            if rows.isEmpty {
+                return hasSonos ? .row(AudioPaneView.sonosSlot) : .subBack
+            }
+            return .row(selectedRowIndex(for: panel, model: model, hasSonos: hasSonos))
             #else
-            return .row(selectedRowIndex(for: panel, model: model))
+            return .row(selectedRowIndex(for: panel, model: model, hasSonos: hasSonos))
             #endif
         case .version:
             return .row(selectedRowIndex(for: panel, model: model))
@@ -620,14 +627,14 @@ struct PlayerOptionsPanel: View {
                 )
                 .padding(.horizontal, 14)
             } else {
-                let rows = Self.audioRows(model: model, actions: actions, openDialogue: { openAudioScreen(.dialogue) })
+                let rows = Self.audioRows(model: model, actions: actions, hasSonos: sonos != nil, openDialogue: { openAudioScreen(.dialogue) })
                 PlayerOptionsInputScope(
                     screen: audioScreen, rows: rows.compactMap(\.submenu), focus: $focus,
                     content: AudioPaneView(rows: rows, palette: palette, focus: $focus, close: close)
                 )
             }
             #else
-            AudioPaneView(rows: Self.audioRows(model: model, actions: actions), palette: palette, focus: $focus, close: close)
+            AudioPaneView(rows: Self.audioRows(model: model, actions: actions, hasSonos: sonos != nil), palette: palette, focus: $focus, close: close)
             #endif
         }
     }
@@ -714,7 +721,9 @@ struct PlayerOptionsPanel: View {
     }
 
     static func audioRows(
-        model: PlayerControlsModel, actions: PlayerOptionsActions, openDialogue: @escaping () -> Void = {}
+        model: PlayerControlsModel, actions: PlayerOptionsActions,
+        hasSonos: Bool = false,
+        openDialogue: @escaping () -> Void = {}
     ) -> [TrackRow] {
         var rows: [TrackRow] = []
         var index = 0
@@ -747,6 +756,7 @@ struct PlayerOptionsPanel: View {
         let audio = model.systemAudio
         var adjustments: [TrackRow] = []
         for setting in audio.availableSettings {
+            if hasSonos, setting == .reduceLoudSounds { continue }
             let enabled = audio.values[setting] == true
             let submenu: PlayerOptionsRowSpec? = setting == .enhanceDialogue
                 ? audio.dialogueLevel.map { level in
@@ -820,7 +830,7 @@ struct PlayerOptionsPanel: View {
         }
     }
 
-    static func selectedRowIndex(for category: Category, model: PlayerControlsModel) -> Int {
+    static func selectedRowIndex(for category: Category, model: PlayerControlsModel, hasSonos: Bool = false) -> Int {
         let actions = PlayerOptionsActions()
         switch category {
         case .version:
@@ -828,7 +838,7 @@ struct PlayerOptionsPanel: View {
         case .subtitles:
             return subtitleRows(model: model, actions: actions).first(where: { $0.isSelected })?.id ?? 0
         case .audio:
-            let rows = audioRows(model: model, actions: actions)
+            let rows = audioRows(model: model, actions: actions, hasSonos: hasSonos)
             return rows.first(where: { !$0.isToggle && $0.isSelected })?.id ?? rows.first?.id ?? 0
         case .playback:
             return PlaybackOptionsPane.rows(model: model, zoom: model.videoZoom, actions: actions, openScreen: { _ in }).first?.slot ?? 0

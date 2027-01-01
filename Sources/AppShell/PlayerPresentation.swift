@@ -36,6 +36,9 @@ struct PlayerPresentation: View {
     let prepareVersion: (PlaybackVersionChoiceModel, MediaItem) async throws -> MediaItem
     let versionAuthorizationScope: [String]
     let playbackSettings: PlaybackSettings
+    let sonosNamespace: String?
+    let isKids: Bool
+    @State private var sonos = SonosPlaybackHolder()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.externalPlaybackContext) private var externalContext
     @State private var versionChoice = PlaybackVersionChoiceModel()
@@ -61,7 +64,9 @@ struct PlayerPresentation: View {
         versionPreferences: any VersionPreferenceStoring,
         prepareVersion: @escaping (PlaybackVersionChoiceModel, MediaItem) async throws -> MediaItem,
         versionAuthorizationScope: [String],
-        playbackSettings: PlaybackSettings = .default
+        playbackSettings: PlaybackSettings = .default,
+        sonosNamespace: String? = nil,
+        isKids: Bool = false
     ) {
         self.playPreviews = playPreviews
         self.make = make
@@ -72,6 +77,8 @@ struct PlayerPresentation: View {
         self.prepareVersion = prepareVersion
         self.versionAuthorizationScope = versionAuthorizationScope
         self.playbackSettings = playbackSettings
+        self.sonosNamespace = sonosNamespace
+        self.isKids = isKids
         self._activeRequest = State(initialValue: request)
     }
 
@@ -79,19 +86,37 @@ struct PlayerPresentation: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let clip = cinema.player {
-                PlayerView(viewModel: clip, showDiagnostics: showDiagnostics, themePalette: themePalette,
-                           showsLoadingOverlay: false)
-                    .id(ObjectIdentifier(clip))
+                PlayerView(
+                    viewModel: clip,
+                    showDiagnostics: showDiagnostics,
+                    themePalette: themePalette,
+                    showsLoadingOverlay: false,
+                    sonos: sonos,
+                    sonosNamespace: sonosNamespace,
+                    isKidsProfile: isKids
+                )
+                .id(ObjectIdentifier(clip))
             } else if let viewModel {
                 PlayerView(
                     viewModel: viewModel,
                     showDiagnostics: showDiagnostics,
                     themePalette: themePalette,
-                    showsLoadingOverlay: false
+                    showsLoadingOverlay: false,
+                    sonos: sonos,
+                    sonosNamespace: sonosNamespace,
+                    isKidsProfile: isKids
                 )
                 .id(activeRequest.traceID)
             }
         }
+        .sonosPlayback(
+            sonos,
+            kind: SonosPlaybackStart.profileKind(for: activeRequest.item.kind),
+            namespace: sonosNamespace,
+            isKids: isKids,
+            transportVisible: false,
+            hostsToast: false
+        )
         .overlay {
             if versionChoice.prompt == nil, !versionChoiceFailed {
                 let player = cinema.player ?? viewModel

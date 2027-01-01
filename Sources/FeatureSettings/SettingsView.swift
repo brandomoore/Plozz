@@ -559,6 +559,7 @@ public struct SettingsView: View {
                            value: nil,
                            route: .metadata)
                 }
+                sectionRow("Experimental", icon: "flask", route: .experimental)
             }
             .padding(SettingsFormMetrics.groupInset)
         }
@@ -834,6 +835,8 @@ public struct SettingsView: View {
         case .trackers, .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist, .lastfm:
             authorizedDestination(for: .integrations)
         case .topShelf: authorizedDestination(for: .topShelf)
+        case .experimental: authorizedDestination(for: .experimental)
+        case .sonos: authorizedDestination(for: .sonos)
         case .profiles: authorizedDestination(for: .profile)
         case .profileAppearance: authorizedDestination(for: .profileAppearance(profileID: activeProfile.id))
         case .profileSettings: authorizedDestination(for: .profileSettings(profileID: activeProfile.id))
@@ -929,6 +932,10 @@ public struct SettingsView: View {
             ParentalPINDetailView(context: context)
         case .topShelf:
             TopShelfSettingsView(model: .shared)
+        case .experimental:
+            ExperimentalSettingsView()
+        case .sonos:
+            SonosSettingsEntry(namespace: liveTVPreferencesNamespace)
         case let .profileSettings(profileID):
             ProfileSettingsDetailView(context: context, profileID: profileID, syncEnabled: syncEnabled)
         case .myLibraries:

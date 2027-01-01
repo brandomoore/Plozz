@@ -932,6 +932,12 @@ public struct RootView: View {
                             appState.profileFlow.consumeSettingsEntry(for: appState.profilesModel.activeProfileID)
                         }
                     )
+                    .sonosVolumeOverlay(
+                        namespace: appState.profilesModel.activeNamespace,
+                        isEnabled: appState.isActiveProfileAuthorized
+                            && !appState.profilesModel.activeProfile.isKids
+                            && !appState.profileFlow.isForegroundLocked
+                    )
                     .id(rootScopeIdentity)
                     .transition(.opacity)
                     }

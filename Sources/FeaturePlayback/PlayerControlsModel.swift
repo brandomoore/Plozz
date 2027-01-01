@@ -61,6 +61,7 @@ public struct PlayerTrackOption: Identifiable, Hashable, Sendable {
     public var nativeTitle: String
     public var isSelected: Bool
     public var isExternal: Bool
+    public var badges: [MediaBadge] = []
 
     public init(id: Int, title: Text, isSelected: Bool, isExternal: Bool = false, nativeTitle: String? = nil) {
         self.id = id
@@ -76,6 +77,7 @@ public struct PlayerTrackOption: Identifiable, Hashable, Sendable {
             && lhs.nativeTitle == rhs.nativeTitle
             && lhs.isSelected == rhs.isSelected
             && lhs.isExternal == rhs.isExternal
+            && lhs.badges == rhs.badges
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -83,6 +85,7 @@ public struct PlayerTrackOption: Identifiable, Hashable, Sendable {
         hasher.combine(nativeTitle)
         hasher.combine(isSelected)
         hasher.combine(isExternal)
+        hasher.combine(badges)
     }
 }
 

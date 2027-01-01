@@ -302,6 +302,12 @@ extension SettingsSearchCatalog {
               keywords: "diagnostics privacy logs errors performance troubleshooting"),
         .init("release-notes-startup", page: .releaseNotes, title: "Show release notes on startup",
               keywords: "what is new changelog updates startup new versions"),
+        .init("experimental-sonos", page: .experimental, title: .verbatim("Sonos"),
+              keywords: "experimental sonos speaker soundbar volume overlay night mode sound profiles home theater",
+              platform: .television, requiresAdultProfile: true),
+        .init("sonos-sound-profiles", page: .sonos, title: "Sound profiles",
+              keywords: "sonos speaker soundbar volume overlay night mode speech enhancement sub surround bass treble",
+              platform: .television, requiresAdultProfile: true),
     ] + RatingSource.allCases.map { source in
         .init("rating-source-\(source.rawValue)", page: .detailRatingSources,
               title: .verbatim(source.displayName),
