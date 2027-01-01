@@ -186,7 +186,7 @@ public final class LiveTVChannelScanCoordinator {
     public private(set) var resultsRevision = 0
     public var isScanning: Bool { progress.map { !$0.isFinished && !$0.isCancelled } ?? false }
 
-    @ObservationIgnored private let store: any LiveTVChannelHealthStoring
+    @ObservationIgnored let store: any LiveTVChannelHealthStoring
     @ObservationIgnored private let writer: LiveTVChannelHealthWriter
     @ObservationIgnored private let probe: any LiveTVChannelProbing
     @ObservationIgnored private let limits: LiveTVChannelScanLimits
@@ -234,6 +234,18 @@ public final class LiveTVChannelScanCoordinator {
         let profileID: String
         let sources: [String: LiveTVChannelScanSource]
         let healthIdentities: [String: [String: LiveTVChannelHealthIdentity]]
+        var records: Result<[LiveTVChannelHealthIdentity: LiveTVChannelHealthRecord], any Error>?
+    }
+
+    nonisolated static func loadRecords(
+        from store: any LiveTVChannelHealthStoring
+    ) -> Result<[LiveTVChannelHealthIdentity: LiveTVChannelHealthRecord], any Error> {
+        Result {
+            let saved = try store.load()
+            let records = Dictionary(saved.map { ($0.identity, $0) }, uniquingKeysWith: { first, _ in first })
+            guard records.count == saved.count else { throw LiveTVChannelScanError.healthLoadFailed }
+            return records
+        }
     }
 
     nonisolated static func prepareCatalog(
@@ -284,11 +296,7 @@ public final class LiveTVChannelScanCoordinator {
         sourceIDs = Set(newSources.keys)
         scanHiddenChannelIDs = []
         do {
-            let saved = try store.load()
-            guard Set(saved.map(\.identity)).count == saved.count else {
-                throw LiveTVChannelScanError.healthLoadFailed
-            }
-            records = Dictionary(uniqueKeysWithValues: saved.map { ($0.identity, $0) })
+            records = try (prepared.records ?? Self.loadRecords(from: store)).get()
             savedChanges = changes
             loaded = true
             issue = nil
