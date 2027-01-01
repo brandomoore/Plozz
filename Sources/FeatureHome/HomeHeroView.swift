@@ -1699,36 +1699,33 @@ struct HomeHeroView: View {
         Capsule()
             .fill(dotTint.opacity(0.28))
             .overlay(alignment: .leading) {
-                activeDotFill(active: active, trackWidth: Self.activeDotWidth, height: Self.dotSize)
+                if active {
+                    let state = activeDotGaugeState
+                    HomeHeroPagingFill(
+                        fraction: state.fraction,
+                        remaining: state.remaining,
+                        trackWidth: Self.activeDotWidth,
+                        height: Self.dotSize,
+                        tint: colorScheme == .light ? .black : .white,
+                        rampKey: "\(index)-\(slideToken)-\(runEpoch)-\(settings.autoAdvance)-\(settings.autoAdvanceSeconds)-\(state.remaining != nil)"
+                    )
+                }
             }
             .frame(width: active ? Self.activeDotWidth : Self.dotSize * scale, height: Self.dotSize * scale)
             .clipShape(Capsule())
             .frame(width: active ? Self.activeDotWidth : Self.dotSize, height: Self.dotSize)
     }
 
-    private func activeDotFill(active: Bool, trackWidth: CGFloat, height: CGFloat) -> some View {
-        TimelineView(.animation(
-            minimumInterval: HeroPagingIndicatorMetrics.fillUpdateInterval(
-                dwellSeconds: Double(settings.autoAdvanceSeconds)
-            ),
-            paused: !active || !settings.autoAdvance || pausedAt != nil
-        )) { timeline in
-            Capsule()
-                .fill(dotTint)
-                .frame(
-                    width: brightFillWidth(active: active, trackWidth: trackWidth, height: height, now: timeline.date),
-                    height: height
-                )
-        }
-    }
-
-    private func brightFillWidth(active: Bool, trackWidth: CGFloat, height: CGFloat, now: Date) -> CGFloat {
-        guard active else { return 0 }
-        guard settings.autoAdvance else { return trackWidth }
+    private var activeDotGaugeState: (fraction: CGFloat, remaining: TimeInterval?) {
+        guard settings.autoAdvance else { return (1, nil) }
         let duration = max(1, Double(settings.autoAdvanceSeconds))
-        let reference = pausedAt ?? now
-        let progress = min(1, max(0, reference.timeIntervalSince(dwellStart) / duration))
-        return height + (trackWidth - height) * progress
+        let effectivePausedAt = pausedAt ?? trailerPausedAt
+            ?? (isFrontmost && scenePhase == .active && !pausedForRows && !trailerController.isFullScreen ? nil : Date())
+        let reference = effectivePausedAt ?? Date()
+        let elapsed = max(0, reference.timeIntervalSince(dwellStart))
+        let fraction = CGFloat(min(1, elapsed / duration))
+        let remaining: TimeInterval? = effectivePausedAt == nil ? max(0, duration - elapsed) : nil
+        return (fraction, remaining)
     }
 
     private enum HeroButton: Hashable {
@@ -1799,6 +1796,45 @@ struct HeroScheduleBadge: View {
             .overlay { shape.stroke(Color.primary.opacity(0.16), lineWidth: textScale) }
             .contentTransition(.opacity)
             .accessibilityLabel(text)
+    }
+}
+
+private struct HomeHeroPagingFill: UIViewRepresentable {
+    let fraction: CGFloat
+    let remaining: TimeInterval?
+    let trackWidth: CGFloat
+    let height: CGFloat
+    let tint: UIColor
+    let rampKey: String
+
+    final class Coordinator {
+        let fill = CALayer()
+        var lastKey: String?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.layer.addSublayer(context.coordinator.fill)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        let fill = context.coordinator.fill
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.backgroundColor = tint.cgColor
+        HeroPagingGauge.prepare(fill, height: height, midY: height / 2)
+        CATransaction.commit()
+        guard context.coordinator.lastKey != rampKey else { return }
+        context.coordinator.lastKey = rampKey
+        if let remaining {
+            HeroPagingGauge.animate(fill, from: fraction, remaining: remaining, trackWidth: trackWidth, height: height)
+        } else {
+            HeroPagingGauge.setStatic(fill, fraction: fraction, trackWidth: trackWidth, height: height)
+        }
     }
 }
 #endif

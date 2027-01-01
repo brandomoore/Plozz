@@ -25,6 +25,7 @@ struct PlozziOSHomeHeroCarousel: View {
     @State private var dwellStart = Date()
     /// The gauge and countdown share dwellStart. Exclude trailer time even across task restarts.
     @State private var dwellTrailerSeconds = 0.0
+    @State private var trailerDwellPauseStart: Date?
     @State private var pointerActivity = HeroPointerActivity()
     /// Selection and the dwell clock can update on different passes.
     @State private var dwellItemID: String?
@@ -64,6 +65,18 @@ struct PlozziOSHomeHeroCarousel: View {
     let pullModel: PlozziOSHomeHeroPullModel
 
     @State private var schedules = HeroScheduleLines()
+
+    private var isTrailerShowingSelected: Bool {
+        selectedItemID.map { trailerController.isShowing($0) } ?? false
+    }
+
+    private var isTrackingTrailerDwellPause: Bool {
+        autoAdvance && isActive && !pointerActivity.isPaused && isTrailerShowingSelected
+    }
+
+    private var isAutoAdvancePaused: Bool {
+        pointerActivity.isPaused || isTrailerShowingSelected
+    }
 
     var body: some View {
         let style: HeroArtworkStyle = horizontalSizeClass == .compact
@@ -318,6 +331,7 @@ struct PlozziOSHomeHeroCarousel: View {
                 selectedItemID = current.id
                 dwellStart = .now
                 dwellTrailerSeconds = 0
+                trailerDwellPauseStart = nil
                 dwellItemID = current.id
                 return
             }
@@ -327,50 +341,47 @@ struct PlozziOSHomeHeroCarousel: View {
             selectedItemID = seated
             dwellStart = .now
             dwellTrailerSeconds = 0
+            trailerDwellPauseStart = nil
             dwellItemID = seated
+        }
+        .onChange(of: isTrackingTrailerDwellPause) { _, pausing in
+            if pausing {
+                if trailerDwellPauseStart == nil { trailerDwellPauseStart = .now }
+            } else if let started = trailerDwellPauseStart {
+                dwellTrailerSeconds += max(0, Date().timeIntervalSince(started))
+                trailerDwellPauseStart = nil
+            }
         }
         .task(
             id: PlozziOSHeroTimerID(
                 itemIDs: items.map(\.id),
+                selectedItemID: selectedItemID,
                 autoAdvance: autoAdvance && isActive,
-                seconds: autoAdvanceSeconds
+                seconds: autoAdvanceSeconds,
+                paused: isAutoAdvancePaused
             )
         ) {
-            guard autoAdvance, isActive, items.count > 1 else { return }
-            var countdownItemID = selectedItemID
-            while !Task.isCancelled {
+            guard autoAdvance, isActive, items.count > 1, !isAutoAdvancePaused else { return }
+            let elapsed = Date().timeIntervalSince(dwellStart) - dwellTrailerSeconds
+            let remaining = max(0, Double(autoAdvanceSeconds) - elapsed)
+            if remaining > 0 {
                 do {
-                    try await Task.sleep(for: .seconds(1))
+                    try await Task.sleep(for: .seconds(remaining))
                 } catch {
                     return
                 }
-                guard !Task.isCancelled else { return }
-                // Pointer time is removed on resume. Do not also count overlapping
-                // trailer time here, or the same pause would be subtracted twice.
-                if pointerActivity.isPaused { continue }
-                if countdownItemID != selectedItemID {
-                    countdownItemID = selectedItemID
-                    dwellTrailerSeconds = 0
-                }
-                if let selectedItemID,
-                   trailerController.isShowing(selectedItemID) {
-                    dwellTrailerSeconds += 1
-                    continue
-                }
-                let elapsed = Date().timeIntervalSince(dwellStart)
-                    - dwellTrailerSeconds
-                if elapsed >= Double(autoAdvanceSeconds) {
-                    page(forward: true, automatically: true)
-                    countdownItemID = selectedItemID
-                    dwellTrailerSeconds = 0
-                }
             }
+            guard !Task.isCancelled, !isAutoAdvancePaused else { return }
+            page(forward: true, automatically: true)
+            dwellTrailerSeconds = 0
+            trailerDwellPauseStart = nil
         }
         .onChange(of: isActive) { _, active in
             pointerActivity.reset()
             if active {
                 dwellStart = .now
                 dwellTrailerSeconds = 0
+                trailerDwellPauseStart = nil
             }
             installTrailerEndHandler()
         }
@@ -378,6 +389,7 @@ struct PlozziOSHomeHeroCarousel: View {
             dwellStart = .now
             pointerActivity.resetSlide(at: dwellStart)
             dwellTrailerSeconds = 0
+            trailerDwellPauseStart = nil
             dwellItemID = selectedItemID
             installTrailerEndHandler()
         }
@@ -1190,8 +1202,10 @@ private struct PlozziOSHeroPinnedIDs: Equatable {
 private struct PlozziOSHeroTimerID: Equatable {
     /// Paging captures the lineup. Restart when it changes, but preserve elapsed dwell time.
     let itemIDs: [String]
+    let selectedItemID: String?
     let autoAdvance: Bool
     let seconds: Int
+    let paused: Bool
 }
 
 @MainActor
