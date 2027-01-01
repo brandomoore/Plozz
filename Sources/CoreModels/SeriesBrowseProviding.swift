@@ -11,3 +11,7 @@ public protocol SeriesResumeProviding: Sendable {
 public protocol SeriesIdentityProviding: Sendable {
     func seriesProviderIDs(for seriesIDs: [String]) async throws -> [String: [String: String]]
 }
+
+public protocol SeriesScheduleMetadataProviding: MediaProvider {
+    func seriesScheduleItems(for seriesIDs: [String]) async throws -> [String: MediaItem]
+}

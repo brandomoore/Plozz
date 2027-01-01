@@ -440,7 +440,8 @@ public struct LiveChannelPlayerView: View {
                         engine: model.engine, zoom: zoom,
                         aspectRatio: model.videoAspectRatio,
                         subtitleViewport: liveSubtitleViewport,
-                        needsPictureSubtitles: model.selectedSubtitleID != nil && model.subtitles.style.positionReference == .picture,
+                        needsPictureSubtitles: !isCornerPreview && model.selectedSubtitleID != nil
+                            && model.subtitles.style.positionReference == .picture,
                         reflectionHeight: showsReflection ? previewReflectionHeight : 0,
                         topReflectionHeight: showsReflection ? previewTopReflectionHeight : 0,
                         leadingReflectionWidth: showsReflection ? previewLeadingReflectionWidth : 0,
@@ -463,7 +464,7 @@ public struct LiveChannelPlayerView: View {
 
                     if isMultiview, showsRadio { radioSurface }
 
-                    if sourceMatches, model.networkBlock == nil, !model.continuesExternally {
+                    if !isCornerPreview, sourceMatches, model.networkBlock == nil, !model.continuesExternally {
                         LiveChannelSubtitleSurface(model: model, viewport: liveSubtitleViewport, zoom: zoom)
                             .allowsHitTesting(false)
                     }
@@ -2785,7 +2786,6 @@ final class LiveChannelPlayerModel {
         cancelRecovery()
         manualRetryCount += 1
         diagnostics.event(.retry, attempt: attemptCount + 1)
-        pendingSourceReset = false
         userPaused = false
         await loadAttempt()
     }
@@ -2954,6 +2954,7 @@ final class LiveChannelPlayerModel {
             return
         }
         attemptGeneration += 1
+        pendingSourceReset = false
         retainedPreviewForProviderRewind = false
         let generation = attemptGeneration
         let source = source
@@ -3002,6 +3003,8 @@ final class LiveChannelPlayerModel {
         isLoading = false
         if isSuspended || userPaused {
             engine.pause()
+        } else if recoveryTask != nil, engine.isPaused {
+            engine.play()
         }
         refreshTracks()
         refreshFromEngine()
@@ -3388,7 +3391,6 @@ final class LiveChannelPlayerModel {
                   self.recoveryGeneration == recovery, !self.stopped,
                   !self.isSuspended, !self.userPaused else { return }
             self.retuneBudget.recordAttempt(uptime: self.uptime())
-            self.pendingSourceReset = false
             self.diagnostics.event(.retune, attempt: self.attemptCount + 1)
             await self.loadAttempt()
             guard self.recoveryGeneration == recovery else { return }
@@ -3429,6 +3431,14 @@ final class LiveChannelPlayerModel {
         guard generation.map({ $0 == attemptGeneration }) ?? true,
               !stopped, !phase.isTerminal || isRecoveringProgramme else { return }
         if showRecoverableProgrammeIssue() { return }
+        if case .engine(.serverUnreachable) = failure, case .stream = source.input,
+           hasStartedPlayback, let diagnostic = engine.livePlaybackFailureDiagnostic,
+           diagnostic.stage == .playback, diagnostic.engineFailure == .liveSourceUnavailable,
+           diagnostic.httpStatus == nil {
+            cancelPendingSeek()
+            sourceNeedsRetune()
+            return
+        }
         switch failure {
         case .input, .library, .ended, .initializationFailed:
             diagnostics.event(.failure, attempt: attemptCount)

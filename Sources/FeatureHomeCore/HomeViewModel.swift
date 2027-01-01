@@ -96,55 +96,16 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 (!row.items.isEmpty || !row.sourceItems.isEmpty) && !row.canReuseListContent(in: context)
             }
         }
+        let releases = homeReleases(for: content, visibility: visibility, now: now)
         let resolved = HomePresentationRow.resolve(
             rows: rows, content: content, visibility: visibility, liveTV: liveTV,
-            upcoming: homeReleases(for: content, visibility: visibility, now: now),
+            upcoming: releases,
             fallbacks: fallbacks, presentation: presentation,
             showsEmptySectionMessages: showsEmptySectionMessages, accounts: accounts,
             serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
         )
-        if trackerOnly {
-            let plan = HistoryRowPlan(rows: resolved)
-            if plan != lastHistoryPlan {
-                lastHistoryPlan = plan
-                LibraryDiagnosticJournal.shared.recordContinuing(.presentation(
-                    continuing: plan.continuing, upcoming: plan.upcoming
-                ))
-            }
-        }
+        upcoming.recordPresentation(resolved, releases: releases)
         return resolved
-    }
-
-    @ObservationIgnored private var lastHistoryPlan: HistoryRowPlan?
-
-    private struct HistoryRowPlan: Equatable {
-        var continuing = LibraryDiagnosticJournal.RowState.absent
-        var upcoming = LibraryDiagnosticJournal.RowState.absent
-
-        init(rows: [HomePresentationRow]) {
-            for row in rows {
-                if row.id.isUpcoming, upcoming != .populated { upcoming = Self.state(row) }
-                if continuing != .populated,
-                   row.id == .global(.continueWatching) || row.choice.serverRow?.section.kind == .continueWatching {
-                    continuing = Self.state(row)
-                }
-            }
-        }
-
-        static func state(_ row: HomePresentationRow) -> LibraryDiagnosticJournal.RowState {
-            if row.showsHomeMedia { return .populated }
-            switch row.source {
-            case .releases: return .loading
-            case .home(let home):
-                if home.failure != nil { return .failed }
-                return home.loadingPlaceholderCount > 0 ? .loading : .empty
-            case .library(let library):
-                if library.failure != nil { return .failed }
-                if case .failed = library.issue?.reason { return .failed }
-                return library.isLoading ? .loading : .empty
-            case .liveTV: return .absent
-            }
-        }
     }
 
     public func presentedContent(_ content: Content) -> Content {
@@ -424,6 +385,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         recommendationContext = mdbListHome.map { HomeRecommendationScope(sharingLifetimeOf: owner, mdbListHome: $0) } ?? owner
         let history = trackerWatchHistory ?? accounts.lazy.compactMap { $0.provider.trackerWatchHistory }.first
         self.trackerWatchHistory = history
+        upcoming.trackerHistory = history
         self.historyVersion = (history?.authorityRevision, history?.revision)
         self.profileNamespace = profileNamespace
         watchlistBrowse = WatchlistBrowseModel(
@@ -784,6 +746,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             return
         }
         recommendationContext.refresh()
+        let historyStart = ContinuousClock.now
+        let refresh = trackerOnly ? trackerWatchHistory?.diagnosticRefresh : nil
+        let startingRevision = historyVersion.revision
+        var reportedHistory = false
         let diagnostic = PerformanceDiagnostics.shared.begin(
             .homeLoad, metrics: .init(accounts: accounts.count)
         )
@@ -810,6 +776,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         historyRemovalTask?.cancel()
         liveHistoryPreviews = [:]
         defer {
+            if let refresh, !reportedHistory {
+                LibraryDiagnosticJournal.shared.recordContinuing(
+                    startingRevision != trackerWatchHistory?.revision || wantsReloadAfterCurrent ? .superseded : .cancelled,
+                    refresh: refresh, since: historyStart
+                )
+            }
             discardTrackerPreview()
             if generation == loadGeneration, !isHistoryCurrent {
                 loadPendingHistoryChange = true
@@ -1066,10 +1038,11 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         rowFailures = loadFailures
         continueWatchingDiagnostic = loadContinueWatchingDiagnostic
         if trackerOnly {
+            reportedHistory = true
             LibraryDiagnosticJournal.shared.recordContinuing(.home(
                 revision: historyVersion.revision, accounts: accounts.count,
                 continuing: content.continueWatching.count, failed: loadFailures[.continueWatching] != nil
-            ))
+            ), refresh: refresh, since: historyStart)
         }
         if content.isEmpty, accounts.isEmpty {
             await scheduleSnapshotClear().value
@@ -1521,7 +1494,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public func applyWatchedState(_ mutation: MediaItemMutation) {
         recommendationContext.refresh()
         var mutation = mutation
-        if let history = trackerWatchHistory, history.enabled {
+        if let history = trackerWatchHistory, history.enabled, mutation.refreshedMetadata == nil {
             guard let favorite = mutation.favorite else { return }
             mutation = MediaItemMutation(itemIDs: mutation.itemIDs, scopedItemIDs: mutation.scopedItemIDs,
                                          favorite: favorite, item: mutation.item.map(history.project), kind: mutation.kind)

@@ -105,7 +105,7 @@ struct PlayerOptionsActions {
     var selectSubtitle: (Int) -> Void = { _ in }
     var selectSecondarySubtitle: (Int) -> Void = { _ in }
     var setPlaybackSpeed: (Double) -> Void = { _ in }
-    var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
+    var setDolbyVisionProfile7: (DolbyVisionProfile7Mode) -> Void = { _ in }
     var setVideoUpscaling: (VideoUpscaling) -> Void = { _ in }
     var setAudioDelay: (TimeInterval) -> Void = { _ in }
     var setVolumeBoost: (PlayerVolumeBoost, Bool) -> Void = { _, _ in }
@@ -1191,7 +1191,7 @@ extension PlayerControlsModel {
         if hasAudioControls {
             result.append(.audio)
         }
-        if !engineCapabilities.intersection([.videoZoom, .playbackSpeed]).isEmpty || upscaling.isAvailable || felConversion.isAvailable
+        if !engineCapabilities.intersection([.videoZoom, .playbackSpeed]).isEmpty || upscaling.isAvailable || profile7.isAvailable
             || versions.isAvailable || controlBar.hasDiscActions { result.append(.playback) }
         return result
     }

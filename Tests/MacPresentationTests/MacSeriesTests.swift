@@ -532,7 +532,6 @@ final class MacSeriesTests: XCTestCase {
                 return .json(#"{"Items":[\#(episode)]}"#)
             case "/Users/viewer/Items/coast": return .json(episode)
             case "/Users/viewer/Items/alpine": return .json(alpine)
-            case "/Items/coast/Refresh": return .init(status: 204)
             case "/Users/viewer/PlayedItems/coast", "/Users/viewer/PlayedItems/future":
                 guard request.method == "POST", let id = path.split(separator: "/").last else { return .init(status: 405) }
                 if rejectResumeEpisode && id == "coast" { return .init(status: 404) }
@@ -660,6 +659,7 @@ final class MacSeriesTests: XCTestCase {
             XCTAssertTrue(selectionRequests.contains { $0.target.hasPrefix("/Users/viewer/Items?") && $0.target.contains("ParentId=two") })
             XCTAssertFalse(selectionRequests.contains { $0.target.hasPrefix("/Users/other/Items?") && $0.target.contains("Ids=coast") })
         }
+        let beforeRefresh = root.revision
         try await choose("Refresh Metadata", inspect: { menu in
             XCTAssertNil(menu.item(withTitle: "Mark Watched Up to Here"))
             XCTAssertEqual(menu.item(withTitle: "Download") != nil, !rejectResumeEpisode)
@@ -668,7 +668,7 @@ final class MacSeriesTests: XCTestCase {
             XCTAssertNotNil(menu.item(withTitle: "Season Details"))
         }) { try click(window, at: CGPoint(x: MacRailLayout.inset + 22, y: target.y)) }
         let refreshDeadline = ContinuousClock.now + .seconds(4)
-        while await !listener.requests.contains(where: { $0.method == "POST" && $0.target.hasPrefix("/Items/coast/Refresh?") }) {
+        while root.revision == beforeRefresh {
             guard ContinuousClock.now < refreshDeadline else { return XCTFail("Missing episode refresh") }
             try await Task.sleep(for: .milliseconds(20))
         }

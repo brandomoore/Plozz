@@ -7,6 +7,7 @@ import CoreSecureStore
 import CoreUI
 import CrashReporting
 import EnginePlozzigen
+import EngineTransport
 import FeatureAuthCore
 import FeatureHomeCore
 import FeatureLiveTVCore
@@ -573,9 +574,8 @@ final class PlozziOSAppModel {
     private(set) lazy var mediaItemActionHandler: any MediaItemActionHandling =
         MediaItemActionCoordinator(
             providerResolver: { [unowned self] accountID in
-                accountID.flatMap {
-                    self.accountsProviders.provider(forAccountID: $0)
-                } ?? self.accountsProviders.primaryProvider
+                guard let accountID else { return self.accountsProviders.primaryProvider }
+                return self.accountsProviders.provider(forAccountID: accountID)
             },
             providerCapabilityResolver: { [unowned self] accountID in
                 let provider = accountID.flatMap { id in
@@ -602,6 +602,13 @@ final class PlozziOSAppModel {
             trackerOnlyWatchHistory: { [unowned self] in self.settings.playback.settings.trackerOnlyWatchHistory },
             trackerHistory: { [unowned self] in self.accountsProviders.trackerWatchHistory },
             activeNamespace: { [unowned self] in self.profiles.activeNamespace },
+            refreshGeneration: { [weak self] account, library in
+                guard let self, !isOfflineMode, allowsHomeContentAccess, accountsProviders.hasResolvedAccounts,
+                      accountsProviders.activeAccountIDs.contains(account),
+                      LibraryMatchScope(accountIDs: nil, disabledKeys: settings.homeVisibility.visibility.disabledKeys)
+                        .allows(accountID: account, libraryID: library) else { return nil }
+                return profiles.selectionGeneration
+            },
             scopedHistoryOutbox: { [weak self] namespace in
                 guard let self, !isOfflineMode, allowsHomeContentAccess, accountsProviders.hasResolvedAccounts,
                       profiles.activeNamespace == namespace else { return nil }
@@ -1242,10 +1249,11 @@ final class PlozziOSAppModel {
         let source = await FastHeroTrailerResolver.resolve(
             item: item,
             identitySources: identityIndex.identitySourcesProvider(item),
-            providerForAccountID: {
-                accountsProviders.provider(forAccountID: $0)
+            providerForAccountID: { [weak self] in
+                self?.accountsProviders.provider(forAccountID: $0)
             },
-            authenticatedHTTPResolver: authenticatedHTTPResolver
+            authenticatedHTTPResolver: authenticatedHTTPResolver,
+            networkFileResolver: mediaShareRuntime.networkFileResolver
         )
         guard !Task.isCancelled else { return nil }
 

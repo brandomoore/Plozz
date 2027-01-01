@@ -52,6 +52,7 @@ struct LiveSubtitleSettingsSheet: View {
         .accessibilityIdentifier("live-subtitle-advanced-sheet")
         .onChange(of: offset) { _, value in
             guard tracks.subtitles.supportsPrimaryTimingOffset else { return }
+            tracks.engine.setSubtitleDelay(value)
             tracks.subtitles.offset = value
             controls.subtitleDelaySeconds = value
             tracks.subtitles.tick(tracks.engine.subtitlePresentationTime)

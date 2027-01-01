@@ -766,8 +766,9 @@ struct PlozziOSHeroStage<Foreground: View>: View {
             if showsBackdrop {
                 Group {
                     if surfaceRole == .detail {
+                        let refresh = RefreshedArtwork.shared.revision(for: presentation.artworkIdentity)
                         PlozziOSDetailHeroArtwork(
-                            presentation: presentation, style: style, seedArtwork: seedArtwork,
+                            presentation: presentation, style: style, seedArtwork: refresh == nil ? seedArtwork : nil,
                             asyncFallbackURL: onlineArtworkFallback,
                             sharedResolutionIdentity: artworkAppearanceID
                         ) { artwork in
@@ -777,6 +778,7 @@ struct PlozziOSHeroStage<Foreground: View>: View {
                             )
                         }
                         .id(presentation.artworkIdentity)
+                        .id(refresh)
                     } else {
                         reflectedArtwork(onlineArtworkFallback: onlineArtworkFallback, pullScale: pullScale)
                     }
@@ -787,7 +789,8 @@ struct PlozziOSHeroStage<Foreground: View>: View {
                 Color.clear
             }
         }
-        return Group {
+        // The playback task must outlive layout changes during navigation.
+        return ZStack {
             if surfaceRole == .detail && usesVerticalToolbar && (showsBackdrop || style == .landscape) {
                 VStack(spacing: 12) {
                     if separatesContent { compactDetailIdentity }
@@ -914,7 +917,7 @@ struct PlozziOSHeroStage<Foreground: View>: View {
     }
 
     private func updateTrailerPlayback() async {
-        guard !trailerController.isPlaybackSuppressed else { return }
+        guard !Task.isCancelled, !trailerController.isPlaybackSuppressed else { return }
         guard surfaceRole != .home || !trailerController.isFeaturedReserved else { return }
         guard isActive, surfaceTrailerEnabled else {
             if surfaceRole == .home {
@@ -1390,7 +1393,10 @@ private struct PlozziOSHeroBackdrop: View {
         .reportingHeroArtwork(id: presentation.itemID)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
-        .onChange(of: presentation.itemID) { _, _ in
+        .onChange(of: presentation.artworkIdentity) { _, _ in
+            frozenReferences = nil
+        }
+        .onChange(of: RefreshedArtwork.shared.revision(for: presentation.artworkIdentity)) { _, _ in
             frozenReferences = nil
         }
     }
@@ -1738,10 +1744,9 @@ private struct PlozziOSHeroReflection: View {
                 .compositingGroup()
                 .opacity(preparedArtwork?.opacity ?? 1)
 
-            if showsTrailer, trailerController.showsVideo(on: surfaceRole, itemID: itemID) {
-                PlozziOSMirrorVideoLayer(
-                    player: trailerController.player
-                )
+            if showsTrailer, trailerController.showsVideo(on: surfaceRole, itemID: itemID),
+               let player = trailerController.player?.nativePlayer {
+                PlozziOSMirrorVideoLayer(player: player)
                 .frame(width: contentWidth, height: height)
             }
 
@@ -2008,11 +2013,9 @@ struct PlozziOSHomeHeroForeground: View {
         .environment(\.plozziOSHeroLogoSize, appModel.settings.hero.settings.logoSize)
         .task(id: foregroundReadinessKey) {
             let sources = logoSources
-            if !frozenLogoChoice {
-                frozenLogoChoice = true
-                frozenLogoReferences = sources.references
-                frozenLogoFallback = sources.fallback
-            }
+            frozenLogoChoice = true
+            frozenLogoReferences = sources.references
+            frozenLogoFallback = sources.fallback
             await scheduleLines?.loadCached([detailItem, item])
             guard !sources.references.isEmpty || sources.fallback != nil else { return }
             await HeroLogoPreloader.prepare(
@@ -2024,7 +2027,8 @@ struct PlozziOSHomeHeroForeground: View {
     }
 
     private var foregroundReadinessKey: String {
-        "\(detailItem.id)#\(style == .compactPortrait)"
+        let refresh = RefreshedArtwork.shared.revision(for: presentation.artworkIdentity)
+        return "\(detailItem.stablePresentationID)#\(style == .compactPortrait)#\(refresh?.uuidString ?? "")"
     }
 
     private var logoSources: (references: [ArtworkReference], fallback: HeroLogoFallback?) {
@@ -3271,7 +3275,7 @@ struct PlozziOSHeroPagingIndicator: View {
             now: now,
             isTransitioning: isTransitioning,
             trailerElapsed: trailerIsShowing
-                ? trailerController.player.currentTime().seconds
+                ? trailerController.currentTime
                 : nil,
             trailerDuration: trailerIsShowing ? trailerController.duration : nil
         )

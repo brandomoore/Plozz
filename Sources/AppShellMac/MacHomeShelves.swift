@@ -261,8 +261,11 @@ extension MacLibrary {
         let rows = HomeRow.rows(for: content, isLibraryVisible: visibility.isEnabled,
                                 isLibraryTileVisible: visibility.isVisibleOnHome,
                                 isGlobalRowEnabled: visibility.isGlobalRowEnabled, loadingRows: pending)
-        return HomePresentationRow.resolve(rows: rows, content: content, visibility: visibility, upcoming: homeReleases,
-                                           presentation: homePresentation.settings, accounts: customRowAccounts)
+        let releases = homeReleases
+        let resolved = HomePresentationRow.resolve(rows: rows, content: content, visibility: visibility, upcoming: releases,
+                                                   presentation: homePresentation.settings, accounts: customRowAccounts)
+        upcoming.recordPresentation(resolved, releases: releases)
+        return resolved
     }
 
     func shelfRequests(discovering: Bool) -> [MacHomeShelves.Request] {

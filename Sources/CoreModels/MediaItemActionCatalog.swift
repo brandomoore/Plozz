@@ -59,6 +59,7 @@ public enum MediaItemActionCatalog {
         supportsMetadataRefresh: Bool = false,
         downloadState: MediaItemDownloadState?? = nil,
         isDropped: Bool? = nil,
+        trackerHistory: TrackerWatchHistory? = nil,
         context: MediaItemActionContext = .none
     ) -> [MediaItemAction] {
         var actions: [MediaItemAction] = []
@@ -121,16 +122,34 @@ public enum MediaItemActionCatalog {
             actions.append(.removeFromContinueWatching)
         }
 
-        if let dropAction = dropAction(for: item, isDropped: isDropped) {
+        if let dropAction = dropAction(for: item, isDropped: isDropped, trackerHistory: trackerHistory, context: context) {
             actions.append(dropAction)
         }
 
         return actions
     }
 
-    public static func dropAction(for item: MediaItem, isDropped: Bool?) -> MediaItemAction? {
-        guard let isDropped, !DroppedShowIdentity.show(for: item).isEmpty else { return nil }
-        return isDropped ? .undropShow : .dropShow
+    public static func dropAction(
+        for item: MediaItem, isDropped: Bool?, trackerHistory: TrackerWatchHistory? = nil,
+        context: MediaItemActionContext = .none
+    ) -> MediaItemAction? {
+        guard let isDropped else { return nil }
+        let show = DroppedShowIdentity.show(for: item)
+        guard !show.isEmpty else { return nil }
+        if isDropped { return .undropShow }
+        guard !item.isExtra, !item.isTrailer, !item.isYouTubeTrailer else { return nil }
+        if item.hasViewingProgress { return .dropShow }
+        if item.kind == .episode, context.isWatchHistoryRow, item.lastPlayedAt != nil { return .dropShow }
+        if let trackerHistory, trackerHistory.enabled {
+            let series = ContinueWatchingOrigin.anchor(item)
+            if series.kind == .series, trackerHistory.episodeProgress(for: series) != nil { return .dropShow }
+        }
+        func started(_ episode: MediaItem) -> Bool {
+            episode.kind == .episode && !episode.isExtra && !episode.isTrailer && !episode.isYouTubeTrailer
+                && episode.hasViewingProgress
+                && DroppedShowIdentity.sameShow(show, DroppedShowIdentity.show(for: episode))
+        }
+        return context.orderedSiblings.contains(where: started) || context.seasonEpisodes.contains(where: started) ? .dropShow : nil
     }
 
     public static func watchlistAction(
@@ -188,5 +207,11 @@ public enum MediaItemActionCatalog {
             return false
         }
         return context.orderedSiblings[..<index].contains { !$0.isPlayed }
+    }
+}
+
+extension MediaItem {
+    package var hasViewingProgress: Bool {
+        isPlayed || hasBeenPlayed || (resumePosition ?? 0) > 0 || (playedPercentage ?? 0) > 0
     }
 }

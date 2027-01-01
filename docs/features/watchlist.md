@@ -48,13 +48,18 @@ after dated ones. **Clear Filters** restores hidden titles without adding them a
 
 ### Which lists count?
 
+Titles you save in Plozz go to every connected list that can match them.
+Titles found only on a connected list appear in Plozz but aren't copied
+to the others. A list that connects or recovers receives your existing
+saves and any waiting changes.
+
 - **Servers:** Choose the sources and linked users for this profile.
   Plex uses that viewer's Plex Watchlist, not automatically the server
-  owner's. When asked who you are on a server, choose the user and
-  complete any PIN prompt. Declining skips that server's list. Selecting
-  no servers doesn't import the household's lists. Jellyfin and Emby
-  use Favorites. Those two and Silo need a
-  matching item on that server to change its list.
+  owner's, including on a server someone shares with you. When asked who
+  you are on a server, choose the user and complete any PIN prompt.
+  Declining skips that server's list. Selecting no servers doesn't import
+  the household's lists. Jellyfin and Emby use Favorites. Those two and
+  Silo need a matching item on that server to change its list.
 - **Settings → Trackers:** Supported lists include Trakt's Watchlist,
   Simkl's Plan to Watch, WeTrakr's Planning and, for matching anime,
   AniList's Planning and MyAnimeList's Plan to Watch. Saving an anime
@@ -101,9 +106,14 @@ tools/xcbuild.sh macos -scheme PlozzMac test \
 - Absence from a short preview or filtered grid isn't proof of removal.
   A saved catalog poster isn't proof of playback, a download or a
   [request](seerr-requests.md).
-- A failed refresh can retain that viewer's previous titles. A successful
+- A rejected sign-in hides titles supplied only by that list until you
+  reconnect. If a shared Plex server was linked before build 79.4, sign in
+  to Plex again once.
+- Other failed refreshes can retain that viewer's previous titles. A successful
   empty refresh should drop titles supplied only by that list. Neither
   should show one viewer's cached list to another.
+- A title missing from a list within 30 seconds of Plozz saving it there
+  isn't treated as removed, unless that list has already shown it.
 - Local confirmation doesn't mean every service accepted the change.
   Temporary failures retry automatically; a disconnected account needs
   reconnecting and an unmatched title needs a match. The

@@ -3,6 +3,33 @@ import XCTest
 
 @MainActor
 final class TrackerHistoryFeedTests: XCTestCase {
+    private func seriesCounts(for refresh: UUID) throws -> [String: Any] {
+        let scope = DiagnosticExportScope()
+        let data = try JSONEncoder().encode(LibraryDiagnosticJournal.shared.export(scope: scope))
+        let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let timeline = try XCTUnwrap(report["continueWatching"] as? [String: Any])
+        let entries = try XCTUnwrap(timeline["entries"] as? [[String: Any]])
+        let events = entries.filter { $0["refresh"] as? String == scope.alias(for: refresh.uuidString) }
+            .compactMap { $0["milestone"] as? [String: Any] }
+        let series = try XCTUnwrap(events.compactMap { $0["series"] as? [String: Any] }.last)
+        return try XCTUnwrap(series["counts"] as? [String: Any])
+    }
+
+    func testDiagnosticSeparatesMissingEpisodesFromFailedRostersAndSuccessors() async throws {
+        let provider = try catalog(failures: ["roster:b": .notFound, "roster:c": .serverUnreachable])
+        let refresh = UUID()
+        provider.history.diagnosticRefresh = refresh
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let rows = try await feed.items(.nextUp, inLibraries: ["shows"])
+        XCTAssertEqual(rows.map(\.id), ["a-next"])
+        let counts = try seriesCounts(for: refresh)
+        XCTAssertEqual(counts["verifiedIndexedTitles"] as? Int, 3)
+        XCTAssertEqual(counts["matched"] as? Int, 3)
+        XCTAssertEqual(counts["missingEpisodes"] as? Int, 1)
+        XCTAssertEqual(counts["failed"] as? Int, 1)
+        XCTAssertEqual(counts["successors"] as? Int, 1)
+    }
+
     func testMixedHistoryUsesWindowsAndOnlyReturnsVerifiedResumesOrSuccessors() async throws {
         var provider = try catalog(failures: [:], shows: ["a"])
         provider.trackerWindowConcurrency = 2
@@ -20,9 +47,12 @@ final class TrackerHistoryFeedTests: XCTestCase {
         let pause = try snapshot("wetrakr", .resume(seconds: 125, runtime: 500, updatedAt: date.addingTimeInterval(1)))
         for snapshots in [[watch, pause], [pause, watch]] {
             provider.history.replace(snapshots: snapshots)
+            let refresh = UUID()
+            provider.history.diagnosticRefresh = refresh
             let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active").items(.combined)
             XCTAssertEqual(rows.map(\.id), ["a-one"])
             XCTAssertEqual(rows.first?.resumePosition, 125)
+            XCTAssertEqual(try seriesCounts(for: refresh)["resumes"] as? Int, 1)
         }
         provider.history.replace(snapshots: [watch, pause, try snapshot("mdblist", .watched(at: date.addingTimeInterval(1)))])
         let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active").items(.combined)
@@ -115,9 +145,12 @@ final class TrackerHistoryFeedTests: XCTestCase {
                                                        observations: records, expectedCount: records.count)])
         for available in [nil, false, true] {
             provider.fourthEpisodePlayable = available
+            let refresh = UUID()
+            provider.history.diagnosticRefresh = refresh
             for _ in 0..<2 {
                 let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active").items(.nextUp)
                 XCTAssertEqual(rows.map(\.id), available == true ? [] : ["a-next"])
+                XCTAssertEqual(try seriesCounts(for: refresh)["caughtUp"] as? Int, available == true ? 1 : 0)
                 if available != true { XCTAssertEqual(rows.first?.lastPlayedAt, Date(timeIntervalSince1970: 1)) }
             }
         }
@@ -293,11 +326,18 @@ final class TrackerHistoryFeedTests: XCTestCase {
         var provider = try catalog(failures: [:], shows: [])
         provider.trackerWindowConcurrency = 4
         provider.inventories["shows"] = [
+            MediaItem(id: "unknown", title: "Unknown", kind: .series),
+            MediaItem(id: "other", title: "Other", kind: .series, providerIDs: ["Tvdb": "789"]),
             MediaItem(id: "a", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
         ]
+        let refresh = UUID()
+        provider.history.diagnosticRefresh = refresh
         let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
         let rows = try await feed.items(.combined, excluding: ["hidden"]) { _ in }
         XCTAssertEqual(rows.map(\.id), ["a-next", "movie"])
+        let counts = try seriesCounts(for: refresh)
+        XCTAssertEqual(counts["titlesWithoutIDs"] as? Int, 1)
+        XCTAssertEqual(counts["unrelatedTitles"] as? Int, 1)
         let requests = await provider.requests.values
         XCTAssertEqual(requests.filter { $0 == "page:0" }.count, 1)
         XCTAssertFalse(requests.contains("server"))

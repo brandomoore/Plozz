@@ -1,5 +1,13 @@
 # Playback engines
 
+For direct Matroska playback on iOS and tvOS, read the first video track's
+pixel crop from the opening 64 KiB. Shares reuse the initial playback read.
+HTTP uses one bounded range in parallel with opening; missing metadata,
+an unsupported range or a timeout leaves ordinary playback alone. The native
+SDR remux keeps its clean aperture. When HDR omits that aperture, crop the
+output layer rather than rewriting the video. Keep any remaining black-bar
+detection and zoom relative to the visible picture.
+
 ## Routing Logic
 
 On Apple TV, iPhone and iPad, [EngineSelection](../Sources/FeaturePlayback/EngineSelection.swift)
@@ -51,17 +59,20 @@ for bitmap and styled subtitles. Plozzigen can render embedded subtitles,
 but its direct remote HLS route offers neither dual subtitle decoding nor
 audio delay. Delay needs seekable audio and, on local remux, a reloadable session.
 
-### Dolby Vision FEL
+### Dolby Vision
 
-Neither engine reconstructs the full enhancement layer. In Debug and TestFlight,
-Plozzigen can approximate confirmed Profile 7 FEL brightness by folding curves
-into Profile 8.1. This does not recover enhancement-layer picture detail.
-The in-player override requires confirmed FEL and excludes direct remote HLS.
+For on-demand Profile 7, **FEL Curves** converts confirmed MEL and FEL to
+Profile 8.1, approximating FEL brightness without reconstructing picture
+detail. Unknown layers stay HDR10 in this mode. **Standard** uses the engine's
+ordinary 8.1 conversion without folding. **HDR10** uses the Profile 7 base
+layer only. No mode enables full dual-layer composition.
 
-Production and live loads only convert confirmed MEL. Separate audio, disc
-menus and loads that suppress ordinary watch reporting cannot opt into FEL
-conversion. Unknown Profile 7 stays HDR10. Source metadata alone does not
-prove what the display received.
+HDR10+ conversion is a separate device opt-in. AetherEngine checks the display
+and HEVC PQ source before generating Profile 8.1 scene brightness metadata.
+It does not translate HDR10+ tone curves. Native HDR10+ display support cannot
+be inferred from HDR10 playback. Leave conversion off for native HDR10+.
+Live streams, separate audio, disc menus and previews skip these overrides.
+HDMI bitstream requests also skip HDR10+ conversion.
 
 ### Spatial audio
 

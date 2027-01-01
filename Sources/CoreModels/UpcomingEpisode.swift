@@ -5,13 +5,14 @@ public enum AirDatePrecision: String, Codable, Sendable, Hashable {
     case dateAndTime
 }
 
-/// AniList numbers episodes across seasons. Leave missing numbering fields nil rather than
-/// translating between absolute and per-season numbers.
+/// A separately listed anime season can have an episode number but no known season index.
+/// Don't match those numbers against the library's absolute sequence.
 public struct UpcomingEpisode: Codable, Sendable, Equatable, Hashable {
     public var seriesIdentity: MediaIdentity
     public var seasonNumber: Int?
     public var episodeNumber: Int?
     public var absoluteEpisodeNumber: Int?
+    package var aniListAiringID: Int?
     public var title: String?  // l10n:content — provider-supplied episode title
     public var airDate: Date
     public var datePrecision: AirDatePrecision

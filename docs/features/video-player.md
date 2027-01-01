@@ -7,6 +7,8 @@ the picture, sound and subtitles without leaving the player.
 
 - `player-start` Choose a copy, play or resume.
 - `player-controls` Pause, seek, skip or change speed.
+- `player-rotation` Turn or lock a full-screen iPhone video without changing the saved orientation.
+- `player-hdr` Choose how to play Dolby Vision Profile 7 and HDR10+ videos.
 - `player-tabs` Show or hide player tabs.
 - `player-info` Check playback details or [identify a song](music.md#identify-a-song-in-a-movie-or-show).
 - `player-chapters` Jump to a chapter.
@@ -31,6 +33,32 @@ For a Blu-ray folder or DVD image, see [Disc playback](disc-playback.md).
   to skip. Swipe vertically on the left for brightness or right for volume.
 - **Mac:** Move the pointer for controls. Click the **title** for tabs
   (a menu in narrow windows). Double-click the video for full screen.
+
+### Player orientation
+
+On iPhone, **Settings → Playback → Player orientation** sets how videos
+start. **Follow device orientation** respects the system rotation lock.
+**Landscape auto** stays sideways but lets you flip sides. **Portrait**,
+**Landscape left** and **Landscape right** keep one orientation.
+
+Tap **Rotate player** beside AirPlay to switch between portrait and
+landscape. In **Follow device orientation**, you can still turn the phone
+afterward. In other modes the switch lasts until you close the player.
+A saved left or right preference still determines which side to use.
+Hold **Rotate player** to lock the current orientation, including which
+side is up. Tap or hold the lock to resume the previous rotation behavior.
+Closing the player clears the lock. Neither action changes Control Center
+or your profile. On iPad, rotate the device instead.
+
+In **Settings → Playback → Video**, **Dolby Vision Profile 7** defaults to
+**FEL Curves**. **Standard** converts to Profile 8.1 without adjusting scene
+brightness from the enhancement layer. **HDR10** uses only the base picture.
+On Apple TV, iPhone and iPad, change the mode for the current Profile 7
+video in playback options without changing the profile default.
+
+**Convert HDR10+ to Dolby Vision** is off by default on each device. Try it
+when the display supports Dolby Vision but the playback setup lacks HDR10+.
+It approximates scene brightness, not the original HDR10+ tone curves.
 
 ### Player tabs
 
@@ -64,7 +92,8 @@ On Apple TV, iPhone and iPad, look for these in-player controls:
 - **Audio:** Enhance Dialogue, Volume Boost and Audio Sync where supported.
 - **Zoom Mode** (**Zoom** on mobile): Normal, Crop, Stretch, Custom or
   Auto-crop black bars. Plozz remembers the choice per movie or series
-  for each device type.
+  for each device type. On direct MKV playback, Normal respects the file's
+  crop when available. Auto-crop looks for remaining bars inside that area.
 - **Ambient Mode** lights the black bars. **Upscaling** sharpens supported video.
 - [Circadian Mode](appearance.md#circadian-mode) changes the whole app,
   even after you leave the player.
@@ -100,8 +129,32 @@ video with chapters and text subtitles, and another without chapters.
    but **Chapters** should be gone. Turn it back on. The tab should return
    for the first video but stay absent for the second.
 
-For a title with two versions, choose the second file and check its
-runtime or format. On a compatible server, lower **Quality** and check
+On iPhone, show and hide the controls. Close should fade with AirPlay.
+Tap **Rotate player** twice without moving the phone. Check that the video
+turns both ways without restarting, then reopen it to check the saved mode.
+With **Follow device orientation**, hold **Rotate player** in landscape.
+Check for **Orientation locked**, turn the phone to the other side and
+then upright. The picture should stay put. Hold the lock again and check
+that rotation follows the phone. Repeat, this time tapping to unlock.
+
+On a Dolby Vision display, switch a Profile 7 movie to HDR10 and back.
+Check the display mode and playback position. With HDMI passthrough off,
+open an HDR10+ movie without native Dolby Vision before and after enabling
+conversion. Check the display's signal information, not just the file badge.
+
+Compare a direct MKV with and without top and bottom crop flags in Normal
+and Auto-crop. In landscape, check that the excluded rows disappear exactly
+once, faces retain their shape and subtitles follow the picture. Repeat with
+SDR and Dolby Vision. Return to the unflagged copy to check for a stale crop.
+
+With **Ask every time**, start a title with two versions while holding
+the device sideways. The chooser stays portrait on iPhone and follows
+the iPad's orientation. Selecting a copy or cancelling an Up Next choice
+returns to the playback orientation. Open **Version** during playback
+and check the same orientation behavior. On iPhone and iPad, check that
+long filenames wrap without a sideways swipe and the current file is
+marked. Choose the other file and check its runtime or format.
+On a compatible server, lower **Quality** and check
 the delivered stream changes without switching editions or saved limits.
 
 This Mac check covers playlist order and autoplay with the tab hidden:

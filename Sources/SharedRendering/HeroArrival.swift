@@ -36,8 +36,6 @@ private struct HeroFactArrival: ViewModifier {
 }
 
 public extension View {
-    /// Fades in scores and formats that arrive after the hero is on screen. Put it on a view
-    /// that outlives the row, which appears only once it has something to show.
     func heroFactArrivals(ratings: [ExternalRating], familyGuidanceAge: Double?, badges: [MediaBadge],
                           rise: CGFloat = 0, animation: Animation = .easeInOut(duration: 0.18)) -> some View {
         modifier(HeroFactArrivals(

@@ -75,6 +75,8 @@
 	<string>Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup.</string>
 	<key>OMDBAPIKey</key>
 	<string>$(OMDB_API_KEY)</string>
+	<key>PlozzInsightsPolicyReady</key>
+	<true/>
 	<key>PlozzReleaseChannel</key>
 	<string>$(PLOZZ_RELEASE_CHANNEL)</string>
 	<key>PlozzReleaseID</key>

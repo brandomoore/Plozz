@@ -72,7 +72,7 @@ final class HeroReflectionPresentationTests: XCTestCase {
                     .background(scheme == .dark ? Color.black : Color.white),
                     height: height
                 )
-                XCTAssertEqual(image.size, CGSize(width: 200, height: height))
+                XCTAssertEqual(image.snapshot.size, CGSize(width: 200, height: height))
                 try assertColor(image, y: 4, red: false, green: false, blue: true)
                 try assertColor(image, y: 18, red: true, green: false, blue: false)
                 try assertColor(image, y: 30, red: true, green: false, blue: false)
@@ -83,7 +83,7 @@ final class HeroReflectionPresentationTests: XCTestCase {
                     try assertColor(image, y: 306, red: true, green: true, blue: false)
                     try assertColor(image, y: 330, red: false, green: true, blue: false)
                 }
-                let attachment = XCTAttachment(image: image)
+                let attachment = XCTAttachment(image: image.snapshot)
                 attachment.name = "hero-top-reflection-\(height)-\(scheme)"
                 attachment.lifetime = .keepAlways
                 add(attachment)
@@ -106,7 +106,7 @@ final class HeroReflectionPresentationTests: XCTestCase {
         }
         let reference = try render(artwork(reduced: true), height: 340)
         let blurred = try render(artwork(reduced: false), height: 340)
-        func contrast(_ image: UIImage, y: CGFloat) throws -> CGFloat {
+        func contrast(_ image: Artwork, y: CGFloat) throws -> CGFloat {
             abs(try rgb(image, x: 98, y: y)[0] - rgb(image, x: 102, y: y)[0])
         }
         for y: CGFloat in [32, 40, 80, 200, 310] {
@@ -123,7 +123,7 @@ final class HeroReflectionPresentationTests: XCTestCase {
         XCTAssertLessThan(top, reflected)
         XCTAssertLessThan(top, 0.2, "The top of the reflection should be strongly softened.")
         for (name, image) in [("sharp-reflection", reference), ("progressive-reflection", blurred)] {
-            let attachment = XCTAttachment(image: image)
+            let attachment = XCTAttachment(image: image.snapshot)
             attachment.name = name
             attachment.lifetime = .keepAlways
             add(attachment)
@@ -152,12 +152,12 @@ final class HeroReflectionPresentationTests: XCTestCase {
                     for y: CGFloat in [4, 18, 24, 28, 32, 80, 310] {
                         for (actual, expected) in zip(try rgb(detail, x: x, y: y), try rgb(reference, x: x, y: y)) {
                             XCTAssertEqual(actual, expected, accuracy: 0.01,
-                                           "Detail must match Home's blur, fallback, opacity, and original artwork.")
+                                           "Detail vs Home at (\(x), \(y)), \(scheme), reduced: \(reduced)")
                         }
                     }
                 }
                 for (role, image) in [("home", reference), ("detail", detail)] {
-                    let attachment = XCTAttachment(image: image)
+                    let attachment = XCTAttachment(image: image.snapshot)
                     attachment.name = "\(role)-top-blur-\(scheme)-reduced-\(reduced)"
                     attachment.lifetime = .keepAlways
                     add(attachment)
@@ -304,16 +304,36 @@ final class HeroReflectionPresentationTests: XCTestCase {
         }
     }
 
-    private func render<Content: View>(_ content: Content, height: CGFloat) throws -> UIImage {
+    private struct Artwork {
+        let snapshot: UIImage
+        let pixels: Data
+    }
+
+    private func render<Content: View>(_ content: Content, height: CGFloat) throws -> Artwork {
         let renderer = ImageRenderer(content: content
             .frame(width: 200, height: height, alignment: .topLeading)
             .clipped())
         renderer.scale = 2
-        return try XCTUnwrap(renderer.uiImage)
+        let width = Int(200 * renderer.scale)
+        let rows = Int(height * renderer.scale)
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: rows, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.scaleBy(x: renderer.scale, y: renderer.scale)
+        var snapshot: CGImage?
+        renderer.render(rasterizationScale: renderer.scale) { size, draw in
+            XCTAssertEqual(size, CGSize(width: 200, height: height))
+            draw(context)
+            snapshot = context.makeImage()
+        }
+        let image = try XCTUnwrap(snapshot)
+        return Artwork(snapshot: UIImage(cgImage: image, scale: renderer.scale, orientation: .up),
+                       pixels: try XCTUnwrap(image.dataProvider?.data) as Data)
     }
 
     private func assertColor(
-        _ image: UIImage, y: CGFloat, red: Bool, green: Bool, blue: Bool,
+        _ image: Artwork, y: CGFloat, red: Bool, green: Bool, blue: Bool,
         file: StaticString = #filePath, line: UInt = #line
     ) throws {
         for (actual, expected) in zip(try rgb(image, y: y), [red, green, blue]) {
@@ -325,21 +345,11 @@ final class HeroReflectionPresentationTests: XCTestCase {
         }
     }
 
-    private func rgb(_ image: UIImage, x: CGFloat = 100, y: CGFloat) throws -> [CGFloat] {
-        let cgImage = try XCTUnwrap(image.cgImage)
-        var pixels = [UInt8](repeating: 0, count: cgImage.width * cgImage.height * 4)
-        try pixels.withUnsafeMutableBytes { bytes in
-            let context = try XCTUnwrap(CGContext(
-                data: bytes.baseAddress,
-                width: cgImage.width, height: cgImage.height,
-                bitsPerComponent: 8, bytesPerRow: cgImage.width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
-        }
-        let offset = (Int(y * image.scale) * cgImage.width + Int(x * image.scale)) * 4
-        return pixels[offset..<(offset + 3)].map { CGFloat($0) / 255 }
+    private func rgb(_ image: Artwork, x: CGFloat = 100, y: CGFloat) throws -> [CGFloat] {
+        let cgImage = try XCTUnwrap(image.snapshot.cgImage)
+        let scale = image.snapshot.scale
+        let offset = Int(y * scale) * cgImage.bytesPerRow + Int(x * scale) * 4
+        return image.pixels[offset..<(offset + 3)].map { CGFloat($0) / 255 }
     }
 }
 #endif

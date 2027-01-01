@@ -43,15 +43,27 @@ public struct MediaVersionChoiceButton: View {
     public var body: some View {
         Button(action: action) {
             label
+                #if os(iOS)
+                .foregroundStyle(palette.primaryText)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                #else
                 .padding(.horizontal, 6)
                 .padding(.vertical, 8)
                 #if os(tvOS)
                 .environment(\.themePalette, isFocused ? .light : palette)
                 .environment(\.colorScheme, isFocused ? .light : colorScheme)
                 #endif
+                #endif
         }
+        #if os(iOS)
+        .buttonStyle(.plain)
+        #else
         .buttonBorderShape(.roundedRectangle(radius: 16))
         .plozzActionButton(role: .secondary)
+        #endif
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -68,11 +80,18 @@ public struct MediaVersionChoiceButton: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            #if os(iOS)
+            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(isSelected ? palette.accent : palette.tertiaryText)
+                .accessibilityHidden(true)
+            #else
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(.subheadline.weight(.semibold))
                     .accessibilityHidden(true)
             }
+            #endif
         }
         .multilineTextAlignment(.leading)
     }
@@ -118,6 +137,12 @@ public struct MediaVersionChoiceButton: View {
                 isFocused: isFocused, playerTiming: true
             )
         }
+        #elseif os(iOS)
+        Text(verbatim: MediaSourceDisplayName.wrappingFileName(name))
+            .font(.caption)
+            .foregroundStyle(palette.secondaryText)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
         #else
         ScrollView(.horizontal) {
             Text(verbatim: name).lineLimit(1).fixedSize()
@@ -189,6 +214,41 @@ public struct MediaVersionChoiceButton: View {
     }
 }
 
+#if os(iOS)
+public struct MediaVersionChoiceRows: View {
+    let versions: [MediaVersion]
+    let selectedVersionID: String?
+    let onSelect: (String) -> Void
+    @Environment(\.locale) private var locale
+
+    public init(versions: [MediaVersion], selectedVersionID: String?, onSelect: @escaping (String) -> Void) {
+        self.versions = versions
+        self.selectedVersionID = selectedVersionID
+        self.onSelect = onSelect
+    }
+
+    public var body: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(versions) { version in
+                MediaVersionChoiceButton(
+                    presentation: .init(version, locale: locale),
+                    isSelected: version.id == selectedVersionID
+                ) {
+                    onSelect(version.id)
+                }
+                .accessibilityIdentifier("version-choice-\(version.id)")
+                .overlay(alignment: .bottom) {
+                    if version.id != versions.last?.id {
+                        Divider().padding(.leading, 16)
+                    }
+                }
+            }
+        }
+        .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
+    }
+}
+#endif
+
 public struct MediaVersionPicker: View {
     private let onClose: (() -> Void)?
     private let versions: [MediaVersion]
@@ -224,6 +284,12 @@ public struct MediaVersionPicker: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     MediaVersionInventoryContent(versions: versions, loadVersions: loadVersions) { inventory in
+                        #if os(iOS)
+                        MediaVersionChoiceRows(versions: inventory, selectedVersionID: selectedVersionID) { id in
+                            close()
+                            onSelect(id)
+                        }
+                        #else
                         ForEach(inventory) { version in
                             MediaVersionChoiceButton(
                                 presentation: .init(version, locale: locale),
@@ -238,6 +304,7 @@ public struct MediaVersionPicker: View {
                         }
                         #if os(tvOS)
                         .onAppear { focusedID = inventory.first?.id }
+                        #endif
                         #endif
                     }
                     if let footer {

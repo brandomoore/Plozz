@@ -67,6 +67,10 @@ final class VideoZoomPresentationTests: XCTestCase {
             engine.hasPresentedVideoFrame && self.presentationView(for: surface)?.videoRect != nil
         }
         let viewport = try XCTUnwrap(presentationView(for: surface))
+        func hasCaptionSurface(_ view: UIView) -> Bool {
+            view is SubtitleDisplayClockView || view.subviews.contains(where: hasCaptionSurface)
+        }
+        XCTAssertFalse(hasCaptionSurface(host.view))
         let picture = viewport.convert(try XCTUnwrap(viewport.videoRect), to: window)
         XCTAssertEqual(picture.minX, window.bounds.maxX - 32 - 320, accuracy: 1)
         XCTAssertEqual(picture.minY, 32, accuracy: 1)
@@ -77,6 +81,7 @@ final class VideoZoomPresentationTests: XCTestCase {
             guard let full = self.presentationView(for: surface), let picture = full.videoRect else { return false }
             return abs(full.bounds.height - window.bounds.height) < 1
                 && abs(picture.height - full.bounds.height * 1.5) < 1
+                && hasCaptionSurface(host.view)
         }
     }
 
@@ -1008,6 +1013,45 @@ final class VideoZoomPresentationTests: XCTestCase {
                 activity.add(evidence)
             }
         }
+    }
+
+    func testLocalMatroskaApertureAcrossZoomAndReload() async throws {
+        guard let path = ProcessInfo.processInfo.environment["PLOZZ_CROP_MKV"] else {
+            throw XCTSkip("Supply a private cropped MKV with square pixels.")
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let engine = try PlozzigenVideoEngine()
+        engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
+        let view = VideoPresentationView(frame: host.view.bounds)
+        host.view.addSubview(view)
+        view.attach(engine)
+        defer { view.removeFromSuperview(); engine.stop(); window.isHidden = true; window.rootViewController = nil }
+        let item = MediaItem(id: "crop", title: "Fixture", kind: .movie)
+        await engine.load(request: .init(item: item, streamURL: URL(fileURLWithPath: path)), startPosition: 0)
+        try await waitUntil(timeout: 30) { engine.isPlaybackPositionReady }
+        let area = try XCTUnwrap(engine.videoAperture)
+        let facts = try XCTUnwrap(engine.probedSourceFacts)
+        let width = CGFloat(try XCTUnwrap(facts.videoWidth)), height = CGFloat(try XCTUnwrap(facts.videoHeight))
+        let aspect = width * area.width / (height * area.height)
+        for mode in [PlayerVideoZoom.Mode.fit, .picture] {
+            view.update(zoom: .init(mode: mode))
+            try await Task.sleep(for: .milliseconds(750))
+            let rect = try XCTUnwrap(view.videoRect)
+            let output = engine.makeVideoOutputView()
+            XCTAssertEqual(rect.width / rect.height, aspect, accuracy: 0.001)
+            XCTAssertEqual(output.bounds.width / output.bounds.height, try XCTUnwrap(engine.croppedSurfaceAspectRatio),
+                           accuracy: 0.001)
+            XCTAssertEqual(output.frame.width, rect.width, accuracy: 1)
+            XCTAssertEqual(output.frame.height, rect.height, accuracy: 1)
+            print("MKV \(mode) display=\(rect) area=\(area) transform=\(output.layer.sublayerTransform.m11) route=\(String(describing: engine.diagnosticRoute))")
+        }
+        engine.stop()
+        XCTAssertNil(engine.videoAperture)
     }
 
     func testLocalSDRActivePictureSceneReproduction() async throws {

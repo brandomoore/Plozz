@@ -18,12 +18,14 @@ extension SpoilerSettings {
 struct MacEpisodeArtwork: Equatable {
     let candidates: [ArtworkReference]
     let blurred: Bool
+    private var refreshedCandidates: [ArtworkReference]?
 
     @MainActor init(hero item: MediaItem, session: MacSession, detail: Bool = false) {
         let settings = session.viewer?.cards.artwork ?? .default
         let candidates = settings.artworkReferences(for: item, placement: detail ? .detailBackdrop : .homeHero,
                                                      in: detail ? .details : .home)
         self.init(item, candidates: candidates, spoilers: session.spoilers)
+        refreshedCandidates = session.library?.artwork.refreshed.resolve(self.candidates)
     }
 
     init(_ item: MediaItem, candidates: [ArtworkReference], spoilers: SpoilerSettings, portrait: Bool = false) {
@@ -403,7 +405,9 @@ struct MacHero: View {
                     DesktopHomeHero.artwork(image)
                 }
             }
-            if showingTrailer { MacTrailerLayer(player: session.ambient.trailer.player) }
+            if showingTrailer, let player = session.ambient.trailer.player {
+                MacTrailerLayer(surface: player.surface)
+            }
         }
         .overlay {
             HeroLegibilityScrim.landscape(isLight: palette.isLight, extendsArtwork: true,
@@ -744,7 +748,7 @@ struct MacLogoArtwork<Content: View>: View {
                                                  session: session, locale: locale)
             guard !local.isEmpty || lookup != nil else { return nil }
             let settings = session.viewer?.cards.artwork ?? .default
-            return Request(owner: owner.artwork.id, candidates: local, lookup: lookup,
+            return Request(owner: owner.artwork.id, candidates: owner.artwork.refreshed.resolve(local), lookup: lookup,
                            onlineFirst: lookup != nil && settings.prefersOnlineArtwork(in: area, placement: .logo))
         }
         let cached = request.flatMap { request -> MacPreparedLogo? in
@@ -756,7 +760,7 @@ struct MacLogoArtwork<Content: View>: View {
                   request.onlineFirst == current.request.onlineFirst else { return nil }
             if current.request == request { return current.logo }
             guard unavailable != request else { return nil }
-            guard request.lookup == current.request.lookup, local.contains(current.reference) else { return nil }
+            guard request.lookup == current.request.lookup, request.candidates.contains(current.reference) else { return nil }
             return current.logo
         } ?? cached
         // A caption can have no children until the lookup finishes. Keep its task mounted.

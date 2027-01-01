@@ -8,8 +8,9 @@
    motion smooth and interruptible, and the viewer's place intact.
 3. **One product, native everywhere.** Share decisions like what to resume.
    Adapt touch, remote focus, menus and windows to each device.
-4. **Keep it simple.** Prefer the smallest clear solution that delivers
-   the experience. Remove work before adding layers.
+4. **Improve by subtraction.** Find the friction in the app or development
+   process. Try the simplest change, compare before and after, and keep
+   only what demonstrably helps.
 
 ## Keep changes small
 

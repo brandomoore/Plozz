@@ -302,7 +302,7 @@ struct MacHome: View {
             if library.upcoming.failedSourceCount > 0 {
                 MacUpcomingFailure(model: library.upcoming).padding(.horizontal, MacPageLayout.inset)
             }
-            if library.upcoming.lastHiddenTitle != nil {
+            if library.upcoming.canUndoHide {
                 Button("Undo hide") { library.upcoming.undoHide() }.padding(.horizontal, MacPageLayout.inset)
             }
         }
@@ -547,6 +547,7 @@ struct MacContinueWatchingRail: View {
 }
 
 private struct MacContinueWatchingCard: View {
+    @State private var snapshot = ContinuousClock.now
     let item: MediaItem
     let style: ContinueWatchingArtworkStyle
     let details: ContinueWatchingPlaybackDetails
@@ -559,6 +560,7 @@ private struct MacContinueWatchingCard: View {
     @State private var download: MacDownloadRequest?
 
     var body: some View {
+        let item = session.library?.refreshedItem(self.item, since: snapshot) ?? self.item
         let playable = [.movie, .episode, .video].contains(item.kind)
             && item.locallyValidatedPlayableSource && !item.opensExternalSource
         let plays = playable && !item.isUpcomingUnaired && action == .play
@@ -578,6 +580,7 @@ private struct MacContinueWatchingCard: View {
         .accessibilityHint(plays ? Text("Play") : Text("Open detail page"))
         .contextMenu { MacContinueWatchingActions(item: item, openDetails: openDetails, download: $download) }
         .macDownloadPresentation($download)
+        .onChange(of: self.item) { snapshot = .now }
     }
 }
 
@@ -1071,6 +1074,7 @@ struct MacBrowseCardInteraction: ViewModifier {
 }
 
 struct MacPoster: View {
+    @State private var snapshot = ContinuousClock.now
     let item: MediaItem
     var source: String?
     var appearance = HomeRowAppearance()
@@ -1097,6 +1101,7 @@ struct MacPoster: View {
     }
 
     var body: some View {
+        let item = session.library?.refreshedItem(self.item, since: snapshot) ?? self.item
         let title = session.spoilers.title(for: item)
         let status = status(spoilers: session.spoilers, showsCount: showsCount)
         let style = appearance.style ?? .poster
@@ -1132,6 +1137,7 @@ struct MacPoster: View {
             MacProviderActions(item: item)
         }
         .macDownloadPresentation($download)
+        .onChange(of: self.item) { snapshot = .now }
     }
 }
 

@@ -171,6 +171,19 @@ final class MacHomeFeeds {
         let request = root.homeRequest
         confirmedHistory = nil
         let tracker = root.playback.trackerWatchHistory.exportScope
+        let history = root.playback.trackerWatchHistory
+        let refresh = history.enabled ? history.diagnosticRefresh : nil
+        let start = ContinuousClock.now
+        let revision = history.revision
+        var reportedHistory = false
+        defer {
+            if let refresh, !reportedHistory {
+                LibraryDiagnosticJournal.shared.recordContinuing(
+                    generation != id || history.revision != revision ? .superseded : .cancelled,
+                    refresh: refresh, since: start
+                )
+            }
+        }
         let visibility = root.home.visibility
         let owners = [root] + root.additional
         let authorizedOwners = owners.filter(\.authorized)
@@ -220,6 +233,13 @@ final class MacHomeFeeds {
             confirmedHistory = continuing
         }
         rowFailures = result.failures
+        if let refresh {
+            reportedHistory = true
+            LibraryDiagnosticJournal.shared.recordContinuing(.home(
+                revision: revision, accounts: accounts.count, continuing: continuing.count,
+                failed: accessDenied || result.failures[.continueWatching] != nil || result.sourceFailures[.continueWatching]?.isEmpty == false
+            ), refresh: refresh, since: start)
+        }
         if !authorized || !result.failures.isEmpty { root.failure = "Some server rows couldn’t load." }
         if accessDenied || result.sourceHistory == nil { previousHistory = [:] }
         snapshotRevision = UUID()

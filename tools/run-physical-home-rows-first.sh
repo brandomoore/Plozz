@@ -29,8 +29,9 @@ if [[ ! "$REPEATS" =~ ^[1-3]$ ]]; then
   echo "PLOZZ_HOME_REPEATS must be 1, 2, or 3." >&2
   exit 2
 fi
-if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && "$MODE" != "--check-grid" && "$MODE" != "--measure-grid" && "$MODE" != "--wake" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-showcase" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
+if [[ $# -ne 1 || ( "$MODE" != "--capture-subtitles" && "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && "$MODE" != "--check-grid" && "$MODE" != "--measure-grid" && "$MODE" != "--wake" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-showcase" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
   echo "Usage: bash tools/run-physical-home-rows-first.sh --build-runner"
+  echo "Isolated subtitle screenshots: --capture-subtitles with a private PLOZZ_SYNC_STREAM relay."
   echo "Isolated FocusHost: --build-grid-fixture, verify and install it, then --check-grid or --measure-grid with PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k|showcase."
   echo "For an approved wake only: PLOZZ_APPROVED_WAKE_DEVICE=$DEVICE bash tools/run-physical-home-rows-first.sh --wake"
   echo "Then: PLOZZ_HOME_ROWS_FIRST=$DEVICE PLOZZ_HOME_RELEASE_APP_INSTALLED=1 bash tools/run-physical-home-rows-first.sh --run-hero-off"
@@ -63,6 +64,8 @@ if [[ "$MODE" == "--wake" ]]; then
     echo "Wake requires the physical hardware UDID and matching PLOZZ_APPROVED_WAKE_DEVICE." >&2
     exit 2
   fi
+elif [[ "$MODE" == "--capture-subtitles" ]]; then
+  [[ -n "${PLOZZ_SYNC_STREAM:-}" ]] || { echo "Supply a private PLOZZ_SYNC_STREAM relay." >&2; exit 2; }
 elif [[ "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && ( "${PLOZZ_HOME_ROWS_FIRST:-}" != "$DEVICE" || "${PLOZZ_HOME_RELEASE_APP_INSTALLED:-}" != "1" ) ]]; then
   echo "Requires exact physical-device opt-in and parent-confirmed running optimized app." >&2
   exit 2
@@ -153,6 +156,24 @@ Path(sys.argv[2]).write_text(json.dumps({
 print(files[0])
 PY
 )"
+
+if [[ "$MODE" == "--capture-subtitles" ]]; then
+  export TEST_RUNNER_PLOZZ_SYNC_STREAM="$PLOZZ_SYNC_STREAM" TEST_RUNNER_PLOZZ_SYNC_HDR="${PLOZZ_SYNC_HDR:-0}"
+  export TEST_RUNNER_PLOZZ_SYNC_RATE="${PLOZZ_SYNC_RATE:-1}"
+  export TEST_RUNNER_PLOZZ_SYNC_AUTO_CROP="${PLOZZ_SYNC_AUTO_CROP:-0}"
+  export TEST_RUNNER_PLOZZ_SYNC_FIRST_MS="${PLOZZ_SYNC_FIRST_MS:-3000}"
+  export TEST_RUNNER_PLOZZ_SYNC_INTERVAL_MS="${PLOZZ_SYNC_INTERVAL_MS:-1000}"
+  export TEST_RUNNER_PLOZZ_SYNC_COUNT="${PLOZZ_SYNC_COUNT:-18}"
+  python3 tools/run-bounded.py 120 "physical subtitle screenshots" -- \
+    xcodebuild test-without-building -xctestrun "$RUN_FILE" \
+    -destination "platform=tvOS,id=$DEVICE" -destination-timeout 35 -parallel-testing-enabled NO \
+    -only-testing:PlozzHomeRemoteTests/PhysicalSubtitleInputTests/testCaptureSubtitlePlayback \
+    -collect-test-diagnostics never -resultBundlePath "$OUT/Subtitles.xcresult" 2>&1 | tee "$OUT/test.log"
+  xcrun xcresulttool get test-results summary --path "$OUT/Subtitles.xcresult" > "$OUT/summary.json"
+  python3 tools/xcresult-summary.py verdict "$OUT/summary.json"
+  xcrun xcresulttool export attachments --path "$OUT/Subtitles.xcresult" --output-path "$OUT/frames"
+  exit 0
+fi
 
 if [[ "$MODE" == "--wake" ]]; then
   export TEST_RUNNER_PLOZZ_HOME_TARGET_DEVICE="$DEVICE" TEST_RUNNER_PLOZZ_APPROVED_WAKE_DEVICE="$DEVICE"

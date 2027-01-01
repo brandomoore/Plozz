@@ -244,7 +244,6 @@ final class SubtitleControlAvoidanceHostedTests: XCTestCase {
         try await waitUntil { weakClock == nil }
     }
 
-    #if os(tvOS)
     func testHDRDialogueRetainsFixedTransparentSurfaceAcrossLinesAndGaps() async throws {
         let scene = try await activeScene()
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -260,7 +259,7 @@ final class SubtitleControlAvoidanceHostedTests: XCTestCase {
         model.style.textColor = .init(red: 0, green: 1, blue: 0, alpha: 1)
         model.style.opacity = 1
         model.isHDR = true
-        let video = window.bounds.insetBy(dx: 0, dy: window.bounds.height * 0.13)
+        let video = window.bounds.insetBy(dx: 0, dy: max(105, window.bounds.height * 0.13))
         model.videoRect = video
         model.beginLiveFeed()
         model.updateLiveCues([
@@ -331,7 +330,6 @@ final class SubtitleControlAvoidanceHostedTests: XCTestCase {
                 && (textSurface(host.view)?.bounds.width ?? window.bounds.width) < window.bounds.width
         }
     }
-    #endif
 
     func testHeldDialogueTracksPictureBottomWithoutFollowingChangingSideBars() async throws {
         let scene = try await activeScene()

@@ -14,6 +14,9 @@ includes Dynamic Type. Don't multiply it in again when sizing hero text.
 
 ## Choosing a component
 
+Start from a similar screen on the target platform. Reuse the component
+that owns the surface, not just its current fill color.
+
 | Job | Use |
 | --- | --- |
 | Render a `LoadState` with retry | `ContentStateView` |
@@ -22,7 +25,9 @@ includes Dynamic Type. Don't multiply it in again when sizing hero text.
 | Style a native button | `.plozzActionButton()` or `.plozzInlineActionButton()`; `ActionProgressIcon` keeps the icon's space while busy |
 | Make a full-width mobile action | `.plozzPageActionLabel()` on the label and `.plozzPageActionButton()` on the button |
 | Add a scrolling mobile header | `PlozziOSPageHeader` with `.plozziOSPageAction()` on each button or menu. The header supplies horizontal insets and action spacing. |
-| Present an app dialog | `plozzSheet`; the standard style owns the background |
+| Paint a page or present a dialog | `AppBackground` for a page; standard `plozzSheet` already owns its backdrop |
+| Group choices, including picker rows | `SettingsSectionGroup` for Settings; `.settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)` for a custom mobile group, as in [Downloads](../AppShelliOS/PlozziOSDownloadsView.swift) |
+| Frame media or a native Mac card | `.plozzFramedMediaCard` for framed artwork; [MacCardSurface](../AppShellMac/MacAppearancePreferences.swift) for Mac cards |
 | Show a media rail | `MediaRowView` for standard cards; `MediaRowScroll` for custom content with focus clearance |
 | Lay out a mobile Home rail | `PlozziOSHomeRailLayout`, `PlozziOSMediaSection` and `PlozziOSMediaRailScroll` |
 | Browse a whole Home row | `BrowseRowHeading` on touch, `MediaRowBrowseCard` on tvOS |
@@ -32,7 +37,7 @@ includes Dynamic Type. Don't multiply it in again when sizing hero text.
 | Compose a hero | `HeroBackdropLayer`, `HeroLogoArtwork` and `HeroActionRow` |
 | Combine ratings and format badges | `DetailHeaderMetadataRow`; `MediaBadgeRow` for badges alone |
 | Offer playback | `PlayResumeButtonLabel` for the button; `resumePrompt` for Resume or Start Over |
-| Choose a media version | `MediaVersionPicker` for the picker, `MediaVersionChoiceButton` for one option |
+| Choose a media version | `MediaVersionPicker` for the picker, `MediaVersionChoiceRows` for an embedded iOS list, `MediaVersionChoiceButton` for one option |
 | Build a mobile Settings page | `SettingsPageList` or `SettingsPageScroll` with `SettingsSectionGroup` |
 | Add a field or explain a control | `SettingsInputRow` for the field; `SettingsDescribedControl` keeps help with its control above the separator |
 | Pick a Settings value | `.settingsMenuPicker()` on a `Picker`, `SettingsControlMenu` for a custom mobile menu, `SettingsStepper` for ordered stops |

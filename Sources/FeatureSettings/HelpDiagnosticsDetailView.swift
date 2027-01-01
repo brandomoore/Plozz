@@ -12,6 +12,7 @@ struct HelpDiagnosticsDetailView: View {
     let accounts: [Account]
     @Bindable var diagnostics: DiagnosticsSettingsModel
     @Bindable var crashReporting: CrashReportingSettingsModel
+    @State private var showingSharedData = false
     let crashReportingConfigured: Bool
 
     private static let feedbackEmail = "feedback@plozz.app"
@@ -103,6 +104,11 @@ struct HelpDiagnosticsDetailView: View {
                 .toggleStyle(SettingsSwitchToggleStyle())
                 .accessibilityIdentifier("diagnostics-sharing-toggle")
                 .disabled(!crashReportingConfigured).settingsSearchAnchor("diagnostic-sharing")
+            Text(SettingsCopy.communityDisclosure)
+            Button("View Shared Data") { showingSharedData = true }
+                .plozzSheet(isPresented: $showingSharedData) {
+                    DiagnosticsInformationView()
+                }
         }
     }
 

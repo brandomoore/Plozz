@@ -179,6 +179,7 @@ final class VideoPresentationView: UIView {
     private weak var pendingHandoffOutput: UIView?
     private var zoom = PlayerVideoZoom()
     private var aspectRatio: Double?
+    private var croppedSurfaceAspectRatio: Double?
     private var fitsInsideSafeArea = false
     private var needsPictureSubtitles = false
     private var picture = VideoActivePicturePresentation()
@@ -378,9 +379,11 @@ final class VideoPresentationView: UIView {
         picture.reconcile(sourceID: engine?.activePictureSourceID,
                           aspectRatio: engine?.isPlaybackPositionReady == true ? reportedRatio : nil)
         let ratio = picture.displayAspectRatio ?? reportedRatio
-        let needsUpdate = self.fitsInsideSafeArea != fitsInsideSafeArea
+        let croppedRatio = engine?.croppedSurfaceAspectRatio
+        let needsUpdate = self.fitsInsideSafeArea != fitsInsideSafeArea || croppedSurfaceAspectRatio != croppedRatio
             || self.aspectRatio != ratio || self.zoom != zoom || previousPicture != activePicture
         self.zoom = zoom
+        croppedSurfaceAspectRatio = croppedRatio
         self.aspectRatio = ratio
         self.fitsInsideSafeArea = fitsInsideSafeArea
         self.needsPictureSubtitles = needsPictureSubtitles
@@ -613,10 +616,15 @@ final class VideoPresentationView: UIView {
     }
 
     private func layoutSurface(_ surface: UIView) {
-        let contentBounds = CGRect(origin: .zero, size: bounds.size)
+        var contentBounds = CGRect(origin: .zero, size: bounds.size)
         let center = zoom.surfaceCenter(in: bounds, fitBounds: fitBounds, aspectRatio: aspectRatio, activePicture: activePicture)
-        let scale = zoom.scaleFactors(in: bounds, aspectRatio: aspectRatio, fitBounds: fitBounds,
+        var scale = zoom.scaleFactors(in: bounds, aspectRatio: aspectRatio, fitBounds: fitBounds,
                                       activePicture: activePicture)
+        if let ratio = engine?.croppedSurfaceAspectRatio, ratio.isFinite, ratio > 0, let aspectRatio,
+           let fitted = SubtitleOverlayGeometry.aspectFitRect(in: bounds, aspectRatio: aspectRatio) {
+            contentBounds.size = CGSize(width: fitted.height * ratio, height: fitted.height)
+            scale.dx *= aspectRatio / ratio
+        }
         let transform = CGAffineTransform(scaleX: scale.dx, y: scale.dy)
         if surface.bounds != contentBounds || surface.center != center || surface.transform != transform {
             UIView.performWithoutAnimation {

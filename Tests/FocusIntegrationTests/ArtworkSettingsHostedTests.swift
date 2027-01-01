@@ -2124,12 +2124,12 @@ final class ArtworkSettingsHostedTests: XCTestCase {
             ]
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             let host = try XCTUnwrap(window.rootViewController as? ArtworkFocusRequesting)
-            for index in 0..<5 {
+            for index in 0..<6 {
                 window.layoutIfNeeded()
                 let allItems = self.focusItems(in: window)
                 let items = allItems.filter { $0.frame.width > 700 }
                     .sorted { $0.frame.minY < $1.frame.minY }
-                XCTAssertEqual(items.count, 5, allItems.map { "\($0.frame)" }.joined(separator: ", "))
+                XCTAssertEqual(items.count, 6, allItems.map { "\($0.frame)" }.joined(separator: ", "))
                 let target = try XCTUnwrap(items.indices.contains(index) ? items[index] : nil)
                 host.artworkFocusTarget = target
                 system.requestFocusUpdate(to: try XCTUnwrap(window.rootViewController))
@@ -2149,6 +2149,7 @@ final class ArtworkSettingsHostedTests: XCTestCase {
                 XCTAssertEqual(cards.artwork.preference, .recommended, "Focus must not select a preference.")
                 XCTAssertFalse(cards.artwork.usesPlainTextTitles)
                 if index == 4 { XCTAssertTrue(text.contains("Replace logos with plain text titles"), text) }
+                if index == 5 { XCTAssertTrue(text.contains("Generate thumbnails for Personal Videos"), text) }
                 XCTAssertFalse(text.contains("About artwork sources"), text)
             }
         }

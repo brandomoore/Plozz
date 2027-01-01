@@ -93,7 +93,25 @@ fi
 #   1. A locked per-worktree DerivedData dir, reused across suite selections.
 #   2. A phase-specific no-output watchdog. A timeout fails the run without
 #      deleting incremental products or retrying an expensive cold build.
-PLOZZ_DERIVED_DATA="${PLOZZ_DERIVED_DATA:-$PWD/.build/test-derived-data}"
+PLOZZ_TEST_PLATFORM="${PLOZZ_TEST_PLATFORM:-tvos}"
+PARSED_ARGS=()
+for _arg in "$@"; do
+  case "$_arg" in
+    --macos) PLOZZ_TEST_PLATFORM=macos ;;
+    --tvos) PLOZZ_TEST_PLATFORM=tvos ;;
+    *) PARSED_ARGS+=("$_arg") ;;
+  esac
+done
+if [[ "$PLOZZ_TEST_PLATFORM" != "tvos" && "$PLOZZ_TEST_PLATFORM" != "macos" ]]; then
+  echo "run-tests.sh: unsupported PLOZZ_TEST_PLATFORM=$PLOZZ_TEST_PLATFORM (expected tvos or macos)" >&2
+  exit 2
+fi
+
+if [[ "$PLOZZ_TEST_PLATFORM" == "macos" ]]; then
+  PLOZZ_DERIVED_DATA="${PLOZZ_DERIVED_DATA:-$PWD/.build/test-derived-data-macos}"
+else
+  PLOZZ_DERIVED_DATA="${PLOZZ_DERIVED_DATA:-$PWD/.build/test-derived-data}"
+fi
 PLOZZ_TEST_RESULTS_DIR="${PLOZZ_TEST_RESULTS_DIR:-$PWD/.build/test-results}"
 PLOZZ_CLONED_SOURCE_PACKAGES="${PLOZZ_CLONED_SOURCE_PACKAGES:-$PLOZZ_DERIVED_DATA/SourcePackages}"
 configure_plozz_package_resolution "$PLOZZ_CLONED_SOURCE_PACKAGES"
@@ -162,34 +180,51 @@ if [[ ${#ALL_TESTS[@]} -eq 0 ]]; then
   exit 1
 fi
 
-SCHEMES=("$@")
+SCHEMES=(${PARSED_ARGS[@]+"${PARSED_ARGS[@]}"})
 if [[ ${#SCHEMES[@]} -eq 0 ]]; then
   SCHEMES=("${ALL_TESTS[@]}")
+else
+  ALL_TESTS_CSV="$(IFS=,; echo "${ALL_TESTS[*]}")"
+  RESOLVED_SCHEMES=()
+  while IFS= read -r T; do
+    [[ -n "$T" ]] && RESOLVED_SCHEMES+=("$T")
+  done < <(python3 tools/run-test-bundles.py --resolve-targets --tests-root "$PWD/Tests" --all-targets "$ALL_TESTS_CSV" "${SCHEMES[@]}")
+  if [[ ${#RESOLVED_SCHEMES[@]} -gt 0 ]]; then
+    SCHEMES=("${RESOLVED_SCHEMES[@]}")
+  fi
 fi
 
-# --- Pick a tvOS simulator ----------------------------------------------------
-if [[ -z "${PLOZZ_SIM_ID-}" ]]; then
-  PLOZZ_SIM_ID=$(xcrun simctl list devices booted -j 2>/dev/null \
-    | python3 -c 'import json,sys
+if [[ "$PLOZZ_TEST_PLATFORM" == "macos" ]]; then
+  TEST_DESTINATION="platform=macOS,arch=arm64"
+  PRODUCTS_SUBDIR="Debug"
+  echo "Using native macOS arm64 (no simulator)"
+else
+  # --- Pick a tvOS simulator --------------------------------------------------
+  if [[ -z "${PLOZZ_SIM_ID-}" ]]; then
+    PLOZZ_SIM_ID=$(xcrun simctl list devices booted -j 2>/dev/null \
+      | python3 -c 'import json,sys
 d=json.load(sys.stdin)
 for runtime,devs in d["devices"].items():
   if "tvOS" not in runtime: continue
   for dev in devs:
     if dev.get("state")=="Booted": print(dev["udid"]); sys.exit(0)' || true)
-fi
-if [[ -z "${PLOZZ_SIM_ID-}" ]]; then
-  PLOZZ_SIM_ID=$(xcrun simctl list devices available -j \
-    | python3 -c 'import json,sys
+  fi
+  if [[ -z "${PLOZZ_SIM_ID-}" ]]; then
+    PLOZZ_SIM_ID=$(xcrun simctl list devices available -j \
+      | python3 -c 'import json,sys
 d=json.load(sys.stdin)
 for runtime,devs in d["devices"].items():
   if "tvOS" not in runtime: continue
   for dev in devs:
     if dev.get("isAvailable") and "Apple TV" in dev["name"]:
       print(dev["udid"]); sys.exit(0)')
+  fi
+  echo "Using tvOS Simulator: $PLOZZ_SIM_ID"
+  python3 tools/run-bounded.py "${PLOZZ_SIM_BOOT_TIMEOUT:-300}" "simulator startup" -- \
+    xcrun simctl bootstatus "$PLOZZ_SIM_ID" -b
+  TEST_DESTINATION="platform=tvOS Simulator,id=$PLOZZ_SIM_ID"
+  PRODUCTS_SUBDIR="Debug-appletvsimulator"
 fi
-echo "Using tvOS Simulator: $PLOZZ_SIM_ID"
-python3 tools/run-bounded.py "${PLOZZ_SIM_BOOT_TIMEOUT:-300}" "simulator startup" -- \
-  xcrun simctl bootstatus "$PLOZZ_SIM_ID" -b
 
 # --- Scheme resolution + self-heal -------------------------------------------
 list_schemes() {
@@ -370,7 +405,7 @@ _xcb_build_and_test() {
   fi
   plozz_run_in_host_build_slot xcodebuild build-for-testing "$@" \
     -resultBundlePath "$result_dir/Build.xcresult" \
-    -destination "platform=tvOS Simulator,id=$PLOZZ_SIM_ID" \
+    -destination "$TEST_DESTINATION" \
     -parallel-testing-enabled "$PARALLEL" \
     -derivedDataPath "$PLOZZ_DERIVED_DATA" \
     "${PACKAGE_RESOLUTION_ARGS[@]}" \
@@ -388,13 +423,15 @@ _xcb_build_and_test() {
   fi
   touch "$result_dir/executing-tests" || return 1
   if [[ "${PLOZZ_TEST_LAUNCHER:-xcode}" == direct ]]; then
-    python3 tools/run-test-bundles.py \
-      --products "$PLOZZ_DERIVED_DATA/Build/Products/Debug-appletvsimulator" \
-      --simulator "$PLOZZ_SIM_ID" --results "$result_dir" --silence "$PLOZZ_HANG_SECS" "${SCHEMES[@]}"
+    bundle_args=(--platform "$PLOZZ_TEST_PLATFORM" --products "$PLOZZ_DERIVED_DATA/Build/Products/$PRODUCTS_SUBDIR" --results "$result_dir" --silence "$PLOZZ_HANG_SECS")
+    if [[ "$PLOZZ_TEST_PLATFORM" == "tvos" ]]; then
+      bundle_args+=(--simulator "$PLOZZ_SIM_ID")
+    fi
+    python3 tools/run-test-bundles.py "${bundle_args[@]}" "${SCHEMES[@]}"
     return
   fi
   xcodebuild test-without-building -xctestrun "${manifests[0]}" \
-    -destination "platform=tvOS Simulator,id=$PLOZZ_SIM_ID" \
+    -destination "$TEST_DESTINATION" \
     -parallel-testing-enabled "$PARALLEL" \
     -resultBundlePath "$result_dir/Test.xcresult" \
     "${test_args[@]}"

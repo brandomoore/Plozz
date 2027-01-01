@@ -138,7 +138,7 @@ extension JellyfinProvider: ServerProfilePhotoProviding {
     }
 }
 
-public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
+public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesScheduleMetadataProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
     public var playbackInventoryRequiresEnrichment: Bool { true }
 
     public let kind: ProviderKind
@@ -484,6 +484,13 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
             series.filter { $0.Type == "Series" }.map { ($0.Id, $0.ProviderIds ?? [:]) },
             uniquingKeysWith: { first, _ in first }
         )
+    }
+
+    public func seriesScheduleItems(for seriesIDs: [String]) async throws -> [String: MediaItem] {
+        let series = try await client.seriesMetadata(
+            userID: session.userID, seriesIDs: seriesIDs, includeUserData: false, includeClassification: true
+        )
+        return Dictionary(uniqueKeysWithValues: series.filter { $0.Type == "Series" }.map { ($0.Id, map(item: $0)) })
     }
 
     private func logContinueWatchingFeed(_ items: [BaseItemDto], endpoint: String) {
@@ -3674,8 +3681,4 @@ extension JellyfinProvider: WatchlistProviding {
 
 // MARK: - Metadata refresh
 
-extension JellyfinProvider: MetadataRefreshing {
-    public func refreshMetadata(itemID: String) async throws {
-        try await client.refreshMetadata(itemID: itemID)
-    }
-}
+extension JellyfinProvider: MetadataRefreshing {}

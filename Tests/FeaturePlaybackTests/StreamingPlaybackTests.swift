@@ -137,20 +137,20 @@ final class StreamingPlaybackTests: XCTestCase {
 
     func testFELOverrideEnablesOrdinaryPlaybackFromProfileOffAndDoesNotReviveAfterStop() async {
         let engine = QualityEngine()
-        engine.canChangeDolbyVisionFELConversion = true
+        engine.canChangeDolbyVisionProfile7 = true
         let model = PlayerViewModel(
             provider: QualityPlaybackProvider(), itemID: "movie",
-            playbackSettings: .init(dolbyVisionFELConversion: false),
+            playbackSettings: .init(dolbyVisionProfile7: .hdr10),
             engineFactory: .init(makeNative: { _ in engine })
         )
         await model.load()
-        XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionFELConversion, false)
+        XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionProfile7, .hdr10)
         engine.currentTime = 125
-        model.setDolbyVisionFELConversion(true)
+        model.setDolbyVisionProfile7(.felCurves)
         await wait { engine.positions.count == 2 && model.phase == .ready }
-        XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionFELConversion, true)
+        XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionProfile7, .felCurves)
         XCTAssertEqual(engine.positions.last, 125)
-        model.setDolbyVisionFELConversion(false)
+        model.setDolbyVisionProfile7(.hdr10)
         await model.stop()
         XCTAssertEqual(engine.positions.count, 2)
     }
@@ -158,25 +158,25 @@ final class StreamingPlaybackTests: XCTestCase {
     func testFELOverridePreservesPositionAndIntentWithoutChangingProfileDefault() async {
         for paused in [false, true] {
             let (model, engine, _) = make()
-            engine.canChangeDolbyVisionFELConversion = true
+            engine.canChangeDolbyVisionProfile7 = true
             await model.load()
-            XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionFELConversion, true)
+            XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionProfile7, .felCurves)
             engine.currentTime = 125
             model.setPaused(paused)
-            model.setDolbyVisionFELConversion(false)
+            model.setDolbyVisionProfile7(.hdr10)
             await wait { engine.positions.count == 2 && model.phase == .ready }
             XCTAssertEqual(engine.positions.last, 125)
-            XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionFELConversion, false)
+            XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionProfile7, .hdr10)
             XCTAssertEqual(engine.isPaused, paused)
             XCTAssertEqual(model.controls.intendsPause, paused)
-            model.setDolbyVisionFELConversion(true)
+            model.setDolbyVisionProfile7(.felCurves)
             await wait { engine.positions.count == 3 && model.phase == .ready }
-            XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionFELConversion, true)
+            XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionProfile7, .felCurves)
             XCTAssertEqual(engine.isPaused, paused)
             await model.stop()
             let (next, nextEngine, _) = make()
             await next.load()
-            XCTAssertEqual(nextEngine.loadedRequests.last?.dolbyVisionFELConversion, true)
+            XCTAssertEqual(nextEngine.loadedRequests.last?.dolbyVisionProfile7, .felCurves)
             await next.stop()
         }
     }
@@ -184,9 +184,9 @@ final class StreamingPlaybackTests: XCTestCase {
     func testFELOverrideIsUnavailableForUnrelatedPlayback() async {
         let (model, engine, _) = make()
         await model.load()
-        model.setDolbyVisionFELConversion(false)
+        model.setDolbyVisionProfile7(.hdr10)
         XCTAssertEqual(engine.positions.count, 1)
-        XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionFELConversion, true)
+        XCTAssertEqual(engine.loadedRequests.last?.dolbyVisionProfile7, .felCurves)
         await model.stop()
     }
     func testForceTranscodingHintRequiresAFailedConvertedStream() async {
@@ -2754,7 +2754,7 @@ private final class QualityScrubStillExtractor: ScrubStillExtracting {
 
 @MainActor
 private final class QualityEngine: VideoEngine {
-    var canChangeDolbyVisionFELConversion = false
+    var canChangeDolbyVisionProfile7 = false
     var nowPlayingPlayer: AVPlayer?
     var didLoad: (() -> Void)?
     var suppressActiveAudioID = false

@@ -338,6 +338,17 @@ final class HomeRowBrowseTests: XCTestCase {
         XCTAssertEqual(browser.items.map(\.id), ["tracked"])
         XCTAssertEqual(browser.items.first?.resumePosition, 250)
         XCTAssertEqual(browser.items.first?.isFavorite, true)
+        let home = HomeViewModel(accounts: [account], layoutStore: InMemoryHomeLayoutStore())
+        defer { home.invalidate() }
+        await home.load()
+        var updatedMovie = movie.taggingSource("account")
+        updatedMovie.title = "Updated"
+        let mutation = MediaItemMutation(itemIDs: ["tracked"], scopedItemIDs: ["account:tracked"], refreshedMetadata: updatedMovie)
+        home.applyWatchedState(mutation)
+        await browser.applyMutation(mutation)
+        XCTAssertEqual(home.state.value?.continueWatching.first?.title, "Updated")
+        XCTAssertEqual(browser.items.first?.title, "Updated")
+        XCTAssertEqual(browser.items.first?.resumePosition, 250)
         history.replace(snapshots: [try TrackerHistorySnapshot(trackerID: "trakt", connectionID: "viewer",
             observations: [.init(recordID: "resume", kind: .movie, identities: [.external(source: "tmdb", value: "12")],
                                  fact: .pausedPercentage(percent: 50, updatedAt: nil))], expectedCount: 1)])

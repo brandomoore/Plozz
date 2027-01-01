@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import time
 
 
@@ -69,18 +68,12 @@ def pre_push(root, updates):
             if remote_ref == "refs/heads/main":
                 subprocess.run([sys.executable, "tools/testflight-resolutions.py", "--lint", before, target],
                                cwd=root, env=env, pass_fds=fds, check=True, timeout=300)
-        output = root / ".build"
-        output.mkdir(exist_ok=True)
-        with tempfile.NamedTemporaryFile(prefix="main-l10n-", suffix=".json", dir=output) as delta:
-            print("▸ Pre-main localization gate", flush=True)
-            for command in (
-                ["tools/l10n-guard.sh"],
-                [sys.executable, "tools/l10n-sync.py", "--validate-only"],
-                [sys.executable, "tools/l10n-export-source.py", delta.name,
-                 "--missing-for", "nl", "--check-snapshot"],
-            ):
-                subprocess.run(command, cwd=root, env=env, pass_fds=fds, check=True, timeout=1200)
-            print("✓ Pre-main localization gate passed.", flush=True)
+        # Nested Git fixtures must not inherit the pushing worktree or its landing lock.
+        for name in subprocess.check_output(["git", "rev-parse", "--local-env-vars"], cwd=root, text=True).splitlines():
+            if name != "GIT_CONFIG_PARAMETERS":
+                env.pop(name, None)
+        env.pop("PLOZZ_MAIN_LANDING_FD", None)
+        subprocess.run(["tools/check.sh", "--ci"], cwd=root, env=env, pass_fds=fds, check=True, timeout=1100)
 
 
 if __name__ == "__main__":

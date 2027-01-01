@@ -11,6 +11,85 @@ import XCTest
 
 @MainActor
 final class MacPosterFadeTests: XCTestCase {
+    func testRefreshMetadataReplacesMountedPoster() async throws {
+        let phase = Mutex(0)
+        let images = try [Color.red, .green, .blue].map {
+            try XCTUnwrap(ImageRenderer(content: $0.frame(width: 80, height: 120)).nsImage?.tiffRepresentation)
+        }
+        let server = try LoopbackHTTPServer { request in
+            let index = phase.withLock { $0 }
+            guard request.method == "GET" else { return .init(status: 405) }
+            if request.target.contains("Ids=film") {
+                let tag = index >= 2 ? "second" : "first"
+                let tags = index == 3 ? "{}" : #"{"Primary":"\#(tag)"}"#
+                return .json(#"{"Items":[{"Id":"film","Name":"Film \#(index)","Type":"Movie","ImageTags":\#(tags)}]}"#)
+            }
+            if request.target.hasPrefix("/Items/film/Images/Primary") {
+                let image = request.target.contains("second") ? 2 : min(index, 1)
+                return .init(headers: ["Content-Type": "image/tiff"], body: images[image])
+            }
+            return .init(status: 404)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let session = try makeSession(base)
+        let root = try XCTUnwrap(session.library)
+        defer { root.deactivate() }
+        let item = try await root.provider.item(id: "film").taggingSource(root.account.id)
+        let target = try XCTUnwrap(MacProviderActionTarget(item: item, root: root) { true })
+        let poster = MacPoster(item: item).frame(width: 180).environment(session)
+        let window = offscreenWindow(size: CGSize(width: 180, height: 320))
+        defer { window.close() }
+        let host = NSHostingView(rootView: poster)
+        window.contentView = host
+        window.orderBack(nil)
+        let snapshot = ContinuousClock.now
+        var alias = item
+        alias.watchlistAliasID = MediaAliasID()
+        alias.backdropURL = item.posterURL
+        var selection = MacEpisodeArtwork(hero: alias, session: session)
+        for index in 0...4 {
+            phase.withLock { $0 = index }
+            if index > 0 { try await target.perform(.refreshMetadata) { true } }
+            let latest = MacEpisodeArtwork(hero: alias, session: session)
+            if index == 1 { XCTAssertNotEqual(latest, selection) }
+            selection = latest
+            let refreshed = root.refreshedItem(item, since: snapshot)
+            XCTAssertEqual(refreshed.title, "Film \(index)")
+            XCTAssertEqual(refreshed.posterURL == nil, index == 3)
+            XCTAssertEqual(root.refreshedItem(item.taggingSource("other"), since: snapshot), item.taggingSource("other"))
+            var sibling = item
+            sibling.id = "other"
+            XCTAssertEqual(root.refreshedItem(sibling, since: snapshot), sibling)
+            let expected = min(index, 2)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while true {
+                let color = try synchronousPixel(host)
+                let channels = [color.redComponent, color.greenComponent, color.blueComponent]
+                let matches = channels[expected] > 0.45 && channels[expected] - channels[(expected + 1) % 3] > 0.25
+                if matches == (index != 3) { break }
+                guard ContinuousClock.now < deadline else { return XCTFail("Poster phase \(index): \(channels)") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        for phaseIndex in [5, 0] {
+            phase.withLock { $0 = phaseIndex }
+            let newer = try await root.provider.item(id: "film").taggingSource(root.account.id)
+            XCTAssertEqual(root.refreshedItem(newer, since: .now).title, "Film \(phaseIndex)")
+        }
+        let restored = try await root.provider.item(id: "film").taggingSource(root.account.id)
+        XCTAssertEqual(restored, item)
+        let reopened = NSHostingView(rootView: MacPoster(item: restored).frame(width: 180).environment(session))
+        window.contentView = reopened
+        let deadline = ContinuousClock.now + .seconds(5)
+        while true {
+            let color = try synchronousPixel(reopened)
+            if max(color.redComponent, color.greenComponent) > color.blueComponent + 0.25 { break }
+            guard ContinuousClock.now < deadline else { return XCTFail("Reopened poster kept the previous refresh") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     private final class ArtworkStorage: DownloadStorageLocating {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let calls = Mutex((total: 0, main: 0))
@@ -954,7 +1033,6 @@ final class MacPosterFadeTests: XCTestCase {
         window.contentView = host
         window.orderBack(nil)
         let bottom = MacHero.detailHeight(width: size.width, viewport: size.height)
-        // Topmost lit row of an area, or nil while it is empty.
         func top(_ area: CGRect) throws -> Int? {
             host.layoutSubtreeIfNeeded()
             let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: area))
@@ -1455,6 +1533,8 @@ final class MacPosterFadeTests: XCTestCase {
         var unavailable = episode
         unavailable.locallyValidatedPlayableSource = false
         XCTAssertNil(MacHeroOpening(MacHeroPicture(image, .remote(show)), item: unavailable, session: session, locale: .current).seed)
+        library.artwork.refreshed.refresh(series, from: series)
+        XCTAssertNil(opening.seed?.image(for: series, session: session, locale: .current))
         library.viewer.spoilers.settings = .init(isEnabled: true, mode: .blur)
         XCTAssertNil(MacHeroOpening(MacHeroPicture(image, .remote(show)), item: episode, session: session, locale: .current).seed)
     }

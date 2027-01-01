@@ -15,7 +15,7 @@ struct PlayerActions {
     var selectSubtitle: (Int) -> Void = { _ in }
     var selectSecondarySubtitle: (Int) -> Void = { _ in }
     var setPlaybackSpeed: (Double) -> Void = { _ in }
-    var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
+    var setDolbyVisionProfile7: (DolbyVisionProfile7Mode) -> Void = { _ in }
     var setVideoUpscaling: (VideoUpscaling) -> Void = { _ in }
     var setAudioDelay: (TimeInterval) -> Void = { _ in }
     var setVolumeBoost: (PlayerVolumeBoost, Bool) -> Void = { _, _ in }
@@ -557,6 +557,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
                 && style.permitsFrameSubtitle && subtitleModel.offset == 0 && model.videoZoom.settings.mode == .fit
                 && (!style.avoidsPlayerControls || model.subtitleLayout.frames.isEmpty)
             let owns = engine.updateFrameSubtitlePresentation(eligible: eligible, offset: subtitleModel.offset)
+                || scheduledArtwork.scheduleDecoded(subtitleModel, engine: engine)
             if owns != subtitleModel.primaryInVideoFrame { subtitleModel.primaryInVideoFrame = owns }
         }
         let time = engine.subtitlePresentationTime
@@ -595,7 +596,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             selectSubtitle: { [weak self] in self?.actions.selectSubtitle($0) },
             selectSecondarySubtitle: { [weak self] in self?.actions.selectSecondarySubtitle($0) },
             setPlaybackSpeed: { [weak self] in self?.actions.setPlaybackSpeed($0) },
-            setDolbyVisionFELConversion: { [weak self] in self?.actions.setDolbyVisionFELConversion($0) },
+            setDolbyVisionProfile7: { [weak self] in self?.actions.setDolbyVisionProfile7($0) },
             setVideoUpscaling: { [weak self] in self?.actions.setVideoUpscaling($0) },
             setAudioDelay: { [weak self] in self?.actions.setAudioDelay($0) },
             setVolumeBoost: { [weak self] in self?.actions.setVolumeBoost($0, $1) },

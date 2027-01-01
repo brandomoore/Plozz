@@ -28,30 +28,41 @@ Follow [build setup](../.github/CONTRIBUTING.md#building--running). Use an owned
 simulator UUID in `PLOZZ_SIM_ID` for the selected platform. Serialize builds
 in a checkout. Keep playback muted.
 
-- `tools/check.sh` runs every fast guard without building.
+- `tools/check.sh` runs the fast guards, including Settings search, without
+  building the app. `tools/check.sh --ci` runs the full preflight used by
+  both the local `main` push hook and GitHub, including host regression tests.
+- `tools/with-sim.py <tvos|ios|ipad> -- <command...>` acquires a warm,
+  lock-serialized pooled simulator (`Plozz-Pool-*`) and exports `PLOZZ_SIM_ID`
+  automatically so sessions don't create or cold-boot disposable simulators.
 - `python3 tools/ratchet-guard.py --list timed-wait` locates production sleeps.
   Use data or focus events for readiness. After removing delays, run
   `python3 tools/ratchet-guard.py --update` to lower the limit.
 - Preview package selection with `tools/test-fast.sh --dry-run`. Pass named
   suites to `tools/run-tests.sh`; no names selects the full package matrix.
-  Locally it runs built bundles directly, avoiding Xcode's test launcher,
-  which can hang. Results are in `results.json` beside the logs. Set
-  `PLOZZ_TEST_LAUNCHER=xcode` when you need an `.xcresult`.
-- For hosted checks use `tools/xcbuild.sh` with `test` and
-  `-only-testing:Target/Class/Method`. Choose the scheme in [project.yml](../project.yml).
+  For pure-Swift package suites (providers, trackers, networking, metadata,
+  watch-state logic), pass `--macos` (`tools/run-tests.sh --macos <Suites...>`)
+  to run natively on macOS `arm64` via `xcrun xctest` with zero simulator boot.
+  Locally it runs built bundles directly in parallel (`PLOZZ_TEST_BUNDLE_JOBS=4`
+  default), avoiding Xcode's test launcher, which can hang. Results are in
+  `results.json` beside the logs. Set `PLOZZ_TEST_LAUNCHER=xcode` when you need
+  an `.xcresult`.
+- For hosted checks use `tools/xcbuild.sh` with `test` (or `test-without-building`
+  for fast repeat `-only-testing:Target/Class/Method` runs on unchanged code
+  without waiting on a build slot). Choose the scheme in [project.yml](../project.yml).
   Use the [platform drivers](../.github/skills/plozz-verification/SKILL.md#choose-drivers)
   for host setup. Use a feature's example only if it exercises the affected
   path. Group related selectors in one invocation for the same host.
 - For tooling, run the affected host tests. For CI changes check
-  `actionlint .github/workflows/ci.yml` and
-  `python3 -m unittest discover -s tools/tests -p 'test_ci_pipeline.py'`.
+  `actionlint .github/workflows/ci.yml` and `tools/check.sh --ci`.
   [CI](../.github/workflows/ci.yml) defines the required jobs.
-  Branches share three Xcode slots and a separate preflight slot. Pending
-  jobs wait their turn. A new run supersedes an older first attempt on the
-  same ref, but a retry cannot displace a newer commit.
+  Branches share five standard Xcode slots. Preflight queues separately but
+  counts toward the same account-wide macOS limit. A new run supersedes an
+  older first attempt on the same ref, but a retry cannot displace a newer commit.
   For pushes and same-repository manual runs, [runner recovery](../.github/workflows/ci-retry.yml)
   retries up to twice only when GitHub confirms it never assigned an Apple
-  runner. A failed build or test requires investigation, not another dispatch.
+  runner. For a failed check, use `gh run view RUN_ID --log-failed` and
+  reproduce the first failing check. Skipped downstream jobs aren't failures
+  of those suites. Verify the fix on the branch before landing again.
 - Ordinary docs edits need link and recipe checks, not an app sweep.
 
 ## What counts as a pass?

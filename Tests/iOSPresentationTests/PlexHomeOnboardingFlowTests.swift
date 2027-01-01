@@ -5,6 +5,7 @@ import FeatureAuth
 import XCTest
 @testable import AppRuntime
 @testable import AppShelliOS
+@testable import ProviderPlex
 
 @MainActor
 final class PlexHomeOnboardingFlowTests: XCTestCase {
@@ -212,6 +213,9 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         XCTAssertNil(app.accountError)
         XCTAssertEqual(app.pendingLibrarySelection?.accountIDs, [id])
         XCTAssertEqual(app.plexHomeUsers.resolvedToken(for: id), "friend-server")
+        let provider = try XCTUnwrap(app.accountsProviders.provider(forAccountID: id) as? PlexProvider)
+        let cloud = try await provider.client.resolvingAccountToken()
+        XCTAssertEqual(cloud.discoverImageURL(path: "/library/metadata/1/thumb")?.query, "X-Plex-Token=friend-cloud")
         XCTAssertEqual(try app.profiles.confirmedSourceMembership(for: viewer.id), [id])
         XCTAssertEqual(try app.profiles.confirmedSourceMembership(for: original), [owner.id])
     }

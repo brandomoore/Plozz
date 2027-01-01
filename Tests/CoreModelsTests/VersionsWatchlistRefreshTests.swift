@@ -4,6 +4,27 @@ import XCTest
 // MARK: - MediaItem versions / favourite back-compatibility
 
 final class MediaItemVersionsCodableTests: XCTestCase {
+    @MainActor
+    func testRefreshRekeysSameArtworkAndPreservesScopedProgress() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/poster?tag=1"))
+        var item = MediaItem(id: "42", title: "Original", kind: .movie, posterURL: url, sourceAccountID: "a")
+        item.resumePosition = 60
+        let fresh = MediaItem(id: "42", title: "Updated", kind: .movie, posterURL: url, sourceAccountID: "a")
+        let mutation = MediaItemMutation(itemIDs: ["42"], scopedItemIDs: ["a:42"], refreshedMetadata: fresh)
+        XCTAssertEqual(mutation.applied(to: item).title, fresh.title)
+        XCTAssertEqual(mutation.applied(to: item).resumePosition, 60)
+        XCTAssertEqual(mutation.applied(to: item.taggingSource("b")).title, item.title)
+        let artwork = RefreshedArtwork()
+        let refs: [ArtworkReference] = [.remote(url)]
+        artwork.refresh(item, from: fresh)
+        let first = artwork.resolve(refs)
+        XCTAssertNotEqual(first, refs)
+        XCTAssertEqual(first.map { artwork.original(for: $0) }, refs)
+        XCTAssertNil(artwork.revision(for: item.taggingSource("b").stablePresentationID))
+        artwork.refresh(item, from: fresh)
+        XCTAssertNotEqual(artwork.resolve(refs), first)
+    }
+
     func testLegacyJSONWithoutVersionsOrFavoriteDecodes() throws {
         let legacy = #"{"id":"i1","title":"Old Movie","kind":"movie"}"#
         let item = try JSONDecoder().decode(MediaItem.self, from: Data(legacy.utf8))
@@ -73,6 +94,25 @@ final class MediaItemVersionsCodableTests: XCTestCase {
 // MARK: - MediaItemMutation (optional played / favourite)
 
 final class MediaItemMutationOptionalTests: XCTestCase {
+    func testRefreshReplacesLibrarySelectionsWithoutDroppingIndependentArtwork() throws {
+        let old = try XCTUnwrap(URL(string: "https://library.invalid/old"))
+        let new = try XCTUnwrap(URL(string: "https://library.invalid/new"))
+        let online = try XCTUnwrap(URL(string: "https://online.invalid/art"))
+        var item = MediaItem(id: "42", title: "Original", kind: .movie, sourceAccountID: "a")
+        item.artworkSelections = [.init(placement: .landscapeCard, references: [.remote(old), .remote(online)])]
+        item.recordArtworkMetadataSource(.tmdb, for: online)
+        var fresh = MediaItem(id: "42", title: "Updated", kind: .movie, productionYear: 2025, runtime: 500)
+        for references in [[ArtworkReference.remote(new)], []] {
+            fresh.artworkSelections = [.init(placement: .landscapeCard, references: references)]
+            let mutation = MediaItemMutation(itemIDs: ["42"], scopedItemIDs: ["a:42"], refreshedMetadata: fresh.taggingSource("a"))
+            item = mutation.applied(to: item)
+            XCTAssertEqual(item.artworkReferences(for: .landscapeCard), references)
+            XCTAssertEqual(item.metadataArtworkURLs(for: .landscapeCard).map(\.value), [online])
+            XCTAssertEqual(item.productionYear, 2025)
+            XCTAssertEqual(item.runtime, 500)
+        }
+    }
+
     func testConfirmedEpisodeRequestsRefreshWithoutReapplyingWatchedState() throws {
         var confirmation = WatchMutation(
             capturedAt: Date(), canonicalMediaID: "episode", played: true, clearResume: true,

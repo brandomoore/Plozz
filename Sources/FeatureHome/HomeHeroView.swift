@@ -84,7 +84,11 @@ struct HomeHeroView: View {
     @State private var pausedAt: Date?
     @State private var runEpoch = 0
     @State private var hasActiveTrailerSource = false
-    @State private var activeTrailerDuration: TimeInterval = 0
+    private var activeTrailerDuration: TimeInterval {
+        guard hasActiveTrailerSource, trailerController.isReady,
+              let item = current, trailerController.isShowing(item.id) else { return 0 }
+        return trailerController.duration
+    }
     @State private var pendingTrailerAdvance = false
     @State private var untouchedSlide = HeroUntouchedSlide()
     @State private var trailerPausedAt: Date?
@@ -425,9 +429,9 @@ struct HomeHeroView: View {
             if trailerController.isShowing(item.id), trailerController.isPlaying {
                 trailerController.claimSurface(.home, itemID: item.id)
                 trailerController.setPaused(pausedForRows, surfaceRole: .home)
-                activeTrailerDuration = trailerController.duration
+                hasActiveTrailerSource = true
                 restartDwell()
-                let position = trailerController.player.currentTime().seconds
+                let position = trailerController.currentTime
                 if position.isFinite, trailerController.isPlaying {
                     dwellStart = Date().addingTimeInterval(-(HeroTrailerTimeline.leadIn + position))
                 }
@@ -484,7 +488,6 @@ struct HomeHeroView: View {
                 return
             }
             guard !Task.isCancelled, current?.id == item.id else { return }
-            activeTrailerDuration = trailerController.duration > 0 ? trailerController.duration : source.duration
             restartDwell()
             runEpoch &+= 1
             try? await Task.sleep(for: .seconds(HeroTrailerTimeline.leadIn))
@@ -530,13 +533,13 @@ struct HomeHeroView: View {
             }
             guard pausedAt == nil, !trailerController.isPaused else { return }
             let duration = currentDwellDuration
-            let position = trailerController.player.currentTime().seconds
+            let position = trailerController.currentTime
             let elapsed = showsTrailer && position.isFinite
                 ? HeroTrailerTimeline.leadIn + position
                 : Date().timeIntervalSince(dwellStart)
             let remaining = max(0, duration - elapsed)
             try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !showsTrailer else { return }
             HeroFocusDiagnostics.emit("auto-advance FIRE (from idx=\(index)) | \(hfState())")
             page(to: (index + 1) % items.count, keepButton: selectedButton, forward: true, automatically: true)
         }
@@ -921,7 +924,7 @@ struct HomeHeroView: View {
         }
         var result: [String: [ArtworkReference]] = [:]
         for target in targets where result[target.id] == nil {
-            result[target.id] = target.artworkReferences(for: .logo)
+            result[target.id] = RefreshedArtwork.shared.resolve(target.artworkReferences(for: .logo))
         }
         return result
     }
@@ -1561,7 +1564,6 @@ struct HomeHeroView: View {
     }
 
     private func resetTrailer(stopPlayer: Bool) {
-        activeTrailerDuration = 0
         hasActiveTrailerSource = false
         pendingTrailerAdvance = false
         trailerPausedAt = nil

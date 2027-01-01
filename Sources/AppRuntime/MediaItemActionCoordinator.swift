@@ -17,6 +17,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     private let trackerOnlyWatchHistory: () -> Bool
     private let trackerHistory: () -> TrackerWatchHistory?
     private let activeNamespace: () -> String?
+    private let refreshGeneration: (String, String?) -> Int?
     private let scopedHistoryOutbox: (String?) -> HistoryRemovalSyncHandling.Destination?
 
     public func historyRemovalDestination(namespace: String?) -> HistoryRemovalSyncHandling.Destination? {
@@ -90,6 +91,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         trackerOnlyWatchHistory: @escaping () -> Bool = { false },
         trackerHistory: @escaping () -> TrackerWatchHistory? = { nil },
         activeNamespace: @escaping () -> String? = { nil },
+        refreshGeneration: @escaping (String, String?) -> Int? = { _, _ in 0 },
         scopedHistoryOutbox: @escaping (String?) -> HistoryRemovalSyncHandling.Destination? = { _ in nil },
         enqueueWatchMutation: @escaping (WatchMutation) -> Void,
         trackerHistoryEdits: @escaping (MediaItem, Bool, Date) -> [TrackerHistoryEdit] = { _, _, _ in [] },
@@ -133,6 +135,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         self.trackerOnlyWatchHistory = trackerOnlyWatchHistory
         self.trackerHistory = trackerHistory
         self.activeNamespace = activeNamespace
+        self.refreshGeneration = refreshGeneration
         self.scopedHistoryOutbox = scopedHistoryOutbox
         self.enqueueWatchMutation = enqueueWatchMutation
         self.trackerHistoryEdits = trackerHistoryEdits
@@ -189,10 +192,8 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
     public func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] {
         // Synthetic discovery IDs cannot address server actions. Keep actions for owned
         // titles that resolve to a library copy.
-        let isExternalDiscovery = TitleClassifier.isDiscoveryRouting(
-            item,
-            identitySources: additionalSources(item)
-        )
+        let sources = additionalSources(item)
+        let isExternalDiscovery = TitleClassifier.isDiscoveryRouting(item, identitySources: sources)
         guard !item.isUpcomingUnaired else { return [] }
         let capabilities = isExternalDiscovery
             ? ProviderCapabilities(
@@ -200,7 +201,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
                 supportsWatchlist: false,
                 supportsMetadataRefresh: false
             )
-            : capabilities(for: item)
+            : capabilities(for: item.sourceAccountID)
         let universalEnabled = universalWatchlistEnabled()
         let trackerOnly = trackerOnlyWatchHistory()
         let history = trackerOnly && !isExternalDiscovery ? trackerHistory() : nil
@@ -213,9 +214,10 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
             isWatchlisted: universalEnabled
                 ? cachedWatchlistMembership(item)
                 : nil,
-            supportsMetadataRefresh: capabilities.supportsMetadataRefresh,
+            supportsMetadataRefresh: !isExternalDiscovery && refreshTarget(item, sources: sources) != nil,
             downloadState: isExternalDiscovery ? nil : downloadState(item),
             isDropped: droppedShows?.isDropped(item),
+            trackerHistory: history,
             context: context
         )
         guard trackerOnly else { return actions }
@@ -289,7 +291,8 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         case .removeFromContinueWatching:
             performRemoveFromContinueWatching(on: item)
         case .dropShow, .undropShow:
-            guard droppedShows?.setDropped(action == .dropShow, for: item) != nil else { return }
+            guard actions(for: item, context: context).contains(action),
+                  droppedShows?.setDropped(action == .dropShow, for: item) != nil else { return }
             makeActionConfirmation()()
         case .startDownload, .pauseDownload, .resumeDownload, .removeDownload:
             performDownloadAction(action, item)
@@ -572,14 +575,51 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
 
     // MARK: - Refresh metadata
 
+    private struct RefreshTarget: Equatable {
+        let account: String
+        let id: String
+        let library: String?
+        let generation: Int
+    }
+
+    private func refreshTarget(_ item: MediaItem, sources: [MediaSourceRef]) -> RefreshTarget? {
+        func target(_ account: String, _ id: String, _ library: String?) -> RefreshTarget? {
+            guard !id.isEmpty, capabilities(for: account).supportsMetadataRefresh,
+                  let generation = refreshGeneration(account, library) else { return nil }
+            return RefreshTarget(account: account, id: id, library: library, generation: generation)
+        }
+        if item.locallyValidatedPlayableSource {
+            guard let account = item.sourceAccountID ?? primaryAccountID() else { return nil }
+            return target(account, item.id, item.libraryID)
+        }
+        guard item.hasPlayableLibraryTarget(additionalSources: sources) else { return nil }
+        for source in sources where source.kind == item.kind {
+            if let result = target(source.accountID, source.itemID, source.libraryID) { return result }
+        }
+        return nil
+    }
+
     private func performRefresh(on item: MediaItem) {
-        guard let refresher = provider(for: item) as? MetadataRefreshing else { return }
-        let itemID = item.id
-        Task {
+        guard let target = refreshTarget(item, sources: additionalSources(item)),
+              let refresher = providerResolver(target.account) as? MetadataRefreshing else { return }
+        let namespace = activeNamespace()
+        let session = refresher.session
+        Task { [weak self] in
+            guard let self, self.refreshGeneration(target.account, target.library) == target.generation else { return }
             do {
-                try await refresher.refreshMetadata(itemID: itemID)
+                let current = try await refresher.refreshMetadata(itemID: target.id)
+                guard self.refreshGeneration(target.account, current.libraryID ?? target.library) == target.generation,
+                      self.activeNamespace() == namespace, self.providerResolver(target.account)?.session == session,
+                      self.refreshTarget(item, sources: self.additionalSources(item)) == target,
+                      current.kind == item.kind, current.locallyValidatedPlayableSource else { return }
+                var scoped: Set<String> = ["\(target.account):\(target.id)"]
+                if let account = item.sourceAccountID { scoped.insert("\(account):\(item.id)") }
+                let tagged = current.taggingSource(target.account)
+                RefreshedArtwork.shared.refresh(item, from: tagged)
+                MediaItemMutation(itemIDs: [item.id, target.id], scopedItemIDs: scoped,
+                                  refreshedMetadata: tagged).post()
             } catch {
-                PlozzLog.app.error("Refresh metadata failed for item \(itemID)")
+                PlozzLog.app.error("Refresh metadata failed for item \(item.id)")
             }
         }
     }
@@ -590,10 +630,10 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryR
         providerResolver(item.sourceAccountID)
     }
 
-    private func capabilities(for item: MediaItem) -> ProviderCapabilities {
-        let key = item.sourceAccountID ?? "\u{0}primary"
+    private func capabilities(for account: String?) -> ProviderCapabilities {
+        let key = account ?? "\u{0}primary"
         if let cached = capabilityCache[key] { return cached }
-        guard let value = providerCapabilityResolver(item.sourceAccountID) else {
+        guard let value = providerCapabilityResolver(account) else {
             return ProviderCapabilities(
                 supportsWatchState: false,
                 supportsWatchlist: false,

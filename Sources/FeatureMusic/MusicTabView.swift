@@ -313,6 +313,7 @@ func playbackReporter(for provider: any MusicProvider, isAuthorized: @escaping @
     }
     return { track, event, positionSeconds, durationSeconds in
         guard isAuthorized() else { return }
+        if event == .start { CommunityInsights.shared.source(provider: media) }
         let progress = PlaybackProgress(
             itemID: track.id,
             playSessionID: nil,

@@ -34,6 +34,7 @@ public final class MacSession {
     let profiles: ProfileStore
     let metadata: MacMetadataRuntime
     private let defaults: UserDefaults
+    func consumeAppreciation() -> Bool { Appreciation.consume(defaults: defaults) }
     private let checkpoints: ProfileSetupCheckpointStore
     let mediaLinks = MacMediaLinks()
     let voice = MacVoiceRequests()
@@ -1969,6 +1970,9 @@ public final class MacSession {
 
     private func stopPlayer(replacingSong: Bool = false) {
         guard let player else { return }
+        if player.hasStartedPlayback && !replacingSong {
+            Appreciation.completedSession(defaults: defaults)
+        }
         videoPlaylist = nil
         volume = player.volume
         episode = nil
@@ -2007,11 +2011,63 @@ extension View {
     }
 }
 
+struct MacAppreciationCard: View {
+    let dismiss: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label {
+                    Text("Enjoying Plozz?")
+                } icon: {
+                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                }
+                .font(.title3.weight(.semibold))
+                Text("A star means a lot to me and helps others find the app.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 14) {
+                Button("Dismiss", action: dismiss)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                Button {
+                    dismiss()
+                    openURL(AppLinks.repository)
+                } label: {
+                    Label {
+                        Text("Star on GitHub")
+                    } icon: {
+                        Image("GitHubMark").renderingMode(.template)
+                    }
+                    .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(MacPromptPrimaryButtonStyle())
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .frame(idealWidth: 246)
+        .fixedSize()
+        .padding(18)
+        .background { MacCardSurface() }
+        .padding()
+    }
+}
+
 public struct MacRootView: View {
     public static let defaultWindowSize = CGSize(width: 1240, height: 800)
 
     @State private var session: MacSession
     @State private var musicDock = MacMusicDockGeometry()
+    @State private var showingStar = false
+    @State private var showingConsent = false
+    @Environment(\.scenePhase) private var phase
+
+    private var availableForPrompt: Bool {
+        phase == .active && session.canPresentReleaseNotes && !session.releaseNotes.hasPendingStartupNotes
+            && session.livePlayback == nil && session.library != nil && !session.preparingMusic
+    }
 
     public init() { self.init(session: MacSession()) }
 
@@ -2193,6 +2249,22 @@ public struct MacRootView: View {
         }
         .onDisappear { session.cancelPreparation(); session.closePlayer(); session.lockCurrentProfile() }
         .modifier(MacStartupReleaseNotes(session: session))
+        .overlay(alignment: .topTrailing) {
+            if availableForPrompt && showingStar && !showingConsent {
+                MacAppreciationCard { showingStar = false }
+            }
+        }
+        .task(id: availableForPrompt) {
+            guard availableForPrompt else { showingStar = false; return }
+            await Task.yield()
+            guard !Task.isCancelled, availableForPrompt, NSApp.keyWindow?.attachedSheet == nil else { return }
+            if session.diagnosticSharing.needsConsent && session.canShareDiagnostics && session.crashReporter.isConfigured {
+                showingConsent = true
+            } else {
+                showingStar = session.consumeAppreciation()
+            }
+        }
+        .macDiagnosticConsent(session, isPresented: $showingConsent)
         .modifier(MacResumePrompt(choice: session.resumeChoice))
         .sheet(isPresented: Binding(
             get: { session.versionChoice.prompt != nil },

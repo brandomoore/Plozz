@@ -39,7 +39,11 @@ separate from the main [Search](search.md) page.
 ### Watch a channel
 
 - **Apple TV:** Move through the guide with the remote. With previews
-  enabled, focus a channel to preview it and select it to watch.
+  enabled, focus a channel to preview it and select it to watch. With
+  captions on, the corner preview stays clear. Expand it to see captions
+  without having to select the track again.
+  While watching, **Back** closes an open card, then the controls, then
+  the channel.
 - **iPhone and iPad:** Pick a channel to preview it above the guide.
   Choose **Watch channel** to go full screen.
 - **Mac:** Select a channel to start it. Browsing alone won’t tune in.
@@ -64,6 +68,11 @@ return. Find the channel again and watch it.
 
 On Mac, search for a channel and select it. On every device, check the
 channel name and moving picture, not just the listing.
+
+On Apple TV, iPhone or iPad, pause a channel with rewind, wait a few
+minutes, resume and skip forward ten seconds. Playback should stay behind
+live. If the stream fails and the player has to reopen it, check that the
+same channel resumes at live instead of returning to the guide.
 
 ## Gotchas
 
