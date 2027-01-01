@@ -116,6 +116,21 @@ final class PlozzigenLiveOutputTests: XCTestCase {
             httpHeaders: [:], url: origin, usesSystemLiveVideoPresentation: true).nativeRemoteHLS)
     }
 
+    func testOnlyAutomaticFullscreenHLSIngestWaitsForMoreStartupMedia() throws {
+        let watch = PlozzigenVideoEngine.liveLoadOptions(
+            httpHeaders: [:], sourceFormat: .hls, localRewind: true, ingestHLS: true, buffer: .automatic
+        )
+        let grace = try XCTUnwrap(watch.liveStartupGraceSeconds)
+        XCTAssertGreaterThan(grace, 0)
+        XCTAssertLessThan(grace, 0.1)
+
+        let preview = PlozzigenVideoEngine.liveLoadOptions(
+            httpHeaders: [:], sourceFormat: .hls, preparesRewind: true, ingestHLS: true, buffer: .automatic
+        )
+        XCTAssertFalse(preview.nativeRemoteHLS)
+        XCTAssertNil(preview.liveStartupGraceSeconds)
+    }
+
     func testOnlyOwnedLocalRewindRequestsRetentionAndShortHLSIngest() {
         for format in [PlozzigenLiveSourceProbe.Format.transportStream, .hls] {
             for local in [false, true] {
@@ -129,6 +144,7 @@ final class PlozzigenLiveOutputTests: XCTestCase {
                     XCTAssertEqual(options.softwareDVRRetention != nil, local)
                     XCTAssertNil(options.sessionCacheByteBudget, "Keep the engine's shared volume-limited budget.")
                     XCTAssertEqual(options.liveEdgeCushionSeconds, 20)
+                    XCTAssertNil(options.liveStartupGraceSeconds)
                 }
             }
         }
@@ -203,6 +219,7 @@ final class PlozzigenLiveOutputTests: XCTestCase {
         XCTAssertFalse(singleTS.prefersDirectLiveH264)
         #endif
         XCTAssertNil(singleTS.liveStartupSingleSegmentMinimumSeconds)
+        XCTAssertNil(singleTS.liveStartupGraceSeconds)
 
         let multiviewTS = PlozzigenVideoEngine.liveLoadOptions(
             httpHeaders: [:], url: tsURL, outputPolicy: multiviewPolicy
@@ -216,6 +233,7 @@ final class PlozzigenLiveOutputTests: XCTestCase {
         )
         XCTAssertTrue(singleHLS.liveFastJoin)
         XCTAssertTrue(singleHLS.nativeRemoteHLS)
+        XCTAssertNil(singleHLS.liveStartupGraceSeconds)
         XCTAssertFalse(singleHLS.prefersDirectLiveH264)
         XCTAssertEqual(singleHLS.preferredDecodePath, .automatic)
         let detectedTS = PlozzigenVideoEngine.liveLoadOptions(

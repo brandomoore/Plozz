@@ -41,6 +41,8 @@ title longer than 26:40. Check restoration of the original item data.
 For synthetic tvOS timing, select `PlozzFocusTests/LiveTuneTimingHostedTests`.
 Set `PLOZZ_TUNE_PAIRS` (1–30) and optionally `PLOZZ_TUNE_FIRST_PAIR` (0–100)
 or `PLOZZ_TUNE_PREVIEWS=1`. Keep these samples separate from live tunes.
+Compare `select_ms` (first picture) with `motion_ms` (first changed picture)
+and `gap_ms` (longest gap). A quick first picture can stay frozen until a playlist reload.
 
 ## Home and history
 

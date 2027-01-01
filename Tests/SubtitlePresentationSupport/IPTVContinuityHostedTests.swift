@@ -758,6 +758,7 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         var first: ContinuousClock.Instant?
         var last: ContinuousClock.Instant?
         var lastImage: UInt64?
+        var motion: ContinuousClock.Instant?
         var gap = Duration.zero
         var frames = 0
         while ContinuousClock.now < (first.map { $0 + .seconds(observeSeconds) } ?? selected + .seconds(35)),
@@ -765,6 +766,7 @@ final class LiveTuneTimingHostedTests: XCTestCase {
             if let image = probe.fingerprint(), image != lastImage {
                 let now = ContinuousClock.now
                 if first == nil { first = now }
+                if frames == 1 { motion = now }
                 if let last { gap = max(gap, last.duration(to: now)) }
                 last = now
                 lastImage = image
@@ -776,13 +778,15 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         XCTAssertTrue(model.failureReport == nil, "Playback failed: \(format) pair \(pair), rewind \(rewind)")
         let picture = try XCTUnwrap(first, "No decoded picture: \(format) pair \(pair), rewind \(rewind)")
         XCTAssertGreaterThan(frames, 5, "Require moving video")
+        let moving = try XCTUnwrap(motion)
         func milliseconds(_ d: Duration) -> Double {
             Double(d.components.seconds) * 1_000 + Double(d.components.attoseconds) / 1e15
         }
         print("LIVE_TUNE format=\(format) pair=\(pair) rewind=\(rewind) route=\(engine.liveSnapshot.route)"
               + " select_ms=\(milliseconds(selected.duration(to: picture)))"
               + " engine_ms=\(milliseconds(engineStart.duration(to: picture)))"
-              + " gap_ms=\(milliseconds(gap)) frames=\(frames) preview=\(preview)")
+              + " gap_ms=\(milliseconds(gap)) frames=\(frames) preview=\(preview)"
+              + " motion_ms=\(milliseconds(selected.duration(to: moving)))")
         model.stop()
         await model.engine.drainTransport()
     }
