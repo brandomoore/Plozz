@@ -353,6 +353,13 @@ SCENARIOS = {
             ("recovery", "PartialRecovery", "A delayed roster timeout and a late rate limit preserve verified matches."),
         )
     },
+    "tracker-upcoming-refresh": {
+        "suite": "network", "target": "AppRuntimeTests",
+        "test": "UpcomingFeedTests/testPerformanceTrackerUpcomingRefresh",
+        "file": "Tests/AppRuntimeTests/UpcomingFeedTests.swift",
+        "description": "Tracker Home and Upcoming, repeat visit and one episode update across 10,000 series and 10,000 plays.",
+        "counters": ["catalogPages", "titleBatches", "rosters", "releases"],
+    },
     "series-cached-watch-update": {
         "suite": "core", "target": "FeatureHomeCoreTests",
         "test": "SeriesWatchPerformanceTests/testWatchChangesAcrossCachedSeasons",

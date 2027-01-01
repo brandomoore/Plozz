@@ -160,7 +160,7 @@ struct MacProviderActionTarget {
         return MediaItemActionCatalog.actions(
             for: item, supportsWatchState: supportsWatchState,
             supportsMetadataRefresh: owner.provider is any MetadataRefreshing,
-            isDropped: DroppedShowsModel.shared.isDropped(item), context: context
+            isDropped: DroppedShowsModel.shared.isDropped(item), trackerHistory: history, context: context
         ).filter { action in
             guard !trackerOnly || MediaItemActionCatalog.supportsTrackerOnlyAction(
                 action, item: item, history: history, context: context

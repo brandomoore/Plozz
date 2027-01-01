@@ -201,7 +201,10 @@ struct PlozziOSPlayerView: View {
                         keyboardActions: keyboardActions,
                         hasVersions: cinema.player == nil && PlayerVersionSelection.versions(for: versionItem).count > 1,
                         versionsPresented: presentsVersions,
-                        onShowVersions: { presentsVersions = true },
+                        onShowVersions: {
+                            orientation.beginVersionChoice()
+                            presentsVersions = true
+                        },
                         onClose: dismiss,
                         tabletop: playerLayout
                     )
@@ -223,16 +226,15 @@ struct PlozziOSPlayerView: View {
             }
         }
         .observePlayerTabletop($tabletop)
-        .accessibilityHidden(orientation.isRotatingIntoPlayback)
-        .allowsHitTesting(!orientation.isRotatingIntoPlayback)
+        .accessibilityHidden(orientation.isRotating)
+        .allowsHitTesting(!orientation.isRotating)
         .overlay {
-            if orientation.isRotatingIntoPlayback {
+            if orientation.isRotating {
                 Color.black.ignoresSafeArea()
                     .transition(.opacity)
             }
         }
-        .animation(orientation.isRotatingIntoPlayback ? nil : .easeOut(duration: 0.15),
-                   value: orientation.isRotatingIntoPlayback)
+        .animation(orientation.isRotating ? nil : .easeOut(duration: 0.15), value: orientation.isRotating)
         .seerRequestDestination(appModel.seerService)
         .adaptiveStatusOverlay(isPresented: cinema.player != nil && appModel.transientStatusPresenter.message != nil) {
             TransientStatusView(presenter: appModel.transientStatusPresenter)
@@ -353,8 +355,13 @@ struct PlozziOSPlayerView: View {
             }
         }
         .onChange(of: versionChoice.prompt?.id) { _, id in
-            if id != nil { viewModel?.setPaused(true) }
-            if id != nil, !orientation.isPlaybackActive { showedPrePlayChooser = true }
+            if id != nil {
+                viewModel?.setPaused(true)
+                showedPrePlayChooser = viewModel == nil
+                orientation.beginVersionChoice()
+            } else if viewModel != nil, !presentsVersions {
+                orientation.beginPlayback()
+            }
         }
         .alert("Couldn't load versions", isPresented: $versionChoiceFailed) {
             Button("Close player") { dismiss() }
@@ -364,7 +371,12 @@ struct PlozziOSPlayerView: View {
         .plozzSheet(isPresented: $presentsStreamingQuality) {
             if let viewModel { PlozziOSStreamingQualitySheet(viewModel: viewModel) }
         }
-        .plozzSheet(isPresented: $presentsVersions) {
+        .plozzSheet(isPresented: Binding(
+            get: { presentsVersions && !orientation.isRotating },
+            set: { presentsVersions = $0 }
+        ), onDismiss: {
+            if versionChoice.prompt == nil { orientation.beginPlayback() }
+        }) {
             PlozziOSPlayerVersionSheet(
                 item: versionItem, mediaSourceID: viewModel?.currentMediaSourceID,
                 onlySDR: false,

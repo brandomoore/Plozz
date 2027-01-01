@@ -2,6 +2,31 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/082.4",
+      "version": "2026.12.31",
+      "marketingVersion": "2026.12.23",
+      "build": "82.4",
+      "releasedAt": "2026-12-31",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Plozz now generates thumbnails for Personal Videos on network shares. You can turn this off in Artwork settings."
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Inconsistent Trakt history could leave Continue Watching empty and shows missing from Upcoming.",
+            "Completed requests could still show Request instead of Play after the title reached your library.",
+            "Some Greek subtitles displayed incorrect characters.",
+            "External Blu-ray subtitles could appear out of sync or load for the wrong title.",
+            "Library scans could include QNAP thumbnail folders."
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/082.3",
       "version": "2026.12.30",
       "marketingVersion": "2026.12.23",

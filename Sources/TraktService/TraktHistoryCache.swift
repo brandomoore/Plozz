@@ -43,6 +43,13 @@ actor TraktHistoryCache {
     private let directory: URL?
     private var memoryScope: String?
     private var memory: [TraktHistoryGroup: Entry] = [:]
+    private struct Display {
+        let connection: String
+        let activity: TraktHistoryActivity
+        let observations: [TrackerHistoryObservation]
+        let expires: ContinuousClock.Instant
+    }
+    private var display: Display?
     private(set) var generation: UInt64 = 0
 
     init(directory: URL? = nil) { self.directory = directory }
@@ -55,6 +62,7 @@ actor TraktHistoryCache {
     func load(scope: String) -> [TraktHistoryGroup: Entry] {
         if memoryScope == scope { return memory }
         memoryScope = scope
+        display = nil
         memory = [:]
         guard let directory else { return memory }
         for group in TraktHistoryGroup.allCases {
@@ -78,10 +86,33 @@ actor TraktHistoryCache {
         return memory
     }
 
+    func displayObservations(
+        scope: String, connection: String, activity: TraktHistoryActivity, generation: UInt64
+    ) throws -> (observations: [TrackerHistoryObservation], pausesCurrent: Bool)? {
+        guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
+        guard memoryScope == scope, let display, display.connection == connection, display.expires > .now,
+              display.activity.movies.watchedAt == activity.movies.watchedAt,
+              display.activity.episodes.watchedAt == activity.episodes.watchedAt else { return nil }
+        return (display.observations, display.activity.sameHistory(as: activity))
+    }
+
+    func rememberDisplay(
+        _ observations: [TrackerHistoryObservation], scope: String, connection: String,
+        activity: TraktHistoryActivity, generation: UInt64, reusedWatches: Bool
+    ) throws {
+        guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
+        guard memoryScope == scope else { return }
+        let expires = reusedWatches ? display?.expires ?? .now : .now + .seconds(900)
+        display = Display(connection: connection, activity: activity, observations: observations, expires: expires)
+    }
+
     func save(_ entries: [TraktHistoryGroup: Entry], scope: String, generation: UInt64) throws {
         // A read started before removal must not repopulate an invalidated cache.
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
-        if memoryScope == scope { memory.merge(entries) { _, new in new } }
+        if memoryScope == scope {
+            display = nil
+            memory.merge(entries) { _, new in new }
+        }
         guard let folder = directory?.appendingPathComponent(scope, isDirectory: true), !entries.isEmpty else { return }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -99,6 +130,7 @@ actor TraktHistoryCache {
     func remove(scope: String, group: TraktHistoryGroup? = nil) {
         generation &+= 1
         if memoryScope == scope {
+            display = nil
             if let group { memory[group] = nil }
             else { memoryScope = nil; memory = [:] }
         }

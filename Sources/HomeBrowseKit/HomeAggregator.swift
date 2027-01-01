@@ -464,7 +464,7 @@ public struct HomeAggregator: Sendable {
         let progressive = plan.globalRows != nil
         let preparedLibraries = await homeLoad?.take(for: accounts) ?? [:]
         let seriesIdentities = accounts.map { _ in SeriesIdentities() }
-        let trackerFeeds = accounts.map { TrackerHistoryFeed(provider: $0.provider, accountID: $0.account.id) }
+        let trackerFeeds = accounts.map { TrackerHistoryFeed(account: $0) }
         let scopedDiscoveryAccounts = Set(accounts.indices.filter { index in
             forceLibraryScoping || visibility.disabledKeys.contains {
                 $0.hasPrefix("\(accounts[index].account.id):")

@@ -1421,6 +1421,7 @@ struct PlozziOSTabShell: View {
         let scope = upcomingScopeKey
         let accounts = appModel.upcomingAccounts
         let saved = appModel.resolvedUniversalWatchlistItems(candidates: [])
+        let aliases = appModel.mediaAliasLedger.activeSnapshot
         let region = Locale.current.region?.identifier
         let language = locale.identifier
         let identity = appModel.seerService.requestIdentity
@@ -1443,7 +1444,7 @@ struct PlozziOSTabShell: View {
                 return try await upcomingFeedLoader(progress)
             }
             return try await UpcomingFeedLoader.load(
-                accounts: accounts, watchlist: saved, regionCode: region,
+                accounts: accounts, watchlist: saved, aliases: aliases, regionCode: region,
                 interval: UpcomingFeedLoader.window(),
                 requestedTitles: {
                     try await seer.personallyRequestedTitles(identity: identity, language: language)

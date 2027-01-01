@@ -586,7 +586,7 @@ package struct UpcomingReleaseCalendar<Artwork: View, Card: View, Status: View>:
     #endif
 
     @ViewBuilder private func releaseMenu(_ release: UpcomingRelease) -> some View {
-        Button("Hide title") { hide(release) }
+        RemoveFromUpcomingButton { hide(release) }
         DropShowMenuButton(item: release.item, model: droppedShows, isCurrent: canChange)
     }
 

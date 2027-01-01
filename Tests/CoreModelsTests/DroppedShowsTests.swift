@@ -111,16 +111,67 @@ final class DroppedShowsTests: XCTestCase {
     }
 
     func testDropActionFollowsStateAndNeedsAShow() {
-        XCTAssertEqual(MediaItemActionCatalog.dropAction(for: episode(), isDropped: false), .dropShow)
+        XCTAssertNil(MediaItemActionCatalog.dropAction(for: series(), isDropped: false))
+        XCTAssertNil(MediaItemActionCatalog.dropAction(for: episode(), isDropped: false))
         XCTAssertEqual(MediaItemActionCatalog.dropAction(for: series(), isDropped: true), .undropShow)
         XCTAssertNil(MediaItemActionCatalog.dropAction(for: episode(), isDropped: nil))
         XCTAssertNil(MediaItemActionCatalog.dropAction(
             for: MediaItem(id: "m", title: "Movie", kind: .movie, providerIDs: ["Tmdb": "5"]), isDropped: false
         ))
-        XCTAssertEqual(
-            MediaItemActionCatalog.actions(for: episode(), supportsWatchState: true, isDropped: false).last,
-            .dropShow
-        )
+        var started = series()
+        started.hasBeenPlayed = true
+        XCTAssertEqual(MediaItemActionCatalog.dropAction(for: started, isDropped: false), .dropShow)
+        var partial = episode()
+        partial.resumePosition = 25
+        XCTAssertEqual(MediaItemActionCatalog.dropAction(for: partial, isDropped: false), .dropShow)
+    }
+
+    func testNextUpNeedsViewingEvidenceForTheSameShowButCanAlwaysBeDismissed() {
+        let next = ContinueWatchingPolicy.serverMember(episode(id: "second", number: 2))
+        func actions(_ siblings: [MediaItem]) -> [MediaItemAction] {
+            MediaItemActionCatalog.actions(
+                for: next, supportsWatchState: true, isDropped: false,
+                context: .init(orderedSiblings: siblings, isWatchHistoryRow: true)
+            )
+        }
+        XCTAssertTrue(actions([]).contains(.removeFromContinueWatching))
+        XCTAssertFalse(actions([]).contains(.dropShow))
+        var dated = next
+        dated.lastPlayedAt = Date()
+        XCTAssertEqual(MediaItemActionCatalog.dropAction(
+            for: dated, isDropped: false, context: .init(isWatchHistoryRow: true)
+        ), .dropShow)
+        var previous = episode()
+        previous.isPlayed = true
+        XCTAssertTrue(actions([previous, next]).contains(.dropShow))
+        var extra = previous
+        extra.isExtra = true
+        XCTAssertFalse(actions([extra, next]).contains(.dropShow))
+        previous.providerIDs = ["SeriesTvdb": "2"]
+        XCTAssertFalse(actions([previous, next]).contains(.dropShow))
+    }
+
+    func testTrackerWatchEnablesDropOnAnUnplayedSuccessorOnlyForThatSeries() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer", observations: [
+            .init(recordID: "watch", kind: .episode, identities: [.external(source: "series-tvdb:s1e1", value: "1")],
+                  season: 1, episode: 1, fact: .watched(at: Date()))
+        ], expectedCount: 1)])
+        let next = episode(id: "second", number: 2)
+        XCTAssertEqual(MediaItemActionCatalog.dropAction(for: next, isDropped: false, trackerHistory: history), .dropShow)
+        XCTAssertNil(MediaItemActionCatalog.dropAction(for: series(tvdb: "2"), isDropped: false, trackerHistory: history))
+    }
+
+    func testTrackerPlaybackAtZeroDoesNotEnableDrop() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        for percent in [0.0, 1.0] {
+            history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer", observations: [
+                .init(recordID: "pause", kind: .episode, identities: [.external(source: "series-tvdb:s1e1", value: "1")],
+                      season: 1, episode: 1, fact: .resumePercentage(percent: percent, updatedAt: Date()))
+            ], expectedCount: 1)])
+            XCTAssertEqual(MediaItemActionCatalog.dropAction(for: series(), isDropped: false, trackerHistory: history),
+                           percent == 0 ? nil : .dropShow)
+        }
     }
 
     func testWatchingADroppedAnimeAdvancesItsList() throws {

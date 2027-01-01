@@ -23,7 +23,7 @@ public struct TrackerOnlyWatchHistoryControl: View {
             Text("Trackers like Simkl and Trakt provide your watch history. Plozz won’t read history from or send playback progress to media servers like Plex, Jellyfin, Emby, or Silo.")
         }
         if playback.settings.trackerOnlyWatchHistory && playback.trackerWatchHistory.refreshFailed {
-            Button("Retry loading tracker history") { playback.trackerWatchHistory.requestRefresh() }
+            Button("Retry loading tracker history") { playback.trackerWatchHistory.requestRefresh(retryIncomplete: true) }
         }
     }
 }
