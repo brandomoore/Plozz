@@ -153,12 +153,13 @@ final class IPTVLineupTests: XCTestCase {
         XCTAssertTrue(matches)
     }
 
-    func testGuideLookupRemainsCurrentAfterIdenticalReimport() async throws {
+    func testUnchangedLiveRefreshKeepsTheSavedLineupAndItsRevision() async throws {
         let (reader, writer, original) = try await guideLookupFixture()
-        let savedRevision = try XCTUnwrap(writer.state("live-revision"))
+        let revision = try XCTUnwrap(writer.state("live-revision"))
+        try writer.saveLineup([IPTVLineupEntry(live("live:1", title: "Original"))], token: revision)
         try replace(library: "live", with: [live("live:1", title: "Original")], in: writer)
-        XCTAssertNotEqual(try XCTUnwrap(writer.state("live-revision")), savedRevision)
-
+        XCTAssertEqual(try writer.state("live-revision"), revision)
+        XCTAssertNotNil(try writer.lineup(token: revision))
         let matches = try await reader.guideLineupStillMatches(original)
         XCTAssertTrue(matches)
     }

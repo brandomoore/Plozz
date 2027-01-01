@@ -1068,15 +1068,8 @@ actor IPTVClient: ApplicationStorageParticipant {
 
     private func readLiveLineup(stamp: LiveLineupStamp) throws -> (entries: [IPTVLineupEntry], missingToken: String?) {
         if stamp.revision != nil, let cachedLineup, cachedLineup.stamp == stamp { return (cachedLineup.entries, nil) }
-        let token = try stamp.revision.map { _ in try liveLineupToken() }
-        if let token, let saved = try catalog.lineup(token: token) { return (saved, nil) }
-        return (try catalog.liveLineup(), token)
-    }
-
-    private func liveLineupToken() throws -> String {
-        let scopes = ["live", Self.playlistCatalogScope, "playlist", "playlist-v4"]
-        let committed = try scopes.map { try catalog.state($0) ?? "" }
-        return (committed + [String(try catalog.count(where: "live = 1"))]).joined(separator: "|")
+        if let revision = stamp.revision, let saved = try catalog.lineup(token: revision) { return (saved, nil) }
+        return (try catalog.liveLineup(), stamp.revision)
     }
 
     private func prepareLiveLineup() {

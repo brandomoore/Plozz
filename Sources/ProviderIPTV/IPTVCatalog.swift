@@ -31,10 +31,31 @@ enum IPTVReplaySource: Codable, Sendable {
     }
 }
 
+struct IPTVRecordSealer {
+    private let key: SymmetricKey
+    private let nonceKey: SymmetricKey
+
+    init(key: SymmetricKey) {
+        self.key = key
+        nonceKey = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: key, info: Data("com.plozz.iptv.catalogue-record-nonce.v1".utf8), outputByteCount: 32
+        )
+    }
+
+    // A keyed digest of the whole record as nonce: equal records seal alike, different ones never share it.
+    func seal(_ record: Data) throws -> Data {
+        let digest = HMAC<SHA256>.authenticationCode(for: record, using: nonceKey)
+        let nonce = try AES.GCM.Nonce(data: Data(digest).prefix(12))
+        guard let sealed = try AES.GCM.seal(record, using: key, nonce: nonce).combined else { throw IPTVError.storage }
+        return sealed
+    }
+}
+
 final class IPTVCatalog {
     enum Table: String { case entries, incoming }
     private(set) var db: OpaquePointer?
     private let key: SymmetricKey
+    private let sealer: IPTVRecordSealer
     static let maximumRetainedJournalBytes = 4 * 1_024 * 1_024
     static let maximumLineupBytes = 64 * 1_024 * 1_024
     private let url: URL
@@ -42,7 +63,11 @@ final class IPTVCatalog {
     private var importID: UUID?
     private var importNeedsCleanup = false
     private var writeStatements: [String: OpaquePointer] = [:]
-    private let encoder = JSONEncoder()
+    private let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
     private let decoder = JSONDecoder()
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     private static let teardownQueue = DispatchQueue(label: "com.plozz.iptv.catalog-teardown", qos: .utility)
@@ -59,6 +84,7 @@ final class IPTVCatalog {
     init(url: URL, key: Data, storageLifecycle: ApplicationStorageLifecycle? = nil) throws {
         self.url = url
         self.key = SymmetricKey(data: key)
+        sealer = IPTVRecordSealer(key: self.key)
         self.storageLifecycle = storageLifecycle
         if storageLifecycle == nil { try open() }
     }
@@ -168,8 +194,7 @@ final class IPTVCatalog {
         try storageLifecycle?.checkAccess()
         if !overwrite, try contains(record.item.id, in: table) { return }
         let changesLive = try table == .entries && (record.isLive || contains(record.item.id, in: table, live: true))
-        let data = try encoder.encode(record)
-        guard let sealed = try AES.GCM.seal(data, using: key).combined else { throw IPTVError.storage }
+        let sealed = try sealer.seal(encoder.encode(record))
         let item = record.item
         let sql = """
             INSERT OR \(overwrite ? "REPLACE" : "IGNORE") INTO \(table.rawValue)
@@ -348,13 +373,6 @@ final class IPTVCatalog {
         guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(sqlite3_extended_errcode(db)) }
     }
 
-    func remove(library: String) throws {
-        let statement = try prepare("DELETE FROM entries WHERE library = ?")
-        defer { sqlite3_finalize(statement) }
-        try bind([library], to: statement)
-        guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(sqlite3_extended_errcode(db)) }
-    }
-
     @discardableResult
     func beginImport() throws -> UUID {
         if importNeedsCleanup, importID == nil { try removeImportTable() }
@@ -427,32 +445,40 @@ final class IPTVCatalog {
         try progress(0)
         try execute("BEGIN IMMEDIATE")
         do {
-            let replacesLive = try library.map {
-                try count(where: "library = ? AND live = 1", values: [$0]) > 0
-            } ?? true
-            if try replacesLive || count(where: "live = 1", in: .incoming) > 0 { try invalidateLineup() }
-            if let library { try remove(library: library) }
-            else {
-                for (name, _) in Self.indexes { try execute("DROP INDEX \(name)") }
-                try execute("DELETE FROM entries")
+            let unchanged = "incoming.id = entries.id AND incoming.payload = entries.payload"
+            let stale = (library == nil ? "" : "library = ? AND ") + "NOT EXISTS (SELECT 1 FROM incoming WHERE \(unchanged))"
+            let added = "NOT EXISTS (SELECT 1 FROM entries WHERE \(unchanged))"
+            let scopeValues = library.map { [$0] } ?? []
+            let removals = try tally(where: stale, values: scopeValues, in: .entries)
+            let additions = try tally(where: added, in: .incoming)
+            if try removals.live + additions.live > 0 || state("live-revision") == nil { try invalidateLineup() }
+            let changes = removals.rows + additions.rows
+            let rebuildsIndexes = try changes > 0 && changes * 4 >= count(where: "1 = 1")
+            if rebuildsIndexes { for (name, _) in Self.indexes { try execute("DROP INDEX \(name)") } }
+            if removals.rows > 0 {
+                let statement = try prepare("DELETE FROM entries WHERE \(stale)")
+                defer { sqlite3_finalize(statement) }
+                try bind(scopeValues, to: statement)
+                guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(sqlite3_extended_errcode(db)) }
             }
             var lastRowID: Int64 = 0
-            while let nextRowID = try lastImportRow(after: lastRowID) {
+            while additions.rows > 0, let nextRowID = try lastImportRow(after: lastRowID) {
                 try Task.checkCancellation()
                 try storageLifecycle?.checkAccess()
                 try execute("""
                     INSERT INTO entries SELECT * FROM incoming
-                    WHERE rowid > \(lastRowID) AND rowid <= \(nextRowID)
+                    WHERE rowid > \(lastRowID) AND rowid <= \(nextRowID) AND \(added)
                     """)
                 copied += Int(sqlite3_changes(db))
                 lastRowID = nextRowID
                 try progress(copied)
             }
-            if library == nil { try createIndexes() }
+            if rebuildsIndexes { try createIndexes() }
             try Task.checkCancellation()
             try storageLifecycle?.checkAccess()
             try setState(scope, String(Date().timeIntervalSince1970))
-            try setState("\(scope)-revision", UUID().uuidString)
+            // "live-revision" identifies the lineup, which only changes with its rows.
+            if scope != "live" { try setState("\(scope)-revision", UUID().uuidString) }
             try execute("COMMIT")
             outcome = .succeeded
             reclaimJournal()
@@ -464,6 +490,14 @@ final class IPTVCatalog {
             }
             throw error
         }
+    }
+
+    private func tally(where predicate: String, values: [String] = [], in table: Table) throws -> (rows: Int, live: Int) {
+        let statement = try prepare("SELECT COUNT(*), TOTAL(live) FROM \(table.rawValue) WHERE \(predicate)")
+        defer { sqlite3_finalize(statement) }
+        try bind(values, to: statement)
+        guard sqlite3_step(statement) == SQLITE_ROW else { throw Self.databaseError(sqlite3_extended_errcode(db)) }
+        return (Int(sqlite3_column_int64(statement, 0)), Int(sqlite3_column_int64(statement, 1)))
     }
 
     private func createIndexes() throws {
