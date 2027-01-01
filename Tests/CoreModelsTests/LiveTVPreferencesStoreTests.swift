@@ -235,47 +235,33 @@ final class LiveTVPreferencesStoreTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: key), "not-data")
     }
 
-    func testXtreamLiveFormatDefaultsToTransportStreamAndPreservesStoredValues() throws {
+    func testXtreamLiveFormatDefaultsToTransportStreamAndPersistsExplicitOverrides() throws {
         let defaults = makeDefaults()
-        let accountID = "xtream-account-1"
-        let profileID = "profile-1"
-        let preference = XtreamLiveFormatPreference(accountID: accountID, profileID: profileID)
-
+        let preference = XtreamLiveFormatPreference(accountID: "account-1", profileID: "profile-1")
         XCTAssertEqual(try preference.load(from: defaults), .transportStream)
         XCTAssertEqual(XtreamLiveFormat.transportStream.fileExtension(allowed: ["m3u8", "ts"]), "ts")
         XCTAssertEqual(XtreamLiveFormat.transportStream.fileExtension(allowed: ["m3u8"]), "m3u8")
-        let encodedAccount = Data(accountID.utf8).base64EncodedString()
-        let baseKey = "com.plozz.iptv.liveFormat.\(encodedAccount)"
-        let scopedKey = SettingsKey.scoped(baseKey, namespace: profileID)
-        let legacyMigrationKey = SettingsKey.scoped("\(baseKey).defaultTSMigrated", namespace: profileID)
-        XCTAssertNil(defaults.object(forKey: scopedKey))
-        XCTAssertNil(defaults.object(forKey: legacyMigrationKey))
-
-        defaults.set(XtreamLiveFormat.hls.rawValue, forKey: scopedKey)
-        XCTAssertEqual(try preference.load(from: defaults), .hls)
-        XCTAssertEqual(try preference.load(from: defaults), .hls)
-        XCTAssertEqual(defaults.string(forKey: scopedKey), XtreamLiveFormat.hls.rawValue)
-        XCTAssertNil(defaults.object(forKey: legacyMigrationKey))
 
         try preference.save(.hls, to: defaults)
-        let reloaded = XtreamLiveFormatPreference(accountID: accountID, profileID: profileID)
-        XCTAssertEqual(try reloaded.load(from: defaults), .hls)
+        XCTAssertEqual(try preference.load(from: defaults), .hls)
         XCTAssertEqual(XtreamLiveFormat.hls.fileExtension(allowed: ["m3u8", "ts"]), "m3u8")
         XCTAssertEqual(XtreamLiveFormat.hls.fileExtension(allowed: ["ts"]), "ts")
-        XCTAssertNil(defaults.object(forKey: legacyMigrationKey))
 
-        try reloaded.save(.transportStream, to: defaults)
+        let otherProfile = XtreamLiveFormatPreference(accountID: "account-1", profileID: "profile-2")
+        XCTAssertEqual(try otherProfile.load(from: defaults), .transportStream)
+    }
+
+    func testXtreamLiveFormatChosenBeforeTheResetStartsOnTransportStreamOnce() throws {
+        let defaults = makeDefaults()
+        let account = Data("account-1".utf8).base64EncodedString()
+        let retired = SettingsKey.scoped("com.plozz.iptv.liveFormat.\(account)", namespace: "profile-1")
+        defaults.set(XtreamLiveFormat.hls.rawValue, forKey: retired)
+        let preference = XtreamLiveFormatPreference(accountID: "account-1", profileID: "profile-1")
         XCTAssertEqual(try preference.load(from: defaults), .transportStream)
-        XCTAssertEqual(defaults.string(forKey: scopedKey), XtreamLiveFormat.transportStream.rawValue)
-        XCTAssertNil(defaults.object(forKey: legacyMigrationKey))
 
-        let other = XtreamLiveFormatPreference(accountID: accountID, profileID: "profile-2")
-        XCTAssertEqual(try other.load(from: defaults), .transportStream)
-
-        defaults.set(42, forKey: scopedKey)
-        XCTAssertThrowsError(try preference.load(from: defaults)) { error in
-            XCTAssertEqual(error as? LiveTVPreferencesStoreError, .invalidStoredValue)
-        }
+        try preference.save(.hls, to: defaults)
+        XCTAssertEqual(try XtreamLiveFormatPreference(accountID: "account-1", profileID: "profile-1").load(from: defaults), .hls)
+        XCTAssertNil(defaults.object(forKey: retired))
     }
 
     func testPreferencesStoreReadCacheTracksExternalMutationsDeletionAndCorruption() throws {

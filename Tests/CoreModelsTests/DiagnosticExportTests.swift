@@ -3,6 +3,13 @@ import XCTest
 @testable import CoreModels
 
 final class DiagnosticExportTests: XCTestCase {
+    func testCorrelationIDsAreTheFirstEightDigestBytesInLowercaseHex() {
+        XCTAssertEqual(HandoffDiagnostics.correlationID("abc"), "ba7816bf8f01cfea")
+        XCTAssertEqual(HandoffDiagnostics.correlationID("ünïcode-account"), "3d8f7c908bcc1f3c")
+        XCTAssertEqual(HandoffDiagnostics.correlationID(""), "none")
+        XCTAssertEqual(HandoffDiagnostics.correlationID(nil), "none")
+    }
+
     func testAliasesPreserveEqualityOnlyWithinTheReportAndNeverContainTheOriginal() {
         let first = DiagnosticExportScope()
         let second = DiagnosticExportScope()
@@ -113,9 +120,12 @@ final class DiagnosticExportTests: XCTestCase {
         try privateData.write(to: playbackURL)
         let source = LiveTVSourceDiagnostics(url: sourceURL).export(scope: DiagnosticExportScope())
         let playback = await PlaybackDiagnosticJournal(url: playbackURL).export(scope: DiagnosticExportScope())
-        for (body, expectedIssue) in [(try object(source), "readFailed"), (try object(playback), "invalidJournal")] {
+        let sourceBody = try object(source)
+        let playbackBody = try object(playback)
+        XCTAssertEqual(sourceBody["storageIssue"] as? String, "readFailed")
+        XCTAssertEqual(playbackBody["storageIssue"] as? String, "invalidJournal")
+        for body in [sourceBody, playbackBody] {
             XCTAssertEqual(body["storageAvailable"] as? Bool, false)
-            XCTAssertEqual(body["storageIssue"] as? String, expectedIssue)
             XCTAssertEqual((body["entries"] as? [Any])?.count, 0)
             let text = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
             XCTAssertFalse(text.contains("private-server"))

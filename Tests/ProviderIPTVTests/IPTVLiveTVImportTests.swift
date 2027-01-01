@@ -6,6 +6,29 @@ import XCTest
 
 @MainActor
 final class IPTVLiveTVImportTests: XCTestCase {
+    func testAccountPlaylistKeepsSameFilenameEndpointsAcrossReorderedRefresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { IPTVFixture.state.reset(); try? FileManager.default.removeItem(at: root) }
+        let rows = ["https://provider.test/london/index.m3u8", "https://provider.test/manchester/index.m3u8"]
+        let text = "#EXTM3U\n" + rows.map { "#EXTINF:-1,Aurora News\n\($0)\n" }.joined()
+        IPTVFixture.state.handler = { _ in (200, [:], Data(text.utf8)) }
+        let credential = try IPTVCredential(mode: .playlist, address: XCTUnwrap(URL(string: "https://provider.test/list")),
+                                            discoversPlaylistGuides: false)
+        let session = try await IPTVProvider.signIn(credential: credential, name: "Fixture", deviceID: "fixture",
+            cacheDirectory: root, configuration: IPTVFixture.configuration())
+        let provider = try IPTVProvider(context: .init(session: session, accountID: "account", credentialRevision: .init(),
+            localMediaContext: .init(accountID: "account", profileID: "fixture", profileNamespace: nil)),
+            cacheDirectory: root, configuration: IPTVFixture.configuration())
+        addTeardownBlock { await provider.teardown() }
+        let first = try await provider.liveTVChannels()
+        XCTAssertEqual(first.count, 2)
+        let reversed = "#EXTM3U\n" + rows.reversed().map { "#EXTINF:-1,Aurora News\n\($0)\n" }.joined()
+        IPTVFixture.state.handler = { _ in (200, [:], Data(reversed.utf8)) }
+        _ = try await provider.refreshLiveTVAvailability()
+        let refreshed = try await provider.liveTVChannels()
+        XCTAssertEqual(Set(refreshed.map(\.id)), Set(first.map(\.id)))
+    }
+
     func testLegacyDiscoveryUpdatesTheActiveGuideWithoutReloadAndRespectsFailuresAndAuthorization() async throws {
         for outcome in ["guide", "empty", "failed", "revoked", "cancelled"] {
             IPTVFixture.state.reset()
@@ -215,7 +238,7 @@ final class IPTVLiveTVImportTests: XCTestCase {
             let saved = try IPTVCatalog(
                 url: root.appendingPathComponent(credential.identity.uuidString + ".sqlite"), key: credential.catalogKey
             )
-            try saved.setState("playlist-v5", String(Date().addingTimeInterval(-3_600).timeIntervalSince1970))
+            try saved.setState("playlist-v5", String(Date().addingTimeInterval(-90_000).timeIntervalSince1970))
         }
         let provider = try IPTVProvider(
             context: .init(session: session, accountID: "account", credentialRevision: .init(),

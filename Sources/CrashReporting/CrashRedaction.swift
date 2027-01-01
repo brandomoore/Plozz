@@ -87,6 +87,32 @@ enum CrashRedaction {
             tags["setup.failure"] = diagnostic.reason.rawValue
             event.tags = tags
         }
+        if event.tags?["report.kind"] == "launch" {
+            guard let raw = event.context?["launch"],
+                  let bytes = try? JSONSerialization.data(withJSONObject: raw),
+                  let diagnostic = try? JSONDecoder().decode(LaunchDiagnostic.self, from: bytes),
+                  diagnostic.isValid else { return nil }
+            context["launch"] = SentryCrashReporter.launchData(diagnostic)
+            let message = switch diagnostic.kind {
+            case .slow: "Slow launch"
+            case .unfinished: "Launch never reached a screen"
+            case .restore: "Slow or failed iCloud setup restore"
+            }
+            event.message = SentryMessage(formatted: message)
+            event.fingerprint = SentryCrashReporter.launchFingerprint(diagnostic)
+            var tags = coarseSetupTags(event.tags ?? [:])
+            tags["report.kind"] = "launch"
+            tags["launch.kind"] = diagnostic.kind.rawValue
+            tags["launch.restore"] = diagnostic.restore.rawValue
+            tags["launch.restore_pending"] = diagnostic.restorePendingAtLaunch ? "yes" : "no"
+            if let step = diagnostic.slowest { tags["launch.slowest"] = step.rawValue }
+            if let step = diagnostic.last { tags["launch.last"] = step.rawValue }
+            if let screen = diagnostic.screen { tags["launch.screen"] = screen.rawValue }
+            event.tags = tags
+            event.threads = nil
+            event.exceptions = nil
+            event.debugMeta = nil
+        }
         if event.tags?["report.kind"] == "silo-setup" {
             guard let raw = event.context?["silo_setup"],
                   let bytes = try? JSONSerialization.data(withJSONObject: raw),

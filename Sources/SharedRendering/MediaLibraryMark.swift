@@ -85,12 +85,17 @@ public struct MediaLibraryMarkView: View {
     public var body: some View {
         let symbol = Image(systemName: mark.systemImage).resizable().scaledToFit()
         Group {
-            if mark == .requested {
+            if mark == .requested || mark == .requestable {
                 Circle().fill(Self.secondaryLayer)
                     .overlay {
-                        symbol.symbolRenderingMode(.monochrome)
-                            .foregroundStyle(.white)
-                            .mask { Circle().scaleEffect(0.72) }
+                        if mark == .requested {
+                            symbol.symbolRenderingMode(.monochrome)
+                                .foregroundStyle(.white)
+                                .mask { Circle().scaleEffect(0.72) }
+                        } else {
+                            symbol.symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .clear)
+                        }
                     }
             } else {
                 symbol.symbolRenderingMode(.palette)
