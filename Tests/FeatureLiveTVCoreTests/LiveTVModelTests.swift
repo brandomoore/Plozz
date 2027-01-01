@@ -556,6 +556,48 @@ final class LiveTVModelTests: XCTestCase {
         XCTAssertTrue(model.visibleChannels.dropFirst().contains { $0.number == 20 })
     }
 
+    func testSearchFoldingMatchesFoundationForASCIIAccentedAndNonLatinNames() {
+        let ascii = (0..<128).map { String(UnicodeScalar(UInt8($0))) }
+        let names = ["", "  ESPN Sports 2 HD \t", "US| NEWS\r\n", "A\u{1F}", "Café Société", "MÚSICA", "Кино ХИТ",
+                     "İstanbul", "STRASSE ß", "ＮＨＫ", "東京テレビ", "قناة", "e\u{301}", "\u{A0}BBC\u{2003}", "É News"]
+        for name in ascii + ascii.map { "A\($0)Z" } + names {
+            let expected = name.folding(
+                options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")
+            ).trimmingCharacters(in: .whitespacesAndNewlines)
+            XCTAssertEqual(
+                Array(LiveTVModel.normalized(name).unicodeScalars), Array(expected.unicodeScalars), name.debugDescription
+            )
+        }
+        let folded = names.map(LiveTVModel.normalized) + ["1\u{FE0F}\u{20E3} sports", "", "aab"]
+        for query in ["e", "sport", "s 2 hd", "aab", "ab", "1", "zz", "кино", "東京", "é", "us| news"] {
+            for text in folded {
+                XCTAssertEqual(
+                    LiveTVModel.contains(query, in: text), text.contains(query), "\(query) in \(text.debugDescription)"
+                )
+            }
+        }
+    }
+
+    func testProgrammeScopeAndRegionListsFoldNamesLikeTheGuide() {
+        func channel(_ id: String, _ category: String, _ language: String, _ country: String) -> LiveTVChannel {
+            LiveTVChannel(
+                id: id, number: 1, name: id, category: category, symbol: "tv", accent: 0, source: .iptv, tagline: "",
+                language: language, country: country, groups: [category]
+            )
+        }
+        let model = LiveTVModel(channels: [
+            channel("one", "Música", "ESPAÑOL", "España"), channel("two", "MUSICA ", "español", "ES;espana"),
+            channel("three", "News", "English", "USA"), channel("four", "News", "en", "us")
+        ])
+        model.category = "musica"
+        model.language = "Espanol"
+        model.country = "ESPAÑA"
+        XCTAssertEqual(model.programmeSearchChannelIDs, ["one", "two"])
+        XCTAssertEqual(Set(model.visibleChannels.map(\.id)), model.programmeSearchChannelIDs)
+        XCTAssertEqual(model.organizationCountries, ["es", "espana", "us"])
+        XCTAssertEqual(model.organizationLanguages.filter { ["en", "english"].contains($0) }, ["en"])
+    }
+
     func testLogoMetadataSurvivesCatalogExpansionAndHasSafePublicURLs() throws {
         let model = LiveTVModel(channels: LiveTVCatalog.channels)
         let original = model.channels
