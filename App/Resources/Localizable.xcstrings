@@ -917092,6 +917092,238 @@
         }
       }
     },
+    "Plozz counts active devices and which features and settings they use." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يحصي Plozz الأجهزة النشطة والميزات والإعدادات المستخدمة عليها."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz брои активните устройства и отчита кои функции и настройки се използват на тях."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz সক্রিয় ডিভাইসের সংখ্যা এবং সেগুলোতে কোন ফিচার ও সেটিংস ব্যবহার হয় তা গণনা করে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz compta els dispositius actius i quines funcions i opcions de configuració s’hi fan servir."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz počítá, kolik zařízení je aktivních a které funkce a nastavení se na nich používají."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz tæller, hvor mange enheder der er aktive, og hvilke funktioner og indstillinger de bruger."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz zählt, wie viele Geräte aktiv sind und welche Funktionen und Einstellungen darauf genutzt werden."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Το Plozz μετρά πόσες συσκευές είναι ενεργές και ποιες λειτουργίες και ρυθμίσεις χρησιμοποιούν."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz cuenta los dispositivos activos y qué funciones y ajustes se usan en ellos."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz تعداد دستگاه‌های فعال و قابلیت‌ها و تنظیمات استفاده‌شده در آن‌ها را می‌شمارد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz laskee aktiiviset laitteet ja sen, mitä ominaisuuksia ja asetuksia niissä käytetään."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz compte les appareils actifs, ainsi que les fonctionnalités et réglages qu’ils utilisent."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz סופר את המכשירים הפעילים ואת התכונות וההגדרות שהם משתמשים בהן."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz सक्रिय डिवाइस गिनता है और यह भी कि उनमें कौन-से फ़ीचर और सेटिंग्स इस्तेमाल होती हैं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz broji koliko je uređaja aktivno i koje se značajke i postavke na njima koriste."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A Plozz megszámolja az aktív eszközöket, és azt is, hogy mely funkciókat és beállításokat használják rajtuk."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz menghitung perangkat aktif serta fitur dan pengaturan yang digunakan di dalamnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz conta i dispositivi attivi e quali funzioni e impostazioni vengono usate su di essi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozzは、アクティブなデバイスの数と、使われている機能や設定を集計します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz는 활성 기기 수와 기기에서 사용하는 기능 및 설정을 집계해요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz mengira peranti aktif serta ciri dan tetapan yang digunakan padanya."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz teller aktive enheter og hvilke funksjoner og innstillinger de bruker."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz telt actieve apparaten en welke functies en instellingen ze gebruiken."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz zlicza aktywne urządzenia oraz używane na nich funkcje i ustawienia."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O Plozz conta os dispositivos ativos e quais recursos e ajustes são usados neles."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz numără câte dispozitive sunt active și ce funcții și setări sunt folosite pe ele."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz подсчитывает активные устройства и учитывает, какие функции и настройки на них используются."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz počíta, koľko zariadení je aktívnych a ktoré funkcie a nastavenia sa na nich používajú."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz šteje, koliko naprav je aktivnih ter katere funkcije in nastavitve se na njih uporabljajo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz broji koliko je uređaja aktivno i koje se funkcije i podešavanja na njima koriste."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz räknar aktiva enheter och vilka funktioner och inställningar som används på dem."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz นับจำนวนอุปกรณ์ที่ใช้งานอยู่ รวมถึงฟีเจอร์และการตั้งค่าที่ใช้บนอุปกรณ์เหล่านั้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz, etkin cihazları ve bu cihazlarda hangi özelliklerin ve ayarların kullanıldığını sayar."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz підраховує, скільки пристроїв є активними та які функції й налаштування на них використовуються."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz فعال ڈیوائسز اور ان پر استعمال ہونے والے فیچرز اور ترتیبات کو گنتا ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz đếm số thiết bị đang hoạt động cùng các tính năng và cài đặt được dùng trên đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz 会统计活跃设备数量，以及这些设备使用的功能和设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz 會統計活躍裝置數量，以及這些裝置使用的功能和設定。"
+          }
+        }
+      }
+    },
     "Plozz creates and updates these schedules automatically. Use the guide to watch, search or favorite a channel." : {
       "extractionState" : "stale",
       "localizations" : {

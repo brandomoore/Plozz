@@ -250,7 +250,7 @@ private struct MacDiagnosticDetails: View {
         Text(SettingsCopy.automaticDiagnosticsExclusions)
         Text(SettingsCopy.manualDiagnostics)
         Text(SettingsCopy.publicInsights)
-        Text(SettingsCopy.weeklyCounts)
+        Text(SettingsCopy.activeCounts)
         if let preview = CommunityInsights.shared.preview {
             Text(verbatim: preview).font(.body.monospaced())
         } else {
