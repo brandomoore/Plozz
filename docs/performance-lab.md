@@ -155,6 +155,8 @@ read and main-actor delays against whole-scan time. Lower concurrency can cost
 throughput. Require 20 completed scans, 500 listings and 3,840 assets. The
 listing delay is synthetic, not a measurement of a particular file server.
 
+Run `tools/with-sim.py tvos -- python3 tools/scan-navigation.py` for [Home scan calibration](performance-debugging.md#home-scan-calibration).
+
 ### Jellyfin Home recommendation reuse
 
 Use `--scenario home-recommendation-navigation` to compare request counts
