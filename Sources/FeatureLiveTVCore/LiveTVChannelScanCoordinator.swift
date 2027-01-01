@@ -1,6 +1,7 @@
 import CoreModels
 import Foundation
 import Observation
+import Synchronization
 
 public enum LiveTVChannelScanError: Error, Equatable, Sendable {
     case ineligibleChannel
@@ -158,6 +159,22 @@ public struct LiveTVChannelScanRow: Identifiable, Equatable, Sendable {
     public let isScanHidden: Bool
 }
 
+private final class LiveTVChannelHealthWriter: Sendable {
+    private let store: any LiveTVChannelHealthStoring
+    private let savedChanges = Mutex(0)
+
+    init(store: any LiveTVChannelHealthStoring) { self.store = store }
+
+    func save(_ records: [LiveTVChannelHealthIdentity: LiveTVChannelHealthRecord], changes: Int) -> Bool {
+        savedChanges.withLock { saved in
+            guard changes > saved else { return true }
+            do { try store.save(Array(records.values)) } catch { return false }
+            saved = changes
+            return true
+        }
+    }
+}
+
 @MainActor
 @Observable
 public final class LiveTVChannelScanCoordinator {
@@ -170,6 +187,7 @@ public final class LiveTVChannelScanCoordinator {
     public var isScanning: Bool { progress.map { !$0.isFinished && !$0.isCancelled } ?? false }
 
     @ObservationIgnored private let store: any LiveTVChannelHealthStoring
+    @ObservationIgnored private let writer: LiveTVChannelHealthWriter
     @ObservationIgnored private let probe: any LiveTVChannelProbing
     @ObservationIgnored private let limits: LiveTVChannelScanLimits
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -180,7 +198,9 @@ public final class LiveTVChannelScanCoordinator {
     @ObservationIgnored private var run: Task<Void, Never>?
     @ObservationIgnored private var runID = UUID()
     @ObservationIgnored private var loaded = false
-    @ObservationIgnored private var pendingWrites = 0
+    @ObservationIgnored private var changes = 0
+    @ObservationIgnored private var savedChanges = 0
+    @ObservationIgnored private var backgroundSave: Task<Void, Never>?
     @ObservationIgnored private var restoredDuringRun: Set<LiveTVChannelHealthIdentity> = []
 
     public init(
@@ -190,6 +210,7 @@ public final class LiveTVChannelScanCoordinator {
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
+        writer = LiveTVChannelHealthWriter(store: store)
         self.probe = probe ?? LiveTVChannelProbe(limits: limits, now: now)
         self.limits = limits
         self.now = now
@@ -268,13 +289,13 @@ public final class LiveTVChannelScanCoordinator {
                 throw LiveTVChannelScanError.healthLoadFailed
             }
             records = Dictionary(uniqueKeysWithValues: saved.map { ($0.identity, $0) })
-            pendingWrites = 0
+            savedChanges = changes
             loaded = true
             issue = nil
             refreshHidden()
         } catch {
             records = [:]
-            pendingWrites = 0
+            savedChanges = changes
             loaded = false
             issue = .healthLoadFailed
             resultsRevision += 1
@@ -300,7 +321,7 @@ public final class LiveTVChannelScanCoordinator {
         healthIdentities = [:]
         sourceIDs = []
         records = [:]
-        pendingWrites = 0
+        savedChanges = changes
         progress = nil
         scanHiddenChannelIDs = []
         loaded = false
@@ -340,7 +361,7 @@ public final class LiveTVChannelScanCoordinator {
                 identity: key, status: .uncertain, reason: channel.reason,
                 checkedAt: now(), isScanHidden: false
             )
-            pendingWrites += 1
+            changes += 1
         }
         progress = LiveTVChannelScanProgress(
             sourceID: sourceID, total: source.channelCount, completed: source.unprobeableChannels.count,
@@ -373,7 +394,7 @@ public final class LiveTVChannelScanCoordinator {
                     self?.accept(result, target: target, source: source, profileID: profileID)
                     if self?.issue == .healthSaveFailed {
                         group.cancelAll()
-                        self?.finish(token: token, cancelled: true)
+                        await self?.finish(token: token, cancelled: true)
                         return
                     }
                     if index < source.targets.count {
@@ -383,7 +404,7 @@ public final class LiveTVChannelScanCoordinator {
                     }
                 }
             }
-            self?.finish(token: token, cancelled: Task.isCancelled || interrupted)
+            await self?.finish(token: token, cancelled: Task.isCancelled || interrupted)
         }
         return true
     }
@@ -408,7 +429,7 @@ public final class LiveTVChannelScanCoordinator {
             restoredDuringRun.insert(key)
             if let record = records[key], record.isScanHidden {
                 records[key] = record.restored()
-                pendingWrites += 1
+                changes += 1
             }
         }
         flush()
@@ -421,7 +442,7 @@ public final class LiveTVChannelScanCoordinator {
             restoredDuringRun.insert(key)
             if let record = records[key], record.isScanHidden {
                 records[key] = record.restored()
-                pendingWrites += 1
+                changes += 1
             }
         }
         flush()
@@ -472,7 +493,7 @@ public final class LiveTVChannelScanCoordinator {
             identity: key, status: result.status, reason: result.reason, checkedAt: now(),
             isScanHidden: result.status == .unavailable && !restoredDuringRun.contains(key)
         )
-        pendingWrites += 1
+        changes += 1
         progress?.completed += 1
         switch result.status {
         case .reachable: progress?.reachable += 1
@@ -480,31 +501,55 @@ public final class LiveTVChannelScanCoordinator {
         case .uncertain: progress?.uncertain += 1
         }
         resultsRevision += 1
-        if pendingWrites >= 128 { flush() }
+        if changes - savedChanges >= 128 { saveInBackground() }
     }
 
-    private func finish(token: UUID, cancelled: Bool) {
+    private func finish(token: UUID, cancelled: Bool) async {
+        await backgroundSave?.value
         guard runID == token else { return }
-        flush()
+        if changes > savedChanges {
+            await saveInBackground().value
+            guard runID == token else { return }
+        }
         progress?.isCancelled = cancelled || issue == .healthSaveFailed
         progress?.isFinished = !cancelled && issue != .healthSaveFailed
         run = nil
     }
 
     private func flush() {
-        guard loaded, pendingWrites > 0 else { return }
-        do {
-            try store.save(Array(records.values))
-            pendingWrites = 0
-            if issue == .healthSaveFailed { issue = nil }
-            refreshHidden()
-            resultsRevision += 1
-        } catch {
-            issue = .healthSaveFailed
-        }
+        guard loaded, changes > savedChanges else { return }
+        finishSave(records, changes: changes, succeeded: writer.save(records, changes: changes))
     }
 
-    private func refreshHidden() {
+    @discardableResult
+    private func saveInBackground() -> Task<Void, Never> {
+        if let backgroundSave { return backgroundSave }
+        let writer = writer, records = records, changes = changes
+        let task = Task { [weak self] in
+            let succeeded = await Task.detached(priority: .utility) {
+                writer.save(records, changes: changes)
+            }.value
+            self?.backgroundSave = nil
+            self?.finishSave(records, changes: changes, succeeded: succeeded)
+        }
+        backgroundSave = task
+        return task
+    }
+
+    private func finishSave(
+        _ saved: [LiveTVChannelHealthIdentity: LiveTVChannelHealthRecord], changes: Int, succeeded: Bool
+    ) {
+        // A later flush, deactivation or profile change has already accounted for these records.
+        guard changes > savedChanges else { return }
+        guard succeeded else { issue = .healthSaveFailed; return }
+        savedChanges = changes
+        if issue == .healthSaveFailed { issue = nil }
+        refreshHidden(from: saved)
+        resultsRevision += 1
+    }
+
+    private func refreshHidden(from saved: [LiveTVChannelHealthIdentity: LiveTVChannelHealthRecord]? = nil) {
+        let records = saved ?? records
         guard let profileID, loaded else { scanHiddenChannelIDs = []; return }
         scanHiddenChannelIDs = Set(sources.values.flatMap { source in
             source.targets.compactMap { target in

@@ -317,6 +317,13 @@ SCENARIOS = {
         "description": "One authorized Silo generation logged separately, then measured reload and six-hour guide projection.",
         "counters": ["channels"],
     },
+    "live-tv-channel-scan": {
+        "suite": "core", "platforms": ["iOS"], "target": "FeatureLiveTVCoreTests",
+        "test": "LiveTVChannelScanCoordinatorTests/testPerformanceChannelScanSaves",
+        "file": "Tests/FeatureLiveTVCoreTests/LiveTVChannelScanCoordinatorTests.swift",
+        "description": "Scan 10,000 channels with immediate synthetic results and the real saved-result store; measure the longest main-queue delay.",
+        "counters": ["channels", "hidden", "longestMainDelayMicroseconds"],
+    },
     "live-tv-schedule-sync": {
         "suite": "core", "target": "FeatureLiveTVCoreTests",
         "test": "LibraryChannelSyncSizeTests/testPerformanceLibrarySyncPayload",
