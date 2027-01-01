@@ -657,10 +657,11 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                 }
             }
             var history: [[CGFloat]] = []
-            let sampleCount = rapidReversal && !collapsed ? 3 : 20
-            for _ in 0..<sampleCount {
+            for _ in 0..<20 {
                 try await Task.sleep(for: .milliseconds(16))
-                history.append(try mixedGuideTextEdges(in: window))
+                let edges = try mixedGuideTextEdges(in: window)
+                history.append(edges)
+                if rapidReversal && !collapsed && abs(edges[1] - start[1]) > 0 { break }
             }
             let end = try XCTUnwrap(history.last)
             let travel = end[1] - start[1]

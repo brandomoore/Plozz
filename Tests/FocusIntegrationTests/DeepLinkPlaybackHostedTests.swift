@@ -53,6 +53,13 @@ final class DeepLinkPlaybackHostedTests: XCTestCase {
         XCTAssertTrue(probe.path.isEmpty)
         XCTAssertNil(probe.playRequest)
 
+        // A real choice dismisses the dialog. Calling the router directly leaves it covering the player.
+        let dialog = try XCTUnwrap(host.window.rootViewController?.presentedViewController as? UIAlertController)
+        try await waitUntil { !dialog.isBeingPresented && dialog.viewIfLoaded?.window === host.window }
+        await withCheckedContinuation { done in
+            dialog.dismiss(animated: false) { done.resume() }
+        }
+        XCTAssertNil(host.window.rootViewController?.presentedViewController)
         probe.pendingPlay.select(chosen, for: request, scope: "fixture")
         try await waitUntil { probe.playRequest?.item.id == "second" }
         XCTAssertEqual(probe.linkLookups, 2)

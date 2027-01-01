@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic CI shard planner.
 
-GitHub Actions jobs on the free runners are capped (3600s), and both heavy lanes
-used to exceed that in a single job. This splits their work without maintaining a
-second list of tests:
+Split the two heavy lanes without maintaining a second list of tests:
 
   package  -- test targets discovered from `swift package dump-package`
   focus    -- XCTestCase classes compiled into the PlozzFocusTests target, read
@@ -81,7 +79,10 @@ def focus_test_classes() -> list[str]:
             classes.update(class_re.findall(text))
     if not classes:
         sys.exit("ci-shards.py: no XCTestCase classes found for the focus target")
-    return sorted(classes)
+    # These two suites each took about 15 minutes on the hosted simulator.
+    # Deal them first so adding an unrelated class can't put both in one shard.
+    longest = ("IPTVContinuityHostedTests", "HomeRowArrangementHostedTests")
+    return [name for name in longest if name in classes] + sorted(classes.difference(longest))
 
 
 def partition(items: list[str], index: int, count: int) -> list[str]:
@@ -91,8 +92,6 @@ def partition(items: list[str], index: int, count: int) -> list[str]:
         sys.exit(f"ci-shards.py: {len(items)} items would leave empty shards for --count {count}")
     if not 1 <= index <= count:
         sys.exit(f"ci-shards.py: --index {index} outside 1..{count}")
-    # Round-robin over a sorted list: deterministic, and balanced by construction
-    # rather than by hand-maintained grouping.
     return [item for position, item in enumerate(items) if position % count == index - 1]
 
 

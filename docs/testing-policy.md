@@ -59,8 +59,9 @@ in a checkout. Keep playback muted.
 - For tooling, run the affected host tests. For CI changes check
   `actionlint .github/workflows/ci.yml` and `tools/check.sh --ci`.
   [CI](../.github/workflows/ci.yml) defines the required jobs.
-  Two of five standard Xcode queues run focus tests; the other three pair
-  package shards with the app, iPhone and Mac jobs. Preflight queues separately but
+  Two of five standard Xcode queues run focus tests. Each shard builds once
+  and runs player UI tests in a separate host under the same time limit.
+  The other three pair package shards with the app, iPhone and Mac jobs. Preflight queues separately but
   counts toward the same account-wide macOS limit. A push to
   `main` never cancels a running check: it finishes, then the newest waiting
   commit goes next. Elsewhere a new run replaces the older first attempt. A

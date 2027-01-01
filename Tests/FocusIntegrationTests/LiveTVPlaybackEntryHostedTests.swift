@@ -35,7 +35,12 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
                                                 renditionDelay: Duration? = nil) async throws {
         let source = try RollingIPTVSource(bundle: Bundle(for: Self.self), fragmented: false, fault: .none,
                                            raw: raw, renditionDelay: renditionDelay)
-        let server = try IPTVTestHTTPServer { source.response(to: $0) }
+        let server = try IPTVTestHTTPServer { request in
+            var response = source.response(to: request)
+            // Join a running station with two chunks ready, then keep the origin's two-second cadence.
+            if raw { response.initialChunks = 2 }
+            return response
+        }
         addTeardownBlock { await server.stop() }
         let base = try await server.start()
         source.setBase(base)

@@ -50,33 +50,57 @@ PIPE_STATUSES=("${PIPESTATUS[@]}")
 if [[ "${PIPE_STATUSES[0]}" -ne 0 ]]; then exit "${PIPE_STATUSES[0]}"; fi
 if [[ "${PIPE_STATUSES[1]}" -ne 0 ]]; then exit "${PIPE_STATUSES[1]}"; fi
 
+set -e
 release_plozz_project_lock
 FILTERS=()
+PLAYER=()
+OTHER=()
 for argument in "$@"; do
-  case "$argument" in -only-testing:*|-skip-testing:*) FILTERS+=("$argument") ;; esac
+  case "$argument" in
+    -only-testing:PlozzFocusTests/Player*) PLAYER+=("$argument") ;;
+    -only-testing:PlozzFocusTests/*) OTHER+=("$argument") ;;
+    -only-testing:*|-skip-testing:*) ;;
+    *) continue ;;
+  esac
+  FILTERS+=("$argument")
 done
 MANIFEST="$(plozz_test_manifest "${PLOZZ_FOCUS_DERIVED_DATA:-$PWD/.build/focus-shared-root-derived-data}" PlozzFocusTests)"
-DEVELOPER_DIR="$(plozz_test_developer_dir)" \
-  python3 tools/run-bounded.py "${PLOZZ_FOCUS_TEST_TIMEOUT:-2400}" "hosted focus tests" -- \
-  xcodebuild test-without-building -xctestrun "$MANIFEST" \
-  -destination "platform=tvOS Simulator,id=$PLOZZ_SIM_ID" -parallel-testing-enabled NO \
-  ${FILTERS[@]+"${FILTERS[@]}"} -collect-test-diagnostics on-failure \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
-  -maximum-test-execution-time-allowance 600 \
-  -resultBundlePath "$RUN_DIR/Test.xcresult" \
-  2>&1 | tee "$RUN_DIR/xcodebuild.log"
-PIPE_STATUSES=("${PIPESTATUS[@]}")
-STATUS=${PIPE_STATUSES[0]}
-if [[ "$STATUS" -eq 0 && "${PIPE_STATUSES[1]}" -ne 0 ]]; then
-  STATUS=${PIPE_STATUSES[1]}
+DEADLINE=$((SECONDS + ${PLOZZ_FOCUS_TEST_TIMEOUT:-2400}))
+
+run_host() {
+  local RUN_DIR="$1" remaining=$((DEADLINE - SECONDS)) status
+  shift
+  if (( remaining <= 0 )); then echo "Hosted focus budget exhausted" >&2; return 124; fi
+  mkdir -p "$RUN_DIR" || return 1
+  DEVELOPER_DIR="$(plozz_test_developer_dir)" \
+    python3 tools/run-bounded.py "$remaining" "hosted focus tests" -- \
+    xcodebuild test-without-building -xctestrun "$MANIFEST" \
+    -destination "platform=tvOS Simulator,id=$PLOZZ_SIM_ID" -parallel-testing-enabled NO \
+    "$@" -collect-test-diagnostics on-failure \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
+    -maximum-test-execution-time-allowance 600 \
+    -resultBundlePath "$RUN_DIR/Test.xcresult" \
+    2>&1 | tee "$RUN_DIR/xcodebuild.log"
+  PIPE_STATUSES=("${PIPESTATUS[@]}")
+  status=${PIPE_STATUSES[0]}
+  if [[ "$status" -eq 0 ]]; then status=${PIPE_STATUSES[1]}; fi
+  echo "Focus result bundle: $RUN_DIR/Test.xcresult"
+  if ! python3 tools/run-bounded.py 30 "focus result summary" -- \
+    xcrun xcresulttool get test-results summary --path "$RUN_DIR/Test.xcresult" > "$RUN_DIR/summary.json"; then
+    echo "No readable hosted-test result; preserving the original failure and raw log." >&2
+    if [[ "$status" -ne 0 ]]; then return "$status"; fi
+    return 1
+  fi
+  python3 tools/xcresult-summary.py verdict "$RUN_DIR/summary.json" || return 1
+  return "$status"
+}
+
+# Start native player focus in a fresh process, not after an hour of other windows and playback.
+if [[ "${GITHUB_ACTIONS:-}" == true ]] && (( ${#PLAYER[@]} && ${#OTHER[@]} &&
+    ${#PLAYER[@]} + ${#OTHER[@]} == ${#FILTERS[@]} )); then
+  status=0
+  run_host "$RUN_DIR/player" "${PLAYER[@]}" || status=$?
+  run_host "$RUN_DIR/other" "${OTHER[@]}" || exit $?
+  exit "$status"
 fi
-set -e
-echo "Focus result bundle: $RUN_DIR/Test.xcresult"
-if ! python3 tools/run-bounded.py 30 "focus result summary" -- \
-  xcrun xcresulttool get test-results summary --path "$RUN_DIR/Test.xcresult" > "$RUN_DIR/summary.json"; then
-  echo "No readable hosted-test result; preserving the original failure and raw log." >&2
-  if [[ "$STATUS" -ne 0 ]]; then exit "$STATUS"; fi
-  exit 1
-fi
-python3 tools/xcresult-summary.py verdict "$RUN_DIR/summary.json"
-exit "$STATUS"
+run_host "$RUN_DIR" ${FILTERS[@]+"${FILTERS[@]}"} || exit $?

@@ -1053,7 +1053,8 @@ final class NativeInformationCardHostedTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         let model = NativeInformationRefreshModel()
-        window.rootViewController = UIHostingController(rootView: NativeInformationShimmerFixture(model: model))
+        window.rootViewController = UIHostingController(rootView: NativeInformationShimmerFixture(model: model)
+            .environment(\.scenePhase, .active))
         window.makeKeyAndVisible()
         defer {
             window.isHidden = true
@@ -1133,7 +1134,7 @@ final class NativeInformationCardHostedTests: XCTestCase {
         XCTAssertEqual(inactiveChanges, 0)
         model.shimmerActive = true
         var resumedChanges = 0
-        for _ in 0..<8 {
+        for _ in 0..<8 where resumedChanges <= 20 {
             resumedChanges = max(resumedChanges, try await shimmerChanges(after: .milliseconds(300)))
         }
         XCTAssertGreaterThan(resumedChanges, 20, "Loading shimmer must restart after becoming active again.")

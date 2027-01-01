@@ -1729,6 +1729,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     heroIsFrontmost: true, heroRuntime: fixture.heroRuntime, onSelectItem: { _ in },
                     onPlayItem: { _ in }, onSelectLibrary: { _ in }, onBrowse: { _ in }
                 )
+                .environment(\.plozzArtworkSettings, .init(usesPlainTextTitles: true))
             } inspect: { window in
                 let text = try await self.capture(window, name: "Home releases \(style)").map(\.0).joined(separator: " | ")
                 XCTAssertTrue(text.localizedCaseInsensitiveContains(expected), text)
@@ -3143,10 +3144,14 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 .frame(width: SettingsFormMetrics.pageWidth)
                 #endif
             } inspect: { window in
-                let lines = try await self.capture(window, name: "Recently Added preview, cancelled: \(cancelled)", beforeCapture: {
-                    try self.scrollToBottom(window)
-                })
-                let text = lines.map(\.0).joined(separator: " ")
+                let deadline = ContinuousClock.now + .seconds(5)
+                var text: String
+                repeat {
+                    let lines = try await self.capture(window, name: "Recently Added preview, cancelled: \(cancelled)", beforeCapture: {
+                        try self.scrollToBottom(window)
+                    })
+                    text = lines.map(\.0).joined(separator: " ")
+                } while text.contains("Loading") && ContinuousClock.now < deadline
                 XCTAssertEqual(text.contains("Retry"), cancelled, text)
                 XCTAssertEqual(text.contains("Orbit"), !cancelled, text)
                 XCTAssertFalse(text.contains("Loading"), text)

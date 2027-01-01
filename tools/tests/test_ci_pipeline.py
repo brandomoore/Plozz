@@ -152,6 +152,18 @@ def run_block(source: str) -> str:
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_longest_focus_suites_do_not_share_a_runner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "Fixture.swift"
+            slow = {"IPTVContinuityHostedTests", "HomeRowArrangementHostedTests"}
+            for classes in (slow | {"HomeTests"}, {"HomeTests", "OtherTests"}):
+                source.write_text("".join(f"class {name}: XCTestCase {{}}\n" for name in sorted(classes)))
+                with patch.object(SHARDS, "focus_source_paths", return_value=[source]):
+                    items = SHARDS.focus_test_classes()
+                self.assertCountEqual(items, classes)
+                for index in (1, 2):
+                    self.assertLessEqual(len(slow.intersection(SHARDS.partition(items, index, 2))), 1)
+
     def test_installed_release_wins_over_newer_rc_aliases_and_older_default(self):
         scratch = ROOT / ".build/ci-pipeline-tests"
         scratch.mkdir(parents=True, exist_ok=True)
@@ -481,6 +493,8 @@ class HostedRunnerTests(unittest.TestCase):
                 scheme = sys.argv[sys.argv.index("-scheme") + 1]
                 (products / f"{scheme}_fixture.xctestrun").touch()
             code = "BUILD_EXIT" if action == "build-for-testing" else "TEST_EXIT"
+            if action == "test-without-building" and "-only-testing:PlozzFocusTests/PlayerFixture" in sys.argv:
+                code = "PLAYER_EXIT"
             sys.exit(int(os.environ.get(code, "0")))
         """)
         self.executable("xcrun", """
@@ -579,7 +593,7 @@ class HostedRunnerTests(unittest.TestCase):
                 HOSTED.run_hosted("macos")
             run.assert_not_called()
 
-    def run_runner(self, **overrides):
+    def run_runner(self, *selectors, **overrides):
         env = self.env.copy()
         env.update(
             PATH=f"{self.bin}:{env['PATH']}", PLOZZ_SIM_ID="owned-fixture-simulator",
@@ -588,11 +602,30 @@ class HostedRunnerTests(unittest.TestCase):
             **overrides,
         )
         result = subprocess.run(
-            ["bash", "tools/run-focus-tests.sh", "-only-testing:PlozzFocusTests/Fixture"],
+            ["bash", "tools/run-focus-tests.sh", "-only-testing:PlozzFocusTests/Fixture", *selectors],
             cwd=self.root, env=env, capture_output=True, text=True, timeout=30,
         )
         calls = [json.loads(line) for line in (self.root / "calls.jsonl").read_text().splitlines()]
         return result, calls
+
+    def test_player_focus_runs_first_from_one_build_and_failure_is_not_lost(self):
+        player = "-only-testing:PlozzFocusTests/PlayerFixture"
+        result, calls = self.run_runner(player, GITHUB_ACTIONS="true", PLAYER_EXIT="65")
+        self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
+        self.assertEqual([call[0] for call in calls], ["build-for-testing", "test-without-building", "test-without-building"])
+        build, first, second = calls
+        selectors = lambda call: [arg for arg in call if arg.startswith("-only-testing:")]
+        self.assertEqual(selectors(first), [player])
+        self.assertCountEqual(selectors(first) + selectors(second), selectors(build))
+        self.assertEqual(first[first.index("-xctestrun") + 1], second[second.index("-xctestrun") + 1])
+        self.assertNotEqual(first[first.index("-resultBundlePath") + 1], second[second.index("-resultBundlePath") + 1])
+
+    def test_skip_filters_keep_the_original_selection_in_one_host(self):
+        skip = "-skip-testing:PlozzFocusTests/Fixture/testOmitted"
+        result, calls = self.run_runner("-only-testing:PlozzFocusTests/PlayerFixture", skip, GITHUB_ACTIONS="true")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(len(calls), 2)
+        self.assertIn(skip, calls[-1])
 
     def test_build_and_execution_have_separate_budgets_and_identical_inputs(self):
         result, calls = self.run_runner()

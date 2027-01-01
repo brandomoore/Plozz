@@ -28,6 +28,7 @@ final class ArtworkSettingsHostedTests: XCTestCase {
         let nightShift = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults))
         nightShift.settings.isEnabled = true
         nightShift.settings.scheduleMode = .solar
+        nightShift.settings.regionID = "Europe/London"
         let originalNightShift = nightShift.settings
         let indicators = WatchStatusIndicatorSettingsModel(store: WatchStatusIndicatorSettingsStore(defaults: defaults))
         indicators.showsUnwatchedEpisodeCount = true

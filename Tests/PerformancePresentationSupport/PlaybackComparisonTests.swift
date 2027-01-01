@@ -77,12 +77,13 @@ final class PlaybackComparisonTests: XCTestCase {
             defer { load.cancel(); player.stop(); window.rootViewController = nil }
             let ready = { player.isPlaybackPositionReady && !player.isPaused }
             #endif
+            try await waitFor { engine.nativePlayerLayer?.player?.currentItem != nil || engine.softwarePresentationTimebase != nil }
             let software = SoftwareFrameTimes()
+            // load installs the subtitle clock in the same observer slot before creating the video session.
             engine.setSoftwareVideoFrameTimeObserver { frame in
                 software.record(frame.presentation.seconds, generation: frame.generation)
             }
             defer { engine.setSoftwareVideoFrameTimeObserver(nil) }
-            try await waitFor { engine.nativePlayerLayer?.player?.currentItem != nil || engine.softwarePresentationTimebase != nil }
             let surface = engine.nativePlayerLayer
             let item = surface?.player?.currentItem
             let timebase = engine.softwarePresentationTimebase

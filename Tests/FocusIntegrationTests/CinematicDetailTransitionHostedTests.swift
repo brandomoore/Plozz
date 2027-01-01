@@ -317,12 +317,25 @@ final class CinematicDetailTransitionHostedTests: XCTestCase {
         try await waitUntil { fixture.model.session?.stage == .controls }
         let session = try XCTUnwrap(fixture.model.session)
         let frame = try XCTUnwrap(fixture.model.frames[.episodes])
-        XCTAssertLessThan(try pixel(fixture.window, at: frame)[0], 30)
+        func episodeRed() throws -> Int {
+            let layer = try XCTUnwrap(fixture.window.layer.presentation())
+            var bytes = [UInt8](repeating: 0, count: 4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context = try XCTUnwrap(CGContext(
+                    data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                context.translateBy(x: -frame.midX, y: -frame.midY)
+                layer.render(in: context)
+            }
+            return Int(bytes[0])
+        }
+        XCTAssertLessThan(try episodeRed(), 30)
         session.releaseNavigation()
         var red = 0
         let deadline = ContinuousClock.now + .seconds(5)
         while session.stage == .controls && red <= 30 && ContinuousClock.now < deadline {
-            red = try pixel(fixture.window, at: frame)[0]
+            red = try episodeRed()
             if red <= 30 { try await Task.sleep(for: .milliseconds(10)) }
         }
         XCTAssertEqual(session.stage, .controls, "Unlocked navigation must reveal the browser before the next stage.")

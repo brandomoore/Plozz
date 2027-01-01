@@ -91,9 +91,10 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         format.preferredRange = .standard
         let strip = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 1), format: format)
         func playheadX() throws -> Int {
+            let layer = try XCTUnwrap(window.layer.presentation())
             let image = strip.image { context in
                 context.cgContext.translateBy(x: 0, y: -9)
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+                layer.render(in: context.cgContext)
             }
             let pixels = try XCTUnwrap(image.cgImage)
             var gray = [UInt8](repeating: 0, count: 400)

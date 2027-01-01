@@ -19,7 +19,9 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
             let openingRead = OSAllocatedUnfairLock<Range<Int>?>(initialState: nil)
             let server = try IPTVTestHTTPServer { request in
                 let response = IPTVTestHTTPServer.Response.rangedFile(file, size: size, type: "video/x-matroska", request: request)
-                if request.hasPrefix("GET "), response.status == 200 || response.range?.lowerBound == 0 {
+                // The concurrent Matroska framing probe reads the first 64 KiB, not the decoder window.
+                if request.hasPrefix("GET "), response.range != 0..<(64 * 1_024),
+                   response.status == 200 || response.range?.lowerBound == 0 {
                     openingRead.withLock { if $0 == nil { $0 = response.range ?? 0..<size } }
                 }
                 return response

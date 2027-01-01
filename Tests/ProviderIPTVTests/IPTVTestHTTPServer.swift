@@ -12,6 +12,7 @@ actor IPTVTestHTTPServer {
         var delay: Duration = .zero
         var range: Range<Int>?
         var chunkSize = 65_536
+        var initialChunks = 0
 
         static func rangedFile(_ file: URL, size: Int, type: String, request: String) -> Self {
             let header = request.components(separatedBy: "\r\n").first {
@@ -177,10 +178,12 @@ actor IPTVTestHTTPServer {
             if let file { try file.seek(toOffset: UInt64(range.lowerBound)) }
             let limit = min(range.upperBound, range.lowerBound + (response.cutoff ?? range.count))
             var offset = range.lowerBound
+            var available = response.initialChunks
             while offset < limit {
                 try Task.checkCancellation()
                 try await beforeBodyChunk?()
-                if response.delay != .zero { try await Task.sleep(for: response.delay) }
+                if available > 0 { available -= 1 }
+                else if response.delay != .zero { try await Task.sleep(for: response.delay) }
                 guard response.chunkSize > 0 else { throw URLError(.badServerResponse) }
                 let end = min(limit, offset + response.chunkSize)
                 let chunk: Data
