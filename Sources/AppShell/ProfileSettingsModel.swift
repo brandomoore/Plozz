@@ -134,6 +134,7 @@ public final class ProfileSettingsModel {
     public func rebuild(namespace ns: String?) {
         guard !usesInjectedModels else { return }
         let models = Self.makeModels(namespace: ns, nightShiftModel: namespace == ns ? nightShiftModel : nil)
+        if namespace == ns { models.navigationStyleModel.retainAvailability(from: navigationStyleModel) }
         namespace = ns
         subtitleBehaviorModel = models.subtitleBehaviorModel
         subtitleStyleModel = models.subtitleStyleModel

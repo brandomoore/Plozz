@@ -165,7 +165,11 @@ public struct MediaPlaybackIndicatorState: Equatable, Sendable {
     public init(_ item: MediaItem) {
         kind = item.kind
         isPlayed = item.isPlayed
-        hasWatchedEpisodes = (item.kind == .series || item.kind == .season) && item.hasBeenPlayed
+        hasWatchedEpisodes = switch item.kind {
+        case .series: item.hasBeenPlayed && item.librarySortValues?.episodeWatchRollup != false
+        case .season: item.hasBeenPlayed
+        default: false
+        }
         let showsPlaybackProgress = item.hasVisiblePlaybackProgress
         playedPercentage = showsPlaybackProgress ? item.playedPercentage ?? item.resumeProgressFraction : nil
         unwatchedEpisodeCount = item.unwatchedEpisodeCount

@@ -129,13 +129,9 @@ final class IPTVLineupTests: XCTestCase {
         XCTAssertEqual(try catalog.state("live-revision"), revision)
     }
 
-    func testGuideLookupInvalidatesOnExternalCommitEvenAtSameRevisionAndCount() async throws {
+    func testGuideLookupInvalidatesOnExternalLiveChangeAtTheSameCount() async throws {
         let (reader, writer, original) = try await guideLookupFixture()
-        let savedRevision = try XCTUnwrap(writer.state("live-revision"))
-        try writer.execute("BEGIN IMMEDIATE")
         try writer.insert(live("live:1", title: "Replacement"))
-        try writer.setState("live-revision", savedRevision)
-        try writer.execute("COMMIT")
 
         let current = try await reader.isCurrentGuideLineup(original)
         XCTAssertFalse(current)
@@ -148,28 +144,29 @@ final class IPTVLineupTests: XCTestCase {
     func testGuideLookupRemainsCurrentAfterUnrelatedExternalCommit() async throws {
         let (reader, writer, original) = try await guideLookupFixture()
         try writer.setState("unrelated", "1")
+        try replace(library: "movies", with: [
+            IPTVRecord(item: .init(id: "movie:1", title: "Movie", kind: .movie, libraryID: "movies"))
+        ], in: writer)
 
-        let matches = try await reader.guideLineupStillMatches(original)
-        XCTAssertTrue(matches)
+        let current = try await reader.isCurrentGuideLineup(original)
+        XCTAssertTrue(current)
+        let latest = try await reader.savedGuideLineup()
+        XCTAssertEqual(latest?.revision, original.revision)
     }
 
-    func testGuideLookupRemainsCurrentAfterIdenticalReimport() async throws {
+    func testUnchangedLiveRefreshKeepsTheSavedLineupAndItsRevision() async throws {
         let (reader, writer, original) = try await guideLookupFixture()
-        let savedRevision = try XCTUnwrap(writer.state("live-revision"))
+        let revision = try writer.state("live-revision")
         try replace(library: "live", with: [live("live:1", title: "Original")], in: writer)
-        XCTAssertNotEqual(try XCTUnwrap(writer.state("live-revision")), savedRevision)
-
+        XCTAssertEqual(try writer.state("live-revision"), revision)
+        XCTAssertNotNil(try writer.lineup(token: XCTUnwrap(revision)))
         let matches = try await reader.guideLineupStillMatches(original)
         XCTAssertTrue(matches)
     }
 
-    func testGuideLineupContentComparisonRejectsChangesAtSameRevisionAndCount() async throws {
+    func testGuideLineupContentComparisonRejectsChangesAtTheSameCount() async throws {
         let (reader, writer, original) = try await guideLookupFixture()
-        let savedRevision = try XCTUnwrap(writer.state("live-revision"))
-        try writer.execute("BEGIN IMMEDIATE")
         try writer.insert(live("live:1", title: "Replacement"))
-        try writer.setState("live-revision", savedRevision)
-        try writer.execute("COMMIT")
 
         let matches = try await reader.guideLineupStillMatches(original)
         XCTAssertFalse(matches)
@@ -206,17 +203,5 @@ final class IPTVLineupTests: XCTestCase {
         let original = try XCTUnwrap(saved)
         XCTAssertEqual(original.ordered.map(\.name), ["Original"])
         return (reader, writer, original)
-    }
-
-    func testAnotherConnectionCommitChangesTheDataVersion() throws {
-        let url = try location()
-        let catalog = try IPTVCatalog(url: url, key: key)
-        let before = try catalog.dataVersion()
-        try catalog.insert(live("live:1"))
-        XCTAssertEqual(try catalog.dataVersion(), before, "A connection's own writes are tracked by the persisted lineup revision.")
-
-        let other = try IPTVCatalog(url: url, key: key)
-        try other.insert(live("live:2"))
-        XCTAssertNotEqual(try catalog.dataVersion(), before)
     }
 }

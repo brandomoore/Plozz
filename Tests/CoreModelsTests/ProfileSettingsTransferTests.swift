@@ -56,6 +56,30 @@ final class ProfileSettingsTransferTests: XCTestCase {
         XCTAssertEqual(padHome.load().homeRowName(for: .global(.watchlist)), "Tablet queue")
     }
 
+    func testSeparatingWatchlistNameDoesNotRepublishUnchangedLegacyHome() throws {
+        let defaults = makeDefaults()
+        let store = HomeLibraryVisibilityStore(defaults: defaults)
+        var home = HomeLibraryVisibility.default
+        home.setHomeRowName("Saved", for: .global(.watchlist))
+        store.save(home)
+        let base = HomeLibraryVisibilityStore.storageKey
+        let legacy = try XCTUnwrap(ProfileSettingsTransfer.capture(namespace: nil, defaults: defaults)[base])
+        let name = SyncRecordKey(kind: .setting, id: "viewer", subkey: base).recordName
+        func capture() -> Data? {
+            var result: [String: Data] = [:]
+            ProfileSettingsTransfer.captureCloud(profileID: "viewer", namespace: nil, defaults: defaults,
+                device: .appleTV, fallback: [name: legacy], into: &result)
+            return result[name]
+        }
+        XCTAssertEqual(capture(), legacy)
+        home.setHomeRowName("Queue", for: .global(.watchlist))
+        store.save(home)
+        XCTAssertEqual(capture(), legacy)
+        home.setHomeRowName("Soon", for: .global(.upcoming))
+        store.save(home)
+        XCTAssertNotEqual(try XCTUnwrap(capture()), legacy)
+    }
+
     func testCaptureThenApplyRoundTripsAcrossStores() {
         let source = makeDefaults()
         source.set(Data([1, 2, 3]), forKey: "com.plozz.playbackSettings")

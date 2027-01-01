@@ -540,7 +540,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 if item.kind == .series, record.kind == .episode {
                     guard !Set(ids).isDisjoint(with: record.seriesIdentities),
                           !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities),
-                          case let .watched(date) = record.fact, let s = record.season, s > 0,
+                          case let .watched(date) = record.fact, let s = record.season,
                           let e = record.episode else { continue }
                     if e < Int.max { watchedEpisodes[s, default: []].insert(e) }
                     if let date { item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, date) }
@@ -582,8 +582,9 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 }
             }
 
-            count = max(count, watchedEpisodes.values.reduce(0) { $0 + $1.count })
-            item.hasBeenPlayed = completed != nil || count > 0
+            let regularCount = watchedEpisodes.reduce(0) { $0 + ($1.key > 0 ? $1.value.count : 0) }
+            count = max(count, regularCount)
+            item.hasBeenPlayed = completed != nil || count > 0 || !watchedEpisodes.isEmpty
             item.isPlayed = completed != nil
             if let completed, completed != .distantPast {
                 item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, completed)
@@ -604,6 +605,9 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 // A catalog total does not prove which episodes this library has.
                 // Only explicit completion establishes zero unwatched episodes.
                 item.unwatchedEpisodeCount = item.isPlayed ? 0 : nil
+            }
+            if item.kind == .series, item.hasBeenPlayed, item.librarySortValues == nil {
+                item.librarySortValues = LibrarySortValues()
             }
             item.librarySortValues?.watched = item.isPlayed
             item.librarySortValues?.playCount = item.hasBeenPlayed ? 1 : 0

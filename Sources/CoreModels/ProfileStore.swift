@@ -977,18 +977,22 @@ public final class ProfilesModel {
     }
 
     public func resetToPristineDefaultForDebugging() {
-        store.resetForDebugging()
-        reloadPristineDefault()
+        resetToPristineDefault(store.resetForDebugging)
     }
 
     public func resetToPristineDefaultAfterSyncErasure() throws {
-        try store.resetForSyncErasure()
-        reloadPristineDefault()
+        try resetToPristineDefault(store.resetForSyncErasure)
     }
 
-    private func reloadPristineDefault() {
+    private func resetToPristineDefault(_ erase: () throws -> Void) rethrows {
         #if os(tvOS)
-        interfaceStore?.reset()
+        if let interfaceStore {
+            try interfaceStore.reset(whileErasing: erase)
+        } else {
+            try erase()
+        }
+        #else
+        try erase()
         #endif
         sourceMigration = nil
         unconfirmedEdits = [:]

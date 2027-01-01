@@ -1,8 +1,7 @@
 import Foundation
 
 // MARK: - Sync record map (V3 wire schema)
-// Recapturing an applied record must reproduce its exact bytes or the ledger treats the difference
-// as a local edit and overwrites peers.
+// Recapture must preserve exact bytes or the ledger treats synced data as a local edit.
 
 public enum SyncRecordKind: String, Sendable, CaseIterable {
     case descriptor, profile, membership, setting

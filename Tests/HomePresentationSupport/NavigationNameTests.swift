@@ -59,8 +59,12 @@ final class NavigationNameTests: XCTestCase {
         XCTAssertTrue(navigation === original)
         XCTAssertEqual(navigation.libraryLayout, .default)
         XCTAssertEqual(NavigationLibraryLayoutStore(namespace: other.id).load(), expected)
+        navigation.hasWatchlistItems = true
+        navigation.hasWatchlistTitles = true
         app.applySyncRecords(records.mapValues(Optional.some))
         XCTAssertEqual(navigation.libraryLayout, expected)
+        XCTAssertTrue(navigation.hasWatchlistItems)
+        XCTAssertTrue(navigation.hasWatchlistTitles)
         #if os(tvOS)
         XCTAssertEqual(navigation.style, .sidebar)
         #endif

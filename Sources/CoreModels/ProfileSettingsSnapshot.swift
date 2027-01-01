@@ -180,12 +180,18 @@ extension ProfileSettingsTransfer {
         }
         let family = device.navigationSyncFamily
         do {
-            var home = try CloudHome(defaults.data(forKey: SettingsKey.scoped(homeKey, namespace: namespace)))
+            let home = try CloudHome(defaults.data(forKey: SettingsKey.scoped(homeKey, namespace: namespace)))
             if let family, let title = home.watchlistName {
                 records[name("watchlistName", family: family)] = CanonicalJSON.encode(title)
             }
-            home.watchlistName = nil
-            if let shared = try home.encoded() { records[name(homeKey)] = encodePropertyList(shared) }
+            let shared = try home.sharedData()
+            let key = name(homeKey)
+            if let prior = fallback[key], let baseline = try? CloudHome(record: prior),
+               try baseline.sharedData() == shared {
+                records[key] = prior
+            } else if let shared {
+                records[key] = encodePropertyList(shared)
+            }
         } catch {
             logger.error("Could not read Home preferences; retaining the sync baseline")
             records[name(homeKey)] = fallback[name(homeKey)]
@@ -232,12 +238,7 @@ extension ProfileSettingsTransfer {
                 default: return false
                 }
             } else if key.subkey == homeKey {
-                let data = try value.map { blob in
-                    let wrapped = try PropertyListDecoder().decode([Data].self, from: blob)
-                    guard let data = wrapped.first else { throw CocoaError(.fileReadCorruptFile) }
-                    return data
-                }
-                var home = try CloudHome(data)
+                var home = try CloudHome(record: value)
                 home.watchlistName = try CloudHome(defaults.data(forKey: localHome)).watchlistName
                 defaults.set(try home.encoded(), forKey: localHome)
             } else if let value {
@@ -255,6 +256,14 @@ extension ProfileSettingsTransfer {
     private struct CloudHome {
         private static let watchlist = HomeRowID.global(.watchlist).presentationID
         private var fields: [String: Any] = [:]
+
+        init(record: Data?) throws {
+            try self.init(record.map { blob in
+                let wrapped = try PropertyListDecoder().decode([Data].self, from: blob)
+                guard let data = wrapped.first else { throw CocoaError(.fileReadCorruptFile) }
+                return data
+            })
+        }
 
         init(_ data: Data?) throws {
             guard let data else { return }
@@ -275,6 +284,12 @@ extension ProfileSettingsTransfer {
 
         func encoded() throws -> Data? {
             fields.isEmpty ? nil : try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        }
+
+        func sharedData() throws -> Data? {
+            var shared = self
+            shared.watchlistName = nil
+            return try shared.encoded()
         }
     }
 }

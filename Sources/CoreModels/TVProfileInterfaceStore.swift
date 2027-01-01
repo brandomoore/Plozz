@@ -89,8 +89,10 @@ final class TVProfileInterfaceStore {
         for key in migrations { defaults.set(true, forKey: key) }
     }
 
-    func reset() {
+    func reset(whileErasing erase: () throws -> Void) rethrows {
         updating = true
+        defer { updating = false }
+        try erase()
         for scoped in keys.values {
             for key in scoped.values { defaults.removeObject(forKey: key) }
         }
@@ -98,7 +100,6 @@ final class TVProfileInterfaceStore {
         keys.removeAll()
         pending.removeAll()
         defaults.removeObject(forKey: Self.pendingKey)
-        updating = false
     }
 
     private func saveChanges() {

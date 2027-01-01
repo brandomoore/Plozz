@@ -93,6 +93,12 @@ public final class NavigationStyleSettingsModel {
         discoveryAllowed = allowed
     }
 
+    package func retainAvailability(from previous: NavigationStyleSettingsModel) {
+        hasWatchlistItems = previous.hasWatchlistItems
+        hasWatchlistTitles = previous.hasWatchlistTitles
+        automaticallyHiddenKeys = previous.automaticallyHiddenKeys
+    }
+
     public func availableNavigationKeys(_ keys: [String]) -> [String] {
         keys.filter { $0 != NavigationLibraryLayout.discoverKey }
     }

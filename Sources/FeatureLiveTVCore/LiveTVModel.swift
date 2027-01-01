@@ -164,6 +164,10 @@ public struct LiveTVProgram: Codable, Identifiable, Equatable, Sendable {
         self.libraryItem = libraryItem
     }
 
+    static func guideOrder(_ lhs: LiveTVProgram, _ rhs: LiveTVProgram) -> Bool {
+        lhs.start == rhs.start ? lhs.id < rhs.id : lhs.start < rhs.start
+    }
+
     public func progress(at date: Date) -> Double {
         let duration = end.timeIntervalSince(start)
         guard duration > 0 else { return date < start ? 0 : 1 }
@@ -561,13 +565,16 @@ public final class LiveTVModel {
     }
     public var programmeSearchChannelIDs: Set<String> {
         let hidden = effectiveHiddenChannelIDs
+        let category = category.map(Self.normalized)
+        let language = language.map(Self.normalized)
+        let country = country.map(Self.normalized)
         return Set(channels.filter {
             !hidden.contains($0.id)
-                && (category == nil || $0.categories.contains { Self.normalized($0) == category.map(Self.normalized) })
+                && (category == nil || $0.categories.contains { Self.normalized($0) == category })
                 && (source == nil || $0.source == source)
                 && (playlistSourceID == nil || $0.playlistSourceID == playlistSourceID)
-                && (language == nil || $0.languages.contains { Self.normalized($0) == language.map(Self.normalized) })
-                && (country == nil || $0.countries.contains { Self.normalized($0) == country.map(Self.normalized) })
+                && (language == nil || $0.languages.contains { Self.normalized($0) == language })
+                && (country == nil || $0.countries.contains { Self.normalized($0) == country })
                 && (!favoritesOnly || favoriteIDs.contains($0.id))
                 && (!guideOnly || hasGuide(for: $0))
         }.map(\.id))
@@ -716,16 +723,42 @@ public final class LiveTVModel {
             throw LiveTVDataError.invalidProgram
         }
 
-        let updatedPrograms = Dictionary(grouping: programs, by: \.channelID)
-            .mapValues { values in
-                values.sorted { lhs, rhs in
-                    lhs.start == rhs.start ? lhs.id < rhs.id : lhs.start < rhs.start
-                }
-            }
+        let updatedPrograms = Self.programsByChannel(programs)
         guard importedPrograms != updatedPrograms else { return }
         importedPrograms = updatedPrograms
         catalogRevision &+= 1
         if guideOnly { refreshVisibleChannels() }
+    }
+
+    private static func programsByChannel(_ programs: [LiveTVProgram]) -> [String: [LiveTVProgram]] {
+        Dictionary(grouping: programs, by: \.channelID).mapValues { $0.sorted(by: LiveTVProgram.guideOrder) }
+    }
+
+    func publishCatalog(
+        channels: [LiveTVChannel], validatedPrograms programs: [LiveTVProgram], changedChannelIDs: Set<String>? = nil,
+        knownGuideChannelIDs known: Set<String>, pendingGuideChannelIDs pending: Set<String>
+    ) {
+        var updatedPrograms = importedPrograms
+        if let changedChannelIDs, suppliedChannels == channels {
+            let changed = Self.programsByChannel(programs.filter { changedChannelIDs.contains($0.channelID) })
+            for id in changedChannelIDs { updatedPrograms[id] = changed[id] }
+        } else {
+            updatedPrograms = Self.programsByChannel(programs)
+        }
+        let programsChanged = importedPrograms != updatedPrograms
+        let guideChanged = knownGuideChannelIDs != known || guideState.pendingChannelIDs != pending
+        if programsChanged { importedPrograms = updatedPrograms }
+        if guideChanged {
+            knownGuideChannelIDs = known
+            guideState.pendingChannelIDs = pending
+        }
+        if suppliedChannels != channels {
+            suppliedChannels = channels
+            rebuildCatalog()
+        } else if programsChanged || guideChanged {
+            catalogRevision &+= 1
+            if guideOnly { refreshVisibleChannels() }
+        }
     }
 
     public func setKnownGuideChannels(_ ids: Set<String>, pending: Set<String> = []) {
@@ -748,9 +781,7 @@ public final class LiveTVModel {
                 && $0.end.timeIntervalSince1970.isFinite && $0.start < $0.end
         }) else { throw LiveTVDataError.invalidProgram }
         suppliedChannels = channels
-        importedPrograms = Dictionary(grouping: programs, by: \.channelID).mapValues {
-            $0.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
-        }
+        importedPrograms = Self.programsByChannel(programs)
         rebuildCatalog()
     }
 
@@ -1411,6 +1442,14 @@ public final class LiveTVModel {
         let guideOnly = filter.guideOnly
         let sort = filter.sort
 
+        var normalizedNames: [String: String] = [:]
+        func normalizedName(_ name: String) -> String {
+            if let known = normalizedNames[name] { return known }
+            let value = Self.normalized(name)
+            normalizedNames[name] = value
+            return value
+        }
+
         func isEligible(_ channel: LiveTVChannel) -> Bool {
             !hiddenChannelIDs.contains(channel.id)
                 && (source == nil || channel.source == source)
@@ -1427,13 +1466,6 @@ public final class LiveTVModel {
             var normalizedCounts: [String: Int] = [:]
             var eligibleCategories = Set<String>()
             total = 0
-            var normalizedNames: [String: String] = [:]
-            func normalizedName(_ category: String) -> String {
-                if let known = normalizedNames[category] { return known }
-                let value = Self.normalized(category)
-                normalizedNames[category] = value
-                return value
-            }
             for channel in channels where isEligible(channel) {
                 total += 1
                 let categories = channel.categories
@@ -1471,13 +1503,13 @@ public final class LiveTVModel {
             let fields = [
                 name,
                 number,
-                Self.normalized(channel.categories.joined(separator: " ")),
-                Self.normalized(channel.source.rawValue)
+                normalizedName(channel.categories.joined(separator: " ")),
+                normalizedName(channel.source.rawValue)
             ]
             if fields.contains(where: { $0.hasPrefix(normalizedQuery) }) {
                 return (index, 1, channel.number, channel.id, name)
             }
-            if fields.contains(where: { $0.contains(normalizedQuery) }) {
+            if fields.contains(where: { Self.contains(normalizedQuery, in: $0) }) {
                 return (index, 2, channel.number, channel.id, name)
             }
             return nil
@@ -1585,8 +1617,8 @@ public final class LiveTVModel {
         var favorites = Set<String>()
         var hidden = Set<String>()
         var entries: [LiveTVHiddenChannelEntry] = []
-        var countryValues = organization.region.countries
-        var languageValues = organization.region.languages
+        var countryNames = Set<String>()
+        var languageNames = Set<String>()
         var categoryKeys: [String: [String: String]] = [:]
         for channel in channels {
             let metadata = channel.organizationMetadata
@@ -1608,8 +1640,8 @@ public final class LiveTVModel {
             if organization.isCategoryFavorite(channelID: channel.id, metadata: metadata, categoryIDs: categoryIDs) {
                 favorites.insert(channel.id)
             }
-            countryValues.formUnion(metadata.countries.map(LiveTVRegionMetadata.country))
-            languageValues.formUnion(metadata.languages.map(LiveTVRegionMetadata.language))
+            countryNames.formUnion(metadata.countries)
+            languageNames.formUnion(metadata.languages)
             var seen = Set<String>()
             for (name, id) in zip(metadata.categories, categoryIDs) {
                 guard seen.insert(id).inserted else { continue }
@@ -1631,7 +1663,8 @@ public final class LiveTVModel {
                     rule: value.rule, channelCount: value.total, visibleCount: value.visible))
             }.sorted { $0.key < $1.key }.map(\.summary),
             entries: entries.sorted { ($0.name, $0.id) < ($1.name, $1.id) },
-            countries: countryValues.sorted(), languages: languageValues.sorted()
+            countries: organization.region.countries.union(countryNames.map(LiveTVRegionMetadata.country)).sorted(),
+            languages: organization.region.languages.union(languageNames.map(LiveTVRegionMetadata.language)).sorted()
         )
     }
 
@@ -1794,8 +1827,22 @@ public final class LiveTVModel {
     }
     #endif
 
-    private nonisolated static func normalized(_ value: String) -> String {
-        value
+    private nonisolated static func isASCII(_ value: String) -> Bool { value.utf8.allSatisfy { $0 < 0x80 } }
+
+    nonisolated static func contains(_ query: String, in text: String) -> Bool {
+        guard isASCII(query), isASCII(text) else { return text.contains(query) }
+        var query = query
+        var text = text
+        return text.withUTF8 { text in
+            query.withUTF8 { memmem(text.baseAddress, text.count, $0.baseAddress, $0.count) != nil }
+        }
+    }
+
+    nonisolated static func normalized(_ value: String) -> String {
+        if isASCII(value) {
+            return value.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return value
             .folding(
                 options: [.caseInsensitive, .diacriticInsensitive],
                 locale: Locale(identifier: "en_US_POSIX")

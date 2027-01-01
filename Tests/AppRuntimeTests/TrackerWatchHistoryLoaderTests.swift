@@ -833,10 +833,14 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
             ], expectedCount: 1)
             let history = TrackerWatchHistory(enabled: true)
             history.install(.init([snapshot], animeRanges: try mappings.listRanges(for: snapshot)))
-            let show = MediaItem(id: "s", title: "Show", kind: .series, providerIDs: ["Tmdb": tmdb, "AniList": id])
+            var show = MediaItem(id: "s", title: "Show", kind: .series, providerIDs: ["Tmdb": tmdb, "AniList": id])
+            show.catalogEpisodeCount = 10
             if id != "3" {
-                XCTAssertTrue(history.project(show).hasBeenPlayed)
-                XCTAssertFalse(history.project(show).isPlayed)
+                let series = history.project(show)
+                XCTAssertTrue(series.hasBeenPlayed)
+                XCTAssertFalse(series.isPlayed)
+                XCTAssertEqual(series.playedPercentage, season == 0 ? nil : 0.1)
+                XCTAssertEqual(series.librarySortValues?.episodeWatchRollup, season > 0)
             }
             return history.project(MediaItem(id: "e", title: "Episode", kind: .episode, seasonNumber: season,
                                              episodeNumber: episode, providerIDs: ["SeriesTmdb": tmdb])).isPlayed
