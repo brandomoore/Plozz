@@ -135,7 +135,7 @@ public struct EmbyConnectService: Sendable {
         var endpoint = Endpoint(method: form == nil ? .get : .post, path: "/" + path,
                                 queryItems: query.map { .init(name: $0.key, value: $0.value) },
                                 headers: headers, redirectPolicy: .doNotFollow, allowsAutomaticAddressRetry: false)
-        endpoint.headers["X-Application"] = "\(profile.client)/\(profile.version)"
+        endpoint.headers["X-Application"] = "Plozz/\(profile.version)"
         endpoint.redactsURLForLogging = true
         if let form {
             var body = URLComponents()

@@ -707,6 +707,39 @@ class RunnerFailureTests(unittest.TestCase):
                 with self.assertRaisesRegex(performance.Failure, "passing summary"):
                     lane.run_group(args.names, [], False)
 
+    def test_shared_build_cache_args_default_opt_out_and_symlink_guard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            cas = base / "CompilationCache.noindex"
+            mod = base / "ModuleCache.noindex"
+            env = {
+                "PLOZZ_COMPILATION_CACHE_PATH": str(cas),
+                "PLOZZ_MODULE_CACHE_PATH": str(mod),
+            }
+            args = performance.shared_build_cache_args(env)
+            self.assertIn("COMPILATION_CACHE_ENABLE_CACHING=YES", args)
+            self.assertIn(f"COMPILATION_CACHE_CAS_PATH={cas}", args)
+            self.assertIn(f"MODULE_CACHE_DIR={mod}", args)
+            self.assertEqual(performance.shared_build_cache_args({**env, "PLOZZ_SHARED_CACHE": "0"}), [])
+            self.assertEqual(performance.shared_build_cache_args({**env, "CI": "true"}), [])
+            link = base / "cas-link"
+            link.symlink_to(cas)
+            with self.assertRaisesRegex(performance.Failure, "redirected shared build caches"):
+                performance.shared_build_cache_args({**env, "PLOZZ_COMPILATION_CACHE_PATH": str(link)})
+
+    def test_host_build_slot_scales_jobs_when_sibling_busy_and_passes_to_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            slots = Path(directory) / "slots"
+            env = {"PLOZZ_HOST_BUILD_SLOTS_DIR": str(slots), "PLOZZ_MAX_CONCURRENT_BUILDS": "2"}
+            with performance.host_build_slot(env) as solo_jobs:
+                self.assertEqual(solo_jobs, ["-jobs", "10"])
+                with performance.host_build_slot(env) as overlap_jobs:
+                    self.assertEqual(overlap_jobs, ["-jobs", "6"])
+            self.assertEqual(
+                performance.host_build_slot({**env, "CI": "true", "PLOZZ_MAX_CONCURRENT_BUILDS": ""}).__enter__(),
+                [],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
