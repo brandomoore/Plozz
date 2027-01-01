@@ -104,7 +104,11 @@ final class PlayerChapterHostedTests: XCTestCase {
                     .background(.black)
             )
             window.makeKeyAndVisible()
-            try await waitUntil { driver.requestFocus != nil }
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            window.layoutIfNeeded()
+            system.requestFocusUpdate(to: try XCTUnwrap(window.rootViewController))
+            system.updateFocusIfNeeded()
+            try await waitUntil { driver.observedFocus == .button(.chapters) && system.focusedItem != nil }
             for target in [PlayerControls.FocusSlot.chapter(0), .chapter(180), .button(.chapters)] {
                 let before = UIFocusSystem.focusSystem(for: window)?.focusedItem
                 driver.requestFocus?(target)

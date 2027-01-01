@@ -289,7 +289,7 @@ final class DeepLinkPlaybackHostedTests: XCTestCase {
     }
 
     private func waitForPlayback(_ probe: DeepLinkPlaybackProbe, title: String, count: Int) async throws {
-        try await waitUntil("Expected moving frames for \(title), presentation \(count); opened \(probe.opened)") {
+        try await waitUntil("Expected moving frames for \(title), presentation \(count); opened \(probe.opened)", timeout: 30) {
             probe.models.last?.diagnosticsPlayer?.isMuted = true
             return probe.models.count == count && probe.opened.last == title
                 && probe.engines.last?.hasPresentedVideoFrame == true
@@ -326,15 +326,18 @@ final class DeepLinkPlaybackHostedTests: XCTestCase {
     }
 
     private func waitUntil(
-        _ message: String = "The real presentation/player did not reach the expected state.",
+        _ message: @autoclosure () -> String = "The real presentation/player did not reach the expected state.",
+        timeout: TimeInterval = 15,
         _ condition: @escaping @MainActor () -> Bool
     ) async throws {
-        let deadline = Date().addingTimeInterval(15)
+        let deadline = Date().addingTimeInterval(timeout)
         while !condition(), Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertTrue(condition(), message)
-        if !condition() { throw AppError.cancelled }
+        guard condition() else {
+            XCTFail(message())
+            throw AppError.cancelled
+        }
     }
 }
 

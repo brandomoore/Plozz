@@ -10,7 +10,8 @@ public final class NativeMediaSelectionReader: @unchecked Sendable {
 
     public static let shared = NativeMediaSelectionReader()
     private let lock = NSLock()
-    private var running = 0
+    private var running: [Completion] = []
+    private var pending: [Completion] = []
     private var loggedUnavailable = false
     private static let deadlines = DispatchQueue(label: "Plozz.native-selection-deadlines")
 
@@ -25,33 +26,48 @@ public final class NativeMediaSelectionReader: @unchecked Sendable {
 
     func read(timeout: TimeInterval, query: @escaping @Sendable () -> Snapshot) async -> Snapshot? {
         guard !Task.isCancelled else { return nil }
-        let admitted = lock.withLock {
-            guard running < 2 else { return false }
-            running += 1
-            return true
-        }
-        guard admitted else { logUnavailable(); return nil }
-        let completion = Completion()
+        let completion = Completion(deadline: .now() + timeout, query: query)
         let result: Snapshot? = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 completion.install(continuation)
-                Self.deadlines.asyncAfter(deadline: .now() + timeout) { completion.finish(nil) }
-                let worker = Thread { [self] in
-                    let value = query()
-                    // Timeout and cancellation release the waiter, not the
-                    // blocked native reader. Count the lane as occupied until
-                    // the read returns.
-                    lock.withLock { running -= 1 }
-                    completion.finish(value)
+                Self.deadlines.asyncAfter(deadline: completion.deadline) { completion.finish(nil) }
+                lock.withLock {
+                    guard !completion.isFinished else { return }
+                    if running.count < 2 {
+                        start(completion)
+                    } else if running.allSatisfy({ $0.deadline <= .now() }) {
+                        completion.finish(nil)
+                    } else {
+                        pending.append(completion)
+                    }
                 }
-                worker.name = "Plozz.native-selection"
-                worker.qualityOfService = .utility
-                worker.start()
             }
         } onCancel: { completion.finish(nil) }
+        lock.withLock { pending.removeAll { $0 === completion } }
         guard !Task.isCancelled else { return nil }
         if result == nil { logUnavailable() }
         return result
+    }
+
+    // Called under lock. Only a returning native getter frees a lane, never a timeout.
+    private func start(_ read: Completion) {
+        running.append(read)
+        let worker = Thread { [self] in
+            let value = read.query()
+            lock.withLock {
+                running.removeAll { $0 === read }
+                while !pending.isEmpty {
+                    let next = pending.removeFirst()
+                    if next.isFinished || next.deadline <= .now() { continue }
+                    start(next)
+                    break
+                }
+            }
+            read.finish(value)
+        }
+        worker.name = "Plozz.native-selection"
+        worker.qualityOfService = .utility
+        worker.start()
     }
 
     private func logUnavailable() {
@@ -70,6 +86,14 @@ public final class NativeMediaSelectionReader: @unchecked Sendable {
         private var finished = false
         private var result: Snapshot?
         private var continuation: CheckedContinuation<Snapshot?, Never>?
+        let deadline: DispatchTime
+        let query: @Sendable () -> Snapshot
+        var isFinished: Bool { lock.withLock { finished } }
+
+        init(deadline: DispatchTime, query: @escaping @Sendable () -> Snapshot) {
+            self.deadline = deadline
+            self.query = query
+        }
 
         func install(_ continuation: CheckedContinuation<Snapshot?, Never>) {
             let completed = lock.withLock {

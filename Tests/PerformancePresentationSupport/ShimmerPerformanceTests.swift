@@ -60,13 +60,15 @@ final class ShimmerPerformanceTests: XCTestCase {
 
     private func assertMotion(_ fixture: Fixture, expected: Bool) async throws {
         let first = try fixture.snapshot()
-        var changed = false
-        for _ in 0..<6 {
-            try await Task.sleep(for: .milliseconds(350))
-            let next = try fixture.snapshot()
-            changed = changed || next != first
-        }
-        XCTAssertEqual(changed, expected)
+        let deadline = ContinuousClock.now + .seconds(3)
+        repeat {
+            try await Task.sleep(for: .milliseconds(100))
+            if try fixture.snapshot() != first {
+                XCTAssertTrue(expected, "Shimmer moved while disabled.")
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTAssertFalse(expected, "Shimmer did not move during a full cycle.")
     }
 
     func testEnvironmentPausesAndRestartsShimmer() async throws {

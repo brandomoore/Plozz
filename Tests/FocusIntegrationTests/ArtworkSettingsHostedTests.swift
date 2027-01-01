@@ -34,7 +34,7 @@ final class ArtworkSettingsHostedTests: XCTestCase {
         let originalCountStyle = indicators.episodeCountStyle
         let cards = makeCards(defaults: defaults)
         func assertFocusedLabel(_ title: String, in window: UIWindow) throws {
-            let labels = try collectionLabelFrames(in: window, matchingText: title)
+            let labels = try collectionLabelFrames(in: window, matchingText: title, scale: 2)
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             let focused = try nativeFocusedFrame(system, in: window)
             XCTAssertTrue(labels.contains { focused.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) },

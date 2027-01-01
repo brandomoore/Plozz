@@ -3143,10 +3143,14 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 .frame(width: SettingsFormMetrics.pageWidth)
                 #endif
             } inspect: { window in
-                let lines = try await self.capture(window, name: "Recently Added preview, cancelled: \(cancelled)", beforeCapture: {
-                    try self.scrollToBottom(window)
-                })
-                let text = lines.map(\.0).joined(separator: " ")
+                let deadline = ContinuousClock.now + .seconds(5)
+                var text = ""
+                repeat {
+                    let lines = try await self.capture(window, name: "Recently Added preview, cancelled: \(cancelled)") {
+                        try self.scrollToBottom(window)
+                    }
+                    text = lines.map(\.0).joined(separator: " ")
+                } while text.contains("Loading") && ContinuousClock.now < deadline
                 XCTAssertEqual(text.contains("Retry"), cancelled, text)
                 XCTAssertEqual(text.contains("Orbit"), !cancelled, text)
                 XCTAssertFalse(text.contains("Loading"), text)

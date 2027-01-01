@@ -69,14 +69,15 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
                 input.perform(NSSelectorFromString("handleDown"))
                 var samples: [(tabTop: Int, tabBottom: Int, artworkTop: Int)] = []
                 var images: [UIImage] = []
-                for _ in 0..<12 {
+                let deadline = ContinuousClock.now + .seconds(2)
+                repeat {
                     try await Task.sleep(for: .milliseconds(20))
                     let image = try presentationFrame(window)
                     if let geometry = try infoGeometry(image) {
                         samples.append(geometry)
                         images.append(image)
                     }
-                }
+                } while samples.count < 12 && ContinuousClock.now < deadline
                 let settled = try XCTUnwrap(samples.last, "The real Info card and native tab must render.")
                 let moving = samples.filter { $0.tabTop > settled.tabTop + 8 }
                 print("PLAYER_INFO_MOTION session=\(session) samples=\(samples.count) moving=\(moving.count) minGap=\(samples.map { $0.artworkTop - $0.tabBottom }.min() ?? -1) first=\(String(describing: samples.first)) last=\(settled)")

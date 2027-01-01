@@ -185,7 +185,8 @@ final class PlayerSongLayoutPreviewTests: XCTestCase {
               ContinuousClock.now < presentationDeadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         let host = SongPreviewFocusHost(rootView: AnyView(EmptyView()))
@@ -238,14 +239,14 @@ final class PlayerSongLayoutPreviewTests: XCTestCase {
             }
             func focus(_ target: any UIFocusItem) async throws {
                 host.target = target
-                host.setNeedsFocusUpdate()
-                host.updateFocusIfNeeded()
+                let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+                system.requestFocusUpdate(to: host)
+                system.updateFocusIfNeeded()
                 let deadline = ContinuousClock.now + .seconds(3)
-                while UIFocusSystem.focusSystem(for: window)?.focusedItem !== target,
-                      ContinuousClock.now < deadline {
+                while system.focusedItem !== target, ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === target)
+                XCTAssertTrue(system.focusedItem === target)
             }
             let parked = try await focusTarget(in: XCTUnwrap(probe.frames["park"]))
             try await focus(parked)

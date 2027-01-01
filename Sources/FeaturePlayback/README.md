@@ -166,7 +166,8 @@ can lose paused cues. For an active embedded `tx3g` track, deselect and yield
 first or tvOS 27 can keep the removed output. Switch HLS tracks directly:
 an intermediate Off can lose paused cues.
 
-A native selection read can block. A timeout means unknown, not Off, and
+A native selection read can block. If both readers are busy, wait for a free
+reader within the original deadline. A timeout means unknown, not Off, and
 does not free the reader until the native call returns. Clear text style
 rules with `[]`, not `nil`; MediaToolbox can receive a null array during a
 live caption handoff.

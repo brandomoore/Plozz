@@ -165,6 +165,9 @@ final class HomeVerticalMotionHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: stage.view))
+        window.layoutIfNeeded()
+        system.requestFocusUpdate(to: stage)
+        system.updateFocusIfNeeded()
         let initialFocus = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
                 MainActor.assumeIsolated { stage.contains(system.focusedItem, in: stage.hero) }
