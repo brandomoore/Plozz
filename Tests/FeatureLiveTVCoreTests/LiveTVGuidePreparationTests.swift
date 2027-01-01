@@ -193,6 +193,34 @@ final class LiveTVGuidePreparationTests: XCTestCase {
         XCTAssertEqual(model.statuses["one"]?.phase, .paused)
         XCTAssertNil(model.statuses["one"]?.refreshedAt)
     }
+
+    func testBackToBackAuthorizationRotationReplacesInFlightPreparationInsteadOfDroppingIt() async {
+        let firstStarted = expectation(description: "First guide request started")
+        let provider = PreparationProvider(started: { firstStarted.fulfill() }, suspended: true)
+        let authorization = Authorization()
+        let model = model(provider, authorization: authorization)
+
+        model.start(accountID: "one", refresh: true)
+        await fulfillment(of: [firstStarted], timeout: 3)
+        let firstRequestID = model.statuses["one"]?.requestID
+
+        // Simulate a consecutive Extra Guide mutation (e.g. Add -> Move or two Moves) rotating authorizationID
+        // before the observation onChange task runs.
+        authorization.identity = "second"
+        model.start(accountID: "one", refresh: true)
+        let secondRequestID = model.statuses["one"]?.requestID
+        XCTAssertNotEqual(firstRequestID, secondRequestID)
+        XCTAssertEqual(model.statuses["one"]?.phase, .loading)
+
+        await provider.resume()
+        await model.waitForCompletion(accountID: "one")
+        XCTAssertEqual(model.statuses["one"]?.requestID, secondRequestID)
+        XCTAssertEqual(model.statuses["one"]?.phase, .loaded)
+        XCTAssertEqual(model.completionRevision, 1)
+        let counts = await provider.counts
+        XCTAssertEqual(counts.invalidations, 2)
+        XCTAssertEqual(counts.requests, 2)
+    }
 }
 
 private actor PreparationProvider: ServerLiveTVProviding {
@@ -204,7 +232,7 @@ private actor PreparationProvider: ServerLiveTVProviding {
     let channelCount: Int
     let started: @Sendable () -> Void
     var suspended: Bool
-    var continuation: CheckedContinuation<Void, Never>?
+    var continuations: [CheckedContinuation<Void, Never>] = []
     var shouldFail = false
     var batches: [Int] = []
     var counts = (requests: 0, invalidations: 0, catalogRefreshes: 0)
@@ -246,7 +274,7 @@ private actor PreparationProvider: ServerLiveTVProviding {
         batches.append(channelIDs.count)
         report = ServerLiveTVGuideProgress.report
         if counts.requests == 1 { started() }
-        if suspended { await withCheckedContinuation { continuation = $0 } }
+        if suspended { await withCheckedContinuation { continuations.append($0) } }
         try Task.checkCancellation()
         if shouldFail { throw URLError(.notConnectedToInternet) }
         return hasListings ? channelIDs.map {
@@ -259,8 +287,9 @@ private actor PreparationProvider: ServerLiveTVProviding {
     func fail() { shouldFail = true }
     func resume() {
         suspended = false
-        continuation?.resume()
-        continuation = nil
+        let pending = continuations
+        continuations.removeAll()
+        for continuation in pending { continuation.resume() }
     }
     func openLiveTVChannel(id: String) throws -> any LiveTVStreamLease {
         throw ServerLiveTVError.unsupportedAPI

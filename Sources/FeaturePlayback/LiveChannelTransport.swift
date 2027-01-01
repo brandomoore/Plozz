@@ -35,6 +35,83 @@ enum LiveChannelCardTab: Hashable, CaseIterable {
     }
 }
 
+enum LiveChannelTransportNavigation {
+    enum Direction: Equatable {
+        case left, right, up, down
+
+        #if os(tvOS)
+        init?(_ direction: MoveCommandDirection) {
+            switch direction {
+            case .left: self = .left
+            case .right: self = .right
+            case .up: self = .up
+            case .down: self = .down
+            @unknown default: return nil
+            }
+        }
+        #endif
+    }
+
+    static func badges(
+        goLive: Bool, subtitles: Bool, audio: Bool, more: Bool
+    ) -> [LiveChannelControl] {
+        let controls: [(LiveChannelControl, Bool)] = [
+            (.goLive, goLive), (.subtitles, subtitles), (.audio, audio), (.playback, more)
+        ]
+        return controls.filter(\.1).map(\.0)
+    }
+
+    static func horizontalNeighbor<Item: Equatable>(
+        from current: Item, in items: [Item], direction: Direction, isRightToLeft: Bool = false
+    ) -> Item? {
+        guard let index = items.firstIndex(of: current) else { return nil }
+        let step: Int
+        switch direction {
+        case .left: step = isRightToLeft ? 1 : -1
+        case .right: step = isRightToLeft ? -1 : 1
+        case .up, .down: return nil
+        }
+        let target = index + step
+        guard items.indices.contains(target) else { return nil }
+        return items[target]
+    }
+
+    static func recoverBadgeMove(
+        from current: LiveChannelControl,
+        availableBadges: [LiveChannelControl],
+        direction: Direction,
+        isRightToLeft: Bool = false
+    ) -> LiveChannelControl? {
+        switch direction {
+        case .left, .right:
+            return horizontalNeighbor(
+                from: current, in: availableBadges, direction: direction, isRightToLeft: isRightToLeft
+            )
+        case .down:
+            return .timeline
+        case .up:
+            return nil
+        }
+    }
+
+    static func recoverTabMove(
+        from current: LiveChannelCardTab,
+        availableTabs: [LiveChannelCardTab],
+        direction: Direction,
+        isRightToLeft: Bool = false
+    ) -> LiveChannelCardTab? {
+        horizontalNeighbor(
+            from: current, in: availableTabs, direction: direction, isRightToLeft: isRightToLeft
+        )
+    }
+
+    static func menuReturnLocksOut(
+        _ control: LiveChannelControl, returningMenu: LiveChannelTrackMenuKind?
+    ) -> Bool {
+        guard let returningMenu else { return false }
+        return returningMenu.control != control
+    }
+}
 struct LiveChannelOverlay: View {
     @Environment(\.playerTabletopControls) private var tabletop
     let title: String // l10n:content — provider-supplied channel name
@@ -78,6 +155,7 @@ struct LiveChannelOverlay: View {
     var archiveSkipIntervals: @MainActor () -> (backward: SkipInterval, forward: SkipInterval) = {
         (PlaybackSettings.default.skipBackwardInterval, PlaybackSettings.default.skipForwardInterval)
     }
+    var onBack: (() -> Void)?
     var hasTouchGestureSurface = false
     var touchBackgroundTapRevision = 0
     var touchTimelineOnly = false
@@ -85,6 +163,9 @@ struct LiveChannelOverlay: View {
     var onExpandPreview: (() -> Void)?
     var onCollapsePreview: (() -> Void)?
     var previewStatus: LocalizedStringResource?
+    #if DEBUG && os(tvOS)
+    var onTimelineSelectReady: ((@escaping () -> Void) -> Void)?
+    #endif
 
     @Environment(\.playerCardMetrics) private var metrics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -92,6 +173,7 @@ struct LiveChannelOverlay: View {
     @Environment(\.locale) private var locale
     #if os(tvOS)
     @State private var openMenu: LiveChannelTrackMenuKind?
+    @State private var returningMenuGeneration = 0
     @State private var subtitleScreen: PlayerControls.SubtitleScreen = .tracks
     @State private var playbackScreen: PlayerControls.PlaybackScreen = .options
     @State private var audioScreen: PlayerControls.AudioScreen = .options
@@ -130,7 +212,8 @@ struct LiveChannelOverlay: View {
     @State private var scrubThumbnailWanted: TimeInterval?
     @State private var scrubThumbnailTask: Task<Void, Never>?
     @State private var scrubPanActive = false
-    @State private var flickCommitTask: Task<Void, Never>?
+    @State private var scrubConfirmTask: Task<Void, Never>?
+    @State private var scrubPending = false
     @State private var timelineFocused = false
     #if os(iOS)
     @Environment(\.scenePhase) private var scenePhase
@@ -650,9 +733,10 @@ struct LiveChannelOverlay: View {
 
     private func menuReturnLocksOut(_ control: LiveChannelControl) -> Bool {
         #if os(tvOS)
-        if let returningMenu { return returningMenu.control != control }
-        #endif
+        return LiveChannelTransportNavigation.menuReturnLocksOut(control, returningMenu: returningMenu)
+        #else
         return false
+        #endif
     }
 
     // MARK: Badges
@@ -695,9 +779,7 @@ struct LiveChannelOverlay: View {
 
     #if os(tvOS)
     private var firstToolbarControl: LiveChannelControl {
-        if canGoLive { return .goLive }
-        if showsSubtitles { return .subtitles }
-        return showsAudio ? .audio : .playback
+        availableBadges.first ?? .playback
     }
 
     private func acceptsToolbarFocus(_ control: LiveChannelControl) -> Bool {
@@ -719,6 +801,16 @@ struct LiveChannelOverlay: View {
                 .disabled(openMenu != nil || cardOpen || menuReturnLocksOut(.goLive))
                 .padding(.trailing, 16)
                 .accessibilityIdentifier("live-channel-go-live")
+                #if os(tvOS)
+                .background {
+                    if openMenu == nil, !cardOpen {
+                        TVFocusActivityObserver(
+                            onActivity: {}, observesDirectionalPresses: false,
+                            onFailedMove: { recoverMove(from: .goLive, direction: $0) }
+                        )
+                    }
+                }
+                #endif
             }
             if showsSubtitles {
                 badge(
@@ -741,14 +833,6 @@ struct LiveChannelOverlay: View {
                 .accessibilityIdentifier("live-channel-playback")
             }
         }
-        #if os(tvOS)
-        .background {
-            if openMenu == nil, !cardOpen {
-                TVFocusActivityObserver(onActivity: {}, observesDirectionalPresses: false,
-                                        onFailedMove: recoverMoveFromToolbar)
-            }
-        }
-        #endif
         .reportSubtitleControlsFrame(
             in: tracks.subtitles.controlsLayout, region: .trackControls, isVisible: !cardOpen && !styleEditing
         )
@@ -759,21 +843,48 @@ struct LiveChannelOverlay: View {
         }
     }
 
-    private func recoverMoveFromToolbar(_ direction: MoveCommandDirection) {
-        guard openMenu == nil, !cardOpen else { return }
-        let destination: LiveChannelControl
-        switch direction {
-        case .left where layoutDirection == .leftToRight, .right where layoutDirection == .rightToLeft:
-            guard focus == .playback else { return }
-            if showsAudio { destination = .audio }
-            else if showsSubtitles { destination = .subtitles }
-            else if canGoLive { destination = .goLive }
-            else { destination = .timeline }
-        case .down: destination = .timeline
-        default: return
-        }
+    private var availableBadges: [LiveChannelControl] {
+        LiveChannelTransportNavigation.badges(
+            goLive: canGoLive, subtitles: showsSubtitles, audio: showsAudio,
+            more: showsZoom || onMultiview != nil
+        )
+    }
+
+    private func recoverMove(from control: LiveChannelControl, direction: MoveCommandDirection) {
+        guard openMenu == nil, !cardOpen,
+              let navDirection = LiveChannelTransportNavigation.Direction(direction),
+              let destination = LiveChannelTransportNavigation.recoverBadgeMove(
+                  from: control, availableBadges: availableBadges,
+                  direction: navDirection, isRightToLeft: layoutDirection == .rightToLeft
+              ) else { return }
+        let wasLocked = returningMenu != nil
         returningMenu = nil
         focus = destination
+        if wasLocked {
+            DispatchQueue.main.async { focus = destination }
+        }
+    }
+
+    private func recoverMove(from tab: LiveChannelCardTab, direction: MoveCommandDirection) {
+        guard openMenu == nil,
+              let navDirection = LiveChannelTransportNavigation.Direction(direction) else { return }
+        if navDirection == .up {
+            guard cardOpen, let tabFocusedAt,
+                  Date.now.timeIntervalSince(tabFocusedAt) > 0.3 else { return }
+            exitCard()
+            return
+        }
+        guard let destination = LiveChannelTransportNavigation.recoverTabMove(
+            from: tab, availableTabs: availableTabs,
+            direction: navDirection, isRightToLeft: layoutDirection == .rightToLeft
+        ) else { return }
+        let wasLocked = returningMenu != nil || !cardOpen
+        returningMenu = nil
+        tabFocused(destination)
+        focus = .cardTab(destination)
+        if wasLocked {
+            DispatchQueue.main.async { focus = .cardTab(destination) }
+        }
     }
 
     private func badge(
@@ -788,6 +899,12 @@ struct LiveChannelOverlay: View {
         .background {
             if returningMenu?.control == control {
                 NativeFocusRegionObserver { returningMenu = nil }
+            }
+            if openMenu == nil, !cardOpen {
+                TVFocusActivityObserver(
+                    onActivity: {}, observesDirectionalPresses: false,
+                    onFailedMove: { recoverMove(from: control, direction: $0) }
+                )
             }
         }
         #endif
@@ -835,9 +952,23 @@ struct LiveChannelOverlay: View {
                 if focused { leftTabRow() } else { resetScrub() }
             })
             .background(timelineScrubPan)
+            #if DEBUG
+            .onAppear { onTimelineSelectReady?(timelineSelected) }
+            #endif
             .onMoveCommand { direction in
-                guard seekWindowSeconds != nil, !scrubPanActive,
+                if direction == .down {
+                    if openMenu == nil, isFocusable(.cardTab(cardTab)) { focus = .cardTab(cardTab) }
+                    return
+                }
+                guard let window = seekWindowSeconds, !scrubPanActive,
                       scrubEndedAt.map({ Date().timeIntervalSince($0) > 0.5 }) ?? true else { return }
+                if scrubPending, let pending = scrubBehind {
+                    let step = direction == .left ? Self.seekStep : direction == .right ? -Self.seekStep : 0
+                    guard step != 0 else { return }
+                    scrubBehind = min(max(pending + step, 0), window)
+                    awaitScrubConfirmation()
+                    return
+                }
                 guard scrubBehind == nil else { return }
                 switch direction {
                 case .left: onSeekBy(-Self.seekStep)
@@ -894,10 +1025,11 @@ struct LiveChannelOverlay: View {
         LiveChannelTimelineScrubPan(
             isEnabled: timelineFocused && seekWindowSeconds != nil && openMenu == nil && !cardOpen,
             began: {
-                flickCommitTask?.cancel()
-                flickCommitTask = nil
                 scrubPanActive = true
-                let remaining = input.isArchive ? max(0, tracks.archiveDuration - tracks.archiveDisplayTime) : behindLiveSeconds
+                scrubConfirmTask?.cancel()
+                scrubConfirmTask = nil
+                let remaining = input.isArchive
+                    ? max(0, tracks.archiveDuration - tracks.archiveDisplayTime) : behindLiveSeconds
                 scrub.begin(behindLive: scrubBehind ?? remaining, continuingFlick: scrubBehind != nil)
             },
             changed: { translation, speed, contactDuration in
@@ -915,19 +1047,19 @@ struct LiveChannelOverlay: View {
             },
             ended: { committed in
                 guard scrubPanActive else { return }
-                if scrub.handledHorizontalPan { scrubEndedAt = Date() }
                 scrubPanActive = false
+                let landing = scrub.behindLive
                 let outcome = scrub.end(gestureEnded: committed)
-                if !committed || outcome == .cancel {
-                    resetScrub()
-                } else if outcome == .bridgeCommit, scrubBehind != nil {
-                    flickCommitTask = Task { @MainActor in
-                        try? await Task.sleep(for: ScrubGestureInterpreter.flickBridgeWindow)
-                        guard !Task.isCancelled else { return }
-                        commitScrub()
-                    }
+                if landing != nil || scrub.handledHorizontalPan { scrubEndedAt = Date() }
+                if committed, outcome != .cancel, let landing {
+                    scrubBehind = landing
+                    scrubPending = true
+                    awaitScrubConfirmation()
+                } else if scrubPending {
+                    scrubBehind = scrub.origin
+                    awaitScrubConfirmation()
                 } else {
-                    commitScrub()
+                    scrubBehind = nil
                 }
             }
         )
@@ -936,27 +1068,51 @@ struct LiveChannelOverlay: View {
 
     static let seekStep: TimeInterval = 10
 
-    private func timelineSelected() {
-        if scrubBehind != nil {
-            scrubEndedAt = Date()
-            commitScrub()
-        } else {
-            onPlayPause()
+    static let scrubConfirmTimeout: Duration = .seconds(5)
+
+    private func awaitScrubConfirmation() {
+        scrubConfirmTask?.cancel()
+        scrubConfirmTask = Task { @MainActor in
+            try? await Task.sleep(for: Self.scrubConfirmTimeout)
+            guard !Task.isCancelled else { return }
+            cancelPendingScrub()
         }
     }
 
-    private func commitScrub() {
-        if let landing = scrubBehind { onSeekBehindLive(landing) }
-        resetScrub()
+    private func timelineSelected() {
+        let landing = scrubPanActive ? scrub.behindLive ?? scrubBehind : scrubPending ? scrubBehind : nil
+        guard let landing else {
+            onPlayPause()
+            return
+        }
+        scrubConfirmTask?.cancel()
+        scrubConfirmTask = nil
+        scrubPanActive = false
+        scrub.cancel()
+        scrubPending = false
+        scrubBehind = nil
+        scrubEndedAt = Date()
+        onSeekBehindLive(landing)
+    }
+
+    @discardableResult
+    private func cancelPendingScrub() -> Bool {
+        guard scrubPending else { return false }
+        scrubConfirmTask?.cancel()
+        scrubConfirmTask = nil
+        scrubPending = false
+        scrubBehind = nil
+        return true
     }
 
     private func resetScrub() {
-        flickCommitTask?.cancel()
-        flickCommitTask = nil
+        scrubConfirmTask?.cancel()
+        scrubConfirmTask = nil
         scrubThumbnailTask?.cancel()
         scrubThumbnailTask = nil
         scrubThumbnailWanted = nil
         scrubThumbnail = nil
+        scrubPending = false
         scrubPanActive = false
         scrub.cancel()
         scrubBehind = nil
@@ -977,7 +1133,7 @@ struct LiveChannelOverlay: View {
                 scrubThumbnailWanted = nil
                 let image = await tracks.scrubThumbnail(behindLive: target, maxWidth: Self.scrubThumbnailPixels)
                 guard !Task.isCancelled else { return }
-                if scrubBehind != nil { scrubThumbnail = image }
+                if scrubBehind != nil, let image { scrubThumbnail = image }
             }
             guard !Task.isCancelled else { return }
             scrubThumbnailTask = nil
@@ -1017,19 +1173,22 @@ struct LiveChannelOverlay: View {
                     .reportSubtitleControlsFrame(
                         in: tracks.subtitles.controlsLayout, region: .tab(tab.identifier), isVisible: !styleEditing
                     )
+                    #if os(tvOS)
+                    .background {
+                        if openMenu == nil {
+                            TVFocusActivityObserver(
+                                onActivity: {}, observesDirectionalPresses: false,
+                                onFailedMove: { recoverMove(from: tab, direction: $0) }
+                            )
+                        }
+                    }
+                    #endif
             }
             Spacer(minLength: 20)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .top) { cardExitGuide }
         .plozzFocusSection()
-        // tvOS can deliver the Up press that moved focus onto a pill after the pill gains
-        // focus. Do not treat that press as an exit.
-        .plozzMoveCommand { direction in
-            guard direction == .up, cardOpen, let tabFocusedAt,
-                  Date.now.timeIntervalSince(tabFocusedAt) > 0.3 else { return }
-            exitCard()
-        }
     }
 
     @ViewBuilder
@@ -1131,6 +1290,9 @@ struct LiveChannelOverlay: View {
     // MARK: Behaviour
 
     private func focusChanged(_ control: LiveChannelControl?) {
+        #if os(tvOS)
+        if returningMenu != nil, control != nil { returningMenu = nil }
+        #endif
         switch control {
         case .cardTab(let tab):
             tabFocused(tab)
@@ -1146,6 +1308,9 @@ struct LiveChannelOverlay: View {
     }
 
     private func tabFocused(_ tab: LiveChannelCardTab) {
+        #if os(tvOS)
+        if returningMenu != nil { returningMenu = nil }
+        #endif
         if !cardOpen {
             openCard(tab)
         } else if tab != cardTab {
@@ -1223,19 +1388,26 @@ struct LiveChannelOverlay: View {
 
     private func closeMenu() {
         returningMenu = openMenu.flatMap { hasTVMenu($0) ? $0 : nil }
+        returningMenuGeneration &+= 1
+        let generation = returningMenuGeneration
         let returnFocus = returningMenu?.control ?? .timeline
         openMenu = nil
         subtitleScreen = .tracks
         playbackScreen = .options
         audioScreen = .options
         DispatchQueue.main.async { focus = returnFocus }
+        #if os(tvOS)
+        if returningMenu != nil {
+            Task { @MainActor in
+                try? await LiveTVTimer.sleep(for: .milliseconds(150))
+                if returningMenuGeneration == generation { returningMenu = nil }
+            }
+        }
+        #endif
     }
 
     private func handleExit() {
-        if scrubBehind != nil {
-            resetScrub()
-            return
-        }
+        if cancelPendingScrub() { return }
         if (openMenu == .subtitles && subtitleScreen != .tracks)
             || (openMenu == .playback && playbackScreen != .options)
             || (openMenu == .audio && audioScreen != .options) {
@@ -1246,7 +1418,7 @@ struct LiveChannelOverlay: View {
             closeCard()
             focus = .timeline
         } else {
-            onDismissControls()
+            (onBack ?? onDismissControls)()
         }
     }
     #endif
@@ -2319,6 +2491,7 @@ struct LiveChannelTimeline: View {
                 }
                 .position(x: centerX, y: midY)
         }
+        .animation(.easeOut(duration: 0.15), value: playing)
     }
 
     private func clock(_ date: Date) -> String { // l10n:content — locale-formatted time

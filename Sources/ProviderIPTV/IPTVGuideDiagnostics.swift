@@ -78,6 +78,7 @@ final class IPTVGuideDiagnostics {
     private var operations = 0
     private var fallbackCounts: [Fallback: Int] = [:]
     private var indexedChannels = 0
+    private var extraChannels: Int?
     private let source: String
     private let channels: Int
 
@@ -103,6 +104,8 @@ final class IPTVGuideDiagnostics {
 
     func indexed(channels: Int) { indexedChannels += channels }
 
+    func extraGuide(channels: Int) { extraChannels = channels }
+
     func finish(rows: Int? = nil, error: (any Error)? = nil) {
         var retained = samples
         for sample in [firstFailure, last].compactMap({ $0 }) {
@@ -116,7 +119,7 @@ final class IPTVGuideDiagnostics {
             + " fallbackEmpty=\(fallbackCounts[.empty, default: 0])"
             + " fallbackMalformed=\(fallbackCounts[.malformed, default: 0])"
             + " fallbackUnavailable=\(fallbackCounts[.unavailable, default: 0])"
-            + " indexed=\(indexedChannels)"
+            + " indexed=\(indexedChannels)" + (extraChannels.map { " sources=provider,extra:\($0)" } ?? "")
             + " rows=\(rows.map(String.init) ?? "unknown") reason=\(failure?.reason.rawValue ?? "none")"
             + " elapsedMs=\(Self.milliseconds(since: started))"
         if error != nil, failure?.reason != .cancelled { PlozzLog.networking.error(summary) }

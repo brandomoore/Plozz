@@ -48,8 +48,30 @@ public struct LiveTVGuideSource: Identifiable, Equatable, Sendable {
 
 public enum LiveTVGuideMatchMethod: Int, Codable, Comparable, Sendable {
     case displayName, providerName, verifiedAlias, nativeID, exactID, userConfirmed
+    case idCase
+    case foreignFeed
+    case iptvOrg
 
-    public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+    public static func < (lhs: Self, rhs: Self) -> Bool { lhs.trust < rhs.trust }
+
+    private var trust: Double {
+        switch self {
+        case .foreignFeed: -1
+        case .idCase: Double(Self.exactID.rawValue) - 0.5
+        default: Double(rawValue)
+        }
+    }
+
+    public var sourceLabel: String {
+        switch self {
+        case .exactID, .nativeID, .verifiedAlias: "id"
+        case .iptvOrg: "iptv-org"
+        case .idCase: "id-case"
+        case .displayName, .providerName: "name"
+        case .foreignFeed: "name-foreign-feed"
+        case .userConfirmed: "override"
+        }
+    }
 }
 
 public struct LiveTVGuideMatch: Codable, Equatable, Sendable {

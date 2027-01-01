@@ -189,6 +189,93 @@ final class LiveTVGuideMatcherTests: XCTestCase {
         XCTAssertTrue(matcher.match(channels: [guided, unguided], guideChannels: stations).isEmpty)
     }
 
+    func testBroadcastStationIDMatchesAcrossNetworkAndStationNamespaces() {
+        let result = LiveTVGuideMatcher().matching(channels: [
+            channel(id: "toronto", name: "Network CBLT-DT (720p)", guideID: "Network.ca@CBLTDT"),
+            channel(id: "regina-fr", name: "French network CBKFT-DT", guideID: "FrenchNetwork.ca@CBKFT-DT"),
+            channel(id: "los-angeles", name: "Network KTLA", guideID: "Network.us@KTLA")
+        ], guideChannels: [
+            "CBLTDT.ca@SD": ["Network (CBLT) Toronto"],
+            "CBKFTDT.ca@SD": ["French network (CBKFT) Regina"],
+            "CBKTDT.ca@SD": ["English network Regina"],
+            "KTLA.us@HD": ["Los Angeles"]
+        ])
+        XCTAssertEqual(result.assignments["toronto"]?.guideChannelID, "CBLTDT.ca@SD")
+        XCTAssertEqual(result.assignments["regina-fr"]?.guideChannelID, "CBKFTDT.ca@SD")
+        XCTAssertEqual(result.assignments["los-angeles"]?.guideChannelID, "KTLA.us@HD")
+        XCTAssertTrue(result.assignments.values.allSatisfy { $0.method == .nativeID })
+    }
+
+    func testStationFallbackNeedsCorroborationNotJustACallSignShapedWord() {
+        for (title, id, station) in [
+            ("Network CBUT-DT", "Network.ca@CBLTDT", "CBLTDT.ca@SD"),
+            ("Network Kids", "Network.us@Kids", "Kids.us@SD"),
+            ("CBLT-DT", "CBLTDT.ca@HD", "CBLTDT.ca@SD"),
+            ("Network CBLT-DT +4", "Network.ca@CBLTDT", "CBLTDT.ca@SD")
+        ] {
+            XCTAssertTrue(LiveTVGuideMatcher().match(
+                channels: [channel(id: "one", name: title, guideID: id)],
+                guideChannels: [station: ["Regional station"]]
+            ).isEmpty, title)
+        }
+    }
+
+    func testBroadcastStationLookupDoesNotCrossCountriesOrAffiliates() {
+        let channels = [channel(id: "one", name: "Network", guideID: "Network.ca@CBLTDT")]
+        for guideID in ["CBLTDT.us@SD", "CBUTDT.ca@SD", "Network.ca@SD", "CBLTDT2.ca@SD"] {
+            XCTAssertTrue(LiveTVGuideMatcher().match(
+                channels: channels, guideChannels: [guideID: ["Network"]]
+            ).isEmpty, guideID)
+        }
+    }
+
+    func testBroadcastStationLookupRejectsUnknownFeedQualifiersAndTimeShifts() {
+        let guide = ["CBLTDT.ca@SD": ["Toronto"]]
+        for suffix in ["West", "French", "FR", "CA", "US", "Backup", "+1"] {
+            XCTAssertTrue(LiveTVGuideMatcher().match(channels: [
+                channel(id: "one", name: "Toronto", guideID: "CBLTDT.ca@\(suffix)")
+            ], guideChannels: guide).isEmpty, suffix)
+        }
+        for name in ["Network +1", "Network West", "Network Pacific"] {
+            XCTAssertTrue(LiveTVGuideMatcher().match(channels: [
+                channel(id: "one", name: name, guideID: "Network.ca@CBLTDT")
+            ], guideChannels: guide).isEmpty, name)
+        }
+    }
+
+    func testBroadcastStationLookupRejectsAmbiguousGuideAndPlaylistIdentities() {
+        let channel = channel(id: "one", name: "Toronto", guideID: "Network.ca@CBLTDT")
+        XCTAssertTrue(LiveTVGuideMatcher().match(channels: [channel], guideChannels: [
+            "CBLTDT.ca@SD": ["Toronto SD"], "CBLTDT.ca@HD": ["Toronto HD"]
+        ]).isEmpty)
+        let conflicting = self.channel(id: "two", name: "Vancouver", guideID: "Network.ca@CBLTDT")
+        XCTAssertTrue(LiveTVGuideMatcher().match(channels: [channel, conflicting], guideChannels: [
+            "CBLTDT.ca@SD": ["Toronto"]
+        ]).isEmpty)
+        XCTAssertTrue(LiveTVGuideMatcher().match(channels: [
+            self.channel(id: "conflicting-id", name: "Network", guideID: "CBLTDT.ca@CBUTDT")
+        ], guideChannels: ["CBUTDT.ca@SD": ["Network"]]).isEmpty)
+    }
+
+    func testBroadcastStationLookupPreservesProviderAndAccountBoundaries() {
+        let channels = [channel(id: "one", name: "Network", guideID: "Network.ca@CBLTDT")]
+        let guide = ["CBLTDT.ca@SD": ["Toronto"]]
+        XCTAssertTrue(LiveTVGuideMatcher(provider: .plex).match(channels: channels, guideChannels: guide).isEmpty)
+        XCTAssertTrue(LiveTVGuideMatcher().match(channels: channels, guideChannels: guide, trustsGuideIDs: true).isEmpty)
+        let pluto = channel(id: "pluto", name: "Network", guideID: "Network.ca@CBLTDT",
+                            streamURL: "https://pluto.tv/channel/0123456789abcdef01234567/live.m3u8")
+        XCTAssertTrue(LiveTVGuideMatcher().match(channels: [pluto], guideChannels: guide).isEmpty)
+    }
+
+    func testBroadcastStationLookupDoesNotReplaceExactIDsOrUserMappings() {
+        let channels = [channel(id: "one", name: "Toronto", guideID: "Network.ca@CBLTDT")]
+        let guide = ["Network.ca@CBLTDT": ["Toronto"], "CBLTDT.ca@SD": ["Toronto SD"], "chosen": ["Chosen"]]
+        XCTAssertEqual(LiveTVGuideMatcher().matching(channels: channels, guideChannels: guide)
+            .assignments["one"]?.method, .exactID)
+        let override = LiveTVGuideMatcher().matching(channels: channels, guideChannels: guide, overrides: ["one": "chosen"])
+        XCTAssertEqual(override.assignments["one"], LiveTVGuideMatch(guideChannelID: "chosen", method: .userConfirmed))
+    }
+
     func testNameMemoDoesNotWipeDuringMaximumLineupAndStaysBounded() {
         let memo = LiveTVGuideMatcher.NormalizedNames()
         var computed = 0
@@ -203,11 +290,164 @@ final class LiveTVGuideMatcherTests: XCTestCase {
         XCTAssertEqual(computed, 200_002, "New entries are not retained beyond the bound")
     }
 
+    func testBundledStationIdentityUsesExactIDUniqueNamesAndRejectsAmbiguity() {
+        func station(_ id: String, _ name: String, _ alt: [String] = [], feeds: [String] = [],
+                     callSigns: [String] = []) -> IPTVOrgStationDirectory.Station {
+            .init(id: id, country: "US", name: name, altNames: alt, feeds: feeds, callSigns: callSigns, guides: [:])
+        }
+        let directory = IPTVOrgStationDirectory(stations: [
+            station("ExampleNews.us", "Example News", ["XN News"], feeds: ["East", "West"]),
+            station("Other.us", "Shared Name"), station("Third.us", "Shared Name"),
+            station("ExampleNews.ca", "Example News")
+        ])
+        let exact = channel(id: "exact", name: "renamed", guideID: "ExampleNews.us@West")
+        XCTAssertEqual(directory.stationID(for: exact)?.rawValue, "ExampleNews.us@West")
+        XCTAssertEqual(directory.stationID(for: channel(id: "east", name: "Example News East", guideID: "ExampleNews.us@East"))?.rawValue,
+                       "ExampleNews.us@East")
+        let named = channel(id: "named", name: "US: XN News HD", guideID: "unrelated", groups: ["US| Test"])
+        XCTAssertEqual(directory.stationID(for: named)?.channelID, "ExampleNews.us")
+        XCTAssertNil(directory.stationID(for: channel(id: "ambiguous", name: "Shared Name", guideID: "", groups: ["US| Test"])))
+        XCTAssertNil(directory.stationID(for: channel(id: "wrong-country", name: "Example News", guideID: "", groups: ["GB| Test"])))
+        XCTAssertNil(directory.stationID(for: channel(id: "bad-feed", name: "renamed", guideID: "ExampleNews.us@+1")))
+        let conflict = IPTVOrgStationDirectory(stations: [
+            station("First.us", "First", callSigns: ["KABC"]), station("Second.us", "Second", callSigns: ["KABC"])
+        ])
+        XCTAssertNil(conflict.stationID(for: channel(id: "call-sign-conflict", name: "US: (KABC)", guideID: "",
+                                                      groups: ["US| Test"])))
+    }
+
+    func testIPTVOrgGuideMappingAndMethodLabel() {
+        let mapping = IPTVOrgStationDirectory.GuideMapping(feed: "*", provider: .plex, guideID: "plex-id")
+        let station = IPTVOrgStationDirectory.Station(
+            id: "ExampleNews.us", country: "US", name: "Example News", altNames: [], feeds: [],
+            callSigns: [], guides: ["plex": [mapping]]
+        )
+        let directory = IPTVOrgStationDirectory(stations: [station])
+        let row = channel(id: "row", name: "Example News", guideID: "ExampleNews.us")
+        let matched = LiveTVGuideMatcher(provider: .plex, stationDirectory: directory).matching(
+            channels: [row], guideChannels: ["plex-id": ["Guide label differs"]], trustsGuideIDs: true
+        )
+        XCTAssertEqual(matched.assignments["row"]?.guideChannelID, "plex-id")
+        XCTAssertEqual(matched.assignments["row"]?.method.sourceLabel, "iptv-org")
+        XCTAssertNil(IPTVOrgStationID("ESPN2.HD.us2"))
+    }
+
+    /// The snapshot reads a station by its iptv-org alternative name only after every existing rule, never binds a
+    /// West row to the base station, and never takes a row whose own guide id the id safeguards refused.
+    func testBundledIdentityFillsOnlyRowsTheMatcherLeftAndKeepsItsSafeguards() {
+        func station(_ id: String, _ name: String, _ alt: [String] = [], feeds: [String] = []) -> IPTVOrgStationDirectory.Station {
+            .init(id: id, country: "CA", name: name, altNames: alt, feeds: feeds, callSigns: [], guides: [:])
+        }
+        let directory = IPTVOrgStationDirectory(stations: [
+            station("Crave2.ca", "Crave 2", ["TMN 2"]), station("Showcase.ca", "Showcase", feeds: ["East"]),
+            station("SportsnetOne.ca", "Sportsnet One")
+        ])
+        let guide: [String: [String]] = ["Crave2.ca": ["Crave 2"], "Showcase.ca": ["Showcase"], "SportsnetOne.ca": ["Sportsnet One"]]
+        let rows = [
+            channel(id: "alt", name: "CA: TMN 2", guideID: "", groups: ["CA| MOVIES"]),
+            channel(id: "west", name: "CA: SHOWCASE WEST", guideID: "", groups: ["CA| GENERAL"]),
+            channel(id: "refused", name: "CA: SPORTSNET 360", guideID: "SportsnetOne.ca", groups: ["CA| SPORTS"])
+        ]
+        let matched = LiveTVGuideMatcher(stationDirectory: directory).matching(
+            channels: rows, guideChannels: guide, trustsGuideIDs: true
+        ).assignments
+        XCTAssertEqual(matched["alt"]?.guideChannelID, "Crave2.ca")
+        XCTAssertEqual(matched["alt"]?.method, .iptvOrg)
+        XCTAssertNil(matched["west"], "a West feed never reads the base station")
+        XCTAssertNotEqual(matched["refused"]?.method, .iptvOrg, "a refused own id stays refused")
+    }
+
+    func testStemOnlyGuideIDMatchesUniqueGenericNonArtFeedInTrustedMatching() {
+        let guide: [String: [String]] = [
+            "QuasarTV.us@SD": ["Quasar TV"],
+            "Nebula.us@Art": ["Nebula"],
+            "Orion.us@West": ["Orion West"],
+            "Lyra.us@SD": ["Lyra"]
+        ]
+        let rows = [
+            channel(id: "quasar", name: "US: Broadcast Feed A", guideID: "quasartv.us"),
+            channel(id: "nebula", name: "US: Broadcast Feed B", guideID: "Nebula.us"),
+            channel(id: "orion", name: "US: Broadcast Feed C", guideID: "Orion.us"),
+            channel(id: "sibling", name: "US: Lyra 2 HD", guideID: "Lyra.us")
+        ]
+        let matched = LiveTVGuideMatcher().matching(channels: rows, guideChannels: guide, trustsGuideIDs: true).assignments
+        XCTAssertEqual(matched["quasar"]?.guideChannelID, "QuasarTV.us@SD")
+        XCTAssertEqual(matched["quasar"]?.method, .idCase)
+        XCTAssertNil(matched["nebula"], "@Art feeds never serve programme listings")
+        XCTAssertNil(matched["orion"], "time-shifted @West feed never matches a non-shifted row")
+        XCTAssertNil(matched["sibling"], "sibling safeguard still blocks mismatched number")
+    }
+
+    func testUKYorkshireLincolnshirePhraseRewritesHandleAmpersandAndSpace() {
+        let index = LiveTVGuideStationIndex(guideChannels: [
+            "AcmeOne.uk@YorkshireLincolnshire": ["Acme One Yorkshire & Lincolnshire"]
+        ])
+        XCTAssertEqual(index.resolve(name: "UK: ACME ONE YK LI", country: "GB"), "AcmeOne.uk@YorkshireLincolnshire")
+        XCTAssertEqual(index.resolve(name: "UK: ACME ONE Yk&Li", country: "GB"), "AcmeOne.uk@YorkshireLincolnshire")
+    }
+
+    func testHasPrefixConflictBinarySearchHandlesExactPrefixAndNeighbors() {
+        let keys = ["alpha", "bravo", "sparktv", "sparktvlightandlove", "zebra"]
+        XCTAssertTrue(LiveTVGuideMatcher.hasPrefixConflict(title: "sparktv", in: keys))
+        XCTAssertFalse(LiveTVGuideMatcher.hasPrefixConflict(title: "sparktvlightandlove", in: keys))
+        XCTAssertFalse(LiveTVGuideMatcher.hasPrefixConflict(title: "alpha", in: keys))
+        XCTAssertFalse(LiveTVGuideMatcher.hasPrefixConflict(title: "brav", in: ["alpha", "charlie"]))
+        XCTAssertTrue(LiveTVGuideMatcher.hasPrefixConflict(title: "brav", in: ["alpha", "bravo"]))
+        XCTAssertFalse(LiveTVGuideMatcher.hasPrefixConflict(title: "spark", in: []))
+        XCTAssertFalse(LiveTVGuideMatcher.hasPrefixConflict(title: "zebra", in: keys))
+    }
+
+    func testChannelIconsParallelChunkingMatchesPrefixConflictsAndGlobalFallback() throws {
+        let sparkUK = try XCTUnwrap(URL(string: "https://fixture.test/spark-uk.png"))
+        let sparkUSLight = try XCTUnwrap(URL(string: "https://fixture.test/spark-us-light.png"))
+        let uniqueGB = try XCTUnwrap(URL(string: "https://fixture.test/aurora-uk.png"))
+        let names: [String: [String]] = [
+            "SparkTV.uk": ["Spark TV"],
+            "SparkTVLight.us": ["Spark TV Light & Love"],
+            "AuroraCinema.uk": ["Aurora Cinema"]
+        ]
+        let icons: [String: URL] = [
+            "SparkTV.uk": sparkUK,
+            "SparkTVLight.us": sparkUSLight,
+            "AuroraCinema.uk": uniqueGB
+        ]
+        // >4,096 rows exercises the parallel Pass 1 & Pass 2 path deterministically.
+        var channels: [LiveTVChannel] = (0..<4_200).map { i in
+            LiveTVChannel(
+                id: "ch-\(i)", number: i + 1, name: "US: Unmatched Filler \(i)", category: "US",
+                symbol: "tv.fill", accent: 0, source: .iptv, tagline: "",
+                streamURL: URL(string: "https://example.com/\(i).m3u8"), country: "US", groups: ["US| General"]
+            )
+        }
+        channels.append(LiveTVChannel(
+            id: "us-spark", number: 5000, name: "US: Spark TV", category: "US",
+            symbol: "tv.fill", accent: 0, source: .iptv, tagline: "",
+            streamURL: URL(string: "https://example.com/us-spark.m3u8"), country: "US", groups: ["US| General"]
+        ))
+        channels.append(LiveTVChannel(
+            id: "us-aurora", number: 5001, name: "US: Aurora Cinema", category: "US",
+            symbol: "tv.fill", accent: 0, source: .iptv, tagline: "",
+            streamURL: URL(string: "https://example.com/us-aurora.m3u8"), country: "US", groups: ["US| General"]
+        ))
+        channels.append(LiveTVChannel(
+            id: "gb-spark", number: 5002, name: "UK: Spark TV", category: "UK",
+            symbol: "tv.fill", accent: 0, source: .iptv, tagline: "",
+            streamURL: URL(string: "https://example.com/gb-spark.m3u8"), country: "GB", groups: ["UK| General"]
+        ))
+        let result = try LiveTVGuideMatcher().channelIcons(
+            channels: channels, names: names, icons: icons, trustsGuideIDs: true
+        )
+        XCTAssertEqual(result["gb-spark"], sparkUK)
+        XCTAssertNil(result["us-spark"], "US prefix conflict (Spark TV Light & Love) blocks UK Spark TV fallback")
+        XCTAssertEqual(result["us-aurora"], uniqueGB, "Unambiguous non-conflicting global title matches")
+    }
+
     private func channel(
         id: String,
         name: String,
         guideID: String,
-        streamURL: String? = nil
+        streamURL: String? = nil,
+        groups: [String] = []
     ) -> LiveTVChannel {
         LiveTVChannel(
             id: id,
@@ -219,7 +459,8 @@ final class LiveTVGuideMatcherTests: XCTestCase {
             source: .iptv,
             tagline: "Test",
             streamURL: URL(string: streamURL ?? "https://example.com/\(id).m3u8"),
-            guideID: guideID
+            guideID: guideID,
+            groups: groups
         )
     }
 }

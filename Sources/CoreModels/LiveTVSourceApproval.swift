@@ -384,6 +384,41 @@ public final class LiveTVApprovalAwareSourcesStore: LiveTVPortableSourcesStoring
     }
 }
 
+public struct LiveTVAdultAccess: Equatable, Sendable {
+    public enum Status: Equatable, Sendable { case kidsProfile, needsParentalPIN, available }
+    public let status: Status
+    private let identity: String
+    private let parentalPIN: ParentalPIN?
+
+    public init(profile: Profile, parentalPIN: ParentalPIN?) {
+        status = profile.isKids ? .kidsProfile : parentalPIN == nil ? .needsParentalPIN : .available
+        self.parentalPIN = parentalPIN
+        identity = LiveTVApprovalDigest.make(Identity(
+            profileID: profile.id, createdAt: profile.createdAt,
+            kidsRevision: profile.effectiveKidsProfileRevision, parentalPIN: parentalPIN
+        ))
+    }
+
+    @MainActor
+    public init(profiles: ProfilesModel) {
+        self.init(profile: profiles.activeProfile, parentalPIN: profiles.parentalPIN)
+    }
+
+    public func approval(parentalPIN pin: String) -> String? {
+        guard status == .available, parentalPIN?.matches(pin: pin) == true else { return nil }
+        return identity
+    }
+
+    public func allows(_ approval: String?) -> Bool { status == .available && approval == identity }
+
+    private struct Identity: Encodable {
+        let profileID: String
+        let createdAt: Date
+        let kidsRevision: ProfileLockRevision?
+        let parentalPIN: ParentalPIN?
+    }
+}
+
 private enum LiveTVApprovalDigest {
     static func make(_ value: some Encodable) -> String {
         let encoder = JSONEncoder()

@@ -11,6 +11,7 @@ public struct LiveTVPlaylistImport: Codable, Sendable {
     public let permitsPersistence: Bool
     public let originURL: URL?
     var replayTemplates: [String: M3UReplayTemplate] = [:]
+    var mayContainAdult: Bool = true
 
     private enum CodingKeys: String, CodingKey {
         case channels, entryCount, skippedEntryCount, declaredGuideURLs, permitsPersistence, originURL
@@ -50,15 +51,22 @@ public struct LiveTVPlaylistImport: Codable, Sendable {
         }
     }
 
-    func replacingChannels(_ replacements: [LiveTVChannel]) -> Self {
+    func replacingChannels(
+        _ replacements: [LiveTVChannel], originalIDs: [String]? = nil, mayContainAdult: Bool = true
+    ) -> Self {
         var result = Self(channels: replacements, entryCount: entryCount, skippedEntryCount: skippedEntryCount,
                           declaredGuideURLs: declaredGuideURLs, permitsPersistence: permitsPersistence, originURL: originURL)
+        result.mayContainAdult = mayContainAdult
         if !replayTemplates.isEmpty {
-            for (original, replacement) in zip(channels, replacements) {
-                if let template = replayTemplates[original.id] { result.replayTemplates[replacement.id] = template }
+            for (originalID, replacement) in zip(originalIDs ?? replacements.map(\.id), replacements) {
+                if let template = replayTemplates[originalID] { result.replayTemplates[replacement.id] = template }
             }
         }
         return result
+    }
+
+    func withoutAdult() -> Self {
+        replacingChannels(LiveTVLineupFilter.withoutAdult(channels), mayContainAdult: false)
     }
 }
 
@@ -68,7 +76,13 @@ public struct LiveTVPlaylistParser: Sendable {
     public static let maximumLineBytes = M3UPlaylistParser.maximumLineBytes
     private let parser: M3UPlaylistParser
 
-    public init(baseURL: URL? = nil) { parser = .init(baseURL: baseURL) }
+    public init(baseURL: URL? = nil) {
+        #if os(tvOS)
+        parser = .init(baseURL: baseURL, readsLogos: false)
+        #else
+        parser = .init(baseURL: baseURL)
+        #endif
+    }
 
     public func parse(_ data: Data) throws -> LiveTVPlaylistImport {
         try LiveTVPlaylistImport(parser.parse(data))

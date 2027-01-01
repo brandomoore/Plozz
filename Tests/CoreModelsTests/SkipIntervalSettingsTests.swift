@@ -58,6 +58,19 @@ final class SkipIntervalSettingsTests: XCTestCase {
 
     // MARK: - Upgrade-safe decoding
 
+    func testRetiredBetterVersionsKeyIsIgnoredWhenDecoding() throws {
+        let (defaults, _) = makeDefaults()
+        let key = SettingsKey.scoped("com.plozz.playbackSettings", namespace: nil)
+        let saved = try JSONSerialization.data(withJSONObject: [
+            "skipIntros": "on",
+            "betterVersions": ["promptMode": "automatic", "searchTimeoutSeconds": 12]
+        ])
+        defaults.set(saved, forKey: key)
+
+        let loaded = PlaybackSettingsStore(defaults: defaults).load()
+        XCTAssertEqual(loaded.skipIntros, .on, "A retired key must not discard the rest of the profile's settings")
+    }
+
     func testLegacyPayloadWithoutIntervalsDecodesToTen() throws {
         let (defaults, _) = makeDefaults()
         let key = SettingsKey.scoped("com.plozz.playbackSettings", namespace: nil)

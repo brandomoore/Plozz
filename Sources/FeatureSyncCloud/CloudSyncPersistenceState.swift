@@ -5,6 +5,11 @@ final class CloudSyncPersistenceState {
     private var persistedEngineRevision: UInt64?
     private var persistedAuthority: String?
 
+    func markRestored(ledger: SyncLedger, authority: String?) {
+        persistedLedger = ledger
+        persistedAuthority = authority
+    }
+
     @discardableResult
     func writeIfChanged(
         ledger: SyncLedger,

@@ -20,10 +20,9 @@ enum LiveTVConfiguredSources {
     ) -> LiveTVPlaylistImport {
         playlist.replacingChannels(playlist.channels.map { channel in
             channel.replacingIdentity(
-                id: preservesChannelIDs ? channel.id : "iptv-source-\(digest(sourceID + "\u{1F}" + channel.id))",
-                sourceID: sourceID
-            )
-        })
+                id: preservesChannelIDs ? channel.id : scopedChannelID(sourceID: sourceID, channelID: channel.id),
+                sourceID: sourceID)
+        }, originalIDs: playlist.channels.map(\.id))
     }
 
     static func scope(_ guide: LiveTVGuideImport, to sourceID: String) -> LiveTVGuideImport {
@@ -37,11 +36,25 @@ enum LiveTVConfiguredSources {
             },
             matchedChannelCount: guide.matchedChannelCount, guideChannelCount: guide.guideChannelCount,
             programCount: guide.programCount, coverageStart: guide.coverageStart, coverageEnd: guide.coverageEnd,
-            matches: guide.matches, guideChannels: guide.guideChannels
+            matches: guide.matches, guideChannels: guide.guideChannels,
+            guideIcons: guide.guideIcons, discontinuedGuideChannelIDs: guide.discontinuedGuideChannelIDs,
+            airingGuideChannelIDs: guide.airingGuideChannelIDs
         )
     }
 
+    static func scopedChannelID(sourceID: String, channelID: String) -> String {
+        "iptv-source-\(digest(sourceID + "\u{1F}" + channelID))"
+    }
+
+    private static let hexDigits = Array("0123456789abcdef".utf8)
+
     private static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        var hex: [UInt8] = []
+        hex.reserveCapacity(64)
+        for byte in SHA256.hash(data: Data(value.utf8)) {
+            hex.append(hexDigits[Int(byte >> 4)])
+            hex.append(hexDigits[Int(byte & 0x0f)])
+        }
+        return String(decoding: hex, as: UTF8.self)
     }
 }

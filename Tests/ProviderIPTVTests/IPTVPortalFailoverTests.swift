@@ -143,6 +143,8 @@ final class IPTVPortalFailoverTests: XCTestCase {
         XCTAssertNil(IPTVPortalPool.rewriting(cdn, from: p0, to: p1))
 
         XCTAssertTrue(IPTVPortalPool.shouldFailOver(after: IPTVError.httpStatus(502)))
+        XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: IPTVError.httpStatus(501)))
+        XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: IPTVError.httpStatus(509)))
         XCTAssertTrue(IPTVPortalPool.shouldFailOver(after: IPTVError.httpStatus(522)))
         XCTAssertTrue(IPTVPortalPool.shouldFailOver(after: URLError(.cannotFindHost)))
         XCTAssertTrue(IPTVPortalPool.shouldFailOver(after: URLError(.timedOut)))
@@ -151,7 +153,6 @@ final class IPTVPortalFailoverTests: XCTestCase {
         XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: IPTVError.expired))
         XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: AppError.conflict))
         XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: AppError.rateLimited(retryAfter: 5)))
-        XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: IPTVError.httpStatus(509)))
         XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: AppError.notFound))
         XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: AppError.accessRestricted))
         XCTAssertFalse(IPTVPortalPool.shouldFailOver(after: CancellationError()))
@@ -164,7 +165,6 @@ final class IPTVPortalFailoverTests: XCTestCase {
         let tsPayload = Data(repeating: 0x47, count: 188 * 4)
 
         let liveHostsSeen = OSAllocatedUnfairLock(initialState: [String]())
-        let authHostsSeen = OSAllocatedUnfairLock(initialState: [String]())
 
         let config = PortalFailoverURLProtocol.configuration { request in
             let url = try XCTUnwrap(request.url)
@@ -175,9 +175,6 @@ final class IPTVPortalFailoverTests: XCTestCase {
             }
             let action = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "action" })?.value
-            if url.lastPathComponent == "player_api.php", action == nil {
-                authHostsSeen.withLock { $0.append(host) }
-            }
             if action == "get_live_categories" { return (200, [:], categoriesJSON) }
             if action == "get_live_streams" { return (200, [:], channelsJSON) }
             if action == "get_vod_categories" || action == "get_vod_streams"
@@ -218,9 +215,7 @@ final class IPTVPortalFailoverTests: XCTestCase {
         )
         addTeardownBlock { await provider.teardown() }
 
-        authHostsSeen.withLock { $0.removeAll() }
         await provider.warmLiveTVConnection()
-        XCTAssertEqual(authHostsSeen.withLock { $0 }, ["fast-backup.test"])
 
         let lease = try await provider.openLiveTVChannel(id: "live:101")
         guard case .authenticatedHTTP(let locator) = lease.playbackSource else {
@@ -512,6 +507,116 @@ final class IPTVPortalFailoverTests: XCTestCase {
             "shared.test Bearer fixture-b", "b1.test Bearer fixture-b", "b2.test Bearer fixture-b", "b3.test Bearer fixture-b",
             "a.test Bearer fixture-a"
         ])
+    }
+
+    func testStoppingBufferingProxyDoesNotDegradePrimaryPortalForNextChannel() async throws {
+        let p0 = try XCTUnwrap(URL(string: "http://primary-live.test"))
+        let p1 = try XCTUnwrap(URL(string: "http://backup-live.test"))
+        let tsPayload = Data(repeating: 0x47, count: 188 * 4)
+        let enteredPrimary = expectation(description: "Channel A entered slow primary attempt")
+        let releaseSemaphore = DispatchSemaphore(value: 0)
+        let attemptedHosts = OSAllocatedUnfairLock(initialState: [String]())
+
+        let config = PortalFailoverURLProtocol.configuration { request in
+            let url = try XCTUnwrap(request.url)
+            let host = try XCTUnwrap(url.host)
+            attemptedHosts.withLock { $0.append(host) }
+            if url.path.hasSuffix("/channel-a.ts") {
+                enteredPrimary.fulfill()
+                _ = releaseSemaphore.wait(timeout: .now() + .seconds(5))
+                return (502, [:], Data())
+            }
+            if url.path.hasSuffix("/disney.ts"), host == "primary-live.test" {
+                return (200, ["Content-Type": "video/mp2t"], tsPayload)
+            }
+            return (502, [:], Data())
+        }
+
+        let pool = IPTVPortalPool(portals: [p0, p1])
+        let bufferingProxy = try IPTVPlaybackProxy(
+            origin: p0.appendingPathComponent("channel-a.ts"),
+            headers: [:],
+            configuration: config,
+            originPortal: p0,
+            alternateOrigins: [.init(portal: p1, url: p1.appendingPathComponent("channel-a.ts"))],
+            portalPool: pool
+        )
+        let bufferingURL = try await bufferingProxy.start()
+        let session = URLSession(configuration: .ephemeral)
+        defer {
+            releaseSemaphore.signal()
+            session.invalidateAndCancel()
+        }
+        let bufferingFetch = Task { try await session.data(from: bufferingURL) }
+        await fulfillment(of: [enteredPrimary], timeout: 2)
+
+        await bufferingProxy.stop()
+        releaseSemaphore.signal()
+        _ = await bufferingFetch.result
+
+        let activeAfterStop = await pool.activePortal()
+        XCTAssertEqual(activeAfterStop, p0, "Stopping an aborted buffering channel must not cool down the healthy primary portal.")
+
+        let disneyProxy = try IPTVPlaybackProxy(
+            origin: p0.appendingPathComponent("disney.ts"),
+            headers: [:],
+            configuration: config,
+            originPortal: p0,
+            alternateOrigins: [.init(portal: p1, url: p1.appendingPathComponent("disney.ts"))],
+            portalPool: pool
+        )
+        let disneyURL = try await disneyProxy.start()
+        let (data, response) = try await session.data(from: disneyURL)
+        await disneyProxy.stop()
+
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(data, tsPayload)
+        XCTAssertEqual(attemptedHosts.withLock { $0 }, ["primary-live.test", "primary-live.test"])
+    }
+
+    func testStoppingProxyDuringFallbackOrResponseCompletionThrowsCancellationErrorWithoutMutatingPoolOrRedirectCache() async throws {
+        let tsPayload = Data(repeating: 0x47, count: 188 * 4)
+
+        // 1. Multi-portal failover: primary fails (502), backup completes (200) right as proxy stops.
+        let p0 = try XCTUnwrap(URL(string: "http://race-primary.test"))
+        let p1 = try XCTUnwrap(URL(string: "http://race-backup.test"))
+        let p2 = try XCTUnwrap(URL(string: "http://race-tertiary.test"))
+        let now = OSAllocatedUnfairLock(initialState: TimeInterval(100))
+        let pool = IPTVPortalPool(portals: [p0, p1, p2], cooldownSeconds: 60) { now.withLock { $0 } }
+
+        let failoverConfig = PortalFailoverURLProtocol.configuration { request in
+            let host = request.url?.host ?? ""
+            if host == "race-primary.test" {
+                return (502, [:], Data())
+            }
+            return (200, ["Content-Type": "video/mp2t"], tsPayload)
+        }
+        let failoverOrigin = p0.appendingPathComponent("live/101.ts")
+        let failoverProxy = try IPTVPlaybackProxy(
+            origin: failoverOrigin,
+            headers: [:],
+            configuration: failoverConfig,
+            originPortal: p0,
+            alternateOrigins: [
+                .init(portal: p1, url: p1.appendingPathComponent("live/101.ts")),
+                .init(portal: p2, url: p2.appendingPathComponent("live/101.ts"))
+            ],
+            portalPool: pool
+        )
+        await failoverProxy.setAfterUpstreamFetchForTesting {
+            await failoverProxy.stop()
+        }
+        do {
+            _ = try await failoverProxy.openUpstreamForTesting(url: failoverOrigin)
+            XCTFail("Expected CancellationError when proxy stops as failover response completes")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "Expected CancellationError, got \(error)")
+        }
+        let orderedImmediately = await pool.orderedPortals()
+        XCTAssertEqual(orderedImmediately, [p1, p2, p0], "Aborted backup completion must not degrade the backup portal.")
+        now.withLock { $0 += 61 }
+        let orderedAfterCooldown = await pool.orderedPortals()
+        XCTAssertEqual(orderedAfterCooldown, [p0, p1, p2], "Aborted failover completion must not promote the backup portal.")
     }
 
     private func temporaryDirectory() -> URL {

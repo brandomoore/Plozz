@@ -9,31 +9,36 @@ public enum LiveTVGuideAutoUpdate {
 
     @MainActor
     public static func run(
-        accountIDs: [String], interval: TimeInterval, resolver: LiveTVServerProviderResolver,
+        accountIDs: [String], interval: TimeInterval, resolver: @escaping LiveTVServerProviderResolver,
         now: @escaping @Sendable () -> Date = Date.init,
-        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await LiveTVTimer.sleep(for: .seconds($0)) }
     ) async {
         guard interval > 0, !accountIDs.isEmpty else { return }
+        let coordinator = LiveTVGuideRefreshCoordinator(scope: .init(
+            accountIDs: accountIDs, authorizationID: "", isAuthorized: true, resolver: resolver
+        ))
+        await run(coordinator: coordinator, interval: interval, now: now, sleep: sleep)
+    }
+
+    @MainActor
+    public static func run(
+        coordinator: LiveTVGuideRefreshCoordinator, interval: TimeInterval,
+        now: @escaping @Sendable () -> Date = Date.init,
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await LiveTVTimer.sleep(for: .seconds($0)) }
+    ) async {
+        guard interval > 0 else { return }
         do {
             try await sleep(startDelay)
             var failures = 0
             while true {
-                var next: Date?
-                var failed = false
-                for id in accountIDs {
-                    try Task.checkCancellation()
-                    guard let context = resolver(id), context.kind == .iptv else { continue }
-                    do {
-                        if let due = try await context.provider.updateSavedLiveTVGuide() {
-                            next = min(next ?? due, due)
-                        }
-                    } catch {
-                        try Task.checkCancellation()
-                        failed = true
-                        PlozzLog.app.error("Automatic guide update failed; saved listings retained")
-                    }
-                }
-                try await sleep(wait(next: next, failed: failed, failures: &failures, interval: interval, now: now()))
+                try Task.checkCancellation()
+                let result = await coordinator.refresh(.scheduled)
+                try Task.checkCancellation()
+                guard let result else { return }
+                if result.failed { PlozzLog.app.error("Automatic guide update failed; saved listings retained") }
+                try await sleep(wait(
+                    next: result.nextDue, failed: result.failed, failures: &failures, interval: interval, now: now()
+                ))
             }
         } catch {
         }

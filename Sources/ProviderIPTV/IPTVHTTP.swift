@@ -173,7 +173,9 @@ final class IPTVHTTP: Sendable {
 
     func chunks(
         url: URL, headers: [String: String], method: String = "GET",
-        timeout: TimeInterval? = nil,
+        timeout: TimeInterval? = nil, counted openRequests: IPTVOpenRequests? = nil,
+        guideRequest: Bool = false,
+        guideCache: XMLTVGuideCacheMetadata? = nil,
         receivedResponse: (@Sendable (HTTPURLResponse) -> Void)? = nil
     ) async throws -> (IPTVHTTPChunkStream, HTTPURLResponse) {
         try Task.checkCancellation()
@@ -184,18 +186,28 @@ final class IPTVHTTP: Sendable {
         if let timeout { request.timeoutInterval = timeout }
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        if let guideCache { request = guideCache.applying(to: request) }
         let diagnostic = IPTVSetupDiagnostics.current
         diagnostic?.willRequest()
+        let guideDiagnostic = IPTVGuideDiagnostics.request
+        guideDiagnostic?.requesting()
+        let effectiveScope: IPTVRedirectPolicy.Scope = guideRequest ? .guide : redirects.scope
         let id = UUID()
         let delegate = IPTVChunkStreamDelegate(
             sensitiveValues: redirects.sensitiveValues,
-            scope: redirects.scope,
+            scope: effectiveScope,
             method: method,
+            guideRequest: guideRequest,
+            guideCache: guideCache,
+            guideDiagnostic: guideDiagnostic,
             receivedResponse: { response in
                 diagnostic?.received(status: response.statusCode, response: .init(mimeType: response.mimeType))
+                guideDiagnostic?.received(response)
                 receivedResponse?(response)
             },
-            onFinish: { [weak self] in self?.finishStream(id) }
+            onFinish: { [weak self] in self?.finishStream(id) },
+            onBegin: { openRequests?.begin() },
+            onEnd: { openRequests?.end() }
         )
         let stream = IPTVHTTPChunkStream(delegate: delegate)
         let dataTask: URLSessionDataTask = try lifecycle.withLock { state in
@@ -323,7 +335,7 @@ final class IPTVHTTP: Sendable {
                     }
                 }
                 group.addTask {
-                    try await Task.sleep(for: .seconds(1))
+                    try await LiveTVTimer.sleep(for: .seconds(1))
                     return false
                 }
                 defer { group.cancelAll(); bytes.task.cancel() }
@@ -439,28 +451,46 @@ private final class IPTVChunkStreamDelegate: NSObject, URLSessionDataDelegate, @
         var queuedBytes = 0
         var isSuspended = false
         var completed = false
+        var completedCleanly = false
         var completionError: Error?
         var chunkContinuation: CheckedContinuation<Data?, Error>?
         var cancelled = false
+        var didBegin = false
+        var didEnd = false
         var onFinish: (@Sendable () -> Void)?
     }
 
     private let sensitiveValues: [String]
     private let scope: IPTVRedirectPolicy.Scope
     private let method: String
+    private let guideRequest: Bool
+    private let guideCache: XMLTVGuideCacheMetadata?
+    private let guideDiagnostic: IPTVGuideDiagnostics.Request?
     private let receivedResponse: (@Sendable (HTTPURLResponse) -> Void)?
+    private let onBegin: @Sendable () -> Void
+    private let onEnd: @Sendable () -> Void
     private let state: OSAllocatedUnfairLock<State>
 
     init(
         sensitiveValues: [String],
         scope: IPTVRedirectPolicy.Scope,
         method: String,
+        guideRequest: Bool = false,
+        guideCache: XMLTVGuideCacheMetadata? = nil,
+        guideDiagnostic: IPTVGuideDiagnostics.Request? = nil,
         receivedResponse: (@Sendable (HTTPURLResponse) -> Void)?,
-        onFinish: @escaping @Sendable () -> Void
+        onFinish: @escaping @Sendable () -> Void,
+        onBegin: @escaping @Sendable () -> Void,
+        onEnd: @escaping @Sendable () -> Void
     ) {
+        self.onBegin = onBegin
+        self.onEnd = onEnd
         self.sensitiveValues = sensitiveValues
         self.scope = scope
         self.method = method
+        self.guideRequest = guideRequest
+        self.guideCache = guideCache
+        self.guideDiagnostic = guideDiagnostic
         self.receivedResponse = receivedResponse
         var initial = State()
         initial.onFinish = onFinish
@@ -477,11 +507,13 @@ private final class IPTVChunkStreamDelegate: NSObject, URLSessionDataDelegate, @
                 if s.cancelled { return .failure(CancellationError()) }
                 if let outcome = s.responseOutcome { return outcome }
                 s.responseContinuation = continuation
+                s.didBegin = true
                 return nil
             }
             if let immediate {
                 continuation.resume(with: immediate)
             } else {
+                onBegin()
                 task.resume()
             }
         }
@@ -611,6 +643,25 @@ private final class IPTVChunkStreamDelegate: NSObject, URLSessionDataDelegate, @
         cleanup.5?()
     }
 
+    private func settleNotModified(_ http: HTTPURLResponse) {
+        let (cont, timer) = state.withLock { s -> (CheckedContinuation<HTTPURLResponse, Error>?, Task<Void, Never>?) in
+            guard !s.cancelled else { return (nil, nil) }
+            s.completedCleanly = true
+            s.completed = true
+            s.completionError = nil
+            guard s.responseOutcome == nil else { return (nil, nil) }
+            s.responseOutcome = .success(http)
+            s.checking503Limit = false
+            let timer = s.error503Timer
+            s.error503Timer = nil
+            let c = s.responseContinuation
+            s.responseContinuation = nil
+            return (c, timer)
+        }
+        timer?.cancel()
+        cont?.resume(with: .success(http))
+    }
+
     private func settleResponse(_ outcome: Result<HTTPURLResponse, Error>) {
         let (cont, timer) = state.withLock { s -> (CheckedContinuation<HTTPURLResponse, Error>?, Task<Void, Never>?) in
             guard s.responseOutcome == nil else { return (nil, nil) }
@@ -651,9 +702,9 @@ private final class IPTVChunkStreamDelegate: NSObject, URLSessionDataDelegate, @
     ) {
         let redirected = IPTVRedirectPolicy.request(
             request, previous: response.url, original: task.originalRequest,
-            sensitiveValues: sensitiveValues, scope: scope
+            sensitiveValues: sensitiveValues, scope: scope, diagnostic: guideDiagnostic
         )
-        completionHandler(redirected)
+        completionHandler(redirected.map { guideCache?.applying(to: $0) ?? $0 })
     }
 
     func urlSession(
@@ -667,6 +718,12 @@ private final class IPTVChunkStreamDelegate: NSObject, URLSessionDataDelegate, @
             return
         }
         receivedResponse?(http)
+        if http.statusCode == 304, guideRequest, let guideCache,
+           guideCache.permitsPersistence, guideCache.hasValidator, guideCache.responseURL == http.url {
+            settleNotModified(http)
+            completionHandler(.cancel)
+            return
+        }
         if (200...299).contains(http.statusCode) {
             completionHandler(.allow)
             settleResponse(.success(http))
@@ -676,7 +733,7 @@ private final class IPTVChunkStreamDelegate: NSObject, URLSessionDataDelegate, @
            http.mimeType?.lowercased() == "application/json",
            http.expectedContentLength <= 4_096 {
             let timer = Task { [weak self, weak dataTask] in
-                try? await Task.sleep(for: .seconds(1))
+                try? await LiveTVTimer.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
                 dataTask?.cancel()
                 self.settleResponse(.failure(IPTVError.httpStatus(503)))
@@ -709,7 +766,7 @@ private final class IPTVChunkStreamDelegate: NSObject, URLSessionDataDelegate, @
             case buffered
         }
         let action: Action = state.withLock { s in
-            guard !s.cancelled else { return .ignore }
+            guard !s.cancelled, !s.completedCleanly else { return .ignore }
             if s.checking503Limit {
                 if s.errorBody.count + data.count > 4_096 {
                     s.checking503Limit = false
@@ -744,38 +801,84 @@ private final class IPTVChunkStreamDelegate: NSObject, URLSessionDataDelegate, @
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let (was503, body503, chunkCont, finish) = state.withLock { s -> (
-            Bool, Data, CheckedContinuation<Data?, Error>?, (@Sendable () -> Void)?
+        let (was503, body503, completedCleanly, chunkCont, finish, shouldEnd) = state.withLock { s -> (
+            Bool, Data, Bool, CheckedContinuation<Data?, Error>?, (@Sendable () -> Void)?, Bool
         ) in
             let was503 = s.checking503Limit
             let body503 = was503 ? s.errorBody : Data()
+            let completedCleanly = s.completedCleanly
             s.checking503Limit = false
             s.completed = true
-            if !s.cancelled, let error {
+            if !s.cancelled, !completedCleanly, let error {
                 s.completionError = error
             }
             let c = s.chunkContinuation
             s.chunkContinuation = nil
             let finish = s.onFinish
             s.onFinish = nil
-            return (was503, body503, c, finish)
+            let shouldEnd = s.didBegin && !s.didEnd
+            if shouldEnd { s.didEnd = true }
+            return (was503, body503, completedCleanly, c, finish, shouldEnd)
         }
         if was503 {
             let err: Error = Self.isConnectionLimitJSON(body503) ? AppError.conflict : IPTVError.httpStatus(503)
             settleResponse(.failure(err))
-        } else if let error {
-            settleResponse(.failure(error))
-        } else {
-            settleResponse(.failure(IPTVError.malformed))
+        } else if !completedCleanly {
+            if let error {
+                settleResponse(.failure(error))
+            } else {
+                settleResponse(.failure(IPTVError.malformed))
+            }
         }
         if let chunkCont {
-            if let error {
+            if !completedCleanly, let error {
                 chunkCont.resume(throwing: error)
             } else {
                 chunkCont.resume(returning: nil)
             }
         }
         finish?()
+        if shouldEnd { onEnd() }
+    }
+}
+
+final class IPTVOpenRequests: Sendable {
+    private struct State {
+        var open = 0
+        var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    #if DEBUG
+    var openCountForTesting: Int { state.withLock { $0.open } }
+    #endif
+
+    func begin() { state.withLock { $0.open += 1 } }
+
+    func end() {
+        let done = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            state.open -= 1
+            guard state.open == 0 else { return [] }
+            defer { state.waiters.removeAll() }
+            return Array(state.waiters.values)
+        }
+        for waiter in done { waiter.resume() }
+    }
+
+    func waitUntilEnded(limit: Duration = .seconds(3)) async {
+        let id = UUID()
+        let expiry = Task {
+            guard (try? await LiveTVTimer.sleep(for: limit)) != nil else { return }
+            state.withLock { $0.waiters.removeValue(forKey: id) }?.resume()
+        }
+        await withCheckedContinuation { continuation in
+            let ended = state.withLock { state in
+                if state.open > 0 { state.waiters[id] = continuation }
+                return state.open == 0
+            }
+            if ended { continuation.resume() }
+        }
+        expiry.cancel()
     }
 }
 
@@ -859,8 +962,8 @@ enum IPTVValue: Decodable, Sendable {
         let value = try decoder.singleValueContainer()
         if value.decodeNil() { self = .null }
         else if let text = try? value.decode(String.self) { self = .text(text) }
-        else if let flag = try? value.decode(Bool.self) { self = .boolean(flag) }
         else if let number = try? value.decode(Double.self) { self = .number(number) }
+        else if let flag = try? value.decode(Bool.self) { self = .boolean(flag) }
         else if let array = try? value.decode([IPTVValue].self) { self = .array(array) }
         else { self = .object(try value.decode([String: IPTVValue].self)) }
     }

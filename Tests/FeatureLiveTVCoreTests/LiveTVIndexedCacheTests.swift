@@ -1,6 +1,7 @@
 #if DEBUG
 import CoreModels
 import Foundation
+import SQLite3
 import XCTest
 @testable import FeatureLiveTVCore
 
@@ -200,6 +201,203 @@ final class LiveTVIndexedCacheTests: XCTestCase {
             query: "Needle", range: range, limit: 1, catalog: currentCatalog
         )
         XCTAssertEqual(found.map(\.title), ["Needle 300"], "Unknown cached IDs must not consume the result budget.")
+    }
+
+    /// Every programme field is searchable; title and subtitle matches rank above details-only matches, and a dictated
+    /// request ("find channels with pokemon") searches the name it asks for.
+    @MainActor
+    func testSearchProgramsRanksTitleBeforeDescription() async throws {
+        let fixture = try CacheFixture()
+        defer { fixture.removeOwnedFiles() }
+        let guideURL = try XCTUnwrap(URL(string: "https://example.test/guide.xml"))
+        let source = LiveTVPlaylistSource(
+            id: "source", name: "Source",
+            playlistURL: try XCTUnwrap(URL(string: "https://example.test/source.m3u")),
+            guideURLs: [guideURL]
+        )
+        let guideID = try XCTUnwrap(source.guideSourceIDs.first)
+        let resolved = try await fixture.cache.reconcile(playlist([channel(0), channel(1)]), sourceID: source.id)
+        try await fixture.cache.storePlaylist(resolved.playlist, source: source, now: now)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMddHHmmss Z"
+        func time(_ minutes: Double) -> String { formatter.string(from: now.addingTimeInterval(minutes * 60)) }
+        let xml = """
+        <tv><channel id="g0"><display-name>Zero</display-name></channel><channel id="g1"><display-name>One</display-name></channel>
+        <programme channel="g0" start="\(time(0))" stop="\(time(30))"><title>Cartoon Hour</title><desc>Starring Pokémon.</desc></programme>
+        <programme channel="g1" start="\(time(10))" stop="\(time(40))"><title>Kids Mix</title><category>Pokemon</category></programme>
+        <programme channel="g1" start="\(time(60))" stop="\(time(90))"><title>Pokémon Journeys</title></programme>
+        <programme channel="g0" start="\(time(70))" stop="\(time(100))"><title>News</title><sub-title>Grey's Pokemon Report</sub-title></programme>
+        <programme channel="g0" start="\(time(80))" stop="\(time(110))"><title>Weather</title></programme>
+        </tv>
+        """
+        _ = try await fixture.cache.importGuide(
+            data: Data(xml.utf8), sourceID: guideID, channels: resolved.playlist.channels,
+            provider: nil, now: now, sourceURL: guideURL
+        )
+        let range = DateInterval(start: now, duration: 8 * 3_600)
+        let found = try await fixture.cache.searchPrograms(
+            query: "pokemon", sourceIDs: [guideID], range: range, sourceURLs: [guideID: guideURL]
+        )
+        XCTAssertEqual(found.map(\.title), ["Pokémon Journeys", "News", "Cartoon Hour", "Kids Mix"])
+        let limited = try await fixture.cache.searchPrograms(
+            query: "pokemon", sourceIDs: [guideID], range: range, limit: 3, sourceURLs: [guideID: guideURL]
+        )
+        XCTAssertEqual(limited.map(\.title), ["Pokémon Journeys", "News", "Cartoon Hour"],
+                       "Details-only matches fill the page after every name match.")
+        let apostrophe = try await fixture.cache.searchPrograms(
+            query: "greys", sourceIDs: [guideID], range: range, sourceURLs: [guideID: guideURL]
+        )
+        XCTAssertEqual(apostrophe.map(\.title), ["News"])
+
+        let imports = LiveTVImportModel(
+            configuration: .init(playlists: [source]), loader: IndexedImportFixtureLoader(now: now), cache: fixture.cache
+        )
+        let catalog = LiveTVModel(now: now, channels: [])
+        await imports.restoreCachedCatalog(into: catalog, now: now)
+        let dictated = try await imports.searchPrograms(
+            query: "find channels with Pokémon", range: range, catalog: catalog
+        )
+        XCTAssertEqual(dictated.map(\.title), ["Pokémon Journeys", "News", "Cartoon Hour", "Kids Mix"])
+
+        try await fixture.cache.removeDownloadedGuide(sourceID: guideID, sourceURL: guideURL)
+        let removed = try await fixture.cache.searchPrograms(
+            query: "pokemon", sourceIDs: [guideID], range: range, sourceURLs: [guideID: guideURL]
+        )
+        XCTAssertTrue(removed.isEmpty)
+    }
+
+    /// Flash wears out by bytes written. A failure here means a guide refresh went back to rewriting programmes
+    /// that did not change.
+    func testGuideRefreshWritesOnlyChangedProgrammesAndKeepsSearchCorrect() async throws {
+        let fixture = try CacheFixture()
+        defer { fixture.removeOwnedFiles() }
+        let guideURL = try XCTUnwrap(URL(string: "https://example.test/guide.xml"))
+        let source = LiveTVPlaylistSource(
+            id: "source", name: "Source", playlistURL: try XCTUnwrap(URL(string: "https://example.test/source.m3u")),
+            guideURLs: [guideURL]
+        )
+        let guideID = try XCTUnwrap(source.guideSourceIDs.first)
+        let resolved = try await fixture.cache.reconcile(playlist((0..<40).map { channel($0) }), sourceID: source.id)
+        try await fixture.cache.storePlaylist(resolved.playlist, source: source, now: now)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMddHHmmss Z"
+        let times = (0...201).map { formatter.string(from: now.addingTimeInterval(Double($0) * 1_800)) }
+        let filler = String(repeating: "A long description of the programme. ", count: 12)
+        func guide(slots: Range<Int>, title: (Int, Int) -> String?, detail: (Int, Int) -> String) -> Data {
+            var xml = "<tv>"
+            for index in 0..<40 { xml += "<channel id=\"g\(index)\"><display-name>Channel \(index)</display-name></channel>" }
+            for slot in slots {
+                for index in 0..<40 {
+                    guard let title = title(slot, index) else { continue }
+                    xml += "<programme channel=\"g\(index)\" start=\"\(times[slot])\" stop=\"\(times[slot + 1])\"><title>\(title)</title><desc>\(filler)\(detail(slot, index))</desc></programme>"
+                }
+            }
+            return Data((xml + "</tv>").utf8)
+        }
+        func refresh(_ data: Data, after hours: Double) async throws -> (bytes: Int, programmes: Int) {
+            _ = try await fixture.cache.takeBytesWrittenForTesting()
+            let result = try await fixture.cache.importGuide(
+                data: data, sourceID: guideID, channels: resolved.playlist.channels, provider: nil,
+                now: now.addingTimeInterval(hours * 3_600), sourceURL: guideURL
+            )
+            return (try await fixture.cache.takeBytesWrittenForTesting(), result.programCount)
+        }
+        func search(_ query: String) async throws -> [String] {
+            try await fixture.cache.searchPrograms(
+                query: query, sourceIDs: [guideID], range: DateInterval(start: now, duration: 101 * 3_600),
+                sourceURLs: [guideID: guideURL]
+            ).map(\.title)
+        }
+        let plainTitle: (Int, Int) -> String? = { slot, index in "Show \(slot) on \(index)" }
+        let full = try await refresh(guide(slots: 0..<200, title: plainTitle, detail: { "word\($0)x\($1)" }), after: 0)
+        XCTAssertEqual(full.programmes, 8_000)
+
+        let unchanged = try await refresh(guide(slots: 0..<200, title: plainTitle, detail: { "word\($0)x\($1)" }), after: 1)
+        XCTAssertEqual(unchanged.programmes, 8_000)
+        XCTAssertLessThan(unchanged.bytes, full.bytes / 5, "An unchanged guide rewrites almost nothing.")
+
+        // A half-day slot passes: one new slot, one renamed, one dropped and one with a new description.
+        let changed = try await refresh(guide(slots: 0..<201, title: { slot, index in
+            (slot, index) == (5, 5) ? "Renamedshow" : (slot, index) == (6, 6) ? nil : "Show \(slot) on \(index)"
+        }, detail: { slot, index in (slot, index) == (7, 7) ? "freshword" : "word\(slot)x\(index)" }), after: 2)
+        XCTAssertEqual(changed.programmes, 8_039)
+        XCTAssertLessThan(changed.bytes, full.bytes / 2)
+        print("GUIDE_WRITE_BUDGET full=\(full.bytes) unchanged=\(unchanged.bytes) changed=\(changed.bytes)")
+        let renamed = try await search("renamedshow")
+        XCTAssertEqual(renamed, ["Renamedshow"])
+        let redescribed = try await search("freshword")
+        XCTAssertEqual(redescribed, ["Show 7 on 7"])
+        let added = try await search("word200x39")
+        XCTAssertEqual(added, ["Show 200 on 39"])
+        let kept = try await search("word9x9")
+        XCTAssertEqual(kept, ["Show 9 on 9"])
+        for gone in ["word6x6", "word7x7"] {
+            let found = try await search(gone)
+            XCTAssertEqual(found, [], "Words of a removed or replaced programme are no longer searchable.")
+        }
+
+        // A damaged row cannot be updated in place; the refresh replaces the guide instead of failing.
+        try fixture.damageSavedProgrammes()
+        let repaired = try await refresh(guide(slots: 0..<201, title: plainTitle, detail: { "again\($0)x\($1)" }), after: 3)
+        XCTAssertEqual(repaired.programmes, 8_040)
+        let again = try await search("again9x9")
+        XCTAssertEqual(again, ["Show 9 on 9"])
+
+        // Too old to compare: the whole guide is replaced, and stays correct.
+        let replaced = try await refresh(guide(slots: 190..<201, title: plainTitle, detail: { "word\($0)x\($1)" }), after: 99)
+        XCTAssertEqual(replaced.programmes, 440)
+        let old = try await search("again9x9")
+        XCTAssertEqual(old, [])
+    }
+
+    /// "nothing matches anything in searching programs": a guide saved before programme words were indexed (no
+    /// `program_text_*` table, which an unchanged guide never gains by import) is still searched by every field.
+    @MainActor
+    func testSearchProgramsFindsGuideSavedBeforeWordsWereIndexed() async throws {
+        let fixture = try CacheFixture()
+        defer { fixture.removeOwnedFiles() }
+        let guideURL = try XCTUnwrap(URL(string: "https://example.test/guide.xml"))
+        let source = LiveTVPlaylistSource(
+            id: "source", name: "Source",
+            playlistURL: try XCTUnwrap(URL(string: "https://example.test/source.m3u")),
+            guideURLs: [guideURL]
+        )
+        let guideID = try XCTUnwrap(source.guideSourceIDs.first)
+        let resolved = try await fixture.cache.reconcile(playlist([channel(0), channel(1)]), sourceID: source.id)
+        try await fixture.cache.storePlaylist(resolved.playlist, source: source, now: now)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyyMMddHHmmss Z"
+        func time(_ minutes: Double) -> String { formatter.string(from: now.addingTimeInterval(minutes * 60)) }
+        let xml = """
+        <tv><channel id="g0"><display-name>Zero</display-name></channel><channel id="g1"><display-name>One</display-name></channel>
+        <programme channel="g0" start="\(time(0))" stop="\(time(30))"><title>Cartoon Hour</title><desc>Starring Pokémon.</desc></programme>
+        <programme channel="g1" start="\(time(60))" stop="\(time(90))"><title>Pokémon Journeys</title></programme>
+        <programme channel="g0" start="\(time(80))" stop="\(time(110))"><title>Weather</title></programme>
+        </tv>
+        """
+        _ = try await fixture.cache.importGuide(
+            data: Data(xml.utf8), sourceID: guideID, channels: resolved.playlist.channels,
+            provider: nil, now: now, sourceURL: guideURL
+        )
+        try fixture.dropProgramTextTables()
+        let range = DateInterval(start: now, duration: 8 * 3_600)
+        func search(_ query: String) async throws -> [String] {
+            try await fixture.cache.searchPrograms(
+                query: query, sourceIDs: [guideID], range: range, sourceURLs: [guideID: guideURL]
+            ).map(\.title)
+        }
+        let pokemon = try await search("pokemon")
+        XCTAssertEqual(pokemon, ["Pokémon Journeys", "Cartoon Hour"])
+        let weather = try await search("weather")
+        XCTAssertEqual(weather, ["Weather"])
+        let missing = try await search("purple")
+        XCTAssertEqual(missing, [])
     }
 
     @MainActor
@@ -1062,6 +1260,57 @@ final class LiveTVIndexedCacheTests: XCTestCase {
         XCTAssertTrue(mappings.isEmpty, "Finding a station must never save a mapping automatically.")
     }
 
+    func testGuideStationSearchRequiresEveryLiteralWordWithoutChangingMappings() async throws {
+        let fixture = try CacheFixture()
+        defer { fixture.removeOwnedFiles() }
+        let xml = Data("""
+        <tv>
+          <channel id="CBLTDT.ca"><display-name>CBC (CBLT) Toronto, ON</display-name></channel>
+          <channel id="CBUTDT.ca"><display-name>CBC (CBUT) Vancouver, BC</display-name></channel>
+          <channel id="literal"><display-name>100% Word_ Station</display-name></channel>
+          <channel id="lookalike"><display-name>1000 Words Station</display-name></channel>
+          <channel id="noise"><display-name>MTV Pride</display-name></channel>
+          <channel id="Sportsnet360.ca"><display-name>Sportsnet 360</display-name></channel>
+          <channel id="TSN3.ca"><display-name>TSN3</display-name></channel>
+          <channel id="private/token"><display-name>Private station</display-name></channel>
+        </tv>
+        """.utf8)
+        _ = try await fixture.cache.importGuide(data: xml, sourceID: "guide", channels: [], provider: nil, now: now)
+        let reopened = fixture.reopen()
+        for query in ["CBC Toronto", "Toronto CBC", "CBC   Toronto", "Toronto CBLTDT.ca"] {
+            let options = try await reopened.guideChannels(sourceID: "guide", query: query)
+            XCTAssertEqual(options.map(\.id), ["CBLTDT.ca"], query)
+        }
+        for query in ["CBC Toronto Vancouver", "Toronto West", "Ride TV", "private/token", String(repeating: "CBC ", count: 17), String(repeating: "x", count: 4_097)] {
+            let options = try await reopened.guideChannels(sourceID: "guide", query: query)
+            XCTAssertTrue(options.isEmpty, query)
+        }
+        let numbered = try await reopened.guideChannels(sourceID: "guide", query: "TSN 3")
+        XCTAssertEqual(numbered.map(\.id), ["TSN3.ca"], "A word cannot start in the middle of Sportsnet")
+        let literal = try await reopened.guideChannels(sourceID: "guide", query: "100% Word_")
+        XCTAssertEqual(literal.map(\.id), ["literal"], "SQL wildcards remain literal")
+        let limited = try await reopened.guideChannels(sourceID: "guide", query: "CBC", limit: 1)
+        XCTAssertEqual(limited.count, 1)
+        let blank = try await reopened.guideChannels(sourceID: "guide", query: " \n ", limit: 2)
+        XCTAssertEqual(blank.count, 2)
+        let wrongSource = try await reopened.guideChannels(sourceID: "other", query: "CBC Toronto")
+        XCTAssertTrue(wrongSource.isEmpty)
+        let mappings = try await reopened.mappingOverrides()
+        XCTAssertTrue(mappings.isEmpty)
+    }
+
+    func testGuideWordSearchAppliesLimitAfterFilteringSubstringNoise() async throws {
+        let fixture = try CacheFixture()
+        defer { fixture.removeOwnedFiles() }
+        let noise = (0..<130).map {
+            "<channel id=\"noise-\($0)\"><display-name>AAA MTV Pride \($0)</display-name></channel>"
+        }.joined()
+        let xml = Data("<tv>\(noise)<channel id=\"RideTV\"><display-name>Ride (Studio) TV</display-name></channel></tv>".utf8)
+        _ = try await fixture.cache.importGuide(data: xml, sourceID: "guide", channels: [], provider: nil, now: now)
+        let options = try await fixture.cache.guideChannels(sourceID: "guide", query: "Ride TV", limit: 1)
+        XCTAssertEqual(options.map(\.id), ["RideTV"])
+    }
+
     func testIndexedMillionProgrammeFixtureKeepsOnlyRequestedRowsInMemory() async throws {
         let fixture = try CacheFixture()
         defer { fixture.removeOwnedFiles() }
@@ -1105,6 +1354,7 @@ final class LiveTVIndexedCacheTests: XCTestCase {
         xml.append(Data("</tv>".utf8))
         try report("Prepared \(xml.count) XML bytes; starting indexed import")
         await fixture.cache.setGuideImportProgressForTesting { count in
+            guard count.isMultiple(of: 10_000) else { return }
             try report("Indexed \(count) of 1,000,000 programs")
         }
         let result = try await fixture.cache.importGuide(
@@ -1326,6 +1576,48 @@ struct CacheFixture {
             authorizationScope: authorization, secureStore: secure,
             importedFilesURL: directory.appendingPathComponent("imported", isDirectory: true), storageLifecycle: lifecycle
         )
+    }
+
+    /// Damages every saved programme but the first, which a refresh samples before it updates a guide in place.
+    func damageSavedProgrammes() throws {
+        var handle: OpaquePointer?
+        guard sqlite3_open(directory.appendingPathComponent("catalog.sqlite").path, &handle) == SQLITE_OK, let handle else {
+            throw LiveTVCacheError.invalidRecord
+        }
+        defer { sqlite3_close(handle) }
+        sqlite3_busy_timeout(handle, 5_000)
+        guard sqlite3_exec(handle, """
+            UPDATE programs SET payload=x'00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'
+            WHERE id > (SELECT min(id) FROM programs)
+            """, nil, nil, nil) == SQLITE_OK else { throw LiveTVCacheError.invalidRecord }
+    }
+
+    /// Leaves the saved guides as a build from before programme words were indexed left them: programmes, no
+    /// `program_text_*` table. Such a guide is not imported again while the server reports it unchanged.
+    func dropProgramTextTables() throws {
+        var handle: OpaquePointer?
+        let path = directory.appendingPathComponent("catalog.sqlite").path
+        guard sqlite3_open(path, &handle) == SQLITE_OK, let handle else { throw LiveTVCacheError.invalidRecord }
+        defer { sqlite3_close(handle) }
+        sqlite3_busy_timeout(handle, 5_000)
+        var names: [String] = []
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(
+            handle, "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'program_text%'",
+            -1, &statement, nil
+        ) == SQLITE_OK else { throw LiveTVCacheError.invalidRecord }
+        while sqlite3_step(statement) == SQLITE_ROW, let name = sqlite3_column_text(statement, 0) {
+            // The full-text table itself, not its shadow tables (`program_text_<digest>_data`, …).
+            let name = String(cString: name)
+            if name.split(separator: "_").count == 3 { names.append(name) }
+        }
+        sqlite3_finalize(statement)
+        guard !names.isEmpty else { throw LiveTVCacheError.invalidRecord }
+        for name in names {
+            guard sqlite3_exec(handle, "DROP TABLE \(name)", nil, nil, nil) == SQLITE_OK else {
+                throw LiveTVCacheError.invalidRecord
+            }
+        }
     }
 
     func removeOwnedFiles() {

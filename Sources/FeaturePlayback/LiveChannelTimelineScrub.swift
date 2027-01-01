@@ -4,6 +4,7 @@ struct LiveChannelTimelineScrub {
     private(set) var behindLive: TimeInterval?
     private(set) var handledHorizontalPan = false
     private var startBehind: TimeInterval = 0
+    var origin: TimeInterval { startBehind }
     private var gesture = ScrubGestureInterpreter(opensInfoOnSwipeDown: false)
     private var lastSpeed: Double = 0
     private var lastSampleTime: TimeInterval = 0

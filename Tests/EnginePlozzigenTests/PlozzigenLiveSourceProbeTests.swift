@@ -153,6 +153,22 @@ final class PlozzigenLiveSourceProbeTests: XCTestCase {
         }
     }
 
+    func testFinishReturnsAfterTheRequestsEnded() async throws {
+        final class Native: @unchecked Sendable { var task: URLSessionTask? }
+        let native = Native()
+        let probe = PlozzigenLiveSourceProbe(requestBytes: { session, request in
+            native.task = session.dataTask(with: request)
+            native.task?.resume()
+            throw URLError(.notConnectedToInternet)
+        })
+        _ = try? await probe.format(url: XCTUnwrap(URL(string: "http://127.0.0.1:9/channel")), headers: [:])
+        await probe.finish()
+        XCTAssertEqual(native.task?.state, .completed)
+        // Nothing is left to wait for.
+        await probe.finish()
+        await PlozzigenLiveSourceProbe().finish()
+    }
+
     func testCancellationDuringNativeTaskCreationDefersSessionInvalidation() async throws {
         for cancelCaller in [false, true] {
             let started = expectation(description: "Native creation boundary reached")
@@ -178,6 +194,42 @@ final class PlozzigenLiveSourceProbeTests: XCTestCase {
             let creations = await gate.creations
             XCTAssertEqual(creations, 1)
             probe.cancel()
+        }
+    }
+
+    func testCancellingFirstFinishWaiterLeavesSecondWaiterBlockedUntilSessionInvalidation() async throws {
+        let started = expectation(description: "Request reached startup gate")
+        let gate = StartupGate()
+        let probe = PlozzigenLiveSourceProbe(requestBytes: { session, request in
+            await gate.suspend { started.fulfill() }
+            let native = session.dataTask(with: request)
+            native.cancel()
+            throw CancellationError()
+        })
+        let url = try XCTUnwrap(URL(string: "https://example.test/channel"))
+        let request = Task { try await probe.format(url: url, headers: [:]) }
+        await fulfillment(of: [started], timeout: 2)
+
+        let firstWaiter = Task { await probe.finish() }
+        while probe.pendingFinishWaiterCount == 0 { await Task.yield() }
+        firstWaiter.cancel()
+        await firstWaiter.value
+        XCTAssertEqual(probe.pendingFinishWaiterCount, 0)
+        XCTAssertFalse(probe.isInvalidated)
+
+        let secondWaiter = Task { await probe.finish() }
+        while probe.pendingFinishWaiterCount == 0 { await Task.yield() }
+        XCTAssertEqual(probe.pendingFinishWaiterCount, 1)
+        XCTAssertFalse(probe.isInvalidated)
+
+        await gate.release()
+        await secondWaiter.value
+        XCTAssertTrue(probe.isInvalidated)
+        XCTAssertEqual(probe.pendingFinishWaiterCount, 0)
+        do {
+            _ = try await request.value
+            XCTFail("Cancelled request must not succeed.")
+        } catch is CancellationError {
         }
     }
 

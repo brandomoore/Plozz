@@ -291,7 +291,7 @@ private struct NavigationRailShellContent<Content: View>: View {
     }
 
     private struct RailInput: View {
-        @ObservedObject var interaction: PlozzPinnedSidebarInteraction
+        let interaction: PlozzPinnedSidebarInteraction
         let presentation: NavigationRailPresentation
         let suppressesFocus: Bool
         let onOpen: () -> Void

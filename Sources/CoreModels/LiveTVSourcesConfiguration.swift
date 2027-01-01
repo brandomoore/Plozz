@@ -1,5 +1,7 @@
 import Foundation
 
+private let liveTVSourceIDCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+
 public struct LiveTVPlaylistSource: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public var name: String
@@ -79,7 +81,7 @@ public struct LiveTVPlaylistSource: Codable, Equatable, Identifiable, Sendable {
     public func validate() throws {
         guard !id.isEmpty, id.utf8.count <= 128,
               id.unicodeScalars.allSatisfy({
-                  CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.")).contains($0)
+                  liveTVSourceIDCharacters.contains($0)
               }) else { throw LiveTVSourcesValidationError.invalidSourceID }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               name.utf8.count <= 512 else { throw LiveTVSourcesValidationError.invalidName }
@@ -90,7 +92,7 @@ public struct LiveTVPlaylistSource: Codable, Equatable, Identifiable, Sendable {
               guideSourceIDs.count == guideURLs.count, Set(guideSourceIDs).count == guideSourceIDs.count,
               guideSourceIDs.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 180
                   && $0.unicodeScalars.allSatisfy {
-                      CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.")).contains($0)
+                      liveTVSourceIDCharacters.contains($0)
                   }
               }), (0...7).contains(guideLookbackDays), (1...28).contains(guideLookaheadDays) else {
             throw LiveTVSourcesValidationError.invalidGuideSources
@@ -161,7 +163,7 @@ public struct LiveTVServerSource: Codable, Equatable, Identifiable, Sendable {
     public func validate() throws {
         guard !id.isEmpty, id.utf8.count <= 128,
               id.unicodeScalars.allSatisfy({
-                  CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.")).contains($0)
+                  liveTVSourceIDCharacters.contains($0)
               }) else { throw LiveTVSourcesValidationError.invalidSourceID }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               name.utf8.count <= 512 else { throw LiveTVSourcesValidationError.invalidName }

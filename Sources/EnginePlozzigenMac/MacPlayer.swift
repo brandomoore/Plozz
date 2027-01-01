@@ -782,6 +782,7 @@ package final class MacPlayer {
                     let probe = PlozzigenLiveSourceProbe()
                     defer { probe.cancel() }
                     format = try await probe.format(url: url, headers: [:])
+                    await probe.finish()
                     try Task.checkCancellation()
                     guard !stopped else { return }
                 } else {

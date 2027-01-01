@@ -88,12 +88,83 @@ public struct IPTVAccountGuideIndex: IPTVGuideIndexLoading {
         )?.map(Self.programme)
     }
 
+    public func cachedProgrammes(
+        url: URL, channels: [IPTVProvider.IPTVGuideChannel], from: Date, to: Date,
+        trustsGuideIDs: Bool, catalogRevision: String?,
+        pinnedCatalog: @escaping @Sendable () throws -> [IPTVProvider.IPTVGuideChannel],
+        allowingOlderProjection: Bool
+    ) async throws -> [ServerLiveTVProgramme]? {
+        try await index.cachedPrograms(
+            from: url, channels: channels.map(Self.channel), range: DateInterval(start: from, end: to),
+            trustsGuideIDs: trustsGuideIDs, catalogRevision: catalogRevision,
+            pinnedCatalog: { try Self.catalogChannels(pinnedCatalog()) },
+            allowingOlderProjection: allowingOlderProjection
+        )?.map(Self.programme)
+    }
+
+    public func cachedGuideIcons(
+        url: URL, channels: [ServerLiveTVChannel], trustsGuideIDs: Bool
+    ) async throws -> [String: URL] {
+        try await index.cachedChannelIcons(from: url, trustsGuideIDs: trustsGuideIDs) {
+            try channels.map { row in
+                try Task.checkCancellation()
+                return LiveTVChannel(
+                    id: row.id, number: 0, name: row.name, category: "Live TV", symbol: row.isRadio ? "radio" : "tv",
+                    accent: 0, source: .iptv, tagline: "", guideID: row.guideID, guideName: row.guideName,
+                    country: row.guideCountry, groups: row.groups.isEmpty ? nil : row.groups
+                )
+            }
+        }
+    }
+
+    public func savedIconRevision(url: URL) async throws -> String? {
+        try await index.savedIconRevision(from: url)
+    }
+
+    public func cachedDiscontinuedChannelIDs(
+        url: URL, channels: [IPTVProvider.IPTVGuideChannel], trustsGuideIDs: Bool
+    ) async throws -> Set<String> {
+        try await index.cachedDiscontinuedChannelIDs(from: url, trustsGuideIDs: trustsGuideIDs) {
+            try Self.catalogChannels(channels)
+        }
+    }
+
+    public func cachedAiringChannelIDs(
+        url: URL, channels: [IPTVProvider.IPTVGuideChannel], trustsGuideIDs: Bool
+    ) async throws -> Set<String>? {
+        try await index.cachedAiringChannelIDs(
+            from: url, trustsGuideIDs: trustsGuideIDs, channels: Self.catalogChannels(channels)
+        )
+    }
+
+    public func searchProgrammes(
+        url: URL, channels: [IPTVProvider.IPTVGuideChannel], query: String, from: Date, to: Date, limit: Int,
+        trustsGuideIDs: Bool, catalogRevision: String?,
+        pinnedCatalog: @escaping @Sendable () throws -> [IPTVProvider.IPTVGuideChannel]
+    ) async throws -> [ServerLiveTVProgramme]? {
+        try await index.searchPrograms(
+            from: url, channels: channels.map(Self.channel), query: query, range: DateInterval(start: from, end: to),
+            limit: limit, trustsGuideIDs: trustsGuideIDs, catalogRevision: catalogRevision,
+            pinnedCatalog: { try Self.catalogChannels(pinnedCatalog()) }
+        )?.map(Self.programme)
+    }
+
     public func updateSaved(
         url: URL, catalog: @escaping @Sendable () async throws -> [IPTVProvider.IPTVGuideChannel],
         download: @escaping @Sendable (XMLTVGuideCacheMetadata?) async throws -> XMLTVGuideResponse
     ) async throws -> Date? {
         try await index.updateSaved(
             from: url, catalog: { try await Self.catalogChannels(catalog()) }, revalidate: download
+        )
+    }
+
+    public func refreshSaved(
+        url: URL, catalog: @escaping @Sendable () async throws -> [IPTVProvider.IPTVGuideChannel],
+        download: @escaping @Sendable (XMLTVGuideCacheMetadata?) async throws -> XMLTVGuideResponse,
+        trigger: SavedGuideRefreshTrigger
+    ) async throws -> SavedGuideRefreshReport? {
+        try await index.refreshSaved(
+            from: url, catalog: { try await catalog().map(Self.channel) }, trigger: trigger, revalidate: download
         )
     }
 
@@ -105,6 +176,11 @@ public struct IPTVAccountGuideIndex: IPTVGuideIndexLoading {
         )
     }
 
+    public func snapshotRecords(url: URL, from: Date, to: Date) async throws -> [LiveTVGuideSnapshot.GuideRecord]? {
+        try await index.snapshotRecords(from: url, range: DateInterval(start: from, end: to))
+    }
+
+    public func markNeedsRevalidation() async { await index.markNeedsRevalidation() }
     public func invalidate() async { await index.invalidate() }
     public func cancel() async { await index.cancel() }
 
@@ -122,7 +198,7 @@ public struct IPTVAccountGuideIndex: IPTVGuideIndexLoading {
         LiveTVChannel(
             id: channel.id, number: 0, name: channel.name, category: "Live TV", symbol: "tv",
             accent: 0, source: .iptv, tagline: "", guideID: channel.guideID,
-            guideName: channel.guideName, country: channel.country
+            guideName: channel.guideName, country: channel.country, groups: channel.groups.isEmpty ? nil : channel.groups
         )
     }
 }

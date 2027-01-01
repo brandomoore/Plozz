@@ -1,0 +1,90 @@
+#EXTM3U url-tvg="https://fixture.invalid/guide-a.xml.gz,https://fixture.invalid/guide-b.xml" x-tvg-url="https://fixture.invalid/guide-a.xml.gz" tvg-url='https://fixture.invalid/guide-c.xml'
+# Generated 2001-02-03T04:05:06.000000+00:00Z
+#EXTINF:-1 channel-id="ch-01" tvg-id="ch-01" tvg-chno="101" tvg-name="Alder News" tvg-logo="https://fixture.invalid/logo/01.png" group-title="News",Alder News
+https://fixture.invalid/live/01.m3u8
+#EXTINF:-1 channel-id="0a1b2c3d4e5f-0a1b2c3d4e5f" tvg-id="0a1b2c3d4e5f-0a1b2c3d4e5f" tvg-chno="" tvg-name="123Birch!" tvg-logo="https://fixture.invalid/logo/02.png" group-title="Kids",123Birch!
+https://fixture.invalid/live/02.m3u8
+#EXTINF:-1 tvg-id="400000003" tvg-logo="https://fixture.invalid/logo/03" group-title="Fast Test",Cedar Crime 360
+https://fixture.invalid/live/03.m3u8
+#EXTINF:-1 channel-id="TEST000004" tvg-id="TEST000004" tvg-chno="1600" tvg-name="4 Dune Street" tvg-logo="https://fixture.invalid/logo/04.png" group-title="Drama",4 Dune Street
+https://fixture.invalid/live/04
+#EXTINF:-1 channel-id="ch-05" tvg-id="ch-05" tvg-chno="105" tvg-name="Elm Films" tvg-logo="https://fixture.invalid/logo/05.png" group-title="Movies",Elm Films
+https://fixture.invalid/live/05?X-Plex-Token=fixture-0
+
+#EXTINF:-1   group-title="Movies"  tvg-logo="https://fixture.invalid/logo/06.png"	tvg-name="Fir Reordered" tvg-chno="106" tvg-id="ch-06" channel-id="ch-06",Fir Reordered
+http://fixture.invalid/live/06.ts
+#EXTINF:-1 tvg-id="ch-07" tvg-chno="107" tvg-name="Gale's Kitchen" group-title="Children's TV",Gale's Kitchen
+https://fixture.invalid/live/07.m3u8
+#EXTINF:-1 tvg-id="ch-08" tvg-chno="108" tvg-name="Hazel’s Trooper’s Tales…" group-title="It’s Anime",Hazel’s Trooper’s Tales…
+https://fixture.invalid/live/08.m3u8
+#EXTINF:-1 tvg-id="ch-09" tvg-chno="109" tvg-name="I&J Crime" group-title="Action & Drama",I&J Crime
+https://fixture.invalid/live/09.m3u8
+#EXTINF:-1 tvg-id="ch-10" tvg-chno="110" tvg-name="Juniper, She Wrote" group-title="Crime",Juniper She Wrote
+https://fixture.invalid/live/10.m3u8
+#EXTINF:-1 tvg-id="ch-11" tvg-chno="111" tvg-name="Kapok, The Sequel" group-title="Sports, Outdoors",Kapok, The Sequel
+https://fixture.invalid/live/11.m3u8
+#EXTINF:-1 tvg-id="ch-12" tvg-chno="112" tvg-name="LRC: Larch en español" group-title="History + Science",LRC: Larch en español
+https://fixture.invalid/live/12.m3u8
+#EXTINF:-1 tvg-id="ch-13" tvg-chno="113" tvg-name="Maple 24/7" group-title="3X3 Test",Maple 24/7
+https://fixture.invalid/live/13.m3u8
+#EXTINF:-1 tvg-id="ch-14" tvg-chno="114" tvg-name="Nutmeg (East)" group-title="Auto & Motorsports",Nutmeg (East)
+https://fixture.invalid/live/14.m3u8
+#EXTINF:-1 tvg-id="ch-15" tvg-chno="115" tvg-name="Oak | Extra" group-title="News",Oak | Extra
+https://fixture.invalid/live/15.m3u8
+#EXTINF:-1 tvg-id="ch-16" tvg-chno="116" tvg-name="Pine Clásicos y Más ñ" group-title="Telenovelas y Películas",Pine Clásicos y Más ñ
+https://fixture.invalid/live/16.m3u8
+#EXTINF:-1 tvg-id="ch-17" tvg-chno="117" tvg-name="Рябина 東京 قناة" group-title="Новости",Рябина 東京 قناة
+https://fixture.invalid/live/17.m3u8
+#EXTINF:-1 tvg-id="ch-18" tvg-chno="118" tvg-name='The "Quoted" Spruce' group-title="Talk",The "Quoted" Spruce
+https://fixture.invalid/live/18.m3u8
+#EXTINF:-1 tvg-id='ch-19' tvg-chno='119' tvg-name='Single, Quoted' group-title='Comedy',Single Quoted
+https://fixture.invalid/live/19.m3u8
+#EXTINF:-1 tvg-id=ch-20 tvg-chno=120 group-title=Movies,Unquoted Willow
+https://fixture.invalid/live/20.m3u8
+#EXTINF:-1 tvg-id="ch-21" tvg-chno="121" tvg-name="Say \"Yew\", Twice" group-title="Talk",Say Yew
+https://fixture.invalid/live/21.m3u8
+#EXTINF:-1 tvg-id="ch-22" tvg-chno="122" tvg-name="Name From Attribute" group-title="News",
+https://fixture.invalid/live/22.m3u8
+#EXTINF:-1 tvg-id="ch-23" tvg-chno="123" group-title="News",
+https://fixture.invalid/live/23.m3u8
+#EXTINF:-1 tvg-id=" ch-24 " tvg-chno="124" tvg-name=" Padded Alias " group-title=" News ",   Padded Title   
+   https://fixture.invalid/live/24.m3u8   
+#EXTINF:-1 channel-id="only-25" tvg-chno="125" group-title="News",Channel Id Only
+https://fixture.invalid/live/25.m3u8
+#EXTINF:-1 tvg-chno="126" group-title="News",No Identifiers
+https://fixture.invalid/live/26.m3u8
+#EXTINF:-1 channel-id="only-27" tvg-id="" tvg-chno="127" group-title="News",Empty Guide Id
+https://fixture.invalid/live/27.m3u8
+#EXTINF:-1 tvg-id="shared" tvg-chno="128" group-title="News",Shared Id East
+https://fixture.invalid/live/28.m3u8
+#EXTINF:-1 tvg-id="shared" tvg-chno="129" group-title="News",Shared Id West
+https://fixture.invalid/live/29.m3u8
+#EXTINF:-1 tvg-id="ch-30" tvg-chno="101" group-title="News",Repeated Number
+https://fixture.invalid/live/30.m3u8
+#EXTINF:-1 tvg-id="ch-31" tvg-chno="12.5" group-title="News",Fractional Number
+https://fixture.invalid/live/31.m3u8
+#EXTINF:-1 tvg-id="ch-32" tvg-chno="0" group-title="News",Zero Number
+https://fixture.invalid/live/32.m3u8
+#EXTINF:-1 tvg-id="ch-33" channel-number="733" group-title="News",Alternate Number
+https://fixture.invalid/live/33.m3u8
+#EXTINF:-1 tvg-id="ch-34" tvg-chno="134" tvg-logo="" group-title="News",Empty Logo
+https://fixture.invalid/live/34.m3u8
+#EXTINF:-1 tvg-id="ch-35" tvg-chno="135" group-title="",Empty Group
+https://fixture.invalid/live/35.m3u8
+#EXTINF:-1 tvg-id="ch-36" tvg-chno="136",No Group
+https://fixture.invalid/live/36.m3u8
+#EXTINF:-1 tvg-id="ch-37" tvg-chno="137" group-title="News; Local ;news;",Several Groups
+https://fixture.invalid/live/37.m3u8
+#EXTINF:-1 TVG-ID="ch-38" Tvg-Chno="138" GROUP-TITLE="News",Capital Keys
+https://fixture.invalid/live/38.m3u8
+#EXTINF:-1 channel-id="ch-39" tvg-id="ch-39" tvg-chno="139" tvg-name="Long Address" tvg-logo="https://fixture.invalid/logo/39xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.png" group-title="News",Long Address
+https://fixture.invalid/live/39.m3u8
+#EXTGRP:Fallback Group
+#EXTINF:-1 tvg-id="ch-40" tvg-chno="140",Grouped By Directive
+https://fixture.invalid/live/40.m3u8
+#EXTINF:-1 tvg-id="ch-41" tvg-chno="141" group-title="News",Own Group Wins
+https://fixture.invalid/live/41.m3u8
+#EXTINF:-1 tvg-id="ch-42" tvg-chno="142" group-title="News",Larkspur Documentary Showcase With A Very Long Running Title East
+https://fixture.invalid/live/42.m3u8
+#EXTINF:-1 channel-id="ch-01" tvg-id="ch-01" tvg-chno="101" tvg-name="Alder News" tvg-logo="https://fixture.invalid/logo/01.png" group-title="Local",Alder News
+https://fixture.invalid/live/01.m3u8

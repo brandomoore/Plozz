@@ -150,6 +150,111 @@ final class LiveChannelControlsAppearanceTests: XCTestCase {
         }
     }
 
+    func testFailedBadgeMovesFollowTheDrawnOrder() {
+        typealias Nav = LiveChannelTransportNavigation
+        let drawn = Nav.badges(goLive: true, subtitles: true, audio: true, more: true)
+        XCTAssertEqual(drawn, [.goLive, .subtitles, .audio, .playback])
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .playback, availableBadges: drawn, direction: .left), .audio)
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .audio, availableBadges: drawn, direction: .right), .playback)
+        XCTAssertEqual(
+            Nav.badges(goLive: false, subtitles: true, audio: true, more: true).first, .subtitles
+        )
+    }
+
+    /// Regression: moving left from Subtitles must reach Audio (and moving across all transport badges
+    /// must work in both LTR and RTL, with Down returning to the timeline).
+    func testLiveChannelTransportRecoversHorizontalAndDownBadgeNavigation() {
+        typealias Nav = LiveChannelTransportNavigation
+        let standard: [LiveChannelControl] = [.audio, .subtitles, .playback]
+
+        // Exact reported bug: Subtitles -> Left -> Audio
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .subtitles, availableBadges: standard, direction: .left), .audio)
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .subtitles, availableBadges: standard, direction: .right), .playback)
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .playback, availableBadges: standard, direction: .left), .subtitles)
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .audio, availableBadges: standard, direction: .right), .subtitles)
+        XCTAssertNil(Nav.recoverBadgeMove(from: .audio, availableBadges: standard, direction: .left))
+        XCTAssertNil(Nav.recoverBadgeMove(from: .playback, availableBadges: standard, direction: .right))
+
+        // With Jump to Live button present
+        let withGoLive: [LiveChannelControl] = [.goLive, .audio, .subtitles, .playback]
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .audio, availableBadges: withGoLive, direction: .left), .goLive)
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .goLive, availableBadges: withGoLive, direction: .right), .audio)
+        XCTAssertNil(Nav.recoverBadgeMove(from: .goLive, availableBadges: withGoLive, direction: .left))
+
+        // Partial badges (e.g. no subtitles)
+        let audioAndMore: [LiveChannelControl] = [.audio, .playback]
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .playback, availableBadges: audioAndMore, direction: .left), .audio)
+        XCTAssertEqual(Nav.recoverBadgeMove(from: .audio, availableBadges: audioAndMore, direction: .right), .playback)
+
+        // Down from any badge returns to the timeline; Up stays put
+        for badge in withGoLive {
+            XCTAssertEqual(Nav.recoverBadgeMove(from: badge, availableBadges: withGoLive, direction: .down), .timeline)
+            XCTAssertNil(Nav.recoverBadgeMove(from: badge, availableBadges: withGoLive, direction: .up))
+        }
+
+        // Right-to-left mirrors horizontal direction
+        XCTAssertEqual(
+            Nav.recoverBadgeMove(from: .subtitles, availableBadges: standard, direction: .right, isRightToLeft: true),
+            .audio
+        )
+        XCTAssertEqual(
+            Nav.recoverBadgeMove(from: .subtitles, availableBadges: standard, direction: .left, isRightToLeft: true),
+            .playback
+        )
+    }
+
+    /// Regression: moving right from Info must reach On Now and Guide (and back left across tabs).
+    func testLiveChannelTransportRecoversHorizontalTabNavigation() {
+        typealias Nav = LiveChannelTransportNavigation
+        let allTabs: [LiveChannelCardTab] = [.info, .onNow, .guide]
+
+        // Exact reported bug: Info -> Right -> On Now -> Right -> Guide
+        XCTAssertEqual(Nav.recoverTabMove(from: .info, availableTabs: allTabs, direction: .right), .onNow)
+        XCTAssertEqual(Nav.recoverTabMove(from: .onNow, availableTabs: allTabs, direction: .right), .guide)
+        XCTAssertNil(Nav.recoverTabMove(from: .guide, availableTabs: allTabs, direction: .right))
+
+        // Reverse direction
+        XCTAssertEqual(Nav.recoverTabMove(from: .guide, availableTabs: allTabs, direction: .left), .onNow)
+        XCTAssertEqual(Nav.recoverTabMove(from: .onNow, availableTabs: allTabs, direction: .left), .info)
+        XCTAssertNil(Nav.recoverTabMove(from: .info, availableTabs: allTabs, direction: .left))
+
+        // Without Guide tab
+        let withoutGuide: [LiveChannelCardTab] = [.info, .onNow]
+        XCTAssertEqual(Nav.recoverTabMove(from: .info, availableTabs: withoutGuide, direction: .right), .onNow)
+        XCTAssertNil(Nav.recoverTabMove(from: .onNow, availableTabs: withoutGuide, direction: .right))
+
+        // Vertical directions are not horizontal tab moves
+        XCTAssertNil(Nav.recoverTabMove(from: .info, availableTabs: allTabs, direction: .up))
+        XCTAssertNil(Nav.recoverTabMove(from: .info, availableTabs: allTabs, direction: .down))
+
+        // Right-to-left mirrors horizontal direction
+        XCTAssertEqual(
+            Nav.recoverTabMove(from: .info, availableTabs: allTabs, direction: .left, isRightToLeft: true),
+            .onNow
+        )
+        XCTAssertEqual(
+            Nav.recoverTabMove(from: .onNow, availableTabs: allTabs, direction: .left, isRightToLeft: true),
+            .guide
+        )
+        XCTAssertEqual(
+            Nav.recoverTabMove(from: .guide, availableTabs: allTabs, direction: .right, isRightToLeft: true),
+            .onNow
+        )
+    }
+
+    func testMenuReturnLockOnlyBlocksSiblingsWhileMenuReturnIsPending() {
+        typealias Nav = LiveChannelTransportNavigation
+        let controls: [LiveChannelControl] = [.goLive, .audio, .subtitles, .playback, .timeline, .cardTab(.info)]
+
+        for control in controls {
+            XCTAssertEqual(
+                Nav.menuReturnLocksOut(control, returningMenu: .subtitles),
+                control != .subtitles
+            )
+            XCTAssertFalse(Nav.menuReturnLocksOut(control, returningMenu: nil))
+        }
+    }
+
     private func render(title: String, focused: Bool?) throws -> CGImage {
         let button = Button {} label: {
             Text(title).font(.system(size: 26, weight: .semibold))

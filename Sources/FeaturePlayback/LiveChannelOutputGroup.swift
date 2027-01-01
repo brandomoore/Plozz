@@ -1,5 +1,10 @@
 #if canImport(AVFoundation)
+import CoreModels
 import Foundation
+
+public enum LiveChannelOutputUnregister {
+    @TaskLocal public static var isUnregistering = false
+}
 
 @MainActor
 public final class LiveChannelOutputGroup {
@@ -8,8 +13,13 @@ public final class LiveChannelOutputGroup {
     private var displayOwnerID: UUID?
     private var displayRequests: Set<UUID> = []
     private var fastJoinDisallowed: Set<UUID> = []
+    private var bufferAdaptations: [UUID: LiveBufferAdaptationScope] = [:]
+    private var displayModeResetTask: Task<Void, Never>?
+    let displayMode: LiveTVDisplayModeController
 
-    public init() {}
+    public init() { displayMode = LiveTVDisplayModeController() }
+
+    init(displayMode: LiveTVDisplayModeController) { self.displayMode = displayMode }
 
     public func register(
         _ engine: any LiveChannelEngine, id: UUID, audible: Bool,
@@ -29,6 +39,7 @@ public final class LiveChannelOutputGroup {
             allowsFastJoin: allowsFastJoin
         ))
         engines[id] = engine
+        displayModeResetTask?.cancel()
         if allowsDisplayMatching { displayRequests.insert(id) }
         else { displayRequests.remove(id) }
         reconcileDisplayOwner(preferred: id)
@@ -57,7 +68,6 @@ public final class LiveChannelOutputGroup {
             audibleID = nil
             applyPolicies()
         }
-
     }
 
     func setFastJoinAllowed(_ allowed: Bool, id: UUID, engine: any LiveChannelEngine) {
@@ -67,7 +77,15 @@ public final class LiveChannelOutputGroup {
         applyPolicies()
     }
 
-    /// Unregister before stopping the engine so only the last stop resets shared output.
+    public func setBufferAdaptation(_ scope: LiveBufferAdaptationScope?, id: UUID) {
+        if let scope { bufferAdaptations[id] = scope }
+        else { bufferAdaptations.removeValue(forKey: id) }
+    }
+
+    public func adaptiveCushionSeconds(for id: UUID) -> TimeInterval? {
+        bufferAdaptations[id]?.targetSeconds()
+    }
+
     public func unregister(_ id: UUID, engine expectedEngine: (any LiveChannelEngine)? = nil) {
         guard let engine = engines[id],
               expectedEngine == nil || expectedEngine === engine else { return }
@@ -75,15 +93,28 @@ public final class LiveChannelOutputGroup {
         engines.removeValue(forKey: id)
         displayRequests.remove(id)
         fastJoinDisallowed.remove(id)
+        bufferAdaptations.removeValue(forKey: id)
         if audibleID == id { audibleID = nil }
         reconcileDisplayOwner()
-        engine.configureLiveOutput(.init(
-            isAudible: false,
-            sharesAudioSession: !engines.isEmpty,
-            suppressesDisplayMatching: !engines.isEmpty || !ownedDisplay,
-            allowsFastJoin: false
-        ))
+        LiveChannelOutputUnregister.$isUnregistering.withValue(true) {
+            engine.configureLiveOutput(.init(
+                isAudible: false,
+                sharesAudioSession: !engines.isEmpty,
+                suppressesDisplayMatching: !engines.isEmpty || !ownedDisplay,
+                allowsFastJoin: false
+            ))
+        }
         applyPolicies()
+        if engines.isEmpty { scheduleDisplayModeReset() }
+    }
+
+    private func scheduleDisplayModeReset() {
+        displayModeResetTask?.cancel()
+        displayModeResetTask = Task { @MainActor [weak self, displayMode] in
+            try? await LiveTVTimer.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, self?.engines.isEmpty ?? true else { return }
+            displayMode.reset()
+        }
     }
 
     private func reconcileDisplayOwner(preferred: UUID? = nil) {

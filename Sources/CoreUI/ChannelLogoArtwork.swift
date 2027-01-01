@@ -3,6 +3,12 @@ import CoreModels
 import SwiftUI
 import UIKit
 
+public enum ChannelLogoStyle: Equatable, Sendable {
+    case plate
+    case bare(qualityBadge: String? = nil)
+    case panelLeading(qualityBadge: String? = nil)
+}
+
 public struct ChannelLogoArtwork: View {
     private let name: String
     private let logoURL: URL?
@@ -13,7 +19,13 @@ public struct ChannelLogoArtwork: View {
     private let usesControlBackground: Bool
     private let plozzChannelID: String?
     private let plozzChannelMood: LibraryChannelArtworkMood?
+    private let style: ChannelLogoStyle
+    private let logoNeedsDarkBackground: Bool
+    private let placeholderScreeningKey: String?
+    private let regionLabel: String?
+    private let preparedArtworkCache: ThemedChannelLogoArtworkCache?
     @State private var loaded: LoadedLogo?
+    @State private var screenedOut: URL?
     @Environment(\.themePalette) private var palette
 
     public init(
@@ -25,8 +37,16 @@ public struct ChannelLogoArtwork: View {
         horizontalArtworkInset: CGFloat? = nil,
         plozzChannelID: String? = nil,
         plozzChannelMood: LibraryChannelArtworkMood? = nil,
-        usesControlBackground: Bool = false
+        usesControlBackground: Bool = false,
+        style: ChannelLogoStyle = .plate,
+        logoNeedsDarkBackground: Bool = false,
+        placeholderScreeningKey: String? = nil,
+        regionLabel: String? = nil,
+        preparedArtworkCache: ThemedChannelLogoArtworkCache? = nil
     ) {
+        self.preparedArtworkCache = preparedArtworkCache
+        self.placeholderScreeningKey = placeholderScreeningKey
+        self.regionLabel = regionLabel
         self.name = name
         self.logoURL = logoURL
         self.size = size
@@ -36,9 +56,17 @@ public struct ChannelLogoArtwork: View {
         self.usesControlBackground = usesControlBackground
         self.plozzChannelID = plozzChannelID
         self.plozzChannelMood = plozzChannelMood
+        self.style = style
+        self.logoNeedsDarkBackground = logoNeedsDarkBackground
+    }
+
+    private var isScreenedOut: Bool {
+        guard placeholderScreeningKey != nil, let logoURL else { return false }
+        return screenedOut == logoURL || ChannelLogoPlaceholderGate.isKnownPlaceholder(logoURL)
     }
 
     private var current: LoadedLogo? {
+        if isScreenedOut { return nil }
         if let loaded, loaded.url == logoURL { return loaded }
         guard let logoURL,
               let cached = HeroLogoMemo.value(for: HeroLogoMemo.key(for: [.remote(logoURL)])) else {
@@ -47,7 +75,31 @@ public struct ChannelLogoArtwork: View {
         return LoadedLogo(url: logoURL, processed: cached)
     }
 
+    private var bareStyle: (badge: String?, leading: Bool)? {
+        switch style {
+        case let .bare(badge): (badge, false)
+        case let .panelLeading(badge): (badge, true)
+        case .plate: nil
+        }
+    }
+
     public var body: some View {
+        if let logoURL, plozzChannelID == nil, bareStyle != nil || preparedArtworkCache != nil {
+            BareChannelLogo(
+                name: name, logoURL: logoURL, size: size, cornerRadius: cornerRadius,
+                artworkInset: artworkInset, qualityBadge: bareStyle?.badge,
+                providerRequestsDarkBackground: logoNeedsDarkBackground,
+                placeholderScreeningKey: placeholderScreeningKey,
+                isPanelLeading: bareStyle?.leading ?? false,
+                regionLabel: regionLabel,
+                preparedArtworkCache: preparedArtworkCache
+            )
+        } else {
+            plateBody
+        }
+    }
+
+    private var plateBody: some View {
         Group {
             if plozzChannelID != nil, logoURL == nil {
                 PlozzChannelWordmark(
@@ -72,6 +124,11 @@ public struct ChannelLogoArtwork: View {
                 loaded = nil
                 return
             }
+            if let key = placeholderScreeningKey, await ChannelLogoPlaceholderGate.shared.rejects(url: logoURL, brandKey: key) {
+                screenedOut = logoURL
+                loaded = nil
+                return
+            }
             let prepared = await HeroLogoPipeline.shared.preparedLogo(for: .remote(logoURL))
             guard !Task.isCancelled else { return }
             loaded = prepared.map {
@@ -93,6 +150,226 @@ public struct ChannelLogoArtwork: View {
             image = processed.image
             tone = processed.tone
         }
+    }
+}
+
+struct BareChannelLogo: View {
+    let name: String
+    let logoURL: URL
+    let size: CGSize
+    let cornerRadius: CGFloat
+    let artworkInset: CGFloat
+    let qualityBadge: String?
+    let providerRequestsDarkBackground: Bool
+    var placeholderScreeningKey: String? = nil
+    var isPanelLeading = false
+    var regionLabel: String? = nil
+    var preparedArtworkCache: ThemedChannelLogoArtworkCache? = nil
+    @State private var loaded: Loaded?
+    @State private var failedURL: URL?
+    @Environment(\.themePalette) private var palette
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private struct LoadID: Hashable {
+        let url: URL
+        let theme: ChannelLogoExtraction.Theme
+    }
+
+    private struct Loaded {
+        let url: URL
+        let theme: ChannelLogoExtraction.Theme
+        let prepared: ChannelLogoExtraction.Prepared
+    }
+
+    private var theme: ChannelLogoExtraction.Theme { palette.isLight ? .light : .dark }
+
+    private var isScreenedOut: Bool {
+        placeholderScreeningKey != nil && (failedURL == logoURL || ChannelLogoPlaceholderGate.isKnownPlaceholder(logoURL))
+    }
+
+    private var current: ChannelLogoExtraction.Prepared? {
+        if isScreenedOut { return nil }
+        if let preparedArtworkCache {
+            return preparedArtworkCache.prepared(
+                for: ThemedChannelLogoIdentity(url: logoURL, providerRequestsDarkBackground: providerRequestsDarkBackground),
+                theme: theme)
+        }
+        if let loaded, loaded.url == logoURL, loaded.theme == theme { return loaded.prepared }
+        return ChannelLogoExtractionLoader.cached(
+            url: logoURL, providerRequestsDarkBackground: providerRequestsDarkBackground, theme: theme
+        )
+    }
+
+    var body: some View {
+        if preparedArtworkCache != nil {
+            content.accessibilityHidden(true)
+        } else {
+            content
+                .task(id: LoadID(url: logoURL, theme: theme)) { await load() }
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var content: some View {
+        Group {
+            if let prepared = current, prepared.needsTextFallback, !name.isEmpty {
+                nameMark
+            } else if let prepared = current, isPanelLeading {
+                let aspect = Self.drawnAspect(of: prepared.image, fallback: prepared.aspect)
+                let fitted = ChannelLogoExtraction.fittedSize(aspect: aspect, in: size, areaFill: ChannelLogoExtraction.panelAreaFill)
+                ZStack(alignment: .topLeading) {
+                    logo(prepared, size: fitted)
+                    if let qualityBadge {
+                        let badgeFont: CGFloat = 27
+                        QualityBadge(text: qualityBadge, fontSize: badgeFont)
+                            .offset(x: fitted.width, y: -badgeFont * 1.34 * ChannelLogoExtraction.GuideGeometry.badgeRise)
+                    }
+                }
+                .frame(width: fitted.width, height: fitted.height, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let prepared = current, let regionLabel, qualityBadge == nil {
+                labelledLogo(prepared, label: regionLabel)
+            } else if let prepared = current {
+                let geometry = ChannelLogoExtraction.GuideGeometry(cellSize: size)
+                let layout = geometry.layout(
+                    aspect: Self.drawnAspect(of: prepared.image, fallback: prepared.aspect), badge: qualityBadge, inkFill: prepared.inkFill)
+                ZStack(alignment: .topLeading) {
+                    logo(prepared, size: layout.logo.size)
+                        .offset(x: layout.logo.minX, y: layout.logo.minY)
+                    if let qualityBadge, let badge = layout.badge {
+                        QualityBadge(text: qualityBadge, fontSize: geometry.badgeFontSize)
+                            .offset(x: badge.minX, y: badge.minY)
+                    }
+                }
+                .frame(width: geometry.box.width, height: geometry.box.height, alignment: .topLeading)
+                .frame(width: size.width, height: size.height)
+            } else if failedURL == logoURL || isScreenedOut {
+                ChannelLogoPlateContent(
+                    name: name, image: nil,
+                    plate: ChannelLogoPlate(tone: nil, prefersLight: palette.isLight),
+                    size: size, cornerRadius: cornerRadius, artworkInset: artworkInset
+                )
+            } else if !name.isEmpty {
+                nameMark
+            } else {
+                Color.clear.frame(width: size.width, height: size.height)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var nameMark: some View {
+        if isPanelLeading {
+            nameText(in: size, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            let box = ChannelLogoExtraction.GuideGeometry(cellSize: size).box
+            nameText(in: box, alignment: .leading).frame(width: size.width, height: size.height)
+        }
+    }
+
+    private func load() async {
+        if let key = placeholderScreeningKey,
+           await ChannelLogoPlaceholderGate.shared.rejects(url: logoURL, brandKey: key) {
+            loaded = nil
+            failedURL = logoURL
+            return
+        }
+        let prepared = await ChannelLogoExtractionLoader.shared.prepared(
+            url: logoURL, providerRequestsDarkBackground: providerRequestsDarkBackground, theme: theme
+        )
+        guard !Task.isCancelled else { return }
+        if let prepared {
+            loaded = Loaded(url: logoURL, theme: theme, prepared: prepared)
+            failedURL = nil
+        } else {
+            failedURL = logoURL
+        }
+    }
+
+    private func labelledLogo(
+        _ prepared: ChannelLogoExtraction.Prepared,
+        label: String // l10n:content — station region, measured and drawn verbatim.
+    ) -> some View {
+        let box = ChannelLogoExtraction.GuideGeometry(cellSize: size).box
+        let layout = ChannelLogoExtraction.labelledLayout(
+            aspect: Self.drawnAspect(of: prepared.image, fallback: prepared.aspect), inkFill: prepared.inkFill, box: box, cell: size
+        ) { ChannelLogoExtraction.labelInk(label, font: $0) }
+        let font = UIFont.systemFont(ofSize: layout.fontSize, weight: .medium)
+        let colour = ChannelLogoExtraction.RegionLabelStyle.colour(for: theme)
+        return ZStack(alignment: .topLeading) {
+            logo(prepared, size: layout.logo.size)
+                .offset(x: layout.logo.minX, y: layout.logo.minY)
+            Text(verbatim: label)
+                .font(Font(font))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(Color(red: colour.rgb.0 / 255, green: colour.rgb.1 / 255, blue: colour.rgb.2 / 255).opacity(colour.opacity))
+                .frame(width: size.width, height: font.lineHeight, alignment: .center)
+                .offset(x: layout.inkShiftX, y: layout.baseline - font.ascender)
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    static func drawnAspect(of image: UIImage, fallback: Double) -> Double {
+        guard image.size.width > 0, image.size.height > 0 else { return fallback }
+        return Double(image.size.width / image.size.height)
+    }
+
+    @ViewBuilder
+    private func logo(_ prepared: ChannelLogoExtraction.Prepared, size: CGSize) -> some View {
+        if prepared.isDark {
+            Image(uiImage: prepared.image)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size.width, height: size.height)
+                .foregroundStyle(.white.opacity(0.9))
+        } else {
+            Image(uiImage: prepared.image)
+                .renderingMode(.original)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size.width, height: size.height)
+        }
+    }
+
+    private func nameText(in box: CGSize, alignment: Alignment) -> some View {
+        let fontSize = box.height * 0.36
+        let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let layout = ChannelLogoExtraction.nameLayout(name, maxWidth: box.width) {
+            ($0 as NSString).size(withAttributes: [.font: font]).width
+        }
+        return VStack(spacing: 0) {
+            ForEach(Array(layout.lines.enumerated()), id: \.offset) { index, line in
+                Text(line)
+                    .font(PlozzTypography.font(size: fontSize * layout.scale, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .allowsTightening(index == layout.lines.count - 1 ? false : true)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(palette.isLight ? Color(white: 0.1) : Color.white)
+        .frame(width: box.width, height: box.height, alignment: .center)
+    }
+}
+
+public struct QualityBadge: View {
+    let text: String
+    let fontSize: CGFloat
+
+    public init(text: String, fontSize: CGFloat) {
+        self.text = text
+        self.fontSize = fontSize
+    }
+
+    public var body: some View {
+        MediaBadgeChip(badge: .channelTag(text), adjacentSpacing: 0)
+            .environment(\.mediaBadgeScale, fontSize / 15)
+            .environment(\.metadataTextScale, 1)
+            .fixedSize()
+            .allowsHitTesting(false)
     }
 }
 
@@ -210,7 +487,7 @@ struct ChannelLogoPlateContent: View {
                 }
             } else {
                 Text(name)
-                    .font(.system(size: size.height * 0.22, weight: .semibold))
+                    .font(PlozzTypography.font(size: size.height * 0.22, weight: .semibold))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)

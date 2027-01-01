@@ -145,6 +145,7 @@ struct LiveTVSourcesRuntimeHost<Content: View>: View {
                 cache: cache,
                 loader: LiveTVCatalogStorage.loader(profileID: profileID, namespace: namespace),
                 preferencesStore: LiveTVPreferencesStore(namespace: namespace),
+                favoriteFilterStore: LiveTVFavoriteFilterStore(namespace: namespace),
                 scanCoordinator: LiveTVChannelScanCoordinator(
                     store: LiveTVChannelHealthStore(namespace: profileID)
                 ),
@@ -159,6 +160,12 @@ struct LiveTVSourcesRuntimeHost<Content: View>: View {
                           !accounts.activeProfileAwaitsIdentity
                     else { return nil }
                     return LiveTVSourceApprovalContext(profiles: profiles)
+                },
+                includesAdult: { [profiles, profileID, namespace, isProfileAuthorized] in
+                    guard isProfileAuthorized(), profiles.activeProfileID == profileID,
+                          profiles.activeNamespace == namespace,
+                          let saved = try? LiveTVLineupStore(namespace: namespace).load() else { return false }
+                    return saved.lineup.allowing(LiveTVAdultAccess(profiles: profiles)).includesAdult
                 },
                 accountAuthorizationID: { [accounts] in accounts.liveTVAuthorizationID },
                 serverProviderResolver: { [accounts] id in accounts.liveTVProviderResolver()(id) },

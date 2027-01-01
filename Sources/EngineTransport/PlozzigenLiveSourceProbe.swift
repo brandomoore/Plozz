@@ -62,11 +62,16 @@ package final class PlozzigenLiveSourceProbe: Sendable {
     private typealias RequestTask = Task<(URLSession.AsyncBytes, URLResponse), Error>
     private struct Lifecycle {
         var closed = false
+        var invalidated = false
         var starting: [UUID: RequestTask] = [:]
+        var finishWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     }
-    private let lifecycle = OSAllocatedUnfairLock(initialState: Lifecycle())
+    private let lifecycle: OSAllocatedUnfairLock<Lifecycle>
     private let requestBytes: RequestBytes
     package static let maximumBytes = 1_024
+
+    package var isInvalidated: Bool { lifecycle.withLock(\.invalidated) }
+    package var pendingFinishWaiterCount: Int { lifecycle.withLock { $0.finishWaiters.count } }
 
     package init(configuration: URLSessionConfiguration = .ephemeral, requestBytes: RequestBytes? = nil) {
         configuration.urlCache = nil
@@ -76,7 +81,9 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 15
-        session = OfflineNetworkSession.make(configuration: configuration)
+        let lifecycle = OSAllocatedUnfairLock(initialState: Lifecycle())
+        self.lifecycle = lifecycle
+        session = OfflineNetworkSession.make(configuration: configuration, delegate: SessionEnd(lifecycle))
         self.requestBytes = requestBytes ?? { session, request in
             try await session.bytes(for: request, delegate: Redirects())
         }
@@ -91,6 +98,27 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         }
         for task in shutdown.tasks { task.cancel() }
         if shutdown.invalidate { session.invalidateAndCancel() }
+    }
+
+    package func finish() async {
+        cancel()
+        guard !Task.isCancelled else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let resumeImmediately = lifecycle.withLock { state -> Bool in
+                    if state.invalidated || Task.isCancelled { return true }
+                    state.finishWaiters[id] = continuation
+                    return false
+                }
+                if resumeImmediately { continuation.resume() }
+            }
+        } onCancel: {
+            let continuation = lifecycle.withLock { state in
+                state.finishWaiters.removeValue(forKey: id)
+            }
+            continuation?.resume()
+        }
     }
 
     private func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
@@ -374,6 +402,20 @@ package final class PlozzigenLiveSourceProbe: Sendable {
             let delay = response.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
             throw AppError.rateLimited(retryAfter: delay.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil })
         default: throw AppError.invalidResponse
+        }
+    }
+
+    private final class SessionEnd: NSObject, URLSessionDelegate, Sendable {
+        private let lifecycle: OSAllocatedUnfairLock<Lifecycle>
+        init(_ lifecycle: OSAllocatedUnfairLock<Lifecycle>) { self.lifecycle = lifecycle }
+        func urlSession(_: URLSession, didBecomeInvalidWithError _: (any Error)?) {
+            let waiters = lifecycle.withLock { state -> [CheckedContinuation<Void, Never>] in
+                state.invalidated = true
+                let continuations = Array(state.finishWaiters.values)
+                state.finishWaiters.removeAll()
+                return continuations
+            }
+            for continuation in waiters { continuation.resume() }
         }
     }
 

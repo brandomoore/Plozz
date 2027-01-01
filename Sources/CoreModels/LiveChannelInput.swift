@@ -24,6 +24,14 @@ public enum LiveChannelInput: Equatable, Sendable, CustomStringConvertible, Cust
 public enum LiveChannelRewindPolicy {
     public static let maximumLocalSeconds: TimeInterval = 30 * 60
 
+    public static var reloadsToRecord: Bool {
+        #if os(tvOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     package static func usesLocalRewind(
         for input: LiveChannelInput, expanded: Bool, multiview: Bool, preference: Bool
     ) -> Bool {

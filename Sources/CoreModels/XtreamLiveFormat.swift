@@ -14,10 +14,12 @@ public enum XtreamLiveFormat: String, CaseIterable, Sendable {
 
 public struct XtreamLiveFormatPreference: Sendable {
     private let key: String
+    private let retiredKey: String
 
     public init(accountID: String, profileID: String) {
         let account = Data(accountID.utf8).base64EncodedString()
-        key = SettingsKey.scoped("com.plozz.iptv.liveFormat.\(account)", namespace: profileID)
+        key = SettingsKey.scoped("com.plozz.iptv.liveFormat.v2.\(account)", namespace: profileID)
+        retiredKey = SettingsKey.scoped("com.plozz.iptv.liveFormat.\(account)", namespace: profileID)
     }
 
     public func load(from defaults: UserDefaults = .standard) throws -> XtreamLiveFormat {
@@ -30,6 +32,7 @@ public struct XtreamLiveFormatPreference: Sendable {
 
     public func save(_ format: XtreamLiveFormat, to defaults: UserDefaults = .standard) throws {
         defaults.set(format.rawValue, forKey: key)
+        defaults.removeObject(forKey: retiredKey)
         guard defaults.string(forKey: key) == format.rawValue else { throw LiveTVPreferencesStoreError.encodingFailed }
     }
 }

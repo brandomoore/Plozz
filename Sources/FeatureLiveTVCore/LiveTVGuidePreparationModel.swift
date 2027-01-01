@@ -65,10 +65,16 @@ public final class LiveTVGuidePreparationModel {
     }
 
     public func start(accountID: String, refresh: Bool = false) {
-        guard tasks[accountID] == nil else { return }
         guard let context = resolver(accountID), context.kind == .iptv else {
             PlozzLog.app.error("Guide preparation rejected outside an authorized IPTV account")
             return
+        }
+        if let existingTask = tasks[accountID] {
+            guard authorizations[accountID] != context.authorizationID else { return }
+            existingTask.cancel()
+            tasks[accountID] = nil
+            requests[accountID] = nil
+            authorizations[accountID] = nil
         }
         let request = UUID()
         requests[accountID] = request
@@ -166,7 +172,7 @@ public final class LiveTVGuidePreparationModel {
                 statuses[id]?.phase = .notConfigured
                 return
             }
-            if refresh { await context.provider.invalidateLiveTVGuideCache() }
+            if refresh || LiveTVGuideSnapshotWriter.takesForcedReimport() { await context.provider.invalidateLiveTVGuideCache() }
             try Task.checkCancellation()
             guard isCurrent(context, request: request) else { return }
             let catalog = try await discovery.lineup(from: context.provider)

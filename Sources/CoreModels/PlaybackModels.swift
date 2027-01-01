@@ -212,29 +212,35 @@ public struct MediaSourceMetadata: Hashable, Sendable, Codable {
     public var fileSizeBytes: Int64?
     public var fileName: String?
     public var sourceRevision: String?
+    public var bitrate: Int?
     public var video: VideoStream?
     public var audio: AudioStream?
     public var subtitle: SubtitleStream?
     public var audioLanguages: [String]?
+    public var declaredResolution: String?
 
     public init(
         container: String? = nil,
         fileSizeBytes: Int64? = nil,
         fileName: String? = nil,
         sourceRevision: String? = nil,
+        bitrate: Int? = nil,
         video: VideoStream? = nil,
         audio: AudioStream? = nil,
         subtitle: SubtitleStream? = nil,
-        audioLanguages: [String]? = nil
+        audioLanguages: [String]? = nil,
+        declaredResolution: String? = nil
     ) {
         self.container = container
         self.fileSizeBytes = fileSizeBytes
         self.fileName = fileName
         self.sourceRevision = sourceRevision
+        self.bitrate = bitrate
         self.video = video
         self.audio = audio
         self.subtitle = subtitle
         self.audioLanguages = audioLanguages?.isEmpty == false ? audioLanguages : nil
+        self.declaredResolution = declaredResolution
     }
 
     public var isEmpty: Bool {
@@ -242,10 +248,12 @@ public struct MediaSourceMetadata: Hashable, Sendable, Codable {
             && fileSizeBytes == nil
             && fileName == nil
             && sourceRevision == nil
+            && bitrate == nil
             && video == nil
             && audio == nil
             && subtitle == nil
             && audioLanguages?.isEmpty != false
+            && declaredResolution == nil
     }
 }
 

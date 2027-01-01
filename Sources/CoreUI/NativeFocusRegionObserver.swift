@@ -1,4 +1,4 @@
-#if os(tvOS)
+#if os(tvOS) || os(iOS)
 import SwiftUI
 import UIKit
 import CoreNetworking
@@ -137,9 +137,9 @@ public enum NativeFocusRegion {
         return frame
     }
 }
+#endif
 
-/// Native menus can gain UIKit focus before SwiftUI updates FocusState. Only a real handoff counts
-/// as leaving the region.
+#if os(tvOS)
 public struct NativeFocusRegionObserver: UIViewRepresentable {
     private let isEnabled: Bool
     private let ignoresPresentedFocus: Bool

@@ -1071,7 +1071,7 @@ actor HeroLogoPipeline {
 }
 
 private extension UIImage {
-    func preparedAsHeroLogo() -> PreparedLogo? {
+    internal func preparedAsHeroLogo() -> PreparedLogo? {
         guard let cg = cgImage, cg.width > 0, cg.height > 0 else {
             return PreparedLogo(image: self, luminance: 0.0)
         }
