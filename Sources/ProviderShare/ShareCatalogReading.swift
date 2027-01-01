@@ -5,6 +5,7 @@ import MediaTransportCore
 public protocol ShareCatalogReading: Sendable {
     func hasCompletePlayableInventory() async -> Bool
     func libraryCounts() async -> (movies: Int, tvSeries: Int, animeSeries: Int)
+    func populatedLibraries() async -> Set<CatalogLibrary>
 
     func latest(limit: Int) async -> [MediaItem]
 
@@ -73,6 +74,15 @@ public protocol ShareCatalogReading: Sendable {
 extension ShareCatalogStore: ShareCatalogReading {}
 
 public extension ShareCatalogReading {
+    func populatedLibraries() async -> Set<CatalogLibrary> {
+        let counts = await libraryCounts()
+        var result = Set<CatalogLibrary>()
+        if counts.movies > 0 { result.insert(.movies) }
+        if counts.tvSeries > 0 { result.insert(.tv) }
+        if counts.animeSeries > 0 { result.insert(.anime) }
+        return result
+    }
+
     func hasCompletePlayableInventory() async -> Bool { false }
     func movieStudios(matching query: String) async throws -> [LibraryStudio] { [] }
     func studioMovies(_ studio: LibraryStudio, page: PageRequest) async throws -> MediaPage {

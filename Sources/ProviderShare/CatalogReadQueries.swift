@@ -42,6 +42,20 @@ struct CatalogReadQueries {
         return (movies, tv, anime)
     }
 
+    func populatedLibraries() -> Set<CatalogLibrary> {
+        var result = Set<CatalogLibrary>()
+        query("""
+        SELECT EXISTS(SELECT 1 FROM assets WHERE library='movies' AND kind='movie'),
+               EXISTS(SELECT 1 FROM assets WHERE library='tv' AND kind='episode' AND series_key IS NOT NULL),
+               EXISTS(SELECT 1 FROM assets WHERE library='anime' AND kind='episode' AND series_key IS NOT NULL);
+        """) { stmt in
+            if sqlite3_column_int(stmt, 0) != 0 { result.insert(.movies) }
+            if sqlite3_column_int(stmt, 1) != 0 { result.insert(.tv) }
+            if sqlite3_column_int(stmt, 2) != 0 { result.insert(.anime) }
+        }
+        return result
+    }
+
     func catalogSummary() -> String {  // l10n:content — developer-facing diagnostic, never shown in UI
         guard db != nil else { return "catalog unavailable" }
         var parts: [String] = []
@@ -111,18 +125,7 @@ struct CatalogReadQueries {
         var out: [(bucket: Int64, mtime: Double, item: MediaItem)] = []
         var movieRepresentatives: [String: String] = [:]
 
-        query("""
-        SELECT
-          CASE WHEN MIN(COALESCE(movie_group_key, movie_key)) IS NOT NULL
-               THEN 'movie:' || MIN(COALESCE(movie_group_key, movie_key))
-               ELSE 'f:' || MIN(rel_path) END AS logical_id,
-          MIN(title), MAX(year),
-          CAST(MIN(first_seen_at) / \(Self.discoveryBucketSeconds) AS INTEGER) AS bucket,
-          MAX(modified_at) AS mtime, MIN(first_seen_at), 'f:' || MIN(rel_path)
-        FROM assets WHERE library='movies' AND kind='movie'
-        GROUP BY COALESCE(movie_group_key, movie_key, rel_path)
-        ORDER BY bucket DESC, mtime DESC, logical_id ASC LIMIT ?;
-        """, bind: { sqlite3_bind_int64($0, 1, libraries.contains(.movies) ? Int64(limit) : 0) }) { stmt in
+        func appendMovie(_ stmt: OpaquePointer?) {
             let item = MediaItem(
                 id: self.columnText(stmt, 0) ?? "",
                 title: self.columnText(stmt, 1) ?? "",
@@ -133,6 +136,46 @@ struct CatalogReadQueries {
             )
             movieRepresentatives[item.id] = self.columnText(stmt, 6)
             out.append((sqlite3_column_int64(stmt, 3), self.columnDouble(stmt, 4), item))
+        }
+
+        var needsGrouping = libraries.contains(.movies)
+        if needsGrouping, normalizedMetadataReady, limit <= Self.browseHydrationBatchSize {
+            var multipleVersions = false
+            let read = connection.cancellableRead("""
+            SELECT \(CatalogConnection.searchMovieID) AS logical_id, title, year,
+                   CAST(first_seen_at / \(Self.discoveryBucketSeconds) AS INTEGER) AS bucket,
+                   modified_at, first_seen_at, 'f:' || rel_path,
+                   EXISTS(SELECT 1 FROM assets b INDEXED BY idx_assets_movie_logical_sort
+                          WHERE b.library='movies' AND b.kind='movie'
+                            AND COALESCE(b.movie_group_key, b.movie_key, b.rel_path)
+                              = COALESCE(a.movie_group_key, a.movie_key, a.rel_path)
+                            AND b.rel_path <> a.rel_path)
+            FROM assets a INDEXED BY idx_assets_recent_movies WHERE library='movies' AND kind='movie'
+            ORDER BY bucket DESC, modified_at DESC, logical_id ASC LIMIT ?;
+            """, bind: { sqlite3_bind_int64($0, 1, Int64(limit)) }) { stmt in
+                multipleVersions = sqlite3_column_int(stmt, 7) != 0
+                guard !multipleVersions else { return false }
+                appendMovie(stmt)
+                return true
+            }
+            guard !Task.isCancelled else { return [] }
+            needsGrouping = !read || multipleVersions
+        }
+        if needsGrouping {
+            out.removeAll(keepingCapacity: true)
+            movieRepresentatives.removeAll(keepingCapacity: true)
+            query("""
+            SELECT
+              CASE WHEN MIN(COALESCE(movie_group_key, movie_key)) IS NOT NULL
+                   THEN 'movie:' || MIN(COALESCE(movie_group_key, movie_key))
+                   ELSE 'f:' || MIN(rel_path) END AS logical_id,
+              MIN(title), MAX(year),
+              CAST(MIN(first_seen_at) / \(Self.discoveryBucketSeconds) AS INTEGER) AS bucket,
+              MAX(modified_at) AS mtime, MIN(first_seen_at), 'f:' || MIN(rel_path)
+            FROM assets WHERE library='movies' AND kind='movie'
+            GROUP BY COALESCE(movie_group_key, movie_key, rel_path)
+            ORDER BY bucket DESC, mtime DESC, logical_id ASC LIMIT ?;
+            """, bind: { sqlite3_bind_int64($0, 1, Int64(limit)) }, row: appendMovie)
         }
 
         query("""

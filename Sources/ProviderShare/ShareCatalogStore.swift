@@ -127,7 +127,9 @@ actor ShareCatalogStore {
         if becameReady {
             normalizedMetadataReady = true
             repairAllLocalMetadataProjections()
-            repairFilenameProviderIDs()
+            if !connection.hasMetaFlag(CatalogConnection.filenameProjection) {
+                repairFilenameProviderIDs()
+            }
         }
         emitCatalogDiagnosticsOnce()
     }
@@ -2051,6 +2053,7 @@ actor ShareCatalogStore {
                 sourceRevision: self.columnText(stmt, 1)
             ))
         }
+        guard !parsedSidecars.isEmpty || !storedValues.isEmpty else { return }
         var currentLocalVersions: [String: Int] = [:]
         query("""
         SELECT item_id, local_version FROM metadata_enrichment_state
@@ -2234,25 +2237,27 @@ actor ShareCatalogStore {
         var materialized: [String: [String: String]] = [:]
         struct MovieRow { var relPath: String; var groupKey: String; var explicitJSON: String? }
         var movieRows: [MovieRow] = []
-        query("""
+        guard connection.cancellableRead("""
         SELECT rel_path, COALESCE(movie_group_key, movie_key, rel_path), explicit_ids_json
         FROM assets WHERE library='movies' AND kind='movie' AND explicit_ids_json IS NOT NULL;
-        """) { stmt in
-            guard let relPath = self.columnText(stmt, 0), let group = self.columnText(stmt, 1) else { return }
+        """, bind: { _ in }, continueAfterRow: { stmt in
+            guard let relPath = self.columnText(stmt, 0), let group = self.columnText(stmt, 1) else { return true }
             movieRows.append(MovieRow(relPath: relPath, groupKey: group, explicitJSON: self.columnText(stmt, 2)))
-        }
+            return true
+        }) else { return false }
         let movieRowsByGroup = Dictionary(grouping: movieRows, by: \.groupKey)
         var representatives: [String: String] = [:]
         if !movieRows.isEmpty {
-            query("""
+            guard connection.cancellableRead("""
             SELECT COALESCE(movie_group_key, movie_key), MIN(rel_path) FROM assets
             WHERE library='movies' AND kind='movie'
             GROUP BY COALESCE(movie_group_key, movie_key);
-            """) { stmt in
+            """, bind: { _ in }, continueAfterRow: { stmt in
                 guard let group = self.columnText(stmt, 0),
-                      let path = self.columnText(stmt, 1) else { return }
+                      let path = self.columnText(stmt, 1) else { return true }
                 representatives[group] = path
-            }
+                return true
+            }) else { return false }
         }
         for (groupKey, rows) in movieRowsByGroup {
             let ids = ShareExplicitIDPolicy.unambiguous(
@@ -2265,13 +2270,14 @@ actor ShareCatalogStore {
 
         struct SeriesRow { var seriesKey: String; var explicitJSON: String? }
         var seriesRows: [SeriesRow] = []
-        query("""
+        guard connection.cancellableRead("""
         SELECT series_key, explicit_ids_json FROM assets
         WHERE kind='episode' AND series_key IS NOT NULL AND explicit_ids_json IS NOT NULL;
-        """) { stmt in
-            guard let key = self.columnText(stmt, 0) else { return }
+        """, bind: { _ in }, continueAfterRow: { stmt in
+            guard let key = self.columnText(stmt, 0) else { return true }
             seriesRows.append(SeriesRow(seriesKey: key, explicitJSON: self.columnText(stmt, 1)))
-        }
+            return true
+        }) else { return false }
         for (seriesKey, rows) in Dictionary(grouping: seriesRows, by: \.seriesKey) {
             let ids = ShareExplicitIDPolicy.unambiguous(
                 rows.compactMap { decodeJSON([String: String].self, $0.explicitJSON) }
@@ -2316,7 +2322,7 @@ actor ShareCatalogStore {
         sqlite3_finalize(stmt)
         guard ok else { return false }
         localMetadataPresence.cached = nil
-        return true
+        return exec("INSERT OR REPLACE INTO meta(key,value) VALUES('\(CatalogConnection.filenameProjection)','1');")
     }
 
     // MARK: - Enrichment (scan-time metadata resolution, persisted)
@@ -2535,6 +2541,10 @@ actor ShareCatalogStore {
         await withCatalogRead(unavailable: (0, 0, 0)) {
             readQueries.libraryCounts()
         }
+    }
+
+    func populatedLibraries() async -> Set<CatalogLibrary> {
+        await withCatalogRead(unavailable: []) { readQueries.populatedLibraries() }
     }
 
     func metadataCountPerSource() async -> [MetadataSource: Int] {

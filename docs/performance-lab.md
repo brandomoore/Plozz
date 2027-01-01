@@ -148,7 +148,10 @@ Require all 100 scroll positions and the 12 expected items, accounts, titles
 and posters. `firstRowMicroseconds` and `fullRowMicroseconds` time observation
 of published entries, not image completion or first pixels.
 
-### Many-share scan pressure
+### Share relaunch and scan pressure
+
+`share-home-relaunch` reopens 10,000 tagged movies and checks the resume
+position and 20 ordered Latest cards. It measures provider work, not app launch.
 
 Use `--scenario multi-share-scanning`. Compare `peakListings` and worst cached
 read and main-actor delays against whole-scan time. Lower concurrency can cost
