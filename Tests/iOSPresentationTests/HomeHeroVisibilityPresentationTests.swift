@@ -184,7 +184,13 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
             style: .compactPortrait,
             onPlay: { _ in },
             onOpenDetails: {},
-            heroRequest: nil
+            heroRequest: PlozziOSHeroRequest(
+                cta: .unavailable,
+                isRequesting: false,
+                actingName: nil,
+                onRequest: { _ in },
+                readiness: .unavailable
+            )
         )
         .environment(app)
         try await withWindow(content, sizeClass: .compact) { window in

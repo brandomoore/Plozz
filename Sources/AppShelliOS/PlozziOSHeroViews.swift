@@ -371,6 +371,17 @@ struct PlozziOSHeroRequest {
         if readiness == .ready, seasonAvailability == nil { return .checking }
         return readiness
     }
+
+    var rendersAction: Bool {
+        if actionReadiness == .unavailable { return false }
+        if actionReadiness == .checking { return true }
+        if onOpenSeasonRequests != nil { return true }
+        switch cta {
+        case .play: return false
+        case .unavailable: return onCheckLibrary != nil
+        case .request, .awaitingApproval, .requested, .awaitingRelease, .downloading: return true
+        }
+    }
 }
 
 struct PlozziOSHeroRequestButton: View {
@@ -2069,7 +2080,7 @@ struct PlozziOSHomeHeroForeground: View {
             .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))
             .accessibilityIdentifier("home-hero-play")
             .resumePromptAnchor(id: item.id)
-        } else if heroRequest == nil, let onOpenDetails {
+        } else if heroRequest?.rendersAction != true, let onOpenDetails {
             Button(action: onOpenDetails) {
                 Label("More Info", systemImage: "info.circle")
                     .font(.headline.weight(.semibold))
