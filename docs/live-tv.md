@@ -54,6 +54,11 @@ A failed refresh is neither an empty playlist nor a reason to discard the
 last committed catalog. Its age determines when to refresh, not when to stop
 showing channels.
 
+Live-only M3U imports leave out on-demand titles. An explicit live or radio
+type wins over file and duration hints. IPTV accounts still import movies
+and episodes into their libraries. When channels share a name and filename,
+keep saved channel IDs tied to the same stream across playlist reordering.
+
 Channel import and guide preparation finish independently. Dismissing the
 progress notification does not cancel the import. Scope the account’s XMLTV
 index to the profile, its storage namespace, the account and the credential
@@ -132,6 +137,9 @@ independent streams.
 Stop accepting HTTP work before invalidating the session. A request still
 starting can otherwise race teardown. Playback redirects can lead to a
 different delivery origin. Do not forward account headers there.
+For on-demand file seeks, reuse the redirected address within that playback
+session. If it expires, request a fresh address from the provider. A second
+refusal is a playback error, not another renewal.
 
 - **Plex:** Multiple viewers can share a tuner UUID. Give each tune its own
   playback ID. Wait for outstanding timeline reports before sending `stopped`;

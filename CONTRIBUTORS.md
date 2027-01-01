@@ -92,7 +92,9 @@ that every change in that PR was adopted.
   with fewer rewind control updates adapted from [#705](https://github.com/brandomoore/Plozz/pull/705)
   and faster lineup loading, search, guide updates and poster rendering adapted from
   [#706](https://github.com/brandomoore/Plozz/pull/706). The playback engine and guide
-  redesign were not adopted.
+  redesign were not adopted. Further adaptations from #704 cover playlist
+  channel identity, mixed playlists, sign-in races, file seeks, cancelled
+  channel switches and log redaction.
 
 ## kristofferR
 

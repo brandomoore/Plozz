@@ -162,6 +162,24 @@ enum IPTVMapping {
                            replay: live ? channel.replayTemplate.map(IPTVReplaySource.playlist) : nil)]
     }
 
+    static func playlistEndpointID(_ url: URL, secrets: Set<String>) -> String {
+        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let rotating = ["exp", "expiry", "hdnts", "hdnea", "hdntl"]
+        func stable(_ value: String) -> String {
+            !value.isEmpty && secrets.contains(value) ? "<credential>" : value
+        }
+        var endpoint = URLComponents()
+        endpoint.host = parts?.host?.lowercased()
+        endpoint.port = parts?.port
+        endpoint.path = url.path.components(separatedBy: "/").map(stable).joined(separator: "/")
+        let query = parts?.queryItems?.filter {
+            !SensitiveQueryPolicy.isSensitive($0.name) && !rotating.contains($0.name.lowercased())
+        }.map { URLQueryItem(name: $0.name, value: $0.value.map(stable)) }
+            .sorted { ($0.name, $0.value ?? "") < ($1.name, $1.value ?? "") }
+        if let query, !query.isEmpty { endpoint.queryItems = query }
+        return digest(endpoint.string ?? url.absoluteString)
+    }
+
     private static func episodeIdentity(_ name: String, attributes: [String: String])
         -> (title: String, season: Int, number: Int)? {
         if let title = attributes["series-name"], let season = attributes["season-number"].flatMap(Int.init),

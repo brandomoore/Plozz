@@ -6,6 +6,37 @@ import XCTest
 
 @MainActor
 final class IPTVLiveTVImportTests: XCTestCase {
+    func testSameFilenameChannelsKeepTheirOwnIDsAcrossReorderingAndTokenRotation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { IPTVFixture.state.reset(); try FileManager.default.removeItem(at: root) }
+        let credential = try IPTVCredential(mode: .playlist, address: XCTUnwrap(URL(string: "https://provider.test/list")))
+        let client = try IPTVClient(credential: credential, directory: root, configuration: IPTVFixture.configuration())
+        addTeardownBlock { await client.cancel() }
+        func importRows(_ paths: [String], token: String) async throws -> [String: String] {
+            let text = "#EXTM3U\n" + paths.map {
+                "#EXTINF:-1,News\nhttps://provider.test/\($0)/index.m3u8?token=\(token)\n"
+            }.joined()
+            IPTVFixture.state.handler = { _ in (200, [:], Data(text.utf8)) }
+            try await client.ensureCatalog("live", force: true)
+            var ids = [String: String]()
+            for channel in try await client.liveChannels() {
+                let record = try await client.record(channel.id)
+                ids[try XCTUnwrap(record.streamURL).deletingLastPathComponent().lastPathComponent] = channel.id
+            }
+            return ids
+        }
+        let original = try await importRows(["east"], token: "a")
+        let first = try await importRows(["west", "east"], token: "b")
+        let second = try await importRows(["east", "west"], token: "c")
+        XCTAssertEqual(first.count, 2)
+        XCTAssertEqual(first["east"], original["east"])
+        XCTAssertEqual(second, first)
+        let remaining = try await importRows(["west"], token: "d")
+        XCTAssertEqual(remaining["west"], first["west"])
+        let restored = try await importRows(["west", "east"], token: "e")
+        XCTAssertEqual(restored, first)
+    }
+
     func testLegacyDiscoveryUpdatesTheActiveGuideWithoutReloadAndRespectsFailuresAndAuthorization() async throws {
         for outcome in ["guide", "empty", "failed", "revoked", "cancelled"] {
             IPTVFixture.state.reset()

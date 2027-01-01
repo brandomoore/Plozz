@@ -5,6 +5,34 @@ import XCTest
 @testable import FeatureLiveTVCore
 
 final class LiveTVPlaylistParserTests: XCTestCase {
+    func testLiveImportExcludesOnDemandEntriesWithoutDroppingRadioOrLiveFiles() throws {
+        let files = """
+        #EXTM3U
+        #EXTINF:-1 tvg-type="vod",Film
+        https://example.test/1
+        #EXTINF:-1,Episode
+        https://example.test/series/2.mp4
+        #EXTINF:3600,Recording
+        https://example.test/3.mkv
+        """
+        let result = try M3UPlaylistParser().parse(files + """
+
+        #EXTINF:60 type="radio",Audio
+        https://example.test/4.mp4
+        #EXTINF:-1 tvg-type="live",Live
+        https://example.test/movie/5.mp4
+        #EXTINF:30,News
+        https://example.test/6.m3u8
+        """)
+        XCTAssertEqual(result.channels.map(\.name), ["Audio", "Live", "News"])
+        XCTAssertEqual(result.channels.map(\.number), [1, 2, 3])
+        XCTAssertEqual(result.entryCount, 3)
+        XCTAssertEqual(result.skippedEntryCount, 0)
+        XCTAssertThrowsError(try M3UPlaylistParser().parse(files)) {
+            XCTAssertEqual($0 as? LiveTVSourceImportError, .emptyPlaylist)
+        }
+    }
+
     func testReplayTemplatesRequireExplicitBoundedSameOriginRequests() throws {
         let start = Date(timeIntervalSince1970: 1_700_000_000), now = start.addingTimeInterval(90)
         let live = try XCTUnwrap(URL(string: "https://example.test/live.ts?key=live%2Bsignature"))

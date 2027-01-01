@@ -60,6 +60,46 @@ final class IPTVPortalFailoverTests: XCTestCase {
         super.tearDown()
     }
 
+    func testStoppingBufferingChannelLeavesPrimaryAvailableForNextTune() async throws {
+        let primary = try XCTUnwrap(URL(string: "http://primary.test"))
+        let backup = try XCTUnwrap(URL(string: "http://backup.test"))
+        let pool = IPTVPortalPool(portals: [primary, backup])
+        let started = expectation(description: "Primary buffering")
+        let release = DispatchSemaphore(value: 0)
+        let hosts = OSAllocatedUnfairLock(initialState: [String]())
+        let config = PortalFailoverURLProtocol.configuration { request in
+            let url = try XCTUnwrap(request.url)
+            hosts.withLock { $0.append(url.host ?? "") }
+            if url.path == "/first.ts" {
+                started.fulfill()
+                _ = release.wait(timeout: .now() + 5)
+                return (502, [:], Data())
+            }
+            return (200, ["Content-Type": "video/mp2t"], Data(repeating: 0x47, count: 752))
+        }
+        func proxy(_ path: String) throws -> IPTVPlaybackProxy {
+            try IPTVPlaybackProxy(origin: primary.appendingPathComponent(path), headers: [:],
+                configuration: config, originPortal: primary,
+                alternateOrigins: [.init(portal: backup, url: backup.appendingPathComponent(path))], portalPool: pool)
+        }
+        let first = try proxy("first.ts")
+        let url = try await first.start()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let fetch = Task { try await session.data(from: url) }
+        await fulfillment(of: [started], timeout: 3)
+        await first.stop()
+        release.signal()
+        _ = await fetch.result
+        let active = await pool.activePortal()
+        XCTAssertEqual(active, primary)
+        let second = try proxy("second.ts")
+        addTeardownBlock { await second.stop() }
+        let (data, _) = try await session.data(from: second.start())
+        XCTAssertEqual(data.count, 752)
+        XCTAssertEqual(hosts.withLock { $0 }, ["primary.test", "primary.test"])
+    }
+
     func testCredentialNormalizesDeduplicatesAndPreservesIdentityForAlternateAddresses() throws {
         let primary = try XCTUnwrap(URL(string: "http://primary.test/player_api.php?foo=bar"))
         let backup1 = try XCTUnwrap(URL(string: "http://backup-1.test/"))

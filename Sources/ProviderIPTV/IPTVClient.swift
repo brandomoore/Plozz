@@ -563,13 +563,18 @@ actor IPTVClient: ApplicationStorageParticipant {
 
     private func stage(_ records: [IPTVRecord], importID: UUID) async throws {
         let records = records.map(sanitizedArtwork)
-        let keepsFirstSeries = credential.mode != .xtream
+        let isPlaylist = credential.mode != .xtream
+        let secrets = Set(artworkSecrets + [credential.username])
         try await writer.write { catalog in
             try catalog.checkImport(importID)
             try catalog.transaction {
                 for record in records {
+                    if isPlaylist, record.isLive {
+                        try catalog.stagePlaylistChannel(record, secrets: secrets)
+                        continue
+                    }
                     let isSeries = record.item.kind == .series || record.item.kind == .season
-                    try catalog.insert(record, overwrite: !(keepsFirstSeries && isSeries), into: .incoming)
+                    try catalog.insert(record, overwrite: !(isPlaylist && isSeries), into: .incoming)
                 }
             }
         }
@@ -1124,6 +1129,7 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     private func runBackgroundAuthentication(id: UUID) async {
+        let previousAuthentication = authenticatedAt
         defer {
             if backgroundAuthID == id {
                 backgroundAuthID = nil
@@ -1134,21 +1140,21 @@ actor IPTVClient: ApplicationStorageParticipant {
             try await authenticate()
         } catch is CancellationError {
             return
-        } catch IPTVError.authentication, IPTVError.expired, AppError.unauthorized, AppError.invalidCredentials {
-            #if DEBUG
-            await beforeBackgroundAuthFailureCommitForTesting?()
-            #endif
-            guard !isClosed, !Task.isCancelled, backgroundAuthID == id else { return }
-            authenticatedAt = nil
-            backgroundAuthRetryAfter = nil
         } catch {
             let nsError = error as NSError
             if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return }
             #if DEBUG
             await beforeBackgroundAuthFailureCommitForTesting?()
             #endif
-            guard !isClosed, !Task.isCancelled, backgroundAuthID == id else { return }
-            backgroundAuthRetryAfter = Date().addingTimeInterval(15)
+            guard !isClosed, !Task.isCancelled, backgroundAuthID == id,
+                  authenticatedAt == previousAuthentication else { return }
+            switch error {
+            case IPTVError.authentication, IPTVError.expired, AppError.unauthorized, AppError.invalidCredentials:
+                authenticatedAt = nil
+                backgroundAuthRetryAfter = nil
+            default:
+                backgroundAuthRetryAfter = Date().addingTimeInterval(15)
+            }
         }
     }
 
