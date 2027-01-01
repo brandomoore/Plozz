@@ -323,7 +323,7 @@ final class WatchProgressReporter {
                 guard let self else { return }
                 switch outcome {
                 case .delivered: self.lastActivity = (now(), progress)
-                case .playedElsewhere: wasPlayedElsewhere = true
+                case .playedElsewhere: wasPlayedElsewhere = self.host?.reporterEngineIsPaused == true
                 case .skipped: break
                 }
             } catch {

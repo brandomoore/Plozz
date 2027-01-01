@@ -110,6 +110,28 @@ final class WatchProgressReporterTests: XCTestCase {
         XCTAssertTrue(sut.wasPlayedElsewhere)
     }
 
+    func testResumingDuringAPausedCheckInKeepsSavingProgress() async {
+        let (sut, host, provider, _, _) = makeSUT()
+        provider.trackerWatchHistory?.setEnabled(false)
+        host.engineCurrentTime = 500
+        host.resumePosition = 500
+        await sut.reportStart(isPaused: false, positionOverride: 0)
+        host.engineIsPaused = true
+        await sut.report(event: .pause, isPaused: true)
+        await provider.setResumePosition(530)
+        await provider.setDuringItemLookup { @MainActor in
+            host.engineIsPaused = false
+            sut.reportStateChange(paused: false)
+        }
+        await sut.checkInWhilePaused()?.value
+        host.engineCurrentTime = 510
+        await sut.report(event: .stop, isPaused: true)
+
+        XCTAssertFalse(sut.wasPlayedElsewhere)
+        let events = await provider.events.map(\.event)
+        XCTAssertEqual(events, [.start, .pause, .unpause, .stop])
+    }
+
     func testPausedCheckInSkipsWhatTheServerDidNotSave() async {
         for (saved, expected) in [(nil, 0), (490.0, 0), (497.0, 1)] as [(TimeInterval?, Int)] {
             let (sut, host, provider, _, _) = makeSUT()
@@ -774,8 +796,11 @@ private actor RecordingProvider: VideoPlaybackSessionReleasing, RemotePlaybackCo
     private var resumePosition: TimeInterval?
     func setResumePosition(_ position: TimeInterval?) { resumePosition = position }
     func setLastPlayedAt(_ date: Date?) { lastPlayedAt = date }
+    private var duringItemLookup: (@MainActor @Sendable () -> Void)?
+    func setDuringItemLookup(_ action: @escaping @MainActor @Sendable () -> Void) { duringItemLookup = action }
     func item(id: String) async throws -> MediaItem {
-        MediaItem(id: id, title: "", kind: .movie, resumePosition: resumePosition, lastPlayedAt: lastPlayedAt)
+        await duringItemLookup?()
+        return MediaItem(id: id, title: "", kind: .movie, resumePosition: resumePosition, lastPlayedAt: lastPlayedAt)
     }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
