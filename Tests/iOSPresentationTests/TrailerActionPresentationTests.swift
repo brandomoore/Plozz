@@ -167,7 +167,8 @@ final class TrailerActionPresentationTests: XCTestCase {
         revealedHome.willMove(toParent: nil)
         revealedHome.view.removeFromSuperview()
         revealedHome.removeFromParent()
-        host.rootView = TrailerHandoffRoot(fixture: fixture, isVisible: false)
+        fixture.settings.settings.homeTrailerEnabled = false
+        fixture.showsDetail = false
         let departureDeadline = ContinuousClock.now + .seconds(2)
         while fixture.controller.player != nil, ContinuousClock.now < departureDeadline {
             try await Task.sleep(for: .milliseconds(20))
@@ -401,35 +402,32 @@ private final class TrailerHandoffFixture {
 
 private struct TrailerHandoffRoot: View {
     @Bindable var fixture: TrailerHandoffFixture
-    var isVisible = true
 
     var body: some View {
-        if isVisible {
-            NavigationStack {
+        NavigationStack {
+            PlozziOSHeroStage(
+                item: fixture.item,
+                presentation: HeroPresentation(item: fixture.item, artworkStyle: .landscape, surface: .home),
+                style: .landscape, surfaceRole: .home, isActive: !fixture.showsDetail,
+                trailerController: fixture.controller, backgroundSettings: fixture.settings,
+                trailerResolver: { [url = fixture.url] item in
+                    HeroTrailerSource(ownerItemID: item.id, trailerItemID: "clip", url: url, duration: 120)
+                }
+            ) { EmptyView() }
+            .navigationDestination(isPresented: $fixture.showsDetail) {
                 PlozziOSHeroStage(
-                    item: fixture.item,
-                    presentation: HeroPresentation(item: fixture.item, artworkStyle: .landscape, surface: .home),
-                    style: .landscape, surfaceRole: .home, isActive: !fixture.showsDetail,
+                    item: fixture.detailItem,
+                    presentation: HeroPresentation(item: fixture.detailItem, artworkStyle: .landscape, surface: .detail),
+                    style: .landscape, surfaceRole: .detail, isActive: true,
                     trailerController: fixture.controller, backgroundSettings: fixture.settings,
-                    trailerResolver: { [url = fixture.url] item in
-                        HeroTrailerSource(ownerItemID: item.id, trailerItemID: "clip", url: url, duration: 120)
+                    trailerResolver: { _ in
+                        XCTFail("The handoff must reuse the prepared trailer, not resolve it again.")
+                        return nil
                     }
                 ) { EmptyView() }
-                .navigationDestination(isPresented: $fixture.showsDetail) {
-                    PlozziOSHeroStage(
-                        item: fixture.detailItem,
-                        presentation: HeroPresentation(item: fixture.detailItem, artworkStyle: .landscape, surface: .detail),
-                        style: .landscape, surfaceRole: .detail, isActive: true,
-                        trailerController: fixture.controller, backgroundSettings: fixture.settings,
-                        trailerResolver: { _ in
-                            XCTFail("The handoff must reuse the prepared trailer, not resolve it again.")
-                            return nil
-                        }
-                    ) { EmptyView() }
-                }
             }
-            .environment(fixture.sidebar)
         }
+        .environment(fixture.sidebar)
     }
 }
 
