@@ -393,7 +393,9 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
             let suite = "LiveTVChannelScanPerformance.\(UUID())"
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            let store = LiveTVChannelHealthStore(defaults: defaults)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let store = LiveTVChannelHealthStore(directory: directory, defaults: defaults)
             let coordinator = LiveTVChannelScanCoordinator(store: store, probe: ScanImmediateProbe())
             try coordinator.bind(profileID: "profile", sources: [catalog])
             let delay = MainQueueDelay()

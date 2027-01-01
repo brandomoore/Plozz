@@ -26,8 +26,7 @@ public enum LiveTVChannelHealthReason: String, Codable, Equatable, Sendable {
     case requestLimit
 }
 
-/// Even a legacy channel ID can derive from a credential-bearing address, so hash every identity
-/// component.
+/// Even a legacy channel ID can derive from a credential-bearing address, so hash every component.
 public struct LiveTVChannelHealthIdentity: Codable, Hashable, Sendable {
     public let profile: String
     public let source: String
@@ -99,12 +98,29 @@ public final class LiveTVChannelHealthStore: LiveTVChannelHealthStoring, @unchec
     static let baseKey = "com.plozz.liveTV.channelHealth"
     private let defaults: UserDefaults
     private let key: String
+    private let fileURL: URL
     private let lock = NSLock()
     private var isKnownReadable = false
 
-    public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
+    public static var defaultDirectory: URL {
+        #if os(tvOS)
+        let base = URL.cachesDirectory
+        #else
+        let base = URL.applicationSupportDirectory
+        #endif
+        return base.appendingPathComponent("LiveTVChannelHealth", isDirectory: true)
+    }
+
+    /// tvOS terminates an app whose defaults pass 1 MB, so `defaults` only supplies results saved by older versions.
+    public init(
+        directory: URL = LiveTVChannelHealthStore.defaultDirectory,
+        defaults: UserDefaults = .standard, namespace: String? = nil
+    ) {
         self.defaults = defaults
         key = SettingsKey.scoped(Self.baseKey, namespace: namespace)
+        fileURL = directory.appendingPathComponent(
+            (key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key) + ".json"
+        )
     }
 
     public func load() throws -> [LiveTVChannelHealthRecord] {
@@ -113,6 +129,9 @@ public final class LiveTVChannelHealthStore: LiveTVChannelHealthStoring, @unchec
         isKnownReadable = false
         let records = try loadLocked()
         isKnownReadable = true
+        if let legacy = defaults.data(forKey: key), fileExists || (try? write(legacy)) != nil {
+            defaults.removeObject(forKey: key)
+        }
         return records
     }
 
@@ -124,13 +143,29 @@ public final class LiveTVChannelHealthStore: LiveTVChannelHealthStoring, @unchec
         lock.lock()
         defer { lock.unlock() }
         if !isKnownReadable { _ = try loadLocked() }
-        defaults.set(data, forKey: key)
+        try write(data)
+        if defaults.object(forKey: key) != nil { defaults.removeObject(forKey: key) }
         isKnownReadable = true
     }
 
+    private var fileExists: Bool { FileManager.default.fileExists(atPath: fileURL.path) }
+
+    private func write(_ data: Data) throws {
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try data.write(to: fileURL, options: .atomic)
+    }
+
     private func loadLocked() throws -> [LiveTVChannelHealthRecord] {
-        guard let stored = defaults.object(forKey: key) else { return [] }
-        guard let data = stored as? Data,
+        let stored: Data?
+        if fileExists {
+            stored = try? Data(contentsOf: fileURL)
+        } else {
+            guard let legacy = defaults.object(forKey: key) else { return [] }
+            stored = legacy as? Data
+        }
+        guard let data = stored,
               let records = try? JSONDecoder().decode([LiveTVChannelHealthRecord].self, from: data),
               Self.valid(records) else { throw LiveTVChannelHealthStoreError.invalidStoredValue }
         return records

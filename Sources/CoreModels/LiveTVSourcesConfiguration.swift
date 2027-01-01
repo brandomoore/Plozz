@@ -21,8 +21,7 @@ public struct LiveTVPlaylistSource: Codable, Equatable, Identifiable, Sendable {
         }
     }
     public var guideSourceIDs: [String]
-    /// Keep this field for wire compatibility even though playlist guide discovery is
-    /// automatic.
+    /// Kept for wire compatibility; playlist guide discovery is automatic.
     public var discoversPlaylistGuides: Bool
     public var guideLookbackDays: Int
     public var guideLookaheadDays: Int

@@ -114,7 +114,9 @@ struct LiveTVSourcesNavigationFixture: View {
                 loader: SourcesNavigationLoader(),
                 preferencesStore: LiveTVPreferencesStore(defaults: defaults, namespace: namespace),
                 scanCoordinator: LiveTVChannelScanCoordinator(
-                    store: LiveTVChannelHealthStore(defaults: defaults, namespace: namespace)
+                    store: LiveTVChannelHealthStore(
+                        directory: FileManager.default.temporaryDirectory, defaults: defaults, namespace: namespace
+                    )
                 ),
                 context: { LiveTVSourceApprovalContext(profiles: profiles) },
                 accountAuthorizationID: { accounts.liveTVAuthorizationID }
