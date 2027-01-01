@@ -891,6 +891,9 @@ final class DownloadPresentationTests: XCTestCase {
         model.asksBeforeDownloading = false
         XCTAssertFalse(PlozziOSDownloadPreferences.load(key: key).asksBeforeDownloading)
         XCTAssertTrue(PlozziOSDownloadPreferences.load(key: "\(key)-other-profile").asksBeforeDownloading)
+        let profileID = try XCTUnwrap(model.profileID)
+        XCTAssertEqual(PlozziOSDownloadPreferences.insights(profileID: profileID).compactMap(\.name),
+                       ["downloads-quality=original", "downloads-confirm"])
         model.asksBeforeDownloading = true
         XCTAssertTrue(PlozziOSDownloadPreferences.load(key: key).asksBeforeDownloading)
     }

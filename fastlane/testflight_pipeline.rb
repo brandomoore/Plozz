@@ -56,7 +56,7 @@ module PlozzTestflightPipeline
   class << self
     def install_altool_workaround!
       begin
-        require "fastlane_core/itunes_transporter"
+        require "fastlane_core/itunes_transporter" unless defined?(FastlaneCore::AltoolTransporterExecutor)
       rescue LoadError
         # Offline test harnesses stub FastlaneCore without loading the gem.
       end

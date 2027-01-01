@@ -478,6 +478,7 @@ public final class PlayerViewModel {
     @ObservationIgnored private var nowPlaying: VideoNowPlayingCoordinator?
     private let systemVideoAdmission: (@MainActor (MediaItem) -> Bool)?
     @ObservationIgnored var streamingSessionMaintenance = StreamingSessionMaintenance()
+    @ObservationIgnored private let remotePlayback = RemotePlaybackListener()
     @ObservationIgnored private var systemResumeTask: Task<Void, Never>?
     @ObservationIgnored private var isInBackground = false
     #if os(iOS)
@@ -2174,6 +2175,11 @@ public final class PlayerViewModel {
             positionOverride: startPosition > 0 ? startPosition : nil
         )
         guard !didStop, dynamicRangeLoadGeneration == rangeLoadGeneration, !Task.isCancelled else { return }
+        if !request.suppressOrdinaryWatchReporting {
+            remotePlayback.start(RemotePlayback(sessionID: request.playSessionID) { [weak self] in
+                self?.nowPlaying?.performRemote($0) ?? false
+            }, provider: provider)
+        }
         if !request.usesUnidentifiedDiscTimeline { onPlaybackStarted(self.request?.item ?? request.item) }
         // Seed checkpoints at the resume position so only new forward progress triggers a
         // write.
@@ -2873,6 +2879,7 @@ public final class PlayerViewModel {
                 positionOverride: finalPosition,
                 durationOverride: finalDuration
             )
+            remotePlayback.stop()
             if let request { await releaseStreamingSession(request, reason: .requested) }
             guard !isCinemaPreview else { return }
             if suppressesShellProgress || progressReporter.wasPlayedElsewhere {

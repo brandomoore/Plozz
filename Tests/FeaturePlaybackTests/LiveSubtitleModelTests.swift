@@ -29,6 +29,16 @@ final class LiveSubtitleModelTests: XCTestCase {
         XCTAssertEqual((0..<12).map { bytes[row + $0 * 4 + 3] }, [0, 0, 255, 0, 255, 0, 255, 0, 255, 0, 0, 0])
     }
 
+    func testTimedCanvasRetainsHalfFramesAtFractionalRates() async throws {
+        let canvas = SubtitleSampleCanvas()
+        for scale: Int32 in [48_000, 60_000, 96_000, 120_000] {
+            let deadline = CMTime(value: 1001, timescale: scale)
+            let sample = try await canvas.makeSample(images: [], rects: [], size: CGSize(width: 4, height: 4),
+                                                     scale: 1, time: deadline.seconds)
+            XCTAssertEqual(sample.presentationTimeStamp, deadline)
+        }
+    }
+
     func testRecycledSubtitleSamplesKeepPresentationTimeAndErasePreviousInk() async throws {
         let canvas = SubtitleSampleCanvas()
         let context = try XCTUnwrap(CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
@@ -122,6 +132,31 @@ final class LiveSubtitleModelTests: XCTestCase {
     }
 
     #if DEBUG
+    func testStopDoesNotFlashOpeningCuesWhenTheClockReturnsToZero() {
+        let engine = LiveEngineSpy()
+        let model = LiveSubtitleModel()
+        model.beginLiveFeed()
+        model.updateLiveCues([.init(id: 0, start: 0, end: 1, body: .text(.init("Opening")))])
+        model.loadSecondary(SubtitleCueParser.parse("1\n00:00:00,000 --> 00:00:01,000\nSecond\n"))
+        model.tick(engine: engine)
+        XCTAssertTrue(model.primary.isEmpty && model.secondary.isEmpty)
+        engine.liveSnapshot.position = 0
+        engine.status = .idle
+        model.tick(engine: engine)
+        XCTAssertTrue(model.primary.isEmpty && model.secondary.isEmpty)
+        engine.status = .ready
+        engine.isPaused = true
+        model.tick(engine: engine)
+        XCTAssertEqual(model.primary.first?.text, "Opening")
+        XCTAssertEqual(model.secondary.first?.text, "Second")
+        engine.status = .idle
+        model.tick(engine: engine)
+        XCTAssertTrue(model.primary.isEmpty && model.secondary.isEmpty)
+        engine.status = .ready
+        model.tick(engine: engine)
+        XCTAssertEqual(model.secondary.first?.text, "Second")
+    }
+
     func testSidecarUsesElapsedTimeAndNativeClearsRemainExact() {
         let engine = LiveEngineSpy()
         engine.dialogueFrameDuration = 0.04
@@ -148,6 +183,39 @@ final class LiveSubtitleModelTests: XCTestCase {
             .init(id: 2, start: 4202.035, end: 4203, body: .text(.init("Second")))
         ])
         XCTAssertTrue(model.primary.isEmpty)
+    }
+
+    func testUpNextLiftsAndRestoresDialogueWithoutLeavingThePictureClock() throws {
+        var clock: CMTimebase?
+        XCTAssertEqual(CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault,
+                                                       sourceClock: CMClockGetHostTimeClock(),
+                                                       timebaseOut: &clock), noErr)
+        let engine = LiveEngineSpy()
+        engine.decodedSubtitleClock = .software(try XCTUnwrap(clock))
+        engine.subtitlePictures = [.init(source: 2, presentation: 0), .init(source: 2.04, presentation: 0.04)]
+        let model = LiveSubtitleModel()
+        model.beginLiveFeed()
+        model.updateLiveCues([.init(id: 1, start: 1, end: 3, body: .text(.init("Dialogue")))])
+        let view = ScheduledASSArtworkView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        view.bitmapLayout = .init(style: .default, videoRect: view.bounds, activePictureRect: nil,
+                                  sourceAspectRatio: nil, controls: [])
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        let surface = try XCTUnwrap(view.layer.sublayers?.first)
+        func bottom() throws -> CGFloat {
+            let slot = try XCTUnwrap(surface.sublayers?.first)
+            let position = try XCTUnwrap((slot.animation(forKey: "position") as? CAKeyframeAnimation)?.values?.first as? NSValue)
+            let size = try XCTUnwrap((slot.animation(forKey: "bounds") as? CAKeyframeAnimation)?.values?.first as? NSValue)
+            return position.cgPointValue.y + size.cgRectValue.height
+        }
+        let resting = try bottom()
+        let card = CGRect(x: 0, y: 460, width: 800, height: 120)
+        view.bitmapLayout?.controls = [card]
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        XCTAssertTrue(view.layer.sublayers?.first === surface)
+        XCTAssertEqual(try bottom(), card.minY - SubtitleOverlayGeometry.controlsClearance, accuracy: 1)
+        view.bitmapLayout?.controls = []
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        XCTAssertEqual(try bottom(), resting, accuracy: 1)
     }
 
     func testReplacingQueuedArtworkOnTheSameClockKeepsTheSurfaceUntilOff() throws {

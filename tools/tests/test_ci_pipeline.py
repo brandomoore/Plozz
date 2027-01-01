@@ -494,7 +494,7 @@ class HostedRunnerTests(unittest.TestCase):
                 (products / f"{scheme}_fixture.xctestrun").touch()
             code = "BUILD_EXIT" if action == "build-for-testing" else "TEST_EXIT"
             if action == "test-without-building" and "-only-testing:PlozzFocusTests/PlayerFixture" in sys.argv:
-                code = "PLAYER_EXIT"
+                code = "UI_EXIT"
             sys.exit(int(os.environ.get(code, "0")))
         """)
         self.executable("xcrun", """
@@ -608,21 +608,23 @@ class HostedRunnerTests(unittest.TestCase):
         calls = [json.loads(line) for line in (self.root / "calls.jsonl").read_text().splitlines()]
         return result, calls
 
-    def test_player_focus_runs_first_from_one_build_and_failure_is_not_lost(self):
+    def test_playback_is_isolated_from_all_focus_tests_and_failure_is_not_lost(self):
         player = "-only-testing:PlozzFocusTests/PlayerFixture"
-        result, calls = self.run_runner(player, GITHUB_ACTIONS="true", PLAYER_EXIT="65")
+        playback = "-only-testing:PlozzFocusTests/PlaybackReadAheadBufferingHostedTests"
+        result, calls = self.run_runner(player, playback, GITHUB_ACTIONS="true", UI_EXIT="65")
         self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
         self.assertEqual([call[0] for call in calls], ["build-for-testing", "test-without-building", "test-without-building"])
         build, first, second = calls
         selectors = lambda call: [arg for arg in call if arg.startswith("-only-testing:")]
-        self.assertEqual(selectors(first), [player])
+        self.assertIn(player, selectors(first))
+        self.assertEqual(selectors(second), [playback])
         self.assertCountEqual(selectors(first) + selectors(second), selectors(build))
         self.assertEqual(first[first.index("-xctestrun") + 1], second[second.index("-xctestrun") + 1])
         self.assertNotEqual(first[first.index("-resultBundlePath") + 1], second[second.index("-resultBundlePath") + 1])
 
     def test_skip_filters_keep_the_original_selection_in_one_host(self):
         skip = "-skip-testing:PlozzFocusTests/Fixture/testOmitted"
-        result, calls = self.run_runner("-only-testing:PlozzFocusTests/PlayerFixture", skip, GITHUB_ACTIONS="true")
+        result, calls = self.run_runner("-only-testing:PlozzFocusTests/PlaybackFixture", skip, GITHUB_ACTIONS="true")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len(calls), 2)
         self.assertIn(skip, calls[-1])

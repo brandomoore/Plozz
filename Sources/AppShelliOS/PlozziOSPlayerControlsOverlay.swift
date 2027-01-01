@@ -948,8 +948,8 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                     onPlay: { viewModel.selectUpNextCard() },
                     onDismiss: { viewModel.dismissUpNextCard() }
                 )
-                .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .card)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .card)
                 .playerUpNextCorner(resting: !showsTransport)
             }
 

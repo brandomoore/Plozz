@@ -5,7 +5,7 @@ import CoreModels
 @MainActor
 @Observable
 public final class ProfileSettingsModel {
-    @ObservationIgnored private var namespace: String?
+    @ObservationIgnored private(set) var namespace: String?
     public private(set) var subtitleBehaviorModel: SubtitleBehaviorModel
     public private(set) var subtitleStyleModel: SubtitleStyleModel
     public private(set) var spoilerModel: SpoilerSettingsModel

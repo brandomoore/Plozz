@@ -53,11 +53,11 @@ if [[ "${PIPE_STATUSES[1]}" -ne 0 ]]; then exit "${PIPE_STATUSES[1]}"; fi
 set -e
 release_plozz_project_lock
 FILTERS=()
-PLAYER=()
+PLAYBACK=()
 OTHER=()
 for argument in "$@"; do
   case "$argument" in
-    -only-testing:PlozzFocusTests/Player*) PLAYER+=("$argument") ;;
+    -only-testing:PlozzFocusTests/Playback*) PLAYBACK+=("$argument") ;;
     -only-testing:PlozzFocusTests/*) OTHER+=("$argument") ;;
     -only-testing:*|-skip-testing:*) ;;
     *) continue ;;
@@ -95,12 +95,12 @@ run_host() {
   return "$status"
 }
 
-# Start native player focus in a fresh process, not after an hour of other windows and playback.
-if [[ "${GITHUB_ACTIONS:-}" == true ]] && (( ${#PLAYER[@]} && ${#OTHER[@]} &&
-    ${#PLAYER[@]} + ${#OTHER[@]} == ${#FILTERS[@]} )); then
+# Keep long playback and outage fixtures out of the process that owns native UI focus.
+if [[ "${GITHUB_ACTIONS:-}" == true ]] && (( ${#PLAYBACK[@]} && ${#OTHER[@]} &&
+    ${#PLAYBACK[@]} + ${#OTHER[@]} == ${#FILTERS[@]} )); then
   status=0
-  run_host "$RUN_DIR/player" "${PLAYER[@]}" || status=$?
-  run_host "$RUN_DIR/other" "${OTHER[@]}" || exit $?
+  run_host "$RUN_DIR/ui" "${OTHER[@]}" || status=$?
+  run_host "$RUN_DIR/playback" "${PLAYBACK[@]}" || exit $?
   exit "$status"
 fi
 run_host "$RUN_DIR" ${FILTERS[@]+"${FILTERS[@]}"} || exit $?

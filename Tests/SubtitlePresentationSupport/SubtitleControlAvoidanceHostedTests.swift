@@ -456,6 +456,64 @@ final class SubtitleControlAvoidanceHostedTests: XCTestCase {
     }
 
     #if os(tvOS)
+    func testUpNextKeepsDialogueAtOneHeightUntilDismissedAndHonorsAvoidance() async throws {
+        let scene = try await activeScene()
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let subtitles = LiveSubtitleModel()
+        subtitles.style.followsSystemStyle = false
+        subtitles.style.verticalPosition = 0.08
+        subtitles.loadPrimary(SubtitleCueParser.parse("""
+        1
+        00:00:00,000 --> 00:00:03,000
+        We should stay here until the end of the credits.
+
+        2
+        00:00:03,000 --> 00:00:06,000
+        Yes.
+        """))
+        subtitles.tick(1)
+        let model = PlayerControlsModel()
+        model.upNextCard.info = UpNextInfo(
+            item: .init(id: "next", title: "Next", kind: .episode, allowsTitleBasedMetadataMatching: false),
+            showName: Text("Next"), metaLine: nil, thumbnailURLs: [], blurThumbnail: false
+        )
+        let host = UIHostingController(rootView: ZStack {
+            LiveSubtitleOverlay(model: subtitles, controls: model)
+            UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: { _ in }, onPlayPause: {})
+        }.transaction { $0.disablesAnimations = true })
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        func caption() -> CGRect? {
+            window.layoutIfNeeded()
+            return frames(in: host.view, relativeTo: window).first
+        }
+        try await waitUntil { caption() != nil }
+        let original = try XCTUnwrap(caption())
+        model.upNextCard.presentation = .passive
+        try await waitUntil {
+            guard let card = model.subtitleLayout.frame(for: .card), let line = caption() else { return false }
+            return original.intersects(card) && line.maxY <= card.minY - SubtitleOverlayGeometry.controlsClearance + 1
+        }
+        let raised = try XCTUnwrap(caption())
+        subtitles.tick(4)
+        try await waitUntil { (caption()?.width ?? .infinity) < raised.width / 2 }
+        XCTAssertEqual(try XCTUnwrap(caption()).maxY, raised.maxY, accuracy: 1)
+        subtitles.style.avoidsPlayerControls = false
+        try await waitUntil { abs((caption()?.maxY ?? 0) - original.maxY) < 1 }
+        subtitles.style.avoidsPlayerControls = true
+        model.upNextCard.presentation = .focused
+        try await waitUntil { (caption()?.maxY ?? .infinity) <= raised.maxY + 1 }
+        model.upNextCard.presentation = .hidden
+        try await waitUntil { model.subtitleLayout.frames.isEmpty && abs((caption()?.maxY ?? 0) - original.maxY) < 1 }
+    }
+
     func testShortTitleTransportKeepsCenteredCaptionsAboveTheWholeControlBand() async throws {
         let scene = try await activeScene()
         let previous = scene.windows.first(where: \.isKeyWindow)

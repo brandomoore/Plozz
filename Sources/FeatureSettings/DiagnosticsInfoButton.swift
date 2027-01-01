@@ -42,7 +42,7 @@ struct DiagnosticsInformationView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Community Insights").font(.headline)
                         Text(SettingsCopy.publicInsights)
-                        Text(SettingsCopy.weeklyCounts)
+                        Text(SettingsCopy.activeCounts)
                         if let preview = CommunityInsights.shared.preview {
                             Text(verbatim: preview).font(.body.monospaced())
                         } else {

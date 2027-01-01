@@ -21,7 +21,6 @@ RUBY = shutil.which("ruby")
 SECRET = "test-only-key-never-log-this"
 
 FASTFILE_HARNESS = r"""
-$LOADED_FEATURES << "fastlane_core/itunes_transporter.rb"
 require "json"
 require "fileutils"
 require "tmpdir"
@@ -200,7 +199,7 @@ end
 
 MOCK_PILOT_WORKER = r"""
 require ENV.fetch("PIPELINE_HELPER")
-$LOADED_FEATURES.concat(["fastlane.rb", "pilot.rb", "pilot/options.rb", "fastlane_core/itunes_transporter.rb",
+$LOADED_FEATURES.concat(["fastlane.rb", "pilot.rb", "pilot/options.rb",
   File.expand_path("tools/lib/apple_build_lease.rb")])
 module AppleBuildLease
   def self.with_shared(*)
@@ -623,7 +622,6 @@ puts JSON.generate(body: harness.instance_variable_get(:@body),
         source = r"""
 require "json"
 require ENV.fetch("PIPELINE_HELPER")
-$LOADED_FEATURES << "fastlane_core/itunes_transporter.rb"
 module FastlaneCore
   module UI
     def self.verbose(*); end
@@ -646,7 +644,10 @@ real = FastlaneCore::AltoolTransporterExecutor.new
 real.feed("2027-01-01 04:23:49.526 ERROR: Asset validation failed (90062)")
 puts JSON.generate(benign_errors: benign.errors, real_errors: real.errors)
 """
-        result = self.ruby(source)
+        gem = self.directory / "fastlane_core"
+        gem.mkdir()
+        (gem / "itunes_transporter.rb").write_text('raise "reloaded an already defined transporter"\n')
+        result = self.ruby(source, RUBYLIB=str(self.directory))
         self.assertEqual(result["benign_errors"], [])
         self.assertEqual(result["real_errors"], ["Asset validation failed (90062)"])
 

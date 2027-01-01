@@ -138,7 +138,10 @@ already supplies the packets; bitmap seek recovery remains available.
 For on-demand playback, Plozzigen uses the source PTS of the current video
 picture when available. ASS, decoded bitmaps and single, unpositioned
 dialogue lines use the picture's paired deadline on AVPlayer or the software
-renderer. A transparent sample layer shares the video timebase without
+renderer. For millisecond software video, keep the original timestamp for
+cue selection but follow the renderer's even frame spacing for presentation.
+Limit scheduling to known pictures when the queue runs short.
+A transparent sample layer shares the video timebase without
 replacing HDR video. Keep libass storage
 dimensions separate from the displayed pixel size. Verify with the
 [frame probe](../../docs/physical-device-checks.md#frame-by-frame-subtitles).

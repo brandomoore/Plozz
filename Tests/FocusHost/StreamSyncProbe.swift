@@ -40,6 +40,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         }
         context.coordinator.task = Task {
             defer {
+                engine.onTracksChanged = nil
                 engine.onSubtitleCues = nil
                 engine.stop()
             }
@@ -56,6 +57,14 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             }
             let sidecar = environment["PLOZZ_SYNC_SIDECAR"] == "1"
             let off = environment["PLOZZ_SYNC_OFF"] == "1"
+            if !off && !sidecar {
+                engine.onTracksChanged = { [weak engine] in
+                    guard let engine, let track = engine.subtitleTracks.first(where: { !$0.isForced }) else { return }
+                    engine.onTracksChanged = nil
+                    engine.selectSubtitleTrack(track)
+                    print("SYNC selected codec=\(track.codec ?? "unknown")")
+                }
+            }
             await engine.load(request: request, startPosition: captureFrames || captureScreens ? 0 : 600)
             let deadline = ContinuousClock.now + .seconds(40)
             while !engine.isPlaybackPositionReady || (!sidecar && engine.subtitleTracks.isEmpty) {
@@ -91,10 +100,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     print("SYNC failed sidecar request")
                     return
                 }
-            } else if let track = engine.subtitleTracks.first(where: { !$0.isForced }) {
-                engine.selectSubtitleTrack(track)
-                print("SYNC selected codec=\(track.codec ?? "unknown")")
-            } else {
+            } else if engine.onTracksChanged != nil {
                 print("SYNC failed no full track")
                 return
             }
@@ -115,6 +121,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 engine.setPlaybackSpeed(rate)
             }
             engine.play()
+            print("SYNC path=\(String(describing: engine.diagnosticRoute))")
             let frames = FrameClock()
             defer { frames.detach() }
             if captureFrames || captureScreens {
@@ -134,6 +141,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     if captureScreens, !announcedPlayback, engine.currentTime > 0.1,
                        await engine.hasRenderedVideoFrame() {
                         player.view.accessibilityIdentifier = "subtitle-probe-playing"
+                        player.view.accessibilityValue = engine.diagnosticRoute?.rawValue
                         player.view.isAccessibilityElement = true
                         announcedPlayback = true
                     }
