@@ -149,7 +149,6 @@ enum SonosTopology {
         case 2: return "Stereo"
         case 7: return "Dolby Digital 2.0"
         case 18: return "Dolby Digital 5.1"
-        case 22: return "Dolby Digital 2.0"
         case 33: return "DTS Digital Surround"
         case 51: return "Dolby Digital Plus 2.0"
         case 52: return "Dolby Digital Plus 5.1"

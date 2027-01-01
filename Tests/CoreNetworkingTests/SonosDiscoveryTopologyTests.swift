@@ -64,5 +64,6 @@ final class SonosDiscoveryTopologyTests: XCTestCase {
         XCTAssertEqual(SonosTopology.formatLabel(htAudioIn: "33554496"), "Dolby Atmos (MAT)")
         XCTAssertNil(SonosTopology.formatLabel(htAudioIn: "0"))
         XCTAssertNil(SonosTopology.formatLabel(htAudioIn: "21"))
+        XCTAssertNil(SonosTopology.formatLabel(htAudioIn: "22")) // Silence / no active audio payload
     }
 }
