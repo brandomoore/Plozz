@@ -659,6 +659,75 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         try await compare("hls-master-ts", raw: false, fragmented: false, renditionDelay: .milliseconds(80))
     }
 
+    #if os(tvOS)
+    func testIPTVLab() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let address = env["PLOZZ_IPTV_LAB_URL"] else {
+            throw XCTSkip("Set PLOZZ_IPTV_LAB_URL to run the IPTV lab.")
+        }
+        guard let base = URL(string: address), let host = base.host, let port = base.port,
+              (1...65535).contains(port), address == "http://\(host):\(port)" || address == "http://\(host):\(port)/"
+        else { return XCTFail("Expected an HTTP lab root with an explicit port") }
+        let octets = host.split(separator: ".").compactMap { UInt8($0) }
+        guard octets.count == 4, octets.map(String.init).joined(separator: ".") == host,
+              octets[0] == 127 || octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1]))
+              || (octets[0] == 192 && octets[1] == 168)
+        else { return XCTFail("Expected a private or loopback IPv4 address") }
+        guard let pairs = Int(env["PLOZZ_TUNE_PAIRS"] ?? "1"), (1...30).contains(pairs),
+              let seconds = Int(env["PLOZZ_IPTV_LAB_SECONDS"] ?? "12"), (12...3600).contains(seconds)
+        else { return XCTFail("Expected 1...30 pairs and 12...3600 seconds per tune") }
+
+        let usePublic = env["PLOZZ_IPTV_LAB_PUBLIC"] == "1"
+        let playlist = base.appendingPathComponent(usePublic ? "public.m3u" : "playlist.m3u")
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: cache) }
+        var stage = "sign-in"
+        do {
+            let credential = try IPTVCredential(mode: .playlist, address: playlist)
+            let session = try await IPTVProvider.signIn(credential: credential, name: "Lab", deviceID: "fixture",
+                                                        cacheDirectory: cache)
+            let provider = try IPTVProvider(
+                context: .init(session: session, accountID: "fixture", credentialRevision: .init(),
+                               localMediaContext: .init(accountID: "fixture", profileID: "fixture", profileNamespace: nil)),
+                cacheDirectory: cache, guideLoader: ManagedProviderRegistry.iptvGuideLoader
+            )
+            addTeardownBlock { await provider.teardown() }
+            stage = "lineup"
+            let lineup = try await provider.liveTVChannels()
+            let channels = lineup.prefix(usePublic ? 3 : 2)
+            guard lineup.count == (usePublic ? 3 : Int(env["PLOZZ_IPTV_LAB_CHANNELS"] ?? "500")),
+                  channels.count == (usePublic ? 3 : 2), !channels.contains(where: \.isRadio),
+                  usePublic || (channels.map(\.name) == ["Lab 00001", "Lab 00002"]
+                                && channels.allSatisfy { $0.groups.contains("Lab 01") })
+            else { return XCTFail("Unexpected IPTV lab lineup") }
+            if !usePublic {
+                stage = "guide"
+                let now = Date()
+                let start = ContinuousClock.now
+                let ids = lineup.prefix(10).map(\.id)
+                let programmes = try await provider.liveTVGuide(channelIDs: ids, from: now, to: now.addingTimeInterval(3600))
+                XCTAssertEqual(Set(programmes.map(\.channelID)), Set(ids.prefix(9)))
+                print("IPTV_GUIDE channels=\(lineup.count) fetch=\(start.duration(to: .now))")
+            }
+            for pair in 0..<pairs {
+                for (index, channel) in channels.enumerated() {
+                    let format = "\(usePublic ? "public" : "lab")-\(index + 1)"
+                    stage = "\(format) pair \(pair)"
+                    try await Self.measure(format, channelID: channel.id, pair: pair, rewind: true,
+                                           observeSeconds: seconds) {
+                        try await Self.openIPTV(provider, channelID: channel.id)
+                    }
+                }
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            XCTFail("IPTV lab failed during \(stage): \(type(of: error))")
+        }
+    }
+    #endif
+
     private func compare(_ format: String, raw: Bool, fragmented: Bool, renditionDelay: Duration? = nil) async throws {
         let env = ProcessInfo.processInfo.environment
         guard let requested = env["PLOZZ_TUNE_PAIRS"] else {
@@ -698,18 +767,22 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         let channels = try await provider.liveTVChannels()
         let channel = try XCTUnwrap(channels.first)
         try await Self.measure(format, channelID: channel.id, pair: pair, rewind: rewind) {
-            let lease = try await provider.openLiveTVChannel(id: channel.id)
-            do {
-                guard case .authenticatedHTTP(let locator) = lease.playbackSource else { throw AppError.invalidResponse }
-                return (lease, try await provider.resolveHTTPResource(locator))
-            } catch {
-                await lease.close()
-                throw error
-            }
+            try await Self.openIPTV(provider, channelID: channel.id)
         }
         XCTAssertEqual(source.counts.opens, 1)
         await provider.teardown()
         await server.stop()
+    }
+
+    private static func openIPTV(_ provider: IPTVProvider, channelID: String) async throws -> (any LiveTVStreamLease, URL) {
+        let lease = try await provider.openLiveTVChannel(id: channelID)
+        do {
+            guard case .authenticatedHTTP(let locator) = lease.playbackSource else { throw AppError.invalidResponse }
+            return (lease, try await provider.resolveHTTPResource(locator))
+        } catch {
+            await lease.close()
+            throw error
+        }
     }
 
     fileprivate static func measure(
@@ -761,6 +834,16 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         var motion: ContinuousClock.Instant?
         var gap = Duration.zero
         var frames = 0
+        var stalls = 0
+        var rebuffers = 0
+        var previousPhase: PlaybackDiagnosticJournal.Phase?
+        engine.onDiagnosticPhaseChanged = { phase in
+            guard first != nil, phase != previousPhase else { return }
+            previousPhase = phase
+            if phase == .stalled { stalls += 1 }
+            if phase == .rebuffering { rebuffers += 1 }
+        }
+        defer { engine.onDiagnosticPhaseChanged = nil }
         while ContinuousClock.now < (first.map { $0 + .seconds(observeSeconds) } ?? selected + .seconds(35)),
               model.failureReport == nil {
             if let image = probe.fingerprint(), image != lastImage {
@@ -782,11 +865,15 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         func milliseconds(_ d: Duration) -> Double {
             Double(d.components.seconds) * 1_000 + Double(d.components.attoseconds) / 1e15
         }
-        print("LIVE_TUNE format=\(format) pair=\(pair) rewind=\(rewind) route=\(engine.liveSnapshot.route)"
+        let snapshot = engine.liveSnapshot
+        let edge = snapshot.isAtLiveEdge.map { String($0) } ?? "unknown"
+        let behind = snapshot.behindLiveSeconds.map { String($0) } ?? "unknown"
+        print("LIVE_TUNE format=\(format) pair=\(pair) rewind=\(rewind) route=\(snapshot.route)"
               + " select_ms=\(milliseconds(selected.duration(to: picture)))"
               + " engine_ms=\(milliseconds(engineStart.duration(to: picture)))"
               + " gap_ms=\(milliseconds(gap)) frames=\(frames) preview=\(preview)"
-              + " motion_ms=\(milliseconds(selected.duration(to: moving)))")
+              + " motion_ms=\(milliseconds(selected.duration(to: moving)))"
+              + " stalls=\(stalls) rebuffers=\(rebuffers) at_live_edge=\(edge) behind_live_s=\(behind)")
         model.stop()
         await model.engine.drainTransport()
     }
