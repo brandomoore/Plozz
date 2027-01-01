@@ -9,7 +9,7 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
         model.isEnabled = true
-        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { _, _ in XCTFail(); return nil }
         insights.setActive(true)
         for scheme in ["smb", "http", "https", "nfs", "sftp", "ftp", "ftps", "unknown"] {
             insights.source(.mediaShare, transport: MediaShareTransportKind(mediaShareScheme: scheme))
@@ -26,11 +26,11 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
-        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { _, _ in XCTFail(); return nil }
         insights.setActive(true)
         insights.record(.music)
         model.isEnabled = true
-        let unready = CommunityInsights(defaults: defaults, ready: false) { _ in XCTFail(); return nil }
+        let unready = CommunityInsights(defaults: defaults, ready: false, observeLifecycle: false) { _, _ in XCTFail(); return nil }
         unready.setActive(true)
         unready.record(.video)
         XCTAssertNil(insights.preview)
@@ -50,7 +50,11 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
         model.isEnabled = true
         var sent: [Data] = []
-        let insights = CommunityInsights(defaults: defaults, ready: true) { sent.append($0); return nil }
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { data, done in
+            sent.append(data)
+            done(.succeeded)
+            return nil
+        }
         insights.setActive(true)
         let monday = Date(timeIntervalSince1970: 345600 + 604800 * 10)
         insights.record(.video, now: monday.addingTimeInterval(-1))
@@ -60,9 +64,104 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         insights.record(.live, now: monday.addingTimeInterval(604800 * 2))
         XCTAssertEqual(sent.count, 1)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(sent.first)) as? [String: Any])
-        XCTAssertEqual(Set(payload.keys), ["week", "platform", "counts"])
+        XCTAssertEqual(Set(payload.keys), ["week", "platform", "first", "adopted", "counts"])
         XCTAssertEqual(payload["week"] as? Int, 9)
+        XCTAssertEqual(payload["first"] as? Bool, true)
+        XCTAssertEqual(payload["adopted"] as? [String], ["video"])
         XCTAssertEqual(payload["counts"] as? [String: Int], ["video": 1])
+    }
+
+    func testSameWeekFlushesThrottleSubsequentSendsRetryOfflineAndCapAtTwenty() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
+        model.isEnabled = true
+        var sent: [Data] = []
+        var nextOutcome: CommunityInsights.DeliveryOutcome = .retryableFailure
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { data, done in
+            sent.append(data)
+            done(nextOutcome)
+            return nil
+        }
+        insights.setActive(true)
+        let t0 = Date(timeIntervalSince1970: 345600 + 604800 * 10 + 3600)
+
+        for _ in 0..<15 { insights.record(.video, now: t0) }
+        insights.record(.plex, now: t0)
+        // Offline failure preserves first: true for retry
+        insights.flush(now: t0)
+        XCTAssertEqual(sent.count, 1)
+        nextOutcome = .succeeded
+        insights.flush(now: t0.addingTimeInterval(60))
+        XCTAssertEqual(sent.count, 2)
+
+        let firstPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: sent[1]) as? [String: Any])
+        XCTAssertEqual(firstPayload["week"] as? Int, 10)
+        XCTAssertEqual(firstPayload["first"] as? Bool, true)
+        XCTAssertEqual(firstPayload["adopted"] as? [String], ["plex", "video"])
+        XCTAssertEqual(firstPayload["counts"] as? [String: Int], ["plex": 1, "video": 15])
+
+        // Subsequent activity within 12 hours is coalesced (throttled)
+        for _ in 0..<10 { insights.record(.video, now: t0.addingTimeInterval(600)) }
+        insights.record(.music, now: t0.addingTimeInterval(600))
+        insights.flush(now: t0.addingTimeInterval(3600))
+        XCTAssertEqual(sent.count, 2)
+
+        // After 12 hours, delta flushes with first: false and 20-use cap respected (delta 5)
+        insights.flush(now: t0.addingTimeInterval(13 * 3600))
+        XCTAssertEqual(sent.count, 3)
+
+        let secondPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: sent[2]) as? [String: Any])
+        XCTAssertEqual(secondPayload["week"] as? Int, 10)
+        XCTAssertEqual(secondPayload["first"] as? Bool, false)
+        XCTAssertEqual(secondPayload["adopted"] as? [String], ["music"])
+        XCTAssertEqual(secondPayload["counts"] as? [String: Int], ["music": 1, "video": 5])
+
+        // Further uses past 20 produce no delta; rollover sends remaining un-flushed new metric only
+        insights.record(.live, now: t0.addingTimeInterval(14 * 3600))
+        let nextWeek = Date(timeIntervalSince1970: 345600 + 604800 * 11 + 60)
+        insights.flush(now: nextWeek)
+        XCTAssertEqual(sent.count, 4)
+        let rolloverPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: sent[3]) as? [String: Any])
+        XCTAssertEqual(rolloverPayload["week"] as? Int, 10)
+        XCTAssertEqual(rolloverPayload["first"] as? Bool, false)
+        XCTAssertEqual(rolloverPayload["adopted"] as? [String], ["live"])
+        XCTAssertEqual(rolloverPayload["counts"] as? [String: Int], ["live": 1])
+        XCTAssertNil(insights.preview)
+    }
+
+    func testLegacyBatchInDefaultsMigratesAndFlushesAsFirst() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
+        model.isEnabled = true
+
+        #if os(macOS)
+        let platform = "mac"
+        #elseif os(tvOS)
+        let platform = "tv"
+        #else
+        let platform = "iphone"
+        #endif
+        let currentWeek = Int(floor((Date().timeIntervalSince1970 - 345600) / 604800))
+        let legacy = CommunityInsights.Batch(week: currentWeek, platform: platform, counts: ["video": 3])
+        defaults.set(try JSONEncoder().encode(legacy), forKey: "community.weekly")
+
+        var sent: [Data] = []
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { data, done in
+            sent.append(data)
+            done(.succeeded)
+            return nil
+        }
+        insights.setActive(true)
+        XCTAssertEqual(sent.count, 1)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: sent[0]) as? [String: Any])
+        XCTAssertEqual(payload["week"] as? Int, currentWeek)
+        XCTAssertEqual(payload["first"] as? Bool, true)
+        XCTAssertEqual(payload["adopted"] as? [String], ["video"])
+        XCTAssertEqual(payload["counts"] as? [String: Int], ["video": 3])
     }
 
     func testAppreciationRequiresThreeSessionsAndIsConsumedOnce() throws {

@@ -188,17 +188,28 @@ extension LiveTVImportModel {
         }
         if mode == .preview, programs.isEmpty { return 0 }
         let replaced = mode == .complete ? requested : Set(programs.map(\.channelID))
-        var merged = Dictionary(uniqueKeysWithValues: catalog.programs.filter {
-            !replaced.contains($0.channelID) || $0.end <= window.from || $0.start >= window.to
-        }.map { ($0.id, $0) })
-        for program in programs { merged[program.id] = program }
+        let incomingIDs = Set(programs.map(\.id))
+        var kept: [LiveTVProgram] = []
+        var removed: [LiveTVProgram] = []
+        kept.reserveCapacity(catalog.programs.count + programs.count)
+        for row in catalog.programs {
+            if incomingIDs.contains(row.id)
+                || (row.end > window.from && row.start < window.to && replaced.contains(row.channelID)) {
+                removed.append(row)
+            } else {
+                kept.append(row)
+            }
+        }
+        let added = programs.sorted(by: LiveTVProgram.guideOrder)
         let previous = cachedServerCatalogs[source.id]
-        catalog.programs = merged.values.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
+        if removed != added {
+            catalog.programs = (kept + added).sorted(by: LiveTVProgram.guideOrder)
+        }
         if mode != .preview { catalog.pendingGuideChannelIDs.subtract(replaced) }
         cachedServerCatalogs[source.id] = catalog
         do {
             try validateCacheBudget()
-            try publishPlaylists(into: model)
+            try publishPlaylists(into: model, changedGuideChannelIDs: replaced)
         } catch {
             if activeServerGuideRequests.contains(window.id),
                acceptServerResult(source, context: context, request: request, sourceRevision: sourceRevision, into: model) {

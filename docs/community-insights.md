@@ -13,12 +13,13 @@ cancels an active weekly transfer and discards pending counts. It cannot
 withdraw an already delivered report or subtract a contribution from a sum.
 
 Sentry is for private troubleshooting only. The public site does not read
-Sentry. The weekly payload has exactly `week` (Monday UTC since 1970-01-05),
-`platform` and `counts`. Only fixed categories and positive integers up to
-20 are accepted. No event stream, timestamps of plays, stable IDs, titles,
-search terms, addresses, account names or history. The sender uses an
-ephemeral session without cookies, credential storage, caching or redirects.
-The settings preview shows the pending payload, not a list of previous sends.
+Sentry. Each delta payload has `week` (Monday UTC since 1970-01-05),
+`platform`, `first` (true only on a device's first flush that week),
+`adopted` (metrics reported for the first time that week) and `counts`
+(incremental uses, capped at 20 per week). No event stream, timestamps of
+plays, stable IDs, titles, search terms, addresses, account names or history.
+The sender uses an ephemeral session without cookies, credential storage,
+caching or redirects. The settings preview shows the current week's totals.
 
 Video first frames, music starts, Live TV, download completions, tracker
 deliveries and secondary subtitle selections are counted at their respective
@@ -26,19 +27,22 @@ feature boundaries. A source, delivery mode or video codec is counted only
 where available. Media shares also report their transport category (SMB,
 WebDAV, NFS, SFTP or FTP/FTPS), never a host or path. An installation can
 use several protocols; their percentages don’t add up to the share total.
-These are activity signals, not time spent. A new active
-week replaces the previous local batch before attempting delivery. Missing
-the following week or failing delivery loses that sample rather than retrying
-and double counting it. Reinstallations and forged submissions cannot be
-deduplicated without identifiers. Use these voluntary statistics for product
-improvement, not audience size or marketing.
+These are activity signals, not time spent. The first flush of a week goes out
+on background or launch; subsequent flushes in the same week are coalesced to
+at most once every 12 hours so app switches never create a play-by-play timing
+stream. Clear local/offline failures retry later, while uncertain writes are
+marked sent to avoid double counting. Stale weeks older than the prior week are
+dropped. Reinstallations and forged submissions cannot be deduplicated without
+identifiers. Use these voluntary statistics for product improvement, not
+audience size or marketing.
 
 The [site implementation](https://github.com/brandomoore/plozz-website/blob/main/INSIGHTS.md)
-documents the Worker, D1 retention and thresholds. A week closes after a
-further delivery week. Only marginal percentages are exposed, rounded to
-five points with 100 reports minimum and at least 20 reports on either side.
-Thirteen closed weeks form the roughly 90-day trend. No narrow filters,
-partial totals, raw submissions or automated README commits.
+documents the Worker, D1 retention and thresholds. The Worker accepts both
+current-week deltas and legacy prior-week rollover payloads. Only marginal
+percentages are exposed, rounded to five points with 100 reports minimum and
+at least 20 reports on either side. Thirteen weeks up through the current week
+form the roughly 90-day trend. No narrow filters, raw submissions or automated
+README commits.
 
 ## Release gate
 

@@ -1,7 +1,9 @@
 import Foundation
 import OSLog
-#if os(iOS)
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
 #endif
 
 @MainActor
@@ -18,6 +20,55 @@ public final class CommunityInsights {
         var counts: [String: Int]
     }
 
+    enum DeliveryOutcome: Sendable {
+        case succeeded
+        case retryableFailure
+        case uncertain
+    }
+
+    private struct Ledger: Codable {
+        let week: Int
+        let platform: String
+        var counts: [String: Int]
+        var sent: [String: Int]
+        var announced: Bool
+        var lastFlushedAt: TimeInterval?
+
+        init(
+            week: Int,
+            platform: String,
+            counts: [String: Int] = [:],
+            sent: [String: Int] = [:],
+            announced: Bool = false,
+            lastFlushedAt: TimeInterval? = nil
+        ) {
+            self.week = week
+            self.platform = platform
+            self.counts = counts
+            self.sent = sent
+            self.announced = announced
+            self.lastFlushedAt = lastFlushedAt
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            week = try container.decode(Int.self, forKey: .week)
+            platform = try container.decode(String.self, forKey: .platform)
+            counts = try container.decode([String: Int].self, forKey: .counts)
+            sent = try container.decodeIfPresent([String: Int].self, forKey: .sent) ?? [:]
+            announced = try container.decodeIfPresent(Bool.self, forKey: .announced) ?? false
+            lastFlushedAt = try container.decodeIfPresent(TimeInterval.self, forKey: .lastFlushedAt)
+        }
+    }
+
+    private struct Delta: Codable {
+        let week: Int
+        let platform: String
+        let first: Bool
+        let adopted: [String]
+        let counts: [String: Int]
+    }
+
     public static let shared = CommunityInsights(
         defaults: .standard,
         ready: Bundle.main.object(forInfoDictionaryKey: "PlozzInsightsPolicyReady") as? Bool == true,
@@ -25,16 +76,25 @@ public final class CommunityInsights {
     )
     private let defaults: UserDefaults
     private let ready: Bool
-    private let deliver: (Data) -> URLSessionDataTask?
+    private let deliver: (Data, @escaping @MainActor (DeliveryOutcome) -> Void) -> URLSessionDataTask?
+    private let observeLifecycle: Bool
     private static let key = "community.weekly"
+    private static let minFlushInterval: TimeInterval = 12 * 3600
     private var upload: URLSessionDataTask?
+    private var inFlight = false
+    private var observers: [NSObjectProtocol] = []
     private var active = false
 
     public func setActive(_ enabled: Bool) {
         active = enabled
-        if !enabled {
+        if enabled {
+            if observeLifecycle && observers.isEmpty { installObservers() }
+            flush()
+        } else {
+            removeObservers()
             upload?.cancel()
             upload = nil
+            inFlight = false
         }
     }
 
@@ -43,10 +103,38 @@ public final class CommunityInsights {
         return CrashReportingSettingsStore(defaults: defaults).load().authorizesSharing
     }
 
-    init(defaults: UserDefaults, ready: Bool, deliver: @escaping (Data) -> URLSessionDataTask?) {
+    init(
+        defaults: UserDefaults,
+        ready: Bool,
+        observeLifecycle: Bool = true,
+        deliver: @escaping (Data, @escaping @MainActor (DeliveryOutcome) -> Void) -> URLSessionDataTask?
+    ) {
         self.defaults = defaults
         self.ready = ready
+        self.observeLifecycle = observeLifecycle
         self.deliver = deliver
+    }
+
+    private func installObservers() {
+        let center = NotificationCenter.default
+        let names: [Notification.Name]
+        #if canImport(UIKit)
+        names = [UIApplication.didEnterBackgroundNotification]
+        #elseif canImport(AppKit)
+        names = [NSApplication.willResignActiveNotification]
+        #else
+        names = []
+        #endif
+        observers = names.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flush() }
+            }
+        }
+    }
+
+    private func removeObservers() {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers.removeAll()
     }
 
     private var platform: String {
@@ -61,17 +149,19 @@ public final class CommunityInsights {
         #endif
     }
 
-    private var pending: Batch? {
+    private var pending: Ledger? {
         guard authorized, let data = defaults.data(forKey: Self.key),
-              let batch = try? JSONDecoder().decode(Batch.self, from: data),
-              batch.platform == platform,
-              batch.counts.allSatisfy({ Metric(rawValue: $0.key) != nil && (1...20).contains($0.value) })
+              let ledger = try? JSONDecoder().decode(Ledger.self, from: data),
+              ledger.platform == platform,
+              ledger.counts.allSatisfy({ Metric(rawValue: $0.key) != nil && (1...20).contains($0.value) }),
+              ledger.sent.allSatisfy({ Metric(rawValue: $0.key) != nil && (1...20).contains($0.value) })
         else { return nil }
-        return batch
+        return ledger
     }
 
     public var preview: String? {
-        guard let batch = pending else { return nil }
+        guard let ledger = pending, !ledger.counts.isEmpty else { return nil }
+        let batch = Batch(week: ledger.week, platform: ledger.platform, counts: ledger.counts)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
@@ -92,25 +182,108 @@ public final class CommunityInsights {
         else { defaults.removeObject(forKey: key) }
     }
 
+    private func weekNumber(for now: Date) -> Int {
+        Int(floor((now.timeIntervalSince1970 - 345600) / 604800))
+    }
+
     public func record(_ metric: Metric, now: Date = Date()) {
         guard authorized else { return }
-        let week = Int(floor((now.timeIntervalSince1970 - 345600) / 604800))
-        var batch = pending ?? Batch(week: week, platform: platform, counts: [:])
-        guard batch.week <= week else { return }
-        let previous = batch
-        if batch.week != week { batch = Batch(week: week, platform: platform, counts: [:]) }
-        batch.counts[metric.rawValue] = min(20, batch.counts[metric.rawValue, default: 0] + 1)
-        do {
-            defaults.set(try JSONEncoder().encode(batch), forKey: Self.key)
-            if previous.week == week - 1 && authorized {
-                upload = deliver(try JSONEncoder().encode(previous))
+        let week = weekNumber(for: now)
+        var ledger = pending ?? Ledger(week: week, platform: platform)
+        guard ledger.week <= week else { return }
+        if ledger.week != week {
+            let previous = ledger
+            ledger = Ledger(week: week, platform: platform)
+            ledger.counts[metric.rawValue] = 1
+            save(ledger)
+            if previous.week == week - 1 && !inFlight {
+                sendDelta(from: previous, clearAfterSend: false, now: now)
             }
+            return
+        }
+        ledger.counts[metric.rawValue] = min(20, ledger.counts[metric.rawValue, default: 0] + 1)
+        save(ledger)
+    }
+
+    public func flush(now: Date = Date()) {
+        guard authorized, !inFlight, let ledger = pending else { return }
+        let week = weekNumber(for: now)
+        if ledger.week < week - 1 {
+            defaults.removeObject(forKey: Self.key)
+            return
+        }
+        guard ledger.week == week || ledger.week == week - 1 else { return }
+        if ledger.week == week && ledger.announced,
+           let last = ledger.lastFlushedAt,
+           now.timeIntervalSince1970 - last < Self.minFlushInterval {
+            return
+        }
+        sendDelta(from: ledger, clearAfterSend: ledger.week == week - 1, now: now)
+    }
+
+    private func sendDelta(from ledger: Ledger, clearAfterSend: Bool, now: Date) {
+        var delta: [String: Int] = [:]
+        var adopted: [String] = []
+        for (key, total) in ledger.counts {
+            let previous = ledger.sent[key, default: 0]
+            let diff = total - previous
+            guard diff > 0 else { continue }
+            delta[key] = diff
+            if previous == 0 { adopted.append(key) }
+        }
+        guard !delta.isEmpty, authorized else {
+            if clearAfterSend { defaults.removeObject(forKey: Self.key) }
+            return
+        }
+        adopted.sort()
+        let payload = Delta(
+            week: ledger.week,
+            platform: ledger.platform,
+            first: !ledger.announced,
+            adopted: adopted,
+            counts: delta
+        )
+        let sentSnapshot = ledger.counts
+        let flushedWeek = ledger.week
+        let data: Data
+        do {
+            data = try JSONEncoder().encode(payload)
+        } catch {
+            Logger().error("Community Insights encoding failed")
+            return
+        }
+        inFlight = true
+        upload = deliver(data) { [weak self] outcome in
+            guard let self else { return }
+            self.inFlight = false
+            self.upload = nil
+            guard self.authorized, outcome != .retryableFailure else { return }
+            if clearAfterSend {
+                if self.pending?.week == flushedWeek { self.defaults.removeObject(forKey: Self.key) }
+                return
+            }
+            guard var current = self.pending, current.week == flushedWeek else { return }
+            for (key, value) in sentSnapshot {
+                current.sent[key] = max(current.sent[key, default: 0], value)
+            }
+            current.announced = true
+            current.lastFlushedAt = now.timeIntervalSince1970
+            self.save(current)
+        }
+    }
+
+    private func save(_ ledger: Ledger) {
+        do {
+            defaults.set(try JSONEncoder().encode(ledger), forKey: Self.key)
         } catch {
             Logger().error("Community Insights encoding failed")
         }
     }
 
-    private static func submit(_ data: Data) -> URLSessionDataTask? {
+    private static func submit(
+        _ data: Data,
+        completion: @escaping @MainActor (DeliveryOutcome) -> Void
+    ) -> URLSessionDataTask? {
         var request = URLRequest(url: AppLinks.communitySubmission, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -120,11 +293,56 @@ public final class CommunityInsights {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-        let upload = session.dataTask(with: request) { _, response, error in
-            if (response as? HTTPURLResponse)?.statusCode != 204 && (error as? URLError)?.code != .cancelled {
-                Logger().error("Community Insights weekly delivery failed")
+        #if canImport(UIKit)
+        var taskID: UIBackgroundTaskIdentifier = .invalid
+        var activeUpload: URLSessionDataTask?
+        taskID = UIApplication.shared.beginBackgroundTask(withName: "CommunityInsights") {
+            MainActor.assumeIsolated {
+                activeUpload?.cancel()
+                if taskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(taskID)
+                    taskID = .invalid
+                }
             }
         }
+        #endif
+        let upload = session.dataTask(with: request) { _, response, error in
+            let outcome: DeliveryOutcome
+            if let http = response as? HTTPURLResponse {
+                if http.statusCode == 204 {
+                    outcome = .succeeded
+                } else if (400..<500).contains(http.statusCode) || http.statusCode == 503 {
+                    outcome = .retryableFailure
+                } else {
+                    outcome = .uncertain
+                }
+            } else if let urlError = error as? URLError {
+                switch urlError.code {
+                case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost,
+                     .dnsLookupFailed, .cancelled, .dataNotAllowed, .internationalRoamingOff:
+                    outcome = .retryableFailure
+                default:
+                    outcome = .uncertain
+                }
+            } else {
+                outcome = .uncertain
+            }
+            if outcome != .succeeded && (error as? URLError)?.code != .cancelled {
+                Logger().error("Community Insights weekly delivery failed")
+            }
+            Task { @MainActor in
+                completion(outcome)
+                #if canImport(UIKit)
+                if taskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(taskID)
+                    taskID = .invalid
+                }
+                #endif
+            }
+        }
+        #if canImport(UIKit)
+        activeUpload = upload
+        #endif
         upload.resume()
         session.finishTasksAndInvalidate()
         return upload

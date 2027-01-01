@@ -19,13 +19,14 @@ struct IPTVStreamDelivery: Sendable {
 
 actor IPTVClient: ApplicationStorageParticipant {
     private static let playlistCatalogScope = "playlist-v5"
-    private var cachedLineup: (stamp: LiveLineupStamp, entries: [IPTVLineupEntry])?
+    private var cachedLineup: (revision: String, entries: [IPTVLineupEntry], channels: [ServerLiveTVChannel]?)?
     private var cachedGuideLineup: SavedGuideLineup?
     nonisolated let credential: IPTVCredential
     let portalPool: IPTVPortalPool
     private let http: IPTVHTTP
     private let artworkSecrets: [String]
     let catalog: IPTVCatalog
+    private let writer: IPTVCatalogWriter
     private var refresh: Task<Void, Never>?
     private var refreshScope: String?
     private var refreshHasBackgroundOwner = false
@@ -116,14 +117,13 @@ actor IPTVClient: ApplicationStorageParticipant {
                 .appendingPathComponent("IPTVCatalogs", isDirectory: true)
             : IPTVCatalogStorage.cacheDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        catalog = try IPTVCatalog(
-            url: directory.appendingPathComponent(credential.identity.uuidString + ".sqlite"),
-            key: credential.catalogKey, storageLifecycle: storageLifecycle
-        )
+        let url = directory.appendingPathComponent(credential.identity.uuidString + ".sqlite")
+        catalog = try IPTVCatalog(url: url, key: credential.catalogKey, storageLifecycle: storageLifecycle)
+        writer = try IPTVCatalogWriter(url: url, key: credential.catalogKey, storageLifecycle: storageLifecycle)
         storageLifecycle.register(self)
     }
 
-    func prepareForSuspension() {
+    func prepareForSuspension() async {
         guard !storageLifecycle.isActive else { return }
         refresh?.cancel()
         backgroundAuthID = nil
@@ -136,6 +136,11 @@ actor IPTVClient: ApplicationStorageParticipant {
         cachedGuideLineup = nil
         do { try catalog.closeForSuspension() }
         catch { PlozzLog.networking.error("IPTV catalogue suspension close failed") }
+        do {
+            try await writer.write { [storageLifecycle] in
+                if !storageLifecycle.isActive { try $0.closeForSuspension() }
+            }
+        } catch { PlozzLog.networking.error("IPTV catalogue writer suspension close failed") }
     }
 
     func authenticate() async throws {
@@ -474,11 +479,19 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
         diagnostic?.advance(to: credential.mode == .playlist ? .playlist
             : library == "movies" ? .movies : library == "series" ? .series : .channels)
-        let importID = try catalog.beginImport()
-        defer {
-            catalog.discardImport(importID)
-            didReclaimJournal = false
-        }
+        let importID = try await writer.write { try $0.beginImport() }
+        let result: Result<Void, any Error>
+        do {
+            try await fillImport(importID, library: library)
+            result = .success(())
+        } catch { result = .failure(error) }
+        try await writer.write { $0.discardImport(importID) }
+        didReclaimJournal = false
+        try result.get()
+    }
+
+    private func fillImport(_ importID: UUID, library: String) async throws {
+        let diagnostic = IPTVSetupDiagnostics.current
         if credential.mode == .playlist {
             try await importPlaylist(importID: importID)
         } else {
@@ -492,6 +505,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             let stage: IPTVImportProgress.Stage = library == "movies" ? .movies : library == "series" ? .series : .channels
             progress(IPTVImportProgress(stage: stage, entries: 0))
             let categories = try await categories(library: library)
+            let decoder = JSONDecoder()
             var count = 0
             var unnamedCount = 0
             defer {
@@ -501,25 +515,28 @@ actor IPTVClient: ApplicationStorageParticipant {
             var attemptedImport = false
             try await withPortalFailover { portal in
                 if attemptedImport {
-                    try self.catalog.checkImport(importID)
-                    try self.catalog.execute("DELETE FROM incoming")
+                    try await self.writer.write {
+                        try $0.checkImport(importID)
+                        try $0.execute("DELETE FROM incoming")
+                    }
                 }
                 attemptedImport = true
                 count = 0
                 unnamedCount = 0
                 var parser = IPTVJSONArrayStream()
                 try await self.read(url: try self.endpoint(action: action, portal: portal)) { data in
-                    try self.catalog.checkImport(importID)
+                    var records: [IPTVRecord] = []
                     try parser.append(data) { bytes in
-                        let value = try JSONDecoder().decode(IPTVObject.self, from: bytes)
-                        try self.store(IPTVMapping.listEntry(
+                        let value = try decoder.decode(IPTVObject.self, from: bytes)
+                        records.append(try IPTVMapping.listEntry(
                             value, library: library, categories: categories,
                             archiveTimeZone: self.archiveTimeZone, outputFormats: self.liveFormats
-                        ), into: .incoming)
+                        ))
                         if value.text("name") == nil { unnamedCount += 1 }
                         count += 1
                         if count.isMultiple(of: 1_000) { self.progress(IPTVImportProgress(stage: stage, entries: count)) }
                     }
+                    try await self.stage(records, importID: importID)
                 }
                 try parser.finish()
             }
@@ -528,13 +545,34 @@ actor IPTVClient: ApplicationStorageParticipant {
             }
             progress(IPTVImportProgress(stage: stage, entries: count))
         }
-        try catalog.checkImport(importID)
         diagnostic?.advance(to: .catalogCommit)
-        try catalog.commitImport(
-            library: credential.mode == .playlist ? nil : library,
+        try await commit(
+            importID, library: credential.mode == .playlist ? nil : library,
             scope: credential.mode == .playlist ? Self.playlistCatalogScope : library
-        ) { progress(IPTVImportProgress(stage: .catalogCommit, entries: $0)) }
-        if credential.mode == .playlist || library == "live" { prepareLiveLineup() }
+        )
+    }
+
+    private func commit(_ importID: UUID, library: String?, scope: String) async throws {
+        try await writer.write { [progress] in
+            try $0.checkImport(importID)
+            try $0.commitImport(library: library, scope: scope) {
+                progress(IPTVImportProgress(stage: .catalogCommit, entries: $0))
+            }
+        }
+    }
+
+    private func stage(_ records: [IPTVRecord], importID: UUID) async throws {
+        let records = records.map(sanitizedArtwork)
+        let keepsFirstSeries = credential.mode != .xtream
+        try await writer.write { catalog in
+            try catalog.checkImport(importID)
+            try catalog.transaction {
+                for record in records {
+                    let isSeries = record.item.kind == .series || record.item.kind == .season
+                    try catalog.insert(record, overwrite: !(keepsFirstSeries && isSeries), into: .incoming)
+                }
+            }
+        }
     }
 
     private func categories(library: String) async throws -> [String: String] {
@@ -579,56 +617,53 @@ actor IPTVClient: ApplicationStorageParticipant {
 
     private func importFileContents(_ url: URL) async throws {
         IPTVSetupDiagnostics.current?.advance(to: .playlist)
-        let importID = try catalog.beginImport()
-        defer { catalog.discardImport(importID) }
-        try await importPlaylist(fileURL: url, importID: importID)
-        try catalog.checkImport(importID)
-        IPTVSetupDiagnostics.current?.advance(to: .catalogCommit)
-        try catalog.commitImport(library: nil, scope: "playlist") {
-            progress(IPTVImportProgress(stage: .catalogCommit, entries: $0))
-        }
-        prepareLiveLineup()
+        let importID = try await writer.write { try $0.beginImport() }
+        let result: Result<Void, any Error>
+        do {
+            try await importPlaylist(fileURL: url, importID: importID)
+            IPTVSetupDiagnostics.current?.advance(to: .catalogCommit)
+            try await commit(importID, library: nil, scope: "playlist")
+            result = .success(())
+        } catch { result = .failure(error) }
+        try await writer.write { $0.discardImport(importID) }
+        try result.get()
     }
 
     private func importPlaylist(fileURL: URL? = nil, importID: UUID) async throws {
         let diagnostic = IPTVSetupDiagnostics.current
         let origin: URL
-        let bytes: URLSession.AsyncBytes?
+        let stream: IPTVHTTPChunkStream?
         if fileURL != nil {
             origin = credential.address
-            bytes = nil
+            stream = nil
         } else {
             let url = GoogleDrivePlaylistURL.downloadURL(for: credential.address)
-            let response: (URLSession.AsyncBytes, HTTPURLResponse)
+            let response: (IPTVHTTPChunkStream, HTTPURLResponse)
             if IPTVCredential.sameOrigin(credential.primaryServerAddress, url),
                await portalPool.hasAlternates {
                 response = try await withPortalFailover { portal in
                     let target = IPTVPortalPool.rewriting(url, from: self.credential.primaryServerAddress, to: portal) ?? url
-                    return try await self.http.bytes(url: target, headers: self.credential.headers(for: target))
+                    return try await self.http.chunks(url: target, headers: self.credential.headers(for: target))
                 }
             } else {
-                response = try await http.bytes(url: url, headers: credential.headers(for: url))
+                response = try await http.chunks(url: url, headers: credential.headers(for: url))
             }
-            bytes = response.0
+            stream = response.0
             origin = response.1.url ?? credential.address
         }
-        defer { bytes?.task.cancel() }
+        defer { stream?.cancel() }
         var parser = M3UPlaylistParser(
             baseURL: fileURL == nil ? origin : nil, permitsAuthenticationHeaders: true
         ).makeCatalogStream()
-        var chunk = Data()
         var count = 0
         defer {
             diagnostic?.record(entries: count, playlistBytes: parser.byteCount)
             IPTVHTTP.performanceMetrics?.record(items: count, bytes: parser.byteCount)
         }
         progress(IPTVImportProgress(stage: .playlist, entries: 0))
-        func persist(_ entries: [M3UPlaylistParser.CatalogEntry]) throws {
-            try catalog.checkImport(importID)
-            for entry in entries {
-                for record in IPTVMapping.playlistEntry(entry) {
-                    try store(record, overwrite: record.item.kind != .series && record.item.kind != .season, into: .incoming)
-                }
+        func persist(_ entries: [M3UPlaylistParser.CatalogEntry]) async throws {
+            try await stage(entries.flatMap(IPTVMapping.playlistEntry), importID: importID)
+            for _ in entries {
                 count += 1
                 if count.isMultiple(of: 10_000) {
                     LiveTVSourceDiagnostics.shared.record(
@@ -648,47 +683,46 @@ actor IPTVClient: ApplicationStorageParticipant {
             while let data = try file.read(upToCount: 65_536), !data.isEmpty {
                 try Task.checkCancellation()
                 try parser.append(data)
-                try persist(parser.takeCatalogEntries())
+                try await persist(parser.takeCatalogEntries())
                 await Task.yield()
             }
-        } else if let bytes {
-            for try await byte in bytes {
-                chunk.append(byte)
-                if chunk.count == 65_536 {
-                    try Task.checkCancellation()
-                    try parser.append(chunk)
-                    try persist(parser.takeCatalogEntries())
-                    chunk.removeAll(keepingCapacity: true)
-                    await Task.yield()
-                }
+        } else if let stream {
+            try await stream.read { chunk in
+                try parser.append(chunk)
+                try await persist(parser.takeCatalogEntries())
             }
         }
-        try parser.append(chunk)
         do {
             let result = try parser.finish()
             diagnostic?.record(skippedEntries: result.skippedEntryCount)
-            try persist(parser.takeCatalogEntries())
+            try await persist(parser.takeCatalogEntries())
             progress(IPTVImportProgress(stage: .playlist, entries: count))
             let guides = credential.explicitGuideURLs.isEmpty
                 ? result.declaredGuideURLs : credential.explicitGuideURLs
             for (index, guide) in guides.prefix(32).enumerated() {
-                try catalog.insert(IPTVRecord(
+                let record = IPTVRecord(
                     item: MediaItem(id: String(format: "guide:%02d", index), title: "", kind: .unknown),
                     streamURL: guide
-                ), into: .incoming)
+                )
+                try await writer.write { try $0.insert(record, into: .incoming) }
             }
             if guides.count > 32 { PlozzLog.networking.error("IPTV playlist declared more than 32 guides") }
             if result.entryCount > 0,
-               try catalog.count(where: "kind != ?", values: [MediaItemKind.unknown.rawValue], in: .incoming) == 0 {
+               try await writer.write({
+                   try $0.count(where: "kind != ?", values: [MediaItemKind.unknown.rawValue], in: .incoming)
+               }) == 0 {
                 throw IPTVError.empty
             }
         } catch LiveTVSourceImportError.streamManifest {
             guard fileURL == nil, parser.hasPlayableHLSTag else { throw IPTVError.unsupported }
-            try catalog.execute("DELETE FROM incoming")
-            try catalog.insert(IPTVRecord(
+            let record = IPTVRecord(
                 item: MediaItem(id: "live:direct", title: origin.host ?? "IPTV", kind: .video, libraryID: "live"),
                 streamURL: origin, isLive: true
-            ), into: .incoming)
+            )
+            try await writer.write {
+                try $0.execute("DELETE FROM incoming")
+                try $0.insert(record, into: .incoming)
+            }
         }
     }
 
@@ -733,9 +767,9 @@ actor IPTVClient: ApplicationStorageParticipant {
                 }
                 record = IPTVMapping.enrich(record, with: data.object("info"))
                 if let container = data.object("movie_data").text("container_extension") { record.container = container }
-                if let refresh { try await refresh.value }
+                if refreshScope == "movies", let refresh { await refresh.value }
                 record = sanitizedArtwork(record)
-                try store(record)
+                try await writer.write { [record] in try $0.insert(record) }
             } else if record.item.kind == .series {
                 try await loadSeries(record)
                 record = try catalog.record(id)
@@ -757,26 +791,24 @@ actor IPTVClient: ApplicationStorageParticipant {
         case .array(let values) where values.isEmpty: episodes = [:]
         default: throw IPTVError.malformed
         }
-        if let refresh { try await refresh.value }
-        try catalog.execute("BEGIN IMMEDIATE")
-        do {
-            let enriched = IPTVMapping.enrich(series, with: data.object("info"))
-            try store(enriched)
-            for (seasonKey, values) in episodes {
-                guard let seasonNumber = Int(seasonKey), seasonNumber >= 0,
-                      seasonNumber <= 10_000, case .array(let entries) = values else { throw IPTVError.malformed }
-                let season = IPTVMapping.season(enriched, number: seasonNumber)
-                try store(season)
-                for entry in entries {
+        if refreshScope == "series", let refresh { await refresh.value }
+        let enriched = IPTVMapping.enrich(series, with: data.object("info"))
+        var records = [enriched]
+        for (seasonKey, values) in episodes {
+            guard let seasonNumber = Int(seasonKey), seasonNumber >= 0,
+                  seasonNumber <= 10_000, case .array(let entries) = values else { throw IPTVError.malformed }
+            let season = IPTVMapping.season(enriched, number: seasonNumber)
+            records.append(season)
+            records += try entries.map { try IPTVMapping.episode($0.object, series: enriched, season: season) }
+        }
+        let stored = records.map(sanitizedArtwork)
+        try await writer.write { catalog in
+            try catalog.transaction(.immediate) {
+                for record in stored {
                     try Task.checkCancellation()
-                    try store(IPTVMapping.episode(entry.object, series: enriched, season: season))
+                    try catalog.insert(record)
                 }
             }
-            try catalog.execute("COMMIT")
-        } catch {
-            do { try catalog.execute("ROLLBACK") }
-            catch { PlozzLog.networking.error("IPTV series rollback failed") }
-            throw error
         }
     }
 
@@ -830,20 +862,16 @@ actor IPTVClient: ApplicationStorageParticipant {
         try savedGuideLineup()?.ordered
     }
 
-    struct LiveLineupStamp: Equatable, Sendable {
-        let revision: String?
-        let dataVersion: Int64
-    }
-
     struct SavedGuideLineup: Sendable {
-        fileprivate let stamp: LiveLineupStamp
+        fileprivate let liveRevision: String?
         let revision: String?
         let ordered: [IPTVProvider.IPTVGuideChannel]
         let byID: [String: IPTVProvider.IPTVGuideChannel]
     }
 
     func isCurrentGuideLineup(_ lineup: SavedGuideLineup) throws -> Bool {
-        try withLiveLineupSnapshot { $0 == lineup.stamp }
+        try Task.checkCancellation()
+        return try catalog.liveRevision() == lineup.liveRevision
     }
 
     func guideLineupStillMatches(_ lineup: SavedGuideLineup) throws -> Bool {
@@ -854,15 +882,15 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     func savedGuideLineup() throws -> SavedGuideLineup? {
-        let lineup: SavedGuideLineup? = try withLiveLineupSnapshot { stamp in
-            if stamp.revision != nil, let cachedGuideLineup, cachedGuideLineup.stamp == stamp {
+        let lineup: SavedGuideLineup? = try withLiveLineupSnapshot { revision in
+            if revision != nil, let cachedGuideLineup, cachedGuideLineup.liveRevision == revision {
                 return cachedGuideLineup
             }
             let scope = credential.mode == .xtream ? "live" : Self.playlistCatalogScope
             let committed = credential.mode == .file
                 ? try catalog.state("playlist") != nil : try catalogCommittedAt(scope) != nil
             guard committed else { return nil }
-            let entries = try readLiveLineup(stamp: stamp).entries
+            let entries = try readLiveLineup(revision: revision).entries
             guard entries.count <= 100_000 else { throw LiveTVSourceImportError.guideTooLarge }
             #if DEBUG
             IPTVLineupProbe.record?(.fullClientMaps)
@@ -882,7 +910,7 @@ actor IPTVClient: ApplicationStorageParticipant {
                 byID[channel.id] = channel
             }
             try Task.checkCancellation()
-            return SavedGuideLineup(stamp: stamp, revision: stamp.revision.map { _ in UUID().uuidString },
+            return SavedGuideLineup(liveRevision: revision, revision: revision.map { _ in UUID().uuidString },
                                     ordered: ordered, byID: byID)
         }
         try Task.checkCancellation()
@@ -926,7 +954,7 @@ actor IPTVClient: ApplicationStorageParticipant {
         return max(own, min(stated, 86_400))
     }
 
-    private func restoreGuideBackoffOnce() {
+    private func restoreGuideBackoffOnce() async {
         guard !didReadGuideBackoff else { return }
         didReadGuideBackoff = true
         do {
@@ -936,18 +964,22 @@ actor IPTVClient: ApplicationStorageParticipant {
                   saved.grantedDelay.isFinite, saved.grantedDelay > 0, saved.grantedDelay <= 86_400,
                   saved.deadline - Date().timeIntervalSince1970 <= saved.grantedDelay,
                   [429, 502, 503, 504].contains(saved.status) else {
-                try? catalog.removeState(Self.guideBackoffStateKey)
+                await forgetGuideBackoff()
                 return
             }
             let error: any Error = saved.status == 429
                 ? AppError.rateLimited(retryAfter: nil) : IPTVError.httpStatus(saved.status)
             guideBackoff = (Date(timeIntervalSince1970: saved.deadline), saved.failures, error)
         } catch {
-            try? catalog.removeState(Self.guideBackoffStateKey)
+            await forgetGuideBackoff()
         }
     }
 
-    private func saveGuideBackoff(grantedDelay: TimeInterval) {
+    private func forgetGuideBackoff() async {
+        try? await writer.write { try $0.removeState(Self.guideBackoffStateKey) }
+    }
+
+    private func saveGuideBackoff(grantedDelay: TimeInterval) async {
         guard let backoff = guideBackoff else { return }
         let status: Int
         switch backoff.error {
@@ -960,28 +992,29 @@ actor IPTVClient: ApplicationStorageParticipant {
             status: status, grantedDelay: grantedDelay
         )
         if let data = try? JSONEncoder().encode(saved), let raw = String(data: data, encoding: .utf8) {
-            try? catalog.setState(Self.guideBackoffStateKey, raw)
+            try? await writer.write { try $0.setState(Self.guideBackoffStateKey, raw) }
         }
     }
 
-    private func checkGuideBackoff() throws {
-        restoreGuideBackoffOnce()
+    private func checkGuideBackoff() async throws {
+        await restoreGuideBackoffOnce()
         guard let backoff = guideBackoff else { return }
         guard backoff.until > Date() else { return }
         IPTVGuideDiagnostics.request?.reuseGuideFailure()
         throw backoff.error
     }
 
-    private func noteGuideOutcome(_ error: (any Error)?, retryAfter: TimeInterval? = nil) {
+    private func noteGuideOutcome(_ error: (any Error)?, retryAfter: TimeInterval? = nil) async {
         guard let error else {
-            if guideBackoff != nil { try? catalog.removeState(Self.guideBackoffStateKey) }
+            guard guideBackoff != nil else { return }
             guideBackoff = nil
+            await forgetGuideBackoff()
             return
         }
         let failures = min(guideBackoff?.failures ?? 0, Int.max - 2) + 1
         guard let delay = Self.guideBackoffDelay(after: error, failures: failures, retryAfter: retryAfter) else { return }
         guideBackoff = (Date().addingTimeInterval(delay), failures, error)
-        saveGuideBackoff(grantedDelay: delay)
+        await saveGuideBackoff(grantedDelay: delay)
         PlozzLog.networking.info("IPTV_GUIDE event=backoff failures=\(failures) seconds=\(Int(delay))")
     }
 
@@ -1005,79 +1038,50 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     private func committedLiveChannels() throws -> [ServerLiveTVChannel] {
-        try liveLineup().enumerated().map { index, entry in
+        let entries = try liveLineup()
+        if let channels = cachedLineup?.channels { return channels }
+        let channels = entries.enumerated().map { index, entry in
             ServerLiveTVChannel(
                 id: entry.id, name: entry.title,
                 number: entry.channelNumber.map(String.init) ?? String(index + 1),
                 imageURL: entry.posterURL, groups: entry.tags, replayAvailability: entry.replayAvailability
             )
         }
+        cachedLineup?.channels = channels
+        return channels
     }
 
     private func liveLineup() throws -> [IPTVLineupEntry] {
-        let (stamp, read) = try withLiveLineupSnapshot { stamp in
-            (stamp, try readLiveLineup(stamp: stamp))
+        let (revision, read) = try withLiveLineupSnapshot { revision in
+            (revision, try readLiveLineup(revision: revision))
         }
-        if let token = read.missingToken {
-            do {
-                try catalog.execute("BEGIN IMMEDIATE")
-                do {
-                    if try liveLineupStamp() == stamp {
-                        try catalog.saveLineup(read.entries, token: token)
-                    }
-                    try catalog.execute("COMMIT")
-                } catch {
-                    try? catalog.execute("ROLLBACK")
-                    throw error
-                }
-            } catch { PlozzLog.networking.error("IPTV lineup copy could not be saved") }
+        if !read.isSaved, revision != nil {
+            Task { [writer] in
+                do { try await writer.write { catalog in try catalog.transaction(.immediate) { try catalog.saveMissingLineup() } } }
+                catch { PlozzLog.networking.error("IPTV lineup copy could not be saved") }
+            }
         }
-        try Task.checkCancellation()
-        if stamp.revision != nil { cachedLineup = (stamp, read.entries) }
+        if let revision {
+            if cachedLineup?.revision != revision { cachedLineup = (revision, read.entries, nil) }
+        } else { cachedLineup = nil }
         return read.entries
     }
 
-    private func withLiveLineupSnapshot<T>(_ read: (LiveLineupStamp) throws -> T) throws -> T {
+    private func withLiveLineupSnapshot<T>(_ read: (String?) throws -> T) throws -> T {
         try Task.checkCancellation()
-        try catalog.execute("BEGIN")
-        do {
-            let result = try read(liveLineupStamp())
+        return try catalog.transaction {
+            let result = try read(catalog.liveRevision())
             try Task.checkCancellation()
-            try catalog.execute("COMMIT")
             return result
-        } catch {
-            try? catalog.execute("ROLLBACK")
-            throw error
         }
     }
 
-    private func liveLineupStamp() throws -> LiveLineupStamp {
-        let revision = try catalog.state("live-revision")
-        return LiveLineupStamp(revision: revision, dataVersion: try catalog.dataVersion())
-    }
-
-    private func readLiveLineup(stamp: LiveLineupStamp) throws -> (entries: [IPTVLineupEntry], missingToken: String?) {
-        if stamp.revision != nil, let cachedLineup, cachedLineup.stamp == stamp { return (cachedLineup.entries, nil) }
-        let token = try stamp.revision.map { _ in try liveLineupToken() }
-        if let token, let saved = try catalog.lineup(token: token) { return (saved, nil) }
-        var entries: [IPTVLineupEntry] = []
-        while true {
-            try Task.checkCancellation()
-            let page = try catalog.records(where: "live = 1", values: [], start: entries.count, limit: 1_000)
-            entries += page.map(IPTVLineupEntry.init)
-            if page.count < 1_000 { return (entries, token) }
+    private func readLiveLineup(revision: String?) throws -> (entries: [IPTVLineupEntry], isSaved: Bool) {
+        if let revision {
+            if let cachedLineup, cachedLineup.revision == revision { return (cachedLineup.entries, true) }
+            if let saved = try catalog.lineup(token: revision) { return (saved, true) }
         }
-    }
-
-    private func liveLineupToken() throws -> String {
-        let scopes = ["live", Self.playlistCatalogScope, "playlist", "playlist-v4"]
-        let committed = try scopes.map { try catalog.state($0) ?? "" }
-        return (committed + [String(try catalog.count(where: "live = 1"))]).joined(separator: "|")
-    }
-
-    private func prepareLiveLineup() {
-        do { _ = try liveLineup() }
-        catch { PlozzLog.networking.info("IPTV lineup copy was not prepared") }
+        return (try catalog.liveLineup(), false)
     }
 
     #if DEBUG
@@ -1306,7 +1310,7 @@ actor IPTVClient: ApplicationStorageParticipant {
         guard credential.mode == .xtream else { return [] }
         let channel = try await record(channelID)
         guard let nativeID = channel.streamID else { throw AppError.notFound }
-        try checkGuideBackoff()
+        try await checkGuideBackoff()
         let admission = try await acquireRefreshWork(.guide)
         defer { releaseRefreshWork(admission) }
         let data: IPTVObject
@@ -1318,7 +1322,7 @@ actor IPTVClient: ApplicationStorageParticipant {
                 ], portal: portal), receivedResponse: { responseMetadata.received($0) })
             }
         } catch {
-            if !Task.isCancelled { noteGuideOutcome(error, retryAfter: responseMetadata.retryAfter(for: error)) }
+            if !Task.isCancelled { await noteGuideOutcome(error, retryAfter: responseMetadata.retryAfter(for: error)) }
             throw error
         }
         guard !isClosed else { throw CancellationError() }
@@ -1326,7 +1330,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             throw IPTVError.authentication
         }
         guard case .array(let listings) = data["epg_listings"] else { throw IPTVError.malformed }
-        noteGuideOutcome(nil)
+        await noteGuideOutcome(nil)
         if listings.isEmpty { rememberEmptyGuideAnswer(channelID) }
         return listings.compactMap {
             IPTVMapping.programme($0.object, channelID: channelID, from: from, to: to)
@@ -1367,14 +1371,14 @@ actor IPTVClient: ApplicationStorageParticipant {
             IPTVGuideDiagnostics.request?.reuseGuideFailure()
             throw failure
         }
-        try checkGuideBackoff()
+        try await checkGuideBackoff()
         let responseMetadata = IPTVHTTP.ResponseMetadata()
         do {
             let response = try await retriedGuideResponse(
                 from: url, previous: previous, retainsRawResponse: retainsRawResponse, refresh: refresh,
                 responseMetadata: responseMetadata
             )
-            noteGuideOutcome(nil)
+            await noteGuideOutcome(nil)
             return response
         } catch {
             switch error {
@@ -1383,7 +1387,7 @@ actor IPTVClient: ApplicationStorageParticipant {
                    url == (try? xtreamGuideURL()) { batchGuideUnavailable = true }
             default: break
             }
-            if !Task.isCancelled { noteGuideOutcome(error, retryAfter: responseMetadata.retryAfter(for: error)) }
+            if !Task.isCancelled { await noteGuideOutcome(error, retryAfter: responseMetadata.retryAfter(for: error)) }
             throw error
         }
     }
@@ -1594,13 +1598,13 @@ actor IPTVClient: ApplicationStorageParticipant {
         batchGuideUnavailable = false
     }
 
-    func invalidateGuideCache() {
+    func invalidateGuideCache() async {
         discardGuideAnswers()
         guideRefreshes.removeAll()
-        restoreGuideBackoffOnce()
+        await restoreGuideBackoffOnce()
         if let backoff = guideBackoff {
             guideBackoff = (.distantPast, backoff.failures, backoff.error)
-            saveGuideBackoff(grantedDelay: Self.firstGuideBackoff)
+            await saveGuideBackoff(grantedDelay: Self.firstGuideBackoff)
         }
     }
 
@@ -1672,10 +1676,6 @@ actor IPTVClient: ApplicationStorageParticipant {
         let waiting = refreshAdmissions
         refreshAdmissions.removeAll()
         for entry in waiting { entry.continuation.resume(throwing: CancellationError()) }
-    }
-
-    private func store(_ record: IPTVRecord, overwrite: Bool = true, into table: IPTVCatalog.Table = .entries) throws {
-        try catalog.insert(sanitizedArtwork(record), overwrite: overwrite, into: table)
     }
 
     private func sanitizedArtwork(_ record: IPTVRecord) -> IPTVRecord {
@@ -1777,29 +1777,20 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     private func read(
-        url: URL, receivedResponse: (@Sendable (HTTPURLResponse) -> Void)? = nil, consume: (Data) throws -> Void
+        url: URL, receivedResponse: (@Sendable (HTTPURLResponse) -> Void)? = nil, consume: (Data) async throws -> Void
     ) async throws {
-        let (bytes, _) = try await http.bytes(
+        let (stream, _) = try await http.chunks(
             url: url, headers: credential.headers(for: url), receivedResponse: receivedResponse
         )
-        defer { bytes.task.cancel() }
-        var chunk = Data()
+        defer { stream.cancel() }
         var consumedBytes = 0
         defer {
-            IPTVHTTP.performanceMetrics?.record(bytes: consumedBytes + chunk.count)
-            IPTVGuideDiagnostics.request?.consumed(consumedBytes + chunk.count)
+            IPTVHTTP.performanceMetrics?.record(bytes: consumedBytes)
+            IPTVGuideDiagnostics.request?.consumed(consumedBytes)
         }
-        for try await byte in bytes {
-            chunk.append(byte)
-            if chunk.count == 65_536 {
-                try Task.checkCancellation()
-                try consume(chunk)
-                consumedBytes += chunk.count
-                chunk.removeAll(keepingCapacity: true)
-                await Task.yield()
-            }
+        try await stream.read { chunk in
+            consumedBytes += chunk.count
+            try await consume(chunk)
         }
-        try Task.checkCancellation()
-        if !chunk.isEmpty { try consume(chunk) }
     }
 }

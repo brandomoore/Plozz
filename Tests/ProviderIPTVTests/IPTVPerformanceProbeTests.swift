@@ -266,6 +266,89 @@ final class IPTVPerformanceProbeTests: XCTestCase {
         }
     }
 
+    func testPerformanceCatalogRefreshReads() async throws {
+        try PerformanceProbe.requireEnabled()
+        let count = 50_000
+        func listing(renamed: Bool) -> Data {
+            Data(("[" + (0..<count).map { index in
+                let title = renamed && index.isMultiple(of: 100) ? "Renamed \(index)" : "Channel \(index * 7_919 % count)"
+                return #"{"num":\#(index),"name":"\#(title)","stream_type":"live","stream_id":\#(index),"#
+                    + #""stream_icon":"https://logos.fixture.invalid/\#(index).png","epg_channel_id":"c\#(index).fixture","#
+                    + #""added":"1700000000","category_id":"\#(index % 40)","tv_archive":0,"direct_source":""}"#
+            }.joined(separator: ",") + "]").utf8)
+        }
+        let original = listing(renamed: false)
+        let renamed = listing(renamed: true)
+        let categories = Data(("[" + (0..<40).map { #"{"category_id":"\#($0)","category_name":"Group \#($0)"}"# }
+            .joined(separator: ",") + "]").utf8)
+        defer { IPTVFixture.state.reset() }
+        try await PerformanceProbe.measure(self, scenario: "catalog-refresh-reads") {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer {
+                do { try FileManager.default.removeItem(at: root) }
+                catch { XCTFail("Could not remove the owned catalogue refresh fixture.") }
+            }
+            func serve(_ channels: Data) {
+                IPTVFixture.state.reset()
+                IPTVFixture.state.handler = { request in
+                    let query = request.url?.query ?? ""
+                    if query.contains("action=get_live_streams") { return (200, [:], channels) }
+                    if query.contains("action=get_live_categories") { return (200, [:], categories) }
+                    return (200, [:], Data(#"{"user_info":{"auth":1,"status":"Active"}}"#.utf8))
+                }
+            }
+            let commit = CommitClock()
+            let client = try IPTVClient(
+                credential: IPTVCredential(
+                    mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test")),
+                    username: "fixture", password: "fixture"
+                ),
+                directory: root, configuration: IPTVFixture.configuration(),
+                progress: { if $0.stage == .catalogCommit, $0.entries == 0 { commit.start() } }
+            )
+            func refresh(_ channels: Data) async throws -> (total: Int, commit: Int) {
+                serve(channels)
+                let start = DispatchTime.now().uptimeNanoseconds
+                try await client.ensureCatalog("live", force: true)
+                let end = DispatchTime.now().uptimeNanoseconds
+                return (Int(end - start) / 1_000, Int(end - commit.started) / 1_000)
+            }
+            let cold = try await refresh(original)
+            let reader = Task.detached { () -> (reads: Int, longest: Int) in
+                var reads = 0, longest = 0
+                while !Task.isCancelled {
+                    let start = DispatchTime.now().uptimeNanoseconds
+                    _ = try await client.record("live:\(reads % count)")
+                    longest = max(longest, Int(DispatchTime.now().uptimeNanoseconds - start) / 1_000)
+                    reads += 1
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                return (reads, longest)
+            }
+            let unchanged = try await refresh(original)
+            let changed = try await refresh(renamed)
+            reader.cancel()
+            let observed = try await reader.value
+            let channels = try await client.liveChannels()
+            XCTAssertEqual(channels.count, count)
+            XCTAssertEqual(channels.count { $0.name.hasPrefix("Renamed ") }, count / 100)
+            await client.cancel()
+            return [
+                "channels": channels.count, "reads": observed.reads, "longestReadMicroseconds": observed.longest,
+                "coldImportMicroseconds": cold.total, "coldCommitMicroseconds": cold.commit,
+                "unchangedRefreshMicroseconds": unchanged.total, "unchangedCommitMicroseconds": unchanged.commit,
+                "changedRefreshMicroseconds": changed.total, "changedCommitMicroseconds": changed.commit
+            ]
+        }
+    }
+
+    private final class CommitClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var time: UInt64 = 0
+        var started: UInt64 { lock.withLock { time } }
+        func start() { lock.withLock { time = DispatchTime.now().uptimeNanoseconds } }
+    }
+
     func testPerformanceCatalogImport() async throws {
         try PerformanceProbe.requireEnabled()
         let records = (0..<10_000).map { index in
