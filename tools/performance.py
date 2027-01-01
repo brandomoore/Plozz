@@ -324,6 +324,19 @@ SCENARIOS = {
         "description": "Scan 10,000 channels with immediate synthetic results and the real saved-result store; measure the longest main-queue delay.",
         "counters": ["channels", "hidden", "longestMainDelayMicroseconds"],
     },
+    "live-tv-large-lineup": {
+        "suite": "core", "target": "FeatureLiveTVCoreTests",
+        "test": "LiveTVLargeLineupPerformanceTests/testPerformanceLargeLineup",
+        "file": "Tests/FeatureLiveTVCoreTests/LiveTVLargeLineupPerformanceTests.swift",
+        "description": "Open a saved server lineup, type a search, fill guide batches and hide a channel with 30 and 41,000 channels; in-process provider, no HTTP or rendering.",
+        "counters": [
+            f"{name}{count}" for count in (30, 41_000) for name in (
+                "openMicroseconds", "openStallMicroseconds", "searchMicroseconds",
+                "searchSlowestKeyMicroseconds", "searchMatches", "programmeScopeMicroseconds",
+                "guideBatchMicroseconds", "guideRepeatMicroseconds", "programmes", "hideChannelMicroseconds",
+            )
+        ],
+    },
     "live-tv-schedule-sync": {
         "suite": "core", "target": "FeatureLiveTVCoreTests",
         "test": "LibraryChannelSyncSizeTests/testPerformanceLibrarySyncPayload",
