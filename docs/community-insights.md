@@ -27,12 +27,14 @@ feature boundaries. A source, delivery mode or video codec is counted only
 where available. Media shares also report their transport category (SMB,
 WebDAV, NFS, SFTP or FTP/FTPS), never a host or path. An installation can
 use several protocols; their percentages don’t add up to the share total.
-These are activity signals, not time spent. Unsent counts flush when the app
-backgrounds, launches or rolls into a new week; prior counts are marked sent
-before delivery so uncertain writes are never retried and double counted.
-Stale weeks older than the prior week are dropped. Reinstallations and forged
-submissions cannot be deduplicated without identifiers. Use these voluntary
-statistics for product improvement, not audience size or marketing.
+These are activity signals, not time spent. The first flush of a week goes out
+on background or launch; subsequent flushes in the same week are coalesced to
+at most once every 12 hours so app switches never create a play-by-play timing
+stream. Clear local/offline failures retry later, while uncertain writes are
+marked sent to avoid double counting. Stale weeks older than the prior week are
+dropped. Reinstallations and forged submissions cannot be deduplicated without
+identifiers. Use these voluntary statistics for product improvement, not
+audience size or marketing.
 
 The [site implementation](https://github.com/brandomoore/plozz-website/blob/main/INSIGHTS.md)
 documents the Worker, D1 retention and thresholds. The Worker accepts both

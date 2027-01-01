@@ -20,19 +20,34 @@ public final class CommunityInsights {
         var counts: [String: Int]
     }
 
+    enum DeliveryOutcome: Sendable {
+        case succeeded
+        case retryableFailure
+        case uncertain
+    }
+
     private struct Ledger: Codable {
         let week: Int
         let platform: String
         var counts: [String: Int]
         var sent: [String: Int]
         var announced: Bool
+        var lastFlushedAt: TimeInterval?
 
-        init(week: Int, platform: String, counts: [String: Int] = [:], sent: [String: Int] = [:], announced: Bool = false) {
+        init(
+            week: Int,
+            platform: String,
+            counts: [String: Int] = [:],
+            sent: [String: Int] = [:],
+            announced: Bool = false,
+            lastFlushedAt: TimeInterval? = nil
+        ) {
             self.week = week
             self.platform = platform
             self.counts = counts
             self.sent = sent
             self.announced = announced
+            self.lastFlushedAt = lastFlushedAt
         }
 
         init(from decoder: Decoder) throws {
@@ -42,6 +57,7 @@ public final class CommunityInsights {
             counts = try container.decode([String: Int].self, forKey: .counts)
             sent = try container.decodeIfPresent([String: Int].self, forKey: .sent) ?? [:]
             announced = try container.decodeIfPresent(Bool.self, forKey: .announced) ?? false
+            lastFlushedAt = try container.decodeIfPresent(TimeInterval.self, forKey: .lastFlushedAt)
         }
     }
 
@@ -60,10 +76,12 @@ public final class CommunityInsights {
     )
     private let defaults: UserDefaults
     private let ready: Bool
-    private let deliver: (Data) -> URLSessionDataTask?
+    private let deliver: (Data, @escaping @MainActor (DeliveryOutcome) -> Void) -> URLSessionDataTask?
     private let observeLifecycle: Bool
     private static let key = "community.weekly"
+    private static let minFlushInterval: TimeInterval = 12 * 3600
     private var upload: URLSessionDataTask?
+    private var inFlight = false
     private var observers: [NSObjectProtocol] = []
     private var active = false
 
@@ -76,6 +94,7 @@ public final class CommunityInsights {
             removeObservers()
             upload?.cancel()
             upload = nil
+            inFlight = false
         }
     }
 
@@ -88,7 +107,7 @@ public final class CommunityInsights {
         defaults: UserDefaults,
         ready: Bool,
         observeLifecycle: Bool = true,
-        deliver: @escaping (Data) -> URLSessionDataTask?
+        deliver: @escaping (Data, @escaping @MainActor (DeliveryOutcome) -> Void) -> URLSessionDataTask?
     ) {
         self.defaults = defaults
         self.ready = ready
@@ -102,7 +121,7 @@ public final class CommunityInsights {
         #if canImport(UIKit)
         names = [UIApplication.didEnterBackgroundNotification]
         #elseif canImport(AppKit)
-        names = [NSApplication.willResignActiveNotification, NSApplication.willTerminateNotification]
+        names = [NSApplication.willResignActiveNotification]
         #else
         names = []
         #endif
@@ -173,29 +192,36 @@ public final class CommunityInsights {
         var ledger = pending ?? Ledger(week: week, platform: platform)
         guard ledger.week <= week else { return }
         if ledger.week != week {
-            if ledger.week == week - 1 { sendDelta(from: &ledger) }
+            let previous = ledger
             ledger = Ledger(week: week, platform: platform)
+            ledger.counts[metric.rawValue] = 1
+            save(ledger)
+            if previous.week == week - 1 && !inFlight {
+                sendDelta(from: previous, clearAfterSend: false, now: now)
+            }
+            return
         }
         ledger.counts[metric.rawValue] = min(20, ledger.counts[metric.rawValue, default: 0] + 1)
         save(ledger)
     }
 
     public func flush(now: Date = Date()) {
-        guard authorized, var ledger = pending else { return }
+        guard authorized, !inFlight, let ledger = pending else { return }
         let week = weekNumber(for: now)
-        guard ledger.week == week || ledger.week == week - 1 else {
-            if ledger.week < week - 1 { defaults.removeObject(forKey: Self.key) }
+        if ledger.week < week - 1 {
+            defaults.removeObject(forKey: Self.key)
             return
         }
-        sendDelta(from: &ledger)
-        if ledger.week == week {
-            save(ledger)
-        } else {
-            defaults.removeObject(forKey: Self.key)
+        guard ledger.week == week || ledger.week == week - 1 else { return }
+        if ledger.week == week && ledger.announced,
+           let last = ledger.lastFlushedAt,
+           now.timeIntervalSince1970 - last < Self.minFlushInterval {
+            return
         }
+        sendDelta(from: ledger, clearAfterSend: ledger.week == week - 1, now: now)
     }
 
-    private func sendDelta(from ledger: inout Ledger) {
+    private func sendDelta(from ledger: Ledger, clearAfterSend: Bool, now: Date) {
         var delta: [String: Int] = [:]
         var adopted: [String] = []
         for (key, total) in ledger.counts {
@@ -205,7 +231,10 @@ public final class CommunityInsights {
             delta[key] = diff
             if previous == 0 { adopted.append(key) }
         }
-        guard !delta.isEmpty, authorized else { return }
+        guard !delta.isEmpty, authorized else {
+            if clearAfterSend { defaults.removeObject(forKey: Self.key) }
+            return
+        }
         adopted.sort()
         let payload = Delta(
             week: ledger.week,
@@ -214,12 +243,32 @@ public final class CommunityInsights {
             adopted: adopted,
             counts: delta
         )
-        ledger.sent = ledger.counts
-        ledger.announced = true
+        let sentSnapshot = ledger.counts
+        let flushedWeek = ledger.week
+        let data: Data
         do {
-            upload = deliver(try JSONEncoder().encode(payload))
+            data = try JSONEncoder().encode(payload)
         } catch {
             Logger().error("Community Insights encoding failed")
+            return
+        }
+        inFlight = true
+        upload = deliver(data) { [weak self] outcome in
+            guard let self else { return }
+            self.inFlight = false
+            self.upload = nil
+            guard self.authorized, outcome != .retryableFailure else { return }
+            if clearAfterSend {
+                if self.pending?.week == flushedWeek { self.defaults.removeObject(forKey: Self.key) }
+                return
+            }
+            guard var current = self.pending, current.week == flushedWeek else { return }
+            for (key, value) in sentSnapshot {
+                current.sent[key] = max(current.sent[key, default: 0], value)
+            }
+            current.announced = true
+            current.lastFlushedAt = now.timeIntervalSince1970
+            self.save(current)
         }
     }
 
@@ -231,7 +280,10 @@ public final class CommunityInsights {
         }
     }
 
-    private static func submit(_ data: Data) -> URLSessionDataTask? {
+    private static func submit(
+        _ data: Data,
+        completion: @escaping @MainActor (DeliveryOutcome) -> Void
+    ) -> URLSessionDataTask? {
         var request = URLRequest(url: AppLinks.communitySubmission, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -241,11 +293,56 @@ public final class CommunityInsights {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
-        let upload = session.dataTask(with: request) { _, response, error in
-            if (response as? HTTPURLResponse)?.statusCode != 204 && (error as? URLError)?.code != .cancelled {
-                Logger().error("Community Insights weekly delivery failed")
+        #if canImport(UIKit)
+        var taskID: UIBackgroundTaskIdentifier = .invalid
+        var activeUpload: URLSessionDataTask?
+        taskID = UIApplication.shared.beginBackgroundTask(withName: "CommunityInsights") {
+            MainActor.assumeIsolated {
+                activeUpload?.cancel()
+                if taskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(taskID)
+                    taskID = .invalid
+                }
             }
         }
+        #endif
+        let upload = session.dataTask(with: request) { _, response, error in
+            let outcome: DeliveryOutcome
+            if let http = response as? HTTPURLResponse {
+                if http.statusCode == 204 {
+                    outcome = .succeeded
+                } else if (400..<500).contains(http.statusCode) || http.statusCode == 503 {
+                    outcome = .retryableFailure
+                } else {
+                    outcome = .uncertain
+                }
+            } else if let urlError = error as? URLError {
+                switch urlError.code {
+                case .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost,
+                     .dnsLookupFailed, .cancelled, .dataNotAllowed, .internationalRoamingOff:
+                    outcome = .retryableFailure
+                default:
+                    outcome = .uncertain
+                }
+            } else {
+                outcome = .uncertain
+            }
+            if outcome != .succeeded && (error as? URLError)?.code != .cancelled {
+                Logger().error("Community Insights weekly delivery failed")
+            }
+            Task { @MainActor in
+                completion(outcome)
+                #if canImport(UIKit)
+                if taskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(taskID)
+                    taskID = .invalid
+                }
+                #endif
+            }
+        }
+        #if canImport(UIKit)
+        activeUpload = upload
+        #endif
         upload.resume()
         session.finishTasksAndInvalidate()
         return upload
