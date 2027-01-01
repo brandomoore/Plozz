@@ -859,8 +859,8 @@ enum IPTVValue: Decodable, Sendable {
         let value = try decoder.singleValueContainer()
         if value.decodeNil() { self = .null }
         else if let text = try? value.decode(String.self) { self = .text(text) }
-        else if let flag = try? value.decode(Bool.self) { self = .boolean(flag) }
         else if let number = try? value.decode(Double.self) { self = .number(number) }
+        else if let flag = try? value.decode(Bool.self) { self = .boolean(flag) }
         else if let array = try? value.decode([IPTVValue].self) { self = .array(array) }
         else { self = .object(try value.decode([String: IPTVValue].self)) }
     }
