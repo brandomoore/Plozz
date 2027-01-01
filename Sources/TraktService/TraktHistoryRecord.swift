@@ -2,6 +2,10 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
+package enum TraktHistoryReadPolicy: Sendable {
+    case complete, automatic, retry, reconcilePauses
+}
+
 enum TraktHistoryDiagnostics {
     static func incomplete(_ source: StaticString, _ reason: StaticString) -> TrackerHistoryError {
         LibraryDiagnosticJournal.shared.recordHistory(.traktValidation(.init(source, reason)))
@@ -186,7 +190,7 @@ struct TraktHistoryRecord: Codable, Equatable, Sendable {
         case pausedAt = "paused_at"
     }
 
-    func observation(playback: Bool) throws -> TrackerHistoryObservation {
+    func observation(playback: Bool, ignoringInvalidIDs: Bool = false) throws -> TrackerHistoryObservation {
         guard id > 0 else { throw TrackerHistoryError.invalidObservation }
         let fact: TrackerHistoryObservation.Fact
         if playback {
@@ -202,7 +206,7 @@ struct TraktHistoryRecord: Codable, Equatable, Sendable {
             fact = .watched(at: date)
         }
         let recordID = "\(playback ? "resume" : "watched")/\(id)"
-        return try observation(fact: fact, recordID: recordID)
+        return try observation(fact: fact, recordID: recordID, ignoringInvalidIDs: ignoringInvalidIDs)
     }
 
     func exportProtection() throws -> TrackerHistoryObservation {
@@ -216,13 +220,15 @@ struct TraktHistoryRecord: Codable, Equatable, Sendable {
         return try observation(fact: .watched(at: date), recordID: "watched/\(id)")
     }
 
-    func observation(fact: TrackerHistoryObservation.Fact, recordID: String) throws -> TrackerHistoryObservation {
+    func observation(
+        fact: TrackerHistoryObservation.Fact, recordID: String, ignoringInvalidIDs: Bool = false
+    ) throws -> TrackerHistoryObservation {
         guard id > 0 else { throw TrackerHistoryError.invalidObservation }
         switch type {
         case "movie":
             guard let movie, show == nil, episode == nil else { throw TrackerHistoryError.invalidObservation }
             return try .init(
-                recordID: recordID, kind: .movie, identities: movie.ids.historyIdentities(), fact: fact
+                recordID: recordID, kind: .movie, identities: movie.ids.historyIdentities(ignoringInvalid: ignoringInvalidIDs), fact: fact
             )
         case "episode":
             guard movie == nil, let show, let episode, let season = episode.season, let number = episode.number else {
@@ -231,8 +237,8 @@ struct TraktHistoryRecord: Codable, Equatable, Sendable {
             let suffix = ":s\(season)e\(number)"
             return try .init(
                 recordID: recordID, kind: .episode,
-                identities: episode.ids.historyIdentities(suffix: suffix)
-                    + show.ids.historyIdentities(prefix: "series-", suffix: suffix),
+                identities: episode.ids.historyIdentities(suffix: suffix, ignoringInvalid: ignoringInvalidIDs)
+                    + show.ids.historyIdentities(prefix: "series-", suffix: suffix, ignoringInvalid: ignoringInvalidIDs),
                 season: season, episode: number, requiresExactEpisodeIdentity: true, fact: fact
             )
         default:
@@ -242,18 +248,22 @@ struct TraktHistoryRecord: Codable, Equatable, Sendable {
 }
 
 extension TraktIDs {
-    func historyIdentities(prefix: String = "", suffix: String = "") throws -> [MediaIdentity] {
+    func historyIdentities(prefix: String = "", suffix: String = "", ignoringInvalid: Bool = false) throws -> [MediaIdentity] {
         var result: [MediaIdentity] = []
         for (source, id) in [("tmdb", tmdb), ("tvdb", tvdb), ("trakt", trakt)] {
             guard let id else { continue }
-            guard id > 0 else { throw TrackerHistoryError.invalidObservation }
+            guard id > 0 else {
+                if ignoringInvalid { continue }
+                throw TrackerHistoryError.invalidObservation
+            }
             result.append(.external(source: prefix + source + suffix, value: String(id)))
         }
         if let imdb {
-            guard imdb.range(of: #"\Att[0-9]{1,16}\z"#, options: .regularExpression) != nil else {
+            if imdb.range(of: #"\Att[0-9]{1,16}\z"#, options: .regularExpression) != nil {
+                result.append(.external(source: prefix + "imdb" + suffix, value: imdb))
+            } else if !ignoringInvalid {
                 throw TrackerHistoryError.invalidObservation
             }
-            result.append(.external(source: prefix + "imdb" + suffix, value: imdb))
         }
         return result
     }

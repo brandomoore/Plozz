@@ -3,6 +3,7 @@ import CoreNetworking
 import Foundation
 import XCTest
 @testable import TestSupportNetworking
+@testable import TestSupportPerformance
 @testable import TraktService
 
 final class TraktHistorySnapshotTests: XCTestCase {
@@ -261,7 +262,7 @@ final class TraktHistorySnapshotTests: XCTestCase {
             let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
             do {
                 let result = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: nil,
-                                                          cacheScope: nil, allowPartial: true, validateScope: {})
+                                                          cacheScope: nil, policy: .automatic, validateScope: {})
                 XCTAssertNil(replacement)
                 XCTAssertNotNil(result.snapshot)
                 XCTAssertEqual(result.observations.count, 251)
@@ -370,14 +371,14 @@ final class TraktHistorySnapshotTests: XCTestCase {
         XCTAssertNil(entries[.movieWatches])
     }
 
-    @MainActor
-    func testLargeHistoryReusesOnlyDisplayEvidenceUntilWatchesChange() async throws {
+    private func largeHistoryPages(invalidID: Int? = nil) -> [RecordingHTTPClient] {
         let path = "/users/me/history"
         let pages = (1...41).map { number in
             let http = RecordingHTTPClient()
             let first = (number - 1) * 250 + 1
-            let records = (first...min(first + 249, 10_070)).map {
-                watch($0).replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z")
+            let records = (first...min(first + 249, 10_070)).map { id in
+                let record = id == invalidID ? watch(id, media: #""type":"movie","movie":{"ids":{}}"#) : watch(id)
+                return record.replacingOccurrences(of: date, with: "2000-01-01T00:00:00Z")
             }
             let json = "[" + records.joined(separator: ",") + "]"
             let total = number == 41 ? 10_000 : 10_216
@@ -391,13 +392,52 @@ final class TraktHistorySnapshotTests: XCTestCase {
         pages[0].stub(pathSuffix: "/sync/playback", json: """
             [{"id":1,"progress":35,"paused_at":"\(date)","type":"movie","movie":{"ids":{"tmdb":42}}}]
             """, headers: headers(count: 1))
+        return pages
+    }
+
+    @MainActor
+    func testPerformanceLargeHistoryRecovery() async throws {
+        try await PerformanceProbe.measure(self, scenario: "trakt-history-recovery") {
+            let pages = self.largeHistoryPages()
+            let cache = TraktHistoryCache()
+            let client = TraktClient(config: .init(clientID: "fixture"),
+                                     http: PagedHistoryHTTP(pages: pages, delay: .milliseconds(12)),
+                                     historyRead: .init(cooldown: .init()))
+            func read() async throws -> TrackerWatchHistory.Read {
+                try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: cache,
+                                             cacheScope: "grant", policy: .automatic, validateScope: {})
+            }
+            let start = ContinuousClock.now
+            let first = try await read()
+            let cold = start.duration(to: .now)
+            let requests = pages.reduce(0) { $0 + $1.sentPaths.count }
+            let refresh = ContinuousClock.now
+            let second = try await read()
+            let warm = refresh.duration(to: .now)
+            XCTAssertNil(first.snapshot)
+            XCTAssertNil(second.snapshot)
+            XCTAssertEqual(Set(first.observations.map(\.recordID)), Set((1...10_070).map { "watched/\($0)" } + ["resume/1"]))
+            XCTAssertEqual(first.observations, second.observations)
+            func micros(_ time: Duration) -> Int {
+                Int(time.components.seconds * 1_000_000 + time.components.attoseconds / 1_000_000_000_000)
+            }
+            return ["coldRequests": requests, "repeatRequests": pages.reduce(0) { $0 + $1.sentPaths.count } - requests,
+                    "observations": second.observations.count, "coldMicros": micros(cold), "repeatMicros": micros(warm)]
+        }
+    }
+
+    @MainActor
+    func testLargeHistoryReusesOnlyDisplayEvidenceUntilWatchesChange() async throws {
+        let path = "/users/me/history"
+        let pages = largeHistoryPages(invalidID: 10_069)
         let cache = TraktHistoryCache()
         let client = TraktClient(config: .init(clientID: "fixture"), http: PagedHistoryHTTP(pages: pages),
                                  historyRead: .init(cooldown: .init()))
         let read = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: cache,
-                                                cacheScope: "grant", allowPartial: true, validateScope: {})
+                                                cacheScope: "grant", policy: .automatic, validateScope: {})
         XCTAssertNil(read.snapshot)
-        XCTAssertEqual(Set(read.observations.map(\.recordID)), Set((1...10_070).map { "watched/\($0)" } + ["resume/1"]))
+        let valid = (1...10_070).filter { $0 != 10_069 }
+        XCTAssertEqual(Set(read.observations.map(\.recordID)), Set(valid.map { "watched/\($0)" } + ["resume/1"]))
         let cached = await cache.load(scope: "grant")
         XCTAssertTrue(cached.isEmpty)
 
@@ -405,7 +445,7 @@ final class TraktHistorySnapshotTests: XCTestCase {
         repeatRead.stub(pathSuffix: "/sync/last_activities", json: activity())
         let repeated = try await TraktClient(config: .init(clientID: "fixture"), http: repeatRead).readHistory(
             accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant",
-            allowPartial: true, validateScope: {}
+            policy: .automatic, validateScope: {}
         )
         XCTAssertNil(repeated.snapshot)
         XCTAssertEqual(repeated.observations, read.observations)
@@ -417,10 +457,10 @@ final class TraktHistorySnapshotTests: XCTestCase {
         paused.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
         let cleared = try await TraktClient(config: .init(clientID: "fixture"), http: paused).readHistory(
             accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant",
-            allowPartial: true, validateScope: {}
+            policy: .automatic, validateScope: {}
         )
         XCTAssertNil(cleared.snapshot)
-        XCTAssertEqual(cleared.observations.count, 10_070)
+        XCTAssertEqual(cleared.observations.count, valid.count)
         let pauses = try lastRead()
         XCTAssertEqual(pauses["mode"] as? String, "refreshedPauses")
         XCTAssertEqual(pauses["watchGroupsRead"] as? Int, 0)
@@ -433,7 +473,7 @@ final class TraktHistorySnapshotTests: XCTestCase {
         updated.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
         let complete = try await TraktClient(config: .init(clientID: "fixture"), http: updated).readHistory(
             accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant",
-            allowPartial: true, validateScope: {}
+            policy: .automatic, validateScope: {}
         )
         XCTAssertNotNil(complete.snapshot)
         XCTAssertTrue(complete.observations.isEmpty)
@@ -460,7 +500,7 @@ final class TraktHistorySnapshotTests: XCTestCase {
             let client = TraktClient(config: .init(clientID: "fixture"), http: http, historyRead: .init(cooldown: .init()))
             do {
                 _ = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: nil,
-                                                 cacheScope: nil, allowPartial: true, validateScope: {})
+                                                 cacheScope: nil, policy: .automatic, validateScope: {})
                 XCTFail("Partial watches cannot bypass playback or activity validation")
             } catch TrackerHistoryError.incompleteSnapshot {}
             XCTAssertEqual(http.sentPaths.last, changed ? "/sync/last_activities" : "/sync/playback")
@@ -488,6 +528,95 @@ final class TraktHistorySnapshotTests: XCTestCase {
                 _ = try await snapshot(http(history: "[\(record)]", historyCount: 1))
                 XCTFail("Malformed record must not become an empty comparison")
             } catch { XCTAssertEqual(error as? TrackerHistoryError, .invalidObservation) }
+        }
+    }
+
+    func testInvalidWatchesAreDisplayOnlyEvenWhenPageTotalsAgree() async throws {
+        let unsupported = watch(2, media: #""type":"show","show":{"ids":{"tmdb":1}}"#)
+        let invalid = watch(3, media: #""type":"episode","episode":{"season":1,"number":0,"ids":{"tmdb":2}},"show":{"ids":{"tmdb":1}}"#)
+        let history = "[\(watch()),\(unsupported),\(invalid)]"
+        let transport = http(history: history, historyCount: 3)
+        let client = TraktClient(config: .init(clientID: "fixture"), http: transport)
+        let cache = TraktHistoryCache()
+        let read = try await client.readHistory(
+            accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant",
+            policy: .automatic, validateScope: {}
+        )
+        XCTAssertNil(read.snapshot)
+        XCTAssertEqual(read.observations.map(\.recordID), ["watched/1"])
+        let cached = await cache.load(scope: "grant")
+        XCTAssertTrue(cached.isEmpty)
+        do {
+            _ = try await client.historySnapshot(accessToken: "fixture", connectionID: "test",
+                                                 cache: cache, cacheScope: "grant", validateScope: {})
+            XCTFail("Display-only records must not authorize sync")
+        } catch TrackerHistoryError.invalidObservation {}
+    }
+
+    @MainActor
+    func testCategoryCorrectionPrecedesLaterMissingPageButNeverOverridesDenial() async throws {
+        let path = "/users/me/history/movies"
+        for status in [404, 401] {
+            let pages = (1...5).map { page in
+                let http = RecordingHTTPClient()
+                let rows = page == 1 ? (1...250).map { watch($0) }.joined(separator: ",") : ""
+                http.stub(pathSuffix: path, json: "[\(rows)]", status: page == 3 ? status : 200,
+                          headers: headers(page: page, count: page == 1 ? 1250 : 250, limit: 250))
+                return http
+            }
+            let client = TraktClient(config: .init(clientID: "fixture"), http: PagedHistoryHTTP(pages: pages),
+                                     historyRead: .init(cooldown: .init()))
+            do {
+                let _: [TraktHistoryRecord] = try await client.paginatedGET(
+                    path: path, accessToken: "fixture", requiresCompleteEvidence: true,
+                    reportFilteredPaginationChange: true, validateScope: {}
+                )
+                XCTFail("The category changed during the read")
+            } catch is TraktFilteredPaginationChanged {
+                XCTAssertEqual(status, 404)
+            } catch AppError.unauthorized {
+                XCTAssertEqual(status, 401)
+            }
+            XCTAssertEqual(pages[2].sentPaths, [path])
+        }
+    }
+
+    func testMalformedOptionalIDDoesNotResurrectAnOlderPause() async throws {
+        let completion = watch(1, media: #""type":"movie","movie":{"ids":{"tmdb":42,"imdb":"bad"}}"#)
+        for offset in [-1, 0, 1] {
+            let pauseDate = try XCTUnwrap(TraktClient.parseTimestamp(date)).addingTimeInterval(Double(offset))
+            let paused = #"{"id":2,"progress":35,"paused_at":"\#(pauseDate.formatted(.iso8601))","type":"movie","movie":{"ids":{"tmdb":42}}}"#
+            let transport = http(history: "[\(completion)]", historyCount: 1, resume: "[\(paused)]", resumeCount: 1)
+            let client = TraktClient(config: .init(clientID: "fixture"), http: transport)
+            let read = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: nil,
+                                                    cacheScope: nil, policy: .automatic, validateScope: {})
+            XCTAssertNil(read.snapshot)
+            let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "42"])
+            let projected = TrackerWatchHistory.Index(reads: [read]).project(movie)
+            XCTAssertEqual(projected.isPlayed, offset <= 0)
+            XCTAssertEqual(projected.resumePosition, offset > 0 ? 350 : nil)
+        }
+    }
+
+    func testBadRecordCannotHideOtherPausesOrBecomeAnEmptySuccess() async throws {
+        let invalid = watch(1, media: #""type":"movie","movie":{"ids":{"imdb":"bad"}}"#)
+        let paused = #"{"id":2,"progress":41,"paused_at":"\#(date)","type":"movie","movie":{"ids":{"tmdb":42}}}"#
+        let badPause = paused.replacingOccurrences(of: #""id":2,"progress":41"#, with: #""id":3,"progress":101"#)
+        for validPause in [false, true] {
+            let transport = http(history: "[\(invalid)]", historyCount: 1,
+                                 resume: validPause ? "[\(badPause),\(paused)]" : "[\(badPause)]",
+                                 resumeCount: validPause ? 2 : 1)
+            let client = TraktClient(config: .init(clientID: "fixture"), http: transport)
+            do {
+                let read = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: nil,
+                                                        cacheScope: nil, policy: .automatic, validateScope: {})
+                XCTAssertTrue(validPause)
+                XCTAssertNil(read.snapshot)
+                XCTAssertEqual(read.observations.map(\.recordID), ["resume/2"])
+            } catch TrackerHistoryError.invalidObservation {
+                XCTAssertFalse(validPause)
+            }
+            XCTAssertEqual(transport.sentPaths.last, "/sync/last_activities")
         }
     }
 
@@ -781,12 +910,14 @@ final class TraktHistorySnapshotTests: XCTestCase {
 
 private struct PagedHistoryHTTP: HTTPClient {
     let pages: [RecordingHTTPClient]
+    var delay: Duration = .zero
     var gate: AsyncStream<Void>?
     var overlapping: XCTestExpectation?
 
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let page = endpoint.queryItems.first { $0.name == "page" }?.value.flatMap(Int.init) ?? 1
         guard pages.indices.contains(page - 1) else { throw AppError.invalidResponse }
+        if delay > .zero { try await Task.sleep(for: delay) }
         if page == 2, let gate { for await _ in gate {} }
         let result = try await pages[page - 1].sendRaw(endpoint, baseURL: baseURL)
         if (3...5).contains(page) { overlapping?.fulfill() }

@@ -22,14 +22,25 @@ actor TraktHistoryCache {
         let stamp: String
         let records: [TraktHistoryRecord]
         let observations: [TrackerHistoryObservation]
+        let invalidCount: Int
 
-        init(_ group: TraktHistoryGroup, stamp: String, records: [TraktHistoryRecord]) throws {
+        init(_ group: TraktHistoryGroup, stamp: String, records: [TraktHistoryRecord], allowPartial: Bool = false) throws {
             guard records.count <= 100_000, records.allSatisfy({ $0.type == group.type }) else {
                 throw TrackerHistoryError.invalidObservation
             }
             self.stamp = stamp
             self.records = records
-            observations = try records.map { try $0.observation(playback: group.playback) }
+            var invalid = 0
+            observations = try records.compactMap { record in
+                do { return try record.observation(playback: group.playback) }
+                catch TrackerHistoryError.invalidObservation where allowPartial {
+                    invalid += 1
+                    // A valid completion with one bad alias still supersedes an older pause.
+                    do { return try record.observation(playback: group.playback, ignoringInvalidIDs: true) }
+                    catch TrackerHistoryError.invalidObservation { return nil }
+                }
+            }
+            invalidCount = invalid
         }
     }
 
@@ -107,6 +118,7 @@ actor TraktHistoryCache {
     }
 
     func save(_ entries: [TraktHistoryGroup: Entry], scope: String, generation: UInt64) throws {
+        guard entries.values.allSatisfy({ $0.invalidCount == 0 }) else { throw TrackerHistoryError.incompleteSnapshot }
         // A read started before removal must not repopulate an invalidated cache.
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
         if memoryScope == scope {
