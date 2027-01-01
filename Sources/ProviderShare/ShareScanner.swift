@@ -111,7 +111,7 @@ actor ShareScanner {
 
     private let store: ShareCatalogStore
     private let makeLister: @Sendable () -> ScanLister
-    private let concurrency: Int
+    private let fixedConcurrency: Int?
     private let pacer: ShareScanPacer
     private let shareID: String
     private var name: String
@@ -130,7 +130,7 @@ actor ShareScanner {
     ]
 
     init(store: ShareCatalogStore, shareID: String = "", name: String = "",
-         reporter: ShareScanReporter = .noop, concurrency: Int = 4,
+         reporter: ShareScanReporter = .noop, concurrency: Int? = nil,
          libraryConfiguration: MediaShareLibraryConfiguration? = nil,
          makeLister: @escaping @Sendable () -> ScanLister) {
         self.init(
@@ -146,7 +146,7 @@ actor ShareScanner {
     }
 
     init(store: ShareCatalogStore, shareID: String = "", name: String = "",
-         reporter: ShareScanReporter = .noop, concurrency: Int = 4,
+         reporter: ShareScanReporter = .noop, concurrency: Int? = nil,
          pacer: ShareScanPacer,
          libraryConfiguration: MediaShareLibraryConfiguration? = nil,
          makeLister: @escaping @Sendable () -> ScanLister) {
@@ -154,7 +154,7 @@ actor ShareScanner {
         self.shareID = shareID
         self.name = name
         self.reporter = reporter
-        self.concurrency = max(1, concurrency)
+        fixedConcurrency = concurrency.map { max(1, $0) }
         self.pacer = pacer
         self.libraryConfiguration = libraryConfiguration
         self.makeLister = makeLister
@@ -178,13 +178,7 @@ actor ShareScanner {
         let listers = activeListers
         activeListers = []
         activeListerGeneration = nil
-        await withTaskGroup(of: Void.self) { group in
-            for lister in listers {
-                group.addTask {
-                    await lister.close()
-                }
-            }
-        }
+        await Self.close(listers)
     }
 
     func setBackgroundWorkAllowed(
@@ -369,6 +363,7 @@ actor ShareScanner {
             return configurationApplied ? .completedClean : .completedPartial
         }
 
+        let concurrency = fixedConcurrency ?? 4
         var pool = (0..<concurrency).map { _ in makeLister() }
         activeListers = pool
         activeListerGeneration = scanGeneration
@@ -442,6 +437,7 @@ actor ShareScanner {
         let progressClock = ContinuousClock()
         var lastProgressReport = progressClock.now
         var anyListingFailed = false
+        var canExpand = fixedConcurrency == nil
         var listFailureCounts: [ShareScanListFailureCategory: Int] = [:]
 
         while !frontier.isEmpty {
@@ -469,27 +465,33 @@ actor ShareScanner {
             var nextFrontier: [FrontierEntry] = []
             var completedDirectories: Set<String> = []
             var unchangedDirectories: [String] = []
-            var index = 0                         // next directory in `frontier` to dispatch
-
-            await withTaskGroup(of: DirResult.self) { group in
-                func spawnNext() {
+            var pending = Array(frontier.indices.reversed())
+            var remaining = frontier.count
+            var extras: [ScanLister] = []
+            let allowance = canExpand && frontier.count >= 256 && !anyListingFailed
+                ? await pacer.claimBurst(for: scanGeneration, directories: frontier.count) : 0
+            var probeSucceeded = false
+            await withTaskGroup(of: (Int, Bool, DirResult).self) { group in
+                func spawnNext(extra: ScanLister? = nil) {
                     guard !Task.isCancelled, backgroundWorkAllowed, !isInvalidated,
-                          index < frontier.count, let lister = free.popLast() else { return }
-                    let entry = frontier[index]
-                    index += 1
+                          !pending.isEmpty,
+                          let lister = extra ?? free.popLast() else { return }
+                    let position = pending.removeLast()
+                    let entry = frontier[position]
                     listingRequests += 1
                     let configuration = libraryConfiguration
                     group.addTask {
-                        await Self.processDirectory(
+                        let result = await Self.processDirectory(
                             entry,
                             using: lister,
                             libraryConfiguration: configuration
                         )
+                        return (position, extra != nil, result)
                     }
                 }
                 for _ in 0..<concurrency { spawnNext() }
                 var waitStart = DispatchTime.now().uptimeNanoseconds
-                while let result = await group.next() {
+                while let (position, extra, result) = await group.next() {
                     listWaitNanos += DispatchTime.now().uptimeNanoseconds - waitStart
                     guard !Task.isCancelled,
                           backgroundWorkAllowed,
@@ -505,7 +507,17 @@ actor ShareScanner {
                         }
                     }
                     let denied = result.failureCategory == .permissionDenied && !result.dir.isEmpty
-                    if result.ok || denied {
+                    if !result.ok { canExpand = false }
+                    if extra && !result.ok {
+                        // Retry on a regular reader before treating a session limit as a denied folder.
+                        pending.append(position)
+                        let retired = result.lister
+                        Task { await retired.close() }
+                        spawnNext()
+                        waitStart = DispatchTime.now().uptimeNanoseconds
+                        continue
+                    }
+                    if !extra && (result.ok || denied) {
                         free.append(result.lister)     // healthy — return it to the pool
                     }
                     if denied {
@@ -526,7 +538,31 @@ actor ShareScanner {
                         activeListers.append(fresh)
                         free.append(fresh)
                     }
+                    if extra { probeSucceeded = true }
+                    if concurrency > 1, !pending.isEmpty, !extra || canExpand {
+                        if await pacer.paceIfBrowsing() { canExpand = false }
+                        guard !Task.isCancelled, backgroundWorkAllowed, !isInvalidated else {
+                            group.cancelAll()
+                            continue
+                        }
+                        if !extra || canExpand {
+                            spawnNext(extra: extra ? result.lister : nil)
+                        }
+                        if canExpand, activeListerGeneration == scanGeneration,
+                           extras.count < allowance, probeSucceeded || extras.isEmpty,
+                           !pending.isEmpty {
+                            let reader = makeLister()
+                            extras.append(reader)
+                            activeListers.append(reader)
+                            spawnNext(extra: reader)
+                        }
+                    }
+                    if extra && !canExpand {
+                        let retired = result.lister
+                        Task { await retired.close() }
+                    }
                     dirsWalked += 1
+                    remaining -= 1
                     let storeStart = DispatchTime.now().uptimeNanoseconds
                     let modifiedAt = Self.trustworthyMTime(
                         listedDirectoryMTimes[result.dir] ?? nil,
@@ -542,14 +578,15 @@ actor ShareScanner {
                         filesFound += result.assets.count
                         extrasFound += result.extras.count
                         unchangedDirectories.append(result.dir)
-                    } else if result.ok {
-                        await store.recordDirectory(
+                    } else if result.ok, result.assets.isEmpty {
+                        let saved = await store.recordDirectory(
                             relPath: result.dir,
                             modifiedAt: modifiedAt,
                             listing: result.listing,
                             scanID: scanID,
                             scanGeneration: scanGeneration
                         )
+                        if !saved { anyListingFailed = true }
                     }
                     for child in result.subdirectories {
                         let childPath = child.frontier.relPath
@@ -573,11 +610,10 @@ actor ShareScanner {
                                 result.assets,
                                 scanID: scanID,
                                 scanGeneration: scanGeneration,
-                                recordPlayableInventory: false
+                                directory: (result.dir, modifiedAt, result.listing, result.playablePaths)
                             )
                             if !saved, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated { anyListingFailed = true }
-                        }
-                        if !result.playablePaths.isEmpty {
+                        } else if !result.playablePaths.isEmpty {
                             let persisted = await store.upsertPlayablePaths(
                                 result.playablePaths,
                                 scanID: scanID,
@@ -619,9 +655,8 @@ actor ShareScanner {
                     let now = progressClock.now
                     if dirsWalked == 1
                         || lastProgressReport.duration(to: now) >= .milliseconds(250) {
-                        let pending = (frontier.count - index) + nextFrontier.count
                         reporter.scanFrontierProgress(
-                            shareID, dirsWalked, max(0, pending), filesFound
+                            shareID, dirsWalked, remaining + nextFrontier.count, filesFound
                         )
                         lastProgressReport = now
                     }
@@ -630,7 +665,7 @@ actor ShareScanner {
                         continue
                     }
                     if !unchanged { completedDirectories.insert(result.dir) }
-                    if index < frontier.count {
+                    if concurrency == 1, !pending.isEmpty {
                         await pacer.paceIfBrowsing()
                         spawnNext()
                     }
@@ -638,6 +673,11 @@ actor ShareScanner {
                 }
             }
 
+            if allowance > 0 {
+                await Self.close(extras)
+                if activeListerGeneration == scanGeneration { activeListers = pool }
+                await pacer.releaseBurst(for: scanGeneration)
+            }
             let seenDirectories = skippedDirectories.map(\.relPath) + unchangedDirectories
             if !seenDirectories.isEmpty, !Task.isCancelled, backgroundWorkAllowed, !isInvalidated {
                 let flushStart = DispatchTime.now().uptimeNanoseconds
@@ -807,7 +847,7 @@ actor ShareScanner {
         return anyListingFailed ? .completedPartial : .completedClean
     }
 
-    private func finishScan(listers: [ScanLister], completed: Bool = false) async {
+    private static func close(_ listers: [ScanLister]) async {
         await withTaskGroup(of: Void.self) { group in
             for lister in listers {
                 group.addTask {
@@ -815,6 +855,10 @@ actor ShareScanner {
                 }
             }
         }
+    }
+
+    private func finishScan(listers: [ScanLister], completed: Bool = false) async {
+        await Self.close(listers)
         activeListers = []
         activeResumeState = nil
         activeListerGeneration = nil
@@ -1407,6 +1451,17 @@ actor ShareScanPacer {
     private let activeDelay: Duration
     private let clock = ContinuousClock()
     private var lastInteractiveActivity: ContinuousClock.Instant?
+    private var burstOwner: UUID?
+
+    func claimBurst(for generation: UUID, directories: Int) -> Int {
+        guard burstOwner == nil, !isBrowsing else { return 0 }
+        burstOwner = generation
+        return min(28, directories / 32)
+    }
+
+    func releaseBurst(for generation: UUID) {
+        if burstOwner == generation { burstOwner = nil }
+    }
 
     init(activeWindow: Duration = .seconds(1), activeDelay: Duration = .milliseconds(60)) {
         self.activeWindow = activeWindow
@@ -1417,10 +1472,14 @@ actor ShareScanPacer {
         lastInteractiveActivity = clock.now
     }
 
+    private var isBrowsing: Bool {
+        guard let lastInteractiveActivity else { return false }
+        return lastInteractiveActivity.duration(to: clock.now) < activeWindow
+    }
+
     @discardableResult
     func paceIfBrowsing() async -> Bool {
-        guard let lastInteractiveActivity,
-              lastInteractiveActivity.duration(to: clock.now) < activeWindow else { return false }
+        guard isBrowsing else { return false }
         try? await Task.sleep(for: activeDelay)
         return true
     }

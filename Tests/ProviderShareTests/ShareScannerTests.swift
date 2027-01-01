@@ -1028,6 +1028,77 @@ final class ShareScannerTests: XCTestCase {
         return tree
     }
 
+    func testWideScanRetriesRefusedReaderWithoutLosingFolders() async {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        let folders = (0..<256).map { dir("Film \($0)") }
+        let opened = CountingBox()
+        let closed = CountingBox()
+        let refused = CountingBox()
+        let scanner = ShareScanner(store: store) {
+            opened.increment()
+            let overflow = opened.count > 4
+            return .init(list: { path in
+                if path.isEmpty { return folders }
+                if overflow {
+                    refused.increment()
+                    throw MediaTransportError.permissionDenied
+                }
+                return [try RemoteFileEntry(relativePath: "\(path)/\(path) (2000).mkv", kind: .file, size: 1_000)]
+            }, close: { closed.increment() })
+        }
+        let outcome = await scanner.scan()
+        let count = await store.movieCount()
+        XCTAssertEqual(outcome, .completedClean)
+        XCTAssertEqual(count, folders.count)
+        XCTAssertEqual(refused.count, 1)
+        XCTAssertEqual(closed.count, 5)
+    }
+
+    func testBrowsingRetiresTheExtraReaderAndFinishesWithTheRegularPool() async {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let pacer = ShareScanPacer(activeWindow: .seconds(60), activeDelay: .zero)
+        let folders = (0..<256).map { dir("Folder \($0)") }
+        let opened = CountingBox()
+        let overflowLists = CountingBox()
+        let closed = CountingBox()
+        let scanner = ShareScanner(store: fixture.makeStore(), pacer: pacer) {
+            opened.increment()
+            let extra = opened.count > 4
+            return .init(list: { path in
+                if extra {
+                    overflowLists.increment()
+                    await pacer.noteInteractiveActivity()
+                }
+                return path.isEmpty ? folders : []
+            }, close: { closed.increment() })
+        }
+        let outcome = await scanner.scan()
+        XCTAssertEqual(outcome, .completedClean)
+        XCTAssertEqual(overflowLists.count, 1)
+        XCTAssertEqual(closed.count, 5)
+    }
+
+    func testOnlyOneWideScanBorrowsReadersAndBrowsingPreventsExpansion() async {
+        let pacer = ShareScanPacer(activeWindow: .seconds(60), activeDelay: .zero)
+        let owner = UUID()
+        let other = UUID()
+        let maximum = await pacer.claimBurst(for: owner, directories: 10_000)
+        XCTAssertEqual(maximum, 28)
+        await pacer.releaseBurst(for: other)
+        let occupied = await pacer.claimBurst(for: other, directories: 512)
+        XCTAssertEqual(occupied, 0)
+        await pacer.releaseBurst(for: owner)
+        let available = await pacer.claimBurst(for: other, directories: 512)
+        XCTAssertEqual(available, 16)
+        await pacer.releaseBurst(for: other)
+        await pacer.noteInteractiveActivity()
+        let browsing = await pacer.claimBurst(for: owner, directories: 512)
+        XCTAssertEqual(browsing, 0)
+    }
+
     func testParallelAndSerialWalksProduceIdenticalCatalogs() async {
         let tree = wideTree(shows: 8, seasonsPerShow: 3, episodesPerSeason: 10, movies: 25)
 

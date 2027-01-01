@@ -330,7 +330,7 @@ actor ShareCatalogStore {
         scanID: Int64,
         now: Date = Date(),
         scanGeneration: UUID? = nil,
-        recordPlayableInventory: Bool = true
+        directory: (path: String, modifiedAt: Date?, listing: String?, playablePaths: [String])? = nil
     ) async -> Bool {
         ensureOpen()
         let operationRevision = lifecycleRevision
@@ -410,7 +410,15 @@ actor ShareCatalogStore {
                     )
                     guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
                 }
-                return true
+                if let directory {
+                    guard end == assets.count else { return true }
+                    return writePlayablePaths(directory.playablePaths, scanID: scanID)
+                        && recordDirectory(
+                            relPath: directory.path, modifiedAt: directory.modifiedAt,
+                            listing: directory.listing, scanID: scanID, scanGeneration: scanGeneration
+                        )
+                }
+                return writePlayablePaths(assets[index..<end].map(\.relPath), scanID: scanID)
             }
             guard committed else {
                 PlozzLog.boot("share.catalog asset upsert rolled back count=\(end - index)")
@@ -421,13 +429,6 @@ actor ShareCatalogStore {
             if index < assets.count { await yieldAtWriteChunkBoundary() }
         }
         reassociateArtwork(afterUpserting: assets)
-        if recordPlayableInventory {
-            _ = upsertPlayablePaths(
-                assets.map(\.relPath),
-                scanID: scanID,
-                scanGeneration: scanGeneration
-            )
-        }
         if slowestChunkMs >= 20 {
             PlozzLog.boot(
                 "share.catalog slow upsert files=\(assets.count) total=\(Int(Date().timeIntervalSince(started) * 1_000))ms maxChunk=\(slowestChunkMs)ms"
@@ -2915,8 +2916,12 @@ extension ShareCatalogStore {
         ensureOpen()
         guard admits(scanGeneration), db != nil else { return false }
         guard !relPaths.isEmpty else { return true }
-        guard exec("BEGIN IMMEDIATE;") else { return false }
+        return connection.withImmediateTransaction {
+            writePlayablePaths(relPaths, scanID: scanID)
+        }
+    }
 
+    private func writePlayablePaths(_ relPaths: [String], scanID: Int64) -> Bool {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, """
         INSERT INTO playable_inventory(rel_path, parent_dir, last_scan)
@@ -2924,18 +2929,11 @@ extension ShareCatalogStore {
         ON CONFLICT(rel_path) DO UPDATE SET
           parent_dir=excluded.parent_dir,
           last_scan=excluded.last_scan;
-        """, -1, &stmt, nil) == SQLITE_OK, let stmt else {
-            _ = exec("ROLLBACK;")
-            return false
-        }
+        """, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
 
-        var succeeded = true
         for relPath in Set(relPaths) {
-            guard admits(scanGeneration) else {
-                succeeded = false
-                break
-            }
+            guard !Task.isCancelled else { return false }
             sqlite3_reset(stmt)
             sqlite3_clear_bindings(stmt)
             bindText(stmt, 1, relPath)
@@ -2944,14 +2942,7 @@ extension ShareCatalogStore {
             } ?? ""
             bindText(stmt, 2, parentDir)
             sqlite3_bind_int64(stmt, 3, scanID)
-            if sqlite3_step(stmt) != SQLITE_DONE {
-                succeeded = false
-                break
-            }
-        }
-        guard succeeded, exec("COMMIT;") else {
-            _ = exec("ROLLBACK;")
-            return false
+            guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
         }
         return true
     }
@@ -3026,22 +3017,23 @@ extension ShareCatalogStore {
         return out
     }
 
+    @discardableResult
     func recordDirectory(
         relPath: String,
         modifiedAt: Date?,
         listing: String? = nil,
         scanID: Int64,
         scanGeneration: UUID? = nil
-    ) {
+    ) -> Bool {
         ensureOpen()
-        guard admits(scanGeneration), db != nil else { return }
+        guard admits(scanGeneration), db != nil else { return false }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, """
         INSERT INTO dir_state(rel_path, modified_at, last_scan, listing) VALUES(?,?,?,?)
         ON CONFLICT(rel_path) DO UPDATE SET
             modified_at=excluded.modified_at, last_scan=excluded.last_scan,
             listing=excluded.listing;
-        """, -1, &stmt, nil) == SQLITE_OK else { return }
+        """, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, relPath)
         // Zero means the server supplied no mtime and must never qualify a directory for
@@ -3049,7 +3041,7 @@ extension ShareCatalogStore {
         sqlite3_bind_double(stmt, 2, modifiedAt?.timeIntervalSince1970 ?? 0)
         sqlite3_bind_int64(stmt, 3, scanID)
         bindOptText(stmt, 4, listing)
-        _ = sqlite3_step(stmt)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     @discardableResult
@@ -3142,8 +3134,8 @@ extension ShareCatalogStore {
     }
 
     func keepUnreadableDirectory(_ relPath: String, scanID: Int64, scanGeneration: UUID? = nil) -> Bool {
-        recordDirectory(relPath: relPath, modifiedAt: nil, scanID: scanID, scanGeneration: scanGeneration)
-        guard admits(scanGeneration), db != nil else { return false }
+        guard recordDirectory(relPath: relPath, modifiedAt: nil, scanID: scanID, scanGeneration: scanGeneration)
+        else { return false }
         return connection.withImmediateTransaction {
             [
                 "assets", "extras", "local_metadata_files", "local_artwork_files",
