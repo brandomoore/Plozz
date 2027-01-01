@@ -39,7 +39,32 @@ module PlozzTestflightPipeline
     end
   end
 
+  BENIGN_ALTOOL_ERROR = /Failed to create URL for 'CDUploaderStateInfoResumeFilePath'/
+
+  module AltoolBenignErrorFilter
+    private
+
+    def parse_line(line, hide_output)
+      if line.to_s.match?(PlozzTestflightPipeline::BENIGN_ALTOOL_ERROR)
+        FastlaneCore::UI.verbose("[altool]: #{line}") unless hide_output
+        return
+      end
+      super
+    end
+  end
+
   class << self
+    def install_altool_workaround!
+      begin
+        require "fastlane_core/itunes_transporter"
+      rescue LoadError
+        # Offline test harnesses stub FastlaneCore without loading the gem.
+      end
+      return unless defined?(FastlaneCore::AltoolTransporterExecutor)
+      return if FastlaneCore::AltoolTransporterExecutor.ancestors.include?(AltoolBenignErrorFilter)
+
+      FastlaneCore::AltoolTransporterExecutor.prepend(AltoolBenignErrorFilter)
+    end
     def job(name:, app_identifier:, platform:, ipa: nil, pkg: nil, version:, build_number:, notes:, group:,
             release_version: nil, release_id: nil)
       artifact = { ipa: ipa, pkg: pkg }.compact
@@ -319,6 +344,7 @@ module PlozzTestflightPipeline
           require "fastlane"
           require "pilot"
           require "pilot/options"
+          install_altool_workaround!
           options = payload.fetch(:options).merge(api_key: payload.fetch(:api_key))
           configuration = FastlaneCore::Configuration.create(Pilot::Options.available_options, options)
           manager_class = Class.new(Pilot::BuildManager) do

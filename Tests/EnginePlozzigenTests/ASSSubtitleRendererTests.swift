@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreMedia
 import CoreModels
 import Foundation
 import ImageIO
@@ -22,6 +23,82 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertEqual(clock.pictures(from: 2.16, through: 2.36).map(\.source), [81])
         XCTAssertNil(clock.frame(at: 1.99))
         XCTAssertNil(clock.frame(at: 3))
+    }
+
+    func testLookaheadStopsAtTheLastEnqueuedPictureRatherThanSamplingPastIt() {
+        let clock = SubtitlePictureClock()
+        clock.record(source: 38.956, presentation: 38.956, generation: 1)
+        clock.record(source: 39.122, presentation: 39.121958, generation: 1)
+        XCTAssertEqual(clock.frame(at: 39.02)?.source, 38.956)
+        XCTAssertEqual(clock.frame(at: 39.02, lookahead: 0.35)?.source, 39.122)
+        XCTAssertEqual(clock.frame(at: 39.123, lookahead: 0.35)?.source, 39.122)
+        XCTAssertNil(clock.frame(at: 39.5, lookahead: 0.35))
+    }
+
+    func testPrerollCanQueueTheOpeningBitmapWithoutShowingAFutureSeekTarget() {
+        let clock = SubtitlePictureClock()
+        clock.recordSoftware(.init(value: 0, timescale: 1000), generation: 1)
+        clock.recordSoftware(.init(value: 42, timescale: 1000), generation: 1)
+        XCTAssertTrue(clock.pictures(from: -0.25, through: -0.05).isEmpty)
+        XCTAssertEqual(clock.pictures(from: -0.1, through: 0.1).map(\.source), [0, 0.042])
+        clock.recordSoftware(.init(value: 4200, timescale: 1000), generation: 2)
+        XCTAssertTrue(clock.pictures(from: 4.1, through: 4.3).isEmpty)
+    }
+
+    func testSoftwarePictureKeepsCueTimeButUsesTheVideoRenderersEvenDeadline() throws {
+        let clock = SubtitlePictureClock()
+        clock.setSoftwareRate(24_000.0 / 1001)
+        clock.recordSoftware(.init(value: 0, timescale: 1000), generation: 1)
+        clock.recordSoftware(.init(value: 42, timescale: 1000), generation: 1)
+        let picture = try XCTUnwrap(clock.frame(at: 1001.0 / 24_000))
+        XCTAssertEqual(picture.source, 0.042)
+        XCTAssertEqual(picture.presentation, 1001.0 / 24_000, accuracy: 1e-10)
+        XCTAssertEqual(clock.frame(at: 0.041)?.source, 0)
+        for value: Int64 in [83, 125, 126, 184, 226] {
+            clock.recordSoftware(.init(value: value, timescale: 1000), generation: 1)
+        }
+        let frames = clock.pictures(from: 0, through: 0.23)
+        XCTAssertEqual(frames.map(\.source), [0, 0.042, 0.083, 0.125, 0.126, 0.184, 0.226])
+        XCTAssertEqual(frames[3].presentation, 0.083 + 1001.0 / 24_000, accuracy: 1e-10)
+        XCTAssertEqual(frames[4].presentation, 0.126)
+        XCTAssertEqual(frames[5].presentation, 0.184)
+        XCTAssertEqual(frames[6].presentation, 0.184 + 1001.0 / 24_000, accuracy: 1e-10)
+    }
+
+    func testSoftwareClockDoesNotRetainRoundingAcrossSeeksOrChangeFineTimebases() {
+        let clock = SubtitlePictureClock()
+        clock.setSoftwareRate(24)
+        XCTAssertFalse(clock.recordSoftware(.invalid, generation: 1))
+        XCTAssertTrue(clock.recordSoftware(.init(value: 0, timescale: 1000), generation: 1))
+        XCTAssertFalse(clock.recordSoftware(.init(value: 42, timescale: 1000), generation: 2))
+        XCTAssertFalse(clock.recordSoftware(.init(value: 4, timescale: 1000), generation: 1))
+        clock.recordSoftware(.init(value: 7560, timescale: 90_000), generation: 2)
+        XCTAssertNil(clock.frame(at: 0.0419))
+        XCTAssertEqual(clock.frame(at: 0.0839)?.source, 0.042)
+        XCTAssertEqual(clock.frame(at: 0.084)?.source, 0.084)
+        clock.setSoftwareRate(27)
+        clock.recordSoftware(.init(value: 126, timescale: 1000), generation: 2)
+        XCTAssertEqual(clock.frame(at: 0.1259)?.source, 0.084)
+    }
+
+    func testMillisecondVideoRatesKeepExactRatesUnchangedAndRoundHalfFramesOnlyWhenEligible() throws {
+        for fps: Int32 in [24, 25, 30, 48, 50, 60] {
+            for divisor: Int64 in [1000, 1001] where divisor == 1000 || (fps != 25 && fps != 50) {
+                let clock = SubtitlePictureClock()
+                clock.setSoftwareRate(Double(fps * 1000) / Double(divisor))
+                let half = CMTime(value: divisor, timescale: fps * 2000)
+                let millis = Int64(ceil(half.seconds * 1000))
+                clock.recordSoftware(.init(value: 0, timescale: 1000), generation: 1)
+                clock.recordSoftware(.init(value: millis, timescale: 1000), generation: 1)
+                let frame = try XCTUnwrap(clock.frame(at: half.seconds))
+                XCTAssertEqual(frame.source, Double(millis) / 1000)
+                XCTAssertEqual(frame.presentation, half.seconds, accuracy: 1e-10)
+                if fps == 25 || fps == 50 {
+                    clock.recordSoftware(.init(value: millis * 2 + 1, timescale: 1000), generation: 1)
+                    XCTAssertEqual(clock.frame(at: half.seconds * 2), frame)
+                }
+            }
+        }
     }
 
     func testPacketNormalizationKeepsSinglePacketsAndFlattensJoinedPacketsIdentically() {

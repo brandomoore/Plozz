@@ -1439,24 +1439,28 @@ struct MacVideoChrome: View {
     @FocusState private var focused: Bool
     @State private var hovered: Region?
     @State private var trackingMenu: ObjectIdentifier?
+    @State private var upNextHeight: CGFloat = 0
 
     private enum Region { case window, transport }
 
     var body: some View {
         let editing = player.editingSubtitleStyle
         let showTransport = visible && !editing
+        let actionsBottom = visible ? MacVideoLayout.captionInset : 40
+        let captionInset = !editing && upNextHeight > 0
+            ? actionsBottom + upNextHeight : (showTransport ? MacVideoLayout.captionInset : 0)
         ZStack {
             if !player.pip.active {
                 MacCaptions(player: player, style: player.captionStyle, delay: player.subtitleDelay,
-                            controlsInset: showTransport ? MacVideoLayout.captionInset : 0,
+                            controlsInset: captionInset,
                             editing: editing, samplePage: editing ? previewPage : nil, paused: editing && player.state == .paused)
                     .allowsHitTesting(false)
             }
             if !editing, !player.isLive, !player.segments.isEmpty || player.upNext != nil {
-                MacPlaybackActions(player: player)
+                MacPlaybackActions(player: player, upNextHeight: $upNextHeight)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, MacVideoLayout.inset)
-                    .padding(.bottom, visible ? MacVideoLayout.captionInset : 40)
+                    .padding(.bottom, actionsBottom)
             }
             if player.failed {
                 ContentUnavailableView("Couldn’t play this video", systemImage: "exclamationmark.triangle")

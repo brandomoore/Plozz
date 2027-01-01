@@ -6,7 +6,7 @@ import runpy
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "subtitle-frame-probe.py"
@@ -68,19 +68,58 @@ class SubtitleHardwareGateTests(unittest.TestCase):
         self.assertTrue(self.replay(case="animation", wrong_marker=111))
 
     def test_clean_relaunch_cannot_hide_an_intermittent_marker_lead(self):
-        def capture(url, log):
+        def capture(url, log, codec):
+            self.assertEqual(codec, "hdmv_pgs_subtitle")
             log.write_text("captured")
             errors = ["screen marker mismatch"] if log.parent.name == "launch-2" else []
-            return {"screens": str(log.parent), "errors": errors}
+            route = "localHLS" if errors else "software"
+            return {"screens": str(log.parent), "route": route, "errors": errors}
 
         run = GATE["witness_runs"]
         with patch.dict(run.__globals__, witness=capture):
-            result = run("http://127.0.0.1/clip.mkv", self.log.parent)
+            result = run("http://127.0.0.1/clip.mkv", self.log.parent, "hdmv_pgs_subtitle")
         self.assertEqual(result["errors"], ["launch 2: screen marker mismatch"])
+        self.assertEqual(result["routes"], ["software", "localHLS", "software"])
         self.assertEqual(len(set(result["screens"])), 3)
+
+    def test_screen_capture_requires_the_route_and_selects_the_right_marker(self):
+        frames = self.log.parent / "frames"
+        frames.mkdir()
+        for i in range(24):
+            (frames / f"{i}.png").touch()
+        witness = GATE["witness"]
+        check = Mock(return_value=0)
+        with patch("subprocess.run") as launch, patch.dict(witness.__globals__["PROBE"], check_witness=check):
+            def capture(*args, stdout, **kwargs):
+                print(f"Artifacts: {self.log.parent}", file=stdout)
+                if route:
+                    print(f"PLZREMOTE_SUBTITLE route={route}", file=stdout)
+
+            launch.side_effect = capture
+            route = None
+            with self.assertRaisesRegex(ValueError, "video route"):
+                witness("http://127.0.0.1/clip.mkv", self.log, "ass")
+            route = "localHLS"
+            for codec, text in [("subrip", True), ("webvtt", True), ("hdmv_pgs_subtitle", False), ("ass", False)]:
+                folder = self.log.parent / codec
+                folder.mkdir()
+                result = witness("http://127.0.0.1/clip.mkv", folder / "capture.log", codec)
+                check.assert_called_with(frames, text=text, minimum_positions=8)
+                self.assertEqual(result, {"screens": str(frames), "route": route, "errors": []})
 
 
 class SubtitleFrameProbeTests(unittest.TestCase):
+    def test_recording_checks_preroll_repeats_wrap_skips_and_ambiguous_refreshes(self):
+        frames = [(i, i) for i in range(1, 29)] + [(28, 28), (1, 1)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(PROBE.check_recording([(None, None), *frames, (None, None)]), 0)
+            for missing in [(1, None), (None, 1)]:
+                self.assertEqual(PROBE.check_recording([missing, *frames]), 1)
+            for extra in [(1, 2), (None, None), (3, 3)]:
+                self.assertEqual(PROBE.check_recording([*frames, extra, (2, 2)]), 1)
+            with self.assertRaises(ValueError):
+                PROBE.check_recording([(1, 1)] * 100)
+
     def test_redundant_video_band_can_survive_a_mask_but_must_not_disagree(self):
         class Capture:
             def getpixel(self, xy):

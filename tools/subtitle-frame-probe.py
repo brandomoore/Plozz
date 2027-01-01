@@ -99,6 +99,58 @@ def check_witness(folder, text=False, *, minimum_positions=2):
     return int(failed != 0)
 
 
+def recording_markers(path):
+    import numpy as np
+
+    def position(mask):
+        columns = mask.sum(axis=0) >= 6
+        lit = np.flatnonzero(columns.reshape(28, 16).sum(axis=1) >= 9)
+        return int(lit[0]) + 1 if len(lit) == 1 else None
+
+    command = ["ffmpeg", "-v", "error", "-i", path, "-vf",
+               "scale=480:270:flags=area,crop=480:192:0:0,settb=1/60,setpts=N",
+               "-fps_mode", "passthrough", "-enc_time_base", "filter",
+               "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+        while data := process.stdout.read(480 * 192 * 3):
+            rgb = np.frombuffer(data, dtype=np.uint8).reshape(192, 480, 3)
+            white = {position(rgb[y:y + 8, 16:464].min(axis=2) > 200) for y in (54, 174)} - {None}
+            ink = rgb[5:13, 16:464]
+            green = position((ink[:, :, 1] > 180) & (ink[:, :, 0] < 75) & (ink[:, :, 2] < 75))
+            yield white.pop() if len(white) == 1 else None, green
+        if process.wait():
+            raise subprocess.CalledProcessError(process.returncode, command)
+
+
+def check_recording(rows):
+    rows = list(rows)
+    marked = [i for i, row in enumerate(rows) if row != (None, None)]
+    if not marked:
+        raise ValueError("No witness markers in recording")
+    first, last = marked[0], marked[-1]
+    previous = None
+    mismatches = unreadable = jumps = pictures = 0
+    for i in range(first, last + 1):
+        video, subtitle = rows[i]
+        if video is None or subtitle is None:
+            unreadable += 1
+        elif video != subtitle:
+            mismatches += 1
+        if video != subtitle or video is None:
+            print(f"refresh={i} video={video} subtitle={subtitle}")
+        if video is not None and video != previous:
+            if previous is not None and video != previous % 28 + 1:
+                jumps += 1
+                print(f"refresh={i} video jump={previous}->{video}")
+            pictures += 1
+            previous = video
+    if pictures < 28:
+        raise ValueError("Record at least one full marker cycle")
+    print(f"refreshes={last - first + 1} pictures={pictures} mismatches={mismatches} "
+          f"unreadable={unreadable} jumps={jumps}")
+    return int(bool(mismatches or unreadable or jumps))
+
+
 def stamp(seconds):
     minutes, cs = divmod(round(seconds * 100), 6000)
     return f"0:{minutes:02}:{cs // 100:02}.{cs % 100:02}"
@@ -249,6 +301,7 @@ if __name__ == "__main__":
     mode.add_argument("--screens", type=Path, metavar="FRAMES")
     mode.add_argument("--witness-filter", action="store_true", help="Print a 1080p SDR video-side reference filter")
     mode.add_argument("--witness-screens", action="store_true", help="Compare the white and green boxes in a screenshot directory")
+    mode.add_argument("--witness-recording", action="store_true", help="Check every captured refresh of a 16:9 ASS or PGS witness")
     mode.add_argument("--mark-text", action="store_true", help="Write alternating one-picture SubRip cues")
     mode.add_argument("--mark-pgs", action="store_true", help="Write a binary 1080p PGS marker stream")
     parser.add_argument("--text", action="store_true", help="Use the text variant of the witness filter or screenshot check")
@@ -258,6 +311,8 @@ if __name__ == "__main__":
         parser.error("--text requires --witness-filter or --witness-screens")
     if args.witness_screens:
         raise SystemExit(check_witness(args.input, args.text))
+    if args.witness_recording:
+        raise SystemExit(check_recording(recording_markers(args.input)))
     if args.continuity:
         raise SystemExit(continuity(args.input))
     frames = timestamps(args.input)

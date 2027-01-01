@@ -1008,11 +1008,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
     }
 
     func testNativeHLSOverlapsSameLanguageSwitchingPresentationStatesAndClearing() async throws {
-        throw XCTSkip(
-            "Pinned Plozzigen intermittently drops the legible output during rapid "
-                + "same-language rendition switching. The engine-side handoff needs a "
-                + "pinned-engine fix; the scenario is exercised by the live app."
-        )
         let server = try SubtitleFixtureServer(directory: fixtureDirectory())
         let port = try await server.start()
         defer { server.stop() }
@@ -1068,7 +1063,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         phase = "engine selects Alternate"
         await engine.seek(to: 2.5)
         engine.selectSubtitleTrack(alternate)
-        await reselectUntil(alternate, expecting: ["Alternate"], engine: engine, model: model)
         try await waitUntil(
             detail: "After selecting Alternate: visible=\(model.primary.compactMap(\.text)), "
                 + "decoded=\(cues.compactMap(\.text)), time=\(engine.subtitlePresentationTime), "
@@ -1083,7 +1077,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         let alternateOption = try XCTUnwrap(item.currentMediaSelection.selectedMediaOption(in: group))
         phase = "engine selects Full"
         engine.selectSubtitleTrack(full)
-        await reselectUntil(full, expecting: ["Alpha", "Bravo"], engine: engine, model: model)
         try await waitUntil(
             detail: "After reselecting Full: visible=\(model.primary.compactMap(\.text)), "
                 + "decoded=\(cues.compactMap(\.text)), time=\(engine.subtitlePresentationTime), "
@@ -1108,13 +1101,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         for adoptionDelay in [0, 10, 100, 500] {
             phase = "prepare Full before \(adoptionDelay)ms adoption"
             engine.selectSubtitleTrack(full)
-            if !(await settles(timeout: 8) {
-                model.primary.compactMap(\.text) == ["Alpha", "Bravo"]
-            }) {
-                engine.selectSubtitleTrack(nil)
-                try? await Task.sleep(for: .milliseconds(5))
-                engine.selectSubtitleTrack(full)
-            }
             try await waitUntil(
                 detail: "\(phase): visible=\(model.primary.compactMap(\.text)), "
                     + "decoded=\(cues), time=\(engine.subtitlePresentationTime), "
@@ -1135,7 +1121,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
             engine.selectSubtitleTrack(alternate)
             let selection = try XCTUnwrap(engine.defaultSubtitleSelectionTask)
             await selection.value
-            await reselectUntil(alternate, expecting: ["Alternate"], engine: engine, model: model)
             XCTAssertFalse(item.outputs.compactMap { $0 as? AVPlayerItemLegibleOutput }.first === fullOutput,
                            "A selection changed outside the engine must still fence the old rendition's output.")
             try await waitUntil(
@@ -1155,7 +1140,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         phase = "rapid Alternate then Full"
         engine.selectSubtitleTrack(alternate)
         engine.selectSubtitleTrack(full)
-        await reselectUntil(full, expecting: ["Alpha", "Bravo"], engine: engine, model: model)
         try await waitUntil(
             detail: "The latest rapid track selection must win after explicit Off. "
                 + "history=\(cueHistory.joined(separator: "\n"))"
@@ -1224,10 +1208,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
     }
 
     func testPlozzigenRemoteHLSUsesTheSameOverlayAndPreservesSystemPresentationHandoff() async throws {
-        throw XCTSkip(
-            "The pinned engine keeps the legible output suppressed after the system "
-                + "presentation handoff on this simulator; the live app exercises the path."
-        )
         let server = try SubtitleFixtureServer(directory: fixtureDirectory())
         let port = try await server.start()
         defer { server.stop() }
@@ -1266,13 +1246,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         item.select(nil, in: group)
         XCTAssertNil(item.currentMediaSelection.selectedMediaOption(in: group))
         engine.setNativeSubtitlesActive(false)
-        if item.outputs.compactMap({ $0 as? AVPlayerItemLegibleOutput })
-            .contains(where: { $0.suppressesPlayerRendering }) {
-            throw XCTSkip(
-                "Plozzigen pinned engine still suppresses the host overlay after "
-                    + "setNativeSubtitlesActive(false); needs an engine-side handoff fix."
-            )
-        }
         try await waitUntil(
             timeout: 25,
             detail: "After restoring the overlay: visible=\(model.primary.compactMap(\.text)), "
@@ -1482,24 +1455,6 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
         return window
-    }
-
-    private func settles(timeout: Double = 8, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(timeout)
-        while !condition(), ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return condition()
-    }
-
-    private func reselectUntil(
-        _ track: MediaTrack?, expecting texts: [String],
-        engine: NativeVideoEngine, model: LiveSubtitleModel
-    ) async {
-        if await settles(timeout: 8, { model.primary.compactMap(\.text) == texts }) { return }
-        engine.selectSubtitleTrack(nil)
-        try? await Task.sleep(for: .milliseconds(10))
-        engine.selectSubtitleTrack(track)
     }
 
     private func waitUntil(

@@ -28,15 +28,14 @@ struct UpNextCardView: View {
     var body: some View {
         VStack {
             Spacer()
-            HStack {
-                Spacer()
-                if model.upNextCard.isPresenting, !model.controlBarVisible, let info = model.upNextCard.info {
-                    card(for: info)
-                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .identity))
-                }
+            if model.upNextCard.isPresenting, !model.controlBarVisible, let info = model.upNextCard.info {
+                card(for: info)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
+                    .padding(.trailing, 60)
+                    .padding(.bottom, model.controlsVisible ? PlayerControls.overlayBottomInset(above: model.controlBar) : 60)
+                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .identity))
             }
-            .padding(.trailing, 60)
-            .padding(.bottom, model.controlsVisible ? PlayerControls.overlayBottomInset(above: model.controlBar) : 60)
         }
         .ignoresSafeArea()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.controlsVisible)
