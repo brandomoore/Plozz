@@ -632,30 +632,29 @@ actor IPTVClient: ApplicationStorageParticipant {
     private func importPlaylist(fileURL: URL? = nil, importID: UUID) async throws {
         let diagnostic = IPTVSetupDiagnostics.current
         let origin: URL
-        let bytes: URLSession.AsyncBytes?
+        let stream: IPTVHTTPChunkStream?
         if fileURL != nil {
             origin = credential.address
-            bytes = nil
+            stream = nil
         } else {
             let url = GoogleDrivePlaylistURL.downloadURL(for: credential.address)
-            let response: (URLSession.AsyncBytes, HTTPURLResponse)
+            let response: (IPTVHTTPChunkStream, HTTPURLResponse)
             if IPTVCredential.sameOrigin(credential.primaryServerAddress, url),
                await portalPool.hasAlternates {
                 response = try await withPortalFailover { portal in
                     let target = IPTVPortalPool.rewriting(url, from: self.credential.primaryServerAddress, to: portal) ?? url
-                    return try await self.http.bytes(url: target, headers: self.credential.headers(for: target))
+                    return try await self.http.chunks(url: target, headers: self.credential.headers(for: target))
                 }
             } else {
-                response = try await http.bytes(url: url, headers: credential.headers(for: url))
+                response = try await http.chunks(url: url, headers: credential.headers(for: url))
             }
-            bytes = response.0
+            stream = response.0
             origin = response.1.url ?? credential.address
         }
-        defer { bytes?.task.cancel() }
+        defer { stream?.cancel() }
         var parser = M3UPlaylistParser(
             baseURL: fileURL == nil ? origin : nil, permitsAuthenticationHeaders: true
         ).makeCatalogStream()
-        var chunk = Data()
         var count = 0
         defer {
             diagnostic?.record(entries: count, playlistBytes: parser.byteCount)
@@ -687,19 +686,12 @@ actor IPTVClient: ApplicationStorageParticipant {
                 try await persist(parser.takeCatalogEntries())
                 await Task.yield()
             }
-        } else if let bytes {
-            for try await byte in bytes {
-                chunk.append(byte)
-                if chunk.count == 65_536 {
-                    try Task.checkCancellation()
-                    try parser.append(chunk)
-                    try await persist(parser.takeCatalogEntries())
-                    chunk.removeAll(keepingCapacity: true)
-                    await Task.yield()
-                }
+        } else if let stream {
+            try await stream.read { chunk in
+                try parser.append(chunk)
+                try await persist(parser.takeCatalogEntries())
             }
         }
-        try parser.append(chunk)
         do {
             let result = try parser.finish()
             diagnostic?.record(skippedEntries: result.skippedEntryCount)
@@ -1787,27 +1779,18 @@ actor IPTVClient: ApplicationStorageParticipant {
     private func read(
         url: URL, receivedResponse: (@Sendable (HTTPURLResponse) -> Void)? = nil, consume: (Data) async throws -> Void
     ) async throws {
-        let (bytes, _) = try await http.bytes(
+        let (stream, _) = try await http.chunks(
             url: url, headers: credential.headers(for: url), receivedResponse: receivedResponse
         )
-        defer { bytes.task.cancel() }
-        var chunk = Data()
+        defer { stream.cancel() }
         var consumedBytes = 0
         defer {
-            IPTVHTTP.performanceMetrics?.record(bytes: consumedBytes + chunk.count)
-            IPTVGuideDiagnostics.request?.consumed(consumedBytes + chunk.count)
+            IPTVHTTP.performanceMetrics?.record(bytes: consumedBytes)
+            IPTVGuideDiagnostics.request?.consumed(consumedBytes)
         }
-        for try await byte in bytes {
-            chunk.append(byte)
-            if chunk.count == 65_536 {
-                try Task.checkCancellation()
-                try await consume(chunk)
-                consumedBytes += chunk.count
-                chunk.removeAll(keepingCapacity: true)
-                await Task.yield()
-            }
+        try await stream.read { chunk in
+            consumedBytes += chunk.count
+            try await consume(chunk)
         }
-        try Task.checkCancellation()
-        if !chunk.isEmpty { try await consume(chunk) }
     }
 }

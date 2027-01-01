@@ -186,6 +186,8 @@ final class IPTVHTTP: Sendable {
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let diagnostic = IPTVSetupDiagnostics.current
         diagnostic?.willRequest()
+        let guideDiagnostic = IPTVGuideDiagnostics.request
+        guideDiagnostic?.requesting()
         let id = UUID()
         let delegate = IPTVChunkStreamDelegate(
             sensitiveValues: redirects.sensitiveValues,
@@ -193,6 +195,7 @@ final class IPTVHTTP: Sendable {
             method: method,
             receivedResponse: { response in
                 diagnostic?.received(status: response.statusCode, response: .init(mimeType: response.mimeType))
+                guideDiagnostic?.received(response)
                 receivedResponse?(response)
             },
             onFinish: { [weak self] in self?.finishStream(id) }
@@ -416,6 +419,19 @@ final class IPTVHTTPChunkStream: Sendable {
 
     func nextChunk() async throws -> Data? {
         try await delegate.nextChunk()
+    }
+
+    func read(_ body: (Data) async throws -> Void) async throws {
+        while let chunk = try await nextChunk() {
+            var rest = chunk[...]
+            while !rest.isEmpty {
+                try Task.checkCancellation()
+                try await body(Data(rest.prefix(65_536)))
+                rest = rest.dropFirst(65_536)
+                await Task.yield()
+            }
+        }
+        try Task.checkCancellation()
     }
 
     func cancel() {
