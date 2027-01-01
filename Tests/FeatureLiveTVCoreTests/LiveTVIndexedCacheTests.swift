@@ -318,6 +318,7 @@ final class LiveTVIndexedCacheTests: XCTestCase {
         )
         let model = LiveTVModel(now: now, channels: [])
         await imports.restoreCachedCatalog(into: model, now: now)
+        XCTAssertEqual(model.preparedInstallCount, 1, "A saved lineup must be built off the main actor.")
         XCTAssertEqual(model.channels.map(\.id), refreshed.playlist.channels.map(\.id))
         let reviews = try XCTUnwrap(imports.identityReviews[source.id])
         XCTAssertEqual(reviews.count, 2)

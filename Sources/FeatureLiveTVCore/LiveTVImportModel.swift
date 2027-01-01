@@ -947,9 +947,9 @@ public final class LiveTVImportModel {
     }
 
     func preparePublication(
-        replacing sourceID: String, with catalog: LiveTVServerCatalog, into model: LiveTVModel
+        replacing replacement: (sourceID: String, catalog: LiveTVServerCatalog)? = nil, into model: LiveTVModel
     ) async {
-        let inputs = publicationInputs(replacing: (sourceID, catalog))
+        let inputs = publicationInputs(replacing: replacement)
         guard inputs != publishedChannelInputs else { return }
         let joined = await Task.detached(priority: .userInitiated) {
             let channels = inputs.flatMap(\.channels)
@@ -1093,6 +1093,8 @@ public final class LiveTVImportModel {
                     guideSources[index].lastRefresh = freshness?.refreshedAt
                 }
             }
+            await preparePublication(into: model)
+            guard request == revision, !Task.isCancelled, ensureCatalogAuthorization(into: model) else { return }
             try publishPlaylists(into: model)
             let window = requestedGuideWindow ?? (
                 channelIDs: Array(model.visibleChannels.prefix(LiveTVIndexedCache.maximumWindowChannels).map(\.id)),
