@@ -547,7 +547,6 @@ public final class LiveTVChannelScanCoordinator {
     private func finishSave(
         _ saved: [LiveTVChannelHealthIdentity: LiveTVChannelHealthRecord], changes: Int, succeeded: Bool
     ) {
-        // A later flush, deactivation or profile change has already accounted for these records.
         guard changes > savedChanges else { return }
         guard succeeded else { issue = .healthSaveFailed; return }
         savedChanges = changes
