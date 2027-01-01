@@ -78,6 +78,14 @@ struct PlozziOSHomeHeroCarousel: View {
         pointerActivity.isPaused || isTrailerShowingSelected
     }
 
+    private func resetDwell(for itemID: String?, at now: Date = .now) {
+        dwellStart = now
+        dwellItemID = itemID
+        dwellTrailerSeconds = 0
+        trailerDwellPauseStart = nil
+        pointerActivity.resetSlide(at: now)
+    }
+
     var body: some View {
         let style: HeroArtworkStyle = horizontalSizeClass == .compact
             ? .compactPortrait
@@ -324,25 +332,22 @@ struct PlozziOSHomeHeroCarousel: View {
                 )
             }
             guard selectedItemID == nil || !itemIDs.contains(selectedItemID ?? "") else {
+                if oldIDs.count <= 1 && itemIDs.count > 1 {
+                    resetDwell(for: selectedItemID)
+                }
                 return
             }
             if let identity = seatedHeroIdentity,
                let current = items.first(where: { Self.heroSeatIdentity($0) == identity }) {
                 selectedItemID = current.id
-                dwellStart = .now
-                dwellTrailerSeconds = 0
-                trailerDwellPauseStart = nil
-                dwellItemID = current.id
+                resetDwell(for: current.id)
                 return
             }
             // Live merges preserve slots. If the title is gone, keep its position instead.
             let slot = oldIDs.firstIndex(of: selectedItemID ?? "") ?? 0
             let seated = itemIDs.indices.contains(slot) ? itemIDs[slot] : itemIDs.first
             selectedItemID = seated
-            dwellStart = .now
-            dwellTrailerSeconds = 0
-            trailerDwellPauseStart = nil
-            dwellItemID = seated
+            resetDwell(for: seated)
         }
         .onChange(of: isTrackingTrailerDwellPause) { _, pausing in
             if pausing {
@@ -361,8 +366,11 @@ struct PlozziOSHomeHeroCarousel: View {
                 paused: isAutoAdvancePaused
             )
         ) {
-            guard autoAdvance, isActive, items.count > 1, !isAutoAdvancePaused else { return }
-            let elapsed = Date().timeIntervalSince(dwellStart) - dwellTrailerSeconds
+            let expectedItemID = selectedItemID
+            guard autoAdvance, isActive, items.count > 1, !isAutoAdvancePaused, !transitionInProgress else { return }
+            let elapsed = dwellItemID == expectedItemID
+                ? max(0, Date().timeIntervalSince(dwellStart) - dwellTrailerSeconds)
+                : 0
             let remaining = max(0, Double(autoAdvanceSeconds) - elapsed)
             if remaining > 0 {
                 do {
@@ -371,26 +379,21 @@ struct PlozziOSHomeHeroCarousel: View {
                     return
                 }
             }
-            guard !Task.isCancelled, !isAutoAdvancePaused else { return }
+            guard !Task.isCancelled, !isAutoAdvancePaused, !transitionInProgress,
+                  selectedItemID == expectedItemID else { return }
             page(forward: true, automatically: true)
-            dwellTrailerSeconds = 0
-            trailerDwellPauseStart = nil
         }
         .onChange(of: isActive) { _, active in
             pointerActivity.reset()
             if active {
-                dwellStart = .now
-                dwellTrailerSeconds = 0
-                trailerDwellPauseStart = nil
+                resetDwell(for: selectedItemID)
             }
             installTrailerEndHandler()
         }
         .onChange(of: selectedItemID, initial: true) {
-            dwellStart = .now
-            pointerActivity.resetSlide(at: dwellStart)
-            dwellTrailerSeconds = 0
-            trailerDwellPauseStart = nil
-            dwellItemID = selectedItemID
+            if dwellItemID != selectedItemID {
+                resetDwell(for: selectedItemID)
+            }
             installTrailerEndHandler()
         }
         .onChange(of: autoAdvance) { _, enabled in
@@ -398,7 +401,7 @@ struct PlozziOSHomeHeroCarousel: View {
         }
         // Both slides a swipe involves are on screen at once, so both
         // are off-limits to a curation folding new media in.
-        .onChange(of: PlozziOSHeroPinnedIDs(selectedItemID, swipeTarget?.id), initial: true) { _, pinned in
+        .onChange(of: PlozziOSHeroPinnedIDs(selectedItemID ?? items.first?.id, swipeTarget?.id), initial: true) { _, pinned in
             onPinnedItemsChanged(pinned.ids)
         }
         .task(id: currentItem.map { resolutionKey(for: $0) }) {
@@ -830,6 +833,7 @@ struct PlozziOSHomeHeroCarousel: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 selectedItemID = target.id
+                resetDwell(for: target.id)
                 untouchedSlide.arrive(at: target.id, automatically: automatically)
                 dragOffset = 0
                 swipeTarget = nil
