@@ -1424,6 +1424,35 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         }
     }
 
+    func testSoftwareBoostStaysAvailableWhenAudioIsQueuedFarAheadOfThePlayhead() throws {
+        let output = AudioOutput(supportsVideoGain: true)
+        output.volume = 0
+        defer { output.stop() }
+        let rate = 48_000
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32,
+            sampleRate: Double(rate), channels: 1, interleaved: true)).formatDescription
+        let pcm = [Float](repeating: 0.125, count: rate)
+        output.seekClock(to: CMTime(value: 1, timescale: 2), rate: 0)
+        output.setPlaybackEnabled(false)
+        for second in 0..<12 {
+            let sample = try XCTUnwrap(pcm.withUnsafeBytes {
+                AudioSampleBuffers.make(bytes: $0, seconds: Double(second), formatDescription: format,
+                                        sampleCount: rate, compressedPacket: false)
+            })
+            XCTAssertTrue(output.enqueue(sampleBuffer: sample))
+        }
+        let replayed = OSAllocatedUnfairLock(initialState: [Double]())
+        output.didEnqueueSampleBufferForTesting = { buffer in
+            replayed.withLock { $0.append(buffer.presentationTimeStamp.seconds) }
+        }
+        for amplitude: Float in [2, 1, 1.25] {
+            XCTAssertTrue(output.setVideoGain(amplitude))
+            XCTAssertEqual(output.appliedVideoGain, amplitude)
+            let times = replayed.withLock { rows in defer { rows.removeAll() }; return rows }
+            XCTAssertEqual(times, [0.5] + (1..<12).map(Double.init), "No unplayed audio may be dropped")
+        }
+    }
+
     @MainActor
     private func waitForAudio(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(20)
