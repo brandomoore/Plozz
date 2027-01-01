@@ -41,6 +41,12 @@ library’s title shouldn’t be playable. Enable the second library and
 play its title from that server. Reopen Sources and check the selected
 account and both library choices.
 
+Start playback and check the new session in Plex, Jellyfin or Emby. The
+client should distinguish iPhone, iPad, Apple TV and macOS. Plex reports
+the model separately. Jellyfin and Emby share one field for the player
+name and model. If a custom name isn’t available, expect the model or
+device family instead.
+
 ## Gotchas
 
 - Signing in to Plex doesn’t select a server. A Silo profile isn’t a new Plozz profile.

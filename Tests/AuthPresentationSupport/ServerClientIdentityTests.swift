@@ -26,6 +26,10 @@ final class ServerClientIdentityTests: XCTestCase {
         #endif
     }
 
+    private var expectedClient: String {
+        "Plozz for \(expected.device == "Mac" ? "macOS" : expected.device)"
+    }
+
     func testPlexPINAndTimelineUseTheSameDevice() async throws {
         let http = IdentityHTTP()
         let profile = PlexDeviceProfile(clientIdentifier: deviceID)
@@ -36,9 +40,12 @@ final class ServerClientIdentityTests: XCTestCase {
         let requests = await http.requests
         for path in ["/api/v2/pins", "/:/timeline"] {
             let headers = try XCTUnwrap(requests.first { $0.path == path }?.headers)
-            XCTAssertEqual(headers["X-Plex-Product"], "Plozz")
+            XCTAssertEqual(headers["X-Plex-Product"], expectedClient)
             XCTAssertEqual(headers["X-Plex-Platform"], expected.platform)
-            XCTAssertEqual(headers["X-Plex-Device"], expected.device)
+            XCTAssertEqual(headers["X-Plex-Device"], ClientDevice.modelName)
+            XCTAssertTrue(ClientDevice.modelName.contains(expected.device))
+            XCTAssertEqual(headers["X-Plex-Device-Name"], DeviceDisplayName.serverName)
+            XCTAssertFalse(profile.deviceName.isEmpty)
             XCTAssertEqual(headers["X-Plex-Version"], AppVersionIdentity.current.marketingVersion)
             XCTAssertEqual(headers["X-Plex-Client-Identifier"], deviceID)
         }
@@ -54,8 +61,11 @@ final class ServerClientIdentityTests: XCTestCase {
             let requests = await http.requests
             for path in ["/Users/AuthenticateByName", "/Sessions/Playing"] {
                 let header = try XCTUnwrap(requests.first { $0.path == path }?.headers["Authorization"])
-                XCTAssertTrue(header.contains("Client=\"Plozz\""))
-                XCTAssertTrue(header.contains("Device=\"\(expected.device)\""))
+                XCTAssertTrue(header.contains("Client=\"\(expectedClient)\""))
+                let device = try XCTUnwrap(header.components(separatedBy: "Device=\"").dropFirst().first?
+                    .prefix(while: { $0 != "\"" }).removingPercentEncoding)
+                XCTAssertTrue(device.contains(DeviceDisplayName.serverName))
+                XCTAssertTrue(device.contains(ClientDevice.modelName))
                 XCTAssertTrue(header.contains("Version=\"\(AppVersionIdentity.current.marketingVersion)\""))
                 XCTAssertTrue(header.contains("DeviceId=\"\(deviceID)\""))
             }

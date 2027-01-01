@@ -2,6 +2,22 @@ import XCTest
 @testable import CoreModels
 
 final class AppVersionIdentityTests: XCTestCase {
+    func testServerModelsFallBackToFamilyWithoutExposingHardwareIdentifiers() {
+        XCTAssertEqual(ClientDevice.iPhone.modelName(for: "iPhone19,4"), "iPhone Duo")
+        XCTAssertEqual(ClientDevice.iPad.modelName(for: "iPad17,2"), "iPad Pro 11-inch (M5)")
+        XCTAssertEqual(ClientDevice.appleTV.modelName(for: "AppleTV6,2"), "Apple TV 4K")
+        XCTAssertEqual(ClientDevice.mac.modelName(for: "Mac16,1"), "MacBook Pro")
+        XCTAssertEqual(ClientDevice.iPhone.modelName(for: "iPhone99,1"), "iPhone")
+        XCTAssertEqual(ClientDevice.mac.modelName(for: "arm64"), "Mac")
+    }
+
+    func testServerNameUsesThisDeviceOrItsModelWithoutDNS() {
+        XCTAssertEqual(DeviceDisplayName.serverName(host: "Living-Room.local", model: "Apple TV 4K"), "Living Room")
+        for host in [nil, "localhost", "iPhone", "Apple-TV", "private.corp.example", "iPhone19,4"] {
+            XCTAssertEqual(DeviceDisplayName.serverName(host: host, model: "iPhone Duo"), "iPhone Duo")
+        }
+    }
+
     func testServerDeviceFamiliesDoNotAdvertiseHardwareIdentifiers() {
         XCTAssertEqual(ClientDevice.family(modelIdentifier: "iPhone18,4"), .iPhone)
         XCTAssertEqual(ClientDevice.family(modelIdentifier: "iPad16,6"), .iPad)
