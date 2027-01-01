@@ -1,6 +1,18 @@
 import CoreModels
 import SwiftUI
 
+package struct RemoveFromUpcomingButton: View {
+    let remove: @MainActor () -> Void
+
+    package init(_ remove: @escaping @MainActor () -> Void) {
+        self.remove = remove
+    }
+
+    package var body: some View {
+        Button("Remove from Upcoming", systemImage: "minus.circle", action: remove)
+    }
+}
+
 package struct DropShowMenuButton: View {
     let item: MediaItem
     let model: DroppedShowsModel?

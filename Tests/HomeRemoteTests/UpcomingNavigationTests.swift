@@ -2,6 +2,24 @@ import XCTest
 
 @MainActor
 final class UpcomingNavigationTests: XCTestCase {
+    func testRemoveFromUpcomingHidesOnlyTheChosenTitle() {
+        let app = launch(extraArguments: ["--capture-pinned"], standard: false)
+        defer { app.terminate() }
+        let today = monthDay(Date(), in: app)
+        XCTAssertTrue(today.waitForExistence(timeout: 20), app.debugDescription)
+        assertFocused(today, in: app)
+        XCUIRemote.shared.press(.select)
+        let first = firstRelease(in: app)
+        assertFocused(first, in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1)
+        let remove = app.cells.containing(.any, identifier: "Remove from Upcoming").firstMatch
+        assertFocused(remove, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(first.waitForNonExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Undo hide"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Later upcoming movie")).firstMatch.exists)
+    }
+
     func testWeekStripPagesAndJumpsWithoutFilteringTheAgenda() throws {
         let app = launch(sparse: false, extraArguments: ["--capture-thirty", "--capture-many-days"])
         defer { app.terminate() }

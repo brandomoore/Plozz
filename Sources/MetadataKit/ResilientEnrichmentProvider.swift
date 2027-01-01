@@ -48,6 +48,7 @@ public struct ResilientEnrichmentProvider: MetadataEnrichmentProvider {
 
         let response = await base.enrichReporting(query, missing: missing)
         let recovered = await breaker.record(response.health)
+        guard !Task.isCancelled else { return response }
         if recovered, let cache {
             await cache.invalidateNegatives(source: base.id, version: version, credential: credentialID)
         }

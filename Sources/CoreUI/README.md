@@ -37,7 +37,7 @@ that owns the surface, not just its current fill color.
 | Compose a hero | `HeroBackdropLayer`, `HeroLogoArtwork` and `HeroActionRow` |
 | Combine ratings and format badges | `DetailHeaderMetadataRow`; `MediaBadgeRow` for badges alone |
 | Offer playback | `PlayResumeButtonLabel` for the button; `resumePrompt` for Resume or Start Over |
-| Choose a media version | `MediaVersionPicker` for the picker, `MediaVersionChoiceButton` for one option |
+| Choose a media version | `MediaVersionPicker` for the picker, `MediaVersionChoiceRows` for an embedded iOS list, `MediaVersionChoiceButton` for one option |
 | Build a mobile Settings page | `SettingsPageList` or `SettingsPageScroll` with `SettingsSectionGroup` |
 | Add a field or explain a control | `SettingsInputRow` for the field; `SettingsDescribedControl` keeps help with its control above the separator |
 | Pick a Settings value | `.settingsMenuPicker()` on a `Picker`, `SettingsControlMenu` for a custom mobile menu, `SettingsStepper` for ordered stops |

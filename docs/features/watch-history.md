@@ -57,6 +57,10 @@ titles. Mute playback. Check each service separately before combining them.
   completion wins a tie. Slow, empty or failed tracker results shouldn’t
   bring back server progress. On first load, expect a placeholder while
   matching. Switching profiles or trackers should clear stale cards.
+- If Trakt reports inconsistent totals, Home can use verified watches and
+  pauses while **Retry loading tracker history** remains available. Until a
+  complete read succeeds, check that you can resume but not remove a Trakt
+  pause or mark a title unwatched.
 - **Remove from Continue Watching** isn’t **Mark as Unwatched**. In
   tracker-only mode, dismissal hides the movie or series for this profile
   and tracker set on this device until newer playback. Only a matching

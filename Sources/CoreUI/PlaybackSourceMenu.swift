@@ -593,7 +593,7 @@ struct PlaybackSourceMenuPanel: View {
     @ViewBuilder
     private var versionRows: some View {
         MediaVersionInventoryContent(versions: versions, loadVersions: loadVersions) { inventory in
-            VStack(spacing: 12) {
+            VStack(spacing: versionRowSpacing) {
                 ForEach(inventory) { version in
                     let rowID = "version.\(version.id)"
                     MediaVersionChoiceButton(
@@ -607,6 +607,10 @@ struct PlaybackSourceMenuPanel: View {
                     .accessibilityIdentifier(rowID)
                     #if os(tvOS)
                     .prefersDefaultFocus(rowID == initialRowID, in: panelFocusScope)
+                    #elseif os(iOS)
+                    .overlay(alignment: .bottom) {
+                        if version.id != inventory.last?.id { rowSeparator }
+                    }
                     #endif
                 }
             }
@@ -620,6 +624,14 @@ struct PlaybackSourceMenuPanel: View {
                 #endif
             }
         }
+    }
+
+    private var versionRowSpacing: CGFloat {
+        #if os(iOS)
+        0
+        #else
+        12
+        #endif
     }
 
     private func versionTitleText(_ displayLabel: String?) -> Text {

@@ -336,4 +336,25 @@ final class JellyfinBrowsePerformanceTests: XCTestCase {
         let mismatched = try await provider.seriesProviderIDs(for: ["show"])
         XCTAssertTrue(mismatched.isEmpty)
     }
+
+    func testScheduleBatchIncludesClassificationWithoutReadingViewerProgressOrArtwork() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Users/user/Items", json: """
+            {"Items":[
+                {"Id":"show","Type":"Series","ProviderIds":{"Tmdb":"1","Tvdb":"2"},"Genres":["Animation"],"Tags":["Anime"]},
+                {"Id":"other","Type":"Series","ProviderIds":{"Tmdb":"3"}}
+            ]}
+            """)
+            let items = try await provider(stub, kind: kind).seriesScheduleItems(for: ["show", "missing"])
+            XCTAssertEqual(Array(items.keys), ["show"])
+            XCTAssertEqual(items["show"]?.providerID(.tvdb), "2")
+            XCTAssertEqual(items["show"]?.tags, ["Anime"])
+            XCTAssertEqual(items["show"]?.genres, ["Animation"])
+            let query = try XCTUnwrap(stub.queryItems(forPathSuffix: "/Users/user/Items"))
+            XCTAssertEqual(query.first { $0.name == "Fields" }?.value, "ProviderIds,Genres,Tags")
+            XCTAssertEqual(query.first { $0.name == "EnableImages" }?.value, "false")
+            XCTAssertEqual(query.first { $0.name == "EnableUserData" }?.value, "false")
+        }
+    }
 }

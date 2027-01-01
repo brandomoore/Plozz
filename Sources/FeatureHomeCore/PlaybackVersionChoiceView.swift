@@ -107,23 +107,10 @@ public struct PlayerVersionChoiceOverlay: View {
 
     public var body: some View {
         if let prompt = model.prompt {
-            PlaybackVersionChoiceContent(model: model, prompt: prompt)
-                .safeAreaInset(edge: .top) {
-                    HStack {
-                        Button("Close", systemImage: "xmark") { model.cancelPrompt(prompt.id) }
-                            .plozziOSPageAction()
-                            .accessibilityIdentifier("version-choice-cancel")
-                        if !prompt.needsIntroduction {
-                            Text("Choose a version")
-                                .font(.headline)
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal)
-                }
-                .background(palette.backgroundBase.ignoresSafeArea())
+            PlaybackVersionChoiceContent(model: model, prompt: prompt, showsPageHeader: true)
+                .settingsPageBackground(paintsDialogBackground: true)
                 .tint(palette.accent)
+                .environment(\.colorScheme, palette.isLight ? .light : .dark)
         }
     }
 }
@@ -132,6 +119,37 @@ public struct PlayerVersionChoiceOverlay: View {
 private struct PlaybackVersionChoiceContent: View {
     let model: PlaybackVersionChoiceModel
     let prompt: PlaybackVersionChoiceModel.Prompt
+    var showsPageHeader = false
+
+    #if os(iOS)
+    private var closeButton: some View {
+        Button("Close", systemImage: "xmark") { model.cancelPrompt(prompt.id) }
+            .plozziOSPageAction()
+            .accessibilityIdentifier("version-choice-cancel")
+    }
+
+    private var versionList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if showsPageHeader {
+                    PlozziOSPageHeader(Text("Choose a version")) { closeButton }
+                }
+                Text(verbatim: prompt.item.title)
+                    .font(.headline)
+                    .plozzForeground(.primary)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
+                MediaVersionChoiceRows(versions: prompt.versions, selectedVersionID: prompt.selectedVersionID) {
+                    model.chooseVersion($0, promptID: prompt.id)
+                }
+                .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
+            }
+            .padding(.vertical, 16)
+            .frame(maxWidth: 700, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+    }
+    #endif
 
     var body: some View {
         if prompt.needsIntroduction {
@@ -152,14 +170,26 @@ private struct PlaybackVersionChoiceContent: View {
                 footer: "Change this any time in Settings > Playback > Version selection.",
                 titleAccessory: AnyView(AutomaticVersionInfoButton())
             )
+            #if os(iOS)
+            .safeAreaInset(edge: .top, alignment: .leading) {
+                if showsPageHeader {
+                    closeButton.padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
+                }
+            }
+            #endif
         } else {
+            #if os(iOS)
+            versionList
+            #else
             PlaybackVersionChoiceList(prompt: prompt) {
                 model.chooseVersion($0, promptID: prompt.id)
             }
+            #endif
         }
     }
 }
 
+#if !os(iOS)
 private struct PlaybackVersionChoiceList: View {
     let prompt: PlaybackVersionChoiceModel.Prompt
     let select: (String) -> Void
@@ -177,12 +207,10 @@ private struct PlaybackVersionChoiceList: View {
                 #if os(tvOS)
                 VersionChoiceHeader(title: prompt.item.title)
                 #else
-                #if !os(iOS)
                 Text("Choose a version")
                     .font(.title.bold())
                     .foregroundStyle(palette.primaryText)
                     .accessibilityAddTraits(.isHeader)
-                #endif
                 Text(verbatim: prompt.item.title)
                     .font(.headline)
                     .foregroundStyle(palette.secondaryText)
@@ -215,6 +243,7 @@ private struct PlaybackVersionChoiceList: View {
         #endif
     }
 }
+#endif
 
 #if os(tvOS)
 private struct VersionChoiceHeader: View {

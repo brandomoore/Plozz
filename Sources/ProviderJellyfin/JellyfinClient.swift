@@ -520,7 +520,7 @@ public struct JellyfinClient: Sendable {
     /// Home needs only exact series IDs and external IDs. Continue Watching also needs user
     /// data for Next Up recency.
     func seriesMetadata(
-        userID: String, seriesIDs: [String], includeUserData: Bool = true
+        userID: String, seriesIDs: [String], includeUserData: Bool = true, includeClassification: Bool = false
     ) async throws -> [BaseItemDto] {
         let uniqueIDs = Array(Set(seriesIDs.filter { !$0.isEmpty })).sorted()
         guard !uniqueIDs.isEmpty else { return [] }
@@ -539,7 +539,7 @@ public struct JellyfinClient: Sendable {
                     URLQueryItem(name: "IncludeItemTypes", value: "Series"),
                     URLQueryItem(name: "Recursive", value: "true"),
                     URLQueryItem(name: "Limit", value: String(batch.count)),
-                    URLQueryItem(name: "Fields", value: "ProviderIds"),
+                    URLQueryItem(name: "Fields", value: includeClassification ? "ProviderIds,Genres,Tags" : "ProviderIds"),
                     URLQueryItem(name: "EnableImages", value: "false"),
                     URLQueryItem(name: "EnableUserData", value: String(includeUserData)),
                     URLQueryItem(name: "EnableTotalRecordCount", value: "false")

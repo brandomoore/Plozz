@@ -863,7 +863,9 @@ public struct RootView: View {
                             startupWorkGate: appState.startupBackgroundWorkGate
                         ),
                         upcomingAccounts: { appState.upcomingAccounts },
-                        upcomingWatchlist: { appState.resolvedUniversalWatchlistItems(candidates: []) },
+                        upcomingWatchlist: {
+                            (appState.resolvedUniversalWatchlistItems(candidates: []), appState.mediaAliasLedger.activeSnapshot)
+                        },
                         refreshWatchlist: {
                             guard appState.isActiveProfileAuthorized else { return }
                             await appState.refreshWatchlistOnRevisit()
