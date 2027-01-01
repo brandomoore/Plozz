@@ -163,12 +163,10 @@ public final class CommunityInsights {
                   ledger.platform == platform else { return nil }
             return ledger
         }
-        return migrated(now: now)
+        return migratedFromUseCounts(now: now)
     }
 
-    /// Versions through 82.7 stored weekly use counts. Keep what they already reported so
-    /// updating midweek doesn't count the device twice.
-    private func migrated(now: Date) -> Ledger? {
+    private func migratedFromUseCounts(now: Date) -> Ledger? {
         struct Legacy: Decodable {
             let week: Int
             let platform: String
