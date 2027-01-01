@@ -312,7 +312,15 @@ public final class LiveTVChannelScanCoordinator {
         return loaded && (sources[sourceID]?.channelCount ?? 0) > 0
     }
 
-    public func hasResults(sourceID: String) -> Bool { !results(sourceID: sourceID).isEmpty }
+    public func hasResults(sourceID: String) -> Bool {
+        _ = resultsRevision
+        guard let profileID, let source = sources[sourceID] else { return false }
+        return source.targets.contains {
+            records[identity(profileID: profileID, source: source, target: $0)] != nil
+        } || source.unprobeableChannels.contains {
+            records[identity(profileID: profileID, source: source, unprobeable: $0)] != nil
+        }
+    }
 
     @discardableResult
     public func start(sourceID: String) -> Bool {

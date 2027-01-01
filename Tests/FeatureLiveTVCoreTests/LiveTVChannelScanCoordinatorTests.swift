@@ -101,8 +101,11 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
         let coordinator = LiveTVChannelScanCoordinator(store: store, probe: probe)
         try coordinator.bind(profileID: "profile", sources: [catalog])
         XCTAssertTrue(coordinator.canScan(sourceID: "source"))
+        XCTAssertFalse(coordinator.hasResults(sourceID: "source"))
         XCTAssertTrue(coordinator.start(sourceID: "source"))
         await coordinator.waitUntilFinished()
+        XCTAssertTrue(coordinator.hasResults(sourceID: "source"))
+        XCTAssertFalse(coordinator.hasResults(sourceID: "other"))
         let requests = await transport.requests
         XCTAssertTrue(requests.isEmpty)
         XCTAssertEqual(coordinator.progress?.completed, 3)
