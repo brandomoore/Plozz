@@ -1028,10 +1028,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     sourceURL: url
                 )
                 if let archiveHeaders, let duration = request.item.runtime, duration.isFinite, duration > 0 {
-                    await latestSourceProbe?.finish()
-                    guard outputLoadGeneration == outputGeneration, !Task.isCancelled else { return }
-                    let inspection = makeSourceProbe()
-                    latestSourceProbe = inspection
+                    let inspection = PlozzigenLiveSourceProbe()
                     defer { inspection.cancel() }
                     do {
                         if try await inspection.requiresSequentialArchive(url: url, headers: archiveHeaders) {
@@ -1041,7 +1038,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     } catch let error as URLError where error.code != .cancelled {
                         PlozzLog.playback.info("Archive range inspection unavailable; using the decoder's normal open.")
                     }
-                    await inspection.finish()
                     guard outputLoadGeneration == outputGeneration, !Task.isCancelled else { return }
                 }
                 options.applyRemoteMatroskaStartup(for: request, url: url)
@@ -1236,8 +1232,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
         var stage: PlaybackFailureDiagnostic.Stage = .load
         do {
-            await latestSourceProbe?.finish()
-            guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
             var inspection: PlozzigenLiveSourceProbe.Inspection?
             let declaredHLS = url.pathExtension.lowercased() == "m3u8"
                 && LiveTVPlaylistSource.isSupportedURL(url)
@@ -1255,9 +1249,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 inspection = .init(format: .hls, localHLS: cachedRoute == .local)
             } else if needsProbe {
                 stage = .response
-                let probe = makeSourceProbe()
+                let probe = PlozzigenLiveSourceProbe()
                 liveSourceProbe = probe
-                latestSourceProbe = probe
                 defer {
                     probe.cancel()
                     if liveAttemptGate.accepts(liveGeneration) { liveSourceProbe = nil }
@@ -1271,7 +1264,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     // session or delivery capabilities the probe lacks.
                     inspection = .init(format: .hls)
                 }
-                await probe.finish()
                 guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
                 stage = .load
             }
@@ -1669,8 +1661,6 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var liveDeliveryFailure: PlaybackDeliveryFailure?
     private var liveFailureCaptureTask: Task<Void, Never>?
     private var liveSourceProbe: PlozzigenLiveSourceProbe?
-    private var latestSourceProbe: PlozzigenLiveSourceProbe?
-    var makeSourceProbe: () -> PlozzigenLiveSourceProbe = { PlozzigenLiveSourceProbe() }
     private enum GuideRewindRole { case preview, watching }
     private var guideRewindRole: GuideRewindRole?
     private var softwareRewindNeedsPromotion = false

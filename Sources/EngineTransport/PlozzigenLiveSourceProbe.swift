@@ -62,11 +62,9 @@ package final class PlozzigenLiveSourceProbe: Sendable {
     private typealias RequestTask = Task<(URLSession.AsyncBytes, URLResponse), Error>
     private struct Lifecycle {
         var closed = false
-        var ended = false
         var starting: [UUID: RequestTask] = [:]
-        var endWaiters: [CheckedContinuation<Void, Never>] = []
     }
-    private let lifecycle: OSAllocatedUnfairLock<Lifecycle>
+    private let lifecycle = OSAllocatedUnfairLock(initialState: Lifecycle())
     private let requestBytes: RequestBytes
     package static let maximumBytes = 1_024
 
@@ -78,9 +76,7 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 15
-        let lifecycle = OSAllocatedUnfairLock(initialState: Lifecycle())
-        self.lifecycle = lifecycle
-        session = OfflineNetworkSession.make(configuration: configuration, delegate: SessionEnd(lifecycle))
+        session = OfflineNetworkSession.make(configuration: configuration)
         self.requestBytes = requestBytes ?? { session, request in
             try await session.bytes(for: request, delegate: Redirects())
         }
@@ -95,19 +91,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
         }
         for task in shutdown.tasks { task.cancel() }
         if shutdown.invalidate { session.invalidateAndCancel() }
-    }
-
-    package var hasEnded: Bool { lifecycle.withLock(\.ended) }
-
-    package func finish() async {
-        cancel()
-        await withCheckedContinuation { continuation in
-            let ended = lifecycle.withLock { state in
-                if !state.ended { state.endWaiters.append(continuation) }
-                return state.ended
-            }
-            if ended { continuation.resume() }
-        }
     }
 
     private func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
@@ -391,19 +374,6 @@ package final class PlozzigenLiveSourceProbe: Sendable {
             let delay = response.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
             throw AppError.rateLimited(retryAfter: delay.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil })
         default: throw AppError.invalidResponse
-        }
-    }
-
-    private final class SessionEnd: NSObject, URLSessionDelegate, Sendable {
-        private let lifecycle: OSAllocatedUnfairLock<Lifecycle>
-        init(_ lifecycle: OSAllocatedUnfairLock<Lifecycle>) { self.lifecycle = lifecycle }
-        func urlSession(_: URLSession, didBecomeInvalidWithError _: (any Error)?) {
-            let waiters = lifecycle.withLock { state in
-                defer { state.endWaiters = [] }
-                state.ended = true
-                return state.endWaiters
-            }
-            for waiter in waiters { waiter.resume() }
         }
     }
 

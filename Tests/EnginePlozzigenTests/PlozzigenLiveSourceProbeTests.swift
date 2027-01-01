@@ -1,10 +1,7 @@
 import CoreModels
 import Foundation
-import os
 import XCTest
 @testable import EnginePlozzigen
-@testable import EngineTransport
-@testable import TestSupportNetworking
 
 final class PlozzigenLiveSourceProbeTests: XCTestCase {
     func testFreshRelayPlaylistClassifiesRewindWithoutOpeningAnotherRequest() async throws {
@@ -154,60 +151,6 @@ final class PlozzigenLiveSourceProbeTests: XCTestCase {
             XCTFail("A closed probe must cancel.")
         } catch is CancellationError {
         }
-    }
-
-    func testFinishReturnsOnlyAfterTheRequestHasEnded() async throws {
-        let started = expectation(description: "The source received the request")
-        let server = try LoopbackHTTPServer { _ in
-            started.fulfill()
-            return .init(status: 200, delay: .seconds(30))
-        }
-        addTeardownBlock { await server.stop() }
-        let url = try await server.start().appendingPathComponent("channel")
-        let native = OSAllocatedUnfairLock<URLSessionTask?>(initialState: nil)
-        let probe = PlozzigenLiveSourceProbe(requestBytes: { session, request in
-            let task = session.dataTask(with: request)
-            native.withLock { $0 = task }
-            task.resume()
-            throw URLError(.timedOut)
-        })
-        _ = try? await probe.format(url: url, headers: [:])
-        await fulfillment(of: [started], timeout: 5)
-        XCTAssertEqual(native.withLock { $0?.state }, .running)
-        await probe.finish()
-        XCTAssertEqual(native.withLock { $0?.state }, .completed)
-        await probe.finish()
-    }
-
-    @MainActor
-    func testNextChannelProbesOnlyAfterTheLastProbeHasEnded() async throws {
-        let firstStarted = expectation(description: "First channel probing")
-        let gate = StartupGate()
-        let last = PlozzigenLiveSourceProbe(requestBytes: { _, _ in
-            await withTaskCancellationHandler {
-                await gate.suspend { firstStarted.fulfill() }
-            } onCancel: {
-                Task { @MainActor in await gate.release() }
-            }
-            throw CancellationError()
-        })
-        let engine = try PlozzigenVideoEngine()
-        defer { engine.stop() }
-        engine.makeSourceProbe = { last }
-        let headers = ["X-Test": "1"]
-        let one = try XCTUnwrap(URL(string: "http://127.0.0.1:9/one"))
-        let two = try XCTUnwrap(URL(string: "http://127.0.0.1:9/two"))
-        let first = Task { await engine.loadLive(url: one, httpHeaders: headers) }
-        await fulfillment(of: [firstStarted], timeout: 5)
-        var nextProbes = 0
-        engine.makeSourceProbe = {
-            nextProbes += 1
-            XCTAssertTrue(last.hasEnded, "Two probes must not hold the source at once.")
-            return PlozzigenLiveSourceProbe(requestBytes: { _, _ in throw URLError(.notConnectedToInternet) })
-        }
-        await engine.loadLive(url: two, httpHeaders: headers)
-        XCTAssertEqual(nextProbes, 1)
-        await first.value
     }
 
     func testCancellationDuringNativeTaskCreationDefersSessionInvalidation() async throws {
