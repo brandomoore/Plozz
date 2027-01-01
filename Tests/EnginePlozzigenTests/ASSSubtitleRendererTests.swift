@@ -173,6 +173,49 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertTrue(switched.images.isEmpty)
     }
 
+    func testStaticSignYieldsToLateJoinedAnimationAndReturnsAtItsEnd() async throws {
+        let renderer = ASSSubtitleRasterizer()
+        let sign = ASSSubtitleEvent(
+            packet: #"0,0,Default,,0,0,0,,{\an7\pos(10,20)\p1}m 0 0 l 20 0 20 20 0 20"#, start: 0, end: 4)
+        let moving = ASSSubtitleEvent(packet: [
+            #"1,0,Default,,0,0,0,,{\an7\pos(50,20)\p1}m 0 0 l 20 0 20 20 0 20"#,
+            #"2,0,Default,,0,0,0,,{\an7\ move(100,20,300,20)\p1}m 0 0 l 20 0 20 20 0 20"#
+        ].joined(separator: "\n"), start: 1, end: 2)
+        let first = try await renderer.render(document: document(), events: [sign], time: 1, snapshotRevision: 1)
+        let events = [sign, moving]
+        func width(_ time: Double) async throws -> Int {
+            let frame = try await renderer.render(document: document(), events: events, time: time,
+                                                  snapshotRevision: 2, needsBoundary: false)
+            return try XCTUnwrap(frame.images.first).cgImage.width
+        }
+        let start = try await width(1)
+        let middle = try await width(1.5)
+        let end = try await width(2)
+        XCTAssertGreaterThan(middle, start)
+        XCTAssertGreaterThan(start, end)
+        XCTAssertEqual(end, first.images.first?.cgImage.width)
+        let rewind = try await width(1.96)
+        XCTAssertGreaterThan(rewind, middle)
+    }
+
+    func testTimeDependentTagsAndScrollingEffectsNeverFreezeBetweenCueEdges() async throws {
+        for packet in [
+            #"0,0,Default,,0,0,0,,{\fad(1000,0)}Fade"#,
+            #"0,0,Default,,0,0,0,,{\t(0,1000,\fscx200)}Transform"#,
+            #"0,0,Default,,0,0,0,,{\K100}Karaoke"#,
+            #"0,0,Default,,0,0,0,,{\kf100}Karaoke"#,
+            "0,0,Default,,0,0,0,Banner;5;0,Scrolling"
+        ] {
+            let renderer = ASSSubtitleRasterizer()
+            let events = [ASSSubtitleEvent(packet: packet, start: 0, end: 2)]
+            for time in [0.1, 0.1, 0.3] {
+                let frame = try await renderer.render(document: document(), events: events, time: time,
+                                                      snapshotRevision: 1, needsBoundary: false)
+                if time == 0.3 { XCTAssertFalse(frame.images.isEmpty, packet) }
+            }
+        }
+    }
+
     func testAuthoredSignsStartAndEndAtTheirMillisecondBoundaries() async throws {
         let renderer = ASSSubtitleRasterizer()
         let events = (0..<12).map { index in

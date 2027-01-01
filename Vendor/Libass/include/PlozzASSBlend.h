@@ -4,6 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct ass_track;
+int64_t plozz_ass_static_until(const struct ass_track *track, int64_t now);
+
 void plozz_ass_blend_bitmap(uint8_t *output, size_t output_stride,
                            const uint8_t *mask, size_t mask_stride,
                            size_t width, size_t height, uint32_t color);

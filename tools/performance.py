@@ -200,6 +200,16 @@ SCENARIOS = {
              "Production detail model opens a seeded movie with 250-ms initial metadata and 350-ms cold recommendations while the native Related row scrolls."),
         )
     },
+    **{
+        f"subtitle-ass-{kind}": {
+            "suite": "ui",
+            "test": f"NativeSubtitlePresentationTests/testPerformanceASS{kind.title()}",
+            "file": "Tests/SubtitlePresentationSupport/NativeSubtitlePresentationTests.swift",
+            "description": f"Render 180 pictures with 256 {kind} ASS drawings into timed 4K subtitle samples, then clear. Excludes video decode and display.",
+            "counters": ["pictures", "drawings", "changes", "rasterPixels", "rasterP95Nanoseconds"],
+        }
+        for kind in ("static", "moving")
+    },
     "disc-java-flush": {
         "suite": "ui",
         "test": "DiscGraphicsHostedTests/testPerformanceJavaRepeatedFlushes",

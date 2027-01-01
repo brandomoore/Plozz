@@ -247,6 +247,58 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         }
     }
 
+    func testPerformanceASSStatic() async throws {
+        try await measureASS(moving: false)
+    }
+
+    func testPerformanceASSMoving() async throws {
+        try await measureASS(moving: true)
+    }
+
+    private func measureASS(moving: Bool) async throws {
+        try PerformanceProbe.requireEnabled()
+        let document = ASSSubtitleDocument(identity: "particles", header: """
+        [Script Info]
+        ScriptType: v4.00+
+        PlayResX: 3840
+        PlayResY: 2160
+        [Events]
+        Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+        """, fonts: [], size: CGSize(width: 3840, height: 2160))
+        let events = (0..<256).map { i -> ASSSubtitleEvent in
+            let x = 150 + i % 32 * 110, y = 100 + i / 32 * 260
+            let position = moving ? "move(\(x),\(y),\(x + 90),\(y + 180))" : "pos(\(x),\(y))"
+            let packet = "\(i),0,Default,,0,0,0,,{\\an7\\\(position)\\bord0\\shad0\\p1}m 0 8 l 8 0 16 8 8 16"
+            return .init(packet: packet, start: 0, end: 3)
+        }
+        let renderer = ASSSubtitleRasterizer()
+        let canvas = SubtitleSampleCanvas()
+        let layout = SubtitleOverlayGeometry.BitmapLayout(style: .default, videoRect: nil, activePictureRect: nil,
+                                                         sourceAspectRatio: nil, controls: [])
+        try await PerformanceProbe.measure(self, scenario: moving ? "subtitle-ass-moving" : "subtitle-ass-static") {
+            var samples: [Double] = []
+            var changes = 0, pixels = 0
+            for picture in 0...180 {
+                let time = Double(picture) / 60
+                let frame = try await renderer.render(document: document, events: events, time: time,
+                                                      snapshotRevision: 1, needsBoundary: false)
+                samples.append(frame.renderSeconds)
+                if frame.changed {
+                    changes += 1
+                    XCTAssertEqual(frame.images.isEmpty, picture == 180)
+                    for image in frame.images { pixels += image.cgImage.width * image.cgImage.height }
+                    let rects = layout.frames(for: frame.images, in: CGRect(origin: .zero, size: document.size))
+                    let sample = try await canvas.makeSample(images: frame.images, rects: rects,
+                                                             size: document.size, scale: 1, time: time)
+                    XCTAssertEqual(sample.presentationTimeStamp.seconds, time, accuracy: 0.000001)
+                }
+            }
+            XCTAssertEqual(changes, moving ? 181 : 2)
+            return ["pictures": samples.count, "drawings": events.count, "changes": changes,
+                    "rasterPixels": pixels, "rasterP95Nanoseconds": Int(samples.sorted()[171] * 1_000_000_000)]
+        }
+    }
+
     func testLocalASSAnimationFrameBudget() async throws {
         guard let path = ProcessInfo.processInfo.environment["PLOZZ_ASS_ANIMATION_REPRO"] else {
             throw XCTSkip("Requires the explicitly supplied private ASS animation fixture.")

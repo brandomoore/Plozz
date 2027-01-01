@@ -84,6 +84,7 @@ actor ASSSubtitleRasterizer {
     private var admittedThrough = -Double.infinity
     private var nextCueBoundary = -Double.infinity
     private var lastTime: Double?
+    private var staticUntil = Int64.min
 
     struct Frame: Sendable {
         let changed: Bool
@@ -109,6 +110,7 @@ actor ASSSubtitleRasterizer {
             admittedThrough = -.infinity
             nextCueBoundary = -.infinity
             lastTime = nil
+            staticUntil = .min
         }
         guard let context else { throw ASSSubtitleRenderError.initialization }
         let rewound = lastTime.map { time < $0 } ?? false
@@ -167,15 +169,15 @@ actor ASSSubtitleRasterizer {
             earliestEnd = min(earliestEnd, event.end)
             addedEvents += 1
         }
+        let timestamp = Self.timestamp(time)
         var changed: Int32 = 0
-        let images = ass_render_frame(context.renderer, context.track, Self.timestamp(time), &changed)
-        guard changed != 0 else {
-            return Frame(changed: false, images: [],
-                         renderSeconds: ProcessInfo.processInfo.systemUptime - started, addedEvents: addedEvents,
-                         nextCueBoundary: nextCueBoundary.isFinite ? nextCueBoundary : nil)
+        var composited: [SubtitleImage] = []
+        if rewound || addedEvents > 0 || timestamp >= staticUntil {
+            let images = ass_render_frame(context.renderer, context.track, timestamp, &changed)
+            if changed != 0 { composited = try context.composite(images) }
+            staticUntil = plozz_ass_static_until(context.track, timestamp)
         }
-        let composited = try context.composite(images)
-        return Frame(changed: true, images: composited,
+        return Frame(changed: changed != 0, images: composited,
                      renderSeconds: ProcessInfo.processInfo.systemUptime - started, addedEvents: addedEvents,
                      nextCueBoundary: nextCueBoundary.isFinite ? nextCueBoundary : nil)
     }

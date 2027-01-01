@@ -1,7 +1,34 @@
 #include "include/PlozzASSBlend.h"
+#include "libass/ass_types.h"
+#include <string.h>
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #endif
+
+// Use libass's parsed events and integer timestamps, including joined packets.
+int64_t plozz_ass_static_until(const ASS_Track *track, int64_t now) {
+    int64_t boundary = INT64_MAX;
+    for (int i = 0; i < track->n_events; ++i) {
+        const ASS_Event *event = &track->events[i];
+        if (event->Start > now) {
+            if (event->Start < boundary) boundary = event->Start;
+            continue;
+        }
+        int64_t end;
+        if (__builtin_add_overflow(event->Start, event->Duration, &end)) return now;
+        if (end <= now) continue;
+        if (end < boundary) boundary = end;
+        if ((event->Effect && *event->Effect) || !event->Text) return now;
+        const char *tag = event->Text;
+        while ((tag = strchr(tag, '\\'))) {
+            ++tag;
+            tag += strspn(tag, " \t");
+            if (*tag == 'k' || *tag == 'K' || *tag == 't' ||
+                !strncmp(tag, "move", 4) || !strncmp(tag, "fad", 3)) return now;
+        }
+    }
+    return boundary;
+}
 
 static inline unsigned divide255(unsigned value) {
     value += 128;

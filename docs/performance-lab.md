@@ -66,6 +66,9 @@ Runs stay in `.build/performance/runs/<id>/` with command logs, XCTest bundles
 and attachments. `compare` writes a new JSON file under
 `.build/performance/comparisons/`; it never updates a baseline.
 
+`--scenario subtitle-ass-static subtitle-ass-moving` measures timed 4K samples.
+Check [picture sync on hardware](physical-device-checks.md#apple-tv-4k-subtitle-gate).
+
 ## What counts
 
 1. Require a successful driver exit and exactly the selected tests passing.
