@@ -554,6 +554,65 @@ final class PlexStreamingQualityTests: XCTestCase {
         }
     }
 
+    func testMissingIndexedCopyDoesNotDisplaceAvailablePlexVersions() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/library/metadata/movie", json: """
+        {"MediaContainer":{"Metadata":[{"ratingKey":"movie","title":"Movie","type":"movie","Media":[
+          {"id":7,"videoResolution":"4k","Part":[{"id":8,"key":"/library/parts/8/gone.mkv","exists":0}]},
+          {"id":9,"container":"mp4","videoCodec":"h264","audioCodec":"aac","videoResolution":"1080",
+           "Part":[{"id":10,"key":"/library/parts/10/good.mp4","exists":true,"accessible":true}]},
+          {"id":11,"Part":[{"id":12,"key":"/library/parts/12/blocked.mp4","accessible":"false"}]},
+          {"id":13,"container":"mp4","videoCodec":"h264","audioCodec":"aac",
+           "Part":[{"id":14,"key":"/library/parts/14/other.mp4"}]}
+        ]}]}}
+        """)
+        let provider = fixture(http: http)
+        let item = try await provider.item(id: "movie")
+        XCTAssertEqual(item.versions.map(\.id), ["9", "13"])
+        XCTAssertEqual(item.versions.filter(\.isDefault).map(\.id), ["9"])
+        XCTAssertTrue(http.queryItems(forPathSuffix: "/metadata/movie")?.contains(
+            URLQueryItem(name: "checkFiles", value: "1")
+        ) == true)
+        let automatic = try await provider.playbackInfo(for: "movie")
+        XCTAssertEqual(automatic.item.selectedVersionID, "9")
+        XCTAssertTrue(http.queryItems(forPathSuffix: "/metadata/movie")?.contains(
+            URLQueryItem(name: "checkFiles", value: "1")
+        ) == true)
+        XCTAssertEqual(try locator(automatic).resource.path, "library/parts/10/good.mp4")
+        let chosen = try await provider.playbackInfo(for: "movie", mediaSourceID: "13", forceTranscode: false)
+        XCTAssertEqual(chosen.item.selectedVersionID, "13")
+        XCTAssertEqual(try locator(chosen).resource.path, "library/parts/14/other.mp4")
+        let converted = try await provider.playbackInfo(for: "movie", mediaSourceID: "13", forceTranscode: true)
+        XCTAssertEqual(try locator(converted).resource.queryItems.first { $0.name == "mediaIndex" }?.value, "3")
+        for id in ["7", "11"] {
+            do {
+                _ = try await provider.playbackInfo(for: "movie", mediaSourceID: id, forceTranscode: false)
+                XCTFail("A stale explicit choice must not open a different file.")
+            } catch StreamingQualityError.sourceUnavailable {}
+        }
+    }
+
+    func testPlexRechecksTheOnlyRemainingCopyBeforePlayback() async throws {
+        let http = StubHTTPClient()
+        func metadata(accessible: Bool) -> String {
+            """
+            {"MediaContainer":{"Metadata":[{"ratingKey":"movie","title":"Movie","type":"movie","Media":[
+              {"id":7,"Part":[{"id":8,"key":"/library/parts/8/gone.mkv","exists":false}]},
+              {"id":9,"Part":[{"id":10,"key":"/library/parts/10/good.mp4","accessible":\(accessible)}]}
+            ]}]}}
+            """
+        }
+        http.stubSequence(pathSuffix: "/library/metadata/movie", jsons: [metadata(accessible: true), metadata(accessible: false)])
+        let provider = fixture(http: http)
+        let item = try await provider.playbackItem(id: "movie")
+        XCTAssertFalse(item.hasMultipleVersions)
+        XCTAssertEqual(item.versions.map(\.id), ["9"])
+        do {
+            _ = try await provider.playbackInfo(for: "movie")
+            XCTFail("No file should open after the remaining copy becomes inaccessible.")
+        } catch AppError.notFound {}
+    }
+
     func testMissingSelectedVersionFailsInsteadOfPlayingAnotherFile() async {
         do {
             _ = try await fixture().playbackInfo(for: "movie", mediaSourceID: "missing", forceTranscode: false)

@@ -370,6 +370,24 @@ final class PlaybackVersionChoiceTests: XCTestCase {
         }
     }
 
+    func testMissingManualPlexFileCannotBeReplacedByRemainingVersions() async throws {
+        var original = item()
+        original.versions.append(.init(id: "gone"))
+        let manual = try XCTUnwrap(PlayerVersionSelection.selecting("gone", in: original))
+        for mode in [PlaybackVersionSelectionMode.serverOrder, .automatic] {
+            settings.settings.versionSelectionMode = mode
+            for count in 1...2 {
+                var fresh = item()
+                fresh.versions = Array(fresh.versions.prefix(count))
+                let provider = FakeMediaProvider(allItems: [fresh], kind: .plex)
+                do {
+                    _ = try await start(manual, provider: provider).value
+                    XCTFail("A missing manual selection must not switch files.")
+                } catch StreamingQualityError.sourceUnavailable {}
+            }
+        }
+    }
+
     func testServerOrderPreservesAnExplicitManualVersion() async throws {
         settings.settings.versionSelectionMode = .serverOrder
         let original = item()
