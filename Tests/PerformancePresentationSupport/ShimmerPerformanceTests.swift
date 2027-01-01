@@ -60,13 +60,14 @@ final class ShimmerPerformanceTests: XCTestCase {
 
     private func assertMotion(_ fixture: Fixture, expected: Bool) async throws {
         let first = try fixture.snapshot()
-        var changed = false
         for _ in 0..<6 {
             try await Task.sleep(for: .milliseconds(350))
-            let next = try fixture.snapshot()
-            changed = changed || next != first
+            if try fixture.snapshot() != first {
+                XCTAssertTrue(expected, "Shimmer moved while disabled")
+                return
+            }
         }
-        XCTAssertEqual(changed, expected)
+        XCTAssertFalse(expected, "Shimmer did not restart")
     }
 
     func testEnvironmentPausesAndRestartsShimmer() async throws {
@@ -193,6 +194,7 @@ final class ShimmerPerformanceTests: XCTestCase {
                 rootView: content
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .background(Color.black)
+                    .environment(\.scenePhase, .active)
                     .environment(\.locale, Locale(identifier: "en"))
             )
             window.makeKeyAndVisible()

@@ -235,11 +235,13 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         await engine.seek(to: 6.5)
         try await waitUntil { model.primary.map(\.text) == ["Repeated"] }
         let item = try XCTUnwrap(engine.underlyingPlayer?.currentItem)
-        for _ in 0..<3 {
+        for pass in 1...3 {
             engine.selectSubtitleTrack(nil)
             try await waitUntil { cues.isEmpty && model.primary.isEmpty }
             engine.selectSubtitleTrack(track)
-            try await waitUntil { model.primary.map(\.text) == ["Repeated"] }
+            try await waitUntil(detail: "Reselection \(pass), playhead \(engine.currentTime), cue starts \(cues.map(\.start))") {
+                model.primary.map(\.text) == ["Repeated"]
+            }
             XCTAssertTrue(engine.underlyingPlayer?.currentItem === item)
             XCTAssertTrue(engine.isPaused)
             XCTAssertEqual(engine.currentTime, 6.5, accuracy: 1.0 / 24)

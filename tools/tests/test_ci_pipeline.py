@@ -244,8 +244,10 @@ class WorkflowTests(unittest.TestCase):
                 expanded = {group.replace("${{ matrix.shard }}", str(shard)) for shard in shards}
                 self.assertEqual(len(expanded), len(shards), "Keep shards of the same suite parallel")
                 groups.update(expanded)
-        self.assertEqual(set(groups), {f"plozz-ci-xcode-{slot}" for slot in range(1, 6)})
+        self.assertEqual(len(groups), 5)
         self.assertEqual(sorted(groups.values()), [1, 1, 2, 2, 2], "Don't stack three jobs in one queue")
+        for shard in (1, 2):
+            self.assertEqual(groups[f"plozz-ci-focus-{shard}"], 1, "Don't wait behind a full focus run to start package tests")
 
     def test_shared_preflight_runs_without_cache_gates(self):
         before_artifact = JOBS["guards"].split("- name: Retain preflight diagnostics")[0]

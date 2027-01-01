@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Fast checks before commit; --ci adds the landing and Actions preflight.
+# Fast checks before commit; --portable needs no Apple toolchain.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS-'safe.bareRepository=all'}"
-if (( $# > 1 )) || [[ $# == 1 && "$1" != --ci ]]; then
-  echo "Usage: tools/check.sh [--ci]" >&2
+if (( $# > 1 )) || [[ $# == 1 && "$1" != --ci && "$1" != --portable ]]; then
+  echo "Usage: tools/check.sh [--ci|--portable]" >&2
   exit 2
 fi
 mkdir -p .build/ci-scratch || exit 1
@@ -17,6 +17,10 @@ run() {
   "$@" > "$logs/$name" 2>&1 &
   names+=("$name"); pids+=("$!")
 }
+parse_swift() {
+  git ls-files -z -- 'Sources/*.swift' 'Tests/*.swift' 'App/*.swift' 'Widgets/*.swift' 'TopShelf/*.swift' |
+    xargs -0 -n 350 -P 3 swiftc -frontend -parse
+}
 run architecture python3 tools/arch-guard.py
 run test-hygiene python3 tools/test-hygiene.py
 run loading-states python3 tools/ui-state-guard.py
@@ -27,20 +31,27 @@ run settings-search tools/check-settings-search.sh
 run localization tools/l10n-guard.sh
 run string-catalog python3 tools/l10n-sync.py --validate-only
 
-if [[ "${1:-}" == --ci ]]; then
+if [[ "${1:-}" == --portable || "${1:-}" == --ci ]]; then
+  run swift-syntax parse_swift
   run snapshot python3 tools/l10n-export-source.py .build/ci-scratch/plozz-l10n-delta.json --missing-for nl --check-snapshot
   run package-shards python3 tools/ci-shards.py package --count 3 --verify
   run focus-shards python3 tools/ci-shards.py focus --count 2 --verify
-  run tooling python3 -m unittest tools/tests/test_{feature_map_guard,prose_guards,run_test_bundles,ui_state_guard,device_timing_diff,subtitle_frame_probe}.py \
-    tools/tests/test_{l10n_*,validation_scopes,release_notes*,package_storage,unsigned_ipa,fastlane_pipeline}.py \
-    tools/tests/test_{ci_simulator,ci_pipeline,prune_merged_branches,xcresult_summary,main_landing}.py
+  run tooling python3 -m unittest tools/tests/test_{feature_map_guard,prose_guards,run_test_bundles,ui_state_guard,device_timing_diff,subtitle_frame_probe}.py
+fi
+if [[ "${1:-}" == --portable ]]; then
+  run pipeline python3 -m unittest tools.tests.test_ci_pipeline.WorkflowTests tools.tests.test_ci_pipeline.AggregateTests
+fi
+if [[ "${1:-}" == --ci ]]; then
+  run xcresult python3 -m unittest tools/tests/test_xcresult_summary.py
+  run pipeline python3 -m unittest tools/tests/test_{ci_simulator,ci_pipeline,prune_merged_branches,main_landing}.py
+  run release python3 -m unittest tools/tests/test_{l10n_*,validation_scopes,release_notes*,package_storage,unsigned_ipa,fastlane_pipeline}.py
 fi
 
 failed=0
 for index in "${!names[@]}"; do
   if wait "${pids[$index]}"; then
     echo "ok    ${names[$index]}"
-    if [[ "${1:-}" == --ci ]]; then
+    if [[ $# == 1 ]]; then
       grep -E '^Ran [0-9]+ tests|^OK|^Settings search coverage:' "$logs/${names[$index]}" || true
     fi
   else

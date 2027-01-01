@@ -237,15 +237,16 @@ final class PlayerSongLayoutPreviewTests: XCTestCase {
                 return try XCTUnwrap(target(), "No native focus item at \(bounds).")
             }
             func focus(_ target: any UIFocusItem) async throws {
+                let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
                 host.target = target
-                host.setNeedsFocusUpdate()
-                host.updateFocusIfNeeded()
+                defer { host.target = nil }
+                system.requestFocusUpdate(to: host)
+                system.updateFocusIfNeeded()
                 let deadline = ContinuousClock.now + .seconds(3)
-                while UIFocusSystem.focusSystem(for: window)?.focusedItem !== target,
-                      ContinuousClock.now < deadline {
+                while system.focusedItem !== target, ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === target)
+                XCTAssertTrue(system.focusedItem === target)
             }
             let parked = try await focusTarget(in: XCTUnwrap(probe.frames["park"]))
             try await focus(parked)

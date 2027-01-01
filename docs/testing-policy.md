@@ -28,6 +28,10 @@ Follow [build setup](../.github/CONTRIBUTING.md#building--running). Use an owned
 simulator UUID in `PLOZZ_SIM_ID` for the selected platform. Serialize builds
 in a checkout. Keep playback muted.
 
+- [Quick checks](../.github/workflows/quick-checks.yml) run `tools/check.sh --portable`
+  on Linux for branch pushes and fork PRs, outside the Apple queue. This checks
+  Swift syntax, module boundaries, source hygiene, feature maps, Settings search, localization,
+  test partitions and tooling. It does not build the app or run Apple tests.
 - `tools/check.sh` runs the fast guards, including Settings search, without
   building the app. `tools/check.sh --ci` runs the full preflight used by
   both the local `main` push hook and GitHub, including host regression tests.
@@ -55,7 +59,8 @@ in a checkout. Keep playback muted.
 - For tooling, run the affected host tests. For CI changes check
   `actionlint .github/workflows/ci.yml` and `tools/check.sh --ci`.
   [CI](../.github/workflows/ci.yml) defines the required jobs.
-  Branches share five standard Xcode slots. Preflight queues separately but
+  Two of five standard Xcode queues run focus tests; the other three pair
+  package shards with the app, iPhone and Mac jobs. Preflight queues separately but
   counts toward the same account-wide macOS limit. A push to
   `main` never cancels a running check: it finishes, then the newest waiting
   commit goes next. Elsewhere a new run replaces the older first attempt. A

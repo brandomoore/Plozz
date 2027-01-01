@@ -10,8 +10,6 @@
 # package dependency — which matters here, because `swift test` is unusable in
 # this repo and a new dependency would have to be carried by every target.
 #
-# The toolchain path is resolved via `xcrun`, never hardcoded: local and CI Xcodes differ.
-#
 # The compiled binary is cached in .build/ and rebuilt only when the source or
 # the toolchain changes, so repeat runs cost ~0.2s instead of ~10s.
 #
@@ -40,10 +38,9 @@ for arg in "$@"; do
   esac
 done
 
-HOST_LIBS="$(dirname "$(xcrun --find swift)")/../lib/swift/host"
+HOST_LIBS="$(swiftc -print-target-info | python3 -c 'import json,sys; print(json.load(sys.stdin)["paths"]["runtimeResourcePath"])')/host"
 if [[ ! -d "$HOST_LIBS" ]]; then
   echo "✗ SwiftSyntax host libraries not found at: $HOST_LIBS" >&2
-  echo "  Check your Xcode selection (xcode-select -p)." >&2
   exit 2
 fi
 
@@ -51,9 +48,11 @@ fi
 # against another Xcode's SwiftSyntax will fail to load at runtime.
 FINGERPRINT="$(shasum "$SOURCE" | awk '{print $1}')-$(cd "$HOST_LIBS" && pwd -P)"
 if [[ "$FORCE" == "1" || ! -x "$BINARY" || "$(cat "$STAMP" 2>/dev/null || true)" != "$FINGERPRINT" ]]; then
-  source "$ROOT/tools/lib/apple-build-lease.sh"
-  acquire_apple_build_shared_lease "plozz/l10n-guard"
-  install_apple_build_lease_traps
+  if [[ "$OSTYPE" == darwin* ]]; then
+    source "$ROOT/tools/lib/apple-build-lease.sh"
+    acquire_apple_build_shared_lease "plozz/l10n-guard"
+    install_apple_build_lease_traps
+  fi
   mkdir -p "$CACHE_DIR"
   echo "▸ Building l10n-guard…"
   swiftc -O -swift-version 5 \
@@ -62,10 +61,10 @@ if [[ "$FORCE" == "1" || ! -x "$BINARY" || "$(cat "$STAMP" 2>/dev/null || true)"
     -Xlinker -rpath -Xlinker "$HOST_LIBS" \
     "$SOURCE" -o "$BINARY"
   printf '%s' "$FINGERPRINT" > "$STAMP"
-  if ! release_apple_build_lease; then
-    exit 75
+  if [[ "$OSTYPE" == darwin* ]]; then
+    release_apple_build_lease || exit 75
+    trap - EXIT HUP INT TERM
   fi
-  trap - EXIT HUP INT TERM
 fi
 
 exec "$BINARY" --repo-root "$ROOT" ${GUARD_ARGS[@]+"${GUARD_ARGS[@]}"}

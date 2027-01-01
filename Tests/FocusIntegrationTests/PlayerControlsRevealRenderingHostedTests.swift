@@ -46,16 +46,15 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
     func testFirstInfoRevealKeepsArtworkBelowTheMovingTab() async throws {
         let scene = try await foregroundScene()
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        window.backgroundColor = .black
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-            previous?.makeKeyAndVisible()
-        }
-
         for session in 0..<2 {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+            window.backgroundColor = .black
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+                previous?.makeKeyAndVisible()
+            }
             let model = PlayerControlsModel()
             model.title = "Info reveal"
             model.duration = 7_200
@@ -63,7 +62,17 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
             let input = playerInput(model)
             window.rootViewController = input
             window.makeKeyAndVisible()
-            try await Task.sleep(for: .milliseconds(350))
+            window.layoutIfNeeded()
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            system.requestFocusUpdate(to: input)
+            system.updateFocusIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while window.layer.presentation() == nil || !(system.focusedItem is PlayerInputView),
+                  ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(system.focusedItem is PlayerInputView, "Down must start on the player surface")
+            XCTAssertNil(try infoGeometry(presentationFrame(window)), "Info must start hidden")
 
             do {
                 input.perform(NSSelectorFromString("handleDown"))

@@ -94,7 +94,7 @@ final class PlayerChapterHostedTests: XCTestCase {
                 .init(start: 360, imageURL: hasArtwork ? URL(string: "https://chapters.invalid/still.jpg") : nil)
             ] + (3..<20).map { MediaChapter(start: Double($0) * 180) }
             let driver = ChapterFocusDriver()
-            window.rootViewController = UIHostingController(rootView:
+            let host = UIHostingController(rootView:
                 ChapterFocusFixture(model: model, driver: driver)
                     .frame(width: 1600)
                     .environment(\.plozzReducePanelGlass, reducedGlass)
@@ -103,19 +103,23 @@ final class PlayerChapterHostedTests: XCTestCase {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.black)
             )
+            window.rootViewController = host
             window.makeKeyAndVisible()
-            try await waitUntil { driver.requestFocus != nil }
-            for target in [PlayerControls.FocusSlot.chapter(0), .chapter(180), .button(.chapters)] {
-                let before = UIFocusSystem.focusSystem(for: window)?.focusedItem
+            window.layoutIfNeeded()
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            try await waitUntil { driver.requestFocus != nil && !driver.panelFrame.isEmpty }
+            system.requestFocusUpdate(to: host)
+            system.updateFocusIfNeeded()
+            try await waitUntil { system.focusedItem != nil && driver.observedFocus == .button(.chapters) }
+            for target in [PlayerControls.FocusSlot.chapter(0), .chapter(180), .button(.chapters), .chapter(180)] {
+                let before = system.focusedItem
                 driver.requestFocus?(target)
                 try await waitUntil {
-                    guard let focused = UIFocusSystem.focusSystem(for: window)?.focusedItem else { return false }
+                    guard let focused = system.focusedItem else { return false }
                     return focused !== before && driver.observedFocus == target
                 }
             }
-            driver.requestFocus?(.chapter(180))
-            try await waitUntil { driver.observedFocus == .chapter(180) }
-            let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
+            let focused = try XCTUnwrap(system.focusedItem)
             XCTAssertGreaterThanOrEqual(focused.frame.height, PlayerCardMetrics.tv.cardHeight - 1,
                                         "Every horizontal chapter card must fill the shared player stage.")
             XCTAssertLessThanOrEqual(focused.frame.height, PlayerCardMetrics.tv.cardHeight * 1.10 + 1)
@@ -127,7 +131,7 @@ final class PlayerChapterHostedTests: XCTestCase {
             for time in [179.9, 180, 359.9, 360] {
                 model.currentSeconds = time
                 try await Task.sleep(for: .milliseconds(50))
-                XCTAssertTrue(UIFocusSystem.focusSystem(for: window)?.focusedItem === focused)
+                XCTAssertTrue(system.focusedItem === focused)
             }
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)

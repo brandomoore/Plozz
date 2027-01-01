@@ -2,18 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-source tools/lib/apple-build-lease.sh
-acquire_apple_build_shared_lease "plozz/settings-search-coverage"
-install_apple_build_lease_traps
+if [[ "$OSTYPE" == darwin* ]]; then
+    source tools/lib/apple-build-lease.sh
+    acquire_apple_build_shared_lease "plozz/settings-search-coverage"
+    install_apple_build_lease_traps
+fi
 
 build="$PWD/.build/settings-search-guard"
 mkdir -p "$build"
-compiler="$(xcrun --find swiftc)"
-host_libs="$(dirname "$compiler")/../lib/swift/host"
-signature="$( { shasum -a 256 tools/settings-search-inventory.swift; "$compiler" --version; printf '%s\n' "$compiler"; } | shasum -a 256)"
+host_libs="$(swiftc -print-target-info | python3 -c 'import json,sys; print(json.load(sys.stdin)["paths"]["runtimeResourcePath"])')/host"
+signature="$( { shasum -a 256 tools/settings-search-inventory.swift; swiftc --version; printf '%s\n' "$host_libs"; } | shasum -a 256)"
 if [[ ! -x "$build/inventory" || ! -f "$build/compiler-signature" || "$(cat "$build/compiler-signature")" != "$signature" ]]; then
     python3 tools/run-bounded.py 120 "Settings source inventory compiler" -- \
-        xcrun swiftc -swift-version 5 -module-cache-path "$build/module-cache" \
+        swiftc -swift-version 5 -module-cache-path "$build/module-cache" \
         -I "$host_libs" -L "$host_libs" \
         -lSwiftSyntax -lSwiftParser -lSwiftParserDiagnostics -lSwiftDiagnostics \
         -Xlinker -rpath -Xlinker "$host_libs" \

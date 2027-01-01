@@ -508,6 +508,20 @@ raise SystemExit(7 if os.environ.get("FAIL_STEP")==Path(__file__).name else 0)
         self.assertEqual(sync[0], ["l10n-sync.py", "--validate-only"])
         self.assertTrue(any("--check-snapshot" in call for call in calls))
 
+    def test_portable_checks_catch_swift_syntax_and_keep_settings_and_localization(self):
+        self.prepare_hook()
+        log = self.root / "hook.log"
+        env = dict(os.environ, HOOK_LOG=str(log), PATH=f"{self.root}/bin:{os.environ['PATH']}")
+        for source, valid in [("struct Broken {", False), ("struct Valid {}", True)]:
+            self.write("Sources/Example.swift", source)
+            result = subprocess.run(["tools/check.sh", "--portable"], cwd=self.root, env=env,
+                                    text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode == 0, valid, result.stdout + result.stderr)
+            if not valid:
+                self.assertIn("Example.swift", result.stdout)
+        self.assertEqual(log.read_text().splitlines().count("settings"), 2)
+        self.assertEqual(log.read_text().splitlines().count("guard"), 2)
+
     def test_hook_stops_on_failed_check_and_leaves_feature_push_fast(self):
         self.prepare_hook()
         log = self.root / "hook.log"

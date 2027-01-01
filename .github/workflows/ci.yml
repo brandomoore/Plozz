@@ -57,8 +57,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Pair the three package shards with the two focus shards and the app build.
-  # iPhone and Mac can start independently on the remaining standard runners.
+  # Keep both long focus runs independent of the package queues.
   app-build:
     name: Build tvOS simulator app
     needs: guards
@@ -91,6 +90,7 @@ jobs:
             "${PACKAGE_RESOLUTION_ARGS[@]}" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$PLOZZ_LOG_DIR/app-build.log"
           statuses=("${PIPESTATUS[@]}")
           if [[ "${statuses[0]}" -ne 0 ]]; then exit "${statuses[0]}"; fi
@@ -176,7 +176,7 @@ jobs:
     needs: guards
     runs-on: xcode-27
     concurrency:
-      group: plozz-ci-xcode-${{ matrix.shard }}
+      group: plozz-ci-focus-${{ matrix.shard }}
       queue: max
     timeout-minutes: 180
     strategy:
@@ -204,7 +204,7 @@ jobs:
           SELECTED=()
           while IFS= read -r item; do SELECTED+=("$item"); done <<< "$selection"
           echo "Shard ${{ matrix.shard }}/2: ${#SELECTED[@]} test classes"
-          tools/run-focus-tests.sh "${SELECTED[@]}"
+          tools/run-focus-tests.sh "${SELECTED[@]}" COMPILER_INDEX_STORE_ENABLE=NO ONLY_ACTIVE_ARCH=YES
 
       - name: Save successful trusted caches
         if: ${{ success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
@@ -231,7 +231,7 @@ jobs:
     needs: guards
     runs-on: xcode-27
     concurrency:
-      group: plozz-ci-xcode-4
+      group: plozz-ci-xcode-1
       queue: max
     timeout-minutes: 180
     steps:
@@ -276,7 +276,7 @@ jobs:
     needs: guards
     runs-on: xcode-27
     concurrency:
-      group: plozz-ci-xcode-5
+      group: plozz-ci-xcode-2
       queue: max
     timeout-minutes: 180
     steps:

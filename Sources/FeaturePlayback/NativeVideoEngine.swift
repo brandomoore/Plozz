@@ -1277,7 +1277,8 @@ public final class NativeVideoEngine: VideoEngine {
             if let option, self.nativeSubtitleOutput?.isSelecting(option) == true, current == option {
                 return
             }
-            if current?.mediaSubTypes.contains(NSNumber(value: kCMSubtitleFormatType_3GText)) == true {
+            let retiresEmbedded = current?.mediaSubTypes.contains(NSNumber(value: kCMSubtitleFormatType_3GText)) == true
+            if retiresEmbedded {
                 // tvOS 27's tx3g decoder can retain a removed output. Switch HLS
                 // directly instead: passing through Off can lose paused cues.
                 item.select(nil, in: group)
@@ -1285,7 +1286,7 @@ public final class NativeVideoEngine: VideoEngine {
                 guard !Task.isCancelled, self.player?.currentItem === item else { return }
             }
             self.nativeSubtitleOutput?.select(enabled: option != nil, option: option)
-            item.select(option, in: group)
+            if !retiresEmbedded || option != nil { item.select(option, in: group) }
             if track != nil, option == nil {
                 PlozzLog.playback.error("The selected native subtitle track is unavailable in the current stream.")
             }

@@ -182,8 +182,9 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         prepared.setContexts([context])
         try await prepared.load()
         let now = Date()
+        let channelName = "Saved movies"
         let preview = try await prepared.preview(
-            recipe: LibraryChannelRecipe(name: "Saved movie channel",
+            recipe: LibraryChannelRecipe(name: channelName,
                                          libraries: [.init(accountID: "account", libraryID: "library")],
                                          includesEpisodes: false),
             at: now
@@ -263,7 +264,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             let guide = try XCTUnwrap(geometry.guide)
-            XCTAssertTrue(try text(in: window).contains("Saved movie channel"))
+            XCTAssertTrue(try text(in: window).contains(channelName))
             host.rootView = page(active: false)
             window.layoutIfNeeded()
             await Task.yield()
@@ -303,15 +304,14 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
 
         try await cold.load()
         let deadline = ContinuousClock.now + .seconds(5)
-        var loaded = ""
-        while ContinuousClock.now < deadline {
-            await Task.yield()
-            window.layoutIfNeeded()
-            loaded = try text(in: window)
-            if loaded.contains("Saved movie channel") { break }
-            try await Task.sleep(for: .milliseconds(50))
+        while geometry.guide?.visibleCells.first == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertTrue(loaded.contains("Saved movie channel"), loaded)
+        let cell = try XCTUnwrap(geometry.guide?.visibleCells.first)
+        let station = try XCTUnwrap(cell.contentView.subviews.compactMap { $0 as? UIKitGuideStationButton }.first)
+        XCTAssertEqual(station.accessibilityLabel, channelName)
+        let loaded = try text(in: window)
+        XCTAssertTrue(loaded.contains(channelName), loaded)
         XCTAssertFalse(loaded.contains("playlist or Xtream"), loaded)
         let content = XCTAttachment(image: DetailTransitionSnapshot.image(of: window))
         content.name = "Live TV loaded layout"
@@ -320,11 +320,6 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         if pinned {
             let heroFrames = geometry.frames.filter { $0.key != "page" }
             let heroPresentation = geometry.presentedFrames.filter { $0.key != "page" }
-            let rowDeadline = ContinuousClock.now + .seconds(5)
-            while geometry.guide?.visibleCells.first == nil, ContinuousClock.now < rowDeadline {
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            let cell = try XCTUnwrap(geometry.guide?.visibleCells.first)
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             let owner = try XCTUnwrap(NavigationRailFocusHostController.containing(cell))
             let entry = try XCTUnwrap(try DetailTintFocusProbe.nativeFocusItems(in: window).first { item in

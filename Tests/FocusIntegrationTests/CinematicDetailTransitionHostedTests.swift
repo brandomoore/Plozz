@@ -319,11 +319,14 @@ final class CinematicDetailTransitionHostedTests: XCTestCase {
         let frame = try XCTUnwrap(fixture.model.frames[.episodes])
         XCTAssertLessThan(try pixel(fixture.window, at: frame)[0], 30)
         session.releaseNavigation()
-        try await waitUntil {
-            session.stage != .controls || ((try? self.pixel(fixture.window, at: frame)[0]) ?? 0) > 30
+        var red = 0
+        let deadline = ContinuousClock.now + .seconds(5)
+        while session.stage == .controls && red <= 30 && ContinuousClock.now < deadline {
+            red = try pixel(fixture.window, at: frame)[0]
+            if red <= 30 { try await Task.sleep(for: .milliseconds(10)) }
         }
         XCTAssertEqual(session.stage, .controls, "Unlocked navigation must reveal the browser before the next stage.")
-        XCTAssertGreaterThan(try pixel(fixture.window, at: frame)[0], 30)
+        XCTAssertGreaterThan(red, 30)
     }
 
     func testCardZoomPauseStagesAndReverseReturnUseTheRealSource() async throws {
