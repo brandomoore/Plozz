@@ -1241,7 +1241,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             let inspectRewind = localRewind
             #endif
             let needsProbe = PlozzigenLiveSourceProbe.isRequired(for: url) || (inspectRewind && declaredHLS)
-            if needsProbe, engine.state != .idle { engine.stop(resetDisplayCriteria: false) }
+            if needsProbe {
+                if engine.state != .idle { engine.stop(resetDisplayCriteria: false) }
+                await engine.waitForSourceClose()
+                guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
+            }
             let cachedRoute = needsProbe && httpHeaders.isEmpty
                 ? await PlozzigenLiveSourceProbe.relayPlaylistRoute(url, forLocalRewind: inspectRewind) : nil
             guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }

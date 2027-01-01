@@ -91,10 +91,14 @@ that every change in that PR was adopted.
   keeping IPTV reads responsive during refreshes and avoiding redundant iCloud writes,
   with fewer rewind control updates adapted from [#705](https://github.com/brandomoore/Plozz/pull/705)
   and faster lineup loading, search, guide updates and poster rendering adapted from
-  [#706](https://github.com/brandomoore/Plozz/pull/706). The playback engine and guide
-  redesign were not adopted. Further adaptations from #704 cover playlist
+  [#706](https://github.com/brandomoore/Plozz/pull/706). The guide redesign was not
+  adopted. Further adaptations from #704 cover playlist
   channel identity, mixed playlists, sign-in races, file seeks, cancelled
   channel switches and log redaction.
+- Live source teardown, stream clock alignment and rewind buffering in the
+  Plozz engine fork, from [AetherEngine#5](https://github.com/brandomoore/AetherEngine/pull/5),
+  [AetherEngine#8](https://github.com/brandomoore/AetherEngine/pull/8) and
+  [AetherEngine#9](https://github.com/brandomoore/AetherEngine/pull/9) via #705.
 
 ## kristofferR
 

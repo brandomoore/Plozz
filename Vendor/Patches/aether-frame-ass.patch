@@ -1,8 +1,8 @@
 diff --git a/Sources/AetherEngine/AetherEngine+Loading.swift b/Sources/AetherEngine/AetherEngine+Loading.swift
-index fdbfdedb..f5e372d3 100644
+index c7bf05fc..9c20bea9 100644
 --- a/Sources/AetherEngine/AetherEngine+Loading.swift
 +++ b/Sources/AetherEngine/AetherEngine+Loading.swift
-@@ -2924,6 +2924,7 @@ extension AetherEngine {
+@@ -2941,6 +2941,7 @@ extension AetherEngine {
          isLive: Bool = false,
          dvrWindowSeconds: Double? = nil,
          preopenedDemuxer: Demuxer?,
@@ -10,7 +10,7 @@ index fdbfdedb..f5e372d3 100644
          requiresDeinterlaceWarmup: Bool,
          inverseTelecine: Bool = false,
          autostarts: Bool,
-@@ -3148,6 +3149,25 @@ extension AetherEngine {
+@@ -3162,6 +3163,25 @@ extension AetherEngine {
          // playhead-paced drainer reads it exactly like the HLS session's store.
          let packetStore = SubtitlePacketStore()
          self.softwareSubtitlePacketStore = packetStore
@@ -36,7 +36,7 @@ index fdbfdedb..f5e372d3 100644
          host.preserveASSMarkupForSubtitleTap = loadedOptions.preserveASSMarkup
          host.teletextPageForSubtitleTap = loadedOptions.teletextPage
          host.subtitleTapSink = { idx, pkt, tb, assembleSplitSets in
-@@ -4063,6 +4083,7 @@ extension AetherEngine {
+@@ -4100,6 +4120,7 @@ extension AetherEngine {
                      isLive: loadedOptions.isLive,
                      dvrWindowSeconds: loadedOptions.dvrWindowSeconds,
                      preopenedDemuxer: customPreopened,
@@ -162,7 +162,7 @@ index c19c3347..40422d6a 100644
              while !Task.isCancelled {
                  let originPaced = OriginRequestBudget.shared.isPaced(url)
 diff --git a/Sources/AetherEngine/AetherEngine.swift b/Sources/AetherEngine/AetherEngine.swift
-index f8a2ec8c..45b19f1e 100644
+index 5313f66d..bba20e33 100644
 --- a/Sources/AetherEngine/AetherEngine.swift
 +++ b/Sources/AetherEngine/AetherEngine.swift
 @@ -1349,9 +1349,14 @@ public final class AetherEngine: ObservableObject {
@@ -207,7 +207,7 @@ index f8a2ec8c..45b19f1e 100644
  
      /// ASS script header ([Script Info] + [V4+ Styles] + [Events] Format line) for the primary sidecar, or nil.
      /// Populated when `LoadOptions.preserveASSMarkup` is set and the file is ASS/SSA; `subtitleCues` then carry
-@@ -8093,6 +8102,33 @@ public final class AetherEngine: ObservableObject {
+@@ -8126,6 +8135,33 @@ public final class AetherEngine: ObservableObject {
              EngineLog.emit(line, category: .engine)
          }
          sourceUpscalePlan = upscaleDecision.plan
@@ -241,7 +241,7 @@ index f8a2ec8c..45b19f1e 100644
          sourceSoftwareOnlyForUpscale = sourceUpscalePlan != nil && !useSoftwarePath
          if sourceUpscalePlan != nil { useSoftwarePath = true }
          // #957: the same place and the same reason as the upscale route. The two never both take a source:
-@@ -8327,6 +8363,7 @@ public final class AetherEngine: ObservableObject {
+@@ -8357,6 +8393,7 @@ public final class AetherEngine: ObservableObject {
                      isLive: options.isLive,
                      dvrWindowSeconds: options.dvrWindowSeconds,
                      preopenedDemuxer: probeOpened ? probe : nil,
@@ -249,7 +249,7 @@ index f8a2ec8c..45b19f1e 100644
                      requiresDeinterlaceWarmup: requiresDeinterlaceWarmup,
                      inverseTelecine: inverseTelecine,
                      autostarts: Self.loadPerformsAutostart(options),
-@@ -9341,6 +9378,10 @@ public final class AetherEngine: ObservableObject {
+@@ -9371,6 +9408,10 @@ public final class AetherEngine: ObservableObject {
              // silently extends one run over the whole offset, which is exactly the claim
              // `SubtitleHarvestCoverage` exists to refuse.
              let landingSource = host.sourceSeconds(forSession: clockTarget)
@@ -260,15 +260,15 @@ index f8a2ec8c..45b19f1e 100644
              softwareSubtitlePacketStore?.noteHarvestAnchor(.pump, at: landingSource)
              // AE#1022: the landing read goes out with the seek, not with the first drain tick after
              // it, which comes only once the landed frame has prerolled (measured 0.67 s). The ground
-@@ -12235,6 +12276,7 @@ public final class AetherEngine: ObservableObject {
-         softwareHost?.stopDetachingTeardown(detachAudioStop: !finalTeardown).finishInBackground()
+@@ -12339,6 +12380,7 @@ public final class AetherEngine: ObservableObject {
+         close(oldSoftware?.demuxer)
          softwarePiPSource = nil
          softwareHost = nil
 +        frameASSRouteAdmitted = false
  
          // Clear audioHost so music<->video handoffs start from a clean slate; the engine is a process-wide
          // singleton and a lingering host would keep the old synchronizer alive under the next session.
-@@ -12357,6 +12399,8 @@ public final class AetherEngine: ObservableObject {
+@@ -12469,6 +12511,8 @@ public final class AetherEngine: ObservableObject {
          resetSubtitleOCRState()                // Phase D
          resetBitmapTextRecognition()           // AE#1114
          subtitleDrainTargets.removeAll()
@@ -278,10 +278,10 @@ index f8a2ec8c..45b19f1e 100644
          activeEmbeddedSubtitleStreamIndex = -1
          activeSubtitleTrackIndex = nil
 diff --git a/Sources/AetherEngine/Demuxer/Demuxer.swift b/Sources/AetherEngine/Demuxer/Demuxer.swift
-index e64b1904..e3d76003 100644
+index 83329b1d..3caee2ee 100644
 --- a/Sources/AetherEngine/Demuxer/Demuxer.swift
 +++ b/Sources/AetherEngine/Demuxer/Demuxer.swift
-@@ -3764,6 +3764,19 @@ public final class Demuxer: @unchecked Sendable {
+@@ -3765,6 +3765,19 @@ public final class Demuxer: @unchecked Sendable {
          return Self.resolveBitrate(codecparBitrate: codecparRate, bpsTag: bpsTag)
      }
  
@@ -302,7 +302,7 @@ index e64b1904..e3d76003 100644
      /// `BPS` tag; otherwise 0. Factored out so the codecpar-vs-tag precedence is unit-testable without a fixture.
      static func resolveBitrate(codecparBitrate: Int64, bpsTag: String?) -> Int64 {
 diff --git a/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift b/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
-index 65f62d17..fb40310e 100644
+index 7457711e..df65d2fd 100644
 --- a/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
 +++ b/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
 @@ -437,6 +437,8 @@ final class SoftwarePlaybackHost {
@@ -314,7 +314,7 @@ index 65f62d17..fb40310e 100644
      /// Swapped per codec at load(): SoftwareVideoDecoder for AV1 and unsupported hardware formats, HardwareVideoDecoder for H.264/HEVC/VP9/AV1 DV. Protocol keeps the demux loop codec-agnostic.
      private var videoDecoder: any VideoDecodingPipeline
      private var audioDecoder: (any SoftwareAudioProducing)?
-@@ -3935,6 +3937,8 @@ final class SoftwarePlaybackHost {
+@@ -4017,6 +4019,8 @@ final class SoftwarePlaybackHost {
          vodPacketReadAhead = nil
          directLiveReadAhead?.close()
          directLiveReadAhead = nil

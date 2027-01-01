@@ -17,6 +17,10 @@ A visible row is not permission to tune. Recheck the profile, source approval
 and effective server user after asynchronous work. Release any stream opened
 under an authorization that no longer applies.
 
+When switching channels on the same engine, wait for the old source to
+close before probing the new stream. A single-connection provider can
+reject the probe itself. The engine bounds the wait at five seconds.
+
 Home reads a local snapshot, not the lineup. Require the actual active profile
 in the roster before showing its cards. A fallback display profile cannot
 grant approval. Scope saved cards to persistent credential revisions, not
