@@ -15,8 +15,11 @@ withdraw an already delivered report or subtract a contribution from a sum.
 Sentry is for private troubleshooting only. The public site does not read
 Sentry. Each delta payload has `week` (Monday UTC since 1970-01-05),
 `platform`, `first` (true only on a device's first flush that week),
-`adopted` (metrics reported for the first time that week) and `counts`
-(incremental uses, capped at 20 per week). No event stream, timestamps of
+`adopted` (metrics reported for the first time that week), `counts`
+(incremental uses, capped at 20 per week) and `newMonth` (true only on a
+device's first flush that UTC month). Opening Plozz is enough to be counted,
+so `counts` can be empty. The device remembers what it already reported, which
+gives weekly and monthly active totals per platform without an identifier. No event stream, timestamps of
 plays, stable IDs, titles, search terms, addresses, account names or history.
 The sender uses an ephemeral session without cookies, credential storage,
 caching or redirects. The settings preview shows the current week's totals.
@@ -34,7 +37,13 @@ stream. Clear local/offline failures retry later, while uncertain writes are
 marked sent to avoid double counting. Stale weeks older than the prior week are
 dropped. Reinstallations and forged submissions cannot be deduplicated without
 identifiers. Use these voluntary statistics for product improvement, not
-audience size or marketing.
+marketing.
+
+Active totals count opted-in installations, not people. Someone sharing from
+an Apple TV and an iPhone counts twice, and anyone who declined is absent.
+Turning sharing off clears the local marks, so turning it back on can count
+the device again. Exact totals stay with the maintainer. Run
+`npm run insights:active` in the website repository to read them.
 
 The [site implementation](https://github.com/brandomoore/plozz-website/blob/main/INSIGHTS.md)
 documents the Worker, D1 retention and thresholds. The Worker accepts both

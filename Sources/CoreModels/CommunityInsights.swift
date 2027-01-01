@@ -18,6 +18,7 @@ public final class CommunityInsights {
         let week: Int
         let platform: String
         var counts: [String: Int]
+        var newMonth: Bool?
     }
 
     enum DeliveryOutcome: Sendable {
@@ -67,6 +68,7 @@ public final class CommunityInsights {
         let first: Bool
         let adopted: [String]
         let counts: [String: Int]
+        let newMonth: Bool
     }
 
     public static let shared = CommunityInsights(
@@ -79,6 +81,7 @@ public final class CommunityInsights {
     private let deliver: (Data, @escaping @MainActor (DeliveryOutcome) -> Void) -> URLSessionDataTask?
     private let observeLifecycle: Bool
     private static let key = "community.weekly"
+    private static let monthKey = "community.month"
     private static let minFlushInterval: TimeInterval = 12 * 3600
     private var upload: URLSessionDataTask?
     private var inFlight = false
@@ -86,11 +89,17 @@ public final class CommunityInsights {
     private var active = false
 
     public func setActive(_ enabled: Bool) {
-        active = enabled
         if enabled {
-            if observeLifecycle && observers.isEmpty { installObservers() }
-            flush()
+            guard !active else { return }
+            active = true
+            if observeLifecycle {
+                installObservers()
+                enterForeground()
+            } else {
+                flush()
+            }
         } else {
+            active = false
             removeObservers()
             upload?.cancel()
             upload = nil
@@ -117,19 +126,34 @@ public final class CommunityInsights {
 
     private func installObservers() {
         let center = NotificationCenter.default
-        let names: [Notification.Name]
         #if canImport(UIKit)
-        names = [UIApplication.didEnterBackgroundNotification]
+        let foreground = UIApplication.didBecomeActiveNotification
+        let background = UIApplication.didEnterBackgroundNotification
         #elseif canImport(AppKit)
-        names = [NSApplication.willResignActiveNotification]
-        #else
-        names = []
+        let foreground = NSApplication.didBecomeActiveNotification
+        let background = NSApplication.willResignActiveNotification
         #endif
-        observers = names.map { name in
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.flush() }
-            }
-        }
+        #if canImport(UIKit) || canImport(AppKit)
+        observers = [
+            center.addObserver(forName: foreground, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.enterForeground() }
+            },
+            center.addObserver(forName: background, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.open()
+                    self?.flush()
+                }
+            },
+        ]
+        #endif
+    }
+
+    private func enterForeground() {
+        flush()
+        #if canImport(UIKit)
+        guard UIApplication.shared.applicationState != .background else { return }
+        #endif
+        if !inFlight { open() }
     }
 
     private func removeObservers() {
@@ -160,8 +184,10 @@ public final class CommunityInsights {
     }
 
     public var preview: String? {
-        guard let ledger = pending, !ledger.counts.isEmpty else { return nil }
-        let batch = Batch(week: ledger.week, platform: ledger.platform, counts: ledger.counts)
+        guard let ledger = pending else { return nil }
+        let batch = Batch(
+            week: ledger.week, platform: ledger.platform, counts: ledger.counts, newMonth: isNewMonth(Date())
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
@@ -174,33 +200,54 @@ public final class CommunityInsights {
 
     public func revoke() {
         setActive(false)
-        defaults.removeObject(forKey: Self.key)
+        Self.clear(defaults)
+    }
+
+    private static func clear(_ defaults: UserDefaults) {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: monthKey)
     }
 
     static func revoke(in defaults: UserDefaults) {
         if defaults === UserDefaults.standard { shared.revoke() }
-        else { defaults.removeObject(forKey: key) }
+        else { clear(defaults) }
     }
 
     private func weekNumber(for now: Date) -> Int {
         Int(floor((now.timeIntervalSince1970 - 345600) / 604800))
     }
 
-    public func record(_ metric: Metric, now: Date = Date()) {
-        guard authorized else { return }
+    private func monthNumber(for now: Date) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let parts = calendar.dateComponents([.year, .month], from: now)
+        return (parts.year ?? 0) * 12 + (parts.month ?? 0)
+    }
+
+    private func isNewMonth(_ now: Date) -> Bool {
+        defaults.integer(forKey: Self.monthKey) != monthNumber(for: now)
+    }
+
+    /// Marks this installation active for the week, even if no feature is used.
+    func open(now: Date = Date()) {
+        _ = currentLedger(now: now)
+    }
+
+    private func currentLedger(now: Date) -> Ledger? {
+        guard authorized else { return nil }
         let week = weekNumber(for: now)
-        var ledger = pending ?? Ledger(week: week, platform: platform)
-        guard ledger.week <= week else { return }
-        if ledger.week != week {
-            let previous = ledger
-            ledger = Ledger(week: week, platform: platform)
-            ledger.counts[metric.rawValue] = 1
-            save(ledger)
-            if previous.week == week - 1 && !inFlight {
-                sendDelta(from: previous, clearAfterSend: false, now: now)
-            }
-            return
+        let previous = pending
+        if let previous, previous.week >= week { return previous.week == week ? previous : nil }
+        let ledger = Ledger(week: week, platform: platform)
+        save(ledger)
+        if let previous, previous.week == week - 1, !inFlight {
+            sendDelta(from: previous, clearAfterSend: false, now: now)
         }
+        return ledger
+    }
+
+    public func record(_ metric: Metric, now: Date = Date()) {
+        guard var ledger = currentLedger(now: now) else { return }
         ledger.counts[metric.rawValue] = min(20, ledger.counts[metric.rawValue, default: 0] + 1)
         save(ledger)
     }
@@ -213,7 +260,7 @@ public final class CommunityInsights {
             return
         }
         guard ledger.week == week || ledger.week == week - 1 else { return }
-        if ledger.week == week && ledger.announced,
+        if ledger.week == week && ledger.announced && !isNewMonth(now),
            let last = ledger.lastFlushedAt,
            now.timeIntervalSince1970 - last < Self.minFlushInterval {
             return
@@ -231,7 +278,8 @@ public final class CommunityInsights {
             delta[key] = diff
             if previous == 0 { adopted.append(key) }
         }
-        guard !delta.isEmpty, authorized else {
+        let newMonth = ledger.week == weekNumber(for: now) && isNewMonth(now)
+        guard !delta.isEmpty || !ledger.announced || newMonth, authorized else {
             if clearAfterSend { defaults.removeObject(forKey: Self.key) }
             return
         }
@@ -241,7 +289,8 @@ public final class CommunityInsights {
             platform: ledger.platform,
             first: !ledger.announced,
             adopted: adopted,
-            counts: delta
+            counts: delta,
+            newMonth: newMonth
         )
         let sentSnapshot = ledger.counts
         let flushedWeek = ledger.week
@@ -258,6 +307,7 @@ public final class CommunityInsights {
             self.inFlight = false
             self.upload = nil
             guard self.authorized, outcome != .retryableFailure else { return }
+            if newMonth { self.defaults.set(self.monthNumber(for: now), forKey: Self.monthKey) }
             if clearAfterSend {
                 if self.pending?.week == flushedWeek { self.defaults.removeObject(forKey: Self.key) }
                 return
@@ -267,7 +317,7 @@ public final class CommunityInsights {
                 current.sent[key] = max(current.sent[key, default: 0], value)
             }
             current.announced = true
-            current.lastFlushedAt = now.timeIntervalSince1970
+            if !delta.isEmpty { current.lastFlushedAt = now.timeIntervalSince1970 }
             self.save(current)
         }
     }

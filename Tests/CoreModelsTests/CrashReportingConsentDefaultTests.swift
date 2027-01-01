@@ -64,7 +64,7 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         insights.record(.live, now: monday.addingTimeInterval(604800 * 2))
         XCTAssertEqual(sent.count, 1)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(sent.first)) as? [String: Any])
-        XCTAssertEqual(Set(payload.keys), ["week", "platform", "first", "adopted", "counts"])
+        XCTAssertEqual(Set(payload.keys), ["week", "platform", "first", "adopted", "counts", "newMonth"])
         XCTAssertEqual(payload["week"] as? Int, 9)
         XCTAssertEqual(payload["first"] as? Bool, true)
         XCTAssertEqual(payload["adopted"] as? [String], ["video"])
@@ -129,6 +129,71 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         XCTAssertEqual(rolloverPayload["adopted"] as? [String], ["live"])
         XCTAssertEqual(rolloverPayload["counts"] as? [String: Int], ["live": 1])
         XCTAssertNil(insights.preview)
+    }
+
+    func testOpeningWithoutUsingAFeatureCountsOncePerWeekAndMonth() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
+        var sent: [[String: Any]] = []
+        var outcome = CommunityInsights.DeliveryOutcome.retryableFailure
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { data, done in
+            sent.append((try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:])
+            done(outcome)
+            return nil
+        }
+        insights.setActive(true)
+        func visit(_ date: String) throws {
+            let now = try XCTUnwrap(ISO8601DateFormatter().date(from: date + "T12:00:00Z"))
+            insights.open(now: now)
+            insights.flush(now: now)
+        }
+        try visit("2027-01-25")
+        XCTAssertTrue(sent.isEmpty, "No consent, no count.")
+
+        model.isEnabled = true
+        try visit("2027-01-25")
+        outcome = .succeeded
+        try visit("2027-01-25")
+        try visit("2027-01-26")
+        XCTAssertEqual(sent.map { $0["newMonth"] as? Bool }, [true, true], "An offline visit retries once.")
+        XCTAssertEqual(sent.last?["first"] as? Bool, true)
+        XCTAssertEqual(sent.last?["counts"] as? [String: Int], [:])
+
+        // The month changes midweek, then the week changes midmonth.
+        try visit("2027-02-01")
+        try visit("2027-02-02")
+        try visit("2027-02-08")
+        try visit("2027-03-01")
+        try visit("2027-03-31")
+        try visit("2027-04-01")
+        XCTAssertEqual(sent.dropFirst(2).map { $0["first"] as? Bool }, [true, true, true, true, false])
+        XCTAssertEqual(sent.dropFirst(2).map { $0["newMonth"] as? Bool }, [true, false, true, false, true])
+
+        model.isEnabled = false
+        XCTAssertNil(defaults.object(forKey: "community.month"))
+        XCTAssertNil(insights.preview)
+    }
+
+    func testFeatureUsedAfterAnOpenOnlyReportIsNotHeldBack() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults)).isEnabled = true
+        var sent = 0
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { _, done in
+            sent += 1
+            done(.succeeded)
+            return nil
+        }
+        insights.setActive(true)
+        let now = Date(timeIntervalSince1970: 345600 + 604800 * 10 + 3600)
+        insights.open(now: now)
+        insights.flush(now: now)
+        insights.record(.video, now: now.addingTimeInterval(60))
+        insights.flush(now: now.addingTimeInterval(120))
+        XCTAssertEqual(sent, 2)
     }
 
     func testLegacyBatchInDefaultsMigratesAndFlushesAsFirst() throws {
