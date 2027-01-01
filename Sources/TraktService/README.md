@@ -26,6 +26,12 @@ The watched-title summary identifies titles to recheck, not individual
 plays. Trakt can return a headerless summary. If pagination is advertised
 but does not prove the summary fits one page, read the category instead.
 Refresh changed playback lists in full. There is no pause deletion cursor.
+On an unchanged read, reuse the validated in-memory snapshot only after
+checking live activity, the account, connection and cache generation.
+Bind write verification to the new read, never a cached access token.
+Retry at most one unreachable or transiently failed GET per history read.
+Do not retry a server error with `Retry-After`. Rate limits use their own
+cooldown. Never replay a mutation.
 
 History and playback pages require pagination headers, unique record IDs
 and stable activity timestamps. If filtered pages overlap or totals change,
@@ -43,14 +49,21 @@ This recovery is not for playback or export.
 
 If category totals still shift or disagree, tracker-only Home may display
 the two validated date ranges when they cover every known ID. Validate
-pauses and recheck activity and authorization before display. Keep this
-result in memory only, never replace a complete read with it, and require
-a complete snapshot for sync, unwatch and remote pause removal.
+pause pagination and recheck activity and authorization before display.
+If individual records fail validation or have malformed fields, Home can
+use the remaining observations. Record IDs must still decode and be unique.
+Ignore a malformed ID only when the other IDs and the observation still
+validate. Report affected counts, not titles or IDs. Keep partial results
+in memory only, never replace a complete read with them, and require a
+complete snapshot for sync, unwatch and remote pause removal.
 
 For 15 minutes, automatic Home reads can reuse display-only watches after
 checking both watch activity stamps. A pause change reloads playback, not
-the watch pages. Explicit Retry, a new grant and post-write reconciliation
-bypass this reuse. Playback updates do not extend the watch deadline.
+the watch pages. Explicit Retry, a new grant and the first and final
+post-write checks bypass this reuse. Intermediate post-write checks
+refresh pauses even if activity is delayed. If a pause disappears,
+read watches in the same check so a completion isn't missed. Playback
+updates do not extend the watch deadline.
 
 Trakt stores dropped shows in `/users/hidden/dropped`, not the watchlist.
 

@@ -425,10 +425,11 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
              "episode":{"season":1,"number":1,"ids":{"tmdb":200}},"show":{"ids":{"tvdb":7}}}
             """
         }.joined(separator: ",") + "]"
-        for _ in 0..<4 {
-            http.stub(pathSuffix: path, json: watches, headers: page(251))
+        let mixed = watches.replacingOccurrences(of: #""id":250,"type":"episode""#, with: #""id":250,"type":"unknown""#)
+        for _ in 0..<3 {
+            http.stub(pathSuffix: path, json: mixed, headers: page(251))
             http.stub(pathSuffix: path, json: "[]", headers: page(250, 2))
-            http.stub(pathSuffix: path, json: watches, headers: page(250))
+            http.stub(pathSuffix: path, json: mixed, headers: page(250))
             http.stub(pathSuffix: path, json: "[]", headers: page(0))
             http.stub(pathSuffix: path + "/movies", json: "[]", headers: page(0))
             http.stub(pathSuffix: path + "/episodes", json: watches, headers: page(251))
@@ -490,7 +491,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         }
         let initial = try events("trackerHistory", for: refresh)
         XCTAssertEqual(initial.compactMap { $0["traktRead"] as? [String: Any] }.last?["mode"] as? String, "partial")
-        XCTAssertEqual(initial.compactMap { $0["installed"] as? [String: Any] }.last?["observations"] as? Int, 251)
+        XCTAssertEqual(initial.compactMap { $0["installed"] as? [String: Any] }.last?["observations"] as? Int, 250)
         let home = try events("continueWatching", for: refresh)
         XCTAssertTrue(home.contains { $0["matched"] != nil })
         let presentations = home.compactMap { $0["presentation"] as? [String: String] }
@@ -516,7 +517,8 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         history.requestRefresh(afterWriting: ["trakt"])
         try await wait { history.project(movie).resumePosition == 450 }
         XCTAssertTrue(history.refreshFailed)
-        XCTAssertEqual(http.sentPaths.filter { $0 == path + "/movies" }.count, 4)
+        XCTAssertEqual(http.sentPaths.filter { $0 == path + "/movies" }.count, 3)
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/sync/playback" }.count, 3)
         let updated = history.project(movie)
         XCTAssertFalse(history.canDismiss(updated))
         history.requestRefresh(retryIncomplete: true)
