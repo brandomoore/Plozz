@@ -2554,6 +2554,36 @@ final class MacPlaybackTests: XCTestCase {
         }
     }
 
+    func testUpNextLiftsDialogueOnlyWhenControlAvoidanceIsEnabled() async throws {
+        let movie = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")
+        try "1\n00:00:00,000 --> 00:00:27,000\nStill watching\n\n".write(to: file, atomically: true, encoding: .utf8)
+        defer { XCTAssertNoThrow(try FileManager.default.removeItem(at: file)) }
+        let session = try localSession()
+        let viewer = try XCTUnwrap(session.viewer)
+        viewer.subtitles.style = .init(avoidsPlayerControls: false)
+        session.open(movie)
+        let player = try XCTUnwrap(session.player)
+        player.upNext = { MacNextVideo(label: "Play Next", play: {}) }
+        let host = NSHostingView(rootView: MacVideoChrome(player: player, visible: false, close: {})
+            .background(.black)
+            .onReceive(player.engine.$state) { player.update($0) })
+        let window = offscreenWindow(size: .init(width: 760, height: 440))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { session.closePlayer(); window.close() }
+        player.startPlayback()
+        try await eventually("Silent playback did not begin") { player.state == .playing && player.engine.currentTime > 0 }
+        player.importSubtitle(file)
+        await player.seek(12)?.value
+        let action = try await renderedPoint("Play Next", in: host)
+        let resting = try await renderedPoint("Still watching", in: host)
+        viewer.subtitles.style.avoidsPlayerControls = true
+        _ = try await renderedPoint("Still watching", in: host) { $0.y > action.y + 20 }
+        viewer.subtitles.style.avoidsPlayerControls = false
+        _ = try await renderedPoint("Still watching", in: host) { abs($0.y - resting.y) < 2 }
+    }
+
     func testAdvancingHebrewCaptionsChangeDirectionallyAndClear() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")
         let lines = """
