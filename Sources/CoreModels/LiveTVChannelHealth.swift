@@ -100,6 +100,7 @@ public final class LiveTVChannelHealthStore: LiveTVChannelHealthStoring, @unchec
     private let defaults: UserDefaults
     private let key: String
     private let lock = NSLock()
+    private var isKnownReadable = false
 
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
@@ -109,7 +110,10 @@ public final class LiveTVChannelHealthStore: LiveTVChannelHealthStoring, @unchec
     public func load() throws -> [LiveTVChannelHealthRecord] {
         lock.lock()
         defer { lock.unlock() }
-        return try loadLocked()
+        isKnownReadable = false
+        let records = try loadLocked()
+        isKnownReadable = true
+        return records
     }
 
     public func save(_ records: [LiveTVChannelHealthRecord]) throws {
@@ -119,8 +123,9 @@ public final class LiveTVChannelHealthStore: LiveTVChannelHealthStoring, @unchec
         catch { throw LiveTVChannelHealthStoreError.encodingFailed }
         lock.lock()
         defer { lock.unlock() }
-        _ = try loadLocked()
+        if !isKnownReadable { _ = try loadLocked() }
         defaults.set(data, forKey: key)
+        isKnownReadable = true
     }
 
     private func loadLocked() throws -> [LiveTVChannelHealthRecord] {

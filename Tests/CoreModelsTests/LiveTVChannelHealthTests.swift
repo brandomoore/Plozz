@@ -78,6 +78,20 @@ final class LiveTVChannelHealthTests: XCTestCase {
         let store = LiveTVChannelHealthStore(defaults: defaults)
         XCTAssertThrowsError(try store.load())
         XCTAssertThrowsError(try store.save([]))
+        XCTAssertThrowsError(try LiveTVChannelHealthStore(defaults: defaults).save([]), "Saving first must also check")
         XCTAssertEqual(defaults.data(forKey: key), original)
+    }
+
+    func testFailedLoadStopsAPreviouslyReadableStoreFromOverwriting() throws {
+        let suite = "LiveTVChannelHealthTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = LiveTVChannelHealthStore(defaults: defaults)
+        try store.save([])
+        let newer = Data(#"{"version":2}"#.utf8)
+        defaults.set(newer, forKey: LiveTVChannelHealthStore.baseKey)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertThrowsError(try store.save([]))
+        XCTAssertEqual(defaults.data(forKey: LiveTVChannelHealthStore.baseKey), newer)
     }
 }
