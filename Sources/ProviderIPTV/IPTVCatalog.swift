@@ -52,7 +52,7 @@ struct IPTVRecordSealer {
 }
 
 final class IPTVCatalog {
-    enum Table: String { case entries, incoming }
+    enum Table: String { case entries, incoming, lineup }
     private(set) var db: OpaquePointer?
     private let key: SymmetricKey
     private let sealer: IPTVRecordSealer
@@ -215,23 +215,21 @@ final class IPTVCatalog {
         if changesLive { try invalidateLineup() }
     }
 
-    func batch(_ body: () throws -> Void) throws {
-        try execute("BEGIN")
+    enum TransactionMode: String { case deferred = "DEFERRED", immediate = "IMMEDIATE" }
+
+    func transaction<T>(_ mode: TransactionMode = .deferred, _ body: () throws -> T) throws -> T {
+        try execute("BEGIN \(mode.rawValue)")
         do {
-            try body()
+            let result = try body()
             try execute("COMMIT")
+            return result
         } catch {
             if sqlite3_get_autocommit(db) == 0 { try? execute("ROLLBACK") }
             throw error
         }
     }
 
-    func dataVersion() throws -> Int64 {
-        let statement = try prepare("PRAGMA data_version")
-        defer { sqlite3_finalize(statement) }
-        guard sqlite3_step(statement) == SQLITE_ROW else { throw Self.databaseError(sqlite3_extended_errcode(db)) }
-        return sqlite3_column_int64(statement, 0)
-    }
+    func liveRevision() throws -> String? { try state("live-revision") }
 
     func lineup(token: String) throws -> [IPTVLineupEntry]? {
         let statement = try prepare("SELECT payload FROM lineup WHERE key = 'live' AND token = ?")
@@ -260,6 +258,12 @@ final class IPTVCatalog {
         guard status == SQLITE_OK, sqlite3_step(statement) == SQLITE_DONE else {
             throw Self.databaseError(sqlite3_extended_errcode(db))
         }
+    }
+
+    func saveMissingLineup() throws {
+        guard let revision = try liveRevision(),
+              try count(where: "token = ?", values: [revision], in: .lineup) == 0 else { return }
+        try saveLineup(liveLineup(), token: revision)
     }
 
     private func invalidateLineup() throws {
@@ -451,7 +455,8 @@ final class IPTVCatalog {
             let scopeValues = library.map { [$0] } ?? []
             let removals = try tally(where: stale, values: scopeValues, in: .entries)
             let additions = try tally(where: added, in: .incoming)
-            if try removals.live + additions.live > 0 || state("live-revision") == nil { try invalidateLineup() }
+            let changesLive = try removals.live + additions.live > 0 || liveRevision() == nil
+            if changesLive { try invalidateLineup() }
             let changes = removals.rows + additions.rows
             let rebuildsIndexes = try changes > 0 && changes * 4 >= count(where: "1 = 1")
             if rebuildsIndexes { for (name, _) in Self.indexes { try execute("DROP INDEX \(name)") } }
@@ -474,6 +479,7 @@ final class IPTVCatalog {
                 try progress(copied)
             }
             if rebuildsIndexes { try createIndexes() }
+            if changesLive { try saveMissingLineup() }
             try Task.checkCancellation()
             try storageLifecycle?.checkAccess()
             try setState(scope, String(Date().timeIntervalSince1970))

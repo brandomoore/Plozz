@@ -1,4 +1,5 @@
 import CoreModels
+import CoreNetworking
 import Foundation
 import os
 import XCTest
@@ -50,6 +51,51 @@ final class IPTVCatalogConcurrencyTests: XCTestCase {
             }?()
         }
         override func stopLoading() {}
+    }
+
+    private final class CommitGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var onEnter: (() -> Void)?
+        private var released = false
+        private let semaphore = DispatchSemaphore(value: 0)
+
+        func hold(_ entered: @escaping () -> Void) { lock.withLock { onEnter = entered } }
+
+        func release() {
+            lock.withLock { released = true }
+            semaphore.signal()
+        }
+
+        var isReleased: Bool { lock.withLock { released } }
+
+        func pass(_ progress: IPTVImportProgress) {
+            guard progress.stage == .catalogCommit, progress.entries > 0,
+                  let entered = lock.withLock({ () -> (() -> Void)? in defer { onEnter = nil }; return onEnter })
+            else { return }
+            entered()
+            _ = semaphore.wait(timeout: .now() + 30)
+        }
+    }
+
+    private struct SavedGuide: IPTVGuideIndexLoading {
+        func programmes(
+            url: URL, channels: [IPTVProvider.IPTVGuideChannel], from: Date, to: Date, trustsGuideIDs: Bool,
+            catalog: @escaping @Sendable () async throws -> [IPTVProvider.IPTVGuideChannel],
+            download: @escaping @Sendable (XMLTVGuideCacheMetadata?) async throws -> XMLTVGuideResponse
+        ) async throws -> [ServerLiveTVProgramme] { throw AppError.notFound }
+
+        func cachedProgrammes(
+            url: URL, channels: [IPTVProvider.IPTVGuideChannel], from: Date, to: Date,
+            trustsGuideIDs: Bool, catalogRevision: String?,
+            catalog: @escaping @Sendable () async throws -> [IPTVProvider.IPTVGuideChannel]
+        ) async throws -> [ServerLiveTVProgramme]? {
+            channels.map {
+                ServerLiveTVProgramme(id: $0.id, channelID: $0.id, title: $0.name, overview: nil, startDate: from, endDate: to)
+            }
+        }
+
+        func invalidate() async {}
+        func cancel() async {}
     }
 
     private func libraryClient() async throws -> IPTVClient {
@@ -139,5 +185,83 @@ final class IPTVCatalogConcurrencyTests: XCTestCase {
         _ = try await details.value
         let saved = try await client.record("movie:20")
         XCTAssertEqual(saved.item.overview, "Film plot")
+    }
+
+    func testSavingARefreshDoesNotHoldTuningGuideChannelsOrClose() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        @Sendable func serve(_ name: String) {
+            IPTVFixture.state.handler = { request in
+                let query = request.url?.query ?? ""
+                let body = query.contains("action=get_live_streams")
+                    ? "[" + (0..<1_000).map { #"{"stream_id":\#($0),"name":"\#(name) \#($0)","epg_channel_id":"c\#($0)"}"# }
+                        .joined(separator: ",") + "]"
+                    : query.contains("action=") ? "[]" : #"{"user_info":{"auth":1,"status":"Active"}}"#
+                return (200, [:], Data(body.utf8))
+            }
+        }
+        let credential = try IPTVCredential(
+            mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test")), username: "fixture", password: "fixture"
+        )
+        let session = try UserSession(
+            server: .init(id: "fixture", name: "Fixture", baseURL: credential.address, provider: .iptv),
+            userID: "fixture", userName: "Fixture", deviceID: "fixture", accessToken: credential.encoded()
+        )
+        let gate = CommitGate()
+        defer { gate.release() }
+        let provider = try IPTVProvider(
+            context: .init(
+                session: session, accountID: "fixture", credentialRevision: .init(),
+                localMediaContext: .init(accountID: "fixture", profileID: "fixture", profileNamespace: nil)
+            ),
+            cacheDirectory: root, configuration: IPTVFixture.configuration(), guideIndex: SavedGuide(),
+            importProgress: { gate.pass($0) }
+        )
+        serve("Saved")
+        let saved = try await provider.liveTVChannels()
+        XCTAssertEqual(saved.count, 1_000)
+
+        let committing = expectation(description: "Replacement is part-way through its commit")
+        gate.hold { committing.fulfill() }
+        serve("Updated")
+        let refresh = Task { try await provider.refreshLiveTVAvailability() }
+        await fulfillment(of: [committing], timeout: 10)
+
+        let tuned = expectation(description: "Tune"), guide = expectation(description: "Guide")
+        let listed = expectation(description: "Channels"), closed = expectation(description: "Close")
+        let now = Date()
+        let reads = [
+            Task {
+                let lease = try await provider.openLiveTVChannel(id: "live:7")
+                await lease.close()
+                tuned.fulfill()
+            },
+            Task {
+                let rows = try await provider.liveTVGuide(channelIDs: ["live:7"], from: now, to: now.addingTimeInterval(3_600))
+                XCTAssertEqual(rows.map(\.title), ["Saved 7"])
+                guide.fulfill()
+            },
+            Task {
+                let channels = try await provider.cachedLiveTVCatalog()?.channels
+                XCTAssertEqual(channels, saved)
+                listed.fulfill()
+            }
+        ]
+        await fulfillment(of: [tuned, guide, listed], timeout: 5)
+        let close = Task { await provider.teardown(); closed.fulfill() }
+        await fulfillment(of: [closed], timeout: 5)
+        XCTAssertFalse(gate.isReleased)
+        gate.release()
+
+        for read in reads { _ = try? await read.value }
+        await close.value
+        do {
+            _ = try await refresh.value
+            XCTFail("Closing must cancel the unfinished replacement.")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        let reopened = try IPTVCatalog(
+            url: root.appendingPathComponent(credential.identity.uuidString + ".sqlite"), key: credential.catalogKey
+        )
+        XCTAssertEqual(try reopened.record("live:7").item.title, "Saved 7")
     }
 }
