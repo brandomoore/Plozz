@@ -155,6 +155,9 @@ extension MacSession {
     func applyDiagnosticSharing() {
         let context = diagnosticContext
         let version = AppVersionIdentity.current
+        CommunityInsights.shared.observeSettings { [weak self] in
+            self?.viewer.map { ($0.defaults, $0.namespace) }
+        }
         crashReporter.apply(enabled: context.enabled, context: .make(
             bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.thatcube.Plozz",
             version: version.marketingVersion, build: version.build, providers: context.providers,

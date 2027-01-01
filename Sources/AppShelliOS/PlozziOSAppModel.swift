@@ -1213,6 +1213,9 @@ final class PlozziOSAppModel {
 
     func applyCrashReportingPreference() {
         crashReportingController.setScreen(CrashReportScreen(context: MainThreadStallProbe.context))
+        CommunityInsights.shared.observeSettings { [weak self] in
+            self.map { (.standard, $0.settings.namespace) }
+        }
         crashReportingController.apply(
             enabled: crashReporting.isEnabled && !isOfflineMode,
             context: crashReportContext
