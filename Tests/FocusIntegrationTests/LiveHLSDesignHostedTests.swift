@@ -8,7 +8,7 @@ import XCTest
 
 @MainActor
 final class LiveHLSDesignHostedTests: XCTestCase {
-    func testRemoteLiftSeeksOnceWithoutSelectAndPreservesPausePreference() async throws {
+    func testRemoteLiftPreviewsAndSelectSeeksOnceWhilePlayingOrPaused() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
@@ -19,23 +19,23 @@ final class LiveHLSDesignHostedTests: XCTestCase {
             if let pan = view as? LiveChannelTimelineScrubPan.ObserverView, pan.isEnabled { return pan }
             return view.subviews.lazy.compactMap { observer(in: $0) }.first
         }
-        let cases: [(Bool, LiveChannelPlaybackPhase, Bool, TimeInterval, TimeInterval)] = [
-            (true, .playing, true, 10, 0), (true, .playing, true, 3600, 1200),
-            (false, .playing, false, 3600, 1200), (false, .paused, true, 3600, 1200)
+        let cases: [(LiveChannelPlaybackPhase, TimeInterval, TimeInterval)] = [
+            (.playing, 10, 0), (.playing, 3600, 1200), (.paused, 10, 0), (.paused, 3600, 1200)
         ]
-        for (preference, phase, shouldSeek, history, behind) in cases {
+        for (index, (phase, history, behind)) in cases.enumerated() {
             var targets: [Double] = []
-            let host = UIHostingController(rootView: LiveHLSDesignFixture(input: input, tracks: tracks, showsDiagnostics: false,
-                phase: phase, seekWithoutPausing: preference, history: history, behind: behind,
-                onSeek: { targets.append($0) }))
-            window.rootViewController = host
-            window.makeKeyAndVisible()
+            var select: (() -> Void)?
+            defer { select = nil }
+            host.rootView = AnyView(LiveHLSDesignFixture(input: input, tracks: tracks, showsDiagnostics: false,
+                phase: phase, history: history, behind: behind, onSeek: { targets.append($0) },
+                onTimelineSelectReady: { select = $0 }).id(index))
             window.layoutIfNeeded()
             let deadline = ContinuousClock.now + .seconds(3)
-            while observer(in: host.view) == nil, ContinuousClock.now < deadline {
+            while (select == nil || observer(in: host.view) == nil), ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(25))
             }
             let remote = try XCTUnwrap(observer(in: host.view))
+            let confirm = try XCTUnwrap(select)
             func swipe(_ speed: Double, release: Bool) {
                 let distance = 150.0
                 remote.began?()
@@ -45,20 +45,27 @@ final class LiveHLSDesignHostedTests: XCTestCase {
             swipe(100, release: false)
             XCTAssertTrue(targets.isEmpty)
             swipe(100, release: true)
-            XCTAssertEqual(targets.count, shouldSeek ? 1 : 0, "phase=\(phase) seekWithoutPausing=\(preference) history=\(history)")
-            if shouldSeek {
-                let movement = try XCTUnwrap(targets.first) - behind
-                XCTAssertGreaterThan(movement, 0)
-                if history == 10 {
-                    XCTAssertLessThan(movement, 0.5, "A modest swipe should allow fine adjustment in a short buffer.")
-                }
-                swipe(1500, release: true)
-                swipe(1500, release: true)
-                XCTAssertEqual(targets.count, 1, "Consecutive flicks do not issue intermediate decoder seeks.")
-                let deadline = ContinuousClock.now + .seconds(2)
-                while targets.count == 1, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
-                XCTAssertEqual(targets.count, 2)
+            XCTAssertTrue(targets.isEmpty, "Lifting previews the position until Select.")
+            confirm()
+            XCTAssertEqual(targets.count, 1)
+            let movement = try XCTUnwrap(targets.first) - behind
+            XCTAssertGreaterThan(movement, 0)
+            if history == 10 {
+                XCTAssertLessThan(movement, 0.5, "A modest swipe should allow fine adjustment in a short buffer.")
             }
+            swipe(1500, release: true)
+            swipe(1500, release: true)
+            XCTAssertEqual(targets.count, 1, "Consecutive flicks do not issue intermediate decoder seeks.")
+            confirm()
+            XCTAssertEqual(targets.count, 2)
+            XCTAssertGreaterThan(try XCTUnwrap(targets.last), behind + movement)
+            swipe(100, release: true)
+            remote.began?()
+            remote.changed?(CGPoint(x: 20, y: 0), 100, 0.2)
+            remote.ended?(true)
+            confirm()
+            XCTAssertEqual(targets.count, 3)
+            XCTAssertEqual(try XCTUnwrap(targets.last), behind + movement, accuracy: 0.01, "A brush of the remote leaves the held position alone.")
         }
     }
 
@@ -108,29 +115,32 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         }
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertGreaterThan(try playheadX(), 390)
-        func samples(until target: Int) async throws -> [Int] {
+        // With no programme, the entire rewind window spans the rail. Sample the
+        // leading edge of the eight-point knob at each step of a remote preview.
+        func preview(_ steps: [(Double, Int)], behind: Double, history: Double) async throws -> [Int] {
             var positions: [Int] = []
             let deadline = ContinuousClock.now + .seconds(2)
-            repeat {
-                try await Task.sleep(for: .milliseconds(10))
-                positions.append(try playheadX())
-            } while abs(positions.last! - target) > 3 && ContinuousClock.now < deadline
-            XCTAssertEqual(try XCTUnwrap(positions.last), target, accuracy: 3)
+            for (seconds, target) in steps {
+                host.rootView = timeline(behind: behind, history: history, preview: seconds)
+                var position: Int
+                repeat {
+                    try await Task.sleep(for: .milliseconds(10))
+                    position = try playheadX()
+                } while abs(position - target) > 3 && ContinuousClock.now < deadline
+                XCTAssertEqual(position, target, accuracy: 3)
+                positions.append(position)
+            }
             return positions
         }
-        host.rootView = timeline(behind: 10, history: 10, preview: 10)
-        _ = try await samples(until: 374) // Ten seconds cover 22 of 400 points, not the whole rail.
-        host.rootView = timeline(behind: 90, history: 300)
-        let backward = try await samples(until: 196)
+        _ = try await preview([(5, 196), (10, 0)], behind: 0, history: 10)
+        let backward = try await preview([(30, 356), (90, 276), (150, 196)], behind: 0, history: 300)
         XCTAssertGreaterThan(Set(backward.filter { (205...369).contains($0) }).count, 1, "\(backward)")
-        host.rootView = timeline(behind: 30, history: 300)
-        let forward = try await samples(until: 329)
+        let forward = try await preview([(120, 236), (90, 276), (30, 356)], behind: 150, history: 300)
         XCTAssertGreaterThan(Set(forward.filter { (205...320).contains($0) }).count, 1, "\(forward)")
-        host.rootView = timeline(behind: 30, history: 310, preview: 135)
-        _ = try await samples(until: 96)
-        host.rootView = timeline(behind: 135, history: 320)
+        _ = try await preview([(135, 216)], behind: 30, history: 300)
+        host.rootView = timeline(behind: 135, history: 300)
         try await Task.sleep(for: .milliseconds(250))
-        XCTAssertEqual(try playheadX(), 96, accuracy: 3, "Confirming the preview must not reframe the bar.")
+        XCTAssertEqual(try playheadX(), 216, accuracy: 3, "Confirming the preview must not move the playhead.")
     }
 
     func testLivePlaybackButtonMatchesOnDemandWithMenuOpen() async throws {
@@ -318,10 +328,10 @@ private struct LiveHLSDesignFixture: View {
     var backdrop = Color(white: 0.08)
     var initialFocus: LiveChannelControl = .timeline
     var phase = LiveChannelPlaybackPhase.playing
-    var seekWithoutPausing = true
     var history: TimeInterval = 3600
     var behind: TimeInterval = 1200
     var onSeek: (TimeInterval) -> Void = { _ in }
+    var onTimelineSelectReady: ((@escaping () -> Void) -> Void)?
     private let now = Date()
     @FocusState private var focus: LiveChannelControl?
 
@@ -338,13 +348,14 @@ private struct LiveHLSDesignFixture: View {
                 ],
                 libraryItem: nil, openLibraryItem: nil, phase: phase,
                 isAtLiveEdge: behind == 0, behindLiveSeconds: behind, canPause: true, canGoLive: canGoLive,
-                seekWindowSeconds: history, seekWithoutPausing: seekWithoutPausing,
+                seekWindowSeconds: history,
                 onSeekBy: { _ in }, onSeekBehindLive: onSeek,
                 focus: $focus, onClose: {}, onPrevious: {}, onPlayPause: {}, onGoLive: {}, onNext: {},
                 onMultiview: {}, guideContent: nil, pendingGuideOpen: false, consumeGuideOpen: {},
                 onGuideCardChange: { _ in }, loadOnNow: { [] }, onTuneChannel: nil,
                 tracks: tracks, diagnosticsEnabled: showsDiagnostics, toggleDiagnostics: {},
-                onTracksPresentationChange: { _ in }, onControlActivity: {}, onDismissControls: {}
+                onTracksPresentationChange: { _ in }, onControlActivity: {}, onDismissControls: {},
+                onTimelineSelectReady: onTimelineSelectReady
             )
             if showsDiagnostics {
                 PlaybackDiagnosticsOverlay(diagnostics: diagnostics)

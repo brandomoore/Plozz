@@ -52,9 +52,11 @@ settings:
   configs:
     Debug:
       PLOZZ_DEV_FEATURE: "$(PLOZZ_DEV_FEATURE_LABEL)"
+      PLOZZ_DEBUG_URL_SCHEME: plozz-debug
       PLOZZ_MAC_APP_ID: com.thatcube.Plozz.Mac
     Release:
       PLOZZ_DEV_FEATURE: ""
+      PLOZZ_DEBUG_URL_SCHEME: ${PLOZZ_URL_SCHEME}
       PLOZZ_MAC_APP_ID: com.thatcube.Plozz
 
 # Local Swift package providing all modular feature/code libraries.
@@ -310,6 +312,18 @@ targets:
         # opt-in per-branch build sets it to " <slug>" so the separate app reads
         # "Plozz <slug>" and is distinguishable on the Apple TV home screen.
         CFBundleDisplayName: Plozz${PLOZZ_NAME_SUFFIX}
+        # How Siri and VoiceOver say and hear the name. Without these, Siri does not
+        # recognise "Plozz" (it hears "plus") and no App Shortcut phrase can match.
+        # tvOS refuses to install a bundle with more than 3 alternative names.
+        CFBundleSpokenName: Plause
+        INAlternativeAppNames:
+          # One per way people say the vowel: "plaw", "ploh", "plah".
+          - INAlternativeAppName: Plause
+            INAlternativeAppNamePronunciationHint: plawz
+          - INAlternativeAppName: Plohz
+            INAlternativeAppNamePronunciationHint: plohz
+          - INAlternativeAppName: Plahz
+            INAlternativeAppNamePronunciationHint: plahz
         # tvOS expects image-stack names here. actool's alternate-icon setting
         # emits the dictionary used by iOS, which Apple rejects on tvOS.
         CFBundleIcons:
@@ -481,6 +495,8 @@ targets:
             CFBundleURLSchemes:
               - ${PLOZZ_URL_SCHEME}
               - "$(PRODUCT_BUNDLE_IDENTIFIER).external-player"
+              # DEBUG-only Live TV URL remote (plozz-debug://livetv/…): Release repeats the app scheme, so it adds nothing.
+              - "$(PLOZZ_DEBUG_URL_SCHEME)"
         LSApplicationQueriesSchemes:
           - nativeplayer
           - infuse
@@ -589,6 +605,18 @@ targets:
       path: App/PlozziOS/Info.plist
       properties:
         CFBundleDisplayName: Plozz${PLOZZ_NAME_SUFFIX}
+        # How Siri and VoiceOver say and hear the name. Without these, Siri does not
+        # recognise "Plozz" (it hears "plus") and no App Shortcut phrase can match.
+        # tvOS refuses to install a bundle with more than 3 alternative names.
+        CFBundleSpokenName: Plause
+        INAlternativeAppNames:
+          # One per way people say the vowel: "plaw", "ploh", "plah".
+          - INAlternativeAppName: Plause
+            INAlternativeAppNamePronunciationHint: plawz
+          - INAlternativeAppName: Plohz
+            INAlternativeAppNamePronunciationHint: plohz
+          - INAlternativeAppName: Plahz
+            INAlternativeAppNamePronunciationHint: plahz
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
@@ -959,7 +987,7 @@ targets:
       - path: Tests/FeaturePlaybackTests/SubtitleTrackControllerTests.swift
       - path: Tests/CoreModelsTests/SeriesTrackPreferenceStoreTests.swift
       - path: Tests/FeatureLiveTVCoreTests/LiveTVPlaybackCoordinatorTests.swift
-      - path: Tests/FeatureLiveTVTests/LiveTVGuideRowLayoutTests.swift
+      - path: Tests/FeatureLiveTVTests/UpstreamiOS/LiveTVGuideRowLayoutTests+iOS.swift
       - path: Tests/CoreModelsTests/SettingsHydrationTests.swift
       - path: Tests/CoreModelsTests/DiscPlaybackTests.swift
       - path: Tests/CoreModelsTests/PlaybackOrientationSettingsTests.swift
@@ -969,6 +997,7 @@ targets:
       - path: Tests/CoreModelsTests/ProfileLockPresentationTests.swift
       - path: Tests/FeaturePlaybackTests/SubtitleOverlayGeometryTests.swift
       - path: Tests/FocusIntegrationTests/LiveTVSourcesRuntimeHostedTests.swift
+      - path: Tests/FocusIntegrationTests/LiveTVGlassQuickMenuHostedTests.swift
       - path: Tests/FocusIntegrationTests/DiagnosticRecordingStatusHostedTests.swift
       - path: Tests/FocusIntegrationTests/PINRequirementPresentationTests.swift
       - path: Tests/HomePresentationSupport
@@ -1116,6 +1145,7 @@ targets:
       - path: Tests/HomePresentationSupport/DetailSelectionInteractionTests.swift
       - path: Tests/HomePresentationSupport/ContentRefreshReturnInteractionTests.swift
       - path: Tests/FeatureLiveTVRemoteTests/LiveTVMultiviewRemoteTests.swift
+      - path: Tests/FeatureLiveTVRemoteTests/LiveTVGuidePlateRightRemoteTests.swift
       - path: Tests/PlaybackPresentationSupport/PlaybackFailureInteractionTests.swift
       - path: Tests/PlaybackPresentationSupport/TrailerFolderInteractionTests.swift
       - path: Tests/PlaybackPresentationSupport/DiscReviewScreenshotTests.swift
@@ -1135,6 +1165,9 @@ targets:
       - path: Tests/EnginePlozzigenTests/Fixtures/live-boost-joc.mp4
         buildPhase: resources
       - path: Tests/FocusIntegrationTests
+      - path: Tests/EnginePlozzigenTests/Fixtures/LiveHDR
+        type: folder
+        buildPhase: resources
       - path: Tests/DiscoverPresentationSupport/SearchStudioFixture.swift
       - path: Tests/EnginePlozzigenTests/HLSSampleDecryptionTests.swift
       - path: Tests/PlaybackPresentationSupport/PlayerSongLayoutPreviewTests.swift
@@ -1143,6 +1176,7 @@ targets:
       - path: Tests/FeaturePlaybackTests/ContinueWatchingSelectionTests.swift
       - path: Tests/CoreUITests/DetailInformationPreviewTests.swift
       - path: Tests/CoreUITests/ChannelLogoArtworkTests.swift
+      - path: Tests/CoreUITests/SyntheticLogo.swift
       - path: Tests/EnginePlozzigenTests/SpatialAudioLayoutPreferenceTests.swift
       - path: Tests/HomePresentationSupport
         excludes: ["ContentRefreshReturnFixture.swift", "ContentRefreshReturnInteractionTests.swift", "DetailSelectionFixture.swift", "DetailSelectionInteractionTests.swift"]

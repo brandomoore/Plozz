@@ -29,6 +29,8 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleSpokenName</key>
+	<string>Plause</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -45,6 +47,27 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>FanartAPIKey</key>
 	<string>$(FANART_API_KEY)</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Plause</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>plawz</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Plohz</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>plohz</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Plahz</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>plahz</string>
+		</dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>

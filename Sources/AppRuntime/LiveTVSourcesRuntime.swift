@@ -28,8 +28,10 @@ public final class LiveTVSourcesRuntime {
         cache: LiveTVIndexedCache,
         loader: any LiveTVSourceLoading,
         preferencesStore: any LiveTVPreferencesStoring,
+        favoriteFilterStore: (any LiveTVFavoriteFilterStoring)? = nil,
         scanCoordinator: LiveTVChannelScanCoordinator,
         context: @escaping @MainActor () -> LiveTVSourceApprovalContext?,
+        includesAdult: @escaping @MainActor () -> Bool = { false },
         accountAuthorizationID: @escaping @MainActor () -> String,
         serverProviderResolver: @escaping LiveTVServerProviderResolver = { _ in nil },
         serverChoices: @escaping @MainActor () -> [LiveTVServerChoice] = { [] },
@@ -43,14 +45,17 @@ public final class LiveTVSourcesRuntime {
         self.admission = admission
         let enrollment = LiveTVServerEnrollmentCoordinator()
         self.enrollment = enrollment
+        let authorizedProviderResolver: LiveTVServerProviderResolver = { accountID in
+            guard admission.isCurrent else { return nil }
+            return serverProviderResolver(accountID)
+        }
         let catalog = LiveTVSourcesCatalog(
             profileID: profileID, cache: cache, loader: loader,
-            preferencesStore: preferencesStore, authority: admission.authority,
+            preferencesStore: preferencesStore,
+            favoriteFilterStore: favoriteFilterStore,
+            authority: admission.authority,
             presentationIsAuthorized: { admission.isCurrent },
-            serverProviderResolver: { accountID in
-                guard admission.isCurrent else { return nil }
-                return serverProviderResolver(accountID)
-            },
+            serverProviderResolver: authorizedProviderResolver,
             prepareSources: {
                 guard admission.isCurrent else { return .accountUnavailable }
                 do {
@@ -78,6 +83,11 @@ public final class LiveTVSourcesRuntime {
                     throw LiveTVChannelScanError.sourceUnavailable
                 }
                 return authority.authorization
+            },
+            includesAdult: includesAdult,
+            serverProviderResolver: authorizedProviderResolver,
+            serverChannelReferences: { [weak catalog] in
+                catalog?.imports.serverChannelReferences ?? [:]
             }
         )
         scanBinding = binding

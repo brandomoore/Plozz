@@ -5,82 +5,6 @@ import XCTest
 
 @MainActor
 final class LiveTVPlaybackCoordinatorTests: XCTestCase {
-    func testReplayReplacesPreviewAndSameChannelCanReturnToLive() async throws {
-        let live = try CoordinatorFixtureLease("one", iptv: true)
-        let archive = try CoordinatorFixtureLease("one", iptv: true)
-        let fixture = CoordinatorFixture(kind: .iptv, replies: [
-            "one": [.init(lease: live), .init(lease: try CoordinatorFixtureLease("one", iptv: true))],
-            "archive-one": [.init(lease: archive)]
-        ])
-        fixture.coordinator.focus("one")
-        let preview = await fixture.coordinator.preparePreview(try XCTUnwrap(fixture.preview.pendingRequest))
-        XCTAssertTrue(preview)
-        let liveID = try XCTUnwrap(fixture.preparation.current?.id)
-        let end = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
-        let program = LiveTVProgram(id: "earlier", channelID: "one", title: "Earlier broadcast",
-                                             subtitle: "", start: end.addingTimeInterval(-1800), end: end)
-        let replay = await fixture.coordinator.watch("one", expandsPlayer: false, archiveProgram: program).value
-        XCTAssertTrue(replay)
-        let prepared = try XCTUnwrap(fixture.preparation.current)
-        XCTAssertNotEqual(prepared.id, liveID)
-        XCTAssertEqual(prepared.archiveProgram, program)
-        guard case .archive(_, _, let duration) = prepared.input else { return XCTFail("Expected finite archive input") }
-        XCTAssertEqual(duration, 1800)
-        XCTAssertTrue(fixture.preview.isExpanded)
-        let returned = await fixture.coordinator.watch("one").value
-        XCTAssertTrue(returned)
-        let returnedStream = try XCTUnwrap(fixture.preparation.current)
-        XCTAssertNotEqual(returnedStream.id, prepared.id)
-        XCTAssertNil(returnedStream.archiveProgram)
-        guard case .stream = returnedStream.input else { return XCTFail("Expected live input") }
-        let calls = await fixture.provider.opens
-        let ranges = await fixture.provider.replayRequests
-        XCTAssertEqual(calls, ["one", "archive-one", "one"])
-        XCTAssertEqual(ranges, [DateInterval(start: program.start, end: program.end)])
-        await fixture.preparation.close()
-        let liveCloses = await live.closeCalls
-        let archiveCloses = await archive.closeCalls
-        XCTAssertEqual(liveCloses, 1)
-        XCTAssertEqual(archiveCloses, 1)
-    }
-
-    func testReplayRejectsMismatchedFutureAndExpiredProgramWithoutTuningLive() async {
-        let fixture = CoordinatorFixture(kind: .iptv)
-        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
-        for (channelID, offset) in [("two", -3600), ("one", 3600), ("one", -3 * 86_400)] {
-            let start = now.addingTimeInterval(Double(offset))
-            let program = LiveTVProgram(id: "programme", channelID: channelID, title: "", subtitle: "",
-                                                 start: start, end: start.addingTimeInterval(1800))
-            let accepted = await fixture.coordinator.watch("one", archiveProgram: program).value
-            XCTAssertFalse(accepted)
-            XCTAssertEqual(fixture.coordinator.watchFailure?.error, .archiveUnavailable)
-        }
-        let calls = await fixture.provider.opens
-        XCTAssertTrue(calls.isEmpty)
-        XCTAssertNil(fixture.preparation.current)
-    }
-
-    func testReplayDropsDelayedLeaseWhenProfileChanges() async throws {
-        let gate = CoordinatorFixtureGate()
-        let entered = expectation(description: "Archive lease requested")
-        let lease = try CoordinatorFixtureLease("one", iptv: true)
-        let fixture = CoordinatorFixture(kind: .iptv, replies: [
-            "archive-one": [.init(lease: lease, entered: entered, gate: gate)]
-        ])
-        let end = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
-        let program = LiveTVProgram(id: "airing", channelID: "one", title: "", subtitle: "",
-                                             start: end.addingTimeInterval(-900), end: end.addingTimeInterval(900))
-        let request = fixture.coordinator.watch("one", archiveProgram: program)
-        await fulfillment(of: [entered], timeout: 2)
-        fixture.scope.profileID = "other"
-        await gate.release()
-        let accepted = await request.value
-        XCTAssertFalse(accepted)
-        XCTAssertNil(fixture.preparation.current)
-        let closes = await lease.closeCalls
-        XCTAssertEqual(closes, 1)
-    }
-
     func testExplicitInlineWatchStartsWithoutAutoPreviewAndExpandsWithoutReplacingPlayback() async throws {
         let fixture = CoordinatorFixture()
         fixture.preview.setFollowsFocus(false)
@@ -797,6 +721,97 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         XCTAssertEqual(opens, ["one"])
     }
 
+    func testFailedAlternateRetriesItsOwnChannelAndServerAndStillRequiresAuthorization() async throws {
+        for revokes in [false, true] {
+            let primary = CoordinatorFixtureProvider(["primary": [.init(error: .noCompatibleStream)]], channels: [
+                .init(id: "primary", name: "Aurora News", guideID: "aurora.ca", guideCountry: "CA")])
+            let alternate = CoordinatorFixtureProvider([
+                "current": [.init(lease: try CoordinatorFixtureLease("current"))],
+                "alternate": [.init(error: .tunerUnavailable), .init(lease: try CoordinatorFixtureLease("alternate"))]
+            ], channels: [
+                .init(id: "alternate", name: "Aurora News", guideID: "aurora.ca", guideCountry: "CA"),
+                .init(id: "current", name: "Boreal Weather", guideID: "boreal.ca", guideCountry: "CA")])
+            let contexts: [String: LiveTVAuthorizedServerProvider] = [
+                "a": .init(accountID: "a", authorizationID: "profile", kind: .jellyfin, provider: primary),
+                "b": .init(accountID: "b", authorizationID: "profile", kind: .jellyfin, provider: alternate)]
+            let configuration = LiveTVSourcesConfiguration(servers: [
+                .init(id: "a", name: "A", accountID: "a"), .init(id: "b", name: "B", accountID: "b")])
+            let imports = LiveTVImportModel(configuration: configuration, serverProviderResolver: { contexts[$0] })
+            let model = LiveTVModel(channels: [])
+            model.deduplicateChannels = true
+            model.providerPriority = ["a", "b"]
+            await imports.reload(into: model)
+            let current = try XCTUnwrap(imports.serverChannelReferences.first { $0.value.channelID == "current" }?.key)
+            let row = try XCTUnwrap(model.channels.first { $0.guideID == "aurora.ca" })
+            var authorized = true
+            let preparation = LiveTVPlaybackPreparation(serverProviderResolver: { authorized ? contexts[$0] : nil })
+            let coordinator = LiveTVPlaybackCoordinator(model: model, preview: LiveTVPreviewController(model: model),
+                preparation: preparation, reference: { imports.serverChannelReferences[$0] }, isAuthorized: { channel, ref in
+                    authorized && LiveTVPlaybackCatalogAuthorization.allows(channel, reference: ref, model: model,
+                        imports: imports, configuration: configuration)
+                })
+            let seeded = await coordinator.watch(current).value
+            XCTAssertTrue(seeded)
+            let currentID = try XCTUnwrap(preparation.current?.id)
+            let failed = await coordinator.watch(row.id).value
+            XCTAssertFalse(failed)
+            let failure = try XCTUnwrap(coordinator.watchFailure)
+            XCTAssertEqual(failure.currentToStop, currentID)
+            if revokes { authorized = false }
+            let retried = await coordinator.stopCurrentAndRetry(failure).value
+            XCTAssertEqual(retried, !revokes)
+            let opened = await alternate.opens
+            XCTAssertEqual(opened, revokes ? ["current", "alternate"] : ["current", "alternate", "alternate"])
+            if revokes { XCTAssertEqual(preparation.current?.id, currentID) }
+            else {
+                XCTAssertEqual(preparation.current?.serverReference?.channelID, "alternate")
+                XCTAssertEqual(preparation.current?.channel.configuredSourceID, "b")
+            }
+            coordinator.stop()
+            await preparation.close()
+        }
+    }
+
+    func testSourceFilterUsesSelectedBackingForWatchAndPreview() async throws {
+        let a = CoordinatorFixtureProvider([:], channels: [
+            .init(id: "a", name: "Aurora News", guideID: "aurora.ca", guideCountry: "CA")])
+        let b = CoordinatorFixtureProvider(["b": [.init(lease: try CoordinatorFixtureLease("b")),
+                                                 .init(lease: try CoordinatorFixtureLease("b"))]], channels: [
+            .init(id: "b", name: "Aurora News", guideID: "aurora.ca", guideCountry: "CA")])
+        let contexts: [String: LiveTVAuthorizedServerProvider] = [
+            "a": .init(accountID: "a", authorizationID: "profile", kind: .jellyfin, provider: a),
+            "b": .init(accountID: "b", authorizationID: "profile", kind: .jellyfin, provider: b)]
+        let configuration = LiveTVSourcesConfiguration(servers: [
+            .init(id: "a", name: "A", accountID: "a"), .init(id: "b", name: "B", accountID: "b")])
+        let imports = LiveTVImportModel(configuration: configuration, serverProviderResolver: { contexts[$0] })
+        let model = LiveTVModel(channels: [])
+        model.deduplicateChannels = true
+        model.providerPriority = ["a", "b"]
+        await imports.reload(into: model)
+        let row = try XCTUnwrap(model.channels.first)
+        model.configuredSourceID = "b"
+        let preview = LiveTVPreviewController(model: model)
+        let preparation = LiveTVPlaybackPreparation(serverProviderResolver: { contexts[$0] })
+        let coordinator = LiveTVPlaybackCoordinator(model: model, preview: preview, preparation: preparation,
+            reference: { imports.serverChannelReferences[$0] }, isAuthorized: { channel, ref in
+                LiveTVPlaybackCatalogAuthorization.allows(channel, reference: ref, model: model, imports: imports,
+                                                         configuration: configuration)
+            })
+        coordinator.focus(row.id)
+        let request = try XCTUnwrap(preview.pendingRequest)
+        let previewed = await coordinator.preparePreview(request)
+        XCTAssertTrue(previewed)
+        XCTAssertEqual(preparation.current?.channel.configuredSourceID, "b")
+        coordinator.stop()
+        let watched = await coordinator.watch(row.id).value
+        XCTAssertTrue(watched)
+        XCTAssertEqual(preparation.current?.channel.configuredSourceID, "b")
+        let wrongProviderOpens = await a.opens
+        XCTAssertTrue(wrongProviderOpens.isEmpty)
+        coordinator.stop()
+        await preparation.close()
+    }
+
     func testTunerRecoveryRequiresExplicitConsentAndAwaitsCurrentCleanup() async throws {
         let closing = expectation(description: "Old tuner starts closing")
         let closeGate = CoordinatorFixtureGate()
@@ -1014,6 +1029,110 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         ))
     }
 
+    func testReplayReplacesPreviewAndSameChannelCanReturnToLive() async throws {
+        let live = try CoordinatorFixtureLease("one", iptv: true)
+        let archive = try CoordinatorFixtureLease("one", iptv: true)
+        let fixture = CoordinatorFixture(kind: .iptv, replies: [
+            "one": [.init(lease: live), .init(lease: try CoordinatorFixtureLease("one", iptv: true))],
+            "archive-one": [.init(lease: archive)]
+        ])
+        fixture.coordinator.focus("one")
+        let preview = await fixture.coordinator.preparePreview(try XCTUnwrap(fixture.preview.pendingRequest))
+        XCTAssertTrue(preview)
+        let liveID = try XCTUnwrap(fixture.preparation.current?.id)
+        let end = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
+        let program = LiveTVProgram(id: "earlier", channelID: "one", title: "Earlier broadcast",
+                                             subtitle: "", start: end.addingTimeInterval(-1800), end: end)
+        let replay = await fixture.coordinator.watch("one", expandsPlayer: false, archiveProgram: program).value
+        XCTAssertTrue(replay)
+        let prepared = try XCTUnwrap(fixture.preparation.current)
+        XCTAssertNotEqual(prepared.id, liveID)
+        XCTAssertEqual(prepared.archiveProgram, program)
+        guard case .archive(_, _, let duration) = prepared.input else { return XCTFail("Expected finite archive input") }
+        XCTAssertEqual(duration, 1800)
+        XCTAssertTrue(fixture.preview.isExpanded)
+        let returned = await fixture.coordinator.watch("one").value
+        XCTAssertTrue(returned)
+        let returnedStream = try XCTUnwrap(fixture.preparation.current)
+        XCTAssertNotEqual(returnedStream.id, prepared.id)
+        XCTAssertNil(returnedStream.archiveProgram)
+        guard case .stream = returnedStream.input else { return XCTFail("Expected live input") }
+        let calls = await fixture.provider.opens
+        let ranges = await fixture.provider.replayRequests
+        XCTAssertEqual(calls, ["one", "archive-one", "one"])
+        XCTAssertEqual(ranges, [DateInterval(start: program.start, end: program.end)])
+        await fixture.preparation.close()
+        let liveCloses = await live.closeCalls
+        let archiveCloses = await archive.closeCalls
+        XCTAssertEqual(liveCloses, 1)
+        XCTAssertEqual(archiveCloses, 1)
+    }
+
+    func testReplayRejectsMismatchedFutureAndExpiredProgramWithoutTuningLive() async {
+        let fixture = CoordinatorFixture(kind: .iptv)
+        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
+        for (channelID, offset) in [("two", -3600), ("one", 3600), ("one", -3 * 86_400)] {
+            let start = now.addingTimeInterval(Double(offset))
+            let program = LiveTVProgram(id: "programme", channelID: channelID, title: "", subtitle: "",
+                                                 start: start, end: start.addingTimeInterval(1800))
+            let accepted = await fixture.coordinator.watch("one", archiveProgram: program).value
+            XCTAssertFalse(accepted)
+            XCTAssertEqual(fixture.coordinator.watchFailure?.error, .archiveUnavailable)
+        }
+        let calls = await fixture.provider.opens
+        XCTAssertTrue(calls.isEmpty)
+        XCTAssertNil(fixture.preparation.current)
+    }
+
+    func testReplayDropsDelayedLeaseWhenProfileChanges() async throws {
+        let gate = CoordinatorFixtureGate()
+        let entered = expectation(description: "Archive lease requested")
+        let lease = try CoordinatorFixtureLease("one", iptv: true)
+        let fixture = CoordinatorFixture(kind: .iptv, replies: [
+            "archive-one": [.init(lease: lease, entered: entered, gate: gate)]
+        ])
+        let end = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
+        let program = LiveTVProgram(id: "airing", channelID: "one", title: "", subtitle: "",
+                                             start: end.addingTimeInterval(-900), end: end.addingTimeInterval(900))
+        let request = fixture.coordinator.watch("one", archiveProgram: program)
+        await fulfillment(of: [entered], timeout: 2)
+        fixture.scope.profileID = "other"
+        await gate.release()
+        let accepted = await request.value
+        XCTAssertFalse(accepted)
+        XCTAssertNil(fixture.preparation.current)
+        let closes = await lease.closeCalls
+        XCTAssertEqual(closes, 1)
+    }
+
+    func testReturnToGuideDuringProxyDrainCancelsTheIncomingChannel() async throws {
+        let closing = expectation(description: "previous proxy closing")
+        let gate = CoordinatorFixtureGate()
+        let first = try CoordinatorFixtureLease("one", closeEntered: closing, closeGate: gate, iptv: true)
+        let second = try CoordinatorFixtureLease("two", iptv: true)
+        let fixture = CoordinatorFixture(kind: .iptv, replies: ["one": [.init(lease: first)], "two": [.init(lease: second)]])
+        fixture.coordinator.setActive(true)
+        fixture.coordinator.setInteractionActive(true)
+        let started = await fixture.coordinator.watch("one").value
+        XCTAssertTrue(started)
+        let presentation = fixture.coordinator.presentationID
+        let replacement = fixture.coordinator.watch("two")
+        await fulfillment(of: [closing], timeout: 2)
+        XCTAssertNil(fixture.preparation.current)
+        XCTAssertFalse(fixture.coordinator.ownsPlayerPresentation(UUID()))
+        if fixture.coordinator.ownsPlayerPresentation(presentation) {
+            fixture.coordinator.cancelWatch()
+            fixture.preview.returnToGuide(restoresFocus: false)
+        }
+        await gate.release()
+        let didReplace = await replacement.value
+        XCTAssertFalse(didReplace)
+        XCTAssertNotEqual(fixture.preparation.current?.channel.id, "two")
+        await fixture.preparation.close()
+        let closes = await second.closeCalls
+        XCTAssertEqual(closes, 1)
+    }
+
     func testSynchronizePlayerStatePreservesPresentationAndPlaybackWhileRetainedForReplacement() async throws {
         let closing = expectation(description: "Previous IPTV lease draining")
         let closeGate = CoordinatorFixtureGate()
@@ -1091,34 +1210,6 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         } else {
             XCTAssertEqual(secondCloses, 0)
         }
-    }
-
-    func testReturnToGuideDuringProxyDrainCancelsTheIncomingChannel() async throws {
-        let closing = expectation(description: "previous proxy closing")
-        let gate = CoordinatorFixtureGate()
-        let first = try CoordinatorFixtureLease("one", closeEntered: closing, closeGate: gate, iptv: true)
-        let second = try CoordinatorFixtureLease("two", iptv: true)
-        let fixture = CoordinatorFixture(kind: .iptv, replies: ["one": [.init(lease: first)], "two": [.init(lease: second)]])
-        fixture.coordinator.setActive(true)
-        fixture.coordinator.setInteractionActive(true)
-        let started = await fixture.coordinator.watch("one").value
-        XCTAssertTrue(started)
-        let presentation = fixture.coordinator.presentationID
-        let replacement = fixture.coordinator.watch("two")
-        await fulfillment(of: [closing], timeout: 2)
-        XCTAssertNil(fixture.preparation.current)
-        XCTAssertFalse(fixture.coordinator.ownsPlayerPresentation(UUID()))
-        if fixture.coordinator.ownsPlayerPresentation(presentation) {
-            fixture.coordinator.cancelWatch()
-            fixture.preview.returnToGuide(restoresFocus: false)
-        }
-        await gate.release()
-        let didReplace = await replacement.value
-        XCTAssertFalse(didReplace)
-        XCTAssertNotEqual(fixture.preparation.current?.channel.id, "two")
-        await fixture.preparation.close()
-        let closes = await second.closeCalls
-        XCTAssertEqual(closes, 1)
     }
 }
 
@@ -1263,14 +1354,18 @@ private actor CoordinatorFixtureProvider: ServerLiveTVProviding {
     }
 
     private var replies: [String: [Reply]]
+    private let channels: [ServerLiveTVChannel]
     private(set) var opens: [String] = []
     private(set) var replayRequests: [DateInterval] = []
 
-    init(_ replies: [String: [Reply]]) { self.replies = replies }
+    init(_ replies: [String: [Reply]], channels: [ServerLiveTVChannel] = []) {
+        self.replies = replies
+        self.channels = channels
+    }
     func liveTVAvailability() -> ServerLiveTVAvailability {
         .init(status: .available, channelCount: replies.count)
     }
-    func liveTVChannels() -> [ServerLiveTVChannel] { [] }
+    func liveTVChannels() -> [ServerLiveTVChannel] { channels }
     func liveTVGuide(channelIDs: [String], from: Date, to: Date) -> [ServerLiveTVProgramme] { [] }
 
     func openLiveTVChannel(id: String) async throws -> any LiveTVStreamLease {

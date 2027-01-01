@@ -23,9 +23,21 @@ public enum UpcomingFeedLoader {
             return fields.map { "\($0.utf8.count):\($0)" }.joined()
         }.sorted().joined(separator: "|")
         return [
-            "interested-titles-v3", profileID, sources, String(describing: requestIdentity),
+            "interested-titles-v3", profileID, sources, scopeDescription(requestIdentity),
             connectionRevision?.uuidString ?? "", language, regionCode ?? "", requestServerURL ?? "",
         ].map { "\($0.utf8.count):\($0)" }.joined()
+    }
+
+    static func scopeDescription(_ identity: SeerRequestIdentity) -> String {
+        switch identity {
+        case .admin:
+            return "admin"
+        case let .user(id, server):
+            let server = server.map {
+                "Optional(CoreModels.SeerServerIdentity(canonicalURL: \(String(reflecting: $0.canonicalURL))))"
+            } ?? "nil"
+            return "user(id: \(id), server: \(server))"
+        }
     }
 
     public static func window(now: Date = Date(), calendar: Calendar = .current) -> DateInterval {

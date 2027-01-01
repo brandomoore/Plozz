@@ -368,7 +368,7 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
         let probe = ScanResultProbe(outcomes: [:], delay: .milliseconds(1))
         let store = ScanMemoryHealthStore()
         let coordinator = LiveTVChannelScanCoordinator(
-            store: store, probe: probe, limits: .init(concurrentChannels: 3)
+            store: store, probe: probe, limits: .init(concurrentChannels: 3), now: { Date(timeIntervalSince1970: 0) }
         )
         try coordinator.bind(profileID: "profile", sources: [try source(targets)])
         coordinator.start(sourceID: "source")
@@ -376,7 +376,25 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
         let maximum = await probe.maximumActive
         XCTAssertLessThanOrEqual(maximum, 3)
         XCTAssertEqual(coordinator.progress?.completed, 1_000)
-        XCTAssertLessThanOrEqual(store.saveCount, 9)
+        XCTAssertLessThanOrEqual(store.saveCount, 3, "Each save rewrites every result, so saves go by the clock.")
+    }
+
+    /// Saving rewrites every result, seconds of work late in a large scan: while the scan runs it stays off the main thread.
+    func testARunningScanSavesOffTheMainThreadAndTheLastResultsWin() async throws {
+        let targets = try (0..<600).map { try scanTarget(id: "channel-\($0)") }
+        let store = ScanMemoryHealthStore()
+        let clock = ScanSteppingClock()
+        let coordinator = LiveTVChannelScanCoordinator(
+            store: store, probe: ScanResultProbe(outcomes: [:], delay: .milliseconds(1)),
+            limits: .init(concurrentChannels: 3), now: { clock.next() }
+        )
+        try coordinator.bind(profileID: "profile", sources: [try source(targets)])
+        coordinator.start(sourceID: "source")
+        await coordinator.waitUntilFinished()
+        XCTAssertGreaterThan(store.backgroundSaveCount, 0)
+        XCTAssertLessThanOrEqual(store.saveCount - store.backgroundSaveCount, 1, "Only the end of a scan saves at once.")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try store.load().count, 600, "A save still running when the scan ends doesn't replace the final one.")
     }
 
     func testStoreFailuresAreVisibleAndNeverPublishUnsavedHides() async throws {
@@ -422,10 +440,258 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
         await permits.release(id: replacement)
     }
 
+    func testServerSourceScanIsSerializedRecordsMeasuredResolutionAndHidesOfflinePlaceholders() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("scan-quality-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let qualityStore = LiveChannelMeasuredQualityStore(fileURL: dir.appendingPathComponent("measured.json"))
+
+        let serverSource = LiveTVServerSource(id: "iptv-server", name: "IPTV", accountID: "acct-1")
+        let channels = [
+            LiveTVChannel(
+                id: "ch-4k", number: 1, name: "CA: Sports 4K", category: "Canada", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "iptv-server",
+                tags: [.country("CA"), .k4]
+            ),
+            LiveTVChannel(
+                id: "ch-fake-4k", number: 2, name: "CA: Movie UHD 4K", category: "Canada", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "iptv-server",
+                tags: [.country("CA"), .uhd, .k4]
+            ),
+            LiveTVChannel(
+                id: "ch-offline", number: 3, name: "CA: BBC Canada", category: "Canada", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "iptv-server",
+                tags: [.country("CA")]
+            ),
+            LiveTVChannel(
+                id: "ch-us", number: 4, name: "US: News", category: "USA", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "iptv-server",
+                tags: [.country("US")]
+            )
+        ]
+        let references: [String: LiveTVServerChannelReference] = [
+            "ch-4k": .init(sourceID: "iptv-server", accountID: "acct-1", authorizationID: "auth-1", channelID: "native-4k"),
+            "ch-fake-4k": .init(sourceID: "iptv-server", accountID: "acct-1", authorizationID: "auth-1", channelID: "native-fake-4k"),
+            "ch-offline": .init(sourceID: "iptv-server", accountID: "acct-1", authorizationID: "auth-1", channelID: "native-offline"),
+            "ch-us": .init(sourceID: "iptv-server", accountID: "acct-1", authorizationID: "auth-1", channelID: "native-us")
+        ]
+        let provider = ScanServerProviderStub(
+            results: [
+                "native-4k": .init(
+                    status: .reachable, reason: .mediaObserved,
+                    measuredWidth: 3840, measuredHeight: 2160, measuredBitrateKbps: 16_400
+                ),
+                "native-fake-4k": .init(
+                    status: .reachable, reason: .mediaObserved,
+                    measuredWidth: 1920, measuredHeight: 1080, measuredBitrateKbps: 5_200
+                ),
+                "native-offline": .init(
+                    status: .unavailable, reason: .offlinePlaceholder,
+                    measuredWidth: 1920, measuredHeight: 1080
+                ),
+                "native-us": .init(status: .reachable, reason: .mediaObserved, measuredHeight: 720)
+            ],
+            delay: .milliseconds(15)
+        )
+        let scanSource = try LiveTVChannelScanSource(
+            serverSource: serverSource,
+            channels: channels,
+            references: references,
+            provider: provider
+        )
+        let checkedDate = Date(timeIntervalSinceReferenceDate: 500_000)
+        let coordinator = LiveTVChannelScanCoordinator(
+            store: ScanMemoryHealthStore(),
+            qualityStore: qualityStore,
+            now: { checkedDate }
+        )
+        try coordinator.bind(profileID: "profile", sources: [scanSource])
+
+        // Scope scan to only the three Canada channels via onlyChannelIDs.
+        let canadaIDs: Set<String> = ["ch-4k", "ch-fake-4k", "ch-offline"]
+        XCTAssertEqual(coordinator.matchingChannelCount(sourceID: "iptv-server", onlyChannelIDs: canadaIDs), 3)
+        XCTAssertTrue(coordinator.start(sourceID: "iptv-server", onlyChannelIDs: canadaIDs))
+        await coordinator.waitUntilFinished()
+
+        let probed = await provider.probedIDs
+        let maxConcurrent = await provider.maxConcurrent
+        XCTAssertEqual(Set(probed), ["native-4k", "native-fake-4k", "native-offline"])
+        XCTAssertFalse(probed.contains("native-us"), "Unmatched channels must not be probed when filtered.")
+        XCTAssertEqual(maxConcurrent, 1, "Account-backed IPTV scanner must serialize probes to 1 connection.")
+
+        // Measured quality is recorded only for reachable channels (never for offline placeholders).
+        XCTAssertEqual(qualityStore.label(sourceID: "iptv-server", channelID: "ch-4k"), .ultraHD)
+        XCTAssertEqual(qualityStore.label(sourceID: "iptv-server", channelID: "ch-fake-4k"), .fullHD)
+        XCTAssertNil(qualityStore.label(sourceID: "iptv-server", channelID: "ch-offline"))
+        XCTAssertNil(qualityStore.label(sourceID: "iptv-server", channelID: "ch-us"))
+
+        // Real-time progress counters track certified/uncertified 4K and resolution tiers.
+        XCTAssertEqual(coordinator.progress?.discoveredLabels, [.ultraHD: 1, .fullHD: 1])
+        XCTAssertEqual(coordinator.progress?.certified4K, 1)
+        XCTAssertEqual(coordinator.progress?.uncertified4K, 1)
+        XCTAssertEqual(coordinator.progress?.offlinePlaceholders, 1)
+
+        // Offline placeholder channel is scan-hidden; rows include certification, bitrate, and checkedAt.
+        XCTAssertEqual(coordinator.scanHiddenChannelIDs, ["ch-offline"])
+        let rows = coordinator.results(sourceID: "iptv-server")
+        let liveRow = try XCTUnwrap(rows.first(where: { $0.id == "ch-4k" }))
+        XCTAssertEqual(liveRow.measuredLabel, .ultraHD)
+        XCTAssertEqual(liveRow.certification, .certified4K)
+        XCTAssertEqual(liveRow.measuredWidth, 3840)
+        XCTAssertEqual(liveRow.measuredHeight, 2160)
+        XCTAssertEqual(liveRow.measuredBitrateKbps, 16_400)
+        XCTAssertEqual(liveRow.checkedAt, checkedDate)
+
+        let fakeRow = try XCTUnwrap(rows.first(where: { $0.id == "ch-fake-4k" }))
+        XCTAssertEqual(fakeRow.measuredLabel, .fullHD)
+        XCTAssertEqual(fakeRow.certification, .uncertified4K)
+
+        let offlineRow = try XCTUnwrap(rows.first(where: { $0.id == "ch-offline" }))
+        XCTAssertEqual(offlineRow.reason, .offlinePlaceholder)
+        XCTAssertTrue(offlineRow.isScanHidden)
+        XCTAssertNil(offlineRow.measuredLabel)
+    }
+
+    func testScanFilterOptionsAreTheSavedSmartGuides() {
+        let channels = [
+            LiveTVChannel(
+                id: "ca-1", number: 1, name: "CA: CBC", category: "CA| General", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "srv",
+                tags: [.country("CA")]
+            ),
+            LiveTVChannel(
+                id: "us-1", number: 2, name: "US: ABC", category: "US| General", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "srv",
+                tags: [.country("US")]
+            )
+        ]
+        let filterStore = ScanMemoryFavoriteFilterStore()
+        let model = LiveTVModel(now: Date(), channels: channels, favoriteFilterStore: filterStore)
+
+        // No country is offered on its own; without saved Smart Guides there is nothing to choose.
+        XCTAssertTrue(model.scanFilterOptions().isEmpty)
+
+        XCTAssertNotNil(model.createFavoriteFilter(tagIDs: [LiveTVFilterTagCatalog.tagID("United States")], name: "USA"))
+        XCTAssertNotNil(model.createFavoriteFilter(tagIDs: [LiveTVFilterTagCatalog.tagID("Canada")], name: "Canada"))
+        XCTAssertEqual(model.scanFilterOptions().map(\.name), ["USA", "Canada"])
+    }
+
+    func testServerScanResultsPersistAcrossLineupAdditionsAndResumeSkipsAlreadyCheckedChannels() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("scan-resume-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let qualityStore = LiveChannelMeasuredQualityStore(fileURL: dir.appendingPathComponent("measured.json"))
+        let healthStore = ScanMemoryHealthStore()
+
+        let serverSource = LiveTVServerSource(id: "iptv-server", name: "IPTV", accountID: "acct-1")
+        let initialChannels = [
+            LiveTVChannel(
+                id: "ch-1", number: 1, name: "CA: CBC", category: "Canada", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "iptv-server"
+            ),
+            LiveTVChannel(
+                id: "ch-2", number: 2, name: "CA: CTV", category: "Canada", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "iptv-server"
+            )
+        ]
+        let initialRefs: [String: LiveTVServerChannelReference] = [
+            "ch-1": .init(sourceID: "iptv-server", accountID: "acct-1", authorizationID: "auth-1", channelID: "n1"),
+            "ch-2": .init(sourceID: "iptv-server", accountID: "acct-1", authorizationID: "auth-1", channelID: "n2")
+        ]
+        let provider1 = ScanServerProviderStub(results: [
+            "n1": .init(status: .reachable, reason: .mediaObserved, measuredWidth: 1920, measuredHeight: 1080),
+            "n2": .init(status: .reachable, reason: .mediaObserved, measuredWidth: 1280, measuredHeight: 720)
+        ])
+        let firstCoord = LiveTVChannelScanCoordinator(store: healthStore, qualityStore: qualityStore)
+        try firstCoord.bind(profileID: "profile", sources: [
+            try LiveTVChannelScanSource(serverSource: serverSource, channels: initialChannels, references: initialRefs, provider: provider1)
+        ])
+        // Scan only ch-1 first (simulating partial scan before restart).
+        XCTAssertTrue(firstCoord.start(sourceID: "iptv-server", onlyChannelIDs: ["ch-1"]))
+        await firstCoord.waitUntilFinished()
+
+        // Relaunch with a new channel ch-3 added to the server catalog: saved ch-1 result must survive.
+        let expandedChannels = initialChannels + [
+            LiveTVChannel(
+                id: "ch-3", number: 3, name: "CA: Global", category: "Canada", symbol: "tv",
+                accent: 0, source: .iptv, tagline: "", playlistSourceID: "iptv-server"
+            )
+        ]
+        let expandedRefs = initialRefs.merging([
+            "ch-3": .init(sourceID: "iptv-server", accountID: "acct-1", authorizationID: "auth-1", channelID: "n3")
+        ]) { _, new in new }
+        let provider2 = ScanServerProviderStub(results: [
+            "n1": .init(status: .reachable, reason: .mediaObserved, measuredHeight: 1080),
+            "n2": .init(status: .reachable, reason: .mediaObserved, measuredHeight: 720),
+            "n3": .init(status: .unavailable, reason: .offlinePlaceholder)
+        ])
+        let reopened = LiveTVChannelScanCoordinator(store: healthStore, qualityStore: qualityStore)
+        try reopened.bind(profileID: "profile", sources: [
+            try LiveTVChannelScanSource(serverSource: serverSource, channels: expandedChannels, references: expandedRefs, provider: provider2)
+        ])
+
+        XCTAssertTrue(reopened.hasResults(sourceID: "iptv-server"))
+        XCTAssertEqual(reopened.checkedChannelCount(sourceID: "iptv-server", onlyChannelIDs: nil), 1)
+        XCTAssertEqual(reopened.uncheckedChannelCount(sourceID: "iptv-server", onlyChannelIDs: nil), 2)
+
+        // Resuming probes ONLY the two unchecked channels (n2 and n3), skipping already-checked n1.
+        XCTAssertTrue(reopened.start(sourceID: "iptv-server", onlyChannelIDs: nil, resume: true))
+        await reopened.waitUntilFinished()
+
+        let resumedProbed = await provider2.probedIDs
+        XCTAssertEqual(Set(resumedProbed), ["n2", "n3"])
+        XCTAssertFalse(resumedProbed.contains("n1"))
+        XCTAssertEqual(reopened.progress?.total, 3)
+        XCTAssertEqual(reopened.progress?.completed, 3)
+        XCTAssertEqual(reopened.progress?.reachable, 2)
+        XCTAssertEqual(reopened.progress?.unavailable, 1)
+        XCTAssertEqual(reopened.uncheckedChannelCount(sourceID: "iptv-server", onlyChannelIDs: nil), 0)
+    }
+
     private func source(
         _ targets: [LiveTVChannelScanTarget], generation: String = "revision"
     ) throws -> LiveTVChannelScanSource {
         try LiveTVChannelScanSource(id: "source", generation: generation, targets: targets)
+    }
+}
+
+private final class ScanMemoryFavoriteFilterStore: LiveTVFavoriteFilterStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var filters: [LiveTVFavoriteFilter] = []
+
+    func load() throws -> [LiveTVFavoriteFilter] { lock.withLock { filters } }
+    func save(_ filters: [LiveTVFavoriteFilter]) throws { lock.withLock { self.filters = filters } }
+}
+
+private actor ScanServerProviderStub: ServerLiveTVProviding {
+    let results: [String: ServerLiveTVChannelProbeResult]
+    let delay: Duration
+    private(set) var probedIDs: [String] = []
+    private var active = 0
+    private(set) var maxConcurrent = 0
+
+    init(results: [String: ServerLiveTVChannelProbeResult], delay: Duration = .zero) {
+        self.results = results
+        self.delay = delay
+    }
+
+    nonisolated var supportsLiveTVChannelScanning: Bool { true }
+    nonisolated var maxConcurrentLiveTVChannelProbes: Int { 1 }
+
+    func liveTVAvailability() async throws -> ServerLiveTVAvailability { .init(status: .available) }
+    func liveTVChannels() async throws -> [ServerLiveTVChannel] { [] }
+    func liveTVGuide(channelIDs: [String], from start: Date, to end: Date) async throws -> [ServerLiveTVProgramme] { [] }
+    func openLiveTVChannel(id: String) async throws -> any LiveTVStreamLease {
+        throw LiveTVChannelScanError.sourceUnavailable
+    }
+
+    func probeLiveTVChannel(id: String) async throws -> ServerLiveTVChannelProbeResult {
+        probedIDs.append(id)
+        active += 1
+        maxConcurrent = max(maxConcurrent, active)
+        defer { active -= 1 }
+        if delay != .zero { try await Task.sleep(for: delay) }
+        return results[id] ?? .init(status: .uncertain, reason: .timedOut)
     }
 }
 
@@ -479,8 +745,10 @@ final class ScanMemoryHealthStore: LiveTVChannelHealthStoring, @unchecked Sendab
     private var records: [LiveTVChannelHealthRecord] = []
     private var failure = false
     private var writes = 0
+    private var backgroundWrites = 0
 
     var saveCount: Int { lock.withLock { writes } }
+    var backgroundSaveCount: Int { lock.withLock { backgroundWrites } }
     func failSaving() { lock.withLock { failure = true } }
     func load() throws -> [LiveTVChannelHealthRecord] { lock.withLock { records } }
     func save(_ records: [LiveTVChannelHealthRecord]) throws {
@@ -488,8 +756,16 @@ final class ScanMemoryHealthStore: LiveTVChannelHealthStoring, @unchecked Sendab
             if failure { throw LiveTVChannelHealthStoreError.encodingFailed }
             self.records = records
             writes += 1
+            if !Thread.isMainThread { backgroundWrites += 1 }
         }
     }
+}
+
+/// Each reading is a second later, so a scan passes its save interval.
+final class ScanSteppingClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = Date(timeIntervalSince1970: 0)
+    func next() -> Date { lock.withLock { time += 1; return time } }
 }
 
 struct ScanUnreadableHealthStore: LiveTVChannelHealthStoring {

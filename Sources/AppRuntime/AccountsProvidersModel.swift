@@ -308,7 +308,7 @@ public final class AccountsProvidersModel {
               identity.plexHomeUserID?.isEmpty != true else { return nil }
         let fields = [profilesModel.activeProfileID, identity.accountID, identity.downloadUserID]
         let fingerprint = fields.map { "\($0.utf8.count):\($0)" }.joined()
-        return SHA256.hash(data: Data(fingerprint.utf8)).map { String(format: "%02x", $0) }.joined()
+        return DigestHex.encode(SHA256.hash(data: Data(fingerprint.utf8)))
     }
 
     private func liveTVAuthorizationID(for account: Account) -> String {
@@ -323,7 +323,7 @@ public final class AccountsProvidersModel {
            cached.fingerprint.utf8.elementsEqual(fingerprint.utf8) {
             return cached.digest
         }
-        let digest = SHA256.hash(data: Data(fingerprint.utf8)).map { String(format: "%02x", $0) }.joined()
+        let digest = DigestHex.encode(SHA256.hash(data: Data(fingerprint.utf8)))
         liveTVAuthorizationCache[account.id] = (fingerprint, digest)
         return digest
     }

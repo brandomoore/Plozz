@@ -75,8 +75,7 @@ final class LiveTVSkeletonLayoutTests: XCTestCase {
         for width: CGFloat in [320, 600, 1000, 1500] {
             for scale: CGFloat in [1, 1.4, 2] {
                 let height = LiveTVLayout.rowHeight(for: width, scaledHeight: LiveTVLayout.rowHeight * scale)
-                let base = LiveTVLayout.usesCompactRows(width)
-                    ? LiveTVLayout.compactRowHeight : LiveTVLayout.rowHeight
+                let base = LiveTVLayout.baseRowHeight(for: width)
                 XCTAssertEqual(height, base * scale, accuracy: 0.001)
                 XCTAssertEqual(LiveTVLayout.stationWidth(for: width)
                     + LiveTVLayout.columnGap + LiveTVLayout.timelineWidth(for: width), width, accuracy: 0.001)
@@ -84,6 +83,30 @@ final class LiveTVSkeletonLayoutTests: XCTestCase {
                                LiveTVLayout.timelineWidth(for: width) * 1800 / LiveTVLayout.viewportSeconds(for: width))
             }
         }
+    }
+
+    func testSkeletonRowHeightMatchesGuideRule() {
+        let scaled = LiveTVLayout.rowHeight
+        for width: CGFloat in [320, 1000, 1500] {
+            let base = LiveTVLayout.rowHeight(for: width, scaledHeight: scaled)
+            // A phone, and the TV, keep the layout's height whatever the room.
+            XCTAssertEqual(LiveTVGuideSkeletonRows.rowHeight(
+                width: width, scaledHeight: scaled, room: 900, scale: 2, isTablet: false), base)
+            #if os(iOS)
+            for room: CGFloat in [0, 400, 700.6, 900] {
+                let expected = LiveTVLayout.pixelAligned(
+                    max(base, LiveTVLayout.touchRowHeight(filling: room.rounded(.down), width: width, scale: 2)), scale: 2)
+                XCTAssertEqual(LiveTVGuideSkeletonRows.rowHeight(
+                    width: width, scaledHeight: scaled, room: room, scale: 2, isTablet: true), expected)
+            }
+            #endif
+        }
+        #if os(iOS)
+        // A tall tablet room: nine whole rows fill it, so the skeleton's rows are taller than the base.
+        let tall = LiveTVGuideSkeletonRows.rowHeight(
+            width: 1000, scaledHeight: scaled, room: 900, scale: 2, isTablet: true)
+        XCTAssertGreaterThan(tall, LiveTVLayout.rowHeight(for: 1000, scaledHeight: scaled))
+        #endif
     }
 }
 #endif

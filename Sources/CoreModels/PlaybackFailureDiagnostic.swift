@@ -160,6 +160,19 @@ public final class PlaybackFailureAttempt: @unchecked Sendable {
         self.sink = sink
     }
 
+    public func makeEndSnapshot(evidence: PlaybackFailureEvidence) -> PlaybackFailureDiagnostic {
+        PlaybackFailureDiagnostic(
+            layer: layer, content: content, stage: .playback, reason: .other,
+            engineFailure: .none, domain: .none, code: nil, httpStatus: nil,
+            format: evidence.delivery?.root?.format ?? .unknown,
+            elapsedMilliseconds: elapsedMilliseconds, evidence: evidence
+        )
+    }
+
+    private var elapsedMilliseconds: Int {
+        min(86_400_000, max(0, Int((ProcessInfo.processInfo.systemUptime - started) * 1_000)))
+    }
+
     @discardableResult
     public func fail(
         stage: PlaybackFailureDiagnostic.Stage, reason: IPTVSetupDiagnostic.Failure.Reason = .other,
@@ -173,7 +186,7 @@ public final class PlaybackFailureAttempt: @unchecked Sendable {
             layer: layer, content: content, stage: stage, reason: reason, engineFailure: engineFailure,
             domain: domain, code: code.flatMap { (Int(Int32.min)...Int(Int32.max)).contains($0) ? $0 : nil },
             httpStatus: httpStatus.flatMap { (100...599).contains($0) ? $0 : nil }, format: format,
-            elapsedMilliseconds: min(86_400_000, max(0, Int((ProcessInfo.processInfo.systemUptime - started) * 1_000))),
+            elapsedMilliseconds: elapsedMilliseconds,
             evidence: evidence
         )
         let emit = lock.withLock {

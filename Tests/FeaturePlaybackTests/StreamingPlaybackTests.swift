@@ -116,7 +116,7 @@ final class StreamingPlaybackTests: XCTestCase {
             let provider = QualityPlaybackProvider()
             let model = PlayerViewModel(
                 provider: provider, itemID: "movie",
-                behavior: .init(preferredSubtitleLanguage: language, autoDownloadSubtitles: true),
+                behavior: .init(subtitleMode: .all, preferredSubtitleLanguage: language, autoDownloadSubtitles: true),
                 engineFactory: .init(makeNative: { _ in engine })
             )
             await model.load()

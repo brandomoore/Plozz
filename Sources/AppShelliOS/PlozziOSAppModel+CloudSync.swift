@@ -10,6 +10,7 @@ import FeatureSyncSetup
 import FeatureSyncCloud
 import FeatureWatchlistCore
 import FeatureLiveTVCore
+import SchedulesDirectService
 import SeerService
 import UIKit
 
@@ -117,6 +118,10 @@ extension PlozziOSAppModel {
         channels.append(Self.makeLiveTVSourceSyncChannel(
             bridge: model.liveTVPortableSync?.sourceSync,
             stateFileURL: syncDir.appendingPathComponent("cloud-live-tv-sources-v1.sealed")
+        ))
+        channels.append(LiveTVChannelLogoRuntime.syncChannel(
+            stateFileURL: syncDir.appendingPathComponent("cloud-live-tv-logos-v1.json"),
+            publish: { [weak model] in Task { await model?.cloudSync?.publishLocalChanges() } }
         ))
         model.observeLiveTVPortableSync()
         channels.append(DroppedShowSyncChannel.make(
@@ -593,6 +598,12 @@ extension PlozziOSAppModel {
     func removeMediaAliases(forProfileID profileID: String) {
         removeLiveTVPortableProfile(profileID)
         removeUniversalWatchlist(forProfileID: profileID)
+        let namespace = profileID == profiles.rootNamespaceOwnerID ? nil : profileID
+        LiveTVFavoriteFilterStore.purge(namespace: namespace)
+        LiveTVLineupStore.purge(namespace: namespace)
+        LiveTVViewSettingsStore.purge(namespace: namespace)
+        let guideAccount = SchedulesDirectService.standard(namespace: namespace)
+        Task { await guideAccount.purgeProfile() }
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {

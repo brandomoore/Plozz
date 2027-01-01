@@ -254,7 +254,7 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         let multiview = app.buttons["live-tv-multiview-favorites"]
         let manage = app.buttons["live-tv-manage-channels"]
         XCTAssertEqual(multiview.label, "Multiviews")
-        XCTAssertEqual(manage.label, "Manage channels")
+        XCTAssertEqual(manage.label, "Set Up My Channels")
         for action in [multiview, manage] {
             XCTAssertEqual(action.frame.midY, search.frame.midY, accuracy: 1)
             XCTAssertEqual(action.frame.width, action.frame.height, accuracy: 1)
@@ -291,7 +291,7 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         }
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(category.wait(for: \.hasFocus, toEqual: true, timeout: 5),
-                      "One Down from Manage channels must enter the category list.")
+                      "One Down from Set Up My Channels must enter the category list.")
         capture("live-tv-sidebar-icon-actions", in: app)
     }
 

@@ -224,7 +224,7 @@ public struct MediaBadgeChip: View {
 
 @MainActor
 enum PorcelainBadgeFont {
-    private static let registered: Bool = {
+    nonisolated private static let registered: Bool = {
         guard let url = Bundle.module.url(forResource: "Outfit", withExtension: "ttf") else {
             PlozzLog.app.error("Badge font resource is missing; using system typography.")
             return false
@@ -246,7 +246,7 @@ enum PorcelainBadgeFont {
     }
 
     #if canImport(UIKit)
-    static func uiFont(size: CGFloat, weight: CGFloat) -> UIFont {
+    nonisolated static func uiFont(size: CGFloat, weight: CGFloat) -> UIFont {
         guard registered else { return .systemFont(ofSize: size, weight: .semibold) }
         let descriptor = UIFontDescriptor(name: "Outfit-Thin", size: size).addingAttributes([
             UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String):

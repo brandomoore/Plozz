@@ -187,29 +187,39 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
         let above = CGRect(x: 0, y: 0, width: window.bounds.width, height: timeline.minY - 8)
         let below = CGRect(x: 0, y: timeline.maxY + 8, width: window.bounds.width,
                            height: window.bounds.maxY - timeline.maxY - 8)
-        func sample() throws -> (track: Int, chrome: Int) {
-            let scale: CGFloat = 0.25
+        // Keep only the downsampled regions. Summing three RGB buffers on the
+        // main thread between captures can miss the short exit spring entirely.
+        typealias Regions = (track: [UInt8], above: [UInt8], below: [UInt8])
+        let scale: CGFloat = 0.25
+        func capture() throws -> Regions {
             let image = try XCTUnwrap(presentationFrame(window, scale: scale).cgImage)
-            func light(_ rect: CGRect) throws -> Int {
-                try brightness(XCTUnwrap(image.cropping(to: rect.applying(.init(scaleX: scale, y: scale)))))
+            func pixels(_ rect: CGRect) throws -> [UInt8] {
+                try brightnessPixels(XCTUnwrap(image.cropping(to: rect.applying(.init(scaleX: scale, y: scale)))))
             }
-            return try (light(track), light(above) + light(below))
+            return try (pixels(track), pixels(above), pixels(below))
         }
-        let full = try sample()
+        func measure(_ regions: Regions) -> (track: Int, chrome: Int) {
+            (brightness(regions.track), brightness(regions.above) + brightness(regions.below))
+        }
+        let full = try measure(capture())
         model.controlsVisible = false
         try await Task.sleep(for: .milliseconds(450))
-        let hidden = try sample()
+        let hidden = try measure(capture())
         XCTAssertGreaterThan(full.chrome, hidden.chrome)
         XCTAssertGreaterThan(full.track, hidden.track)
         input.handleRight()
         XCTAssertTrue(model.showsJumpTimeline)
         let end = ContinuousClock.now + .seconds(1)
-        var partialOnEntry = false, partialOnExit = false
-        var peakChrome = (entry: 0, exit: 0)
+        var samples: [(entering: Bool, regions: Regions)] = []
         repeat {
             try await Task.sleep(for: .milliseconds(12))
-            let entering = model.skipGesture.hintVisible
-            let frame = try sample()
+            samples.append((model.skipGesture.hintVisible, try capture()))
+        } while ContinuousClock.now < end
+        let final = try measure(capture())
+        var partialOnEntry = false, partialOnExit = false
+        var peakChrome = (entry: 0, exit: 0)
+        for (entering, regions) in samples {
+            let frame = measure(regions)
             let partial = frame.track > hidden.track + (full.track - hidden.track) / 20
                 && frame.track < full.track - (full.track - hidden.track) / 20
             if entering {
@@ -219,12 +229,12 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
                 partialOnExit = partialOnExit || partial
                 peakChrome.exit = max(peakChrome.exit, frame.chrome)
             }
-        } while ContinuousClock.now < end
+        }
         XCTAssertTrue(partialOnEntry, "Must sample the timeline fading in.")
         XCTAssertTrue(partialOnExit, "Must sample the timeline fading out.")
         XCTAssertEqual(peakChrome.entry, hidden.chrome, "Full controls flashed on entry.")
         XCTAssertEqual(peakChrome.exit, hidden.chrome, "Full controls flashed on exit.")
-        XCTAssertEqual(try sample().track, hidden.track)
+        XCTAssertEqual(final.track, hidden.track)
     }
 
     private func infoGeometry(_ image: UIImage) throws -> (tabTop: Int, tabBottom: Int, artworkTop: Int)? {
@@ -325,7 +335,11 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
     private func render(_ window: UIWindow) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+        return render(window, renderer: UIGraphicsImageRenderer(bounds: window.bounds, format: format))
+    }
+
+    private func render(_ window: UIWindow, renderer: UIGraphicsImageRenderer) -> UIImage {
+        renderer.image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: false))
         }
     }
@@ -340,6 +354,10 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
     }
 
     private func brightness(_ image: CGImage) throws -> Int {
+        try brightness(brightnessPixels(image))
+    }
+
+    private func brightnessPixels(_ image: CGImage) throws -> [UInt8] {
         var pixels = [UInt8](repeating: 0, count: 192 * 108 * 4)
         try pixels.withUnsafeMutableBytes { bytes in
             let bitmap = try XCTUnwrap(CGContext(
@@ -349,6 +367,10 @@ final class PlayerControlsRevealRenderingHostedTests: XCTestCase {
             ))
             bitmap.draw(image, in: CGRect(x: 0, y: 0, width: 192, height: 108))
         }
+        return pixels
+    }
+
+    private func brightness(_ pixels: [UInt8]) -> Int {
         return stride(from: 0, to: pixels.count, by: 4).reduce(0) {
             $0 + Int(pixels[$1]) + Int(pixels[$1 + 1]) + Int(pixels[$1 + 2])
         }

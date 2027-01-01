@@ -14,6 +14,8 @@ struct LiveChannelDiagnostics {
         case failure, startupTimeout, stallTimeout, ended, stop
         case initializationFailure, sourceReset, retune, retuneExhausted
         case tuneToFirstFrame
+        case videoNoneDecodedRetry = "videoNoneDecoded retry=software"
+        case videoNoneDecoded
     }
 
     #if DEBUG

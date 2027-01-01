@@ -317,13 +317,20 @@ final class CinematicDetailTransitionHostedTests: XCTestCase {
         try await waitUntil { fixture.model.session?.stage == .controls }
         let session = try XCTUnwrap(fixture.model.session)
         let frame = try XCTUnwrap(fixture.model.frames[.episodes])
-        XCTAssertLessThan(try pixel(fixture.window, at: frame)[0], 30)
+        // Sample the overlap of the translated and final rail. Its centre is initially
+        // outside the moving rail, so a centre probe tests travel as well as opacity.
+        let sample = frame.intersection(frame.offsetBy(dx: 0, dy: DetailEntranceMotion.episodeTravel))
+        XCTAssertFalse(sample.isEmpty)
+        XCTAssertLessThan(try pixel(fixture.window, at: sample)[0], 30)
         session.releaseNavigation()
+        var red = 0
         try await waitUntil {
-            session.stage != .controls || ((try? self.pixel(fixture.window, at: frame)[0]) ?? 0) > 30
+            guard session.stage == .controls, red <= 30 else { return true }
+            red = (try? self.pixel(fixture.window, at: sample)[0]) ?? 0
+            return red > 30
         }
         XCTAssertEqual(session.stage, .controls, "Unlocked navigation must reveal the browser before the next stage.")
-        XCTAssertGreaterThan(try pixel(fixture.window, at: frame)[0], 30)
+        XCTAssertGreaterThan(red, 30)
     }
 
     func testCardZoomPauseStagesAndReverseReturnUseTheRealSource() async throws {

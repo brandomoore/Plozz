@@ -92,6 +92,9 @@ final class PlozziOSAppModel {
         return self.accountsProviders.liveTVProviderResolver()(id)
     }
     @ObservationIgnored lazy var liveTVAlternateAddresses = accountsProviders.makeLiveTVAlternateAddressesModel()
+    @ObservationIgnored lazy var liveTVExtraGuides = accountsProviders.makeExtraGuidesModel { [weak self] id in
+        self?.guidePreparation.start(accountID: id, refresh: true)
+    }
 
     static var isStandalonePlaybackAvailable: Bool {
         true
@@ -855,6 +858,7 @@ final class PlozziOSAppModel {
             validator: { token in await tmdbKeyRuntime.validateTMDBUserKey(token) },
             onCredentialSuperseded: { token in await tmdbKeyRuntime.invalidateTMDBCredential(forToken: token) }
         )
+        LiveTVChannelLogoRuntime.configure()
         self.shareScanStatus = shareScanStatus
         self.durableLocalStateStore = durableLocalStateStore
         let aliasStorageDirectory = Self.isRunningUnitTests

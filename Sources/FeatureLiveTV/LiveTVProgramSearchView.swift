@@ -1,3 +1,4 @@
+#if os(tvOS)
 import CoreUI
 import CoreModels
 import FeatureLiveTVCore
@@ -10,6 +11,8 @@ public struct LiveTVProgramSearchView: View {
     private let watch: @MainActor (LiveTVChannel) -> Void
     private let showDetails: (@MainActor (LiveTVProgram) -> Void)?
     private let excludedChannelIDs: Set<String>
+    private let window: Binding<LiveTVSearchWindow>?
+    private let includesLoopChannels: Bool
     @State private var programs: [LiveTVProgram] = []
     @State private var completedRequest: LiveTVProgramSearchRequest?
     @State private var fallbackDetails: LiveTVProgram?
@@ -20,7 +23,9 @@ public struct LiveTVProgramSearchView: View {
         imports: LiveTVImportModel, model: LiveTVModel,
         query: String, watch: @escaping @MainActor (LiveTVChannel) -> Void,
         showDetails: (@MainActor (LiveTVProgram) -> Void)? = nil,
-        excludedChannelIDs: Set<String> = []
+        excludedChannelIDs: Set<String> = [],
+        window: Binding<LiveTVSearchWindow>? = nil,
+        includesLoopChannels: Bool = true
     ) {
         self.imports = imports
         self.model = model
@@ -28,52 +33,70 @@ public struct LiveTVProgramSearchView: View {
         self.watch = watch
         self.showDetails = showDetails
         self.excludedChannelIDs = excludedChannelIDs
+        self.window = window
+        self.includesLoopChannels = includesLoopChannels
     }
 
     public var body: some View {
         let request = searchRequest
         let displayedPrograms = visiblePrograms(for: request)
-        SettingsSectionGroup("Programs") {
-            if loading { ProgressView("Searching programs") }
-            ForEach(displayedPrograms) { program in
-                if let channel = model.channel(id: program.channelID) {
-                    Button {
-                        guard completedRequest == searchRequest,
-                              searchRequest.channelIDs.contains(program.channelID),
-                              imports.isProgramSearchResultAvailable(program, catalog: model) else { return }
-                        if let showDetails { showDetails(program) }
-                        else { fallbackDetails = program }
-                    } label: {
-                        LiveTVProgramSearchRow(program: program, channelName: channel.name, now: model.now)
-                            #if os(iOS)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            #endif
-                    }
-                    .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+        let sections = LiveTVProgramSearchSections(programs: displayedPrograms, query: request.query, now: model.now)
+        VStack(alignment: .leading, spacing: LiveTVLayout.sectionGap) {
+            if let window {
+                let answered = completedRequest?.answers(request) == true
+                let span = window.wrappedValue.interval(at: model.now)
+                PrototypeSearchGuideHeader(
+                    guide: answered ? LiveTVSearchGuide(
+                        programs: displayedPrograms, query: request.query, window: window.wrappedValue,
+                        interval: span, now: model.now) : nil,
+                    subject: LiveTVSearchPhrase.subject(of: request.query), window: window, now: model.now)
+            }
+            if !sections.onNow.isEmpty {
+                SettingsSectionGroup("On now") {
+                    ForEach(sections.onNow, id: \.channelID) { program in onNowButton(program) }
                 }
             }
-            if failed, completedRequest == request {
-                Text("Program search couldn't load. Your channel results are still available.")
-            } else if !loading, completedRequest == request, displayedPrograms.isEmpty, !request.query.isEmpty {
-                Text("No matching programs in the retained guide.")
+            SettingsSectionGroup("Programs") {
+                let answered = completedRequest?.answers(request) == true
+                if loading, !answered { ProgressView("Searching programs") }
+                ForEach(sections.named) { program in programButton(program) }
+                if failed, answered {
+                    Text("Program search couldn't load. Your channel results are still available.")
+                } else if answered, displayedPrograms.isEmpty, !request.query.isEmpty {
+                    Text("No matching programs in the retained guide.")
+                } else if answered, sections.named.isEmpty, !sections.onNow.isEmpty {
+                    Text("No later airings in the retained guide.")
+                }
+            }
+            if !sections.mentioned.isEmpty {
+                SettingsSectionGroup("Mentioned in details") {
+                    ForEach(sections.mentioned) { program in programButton(program) }
+                }
             }
         }
         .task(id: request) {
-            programs = []
-            completedRequest = nil
+            let refreshing = completedRequest?.answers(request) == true
+            if !refreshing {
+                programs = []
+                completedRequest = nil
+                failed = false
+            }
             loading = false
-            failed = false
             guard !request.query.isEmpty, !request.channelIDs.isEmpty else {
+                programs = []
+                failed = false
                 completedRequest = request
                 return
             }
             loading = true
             defer { if !Task.isCancelled, request == searchRequest { loading = false } }
             do {
-                try await Task.sleep(for: .milliseconds(250))
+                if refreshing { try await Task.sleep(for: .milliseconds(500)) }
                 guard model.now.timeIntervalSince1970.isFinite else { throw LiveTVCacheError.invalidRange }
+                let range = request.window?.interval(at: model.now)
+                    ?? DateInterval(start: model.now, duration: 28 * 86_400)
                 let matches = try await imports.searchPrograms(
-                    query: request.query, range: DateInterval(start: model.now, duration: 28 * 86_400),
+                    query: request.query, range: range,
                     allowedChannelIDs: request.channelIDs, catalog: model
                 )
                 try Task.checkCancellation()
@@ -81,12 +104,9 @@ public struct LiveTVProgramSearchView: View {
                 programs = matches
                 completedRequest = request
                 failed = false
-            } catch is CancellationError {
-                guard !Task.isCancelled, request == searchRequest else { return }
-                completedRequest = request
-                failed = true
             } catch {
                 guard !Task.isCancelled, request == searchRequest else { return }
+                guard !refreshing else { return }
                 completedRequest = request
                 failed = true
             }
@@ -116,7 +136,61 @@ public struct LiveTVProgramSearchView: View {
         }
     }
 
+    @ViewBuilder
+    private func programButton(_ program: LiveTVProgram) -> some View {
+        if let channel = model.channel(id: program.channelID) {
+            Button {
+                guard completedRequest?.answers(searchRequest) == true,
+                      searchRequest.channelIDs.contains(program.channelID),
+                      imports.isProgramSearchResultAvailable(program, catalog: model) else { return }
+                if let showDetails { showDetails(program) }
+                else { fallbackDetails = program }
+            } label: {
+                LiveTVProgramSearchRow(program: program, channelName: channel.name, now: model.now)
+            }
+            .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+            .accessibilityIdentifier("live-tv-search-program-\(program.id)")
+        }
+    }
+
+    @ViewBuilder
+    private func onNowButton(_ program: LiveTVProgram) -> some View {
+        if let channel = model.channel(id: program.channelID) {
+            Button {
+                guard completedRequest?.answers(searchRequest) == true,
+                      searchRequest.channelIDs.contains(program.channelID),
+                      imports.isProgramSearchResultAvailable(program, catalog: model) else { return }
+                watch(channel)
+            } label: {
+                HStack(spacing: LiveTVLayout.gap) {
+                    LiveTVStationMark(channel: channel, size: 44)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(channel.name).font(.headline)
+                        Text(program.title)
+                        Text("Until \(program.end, format: .dateTime.hour().minute())")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+            .accessibilityIdentifier("live-tv-search-on-now-\(channel.id)")
+        }
+    }
+
     var searchRequest: LiveTVProgramSearchRequest {
+        Self.request(
+            query: query, model: model, imports: imports, excludedChannelIDs: excludedChannelIDs,
+            window: window?.wrappedValue)
+    }
+
+    @MainActor
+    static func request(
+        query: String, model: LiveTVModel, imports: LiveTVImportModel,
+        excludedChannelIDs: Set<String> = [], window: LiveTVSearchWindow? = nil
+    ) -> LiveTVProgramSearchRequest {
         let seconds = model.now.timeIntervalSince1970
         return LiveTVProgramSearchRequest(
             query: query.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -125,12 +199,14 @@ public struct LiveTVProgramSearchView: View {
             modelIdentity: ObjectIdentifier(model), importerIdentity: ObjectIdentifier(imports),
             catalogRevision: model.catalogRevision, importRevision: imports.catalogRevision,
             guideRefresh: imports.lastGuideRefresh,
-            clockMinute: seconds.isFinite ? (seconds / 60).rounded(.down) : 0
+            clockMinute: seconds.isFinite ? (seconds / 60).rounded(.down) : 0,
+            window: window
         )
     }
 
     private func visiblePrograms(for request: LiveTVProgramSearchRequest) -> [LiveTVProgram] {
         request.filtering(programs, completedRequest: completedRequest, model: model, imports: imports)
+            .filter { includesLoopChannels || model.channel(id: $0.channelID)?.loopTitle == nil }
     }
 }
 
@@ -144,15 +220,19 @@ struct LiveTVProgramSearchRequest: Hashable {
     let importRevision: Int
     let guideRefresh: Date?
     let clockMinute: TimeInterval
+    var window: LiveTVSearchWindow? = nil
+
+    func answers(_ other: Self) -> Bool {
+        query == other.query && window == other.window && modelIdentity == other.modelIdentity && importerIdentity == other.importerIdentity
+    }
 
     @MainActor
     func filtering(
         _ programs: [LiveTVProgram], completedRequest: Self?,
         model: LiveTVModel, imports: LiveTVImportModel
     ) -> [LiveTVProgram] {
-        guard completedRequest == self, modelIdentity == ObjectIdentifier(model),
-              importerIdentity == ObjectIdentifier(imports), catalogRevision == model.catalogRevision,
-              importRevision == imports.catalogRevision, enabledGuideIDs == imports.enabledSourceIDs else { return [] }
+        guard completedRequest?.answers(self) == true, modelIdentity == ObjectIdentifier(model),
+              importerIdentity == ObjectIdentifier(imports) else { return [] }
         let allowed = channelIDs.intersection(model.programmeSearchChannelIDs)
         return programs.filter {
             allowed.contains($0.channelID) && $0.end > model.now
@@ -194,6 +274,8 @@ public struct LiveTVProgramDetailsView: View {
     private let watchTitle: LocalizedStringResource
     private let openLibraryItem: ((LibraryChannelItem) -> Void)?
     private let replay: (() -> Void)?
+    private let isReminded: Bool
+    private let remind: (() -> Void)?
 
     public init(
         program: LiveTVProgram, channelName: String, now: Date,
@@ -202,6 +284,8 @@ public struct LiveTVProgramDetailsView: View {
         watchTitle: LocalizedStringResource = "Watch channel",
         openLibraryItem: ((LibraryChannelItem) -> Void)? = nil,
         replay: (() -> Void)? = nil,
+        isReminded: Bool = false,
+        remind: (() -> Void)? = nil,
         watch: @escaping () -> Void
     ) {
         self.program = program
@@ -214,6 +298,8 @@ public struct LiveTVProgramDetailsView: View {
         self.watchTitle = watchTitle
         self.openLibraryItem = openLibraryItem
         self.replay = replay
+        self.isReminded = isReminded
+        self.remind = remind
     }
 
     public var body: some View {
@@ -256,6 +342,14 @@ public struct LiveTVProgramDetailsView: View {
                     LibraryChannelNavigationButton(item: item, action: openLibraryItem)
                         .buttonStyle(SettingsFormButtonStyle())
                 }
+                if let remind, program.start > now {
+                    Button(action: remind) {
+                        Label(isReminded ? LocalizedStringKey("Remove Reminder") : "Remind Me",
+                              systemImage: isReminded ? "bell.slash" : "bell")
+                    }
+                    .buttonStyle(SettingsFormButtonStyle())
+                    .accessibilityIdentifier("live-tv-program-remind")
+                }
                 if let toggleFavorite {
                     Button(isFavorite ? "Remove from Favorites" : "Add to Favorites", action: toggleFavorite)
                         .buttonStyle(SettingsFormButtonStyle())
@@ -268,3 +362,4 @@ public struct LiveTVProgramDetailsView: View {
         }
     }
 }
+#endif

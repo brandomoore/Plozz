@@ -634,9 +634,9 @@ extension View {
         onSubtitleStyleChanged: @escaping (SubtitleStyle) -> Void,
         onOpenPerson: @escaping (MediaPerson, String?) -> Void,
         onOpenTitle: @escaping (MediaItem) -> Void,
-        seer: SeerService,
         cinemaActions: @escaping CinemaPreviewSession.Actions,
-        continueWatching: @escaping @MainActor () -> [MediaItem] = { [] }
+        continueWatching: @escaping @MainActor () -> [MediaItem] = { [] },
+        seer: SeerService
     ) -> some View {
         playbackPresentation(playRequest: playRequest, resumePrompt: resumePrompt, onResume: { intent, startPosition in
             let item = intent.item

@@ -150,12 +150,7 @@ public final class DefaultMediaShareRuntime: MediaShareRuntime {
         let enrichmentConfig: @Sendable () -> MetadataEnrichmentConfig = {
             enrichmentConfigCache.value()
         }
-        let tmdbKeyStore = TMDBUserKeyStore(
-            secureStore: KeychainStore(service: "com.plozz.app.household")
-        )
-        let providerConfig: @Sendable () -> MetadataProviderConfig = {
-            MetadataProviderConfig.resolved().withUserToken(tmdbKeyStore.load())
-        }
+        let providerConfig: @Sendable () -> MetadataProviderConfig = { MetadataAccessRuntime.currentConfig() }
         let coordinator = ShareCatalogCoordinator(
             artworkCacheLifecycle: artworkCacheLifecycle,
             metadataComposition: ShareMetadataComposition(

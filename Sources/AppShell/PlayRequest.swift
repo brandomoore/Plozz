@@ -55,7 +55,7 @@ struct PlaybackResumeIntent: Identifiable {
 
 struct PlayRequest: Identifiable, Equatable {
     let item: MediaItem
-    let startPosition: TimeInterval
+    private(set) var startPosition: TimeInterval
     let traceID: UUID
     let requestedAt: Date
     let playlist: VideoPlaylistPlaybackContext?

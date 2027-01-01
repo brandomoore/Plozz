@@ -23,7 +23,7 @@ final class NavigationRowFocusRequesterTests: XCTestCase {
             NavigationRailView(
                 profile: profile, entries: entries,
                 destinations: [.home] + entries.map(\.destination) + [.settings],
-                selection: .constant(.settings), isExpandedOutward: .constant(false),
+                selection: .settings, isExpandedOutward: .constant(false),
                 onOpenProfileSwitcher: {}, onSelectDestination: { _ in },
                 focusRequestToken: token,
                 opensExpanded: opening

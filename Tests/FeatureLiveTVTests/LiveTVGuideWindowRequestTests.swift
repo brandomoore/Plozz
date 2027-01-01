@@ -31,6 +31,14 @@ final class LiveTVGuideWindowRequestTests: XCTestCase {
         XCTAssertEqual(value.channelIDs, ["one", "two"])
     }
 
+    func testCombinedChannelsAskForEverySourcesListings() throws {
+        let rows = [LiveTVGuideRowID(channelID: "one"), LiveTVGuideRowID(channelID: "two")]
+        let feeds: (String) -> [String] = { $0 == "one" ? ["one", "one-b", "one-c"] : [$0] }
+        let sources = try XCTUnwrap(request(rows: rows, feeds: feeds))
+        XCTAssertEqual(sources.channelIDs, ["one", "one-b", "one-c", "two"])
+        XCTAssertNotEqual(sources, request(rows: rows), "Combining channels must load the listings they now share")
+    }
+
     func testDisabledSourcesEmptyRowsAndInvalidTimesDoNotRequestData() {
         let rows = [LiveTVGuideRowID(channelID: "one")]
         XCTAssertNil(request(rows: []))
@@ -52,7 +60,8 @@ final class LiveTVGuideWindowRequestTests: XCTestCase {
     private func request(
         rows: [LiveTVGuideRowID], anchorIndex: Int? = nil,
         enabledSourceIDs: Set<String> = ["guide"], end: Date? = nil,
-        mappings: [String: LiveTVGuideMappingOverride] = [:]
+        mappings: [String: LiveTVGuideMappingOverride] = [:],
+        feeds: (String) -> [String] = { [$0] }
     ) -> LiveTVGuideWindowRequest? {
         let imports = LiveTVImportModel(
             playlistURL: URL(string: "https://example.invalid/channels.m3u")!,
@@ -60,7 +69,8 @@ final class LiveTVGuideWindowRequestTests: XCTestCase {
         )
         return LiveTVGuideWindowRequest(
             rows: rows, anchorIndex: anchorIndex, from: start, to: end ?? start.addingTimeInterval(21_600),
-            sources: imports.guideSources, enabledSourceIDs: enabledSourceIDs, mappings: mappings
+            sources: imports.guideSources, enabledSourceIDs: enabledSourceIDs, mappings: mappings,
+            feeds: feeds
         )
     }
 }

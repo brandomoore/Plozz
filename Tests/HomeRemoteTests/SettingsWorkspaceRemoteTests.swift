@@ -3315,8 +3315,8 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         }
         let rootHidden = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in
-                let automatic = app.switches["live-tv-automatic-enabled"]
-                return !automatic.exists || !automatic.isEnabled
+                let order = app.buttons["live-tv-channel-order"]
+                return !order.exists || !order.isEnabled
             },
             object: nil
         )
@@ -3330,20 +3330,14 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(app.buttons["live-tv-add-server"].waitForExistence(timeout: 5), app.debugDescription)
         XCUIRemote.shared.press(.menu)
-        let automatic = app.switches["live-tv-automatic-enabled"]
-        try focus(automatic, in: app)
-        XCTAssertTrue(automatic.label.contains("Auto-create channels from your libraries"))
-        let automaticTitle = automatic.staticTexts["Auto-create channels from your libraries"].firstMatch
-        XCTAssertTrue(automaticTitle.exists)
-        XCTAssertLessThanOrEqual(automaticTitle.frame.height, 40,
-                                "The TV label should fit on one line without shrinking.")
-        XCTAssertTrue(app.buttons["live-tv-manage-library-channels"].label.contains("Manage channels"))
-        XCTAssertFalse(app.staticTexts["Channels made from your movies and shows."].exists)
-        capture("live-tv-automatic-action-label", in: app)
-        for identifier in [
-            "live-tv-manage-library-channels", "live-tv-start-view", "live-tv-channel-order",
-            "live-tv-guide-preferences", "live-tv-channel-visibility"
-        ] {
+        // Apple TV: My Channels, Smart Guides and Guide; no Plozz channels, opening view or guide previews.
+        XCTAssertTrue(app.buttons["live-tv-channel-order"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["live-tv-settings-set-up-my-channels"].exists)
+        for gone in ["live-tv-manage-library-channels", "live-tv-start-view", "live-tv-guide-preferences",
+                     "live-tv-channel-visibility", "live-tv-automatic-enabled"] {
+            XCTAssertFalse(app.descendants(matching: .any)[gone].exists, gone)
+        }
+        for identifier in ["live-tv-channel-filter-style", "live-tv-guide-display", "live-tv-channel-order", "live-tv-guide-update"] {
             let row = app.buttons[identifier]
             try focus(row, in: app)
             XCTAssertEqual(try assertStandardFormFocusFill(row), 74, accuracy: 1,
@@ -3362,14 +3356,11 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             )
             XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
             XCTAssertTrue(hasFocus(order), "Changing channel order must return to the root menu row.")
-            XCTAssertTrue(app.buttons["live-tv-manage-library-channels"].isEnabled)
+            XCTAssertTrue(app.buttons["live-tv-channel-filter-style"].isEnabled)
         }
-        try focus(app.buttons["live-tv-guide-preferences"], in: app)
+        try focus(app.buttons["live-tv-guide-update"], in: app)
         capture("live-tv-standard-form-controls", in: app)
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.buttons["live-tv-preview-corner"].waitForExistence(timeout: 5))
-        XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.exists)
     }
 
     func testGuidePreviewPlacementChangesOnlyOnSelection() throws {

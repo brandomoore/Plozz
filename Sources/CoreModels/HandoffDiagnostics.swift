@@ -51,8 +51,14 @@ public enum HandoffDiagnostics {
 
     public static func correlationID(_ value: String?) -> String {
         guard let value, !value.isEmpty else { return "none" }
-        return SHA256.hash(data: Data(value.utf8)).prefix(8)
-            .map { String(format: "%02x", $0) }.joined()
+        let digits = Array("0123456789abcdef".utf8)
+        var hex: [UInt8] = []
+        hex.reserveCapacity(16)
+        for byte in SHA256.hash(data: Data(value.utf8)).prefix(8) {
+            hex.append(digits[Int(byte >> 4)])
+            hex.append(digits[Int(byte & 15)])
+        }
+        return String(decoding: hex, as: UTF8.self)
     }
 
     public static func persistentPlaybackLogText() -> String {

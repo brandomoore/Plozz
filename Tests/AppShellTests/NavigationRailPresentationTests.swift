@@ -51,11 +51,21 @@ final class NavigationRailPresentationTests: XCTestCase {
         XCTAssertFalse(make(.search, opening: true).isEdgeNavigationEnabled(searchResultsHaveFocus: true))
     }
 
+    func testLiveTVHidesTheCollapsedRailAndOpensItFromTheLeadingEdge() {
+        let collapsed = make(.liveTV)
+        XCTAssertFalse(collapsed.usesPageButton)
+        XCTAssertFalse(collapsed.isRailVisible)
+        XCTAssertFalse(collapsed.isRailEnabled)
+        XCTAssertTrue(collapsed.isEdgeNavigationEnabled())
+        XCTAssertEqual(collapsed.contentInset, NavigationRailMetrics.contentInset)
+        XCTAssertTrue(make(.liveTV, opening: true).isRailVisible)
+        XCTAssertFalse(make(.liveTV, opening: true).opensExpanded)
+    }
+
     func testOtherRootDestinationsKeepPinnedNavigation() {
         var destinations: [NavigationRailDestination] = [
             .home, .watchlist, .settings, .music, .allLibraries
         ]
-        destinations.append(.liveTV)
         for destination in destinations {
             let presentation = make(destination)
             XCTAssertFalse(presentation.usesPageButton)

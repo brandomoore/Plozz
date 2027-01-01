@@ -37,7 +37,7 @@ final class LiveTVProgramSearchViewTests: XCTestCase {
         ).isEmpty)
     }
 
-    func testProgrammePublicationInvalidatesSameQueryAndChannelIDs() throws {
+    func testProgrammePublicationRefreshesSameQueryWithoutDroppingFocus() throws {
         let (model, imports, program) = try fixture()
         let previous = view(model, imports).searchRequest
         try model.replacePrograms([.init(
@@ -48,12 +48,20 @@ final class LiveTVProgramSearchViewTests: XCTestCase {
         XCTAssertEqual(current.query, previous.query)
         XCTAssertEqual(current.channelIDs, previous.channelIDs)
         XCTAssertNotEqual(current, previous)
-        XCTAssertTrue(current.filtering(
+        // A refresh preserves the focused row until the replacement search completes.
+        XCTAssertEqual(current.filtering(
+            [program], completedRequest: previous, model: model, imports: imports
+        ), [program])
+        XCTAssertTrue(current.filtering([], completedRequest: current, model: model, imports: imports).isEmpty)
+        let changedQuery = LiveTVProgramSearchView(
+            imports: imports, model: model, query: "Replacement", watch: { _ in }, showDetails: { _ in }
+        ).searchRequest
+        XCTAssertTrue(changedQuery.filtering(
             [program], completedRequest: previous, model: model, imports: imports
         ).isEmpty)
     }
 
-    func testEnabledGuideChangesInvalidateNativeResultsWithoutRemovingTheirChannel() throws {
+    func testDisablingUnrelatedGuidePreservesAuthorizedLibraryResultsDuringRefresh() throws {
         let (model, _, program) = try fixture()
         let imports = LiveTVImportModel(
             playlistURL: try XCTUnwrap(URL(string: "https://example.test/list.m3u")),
@@ -68,6 +76,10 @@ final class LiveTVProgramSearchViewTests: XCTestCase {
         XCTAssertEqual(before.channelIDs, after.channelIDs)
         XCTAssertNotEqual(before.enabledGuideIDs, after.enabledGuideIDs)
         XCTAssertNotEqual(before, after)
+        XCTAssertEqual(after.filtering(
+            [program], completedRequest: before, model: model, imports: imports
+        ), [program])
+        XCTAssertTrue(model.hideChannel(channel))
         XCTAssertTrue(after.filtering(
             [program], completedRequest: before, model: model, imports: imports
         ).isEmpty)

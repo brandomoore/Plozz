@@ -272,6 +272,7 @@ public struct PlozziOSRootView: View {
             }
             pendingWidgetTap = nil
             if ExternalPlaybackRuntime.shared.receive(url) { return }
+            if LiveTVLinkRouter.shared.handle(url: url) { return }
             if let link = MediaDeepLink.parse(url) {
                 mediaLinks.receive(link, context: mediaLinkContext)
                 updateMediaLinkPresentation()
@@ -704,6 +705,7 @@ public struct PlozziOSRootView: View {
         .environment(appModel.settings.homeVisibility)
         .environment(appModel.guidePreparation)
         .environment(appModel.liveTVAlternateAddresses)
+        .environment(appModel.liveTVExtraGuides)
         .background { PlozziOSMusicLifecycle(appModel: appModel) }
         .environment(heroTrailerController)
         .themeMusicScope(
@@ -2013,6 +2015,13 @@ struct PlozziOSTabShell: View {
         }
         .task(id: homeContentIdentity, priority: .utility) {
             await refreshNavigationLibraries()
+        }
+        .background {
+            LiveTVLinkOpenRouter {
+                guard tabDestinations.contains(.liveTV), appModel.isLiveTVProfileAuthorized else { return false }
+                selectDestination(.liveTV)
+                return true
+            }
         }
         .liveTVGuideAutoUpdate(
             accountIDs: appModel.accountsProviders.activeAccountIDs.sorted(),

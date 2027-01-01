@@ -167,7 +167,11 @@ public struct LocalLiveRewindControl: View {
         SettingsDescribedControl {
             Toggle("Local live rewind", isOn: $isOn)
         } description: {
+            #if os(tvOS)
+            Text("Keep up to 30 minutes of the channel you’re watching in temporary storage. HLS channels can only rewind as far as the provider allows.")
+            #else
             Text("Keep up to 30 minutes of the channel you’re watching in temporary storage.")
+            #endif
         }
     }
 }

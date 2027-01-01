@@ -108,7 +108,7 @@ SCENARIOS = {
         "description": "Hosted production guide with 28,000 channels across two real IPTV providers and XMLTV indexes; cold open, source switch and warm component reopen while native gap HTTP remains held. Not full app navigation or first-pixel timing.",
         "counters": ["channels", "sources", "xmltvProgrammes",
                      *[phase + stage + "Us" for phase in ("cold", "switch", "warm")
-                       for stage in ("Provider", "Index", "Preview", "Published", "Model", "Visible")]],
+                       for stage in ("Provider", "Index", "Model", "Visible")]],
     },
     "mobile-home-startup-diagnostics": {
         "suite": "ui", "platforms": ["iOS"],
@@ -504,6 +504,22 @@ SCENARIOS = {
         "counters": ["shares", "completedScans", "assets", "directoryListings", "peakListings",
                      "cachedReads", "maximumCachedReadMicroseconds", "mainActorSamples",
                      "mainActorMaxDelayMicroseconds"],
+    },
+    "xtream-private-live": {
+        "suite": "core", "explicitOnly": True, "target": "ProviderIPTVTests",
+        "test": "IPTVPrivateCorpusTests/testPerformancePrivateXtreamLive",
+        "file": "Tests/ProviderIPTVTests/IPTVPrivateCorpusTests.swift",
+        "description": "Offline private live-catalogue replay: stream/decode, cold import and 20 cached lineup reads; requires owner-only external captures.",
+        "reports": ["xtream-live-json", "xtream-live-import", "xtream-live-cached"],
+        "counters": ["channels", "records", "requests", "bytes"],
+    },
+    "m3u-public-playlists": {
+        "suite": "core", "target": "ProviderIPTVTests",
+        "test": "IPTVPublicPlaylistTests/testPerformanceFrozenPublicPlaylistParsing",
+        "file": "Tests/ProviderIPTVTests/IPTVPublicPlaylistTests.swift",
+        "description": "Parse 2,190 FAST-shaped entries (generated, or the captured lists when configured) ten times, separately as Data and a drained 16-KiB catalogue stream; no network or fixture I/O in timing.",
+        "reports": ["m3u-public-data", "m3u-public-catalog"],
+        "counters": ["records", "bytes", "playlists"],
     },
     "catalog-import": {
         "suite": "core", "target": "ProviderIPTVTests",
@@ -1680,6 +1696,9 @@ def main(argv=None):
     run.add_argument("--suite", choices=("core", "ui", "matrix", "diagnostics", "network", "all"))
     run.add_argument("--scenario", nargs="+")
     run.add_argument("--timeout", type=int, default=2400)
+    travel = commands.add_parser("guide-travel", help="Build and gate iOS guide travel on an explicit simulator.")
+    travel.add_argument("--sim-id", required=True)
+    travel.add_argument("--timeout", type=int, default=120)
     profile = commands.add_parser("profile", help="Profile native Home navigation on an owned tvOS simulator.")
     profile.add_argument("--platform", choices=("tvOS",), required=True)
     profile.add_argument("--sim-id", required=True)
@@ -1694,6 +1713,66 @@ def main(argv=None):
     if args.operation == "list":
         print(json.dumps(SCENARIOS, indent=2))
         return 0
+    if args.operation == "guide-travel":
+        if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", args.sim_id):
+            raise Failure("--sim-id must be an explicit owned simulator UUID.")
+        if not 60 <= args.timeout <= 600:
+            raise Failure("--timeout must be between 60 and 600 seconds.")
+        if Path.cwd().resolve() != ROOT:
+            raise Failure("Run from the active Plozz checkout root.")
+        if not any(key.startswith("APPLE_BUILD_LEASE_") for key in os.environ):
+            os.execv("/bin/bash", ["/bin/bash", str(ROOT / "tools/with-apple-build-lease.sh"),
+                 "plozz/guide-travel", "--", sys.executable, str(Path(__file__).resolve()),
+                 *(sys.argv[1:] if argv is None else argv)])
+        lease_fds = load_module(ROOT / "tools/run-bounded.py").inherited_lease_fds()
+        if not lease_fds or os.environ.get("APPLE_BUILD_LEASE_MODE") != "shared":
+            raise Failure("An authenticated shared build lease is required.")
+        devices = json.loads(subprocess.run(["xcrun", "simctl", "list", "devices", "-j"], cwd=ROOT,
+                                            check=True, text=True, stdout=subprocess.PIPE).stdout)
+        runtimes = json.loads(subprocess.run(["xcrun", "simctl", "list", "runtimes", "-j"], cwd=ROOT,
+                                             check=True, text=True, stdout=subprocess.PIPE).stdout)
+        _, state = simulator_info(devices, runtimes, args.sim_id, "iOS")
+        if state != "Booted":
+            raise Failure("Guide-travel requires the explicit iOS simulator to be booted; it will not boot one.")
+        derived = ROOT / ".build/performance-derived-data/guide-travel"
+        derived.mkdir(parents=True, exist_ok=True)
+        def checked(command, timeout):
+            # Children inherit the lease, as the lane's commands do: the build and project generation check it.
+            result = subprocess.run(command, cwd=ROOT, text=True, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, timeout=timeout, pass_fds=lease_fds)
+            if result.returncode:
+                raise Failure(f"Command failed ({result.returncode}): {' '.join(command)}\n{result.stdout[-6000:]}")
+            return result.stdout
+        checked(["tools/generate-project.sh"], 300)
+        checked(["xcodebuild", "-project", "Plozz.xcodeproj", "-scheme", "PlozziOSPresentationTests",
+                 "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator",
+                 "-derivedDataPath", str(derived), "-clonedSourcePackagesDirPath",
+                 str(ROOT / ".build/dd/SourcePackages"), "SWIFT_OPTIMIZATION_LEVEL=-O",
+                 "COMPILER_INDEX_STORE_ENABLE=NO", "DEVELOPMENT_TEAM=N8Z5T4AK3X", "build"], 1800)
+        app = derived / "Build/Products/Debug-iphonesimulator/PlozziOSPresentationHost.app"
+        checked(["xcrun", "simctl", "install", args.sim_id, str(app)], 300)
+        output = ROOT / ".build/performance/guide-travel.out"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text("")
+        checked(["xcrun", "simctl", "launch", "--terminate-running-process", "--stdout=" + str(output),
+                 "--stderr=/dev/null", args.sim_id, "com.thatcube.Plozz.PresentationHost", "--guide-travel",
+                 "--category-live-preview", "--category-search-guide-first", "--guide-travel-rows", "2000"], 120)
+        deadline = time.monotonic() + args.timeout
+        while time.monotonic() < deadline:
+            text = output.read_text(errors="replace")
+            if "GUIDE_TRAVEL PASS" in text or "GUIDE_TRAVEL FAIL" in text:
+                break
+            time.sleep(2)
+        else:
+            subprocess.run(["xcrun", "simctl", "terminate", args.sim_id, "com.thatcube.Plozz.PresentationHost"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            raise Failure(f"GUIDE_TRAVEL timed out; output retained at {output}")
+        subprocess.run(["xcrun", "simctl", "terminate", args.sim_id, "com.thatcube.Plozz.PresentationHost"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        return subprocess.run([sys.executable, str(ROOT / "tools/guide-travel-summary.py"), str(output),
+                               "--max-p95-ms", "17", "--max-late", "3", "--max-frame-cpu-ms", "16.67",
+                               "--zero-frame-cpu-phases", "fling,pan"],
+                              cwd=ROOT).returncode
     if args.operation == "report":
         path = args.run / "result.json" if args.run.is_dir() else args.run
         data = json.loads(path.read_text())

@@ -1,3 +1,4 @@
+#if os(iOS)
 #if canImport(UIKit)
 import CoreModels
 import CoreUI
@@ -171,7 +172,8 @@ final class UIKitGuideStationButton: UIButton {
         layer.cornerRadius = cornerRadius
 
         let channel = snapshot.channel
-        let isPlozzWordmark = channel.source == .plozz && channel.logoURL == nil
+        let effectiveLogoURL = channel.displayedLogoURL ?? channel.logoURL
+        let isPlozzWordmark = channel.source == .plozz && effectiveLogoURL == nil
         checkmarkView.isHidden = !snapshot.selectionMarked
 
         #if os(tvOS)
@@ -218,7 +220,7 @@ final class UIKitGuideStationButton: UIButton {
             wordmarkSignatureLabel.isHidden = true
             moodTintView.isHidden = true
             fallbackLabel.text = channel.name
-            configureRemoteLogo(url: channel.logoURL, prefersLight: environment.palette.isLight)
+            configureRemoteLogo(url: effectiveLogoURL, prefersLight: environment.palette.isLight)
         }
 
         #if os(tvOS)
@@ -318,7 +320,8 @@ final class UIKitGuideStationButton: UIButton {
         guard let snapshot, let environment else { return }
         let palette = environment.palette
         let usesSystem = environment.usesSystemFocus
-        let isPlozzWordmark = snapshot.channel.source == .plozz && snapshot.channel.logoURL == nil
+        let isPlozzWordmark = snapshot.channel.source == .plozz
+            && (snapshot.channel.displayedLogoURL ?? snapshot.channel.logoURL) == nil
 
         focusAccentBackdrop.backgroundColor = UIColor(palette.accent)
         focusAccentBackdrop.isHidden = !(usesSystem && isFocusedNow)
@@ -514,24 +517,16 @@ final class UIKitGuideTileButton: UIButton {
     private let focusOuterBorderLayer = CAShapeLayer()
     private let focusInnerBorderLayer = CAShapeLayer()
 
-    private static let accessibilityTimeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
     override var accessibilityValue: String? {
         get {
             guard let snapshot, let environment else { return super.accessibilityValue }
             switch kind {
             case .program(let program):
-                let formatter = Self.accessibilityTimeFormatter
-                formatter.locale = environment.locale
-                formatter.calendar = environment.calendar
-                formatter.timeZone = environment.timeZone
-                let startStr = formatter.string(from: program.start)
-                let endStr = formatter.string(from: program.end)
+                let style = Date.FormatStyle(
+                    date: .omitted, time: .shortened,
+                    locale: environment.locale, calendar: environment.calendar, timeZone: environment.timeZone)
+                let startStr = program.start.formatted(style)
+                let endStr = program.end.formatted(style)
                 return UIKitGuideLocalization.resolve("\(startStr) to \(endStr)", locale: environment.locale)
             case .gap:
                 let gap = snapshot.gapState
@@ -931,4 +926,5 @@ final class UIKitGuideTileButton: UIButton {
         }
     }
 }
+#endif
 #endif

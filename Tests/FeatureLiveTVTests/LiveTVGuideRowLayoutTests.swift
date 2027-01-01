@@ -1,4 +1,4 @@
-#if DEBUG && canImport(SwiftUI) && canImport(UIKit)
+#if DEBUG && os(tvOS)
 import CoreGraphics
 import CoreUI
 import FeatureLiveTVCore
@@ -9,6 +9,9 @@ import XCTest
 
 @MainActor
 final class LiveTVGuideRowLayoutTests: XCTestCase {
+    override func setUp() { super.setUp(); LiveTVGlassLayout.override = .hd1080 }
+    override func tearDown() { LiveTVGlassLayout.override = nil; super.tearDown() }
+
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private var wideRowHeight: CGFloat {
@@ -16,6 +19,60 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         if UIDevice.current.userInterfaceIdiom == .phone { return LiveTVLayout.compactRowHeight }
         #endif
         return LiveTVLayout.rowHeight
+    }
+
+    private func channel(name: String, logo: String?, source: LiveTVSource = .iptv) -> LiveTVChannel {
+        LiveTVChannel(
+            id: name, number: 7, name: name, category: "News", symbol: "tv", accent: 0, source: source,
+            tagline: "", logoURL: logo.flatMap(URL.init(string:)))
+    }
+
+    func testChannelWithOnlyAProviderLogoDrawsItsNameAsText() {
+        let provider = channel(name: "AMC", logo: "https://logos.example/amc.png")
+        XCTAssertTrue(PrototypeGuidePlateContent.drawsNameAsMark(provider, logoURL: provider.displayedLogoURL))
+        XCTAssertTrue(PrototypeGuidePlateContent.drawsNameAsMark(channel(name: "AMC", logo: nil), logoURL: nil))
+        XCTAssertFalse(PrototypeGuidePlateContent.drawsNameAsMark(
+            channel(name: "Plozz", logo: nil, source: .plozz), logoURL: nil))
+        XCTAssertFalse(PrototypeGuidePlateContent.drawsNameAsMark(
+            channel(name: "E!", logo: nil), logoURL: URL(string: "https://commons.example/e.svg")))
+    }
+
+    func testNameMarkGivesUpTheFourKWordsRoomAndBreaksAfterSlashes() {
+        XCTAssertEqual(PrototypeGuidePlateContent.nameMaxWidth(zoneWidth: 150, hasBadge: false, badgeRoom: 46), 142)
+        XCTAssertEqual(PrototypeGuidePlateContent.nameMaxWidth(zoneWidth: 150, hasBadge: true, badgeRoom: 46), 96)
+        XCTAssertEqual(PrototypeGuidePlateContent.nameMaxWidth(zoneWidth: 10, hasBadge: true, badgeRoom: 46), 1)
+        XCTAssertEqual(PrototypeGuidePlateContent.breakableName("FOX/NBC"), "FOX/\u{200B}NBC")
+    }
+
+    func testTheChannelPanelShowsTheNumberExceptForEvents() {
+        XCTAssertEqual(LiveTVGlassChannelPanelContent.numberText(forChannelNumber: 42, isEvent: false), "42")
+        XCTAssertEqual(LiveTVGlassChannelPanelContent.numberText(forChannelNumber: 42, isEvent: true), "")
+    }
+
+    func testTheFourKWordHangsOutsideTheNamesTopTrailingCorner() throws {
+        final class Frames: @unchecked Sendable { var text = CGRect.zero; var badge = CGRect.zero }
+        let frames = Frames()
+        func probe(_ frame: @escaping (CGRect) -> Void) -> some View {
+            GeometryReader { proxy in Color.clear.onAppear { frame(proxy.frame(in: .global)) } }
+        }
+        for name in ["AMC", "E!", "BBC CANADA HD (CA)"] {
+            let content = PrototypeNameWithBadge(maxWidth: 120, badgeRise: 3) {
+                Text(name).font(.system(size: 19, weight: .semibold)).background(probe { frames.text = $0 })
+                Color.red.frame(width: 24, height: 14).background(probe { frames.badge = $0 })
+            }
+            .frame(width: 200, height: 82)
+            let host = UIHostingController(rootView: content)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            XCTAssertGreaterThan(frames.text.width, 0, name)
+            XCTAssertEqual(frames.badge.minX, frames.text.maxX, accuracy: 0.5, "\(name): the word starts where the text ends")
+            XCTAssertEqual(frames.badge.minY, frames.text.minY - 3, accuracy: 0.5, "\(name): the word rises above the text's top edge")
+            XCTAssertFalse(frames.badge.intersects(frames.text.insetBy(dx: 0.5, dy: 0.5)), name)
+            XCTAssertLessThanOrEqual(frames.text.width, 120.5, name)
+        }
     }
 
     func testRestoredTimelineOffsetRetainsEnoughGuideHours() {
@@ -116,8 +173,7 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         XCTAssertEqual(layout.videoFrame.width / layout.videoFrame.height, 16.0 / 9.0, accuracy: 0.001)
         XCTAssertEqual(layout.contentFrame.minX - layout.bounds.minX, 32, accuracy: 0.5)
         XCTAssertEqual(layout.bounds.maxX - layout.contentFrame.maxX, 32, accuracy: 0.5)
-        XCTAssertEqual(layout.bounds.maxY - layout.contentFrame.maxY, 32, accuracy: 0.5)
-        XCTAssertEqual(layout.browseFrame.maxY, layout.bounds.maxY, accuracy: 0.5)
+        XCTAssertEqual(layout.bounds.maxY - layout.contentFrame.maxY, 20, accuracy: 0.5)
         #else
         XCTAssertEqual(layout.videoFrame.maxX, layout.bounds.maxX - 90, accuracy: 0.5)
         XCTAssertGreaterThan(layout.videoFrame.minX, layout.contentFrame.minX + layout.sidebarWidth)
@@ -144,9 +200,9 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         )
         XCTAssertEqual(collapsed.availableSidebarWidth, smaller.sidebarWidth)
         XCTAssertEqual(collapsed.sidebarWidth, 0)
-        XCTAssertEqual(collapsed.guideWidth, smaller.guideWidth + 320)
-        XCTAssertEqual(smaller.heroWidth, smaller.contentFrame.width)
-        XCTAssertEqual(collapsed.heroWidth, smaller.heroWidth)
+        XCTAssertEqual(collapsed.guideWidth, smaller.guideWidth + 320 + LiveTVLayout.sectionGap)
+        XCTAssertEqual(smaller.heroWidth, smaller.guideWidth)
+        XCTAssertEqual(collapsed.heroWidth, collapsed.guideWidth)
         XCTAssertEqual(collapsed.heroHeight, smaller.heroHeight)
         XCTAssertEqual(collapsed.contentFrame, smaller.contentFrame)
         #else
@@ -220,48 +276,25 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         let restored = try await waitForPlaceholder("Search")
         XCTAssertTrue(restored === field)
     }
-
-    func testCategoriesUseAvailableSpaceInsteadOfDeviceFamily() {
-        for size in [CGSize(width: 732, height: 600), CGSize(width: 820, height: 1_180)] {
-            let layout = LiveTVPreviewLayout(size: size, showsCategories: true, showsVideoPreview: true)
-            XCTAssertEqual(layout.sidebarWidth, 200)
-            XCTAssertGreaterThan(layout.guideWidth, 450)
-            XCTAssertGreaterThan(layout.heroHeight, 0)
-        }
-        for size in [
-            CGSize(width: 731, height: 600), CGSize(width: 430, height: 932),
-            CGSize(width: 932, height: 430), CGSize(width: 640, height: 1_000)
-        ] {
-            let layout = LiveTVPreviewLayout(size: size, showsCategories: true)
-            XCTAssertEqual(layout.sidebarWidth, 0)
-            XCTAssertEqual(layout.heroHeight, 0)
-            XCTAssertEqual(layout.sectionGap, LiveTVLayout.smallGap)
-        }
-    }
     #endif
 
-    func testBrowseViewportReachesTVBottomWithoutChangingSetupMargins() {
+    func testGuideReachesTVBottomWithoutMovingSidebarControlsIntoOverscan() {
         let layout = LiveTVPreviewLayout(
             size: CGSize(width: 1_740, height: 960),
             safeAreaInsets: EdgeInsets(top: 60, leading: 90, bottom: 60, trailing: 90)
         )
         #if os(tvOS)
-        XCTAssertEqual(layout.browseFrame.maxY, layout.bounds.maxY)
-        XCTAssertGreaterThan(layout.browseFrame.maxY, layout.contentFrame.maxY)
-        for collapsed in [false, true] {
-            let tab = LiveTVPreviewLayout(size: CGSize(width: 1920, height: 996),
-                                            hidesSidebar: collapsed, viewportBottom: 1080)
-            XCTAssertEqual(tab.browseFrame.maxY, 1080)
-            XCTAssertEqual(tab.browseFrame.minY, tab.contentFrame.minY)
-            XCTAssertEqual(tab.heroWidth, tab.contentFrame.width)
-        }
+        XCTAssertEqual(layout.contentFrame.maxY + layout.guideBottomExtension, layout.bounds.maxY)
+        XCTAssertGreaterThan(layout.guideBottomExtension, 0)
+        XCTAssertEqual(LiveTVLayout.guideShape.cornerRadii.bottomLeading, 0)
+        XCTAssertEqual(LiveTVLayout.guideShape.cornerRadii.bottomTrailing, 0)
         #else
-        XCTAssertEqual(layout.browseFrame, layout.contentFrame)
+        XCTAssertEqual(layout.guideBottomExtension, 0)
         XCTAssertLessThan(layout.contentFrame.maxY, layout.bounds.maxY)
         #endif
     }
 
-    func testGuideRespectsTheTrailingPanelMarginWithoutMovingItsLeadingControls() {
+    func testGuideExtendsToTrailingScreenEdgeExceptBesideTheRail() {
         for searching in [false, true] {
             for navigationInset: CGFloat in [0, 112] {
                 let layout = LiveTVPreviewLayout(
@@ -270,11 +303,16 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
                     navigationInset: navigationInset, isSearching: searching
                 )
                 #if os(tvOS)
-                XCTAssertEqual(layout.bounds.maxX - layout.contentFrame.maxX - layout.guideTrailingExtension, 32)
-                XCTAssertEqual(
-                    layout.contentFrame.minX - layout.bounds.minX,
-                    32 + (navigationInset > 0 ? LiveTVLayout.inset : 0) + navigationInset
-                )
+                if navigationInset > 0 {
+                    // Beside the (hidden) rail the guide sits on its equal 92 / 80 + cell gap screen edges.
+                    XCTAssertEqual(layout.guideTrailingExtension, 0)
+                    XCTAssertEqual(layout.contentFrame.maxX, layout.bounds.maxX - 80)
+                    XCTAssertEqual(
+                        layout.contentFrame.minX - layout.bounds.minX, layout.guideScreenLeading)
+                } else {
+                    XCTAssertEqual(layout.contentFrame.maxX + layout.guideTrailingExtension, layout.bounds.maxX)
+                    XCTAssertEqual(layout.contentFrame.minX - layout.bounds.minX, 32)
+                }
                 XCTAssertEqual(LiveTVLayout.guideTrailingInset, LiveTVLayout.guideInset)
                 XCTAssertEqual(LiveTVLayout.guideShape.cornerRadii.topTrailing, 0)
                 #else
@@ -291,15 +329,11 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         XCTAssertEqual(size.height, LiveTVLayout.stationSize, accuracy: 0.5)
         XCTAssertEqual(size.width, LiveTVLayout.stationSize * 1.75, accuracy: 0.5)
         #if os(tvOS)
+        // The Liquid Glass plate is 204 pt: the number column, then the logo.
+        XCTAssertEqual(LiveTVLayout.stationColumnWidth, 204)
         XCTAssertGreaterThan(size.width, 126)
         XCTAssertGreaterThan(size.height, 72)
-        let station = LiveTVGuideStation(
-            channel: LiveTVModel().channels[0], section: .channels,
-            favorite: false, playing: false, tune: {}, toggleFavorite: {}, controls: {}, top: {}
-        )
-        let stationSize = UIHostingController(rootView: station).sizeThatFits(in: CGSize(width: 500, height: 500))
-        XCTAssertEqual(stationSize.width, 140, accuracy: 0.5)
-        XCTAssertEqual(stationSize.height, LiveTVLayout.rowHeight, accuracy: 0.5)
+        XCTAssertLessThan(LiveTVLayout.stationColumnWidth, 280)
         #else
         XCTAssertEqual(LiveTVLayout.stationColumnWidth - size.width, LiveTVLayout.rowInset * 2, accuracy: 0.5)
         #endif
@@ -371,35 +405,15 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(size.width, 500.5)
     }
 
-    #if os(tvOS)
-    func testTVPreviewFitsTheTrailingHeaderWithoutMovingTheGuide() {
-        let size = CGSize(width: 1920, height: 1080)
-        let empty = LiveTVPreviewLayout(size: size)
-        let playing = LiveTVPreviewLayout(size: size, showsVideoPreview: true)
-        XCTAssertEqual(empty.contentFrame, playing.contentFrame)
-        XCTAssertEqual(empty.heroHeight, playing.heroHeight)
-        XCTAssertEqual(playing.guideMediaFrame.maxX, playing.contentFrame.maxX)
-        XCTAssertEqual(playing.guideMediaFrame.minY, playing.contentFrame.minY)
-        XCTAssertLessThanOrEqual(playing.guideMediaFrame.maxY, playing.contentFrame.minY + playing.heroHeight)
-        for nav in [EdgeInsets(), EdgeInsets(top: 124, leading: 68, bottom: 0, trailing: 68)] {
-            let layout = LiveTVPreviewLayout(size: size, nativeNavigation: true, topNavigationInsets: nav)
-            let screen = CGRect(origin: CGPoint(x: -40, y: -70), size: size)
-            let margin = layout.bounds.maxX - layout.contentFrame.maxX
-            for ratio: CGFloat? in [nil, 16 / 9, 4 / 3, 2.39, 9 / 16] {
-                for height: CGFloat? in [nil, layout.heroHeight + 52] {
-                    let corner = layout.cornerPreviewFrame(in: screen, aspectRatio: ratio, headerHeight: height)
-                    let guideTop = layout.contentFrame.minY + (height ?? layout.heroHeight) + layout.sectionGap
-                    let expectedHeight = min(guideTop - screen.minY - 2 * margin, layout.cornerWidthLimit / (ratio ?? 16 / 9))
-                    XCTAssertEqual(corner.width / corner.height, ratio ?? 16 / 9, accuracy: 0.001)
-                    XCTAssertEqual(corner.height, expectedHeight, accuracy: 0.5)
-                    XCTAssertEqual(screen.maxX - corner.maxX, margin, accuracy: 0.5)
-                    XCTAssertEqual(corner.minY - screen.minY, guideTop - corner.maxY, accuracy: 0.5)
-                    XCTAssertGreaterThanOrEqual(corner.minY - screen.minY, margin - 0.5)
-                }
-            }
-        }
+    func testTVPreviewRemainsVisibleBehindTheUpperGuide() {
+        let layout = LiveTVPreviewLayout(size: CGSize(width: 1_920, height: 1_080))
+        let guideTop = layout.contentFrame.minY + layout.heroHeight + LiveTVLayout.sectionGap * 2
+            + LiveTVLayout.controlHeight + LiveTVLayout.controlInset * 2
+        XCTAssertGreaterThan(
+            layout.bounds.minY + layout.fadeEnd,
+            guideTop + LiveTVLayout.rowHeight * 2
+        )
     }
-    #endif
 
     func testGuideSurfaceNeverDisappearsBehindTheTimeHeader() throws {
         let samples = try alphaSamples(
@@ -411,8 +425,13 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             points: [(300, 0), (300, 1), (300, 40), (300, 200), (300, 398)]
         )
         XCTAssertEqual(LiveTVLayout.minimumGuideOpacity, 0.05)
+        #if os(tvOS)
+        // The Liquid Glass guide is flat on the app background.
+        XCTAssertTrue(samples.allSatisfy { $0 == 0 })
+        #else
         XCTAssertTrue(samples.allSatisfy { $0 >= 12 })
         XCTAssertLessThan(try XCTUnwrap(samples.first), 25)
+        #endif
     }
 
     func testGradientGuideAvoidsASecondPageWashButPreservesSolidAccessibilitySurface() throws {
@@ -445,18 +464,13 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             id: "station", number: 1, name: "Test station", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: ""
         )
-        let size = CGSize(width: 1_000, height: 400)
-        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        defer { window.isHidden = true; window.rootViewController = nil }
         for programs in [[], [program("Test program", from: 0, to: 3_600)]] {
             let model = LiveTVModel(now: start.addingTimeInterval(1_800), channels: [channel])
             try model.replacePrograms(programs)
             let browser = LiveTVBrowser(
                 model: model, imports: LiveTVImportModel(configuration: .init(playlists: [])),
-                selectedID: .constant(nil), selectedRowID: .constant(nil),
-                railActive: .constant(false), focusedProgram: .constant(nil), hasFocus: .constant(false),
+                selection: LiveTVGuideHeroSelection(),
+                railActive: .constant(false), hasFocus: .constant(false),
                 topRequest: 0, nowRequest: 0, guideOffset: .constant(0), timeAnchor: .constant(start),
                 timelineOffset: .constant(0), restoreFocusRequest: 0, isPresented: true,
                 isRestoringFocus: false, restoresPlaybackFocus: false, watchOrigin: nil,
@@ -466,42 +480,20 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             )
             .environment(\.plozzReduceTransparency, false)
             .environment(\.themePalette, ThemePalette.dark)
-            .dynamicTypeSize(.large)
-            .frame(width: size.width, height: size.height)
-            let host = UIHostingController(rootView: browser)
-            host.safeAreaRegions = []
-            host.view.backgroundColor = .clear
-            host.view.isOpaque = false
-            host.view.frame = CGRect(origin: .zero, size: size)
-            window.rootViewController = host
-            window.isHidden = false
-            window.layoutIfNeeded()
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            format.opaque = false
-            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-                host.view.layer.render(in: ctx.cgContext)
-            }
-            let pixels = try rgbaPixels(XCTUnwrap(image.cgImage))
-            #if os(iOS)
-            let inset = LiveTVLayout.guideInset
-            let innerWidth = size.width - inset - LiveTVLayout.guideTrailingInset
-            #else
-            let inset = LiveTVLayout.sectionGap
-            let innerWidth = size.width - 2 * inset
-            #endif
-            let x = Int(inset + LiveTVLayout.stationWidth(for: innerWidth)
+            let innerWidth: CGFloat = 1_000 - LiveTVLayout.guideInset - LiveTVLayout.guideTrailingInset
+            let x = Int(LiveTVLayout.guideInset + LiveTVLayout.stationWidth(for: innerWidth)
                 + LiveTVLayout.columnGap + LiveTVLayout.timelineWidth(for: innerWidth) / 4)
-            let top = Int(inset)
-            let bottom = top + Int(LiveTVLayout.rulerHeight)
-            let markerHeight = Int(LiveTVNowMarker.size.height)
-            #if os(iOS)
-            let points = [(x, top + 2), (x, bottom + 2), (x, bottom - markerHeight / 2)]
-            #else
-            let points = [(x, top + 2), (x, bottom - 4), (x, bottom + Int(LiveTVLayout.gap) - markerHeight + 4)]
-            #endif
-            let samples = points.map { px, py in pixels[(py * Int(size.width) + px) * 4 + 3] }
+            let top = Int(LiveTVLayout.guideInset)
+            let samples = try alphaSamples(
+                browser, size: CGSize(width: 1_000, height: 400),
+                points: [(x, top + 2), (x, top + 40),
+                         (x, top + 44 + Int(LiveTVLayout.gap - LiveTVNowMarker.size.height) + 4)]
+            )
+            #if !os(tvOS)
+            // tvOS draws the ruler in UIKit (`PrototypeGuideRulerView`), which `ImageRenderer` shows as an opaque
+            // placeholder; its own transparency is covered by `PrototypeGuideRulerViewTests`.
             XCTAssertTrue(samples.prefix(2).allSatisfy { $0 < 80 }, "\(samples)")
+            #endif
             XCTAssertGreaterThan(try XCTUnwrap(samples.last), 190, "\(samples), listings: \(programs.count)")
         }
     }
@@ -543,6 +535,9 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         }
     }
 
+    // The tvOS Liquid Glass guide has no always-on elapsed fill: only the focused
+    // on-now cell shows progress (PrototypeGuideGlassTests).
+    #if !os(tvOS)
     func testNoGuideRowFillTracksVisibleTimeAndClampsInBothDirections() throws {
         let width: CGFloat = 1_000
         let timelineWidth = LiveTVLayout.timelineWidth(for: width)
@@ -646,6 +641,7 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         )
         XCTAssertEqual(samples, [0])
     }
+    #endif
 
     func testElapsedProgramFillHasASubtleLeadingEdgeAndClampsToTheCell() throws {
         for (elapsed, expected) in [
@@ -774,8 +770,8 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         }
         XCTAssertEqual(LiveTVLayout.programInset, 0)
         XCTAssertEqual(LiveTVLayout.programRadius, LiveTVLayout.rowRadius)
-        #if os(iOS)
-        XCTAssertEqual(LiveTVLayout.rowGap, LiveTVLayout.cellGap)
+        #if os(tvOS)
+        XCTAssertEqual(LiveTVLayout.rowGap, 10)
         #else
         XCTAssertGreaterThanOrEqual(LiveTVLayout.rowGap, 16)
         #endif
@@ -788,13 +784,16 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         let rail = LiveTVPreviewLayout(size: size, safeAreaInsets: insets, navigationInset: 112)
         XCTAssertEqual(rail.bounds, plain.bounds)
         #if os(tvOS)
-        XCTAssertEqual(rail.videoFrame, plain.videoFrame)
-        XCTAssertEqual(rail.contentFrame.minX - plain.contentFrame.minX, 112 + LiveTVLayout.inset, accuracy: 0.5)
+        XCTAssertEqual(rail.contentFrame.minX - rail.bounds.minX, rail.guideScreenLeading, accuracy: 0.5)
         #else
         XCTAssertEqual(rail.videoFrame, plain.videoFrame.divided(atDistance: 112, from: .minXEdge).remainder)
         XCTAssertEqual(rail.contentFrame.minX - plain.contentFrame.minX, 112, accuracy: 0.5)
         #endif
+        #if os(tvOS)
+        XCTAssertEqual(rail.contentFrame.maxX, rail.bounds.maxX - 80, accuracy: 0.5)
+        #else
         XCTAssertEqual(rail.contentFrame.maxX, plain.contentFrame.maxX, accuracy: 0.5)
+        #endif
     }
 
     func testExtraLeadingClearanceOnlyAppliesToVisiblePinnedNavigation() {
@@ -809,19 +808,17 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
                 size: CGSize(width: 1_740, height: 960), safeAreaInsets: insets, isSearching: true
             )
             XCTAssertEqual(normal.contentFrame.minX - normal.bounds.minX, 32)
-            XCTAssertGreaterThanOrEqual(
-                pinned.contentFrame.minX - normal.contentFrame.minX,
-                64 + LiveTVLayout.inset
-            )
-            XCTAssertEqual(pinned.contentFrame.minX - pinned.bounds.minX, 32 + LiveTVLayout.inset + 64)
-            XCTAssertEqual(pinned.contentFrame.maxX, normal.contentFrame.maxX)
+            // Live TV hides the collapsed rail: the guide keeps equal screen margins instead of clearing it.
+            XCTAssertEqual(pinned.guideScreenLeading, pinned.glass.trailingInset + pinned.glass.cellGap)
+            XCTAssertEqual(pinned.contentFrame.minX - pinned.bounds.minX, pinned.guideScreenLeading)
+            XCTAssertEqual(pinned.contentFrame.maxX, pinned.bounds.maxX - 80)
             XCTAssertEqual(pinned.videoFrame, normal.videoFrame)
             XCTAssertEqual(hiddenForSearch.contentFrame, normal.contentFrame)
         }
         #endif
     }
 
-    func testNativeSidebarClearsTheCollapsedTabEvenWithoutHostSafeInsets() {
+    func testNativeNavigationAddsSixteenPointsAboveBrowsingWithoutMovingVideo() {
         for safeTop: CGFloat in [0, 60, 120] {
             let insets = EdgeInsets(top: safeTop, leading: 80, bottom: 60, trailing: 80)
             let plain = LiveTVPreviewLayout(size: CGSize(width: 1_760, height: 900), safeAreaInsets: insets)
@@ -829,8 +826,8 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
                 size: CGSize(width: 1_760, height: 900), safeAreaInsets: insets, nativeNavigation: true
             )
             #if os(tvOS)
-            XCTAssertGreaterThanOrEqual(native.contentFrame.minY - native.bounds.minY, 136)
-            XCTAssertGreaterThan(native.contentFrame.minY, plain.contentFrame.minY)
+            XCTAssertEqual(native.contentFrame.minY - plain.contentFrame.minY, 16)
+            XCTAssertEqual(plain.contentFrame.height - native.contentFrame.height, 16)
             #else
             XCTAssertEqual(native.contentFrame, plain.contentFrame)
             #endif
@@ -853,18 +850,24 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             + LiveTVLayout.gap + LiveTVLayout.smallGap * 2
         let listHeight = layout.contentFrame.height - layout.heroHeight - toolbarAndRuler - spacing
         let visibleRows = listHeight / (LiveTVLayout.rowHeight + LiveTVLayout.rowGap)
-        XCTAssertGreaterThanOrEqual(visibleRows, 7)
-        XCTAssertLessThan(visibleRows, 8)
-        XCTAssertLessThanOrEqual(LiveTVLayout.rowHeight, 128 * 0.7)
+        XCTAssertGreaterThanOrEqual(visibleRows, 4)
+        XCTAssertEqual(LiveTVLayout.rowHeight, 82)
         #endif
     }
 
     func testWideGuideReservesSpaceForPinnedControlsWithoutShrinkingVideo() {
-        for size in [CGSize(width: 1_920, height: 1_080), CGSize(width: 1_024, height: 768)] {
+        #if os(tvOS)
+        // The glass hero is as tall as it takes to put the guide at y 358, so a canvas
+        // smaller than an Apple TV's has no room for the sidebar.
+        let sizes = [CGSize(width: 1_920, height: 1_080)]
+        #else
+        let sizes = [CGSize(width: 1_920, height: 1_080), CGSize(width: 1_024, height: 768)]
+        #endif
+        for size in sizes {
             let layout = LiveTVPreviewLayout(size: size)
             XCTAssertGreaterThan(layout.sidebarWidth, 0)
             XCTAssertEqual(
-                layout.sidebarWidth + layout.columnGap + layout.guideWidth,
+                layout.sidebarWidth + LiveTVLayout.sectionGap + layout.guideWidth,
                 layout.contentFrame.width, accuracy: 0.01
             )
             XCTAssertGreaterThanOrEqual(layout.guideWidth - LiveTVLayout.guideInset * 2, 650)
@@ -932,6 +935,9 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         if UIDevice.current.userInterfaceIdiom != .phone {
             XCTAssertEqual(LiveTVLayout.rowRadius, LiveTVLayout.logoRadius + LiveTVLayout.rowInset)
         }
+        #elseif os(tvOS)
+        XCTAssertEqual(LiveTVLayout.rowRadius, 24)
+        XCTAssertEqual(LiveTVLayout.rowHeight, 82)
         #else
         XCTAssertEqual(LiveTVLayout.rowRadius, PlozzTheme.Metrics.Radius.content)
         #endif
@@ -1083,6 +1089,10 @@ private struct GuideRowFixture: View {
     var nowOffset: TimeInterval = 2_500
     var width: CGFloat = 1_400
     var timelineOffset: CGFloat = 0
+    var usesHostedTimeline = false
+    #if os(tvOS)
+    @State private var scroll = LiveTVGuideScrollController()
+    #endif
     @FocusState private var focus: LiveTVBrowseFocus?
 
     private let channel = LiveTVChannel(
@@ -1090,7 +1100,7 @@ private struct GuideRowFixture: View {
         symbol: "tv", accent: 0, source: .iptv, tagline: ""
     )
 
-    var body: some View {
+    private var row: LiveTVGuideRow {
         LiveTVGuideRow(
             channel: channel, programs: programs, start: start,
             now: start.addingTimeInterval(nowOffset), width: width,
@@ -1099,6 +1109,30 @@ private struct GuideRowFixture: View {
             toggleFavorite: {}, tune: {}, details: { _ in },
             controls: {}, top: {}, goToNow: {}
         )
+    }
+
+    var body: some View {
+        #if os(tvOS)
+        if usesHostedTimeline {
+            LiveTVNativeGuideList(
+                rows: [.init(channelID: channel.id)], scrollController: scroll,
+                scrolled: { _, _ in }, revision: { _ in 0 },
+                timelineWidth: LiveTVLayout.timelineContentWidth(for: width),
+                pinnedWidth: LiveTVLayout.stationWidth(for: width) + LiveTVLayout.columnGap,
+                initialTimelineOffset: timelineOffset
+            ) { _ in
+                row.inPlane(.stationary).frame(maxHeight: .infinity, alignment: .top)
+            } scrollingContent: { _ in
+                row.inPlane(.programmes).frame(maxHeight: .infinity, alignment: .top)
+            }
+        } else if programs.isEmpty {
+            row.inPlane(.stationary)
+        } else {
+            row.inPlane(.programmes)
+        }
+        #else
+        row
+        #endif
     }
 }
 

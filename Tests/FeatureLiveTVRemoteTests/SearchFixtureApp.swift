@@ -38,11 +38,10 @@ struct SearchFixtureApp: App {
 struct SearchFixture: View {
     @State private var model: LiveTVModel
     @State private var imports = LiveTVImportModel()
-    @State private var selectedID: String?
-    @State private var selectedRow: LiveTVGuideRowID?
+    @State private var selection: LiveTVGuideHeroSelection
+    private var selectedID: String? { selection.channelID }
     @State private var railActive = true
     @State private var hasFocus = false
-    @State private var focusedProgram: LiveTVProgram?
     @State private var guideOffset: TimeInterval = 0
     @State private var timeAnchor = Date(timeIntervalSince1970: 1_800_000_000)
     @State private var timelineOffset: CGFloat = 0
@@ -69,8 +68,8 @@ struct SearchFixture: View {
         }
         if arguments.contains("--filtered") { model.query = "Channel 2" }
         _model = State(initialValue: model)
-        _selectedID = State(initialValue: model.guideChannels.first?.channel.id)
-        _selectedRow = State(initialValue: model.guideChannels.first?.id)
+        _selection = State(initialValue: LiveTVGuideHeroSelection(
+            channelID: model.guideChannels.first?.channel.id, rowID: model.guideChannels.first?.id))
     }
 
     var body: some View {
@@ -96,8 +95,8 @@ struct SearchFixture: View {
                 .accessibilityIdentifier("selection-probe")
             LiveTVBrowser(
                 model: model, imports: imports,
-                selectedID: $selectedID, selectedRowID: $selectedRow,
-                railActive: $railActive, focusedProgram: $focusedProgram,
+                selection: selection,
+                railActive: $railActive,
                 hasFocus: $hasFocus, topRequest: 0, nowRequest: 0,
                 guideOffset: $guideOffset, timeAnchor: $timeAnchor,
                 timelineOffset: $timelineOffset,

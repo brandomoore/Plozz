@@ -506,9 +506,36 @@ final class LibraryLiveChannelEngineTests: XCTestCase {
         await fixture.adapter.drainTransport()
     }
 
+    func testFastJoinAllowsStreamAudioBeforeTheFirstVideoFrame() async throws {
+        let fixture = try UniversalLiveFixture()
+        fixture.decoder.providesFirstFrame = false
+        try await fixture.adapter.loadChannel(streamA)
+        XCTAssertFalse(fixture.adapter.liveSnapshot.firstFrameReady)
+        XCTAssertEqual(fixture.decoder.outputPolicies.last?.isAudible, true)
+        fixture.adapter.stop()
+        await fixture.adapter.drainTransport()
+    }
+
+    /// The player reads these through the adapter to retry a channel whose video never decodes.
+    func testSoftwareDecodeRetryReachesTheDecoder() async throws {
+        let fixture = try UniversalLiveFixture()
+        fixture.decoder.liveVideoCodecName = "avc1"
+        XCTAssertNil(fixture.adapter.liveVideoCodecName)
+        XCTAssertTrue(fixture.adapter.supportsLiveSoftwareDecode)
+        fixture.adapter.liveDecodeHint = .software
+        XCTAssertEqual(fixture.decoder.liveDecodeHint, .software)
+        try await fixture.adapter.loadChannel(streamA)
+        XCTAssertEqual(fixture.adapter.liveVideoCodecName, "avc1")
+        XCTAssertEqual(fixture.adapter.liveDecodeHint, .software)
+        fixture.adapter.stop()
+        await fixture.adapter.drainTransport()
+        XCTAssertNil(fixture.adapter.liveVideoCodecName)
+    }
+
     func testConfirmedAudioOnlyOutputDoesNotWaitForAVideoFrame() async throws {
         let fixture = try UniversalLiveFixture()
         fixture.decoder.providesFirstFrame = false
+        fixture.adapter.configureLiveOutput(.init(isAudible: true, allowsFastJoin: false))
         try await fixture.adapter.loadChannel(streamA)
         XCTAssertEqual(fixture.decoder.outputPolicies.last?.isAudible, false)
         fixture.decoder.isAudioOnlyPlaybackReady = true
@@ -1089,6 +1116,9 @@ private final class UniversalLiveGate {
 private final class UniversalLiveDecoder: LiveChannelEngine {
     var onLiveOutputReadinessChanged: (@MainActor () -> Void)?
     var isAudioOnlyPlaybackReady = false
+    var liveVideoCodecName: String?
+    var supportsLiveSoftwareDecode = true
+    var liveDecodeHint: LiveChannelDecodeHint = .automatic
     var liveStartupBuffer: LivePlaybackBuffer = .automatic
     var status: VideoEngineStatus = .idle
     var isPaused = false

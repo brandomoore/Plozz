@@ -9,6 +9,7 @@ import FeatureSyncSetup
 import FeatureSyncCloud
 import FeatureWatchlistCore
 import FeatureLiveTVCore
+import SchedulesDirectService
 import SeerService
 
 // MARK: - CloudSyncUIModel
@@ -124,6 +125,10 @@ extension AppState {
         channels.append(Self.makeLiveTVSourceSyncChannel(
             bridge: appState.liveTVPortableSync?.sourceSync,
             stateFileURL: syncDir.appendingPathComponent("cloud-live-tv-sources-v1.sealed")
+        ))
+        channels.append(LiveTVChannelLogoRuntime.syncChannel(
+            stateFileURL: syncDir.appendingPathComponent("cloud-live-tv-logos-v1.json"),
+            publish: { [weak appState] in Task { await appState?.cloudSync?.publishLocalChanges() } }
         ))
         appState.observeLiveTVPortableSync()
         channels.append(DroppedShowSyncChannel.make(
@@ -666,6 +671,12 @@ extension AppState {
     func removeMediaAliases(forProfileID profileID: String) {
         removeLiveTVPortableProfile(profileID)
         removeUniversalWatchlist(forProfileID: profileID)
+        let namespace = profileID == profilesModel.rootNamespaceOwnerID ? nil : profileID
+        LiveTVFavoriteFilterStore.purge(namespace: namespace)
+        LiveTVLineupStore.purge(namespace: namespace)
+        LiveTVViewSettingsStore.purge(namespace: namespace)
+        let guideAccount = SchedulesDirectService.standard(namespace: namespace)
+        Task { await guideAccount.purgeProfile() }
         Task { @MainActor [weak self] in
             guard let self else { return }
             do {

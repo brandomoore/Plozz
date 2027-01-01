@@ -68,7 +68,10 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
                 isExpanded: input.isExpanded, usesNativeFullscreen: true, isActive: input.isPlaybackActive,
                 onReturnToGuide: input.returnToGuide, onPlaybackStarted: input.playbackStarted,
                 reportingID: input.reportingID, onPlaybackUpdate: input.playbackUpdate,
-                onPlaybackFailed: input.playbackFailed, outputGroup: group, outputID: input.paneID,
+                onPlaybackFailed: input.playbackFailed, onPresentedFrameChange: { shown in
+                    input.presentedFrameChanged(shown)
+                    probe.playingID = shown ? input.reportingID : nil
+                }, outputGroup: group, outputID: input.paneID,
                 isAudible: false, countsAsWatching: input.countsAsWatching, displayTransitionSettings: { settings },
                 isAuthorized: input.isAuthorized))
         })
@@ -76,7 +79,17 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
         let deadline = ContinuousClock.now + .seconds(30)
-        while probe.playingID == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
+        // Focus never starts a picture. Establish a playing guide via Watch and Back first.
+        try await probe.watchFixture(until: deadline)
+        while (probe.input?.isExpanded != true || host.presentedViewController == nil || probe.playingID == nil),
+              ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
+        let firstWatch = try XCTUnwrap(probe.input)
+        XCTAssertTrue(firstWatch.isExpanded)
+        firstWatch.returnToGuide()
+        while (probe.input?.isExpanded != false || host.presentedViewController != nil),
+              ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertNil(host.presentedViewController)
+        XCTAssertEqual(probe.input?.reportingID, firstWatch.reportingID)
         let preview = try XCTUnwrap(probe.input)
         XCTAssertEqual(probe.playingID, preview.reportingID)
         XCTAssertFalse(preview.isExpanded)
@@ -146,34 +159,97 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertEqual(engine.activePictureSourceID, generation, "Neither Select nor Back may replace the decoder.")
         XCTAssertEqual(source.counts.opens, 1)
         XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item)
-        if settings.localLiveRewind { XCTAssertNil(engine.liveSnapshot.seekableRange) }
+        // Back hides the software feeder cushion, not the HLS origin's sliding window.
+        if raw {
+            XCTAssertEqual(engine.liveSnapshot.route, .software)
+            XCTAssertNil(engine.liveSnapshot.seekableRange)
+        } else {
+            XCTAssertEqual(engine.liveSnapshot.route, .nativeHLS)
+            let ranges = try XCTUnwrap(item).seekableTimeRanges.map { $0.timeRangeValue }
+            let window = try XCTUnwrap(LiveSeekableWindow(ranges: ranges.map {
+                (start: $0.start.seconds, duration: $0.duration.seconds)
+            }))
+            XCTAssertEqual(engine.liveSnapshot.seekableRange, window.lowerBound...window.upperBound)
+        }
     }
 
-    func testPlayingSDRPromotionOnlyCoversAnObservedDisplaySwitch() {
+    func testPlayingSDRPromotionRespectsFrameRateFadePreference() {
         let transition = LiveChannelDisplayTransition()
         defer { transition.reset() }
-        let token = transition.beginPlayback(isFullscreen: true, changesSource: false, range: .sdr,
-                                             retainsPresentedPreview: true, settings: .default)
+        var settings = PlaybackSettings.default
+        settings.fadeOnFrameRateChange = false
+        let token = transition.beginPlayback(isFullscreen: true, changesSource: false, range: .sdr, settings: settings)
         XCTAssertTrue(transition.preparePlaybackImmediatelyIfUnveiled(token))
         transition.update(range: .sdr, hasPresentedFrame: true, failed: false)
         XCTAssertFalse(transition.hidesControls)
-        XCTAssertNil(transition.exitKindForCurrentPlayback(range: .sdr, settings: .default))
-        transition.displayWillSwitch()
+        XCTAssertNil(LiveChannelDisplayTransition.exitKind(range: .sdr, settings: settings))
+        settings.fadeOnFrameRateChange = true
+        _ = transition.beginPlayback(isFullscreen: true, changesSource: false, range: .sdr, settings: settings)
         XCTAssertTrue(transition.hidesControls)
-        XCTAssertEqual(transition.exitKindForCurrentPlayback(range: .sdr, settings: .default), .frameRate)
+        XCTAssertEqual(LiveChannelDisplayTransition.exitKind(range: .sdr, settings: settings), .frameRate)
+        settings.fadeOnFrameRateChange = false
         for range in [SourceDynamicRange.hdr10, .hlg, .dolbyVision] {
-            _ = transition.beginPlayback(isFullscreen: true, changesSource: false, range: range,
-                                         retainsPresentedPreview: true, settings: .default)
+            _ = transition.beginPlayback(isFullscreen: true, changesSource: false, range: range, settings: settings)
             XCTAssertTrue(transition.hidesControls, "A retained \(range) preview still covers a range change.")
         }
     }
 
-    func testPreviewQuestionFitsAroundItsChoicesInsteadOfFillingTheScreen() {
-        let screen = CGSize(width: 1920, height: 1080)
+    func testPreviewQuestionFitsAroundItsChoicesInsteadOfFillingTheScreen() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
         let host = UIHostingController(rootView: LiveTVPreviewIntroductionView(choose: { _ in }))
-        let size = host.sizeThatFits(in: screen)
-        XCTAssertLessThan(size.width, screen.width * 0.7)
-        XCTAssertLessThan(size.height, screen.height / 2)
+        host.view.backgroundColor = .clear
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        window.layoutIfNeeded()
+        let focus = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+        let deadline = ContinuousClock.now + .seconds(5)
+        while focus.focusedItem == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertNotNil(focus.focusedItem)
+
+        // FirstUseChoiceView's scroll viewport fills the screen. Measure the painted
+        // question, buttons and footer together, including the space between them.
+        let screen = window.bounds.size
+        let width = Int(screen.width), height = Int(screen.height)
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        defer { withExtendedLifetime(context) {} }
+        context.clear(window.bounds)
+        host.view.layer.render(in: context)
+        let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        var bounds = CGRect.null
+        for y in 0..<height {
+            let row = pixels.advanced(by: y * width * 4)
+            guard let left = (0..<width).first(where: { row[$0 * 4 + 3] != 0 }),
+                  let right = (0..<width).last(where: { row[$0 * 4 + 3] != 0 }) else { continue }
+            bounds = bounds.union(CGRect(x: left, y: y, width: right - left + 1, height: 1))
+        }
+        XCTAssertFalse(bounds.isEmpty)
+        XCTAssertLessThan(bounds.width, screen.width * 0.7)
+        XCTAssertLessThan(bounds.height, screen.height / 2)
+
+        var containers: [any UIFocusItemContainer] = [window]
+        var seen = Set<ObjectIdentifier>()
+        var choices = Set<ObjectIdentifier>()
+        while let container = containers.popLast() {
+            guard seen.insert(ObjectIdentifier(container)).inserted else { continue }
+            let frame = container.coordinateSpace.convert(window.bounds, from: window)
+            for item in container.focusItems(in: frame) {
+                if let child = item.focusItemContainer { containers.append(child) }
+                if let view = item as? UIView { containers.append(view) }
+                if item.canBecomeFocused, !(item is UIScrollView) {
+                    XCTAssertTrue(frame.contains(item.frame))
+                    choices.insert(ObjectIdentifier(item))
+                }
+            }
+        }
+        XCTAssertEqual(choices.count, 2, "Both choices must be visible and focusable without scrolling.")
     }
 
     private func guideSettings() throws -> LiveTVViewSettingsStore {
@@ -181,28 +257,27 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let store = LiveTVViewSettingsStore(defaults: defaults)
-        store.save(.init(hasChosenAutoPreview: true, startsWithCategories: false))
+        store.save(.init(keepWatchingWhileBrowsing: true, hasChosenAutoPreview: true, startsWithCategories: false))
         return store
     }
 
-    func testUpgradedPreviewChoiceSurvivesLeavingAndBackgroundingWithoutPlayback() async throws {
+    func testFirstOpenAsksNothingAboutPreviewsAndFocusesTheGuide() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
         let probe = PlaybackEntryProbe()
-        let suite = "PreviewChoiceLifecycle.\(UUID().uuidString)"
+        let suite = "FirstOpen.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defaults.set(true, forKey: "com.plozz.liveTV.view.hasChosenAutoPreview")
-        defaults.set(true, forKey: "com.plozz.liveTV.view.autoPreview")
+        // Nothing saved: no preview choice, and the stored default still opens to Categories.
         let store = LiveTVViewSettingsStore(defaults: defaults)
-        var settings = store.load()
-        settings.startsWithCategories = false
-        store.save(settings)
+        XCTAssertFalse(store.load().hasChosenAutoPreview)
+        XCTAssertTrue(store.load().startsWithCategories)
         probe.settingsStore = store
         probe.active = true
         probe.phase = .active
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: PlaybackEntryFixture(probe: probe))
+        let host = UIHostingController(rootView: PlaybackEntryFixture(probe: probe, player: { _ in AnyView(Color.black) }))
+        window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
             window.isHidden = true
@@ -210,32 +285,15 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
             defaults.removePersistentDomain(forName: suite)
         }
-        for stage in 0..<3 {
-            try await Task.sleep(for: .seconds(1))
-            XCTAssertNil(probe.input, "No automatic player before the choice, stage \(stage)")
-            XCTAssertFalse(store.load().hasChosenAutoPreview)
-            if stage == 0 { probe.phase = .background }
-            if stage == 1 { probe.phase = .active; probe.active = false }
+        for _ in 0..<30 {
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertNil(host.presentedViewController, "Apple TV has no live previews to ask about.")
         }
-        probe.active = true
-        let host = try XCTUnwrap(window.rootViewController)
-        var deadline = ContinuousClock.now + .seconds(5)
-        while host.presentedViewController == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        XCTAssertNotNil(host.presentedViewController)
-        XCTAssertNil(probe.input)
-        XCTAssertFalse(store.load().hasChosenAutoPreview)
-
-        probe.active = false
-        deadline = ContinuousClock.now + .seconds(5)
-        while host.presentedViewController != nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        XCTAssertNil(host.presentedViewController)
+        XCTAssertNil(probe.input, "Opening the guide must not start playback.")
+        XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
     }
 
-    func testPreviewStartsAfterDestinationAndSceneBecomeActive() async throws {
+    func testFocusedGuideMountsNoPictureAfterDestinationAndSceneBecomeActive() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -253,17 +311,13 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(1_000))
         XCTAssertNil(probe.input, "Inactive scenes must not auto-preview")
         probe.phase = .active
-        let deadline = ContinuousClock.now + .seconds(5)
-        while probe.input == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        let input = try XCTUnwrap(probe.input, "A visible, focused guide must begin preview after activation")
-        XCTAssertFalse(input.isExpanded)
-        XCTAssertTrue(input.isPlaybackActive)
+        try await Task.sleep(for: .milliseconds(2_500))
+        // The glass guide is the flat guide until Watch: focus alone never mounts a picture.
+        XCTAssertNil(probe.input, "A focused guide must not start a preview")
         XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
     }
 
-    func testUnlockStartsPreviewAndAllowsExplicitWatch() async throws {
+    func testUnlockedGuideStillMountsNoPictureUntilWatch() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -283,28 +337,43 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(1_000))
         XCTAssertNil(probe.input, "Locked profiles must not preview")
         probe.authorized = true
-        var deadline = ContinuousClock.now + .seconds(5)
-        while probe.input == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        let input = try XCTUnwrap(probe.input, "Unlocking must restore preview availability")
-        XCTAssertTrue(input.isAuthorized)
-        XCTAssertTrue(input.isPlaybackActive)
-        XCTAssertFalse(input.isExpanded)
+        try await Task.sleep(for: .milliseconds(2_500))
+        XCTAssertNil(probe.input, "Unlocking must not start a preview; only Watch mounts a picture")
         XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
-
-        input.tuneChannel(input.channel.id)
-        deadline = ContinuousClock.now + .seconds(5)
-        while probe.input?.isExpanded != true, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        let watching = try XCTUnwrap(probe.input)
-        XCTAssertTrue(watching.isExpanded)
-        XCTAssertTrue(watching.countsAsWatching)
-        XCTAssertEqual(watching.channel.id, input.channel.id)
     }
 
-    func testUpdatingPreviewPlacementRetainsThePlayerAndOffStopsOnlyGuidePlayback() async throws {
+    func testRadioChannelOpensFullScreenWithoutAPicture() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let probe = PlaybackEntryProbe()
+        probe.settingsStore = try guideSettings()
+        probe.active = true
+        probe.phase = .active
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: PlaybackEntryFixture(probe: probe))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        func wait(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(condition())
+        }
+        try await probe.watchFixture(until: .now + .seconds(5))
+        try await wait { probe.input != nil }
+        let pending = try XCTUnwrap(probe.input)
+        XCTAssertFalse(pending.isExpanded, "Watch holds the guide until playback starts.")
+        pending.playbackStarted()
+        try await wait { probe.input?.isExpanded == true }
+        LiveTVDebugRemote.shared.handle(url: try XCTUnwrap(URL(string: "plozz-debug://livetv/stop")))
+        try await wait { probe.input == nil }
+    }
+
+    func testUpdatingAutoPreviewRetainsFullSizeWatchedPictureUntilStop() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -327,32 +396,41 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
             while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
             XCTAssertTrue(condition())
         }
-        try await wait { probe.input != nil && abs(probe.pictureFrame.width - window.bounds.width) < 1 }
+        try await probe.watchFixture(until: .now + .seconds(5))
+        try await wait { probe.input != nil }
+        let pending = try XCTUnwrap(probe.input)
+        XCTAssertFalse(pending.isExpanded, "Watch holds the guide until the first frame.")
+        pending.presentedFrameChanged(true)
+        try await wait { probe.input?.isExpanded == true }
+        let firstWatch = try XCTUnwrap(probe.input)
+        firstWatch.returnToGuide()
+        try await wait { probe.input?.isExpanded == false && !probe.pictureFrame.isEmpty }
         let background = try XCTUnwrap(probe.input)
-        var settings = store.load()
-        settings.choosePreviewStyle(.topRight)
-        store.save(settings)
-        try await wait { probe.pictureFrame.width > 0 && probe.pictureFrame.width < window.bounds.width / 2 }
+        XCTAssertEqual(background.reportingID, firstWatch.reportingID)
+        let header = probe.headerFrame
         for ratio: Double in [4 / 3, 2.39] {
             background.videoAspectRatioChanged(ratio)
-            try await wait {
-                let frame = probe.pictureFrame
-                let right = window.bounds.maxX - frame.maxX
-                let bottom = probe.headerFrame.maxY + LiveTVLayout.sectionGap - frame.maxY
-                return frame.height > 0 && abs(frame.width / frame.height - ratio) < 0.001
-                    && abs(frame.minY - right) < 1 && abs(bottom - right) < 1
-            }
+            await Task.yield()
+            // The glass guide always covers a full-canvas player, not a corner preview.
+            XCTAssertEqual(probe.pictureFrame.width, window.bounds.width, accuracy: 1)
+            XCTAssertEqual(probe.pictureFrame.height, window.bounds.height, accuracy: 1)
+            XCTAssertEqual(probe.headerFrame, header)
             XCTAssertEqual(probe.input?.reportingID, background.reportingID)
         }
 
         background.tuneChannel(background.channel.id)
         try await wait { probe.input?.isExpanded == true }
-        settings.choosePreviewStyle(.off)
+        var settings = store.load()
+        settings.chooseAutoPreview(false)
         store.save(settings)
         let watching = try XCTUnwrap(probe.input)
         XCTAssertTrue(watching.isExpanded)
-        XCTAssertTrue(settings.previewAfterWatching, "The stored return preference is independent of placement.")
+        XCTAssertFalse(store.load().allowsAutomaticPreview)
+        XCTAssertTrue(store.load().keepWatchingWhileBrowsing, "Explicit Watch is independent of auto-preview.")
         watching.returnToGuide()
+        try await wait { probe.input?.isExpanded == false }
+        XCTAssertEqual(probe.input?.reportingID, background.reportingID)
+        LiveTVDebugRemote.shared.handle(url: try XCTUnwrap(URL(string: "plozz-debug://livetv/stop")))
         try await wait { probe.input == nil }
     }
 }
@@ -367,6 +445,14 @@ private final class PlaybackEntryProbe {
     var headerFrame: CGRect = .zero
     var playingID: UUID?
     var settingsStore: LiveTVViewSettingsStore?
+    func watchFixture(until deadline: ContinuousClock.Instant) async throws {
+        while headerFrame.isEmpty, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertFalse(headerFrame.isEmpty)
+        XCTAssertNil(input, "Focus alone must not start playback.")
+        let url = try XCTUnwrap(URL(string: "plozz-debug://livetv/tune?name=Fixture%20channel"))
+        XCTAssertTrue(LiveTVDebugRemote.shared.handle(url: url))
+    }
+
     let namespace = "LiveTVPlaybackEntry.\(UUID().uuidString)"
     let sources = PlaybackEntrySources()
     let approval = LiveTVSourceApprovalContext(
@@ -393,9 +479,8 @@ private struct PlaybackEntryFixture: View {
         ) { input in
             Group {
                 if let player { player(input) }
-                else { Color.black.preference(key: LiveTVPreviewVideoKey.self, value: input.reportingID) }
+                else { Color.black }
             }
-                .onPreferenceChange(LiveTVPreviewVideoKey.self) { probe.playingID = $0 }
                 .onAppear { probe.input = input }
                 .onChange(of: input.isExpanded) { _, _ in probe.input = input }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.pictureFrame = $0 }

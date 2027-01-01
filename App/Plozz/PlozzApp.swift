@@ -1,5 +1,6 @@
 import AppIntents
 import SwiftUI
+import UIKit
 import AppShell
 import AppRuntime
 import CoreModels
@@ -19,9 +20,18 @@ struct PlozzApp: App {
     #endif
 
     init() {
+        LaunchDiagnostics.shared.begin(
+            build: AppInfo.build, prewarmed: ProcessInfo.processInfo.environment["ActivePrewarm"] == "1"
+        )
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
+        ) { _ in LaunchDiagnostics.shared.noteBackground() }
         if !TopShelfSettingsModel.shared.settings.isEnabled { TopShelfPublisher.revoke() }
         _ = AppInstallation.current
-        _launchProfiles = State(initialValue: SyncSetupLaunchPreparation.prepareProfiles())
+        let profiles = SyncSetupLaunchPreparation.prepareProfiles()
+        _launchProfiles = State(initialValue: profiles)
+        LaunchDiagnostics.shared.mark(.launchPrepared)
+        if profiles == nil { LaunchDiagnostics.shared.finish(screen: .setupUnavailable) }
         ProcessSignalPolicy.ignoreBrokenPipe()
         if HandoffDiagnostics.remoteTouchTrace {
             HandoffDiagnostics.emit("input REMOTE_TRACE armed")
@@ -34,6 +44,7 @@ struct PlozzApp: App {
         MainActor.assumeIsolated {
             SceneForeground.shared.start()
             MainThreadStallProbe.startIfRequested()
+            LiveTVSiriPhrases.install(profileID: { profiles?.siriLiveTVProfileID(isAuthorized: false) })
         }
         // The trace latch survives relaunch, so its off switch must run even when the app
         // never gets past the profile picker.

@@ -42,6 +42,15 @@ final class NavigationDestinationFocusHandoff {
         completedRequest = nil
         request = nil
     }
+
+    static let staleAfter = Duration.milliseconds(1_500)
+
+    @discardableResult
+    func cancel(ifStill stale: Request) -> Bool {
+        guard request == stale else { return false }
+        cancel()
+        return true
+    }
 }
 
 struct NavigationDestinationPresentationAnchor: UIViewControllerRepresentable {

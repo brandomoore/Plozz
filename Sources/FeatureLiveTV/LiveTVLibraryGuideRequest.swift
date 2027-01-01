@@ -33,12 +33,12 @@ struct LiveTVLibraryGuideRequest: Equatable {
 
     init?(
         catalog: LiveTVLibraryCatalogRevision, rows: [LiveTVGuideRowID],
-        anchorIndex: Int?, from: Date, to: Date
+        anchorIndex: Int?, from: Date, to: Date, rowsAbove: Int = LiveTVServerGuideRequest.defaultRowsAbove
     ) {
         guard from < to, catalog.isLoaded else { return nil }
         let allowed = Set(catalog.channels.map(\.id))
         let nearby = LiveTVServerGuideRequest.nearbyChannelIDs(
-            rows: rows, anchorIndex: anchorIndex, limit: LiveTVGuideWindowRequest.rowLimit
+            rows: rows, anchorIndex: anchorIndex, limit: LiveTVGuideWindowRequest.rowLimit, rowsAbove: rowsAbove
         )
         let channelIDs = Set(nearby).intersection(allowed)
         guard !channelIDs.isEmpty else { return nil }

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export GIT_CONFIG_PARAMETERS="'safe.bareRepository=all'"
 dest=.build/normal-ass/AetherEngine
 patch="$PWD/Vendor/Patches/aether-frame-ass.patch"
-pin=f9bd574606d80a753a5c731342c781aabe5f10ea
+pin=72ce4195dc0bd1ed5d0856ae01c1cfc1f48a6507
 verify() {
     local extra
     extra="$(git -C "$dest" ls-files --others --exclude-standard -- Sources Package.swift Plugins)" || return 1
@@ -24,7 +24,7 @@ acquire_apple_build_shared_lease plozz/prepare-frame-ass
 trap release_apple_build_lease EXIT
 if [[ ! -e "$dest" ]]; then
     mkdir -p "$(dirname "$dest")"
-    git clone --no-checkout "${1:-https://github.com/brandomoore/AetherEngine}" "$dest"
+    git clone --no-checkout "${1:-https://github.com/moofone/AetherEngine}" "$dest"
     git -C "$dest" checkout --detach "$pin"
     git -C "$dest" apply --index "$patch"
 fi

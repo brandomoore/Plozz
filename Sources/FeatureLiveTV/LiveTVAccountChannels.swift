@@ -1,3 +1,4 @@
+#if os(tvOS)
 import CoreModels
 import CoreUI
 import FeatureLiveTVCore
@@ -30,7 +31,7 @@ struct LiveTVAvailableAccountControls: View {
                             navigation?.showsLiveTV = true
                         }
                     })) {
-                        Label("Show in guide", systemImage: "antenna.radiowaves.left.and.right")
+                        Label("Use this source", systemImage: "antenna.radiowaves.left.and.right")
                     }
                 }
             } else if probe.isChecking {
@@ -67,6 +68,7 @@ struct LiveTVAccountChannels: View {
     let canManage: @MainActor () -> Bool
     @State private var query = ""
     @State private var refresh = 0
+    @State private var listed = LiveTVLongSettingsList.step
 
     private var isAvailable: Bool {
         canManage() && catalog.isPresentationCurrent && catalog.imports.configuration.servers.contains {
@@ -75,7 +77,7 @@ struct LiveTVAccountChannels: View {
     }
 
     var body: some View {
-        LiveTVSettingsPage(title: "Manage channels") {
+        LiveTVSettingsPage(title: "Channel list") {
             if isAvailable {
                 let model = catalog.catalog
                 let hidden = model.effectiveHiddenChannelIDs
@@ -101,22 +103,29 @@ struct LiveTVAccountChannels: View {
                         ContentUnavailableView("No channels", systemImage: "tv")
                     }
                 } else {
+                    let shown = channels.prefix(listed)
                     LazyVStack(spacing: SettingsRowMetrics.formRowSpacing) {
-                        ForEach(channels) { channel in
-                            SettingsCheckableRow(
-                                title: Text(verbatim: channel.name), isChecked: !hidden.contains(channel.id),
-                                isEnabled: !model.scanHiddenChannelIDs.contains(channel.id)
-                            ) {
-                                guard isAvailable, catalog.isCurrent,
-                                      let current = catalog.imports.serverChannelReferences[channel.id],
-                                      current == references[channel.id], let row = model.channel(id: channel.id)
-                                else { return }
-                                model.reloadPreferences()
-                                guard model.preferencesIssue == nil else { return }
-                                if model.effectiveHiddenChannelIDs.contains(row.id) { _ = model.showChannel(row.id) }
-                                else { _ = model.hideChannel(row) }
+                        ForEach(shown) { channel in
+                            SettingsPageLink {
+                                LiveTVChannelSettingsPage(
+                                    model: model, channelID: channel.id,
+                                    isAvailable: { isAvailable && catalog.isCurrent
+                                        && catalog.imports.serverChannelReferences[channel.id] == references[channel.id] }
+                                )
+                            } label: {
+                                let provider = model.providerName(of: channel.id)
+                                SettingsRowLabel(icon: nil, title: Text(verbatim: channel.name), secondary: {
+                                    if let provider, provider != channel.name { Text(verbatim: provider) }
+                                }, trailing: {
+                                    if hidden.contains(channel.id) { Text("Hidden").settingsRowSecondary() }
+                                    LiveTVSourceChevron()
+                                })
                             }
-                            .accessibilityIdentifier("live-tv-channel-visibility-\(channel.id)")
+                            .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                            .accessibilityIdentifier("live-tv-channel-\(channel.id)")
+                            .task(id: channel.id == shown.last?.id) {
+                                if channel.id == shown.last?.id { listed += LiveTVLongSettingsList.step }
+                            }
                         }
                     }
                 }
@@ -134,3 +143,76 @@ struct LiveTVAccountChannels: View {
         catalog.imports.serverSources.first { $0.id == sourceID && $0.source.accountID == accountID }
     }
 }
+
+struct LiveTVChannelSettingsPage: View {
+    let model: LiveTVModel
+    let channelID: String
+    let isAvailable: @MainActor () -> Bool
+    @State private var name = ""
+    @State private var failed = false
+
+    var body: some View {
+        let channel = model.channel(id: channelID)
+        let provider = model.providerName(of: channelID)
+        let isRenamed = model.metadataOverride(for: channelID)?.name != nil
+        LiveTVSettingsPage(title: "Channel") {
+            if let channel {
+                SettingsSectionGroup("Name") {
+                    TextField(provider ?? channel.name, text: $name)
+                        .autocorrectionDisabled()
+                        .onSubmit { rename(to: name) }
+                        .accessibilityIdentifier("live-tv-channel-name")
+                    Button { rename(to: name) } label: {
+                        SettingsRowLabel(icon: "checkmark", title: "Save Name")
+                    }
+                    .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                    .disabled(name == (model.metadataOverride(for: channelID)?.name ?? ""))
+                    .accessibilityIdentifier("live-tv-channel-name-save")
+                    if isRenamed {
+                        Button { rename(to: nil) } label: {
+                            SettingsRowLabel(icon: "arrow.counterclockwise", title: "Use the provider's name")
+                        }
+                        .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                        .accessibilityIdentifier("live-tv-channel-name-reset")
+                    }
+                } footer: {
+                    if let provider { Text("From the provider: \(provider)") }
+                }
+                SettingsSectionGroup {
+                    Toggle(isOn: Binding(
+                        get: { !model.effectiveHiddenChannelIDs.contains(channelID) },
+                        set: { setShown($0) }
+                    )) {
+                        Label("Show in guide", systemImage: "eye")
+                    }
+                    .disabled(model.scanHiddenChannelIDs.contains(channelID) || model.guideDiscontinuedChannelIDs.contains(channelID))
+                    .accessibilityIdentifier("live-tv-channel-shown")
+                } footer: {
+                    Text("Hidden Channels are in Set Up My Channels.")
+                }
+                if failed {
+                    SettingsSectionGroup { InlineErrorMessage(Text("That change couldn't be saved.")) }
+                }
+            } else {
+                ContentUnavailableView("Channel unavailable", systemImage: "tv")
+            }
+        }
+        .onAppear { name = model.metadataOverride(for: channelID)?.name ?? "" }
+    }
+
+    private func rename(to value: String?) {
+        guard isAvailable() else { return }
+        failed = !model.renameChannel(channelID, to: value)
+        if !failed { name = model.metadataOverride(for: channelID)?.name ?? "" }
+    }
+
+    private func setShown(_ shown: Bool) {
+        guard isAvailable() else { return }
+        model.reloadPreferences()
+        guard model.preferencesIssue == nil else { failed = true; return }
+        let hidden = model.effectiveHiddenChannelIDs.contains(channelID)
+        if shown, hidden { failed = !model.showChannel(channelID) }
+        else if !shown, !hidden, let row = model.channel(id: channelID) { failed = !model.hideChannel(row) }
+    }
+}
+#endif

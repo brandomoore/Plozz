@@ -1,3 +1,4 @@
+#if os(tvOS)
 import CoreUI
 import CoreModels
 import FeatureLiveTVCore
@@ -6,7 +7,6 @@ import SwiftUI
 struct LiveTVBrowseSidebar: View {
     @Bindable var model: LiveTVModel
     let configuration: LiveTVSourcesConfiguration
-    var serverChoices: [LiveTVServerChoice] = []
     @Binding var active: Bool
     @Binding var lastFocusedControl: Control?
     let focusRequest: Int
@@ -27,9 +27,7 @@ struct LiveTVBrowseSidebar: View {
     @State private var hasFocusedControl = false
     @ScaledMetric(relativeTo: .subheadline) private var fontSize = LiveTVLayout.guideFontSize
     @Environment(\.layoutDirection) private var layoutDirection
-    #if os(tvOS)
     @Environment(\.plozzNativeControlFocusRequest) private var requestNativeFocus
-    #endif
 
     enum Control: Hashable {
         case source
@@ -65,26 +63,19 @@ struct LiveTVBrowseSidebar: View {
     }
 
     private var readyCategoryFocusRequest: Int? {
-        #if os(tvOS)
-        if requestNativeFocus != nil, restoresCategoryFocus {
-            return isRevealing ? -categoryFocusRequest : categoryFocusRequest
-        }
-        #endif
+        if requestNativeFocus != nil { return restoresCategoryFocus ? categoryFocusRequest : nil }
         return restoresCategoryFocus && !isRevealing ? categoryFocusRequest : nil
     }
 
     @ViewBuilder private func nativeFocusRequest(for control: Control) -> some View {
-        #if os(tvOS)
         NativeControlFocusRequest(request: isRestoringFocus && control == entryTarget ? readyCategoryFocusRequest : nil)
             .navigationEntryFocus(control == entryTarget ? .content : nil)
-        #endif
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: LiveTVLayout.gap) {
-            #if os(tvOS)
             LiveTVBrowseSourceMenu(
-                configuration: configuration, serverChoices: serverChoices, selectedSourceID: model.configuredSourceID,
+                configuration: configuration, selectedSourceID: model.configuredSourceID,
                 includesLibraryChannels: model.includesLibraryChannels,
                 selectSource: selectSource, addSource: addSource
             )
@@ -93,6 +84,7 @@ struct LiveTVBrowseSidebar: View {
             .onMoveCommand { move(from: .source, direction: $0) }
             .background { nativeFocusRequest(for: .source) }
             .liveTVFocusGate(isFocusDisabled(.source))
+            .padding(.top, LiveTVLayout.gap)
 
             HStack(spacing: LiveTVLayout.gap) {
                 Button(action: search) {
@@ -112,9 +104,6 @@ struct LiveTVBrowseSidebar: View {
 
                 sidebarActions
             }
-            #else
-            sidebarActions
-            #endif
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -136,23 +125,15 @@ struct LiveTVBrowseSidebar: View {
                                         .accessibilityHidden(true)
                                 }
                                 .lineLimit(2)
-                                #if os(tvOS)
                                 .frame(
                                     maxWidth: .infinity, minHeight: LiveTVLayout.controlHeight, alignment: .leading
                                 )
                                 .padding(.horizontal, LiveTVLayout.gap)
-                                #else
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                #endif
                                 .contentShape(Rectangle())
                             }
-                            #if os(tvOS)
-                            .buttonStyle(LiveTVButtonStyle(padded: false, surface: .category))
+                            .buttonStyle(LiveTVButtonStyle(padded: false, surface: .control))
                             .focusEffectDisabled()
                             .onMoveCommand { move(from: .category(category), direction: $0) }
-                            #else
-                            .buttonStyle(.bordered)
-                            #endif
                             .focused($focused, equals: .category(category))
                             .background { nativeFocusRequest(for: .category(category)) }
                             .liveTVFocusGate(isFocusDisabled(.category(category)))
@@ -166,9 +147,7 @@ struct LiveTVBrowseSidebar: View {
                     .padding(.vertical, LiveTVLayout.smallGap)
                 }
                 .scrollIndicators(.hidden)
-                #if os(tvOS)
                 .focusSection()
-                #endif
                 .verticalEdgeFadeMask(
                     fadeHeight: LiveTVLayout.verticalFade,
                     topStrength: categoryFade.leading,
@@ -184,39 +163,24 @@ struct LiveTVBrowseSidebar: View {
                 }
                 .accessibilityIdentifier("live-tv-category-list")
                 .onChange(of: readyCategoryFocusRequest, initial: true) { _, request in
-                    guard request != nil, isRestoringFocus else { return }
+                    guard request != nil else { return }
                     let target = entryTarget
                     if case .category = target, !hasFocusedControl || target != lastFocusedControl {
                         proxy.scrollTo(target)
                     }
-                    #if os(tvOS)
-                    if requestNativeFocus == nil || !isRevealing { focused = target }
-                    #else
-                    focused = target
-                    #endif
+                    if requestNativeFocus == nil { focused = target }
                 }
             }
         }
-        #if os(tvOS)
         .font(.system(size: fontSize, weight: .regular))
-        #endif
         .lineLimit(1)
-        #if os(tvOS)
         .focusSection()
         .defaultFocus(
             $focused, restoresCategoryFocus ? entryTarget : .search,
             priority: .automatic
         )
-        #endif
-        .onChange(of: focused) { previous, target in
+        .onChange(of: focused) { _, target in
             guard let target else { return }
-            guard !isRestoringFocus || target == entryTarget else { return }
-            #if os(tvOS)
-            if previous == nil, hasFocusedControl, active, restoresCategoryFocus, target != entryTarget {
-                focused = entryTarget
-                return
-            }
-            #endif
             hasFocusedControl = true
             if target == entryTarget {
                 completedCategoryFocusRequest = categoryFocusRequest
@@ -235,21 +199,13 @@ struct LiveTVBrowseSidebar: View {
         if let multiviews {
             Button(action: multiviews) {
                 Label("Multiviews", systemImage: "rectangle.split.2x2")
-                    #if os(tvOS)
                     .labelStyle(.iconOnly)
                     .font(.system(size: 30))
                     .frame(width: 38, height: 38)
-                    #else
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    #endif
             }
-            #if os(tvOS)
             .modifier(LiveTVSidebarNativeControl(iconOnly: true))
             .onMoveCommand { move(from: .multiviews, direction: $0) }
             .help("Multiviews")
-            #else
-            .buttonStyle(.bordered)
-            #endif
             .focused($focused, equals: .multiviews)
             .background { nativeFocusRequest(for: .multiviews) }
             .liveTVFocusGate(isFocusDisabled(.multiviews))
@@ -257,22 +213,14 @@ struct LiveTVBrowseSidebar: View {
         }
         if let manageChannels {
             Button(action: manageChannels) {
-                Label("Manage channels", systemImage: "slider.horizontal.3")
-                    #if os(tvOS)
+                Label("Set Up My Channels", systemImage: "slider.horizontal.3")
                     .labelStyle(.iconOnly)
                     .font(.system(size: 30))
                     .frame(width: 38, height: 38)
-                    #else
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    #endif
             }
-            #if os(tvOS)
             .modifier(LiveTVSidebarNativeControl(iconOnly: true))
             .onMoveCommand { move(from: .manageChannels, direction: $0) }
-            .help("Manage channels")
-            #else
-            .buttonStyle(.bordered)
-            #endif
+            .help("Set Up My Channels")
             .focused($focused, equals: .manageChannels)
             .background { nativeFocusRequest(for: .manageChannels) }
             .liveTVFocusGate(isFocusDisabled(.manageChannels))
@@ -280,7 +228,6 @@ struct LiveTVBrowseSidebar: View {
         }
     }
 
-    #if os(tvOS)
     private func move(from control: Control, direction: MoveCommandDirection) {
         if control == .manageChannels, direction == .down {
             focused = .category(nil)
@@ -291,35 +238,24 @@ struct LiveTVBrowseSidebar: View {
         if control == .multiviews, manageChannels != nil { return }
         enterGuide()
     }
-    #endif
 }
 
 extension View {
     @ViewBuilder func liveTVFocusGate(_ blocked: Bool) -> some View {
-        #if os(tvOS)
         allowsHitTesting(!blocked).accessibilityHidden(blocked)
-        #else
-        disabled(blocked)
-        #endif
     }
 }
 
-#if os(tvOS)
 private struct LiveTVSidebarNativeControl: ViewModifier {
     var iconOnly = false
     @Environment(\.themePalette) private var palette
 
     func body(content: Content) -> some View {
         sized(content)
-            .buttonStyle(.bordered)
+            .plozzActionButton(role: .secondary)
             .buttonBorderShape(iconOnly ? .circle : .capsule)
             .controlSize(.regular)
-            .tint(sidebarTint)
-    }
-
-    private var sidebarTint: Color? {
-        if #available(tvOS 26.0, *) { return nil }
-        return palette.accent
+            .tint(palette.accent)
     }
 
     @ViewBuilder private func sized(_ content: Content) -> some View {

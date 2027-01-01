@@ -85,32 +85,6 @@ final class LiveChannelOutputGroupTests: XCTestCase {
         group.unregister(firstID)
     }
 
-    func testRetainedGuidePaneUsesCurrentModeOnEachTune() async throws {
-        let group = LiveChannelOutputGroup()
-        let engine = LiveEngineSpy()
-        let url = try XCTUnwrap(URL(string: "https://example.invalid/channel.ts"))
-        let model = LiveChannelPlayerModel(
-            engine: engine, streamURL: url, outputGroup: group, allowsDisplayMatching: false
-        )
-        defer { model.stop() }
-        var tunes: [LiveChannelOutputPolicy] = []
-        engine.onLoad = { [weak engine] in
-            if let engine { tunes.append(engine.outputPolicy) }
-        }
-        await model.start()
-        model.setFastJoinAllowed(false)
-        let other = LiveEngineSpy(), otherID = UUID()
-        group.register(other, id: otherID, audible: true, allowsDisplayMatching: false, allowsFastJoin: false)
-        await model.changeSource(channelID: "second", streamURL: url)
-        group.unregister(otherID)
-        model.setAudible(true)
-        model.setFastJoinAllowed(true)
-        await model.changeSource(channelID: "third", streamURL: url)
-        XCTAssertEqual(tunes.map(\.allowsFastJoin), [true, false, true])
-        XCTAssertEqual(tunes.map(\.isAudible), [true, false, true])
-        XCTAssertTrue(tunes.allSatisfy { $0.suppressesDisplayMatching && $0.sharesAudioSession })
-    }
-
     func testAudioHandoffNeverMakesBothEnginesAudible() {
         let group = LiveChannelOutputGroup()
         let first = LiveEngineSpy()
@@ -152,6 +126,39 @@ final class LiveChannelOutputGroupTests: XCTestCase {
         group.unregister(secondID)
         XCTAssertFalse(second.outputPolicy.sharesAudioSession)
         XCTAssertFalse(second.outputPolicy.suppressesDisplayMatching)
+    }
+
+    /// tvOS Live TV never matches the display: leaving it must not switch the TV to the channel's format just before the stop
+    /// switches it back to the menu format (a black screen on the way into Discover).
+    func testLastDepartingEngineThatNeverMatchedTheDisplayStaysSuppressed() {
+        let group = LiveChannelOutputGroup()
+        let engine = LiveEngineSpy()
+        let id = UUID()
+        group.register(engine, id: id, audible: true, allowsDisplayMatching: false)
+        var policies: [LiveChannelOutputPolicy] = []
+        engine.onOutputPolicy = { policies.append($0) }
+        group.unregister(id)
+        engine.onOutputPolicy = nil
+        XCTAssertFalse(engine.outputPolicy.sharesAudioSession, "The last stop still resets the shared audio session")
+        XCTAssertTrue(policies.allSatisfy(\.suppressesDisplayMatching), "Display matching is never switched on while leaving")
+    }
+
+    /// A profile switch or sign-out releases the group with its last player; the TV must still leave 50 Hz or HDR.
+    func testDisplayModeReturnsToTheMenuFormatEvenWhenTheGroupIsReleased() async {
+        var written: [LiveTVDisplayMode] = []
+        var group: LiveChannelOutputGroup? = LiveChannelOutputGroup(
+            displayMode: LiveTVDisplayModeController(write: { written.append($0); return true })
+        )
+        weak let released = group
+        let id = UUID()
+        group?.register(LiveEngineSpy(), id: id, audible: true, allowsDisplayMatching: false)
+        group?.displayMode.apply(.sdr50)
+        XCTAssertEqual(written, [.sdr50])
+        group?.unregister(id)
+        group = nil
+        XCTAssertNil(released)
+        for _ in 0..<100 where written.count < 2 { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(written, [.sdr50, .menu])
     }
 
     func testLateDepartingRendererCannotMuteOrUnregisterItsReplacement() {

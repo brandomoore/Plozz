@@ -224,8 +224,19 @@ struct FocusHostApp: App {
                 PosterCaptionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--cast-focus-fixture") {
                 CastFocusFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--live-tv-remote-nav") {
+                LiveTVRemoteNavigationShellFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--guide-navigation-fixture") {
-                GuideNavigationFixture()
+                if ProcessInfo.processInfo.arguments.contains("--guide-horizontal-route") {
+                    GuideHorizontalRouteFixture()
+                } else {
+                    GuideNavigationFixture(
+                        showsLongProgramme: ProcessInfo.processInfo.arguments.contains("--guide-long-programme"),
+                        showsLoopRun: ProcessInfo.processInfo.arguments.contains("--guide-loop-run"),
+                        showsUpToNow: ProcessInfo.processInfo.arguments.contains("--guide-up-now"),
+                        benchmarksPagingDuration: ProcessInfo.processInfo.arguments.contains("--guide-paging-duration")
+                    )
+                }
             } else if ProcessInfo.processInfo.arguments.contains("--channel-identity-fixture") {
                 PlozzChannelIdentityFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--library-channel-actions") {

@@ -18,10 +18,12 @@ struct LiveTVGuideWindowRequest: Equatable {
     init?(
         rows: [LiveTVGuideRowID], anchorIndex: Int?,
         from: Date, to: Date, sources: [LiveTVGuideSourceStatus],
-        enabledSourceIDs: Set<String>, mappings: [String: LiveTVGuideMappingOverride]
+        enabledSourceIDs: Set<String>, mappings: [String: LiveTVGuideMappingOverride],
+        rowsAbove: Int = LiveTVServerGuideRequest.defaultRowsAbove,
+        feeds: (String) -> [String] = { [$0] }
     ) {
         let channels = LiveTVServerGuideRequest.nearbyChannelIDs(
-            rows: rows, anchorIndex: anchorIndex, limit: Self.rowLimit
+            rows: rows, anchorIndex: anchorIndex, limit: Self.rowLimit, rowsAbove: rowsAbove, feeds: feeds
         )
         let enabled = sources.filter { enabledSourceIDs.contains($0.id) }
         guard !channels.isEmpty, !enabled.isEmpty, from < to else { return nil }

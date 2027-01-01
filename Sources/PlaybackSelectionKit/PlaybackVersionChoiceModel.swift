@@ -61,6 +61,32 @@ public final class PlaybackVersionChoiceModel {
         }
     }
 
+    private nonisolated static func discoverSources(
+        for item: MediaItem,
+        using resolve: @escaping @Sendable (MediaItem) async -> CrossServerSourceResolution
+    ) async -> CrossServerSourceResolution {
+        let (results, continuation) = AsyncStream<CrossServerSourceResolution>.makeStream()
+        let lookup = Task {
+            guard !Task.isCancelled else { return }
+            continuation.yield(await resolve(item))
+        }
+        let deadline = Task {
+            do { try await LiveTVTimer.sleep(for: .seconds(2)) } catch { return }
+            continuation.finish()
+        }
+        defer {
+            continuation.finish()
+            deadline.cancel()
+            lookup.cancel()
+        }
+        var iterator = results.makeAsyncIterator()
+        if let result = await iterator.next() { return result }
+        if !Task.isCancelled {
+            PlozzLog.playback.info("Source discovery timed out; using the available playback inventory.")
+        }
+        return .init()
+    }
+
     public func prepare(
         _ opened: MediaItem,
         provider: any MediaProvider,
@@ -117,7 +143,7 @@ public final class PlaybackVersionChoiceModel {
                 discoveryItem.sources = item.sources
                 discoveryItem.rejectedSourceIDs.formUnion(item.rejectedSourceIDs)
                 let discoveryStart = Date()
-                let discovery = await sourceResolver(discoveryItem)
+                let discovery = await Self.discoverSources(for: discoveryItem, using: sourceResolver)
                 discoveryTook = HandoffDiagnostics.ms(discoveryStart)
                 try Task.checkCancellation()
                 guard owner == id, isCurrent() else { throw CancellationError() }

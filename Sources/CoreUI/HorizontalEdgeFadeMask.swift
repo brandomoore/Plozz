@@ -39,6 +39,7 @@ public struct PinnedSidebarLeadingFade<Content: View>: View {
     private let inset: CGFloat
     private let verticalOverhang: CGFloat
     private let cardPitch: CGFloat?
+    private let overlaysContent: Bool
     private let content: Content
 
     public init(
@@ -46,12 +47,14 @@ public struct PinnedSidebarLeadingFade<Content: View>: View {
         inset: CGFloat,
         verticalOverhang: CGFloat = 0,
         cardPitch: CGFloat? = nil,
+        overlaysContent: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.isActive = isActive
         self.inset = inset
         self.verticalOverhang = verticalOverhang
         self.cardPitch = cardPitch
+        self.overlaysContent = overlaysContent
         self.content = content()
     }
 
@@ -63,7 +66,7 @@ public struct PinnedSidebarLeadingFade<Content: View>: View {
                 .modifier(RowSlotParking(pitch: cardPitch))
         } else if isActive {
             content
-                .safeAreaPadding(.leading, inset)
+                .safeAreaPadding(.leading, overlaysContent ? 0 : inset)
                 .modifier(RowSlotParking(pitch: cardPitch))
                 .mask {
                     Group {

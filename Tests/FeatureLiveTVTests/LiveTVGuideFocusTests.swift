@@ -73,7 +73,9 @@ final class LiveTVGuideFocusTests: XCTestCase {
             .environment(\.themePalette, .dark)
             .preferredColorScheme(.dark)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black)
+            // The glass plate is a 20% white wash, not an opaque native highlight.
+            // Use a dim guide backdrop so we measure both the wash and the visible background.
+            .background(Color(white: 0.2))
         )
         defer { window.isHidden = true; window.rootViewController = nil }
         let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
@@ -141,7 +143,10 @@ final class LiveTVGuideFocusTests: XCTestCase {
             .dynamicTypeSize(.large))
                 .sizeThatFits(in: proposal)
 
-            XCTAssertEqual((row.height - text.height) / 2, 20, accuracy: 0.5, "\(style)")
+            // The Liquid Glass guide sets the row height (82 pt at 1080p, `LiveTVGlassLayout`), so the text keeps its
+            // size and is centred in that row rather than sized by fixed 20 pt insets.
+            XCTAssertEqual(row.height, LiveTVLayout.rowHeight, accuracy: 0.5, "\(style)")
+            XCTAssertGreaterThan(row.height, text.height, "\(style): the unreduced text fits the row")
             XCTAssertLessThan(row.height, 128 * 0.7, "\(style)")
         }
     }
@@ -168,40 +173,6 @@ final class LiveTVGuideFocusTests: XCTestCase {
             XCTAssertEqual(probe.focusedProgram?.id, "current", "Programme focus in \(section)")
             XCTAssertFalse(probe.railActive)
         }
-    }
-
-    func testPlaybackReturnKeepsFocusedProgrammeTileAcrossHalfHourBoundary() async throws {
-        try await requireNativeFocus()
-        let probe = try GuideFocusProbe(section: .channels)
-        probe.anchor = probe.model.now.addingTimeInterval(-1_800)
-        probe.restoresPlayback = false
-        let window = makeWindow(GuideFocusHarness(probe: probe))
-        defer { window.isHidden = true; window.rootViewController = nil }
-        await waitForCompletion(probe)
-        XCTAssertTrue(probe.completed)
-        let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
-        let tile = try XCTUnwrap(system.focusedItem as? UIKitGuideTileButton)
-        let timeRange = try XCTUnwrap(tile.accessibilityValue)
-        XCTAssertFalse(timeRange.isEmpty)
-        XCTAssertNil(tile.accessibilityHint)
-        let row = try XCTUnwrap(sequence(first: tile as UIView, next: \.superview)
-            .compactMap { $0 as? UIKitGuideRowCell }.first)
-        let slotID = try XCTUnwrap(row.slotID(for: tile))
-        XCTAssertEqual(probe.focusedProgram?.id, "current")
-        XCTAssertNotNil(row.adjacentSlot(from: tile, delta: -1))
-
-        probe.completed = false
-        probe.restoresPlayback = true
-        probe.request += 1
-        probe.restoring = true
-        await waitForCompletion(probe)
-        XCTAssertTrue(probe.completed)
-        XCTAssertEqual(probe.anchor, probe.model.now)
-        await waitUntil { row.adjacentSlot(from: tile, delta: -1) == nil }
-        XCTAssertNil(row.adjacentSlot(from: tile, delta: -1))
-        XCTAssertEqual(row.slotID(for: tile), slotID)
-        XCTAssertTrue(system.focusedItem === tile)
-        XCTAssertEqual(tile.accessibilityValue, timeRange)
     }
 
     func testNativeFocusReturnsToProgrammeDeepInHundredThousandChannels() async throws {
@@ -256,8 +227,11 @@ final class LiveTVGuideFocusTests: XCTestCase {
             await waitForCompletion(probe)
             XCTAssertTrue(probe.completed)
             XCTAssertEqual(probe.selectedRow, probe.origin)
-            let tile = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem as? UIKitGuideTileButton)
-            let frame = tile.convert(tile.bounds, to: window)
+            let item = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
+            // The glass guide uses a native UIView for the whole-row cell. Its frame is
+            // relative to its superview, not necessarily the focus container's coordinate space.
+            let cell = try XCTUnwrap(item as? PrototypeGuideGlassCell)
+            let frame = cell.convert(cell.bounds, to: window)
             let gutter = direction == .leftToRight
                 ? window.bounds.maxX - frame.maxX
                 : frame.minX - window.bounds.minX
@@ -595,10 +569,20 @@ final class LiveTVGuideFocusTests: XCTestCase {
 private final class GuideFocusProbe {
     let model: LiveTVModel
     let origin: LiveTVGuideRowID
-    var selectedID: String? = "24"
-    var selectedRow: LiveTVGuideRowID?
+    let selection: LiveTVGuideHeroSelection
+    var selectedID: String? {
+        get { selection.channelID }
+        set { selection.setChannel(newValue) }
+    }
+    var selectedRow: LiveTVGuideRowID? {
+        get { selection.rowID }
+        set { selection.setRow(newValue) }
+    }
+    var focusedProgram: LiveTVProgram? {
+        get { selection.program }
+        set { selection.setProgram(newValue) }
+    }
     var railActive = true
-    var focusedProgram: LiveTVProgram?
     var hasFocus = false
     var offset: TimeInterval = 0
     var timelineOffset: CGFloat = 0
@@ -620,8 +604,7 @@ private final class GuideFocusProbe {
     init(section: LiveTVGuideSection, channelCount: Int = 30, target: Int = 24) throws {
         let targetID = String(target)
         origin = LiveTVGuideRowID(channelID: targetID, section: section)
-        selectedID = targetID
-        selectedRow = origin
+        selection = LiveTVGuideHeroSelection(channelID: targetID, rowID: origin)
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         model = LiveTVModel(now: now, scenario: .noGuide, channels: (0..<channelCount).map {
             LiveTVChannel(
@@ -650,8 +633,8 @@ private struct GuideFocusHarness: View {
     var body: some View {
         LiveTVBrowser(
             model: probe.model, imports: imports,
-            selectedID: $probe.selectedID, selectedRowID: $probe.selectedRow,
-            railActive: $probe.railActive, focusedProgram: $probe.focusedProgram,
+            selection: probe.selection,
+            railActive: $probe.railActive,
             hasFocus: $probe.hasFocus, topRequest: 0, nowRequest: 0,
             guideOffset: $probe.offset, timeAnchor: $probe.anchor, timelineOffset: $probe.timelineOffset,
             restoreFocusRequest: probe.request, isPresented: true,

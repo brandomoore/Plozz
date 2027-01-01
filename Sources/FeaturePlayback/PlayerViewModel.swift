@@ -184,6 +184,7 @@ public final class PlayerViewModel {
         get { controls.controlBar.discVideosOpen }
         set { controls.controlBar.discVideosOpen = newValue }
     }
+    public var currentItemKind: MediaItemKind? { request?.item.kind ?? initialPlaybackItem?.kind }
     public var hasDiscVideos: Bool {
         if case .networkDisc = request?.playbackSource { return true }
         return false
@@ -477,6 +478,7 @@ public final class PlayerViewModel {
     }
     @ObservationIgnored private var nowPlaying: VideoNowPlayingCoordinator?
     private let systemVideoAdmission: (@MainActor (MediaItem) -> Bool)?
+    @ObservationIgnored private var recordedPlayedStreamFacts: (itemID: String, facts: PlayedStreamFacts)?
     @ObservationIgnored var streamingSessionMaintenance = StreamingSessionMaintenance()
     @ObservationIgnored private var systemResumeTask: Task<Void, Never>?
     @ObservationIgnored private var isInBackground = false
@@ -959,6 +961,7 @@ public final class PlayerViewModel {
     }
 
     private func applyEngineProbedSourceFacts(_ facts: EngineProbedSourceFacts) {
+        recordPlayedStreamFacts(facts)
         let previous = effectiveDynamicRange
         effectiveDynamicRange = effectiveDynamicRange.applyingEngineProbe(facts)
         if previous != effectiveDynamicRange, let onDemandVeil, !onDemandVeil.isExiting {
@@ -973,6 +976,19 @@ public final class PlayerViewModel {
                 + "generation=\(dynamicRangeLoadGeneration) subtitlesHDR=\(isHDR)"
         )
         diagnosticsToken = UUID()
+    }
+
+    private func recordPlayedStreamFacts(_ facts: EngineProbedSourceFacts) {
+        guard let recorder = provider as? any PlayedStreamFactsRecording,
+              let request, !request.isTranscoding,
+              !request.item.isTrailer, !request.item.isExtra, !request.suppressOrdinaryWatchReporting,
+              request.item.kind == .movie || request.item.kind == .episode,
+              let played = PlayedStreamFacts(engine: facts, audioTracks: engine.audioTracks),
+              recordedPlayedStreamFacts?.itemID != request.item.id
+                || recordedPlayedStreamFacts?.facts != played else { return }
+        let itemID = request.item.id
+        recordedPlayedStreamFacts = (itemID, played)
+        Task(priority: .utility) { await recorder.recordPlayedStreamFacts(played, itemID: itemID) }
     }
 
     /// Natural completion consults autoplay independently of Up Next card visibility.
@@ -3070,6 +3086,13 @@ public final class PlayerViewModel {
             }
         }
         subtitleController.selectSubtitleOption(id: id, userInitiated: userInitiated)
+        if userInitiated, phase == .loading, streamingTrackSnapshot != nil {
+            if id == PlayerTrackOption.offID {
+                streamingTrackSnapshot?.primary = nil
+            } else if let chosen = subtitleController.subtitleTrack(id: id) {
+                streamingTrackSnapshot?.primary = chosen
+            }
+        }
     }
 
     // MARK: - Dual (secondary) subtitle
