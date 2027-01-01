@@ -29,6 +29,7 @@ require "securerandom"
 require File.expand_path("../tools/lib/apple_build_lease", __dir__)
 require_relative "testflight_pipeline"
 require_relative "screenshot_queue"
+PlozzTestflightPipeline.install_altool_workaround!
 
 APP_IDENTIFIER = "com.thatcube.Plozz"
 APP_NAME       = "Plozz"
@@ -550,11 +551,14 @@ def mac_release_assets
   { "arm64" => "AppleSilicon", "x86_64" => "Intel" }.flat_map do |arch, platform|
     Tempfile.create("mac-direct-") do |output|
       sh("cd .. && GITHUB_OUTPUT=#{output.path.shellescape} tools/build-mac-direct.sh #{arch} --distribution")
-      dmg = File.read(output.path).strip.delete_prefix("dmg=")
-      unless File.basename(dmg) == "Plozz-#{platform}.dmg" && File.file?(dmg) && File.file?("#{dmg}.sha256")
+      values = File.readlines(output.path, chomp: true).filter_map { |line| line.split("=", 2) if line.include?("=") }.to_h
+      dmg = values["dmg"].to_s
+      feed = values["feed"].to_s
+      unless File.basename(dmg) == "Plozz-#{platform}.dmg" && File.file?(dmg) && File.file?("#{dmg}.sha256") &&
+             File.basename(feed) == "#{arch}.xml" && File.file?(feed)
         UI.user_error!("Missing verified #{platform} release assets. Recover GitHub publication only; do not repeat TestFlight.")
       end
-      [dmg, "#{dmg}.sha256"]
+      [dmg, "#{dmg}.sha256", feed]
     end
   end
 end
