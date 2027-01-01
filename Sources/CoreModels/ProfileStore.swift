@@ -322,11 +322,19 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         #if os(tvOS)
         try secureStore?.removeValue(for: TVProfileInterfaceStore.storageKey)
         #endif
-        let keys = sharedMigrationMembershipKeys(for: loadProfilesLocked())
+        let roster = loadProfilesLocked()
+        let keys = sharedMigrationMembershipKeys(for: roster)
             .union([profilesKey, sourceMigrationKey, legacyAskOnStartupKey, legacyProfilesEnabledKey, firstRunSetupKey, parentalPINKey])
         for key in keys.sorted() {
             if let secureStore { try secureStore.removeValue(for: key) }
             defaults.removeObject(forKey: key)
+        }
+        let root = defaults.string(forKey: rootNamespaceOwnerKey)
+        let namespaces: [String?] = [nil] + roster.filter { $0.id != root }.map(\.id)
+        for ns in namespaces {
+            defaults.removeObject(forKey: SettingsKey.scoped(NavigationLibraryLayoutStore.storageKey, namespace: ns))
+            defaults.removeObject(forKey: SettingsKey.scoped(NavigationStyle.storageKey, namespace: ns))
+            defaults.removeObject(forKey: SettingsKey.scoped(HomeLibraryVisibilityStore.storageKey, namespace: ns))
         }
         for key in [activeProfileIDKey, lastUsedKey, rootNamespaceOwnerKey, pendingSharedMembershipKeysKey] {
             defaults.removeObject(forKey: key)
@@ -969,18 +977,22 @@ public final class ProfilesModel {
     }
 
     public func resetToPristineDefaultForDebugging() {
-        store.resetForDebugging()
-        reloadPristineDefault()
+        resetToPristineDefault(store.resetForDebugging)
     }
 
     public func resetToPristineDefaultAfterSyncErasure() throws {
-        try store.resetForSyncErasure()
-        reloadPristineDefault()
+        try resetToPristineDefault(store.resetForSyncErasure)
     }
 
-    private func reloadPristineDefault() {
+    private func resetToPristineDefault(_ erase: () throws -> Void) rethrows {
         #if os(tvOS)
-        interfaceStore?.reset()
+        if let interfaceStore {
+            try interfaceStore.reset(whileErasing: erase)
+        } else {
+            try erase()
+        }
+        #else
+        try erase()
         #endif
         sourceMigration = nil
         unconfirmedEdits = [:]

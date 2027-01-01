@@ -87,6 +87,7 @@ final class PlozziOSSettingsModel {
             store: SpoilerSettingsStore(namespace: namespace)
         )
         if let previous, previous.namespace == namespace {
+            navigation.retainAvailability(from: previous.navigation)
             playback = previous.playback
             playback.reloadStoredValues()
             self.appLanguage = previous.appLanguage

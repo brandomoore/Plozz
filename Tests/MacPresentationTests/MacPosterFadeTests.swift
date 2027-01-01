@@ -426,6 +426,38 @@ final class MacPosterFadeTests: XCTestCase {
         XCTAssertLessThanOrEqual(loaded, loading / 20, "Placeholders kept animating: \(loading) before, \(loaded) after")
     }
 
+    func testPaginatedRowStopsAnimatingRemovedPlaceholders() async throws {
+        let session = try makeSession(XCTUnwrap(URL(string: "http://127.0.0.1:9")))
+        defer { session.library?.deactivate() }
+        func rail(_ count: Int, loading: Bool) -> some View {
+            MacCardRail(title: Text("Discover"), customTitle: nil,
+                        loadingCard: loading ? .init(layout: .artwork(aspect: 2 / 3)) : nil) { width in
+                ForEach(0..<count, id: \.self) { _ in Color.green.frame(width: width, height: 80) }
+            }
+            .environment(session)
+            .environment(\.scenePhase, .active)
+            .environment(\._accessibilityReduceMotion, false)
+        }
+        func mainThreadLoad() async throws -> Double {
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            try await Task.sleep(for: .milliseconds(500))
+            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 500_000_000
+        }
+        let host = NSHostingView(rootView: rail(1, loading: true))
+        host.sizingOptions = []
+        let window = makeWindow()
+        defer { window.close() }
+        window.setContentSize(.init(width: 1000, height: 300))
+        window.contentView = host
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(500))
+        let loading = try await mainThreadLoad()
+        host.rootView = rail(20, loading: false)
+        var loaded = loading
+        for _ in 0..<6 where loaded > loading / 20 { loaded = try await mainThreadLoad() }
+        XCTAssertLessThanOrEqual(loaded, loading / 20, "Paginated placeholders kept animating: \(loading) before, \(loaded) after")
+    }
+
     func testSearchReservesPosterSlotsThenFadesInOnlyTheRequestedImage() async throws {
         let bytes = try XCTUnwrap(ImageRenderer(content: Color.white.frame(width: 160, height: 240))
             .nsImage?.tiffRepresentation)

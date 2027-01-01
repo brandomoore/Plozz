@@ -3,6 +3,34 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    func testAirPlayTapKeepsPlayerControlsPastAutoHide() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchEnvironment["PLOZZ_TEST_CONTROLS_DELAY"] = "1"
+        for live in [false, true] {
+            app.launchArguments = ["--player-layout-fixture", "--airplay", "-AppleLanguages", "(en)"]
+                + (live ? ["--live-presentation-row"] : ["--playing"])
+            app.launch()
+            if live {
+                app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.3)).tap()
+            } else {
+                app.buttons["Show controls"].tap()
+            }
+            let close = app.buttons[live ? "live-channel-close" : "Close player"]
+            let airPlay = app.buttons["AirPlay"]
+            XCTAssertTrue(airPlay.waitForExistence(timeout: 3))
+            XCTAssertTrue(close.exists)
+            airPlay.tap()
+            XCTAssertFalse(close.waitForNonExistence(timeout: 6))
+            XCTAssertTrue(airPlay.exists)
+            XCTAssertTrue(app.buttons[live ? "live-channel-play-pause" : "Pause"].exists)
+            let timeline = live ? "live-channel-timeline" : "player-timeline"
+            XCTAssertTrue(app.descendants(matching: .any)[timeline].firstMatch.exists)
+            app.terminate()
+        }
+    }
+
     private func playbackOptions(in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(
             format: "identifier IN %@", ["player-playback-options", "player-settings"]
@@ -802,6 +830,19 @@ final class PlayerLayoutInteractionTests: XCTestCase {
                     XCTAssertGreaterThanOrEqual(next.frame.width, 44)
                     XCTAssertLessThanOrEqual(first.frame.maxX, next.frame.minX + 1)
                     XCTAssertEqual(first.frame.midY, next.frame.midY, accuracy: 1)
+                }
+                for button in [subtitles, audio, options] {
+                    XCTAssertEqual(button.frame.size, close.frame.size)
+                }
+                XCTAssertEqual(audio.frame.minX - subtitles.frame.maxX, 12, accuracy: 1)
+                XCTAssertEqual(options.frame.minX - audio.frame.maxX, 12, accuracy: 1)
+                if !live && !left {
+                    let image = uprightImage(XCUIScreen.main.screenshot().image, screen: app.frame)
+                    for button in [subtitles, audio, app.buttons["AirPlay"]] {
+                        let ink = try visibleBounds(image, in: button.frame.insetBy(dx: 5, dy: 5),
+                                                    screen: app.frame, threshold: 200)
+                        XCTAssertEqual(ink.height, 20, accuracy: 2, button.identifier)
+                    }
                 }
                 XCTAssertFalse(rate.exists)
                 let viewport = app.windows.firstMatch.frame

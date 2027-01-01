@@ -12,6 +12,7 @@ final class SyncRecordMapTests: XCTestCase {
             SyncRecordKey(kind: .membership, id: "P1"),
             SyncRecordKey(kind: .setting, id: "P1", subkey: "com.plozz.appTheme"),
             SyncRecordKey(kind: .setting, id: "P1", subkey: "com.plozz.homeLayout.v2"),
+            SyncRecordKey(kind: .setting, id: "P1", subkey: "layout", deviceFamily: "pad"),
             SyncRecordKey(kind: .descriptor, id: "share:nfs://192.168.1.5:2049/export#guest"),
             SyncRecordKey(kind: .descriptor, id: "share:host.local/movies#brandon"),
             SyncRecordKey(kind: .removal, id: "share:smb://nas:445/media#guest"),
@@ -193,6 +194,18 @@ final class SyncRecordMapTests: XCTestCase {
     }
 
     // MARK: C5 capture fallback (out-of-order vs deletion)
+
+    func testCaptureKeepsOtherFamiliesUntilTheirProfileIsDeleted() {
+        let saved = Data([1])
+        let fallback = ["profile:P1": saved, "setting:family.tv:P1:layout": saved,
+                        "setting:family.pad:P1:layout": saved, "setting:family.pad:P2:layout": saved]
+        let live = SyncCaptureFallback.merge(live: ["profile:P1": saved], fallback: fallback,
+                                             localProfileIDs: ["P1"], deviceFamily: "tv")
+        XCTAssertNil(live["setting:family.tv:P1:layout"])
+        XCTAssertEqual(live["setting:family.pad:P1:layout"], saved)
+        let deleted = SyncCaptureFallback.merge(live: [:], fallback: fallback, localProfileIDs: [], deviceFamily: "tv")
+        XCTAssertEqual(deleted, ["setting:family.pad:P2:layout": saved])
+    }
 
     func testFallbackBackfillsNotYetHydratedChildren() {
         let live: [SyncRecordID: Data] = ["profile:P1": Data("p1".utf8)]

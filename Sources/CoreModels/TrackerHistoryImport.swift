@@ -187,7 +187,7 @@ public struct TrackerHistorySnapshot: Sendable {
     public let trackerID: String
     public let connectionID: String
     public let observations: [TrackerHistoryObservation]
-    let isStillCurrent: (@Sendable () async throws -> Bool)?
+    private(set) var isStillCurrent: (@Sendable () async throws -> Bool)?
 
     /// Use the API's expected count after fetching every required page and category. Counting
     /// decoded rows would hide missing records.
@@ -215,6 +215,12 @@ public struct TrackerHistorySnapshot: Sendable {
         self.connectionID = connectionID
         self.observations = observations
         self.isStillCurrent = isStillCurrent
+    }
+
+    package func checkingCurrency(_ check: @escaping @Sendable () async throws -> Bool) -> Self {
+        var snapshot = self
+        snapshot.isStillCurrent = check
+        return snapshot
     }
 }
 

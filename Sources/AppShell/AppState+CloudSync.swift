@@ -459,6 +459,9 @@ extension AppState {
         withObservationTracking {
             _ = profilesModel.profiles
             _ = accountsProviders.accounts
+            _ = profileSettings.navigationStyleModel.libraryLayout
+            _ = profileSettings.navigationStyleModel.style
+            _ = profileSettings.homeLibraryVisibilityModel.visibility.homeRowName(for: .global(.watchlist))
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.scheduleCloudPublish()

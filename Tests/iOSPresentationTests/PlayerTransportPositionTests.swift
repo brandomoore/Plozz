@@ -1,5 +1,6 @@
 #if os(iOS)
 @testable import AppShelliOS
+import class AVKit.AVRoutePickerView
 import CoreModels
 import CoreUI
 import EnginePlozzigen
@@ -225,6 +226,47 @@ final class PlayerTransportPositionTests: XCTestCase {
             XCTAssertNotNil(keyboard.playPause)
             window.rootViewController = nil
         }
+    }
+
+    func testAirPlayDismissalRestartsAutoHideAfterAFullInteractionDelay() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let key = PlaybackControlsDelay.storageKey
+        let original = UserDefaults.standard.object(forKey: key)
+        UserDefaults.standard.set(1.0, forKey: key)
+        defer {
+            UserDefaults.standard.set(original, forKey: key)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let model = PlayerViewModel(provider: LayoutProvider(), itemID: "fixture")
+        model.controls.duration = 1200
+        model.controls.intendsPause = false
+        model.controls.controlsVisible = true
+        window.rootViewController = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+            viewModel: model, keyboardActions: .init(), hasVersions: false,
+            versionsPresented: false, onShowVersions: {}, onClose: {}
+        ).environment(\.scenePhase, .active))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        func routePicker(in view: UIView) -> AVRoutePickerView? {
+            if let picker = view as? AVRoutePickerView { return picker }
+            return view.subviews.lazy.compactMap { routePicker(in: $0) }.first
+        }
+        let picker = try XCTUnwrap(routePicker(in: window))
+        let delegate = try XCTUnwrap(picker.delegate)
+        let delay = PlaybackControlsDelay.seconds(after: .interaction)
+        delegate.routePickerViewWillBeginPresentingRoutes?(picker)
+        try await Task.sleep(for: .seconds(delay + 0.5))
+        XCTAssertIdentical(picker.window, window)
+        delegate.routePickerViewDidEndPresentingRoutes?(picker)
+        try await Task.sleep(for: .seconds(delay - 0.5))
+        XCTAssertIdentical(picker.window, window)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertNil(picker.window)
     }
 
     func testCinemaTransportStartsHiddenAndKeyboardSkipCrossesClipsWhilePaused() async throws {

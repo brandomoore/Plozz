@@ -40,6 +40,29 @@ final class ASSSubtitleRegionLayoutTests: XCTestCase {
         }
     }
 
+    func testSparseEffectsSkipEmptyBandsWithoutSplittingOverlappingLayers() {
+        let dots = (0..<32).map { index -> CGRect in
+            let y = 20 + (index * 3 % 8) * 140
+            return CGRect(x: index % 2 == 0 ? 60 : 1800, y: y, width: 30, height: 20)
+        }
+        let bridge = CGRect(x: 20, y: 30, width: 100, height: 290)
+        let layers = dots + [bridge]
+        var layout = ASSSubtitleRegionLayout()
+        let regions = layout.regions(for: layers, canvas: canvas)
+        XCTAssertLessThan(regions.reduce(0) { $0 + $1.bounds.width * $1.bounds.height }, 1_000_000)
+        XCTAssertEqual(regions.flatMap(\.indices).sorted(), Array(layers.indices))
+        for region in regions {
+            XCTAssertEqual(region.avoidance, .fixed)
+            XCTAssertEqual(region.indices, region.indices.sorted())
+            for i in region.indices {
+                XCTAssertTrue(region.bounds.contains(layers[i]))
+                for j in layers.indices where layers[i].intersects(layers[j]) {
+                    XCTAssertTrue(region.indices.contains(j))
+                }
+            }
+        }
+    }
+
     func testSmallAnimatedBoundsChangesKeepTheSameClearanceEnvelope() {
         var layout = ASSSubtitleRegionLayout()
         let initial = layout.regions(for: [top, bottom], canvas: canvas)

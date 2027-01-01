@@ -268,6 +268,7 @@ public actor CloudConfigSyncService {
     private var isReconcilingInventory = false
     private var suspendPublishUntilFetch = false
     private var didConfirmServerState = false
+    private var hasAppliedNavigation = true
     /// Publishing while a full resync has cleared the baselines marks unchanged records dirty
     /// and can resurrect peer deletions.
     private var isFullResyncing = false {
@@ -868,8 +869,9 @@ public actor CloudConfigSyncService {
             reportLocalCaptureFailure(CancellationError(), channel: channel)
             return false
         }
+        let eligible = eligibleRecords(desired, for: channel, reseeding: bypassBaselineGate)
         let plan = channel.ledger.reconcileLocal(
-            desired: desired.filter { !Self.excludesFromLedger($0.key, schema: channel.schema) },
+            desired: eligible,
             now: nowMillis(), synthesizeDeletions: channel.isHydrated(),
             participates: { selection?.permitsLiveTVRecord($0) ?? true })
         if !plan.refusedDeletions.isEmpty {
@@ -1472,8 +1474,18 @@ public actor CloudConfigSyncService {
         return generation
     }
 
-    /// Stage edits against the previous baseline before fetching or a remote apply can erase
-    /// changes made while disabled or waiting for debounce.
+    private func eligibleRecords(
+        _ desired: [SyncRecordID: Data], for channel: Channel, reseeding: Bool = false
+    ) -> [SyncRecordID: Data] {
+        desired.filter { name, _ in
+            guard !Self.excludesFromLedger(name, schema: channel.schema) else { return false }
+            // A pre-upgrade layout has no edit clock until this device sees the family's baseline.
+            return didConfirmServerState || reseeding || !channel.isPrimary || channel.ledger.entries[name] != nil
+                || SyncRecordKey.parse(name)?.deviceFamily == nil
+        }
+    }
+
+    /// Stage offline and debounced edits before a fetch can replace them.
     func stageLocalChangesBeforeFetch() async -> Bool {
         guard !isErasing, !isFullResyncing, verifiedAccountIdentity != nil,
               restorePersistedStateIfNeeded() else { return false }
@@ -1485,6 +1497,20 @@ public actor CloudConfigSyncService {
             var staged = false
             channel.captureRevision += 1
             let captureRevision = channel.captureRevision
+            if channel.isPrimary, !hasAppliedNavigation {
+                guard isActive, config.isEnabled(), !Task.isCancelled else { return false }
+                let cached = channel.ledger.entries.filter {
+                    !$0.value.dirty && !$0.value.pendingDelete && $0.value.syncedValue != nil
+                        && SyncRecordKey.parse($0.key)?.deviceFamily != nil
+                }.mapValues(\.syncedValue)
+                if !cached.isEmpty {
+                    await channel.applyRecords(cached)
+                    guard generation == accountGeneration, captureRevision == channel.captureRevision,
+                          engineRevision == engineGeneration, !isErasing, !isFullResyncing else { return false }
+                    engineStateRevision &+= 1
+                }
+                hasAppliedNavigation = true
+            }
             for _ in 0..<4 {
                 let selection = channel.selectiveSync?.selection()
                 if let selection {
@@ -1510,8 +1536,9 @@ public actor CloudConfigSyncService {
                           authority == channel.currentAuthority else { return false }
                     guard revision == channel.ledger.remoteRevision,
                           selection == channel.selectiveSync?.selection() else { continue }
+                    let eligible = eligibleRecords(desired, for: channel)
                     _ = channel.ledger.reconcileLocal(
-                        desired: desired.filter { !Self.excludesFromLedger($0.key, schema: channel.schema) },
+                        desired: eligible,
                         now: nowMillis(), synthesizeDeletions: channel.isHydrated(),
                         participates: { selection?.permitsLiveTVRecord($0) ?? true })
                     staged = true
@@ -1542,6 +1569,7 @@ public actor CloudConfigSyncService {
     private struct Persisted: Codable {
         var ledger: SyncLedger
         var engineState: CKSyncEngine.State.Serialization?
+        var hasAppliedNavigation: Bool?
     }
 
     @discardableResult
@@ -1549,6 +1577,7 @@ public actor CloudConfigSyncService {
         guard !hasRestoredLocalState else { return true }
         do {
             let primary = Self.loadPersisted(from: config.stateFileURL)
+            hasAppliedNavigation = primary?.hasAppliedNavigation ?? (primary?.ledger.hasServerBaseline != true)
             var needsFullFetch = false
             let additional: [(ledger: SyncLedger, authority: String?)] = try channels.dropFirst().map { channel in
                 let authority = channel.currentAuthority
@@ -1842,7 +1871,8 @@ public actor CloudConfigSyncService {
                         .cloudLedgerEncode, metrics: { .init(bytes: $0.count) }
                     ) {
                         if channel.isPrimary {
-                            return try JSONEncoder().encode(Persisted(ledger: channel.ledger, engineState: engineState))
+                            return try JSONEncoder().encode(Persisted(
+                                ledger: channel.ledger, engineState: engineState, hasAppliedNavigation: hasAppliedNavigation))
                         }
                         return try JSONEncoder().encode(channel.ledger)
                     }
