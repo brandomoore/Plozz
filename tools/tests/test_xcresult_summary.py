@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "tools/xcresult-summary.py"
@@ -252,15 +253,16 @@ plozz_run_in_host_build_slot() { "$@"; }
             stdout, stderr = process.communicate(timeout=30)
             return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
         finally:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=5)
+            if process.returncode is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
 
     def test_reaping_survivor_logs_does_not_hide_a_crash(self):
         result = self.run_reaped_driver(summary(
@@ -271,7 +273,9 @@ plozz_run_in_host_build_slot() { "$@"; }
         self.assertIn("xcresult: Failed", result.stdout)
 
     def test_reaping_successful_teardown_keeps_verified_success(self):
-        result = self.run_reaped_driver(summary())
+        with patch.object(os, "killpg", wraps=os.killpg) as signal_group:
+            result = self.run_reaped_driver(summary())
+        signal_group.assert_not_called()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("xcresult: Passed", result.stdout)
         self.assertIn("xcresult is readable", result.stderr)

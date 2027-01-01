@@ -258,10 +258,10 @@ private final class GuideNativeGate: Sendable {
         }
     }
     func release() {
-        let waiters = state.withLock {
-            $0.released = true
-            defer { $0.waiters.removeAll() }
-            return Array($0.waiters.values)
+        let waiters = state.withLock { state in
+            state.released = true
+            defer { state.waiters.removeAll() }
+            return Array(state.waiters.values)
         }
         for waiter in waiters { waiter.resume() }
     }

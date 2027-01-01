@@ -17,10 +17,14 @@ run() {
   "$@" > "$logs/$name" 2>&1 &
   names+=("$name"); pids+=("$!")
 }
-parse_swift() {
-  git ls-files -z -- 'Sources/*.swift' 'Tests/*.swift' 'App/*.swift' 'Widgets/*.swift' 'TopShelf/*.swift' |
-    xargs -0 -n 350 -P 3 swiftc -frontend -parse
-}
+if [[ $# == 1 ]]; then
+  if ! git ls-files -z -- 'Sources/*.swift' 'Tests/*.swift' 'App/*.swift' 'Widgets/*.swift' 'TopShelf/*.swift' |
+       xargs -0 -n 350 -P 3 swiftc -frontend -parse; then
+    echo "FAIL  swift-syntax" >&2
+    exit 1
+  fi
+  echo "ok    swift-syntax"
+fi
 run architecture python3 tools/arch-guard.py
 run test-hygiene python3 tools/test-hygiene.py
 run loading-states python3 tools/ui-state-guard.py
@@ -31,8 +35,7 @@ run settings-search tools/check-settings-search.sh
 run localization tools/l10n-guard.sh
 run string-catalog python3 tools/l10n-sync.py --validate-only
 
-if [[ "${1:-}" == --portable || "${1:-}" == --ci ]]; then
-  run swift-syntax parse_swift
+if [[ $# == 1 ]]; then
   run snapshot python3 tools/l10n-export-source.py .build/ci-scratch/plozz-l10n-delta.json --missing-for nl --check-snapshot
   run package-shards python3 tools/ci-shards.py package --count 3 --verify
   run focus-shards python3 tools/ci-shards.py focus --count 2 --verify

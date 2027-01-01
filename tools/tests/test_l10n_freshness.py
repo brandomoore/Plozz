@@ -518,9 +518,10 @@ raise SystemExit(7 if os.environ.get("FAIL_STEP")==Path(__file__).name else 0)
                                     text=True, capture_output=True, timeout=30)
             self.assertEqual(result.returncode == 0, valid, result.stdout + result.stderr)
             if not valid:
-                self.assertIn("Example.swift", result.stdout)
-        self.assertEqual(log.read_text().splitlines().count("settings"), 2)
-        self.assertEqual(log.read_text().splitlines().count("guard"), 2)
+                self.assertIn("Example.swift", result.stderr)
+                self.assertFalse(log.exists())
+        self.assertIn("settings", log.read_text().splitlines())
+        self.assertIn("guard", log.read_text().splitlines())
 
     def test_hook_stops_on_failed_check_and_leaves_feature_push_fast(self):
         self.prepare_hook()
