@@ -6,6 +6,28 @@ import CoreNetworking
 public typealias HomeContentPublishing =
     @Sendable (_ continueWatching: [MediaItem], _ latest: [MediaItem]) async -> Void
 
+private actor TrackerPreview {
+    private var sources: [Int: (items: [MediaItem], bound: Date?)] = [:]
+    private(set) var failed = false
+    private var published = false
+
+    func update(_ index: Int, items: [MediaItem]?, bound: Date?, count: Int) -> [[MediaItem]]? {
+        guard let items else {
+            failed = true
+            return nil
+        }
+        guard !failed, !published else { return nil }
+        sources[index] = (items, bound)
+        guard sources.count == count, let newestPending = sources.values.compactMap(\.bound).max() else { return nil }
+        let groups = (0..<count).map { index in
+            sources[index]?.items.filter { ($0.lastPlayedAt ?? .distantPast) > newestPending } ?? []
+        }
+        guard groups.contains(where: { !$0.isEmpty }) else { return nil }
+        published = true
+        return groups
+    }
+}
+
 @MainActor
 private final class HeroExposureState {
     private static var states: [String: HeroExposureState] = [:]
@@ -869,17 +891,24 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             guard canLoadContent, generation == loadGeneration, currentVisibility() == visibility else { return }
         }
         configuredAggregator.previousHistory = !trackerOnly && historyVisibility == visibility ? lastSourceHistory : [:]
-        if trackerOnly, accounts.count == 1, let account = accounts.first, onScreenContinueWatching.isEmpty {
-            let id = account.account.id
+        if trackerOnly, onScreenContinueWatching.isEmpty,
+           accounts.allSatisfy({ $0.provider.trackerWatchHistory === trackerWatchHistory }) {
+            let preview = TrackerPreview()
             let info = accounts.sourceServerInfo()
             let policy = self.policy
-            configuredAggregator.onLeadingTrackerItems = { [weak self] items in
+            configuredAggregator.onLeadingTrackerItems = { [weak self] index, items, bound in
+                let id = accounts[index].account.id
+                let tagged = items.map { policy.curated($0).map { $0.taggingSource(id) } }
+                guard let groups = await preview.update(index, items: tagged, bound: bound, count: accounts.count) else {
+                    if items == nil { await self?.discardTrackerPreview(generation: generation) }
+                    return
+                }
                 let cards = HomeAggregator.mergedHistory(
-                    policy.curated(items).map { $0.taggingSource(id) }, origin: ContinueWatchingOrigin(),
+                    HomeAggregator.interleave(groups), origin: ContinueWatchingOrigin(),
                     serverInfo: { info[$0] }, identitySources: { _ in [] }
                 )
-                await self?.receiveTrackerPreview(HomeAggregator.sortedByRecency(cards), generation: generation,
-                                                  visibility: visibility)
+                let leading = Array(HomeAggregator.sortedByRecency(cards).prefix(policy.rowLimit))
+                await self?.receiveTrackerPreview(leading, preview: preview, generation: generation, visibility: visibility)
             }
         }
         let aggregator = configuredAggregator
@@ -1235,12 +1264,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     private func receiveTrackerPreview(
-        _ items: [MediaItem], generation: UInt64, visibility: HomeLibraryVisibility
+        _ items: [MediaItem], preview: TrackerPreview, generation: UInt64, visibility: HomeLibraryVisibility
     ) async {
         guard !items.isEmpty else { return }
         let pending = await pendingWatchMutations()
         let recency = await recentlyAppliedRecency()
-        guard !Task.isCancelled, canLoadContent, trackerOnly, generation == loadGeneration,
+        guard await !preview.failed, !Task.isCancelled, canLoadContent, trackerOnly, isHistoryCurrent, generation == loadGeneration,
               currentVisibility() == visibility, !publishedLoadRows.contains(.continueWatching),
               state.value?.continueWatching.isEmpty != false else { return }
         var content = state.value ?? Content()
@@ -1255,8 +1284,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         HandoffDiagnostics.emit("HOME_TRACKER preview=\(content.continueWatching.count)")
     }
 
-    private func discardTrackerPreview() {
-        guard isShowingTrackerPreview else { return }
+    private func discardTrackerPreview(generation: UInt64? = nil) {
+        guard isShowingTrackerPreview, generation == nil || generation == loadGeneration else { return }
         liveFeeds.showingTrackerPreview = false
         if var content = state.value {
             content.continueWatching = []

@@ -234,6 +234,92 @@ final class UpcomingFeedTests: XCTestCase {
         return entries.filter { $0["refresh"] as? String == alias }.compactMap { $0["milestone"] as? [String: Any] }
     }
 
+    func testTrackerUpcomingChecksOnlyScheduledSuccessorsAndStillDiscoversPausedShows() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let titles = (1...300).map {
+            MediaItem(id: String($0), title: "Series \($0)", kind: .series, providerIDs: ["Tvdb": String($0)])
+        }
+        let records = try titles.map { item in
+            try TrackerHistoryObservation(recordID: item.id, kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e1", value: item.id)], season: 1, episode: 1,
+                requiresExactEpisodeIdentity: true,
+                fact: item.id == "300" ? .pausedPercentage(percent: 40, updatedAt: Self.day) : .watched(at: Self.day))
+        }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: records, expectedCount: records.count)])
+        func item(_ show: String, _ number: Int) -> MediaItem {
+            MediaItem(id: "\(show)-\(number)", title: "Episode", kind: .episode, seasonNumber: 1,
+                      episodeNumber: number, seriesID: show, runtime: 600, providerIDs: ["SeriesTvdb": show])
+        }
+        var next = Self.episode()
+        next.seasonNumber = 1
+        next.episodeNumber = 2
+        let release = next
+        let provider = UpcomingFixtureProvider(kind: .emby, items: titles, children: [
+            "299": [item("299", 1), item("299", 2)], "300": [item("300", 1)]
+        ], history: history)
+        let result = try await UpcomingFeedLoader.load(
+            accounts: [.init(account: Account(id: "account", from: provider.session), provider: provider)],
+            watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.start,
+            requestedTitles: { [] }, isCurrent: { true },
+            schedule: { item, _ in ["299", "300"].contains(item.id) ? [release] : [] }
+        )
+        XCTAssertEqual(result.failedSourceCount, 0)
+        XCTAssertEqual(Set(result.releases.map(\.item.id)), ["299", "300"])
+        let home = UpcomingHomeReleases(result.releases, now: Self.interval.start)
+        XCTAssertEqual(home.upcoming.map(\.item.id), ["300"])
+        let pages = await provider.pages
+        let reads = await provider.childReads
+        XCTAssertEqual(pages, [0, 200])
+        XCTAssertEqual(reads, 3, "Only the scheduled successor, paused episode and its remaining watch-state check")
+    }
+
+    func testDeferredTrackerDenialKeepsOnlyAuthorizedCopiesAndCancellationDoesNotPublish() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let observations = try ["1", "2"].map { id in
+            try TrackerHistoryObservation(recordID: id, kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e1", value: id)],
+                season: 1, episode: 1, fact: .watched(at: Self.day))
+        }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: observations, expectedCount: observations.count)])
+        let titles = ["1", "2"].map { MediaItem(id: $0, title: "Show \($0)", kind: .series, providerIDs: ["Tvdb": $0]) }
+        let episode = Self.episode()
+        for (error, skipFirst) in [(AppError.accessRestricted, false), (.cancelled, false), (.cancelled, true)] {
+            let primary = UpcomingFixtureProvider(kind: .emby, items: titles, failingChildID: "1",
+                                                  childError: error, skipFirstFailure: skipFirst, history: history)
+            let peer = UpcomingFixtureProvider(kind: .plex, items: [titles[0]], history: history)
+            let accounts = [
+                ResolvedAccount(account: Account(id: "primary", from: primary.session), provider: primary),
+                ResolvedAccount(account: Account(id: "peer", from: peer.session), provider: peer)
+            ]
+            do {
+                let result = try await UpcomingFeedLoader.load(
+                    accounts: accounts, watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.start,
+                    requestedTitles: { [] }, isCurrent: { true }, onProgress: { releases in
+                        XCTAssertEqual(error, .accessRestricted)
+                        XCTAssertEqual(releases.flatMap(\.item.allSourceAccountIDs), ["peer"])
+                    }, schedule: { _, _ in [episode] }
+                )
+                XCTAssertEqual(error, .accessRestricted)
+                XCTAssertEqual(result.failedAccountIDs, ["primary"])
+                XCTAssertEqual(result.releases.flatMap(\.item.allSourceAccountIDs), ["peer"])
+            } catch is CancellationError {
+                XCTAssertEqual(error, .cancelled)
+            }
+        }
+        let provider = UpcomingFixtureProvider(kind: .emby, items: [titles[0]], failingChildID: "1", history: history)
+        let result = try await UpcomingFeedLoader.load(
+            accounts: [.init(account: Account(id: "account", from: provider.session), provider: provider)],
+            watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.start,
+            requestedTitles: { [] }, isCurrent: { true }, schedule: { _, _ in [episode] }
+        )
+        let reads = await provider.childReads
+        XCTAssertEqual(reads, 2, "A recoverable roster failure must not skip the separate watch-state check")
+        XCTAssertEqual(result.releases.map(\.item.id), ["1"])
+        XCTAssertEqual(result.failedEpisodeStateTitles, Set(result.releases.map(\.titleKey)))
+    }
+
     func testTrackerOnlyUpcomingDoesNotScanSeriesWhileWaitingForHistory() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let show = MediaItem(id: "returning", title: "Returning", kind: .series, providerIDs: ["Tvdb": "7"])
@@ -1110,6 +1196,8 @@ actor UpcomingFixtureProvider: LibraryItemBatchProviding, SeriesScheduleMetadata
     private let continuing: [MediaItem]
     private let childItems: [String: [MediaItem]]
     private let failingChildID: String?
+    private let childError: AppError
+    private var skipFirstFailure: Bool
     private let failsContinuing: Bool
     private let availableLibraries: [MediaLibrary]
     private let failsLibraries: Bool
@@ -1127,7 +1215,8 @@ actor UpcomingFixtureProvider: LibraryItemBatchProviding, SeriesScheduleMetadata
         kind: ProviderKind, items: [MediaItem], continuing: [MediaItem] = [], failsContinuing: Bool = false,
         libraries: [MediaLibrary] = [.init(id: "shows", title: "Shows", kind: .series)],
         failsLibraries: Bool = false, children: [String: [MediaItem]] = [:], failingChildID: String? = nil,
-        history: TrackerWatchHistory? = nil, denyBatch: Bool = false, seriesIDs: [String: [String: String]] = [:]
+        childError: AppError = .invalidResponse, skipFirstFailure: Bool = false, history: TrackerWatchHistory? = nil,
+        denyBatch: Bool = false, seriesIDs: [String: [String: String]] = [:]
     ) {
         trackerWatchHistory = history
         self.denyBatch = denyBatch
@@ -1137,6 +1226,8 @@ actor UpcomingFixtureProvider: LibraryItemBatchProviding, SeriesScheduleMetadata
         self.continuing = continuing
         childItems = children
         self.failingChildID = failingChildID
+        self.childError = childError
+        self.skipFirstFailure = skipFirstFailure
         self.failsContinuing = failsContinuing
         availableLibraries = libraries
         self.failsLibraries = failsLibraries
@@ -1184,7 +1275,10 @@ actor UpcomingFixtureProvider: LibraryItemBatchProviding, SeriesScheduleMetadata
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func children(of itemID: String) async throws -> [MediaItem] {
         childReads += 1
-        if itemID == failingChildID { throw AppError.invalidResponse }
+        if itemID == failingChildID {
+            if !skipFirstFailure { throw childError }
+            skipFirstFailure = false
+        }
         return childItems[itemID] ?? []
     }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }

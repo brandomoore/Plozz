@@ -58,7 +58,8 @@ public enum UpcomingFeedLoader {
         let limiter = ConcurrencyLimiter(limit: 4)
         @Sendable func resolve(
             _ titles: [MediaItem], watching: Bool = false, requested: [MediaItem] = [],
-            continuing: [MediaItemSourceIdentity: [MediaItem]] = [:]
+            continuing: [MediaItemSourceIdentity: [MediaItem]] = [:],
+            trackerFeeds: [String: TrackerHistoryFeed] = [:]
         ) async throws -> UpcomingFeedSnapshot
         {
             let schedulingStart = ContinuousClock.now
@@ -100,7 +101,7 @@ public enum UpcomingFeedLoader {
                             guard watching, !releases.isEmpty else { return (releases, lookupFailed) }
                             let evidence = try await homeEpisodeEvidence(
                                 for: item, episodes: episodes, now: now,
-                                accounts: accounts, continuing: continuing, isCurrent: isCurrent
+                                accounts: accounts, continuing: continuing, trackerFeeds: trackerFeeds, isCurrent: isCurrent
                             )
                             for index in releases.indices { releases[index].excludeFromHome(evidence.presence) }
                             return (releases, evidence.failed)
@@ -115,7 +116,7 @@ public enum UpcomingFeedLoader {
                         return (releases, false)
                     }
                     try await checkScope(isCurrent)
-                    if !batch.releases.isEmpty { await onProgress(batch.releases) }
+                    if trackerFeeds.isEmpty, !batch.releases.isEmpty { await onProgress(batch.releases) }
                     return (batch.releases, batch.failed, false, nil)
                 } catch is CancellationError {
                     return ([], false, true, nil)
@@ -125,6 +126,7 @@ public enum UpcomingFeedLoader {
                 }
             }
             try await checkScope(isCurrent)
+            if !trackerFeeds.isEmpty, batches.contains(where: \.cancelled) { throw CancellationError() }
             let releases = batches.flatMap(\.releases)
             let failures = batches.count(where: \.failed)
             journal.recordUpcoming(.scheduleResult(
@@ -159,27 +161,51 @@ public enum UpcomingFeedLoader {
                     }
                 }
                 try await checkScope(isCurrent)
-                let titles = MediaItemMerger.merge(watched.flatMap(\.items)).sorted {
-                    let lhs = schedulePriority($0)
-                    let rhs = schedulePriority($1)
-                    if lhs != rhs { return lhs < rhs }
-                    if $0.lastPlayedAt != $1.lastPlayedAt {
-                        return ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast)
-                    }
-                    return $0.stablePresentationID < $1.stablePresentationID
-                }
                 var continuing: [MediaItemSourceIdentity: [MediaItem]] = [:]
+                var trackerFeeds: [String: TrackerHistoryFeed] = [:]
+                var denied = Set<String>()
+                var failed = Set<String>()
                 for (account, history) in zip(accounts, watched) {
+                    if history.failed { failed.insert(account.account.id) }
+                    if history.denied { denied.insert(account.account.id) }
+                    trackerFeeds[account.account.id] = history.trackerFeed
                     for episode in history.continuingEpisodes {
                         guard let seriesID = episode.seriesID else { continue }
                         continuing[.init(accountID: account.account.id, itemID: seriesID), default: []].append(episode)
                     }
                 }
-                var snapshot = try await resolve(titles, watching: true, continuing: continuing)
-                for (account, result) in zip(accounts, watched) where result.failed {
-                    snapshot.failedAccountIDs.insert(account.account.id)
-                    if result.denied { snapshot.deniedAccountIDs.insert(account.account.id) }
+                // A deferred roster can revoke a source. Rebuild merged titles from
+                // the surviving copies before publishing any tracker results.
+                var snapshot: UpcomingFeedSnapshot
+                var previousCount: Int
+                repeat {
+                    previousCount = trackerFeeds.count
+                    let items = zip(accounts, watched).flatMap { account, history in
+                        denied.contains(account.account.id) ? [] : history.items
+                    }
+                    let titles = MediaItemMerger.merge(items).sorted {
+                        let lhs = schedulePriority($0)
+                        let rhs = schedulePriority($1)
+                        if lhs != rhs { return lhs < rhs }
+                        if $0.lastPlayedAt != $1.lastPlayedAt {
+                            return ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast)
+                        }
+                        return $0.stablePresentationID < $1.stablePresentationID
+                    }
+                    snapshot = try await resolve(titles, watching: true, continuing: continuing, trackerFeeds: trackerFeeds)
+                    for (id, feed) in trackerFeeds {
+                        if try await !feed.validateUpcomingAccess() {
+                            denied.insert(id)
+                            trackerFeeds[id] = nil
+                        }
+                    }
+                } while trackerFeeds.count < previousCount
+                if !trackerFeeds.isEmpty, !snapshot.releases.isEmpty {
+                    try await checkScope(isCurrent)
+                    await onProgress(snapshot.releases)
                 }
+                snapshot.deniedAccountIDs = denied
+                snapshot.failedAccountIDs = failed.union(denied)
                 snapshot.failedSourceCount += snapshot.failedAccountIDs.count
                 return snapshot
             }
@@ -311,6 +337,7 @@ public enum UpcomingFeedLoader {
     private struct WatchingHistory: Sendable {
         var items: [MediaItem] = []
         var continuingEpisodes: [MediaItem] = []
+        var trackerFeed: TrackerHistoryFeed?
         var failed = false
         var denied = false
     }
@@ -318,6 +345,7 @@ public enum UpcomingFeedLoader {
     private static func homeEpisodeEvidence(
         for series: MediaItem, episodes: [UpcomingEpisode], now: Date,
         accounts: [ResolvedAccount], continuing: [MediaItemSourceIdentity: [MediaItem]],
+        trackerFeeds: [String: TrackerHistoryFeed],
         isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async throws -> (presence: EpisodePresenceIndex, failed: Bool) {
         let today = Calendar.current.startOfDay(for: now)
@@ -330,7 +358,23 @@ public enum UpcomingFeedLoader {
             let accountID = account.account.id
             guard let seriesID = accountID == series.sourceAccountID ? series.id : series.source(forAccountID: accountID)?.itemID
             else { continue }
-            let onDeck = continuing[.init(accountID: accountID, itemID: seriesID)] ?? []
+            var onDeck = continuing[.init(accountID: accountID, itemID: seriesID)] ?? []
+            if !candidates.isEmpty, let feed = trackerFeeds[accountID] {
+                try await checkScope(isCurrent)
+                do {
+                    if let entry = try await feed.continuingEpisode(for: seriesID) { onDeck.append(entry) }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let error as AppError where error.deniesLibraryAccess {
+                    throw error
+                } catch let error as AppError where error.interruptsAccountReads {
+                    failed = true
+                    continue
+                } catch {
+                    failed = true
+                    PlozzLog.networking.error("Upcoming continuing episode could not be refreshed")
+                }
+            }
             evidence += onDeck
             let known = EpisodePresenceIndex(ownedEpisodes: onDeck)
             let unchecked = candidates.filter { known.presentItem(for: $0) == nil }
@@ -361,6 +405,11 @@ public enum UpcomingFeedLoader {
                 }
             } catch is CancellationError {
                 throw CancellationError()
+            } catch AppError.cancelled where trackerFeeds[accountID] != nil {
+                throw CancellationError()
+            } catch let error as AppError where error.deniesLibraryAccess && trackerFeeds[accountID] != nil {
+                await trackerFeeds[accountID]?.denyUpcomingAccess()
+                throw error
             } catch {
                 failed = true
                 PlozzLog.networking.error("Upcoming episode watch state could not be refreshed")
@@ -398,6 +447,7 @@ public enum UpcomingFeedLoader {
                 var total: Int?
                 var seen = Set<String>()
                 var matching: [String: [MediaIdentity]] = [:]
+                var verified: [MediaItem] = []
                 func collect(_ candidates: [MediaItem]) throws {
                     for candidate in candidates {
                         guard seen.insert(candidate.id).inserted else { throw AppError.invalidResponse }
@@ -408,6 +458,7 @@ public enum UpcomingFeedLoader {
                             matching[candidate.id] = ids
                         }
                         var item = history?.project(candidate) ?? candidate
+                        if feed != nil { verified.append(item) }
                         guard item.hasViewingProgress else { continue }
                         item.sourceAccountID = account.account.id
                         item.libraryID = library.id
@@ -418,6 +469,7 @@ public enum UpcomingFeedLoader {
                 if let candidates = try await feed?.upcomingSeries(in: library) {
                     try await checkScope(isCurrent)
                     try collect(candidates)
+                    try await feed?.useUpcomingCatalog(verified, in: library)
                     reusedLibraries += 1
                     continue
                 }
@@ -444,6 +496,7 @@ public enum UpcomingFeedLoader {
                     guard page.endIndex > offset else { throw AppError.invalidResponse }
                     offset = page.endIndex
                 }
+                try await feed?.useUpcomingCatalog(verified, in: library)
                 if matching.count * 4 < seen.count {
                     try await feed?.rememberUpcomingSeries(matching, in: library)
                 }
@@ -492,7 +545,7 @@ public enum UpcomingFeedLoader {
             .catalogRead(pages: pages, series: scanned, watching: series.count, reusedLibraries: reusedLibraries, failure: failure),
             account: account.account.id, since: start
         )
-        return WatchingHistory(items: series, continuingEpisodes: continuingEpisodes, failed: failure != nil)
+        return WatchingHistory(items: series, continuingEpisodes: continuingEpisodes, trackerFeed: feed, failed: failure != nil)
     }
 
     private static func checkScope(_ isCurrent: @MainActor @Sendable () -> Bool) async throws {

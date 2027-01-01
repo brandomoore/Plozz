@@ -11,7 +11,7 @@ public struct HomeAggregator: Sendable {
     private let includesServerRows: Bool
     package var historyOrigin = ContinueWatchingOrigin()
     package var previousHistory: [String: [MediaItem]] = [:]
-    package var onLeadingTrackerItems: (@Sendable ([MediaItem]) async -> Void)?
+    package var onLeadingTrackerItems: (@Sendable (Int, [MediaItem]?, Date?) async -> Void)?
 
     package init(prepareCovers: @escaping PrepareCovers) {
         self.prepareCovers = prepareCovers
@@ -853,10 +853,16 @@ public struct HomeAggregator: Sendable {
                     switch feed {
                     case .continueWatching:
                         if provider.trackerWatchHistory?.enabled == true {
-                            items = try await trackerFeeds[index].items(
+                            let preview: (@Sendable ([MediaItem], Date) async -> Void)?
+                            if let receive = plan.onLeadingTrackerItems {
+                                preview = { items, bound in await receive(index, items, bound) }
+                            } else {
+                                preview = nil
+                            }
+                            items = try await trackerFeeds[index].rankedItems(
                                 visibility.trackerContinueWatchingShelf(for: resolved),
                                 excluding: visibility.excludedLibraryIDs(for: resolved.account.id),
-                                limit: continueWatchingLimit, onLeadingItems: plan.onLeadingTrackerItems
+                                limit: continueWatchingLimit, preview: preview
                             )
                         } else if visibility.mergesNextUpRows {
                             items = try await provider.homeContinueWatching(
@@ -935,6 +941,12 @@ public struct HomeAggregator: Sendable {
                 }
             }
             let result = captured.result.mapError { ($0 as? AppError) ?? .unknown("") }
+            if let receive = plan.onLeadingTrackerItems {
+                switch result {
+                case .success(let payload): await receive(index, payload.items, nil)
+                case .failure: await receive(index, nil, nil)
+                }
+            }
             var diagnostic: LibraryLoadDiagnostic?
             if case let .failure(error) = result, error != .cancelled {
                 diagnostic = .init(provider: provider.kind, operation: .homeContinueWatching, failures: [

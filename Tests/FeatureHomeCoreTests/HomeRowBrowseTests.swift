@@ -243,7 +243,7 @@ final class HomeRowBrowseTests: XCTestCase {
     }
 
     func testLeadingTrackerCardsOpenHeroBeforeSlowTailAndRetireOnDenialOrCancellation() async throws {
-        for outcome in ["complete", "denied", "cancelled"] {
+        for outcome in ["complete", "denied", "cancelled", "peer"] {
             let history = TrackerWatchHistory(enabled: true)
             let watches = try (1...18).map { id in
                 try TrackerHistoryObservation(recordID: "watch\(id)", kind: .episode,
@@ -261,7 +261,13 @@ final class HomeRowBrowseTests: XCTestCase {
             let http = TrackerPreviewHTTP(tail: tail, deniesAccess: outcome == "denied")
             let provider = JellyfinProvider(session: session, accountID: "account", trackerWatchHistory: history, http: http)
             let account = ResolvedAccount(account: .init(id: "account", from: session), provider: provider)
-            let home = HomeViewModel(accounts: [account], layoutStore: InMemoryHomeLayoutStore())
+            var accounts = [account]
+            if outcome == "peer" {
+                let peer = JellyfinProvider(session: session, accountID: "peer", trackerWatchHistory: history,
+                                            http: TrackerPreviewHTTP(tail: tail, deniesAccess: false, range: 2...18))
+                accounts.append(.init(account: .init(id: "peer", from: session), provider: peer))
+            }
+            let home = HomeViewModel(accounts: accounts, layoutStore: InMemoryHomeLayoutStore())
             defer { home.invalidate() }
             let preview = expectation(description: "Leading items available while oldest episode is blocked")
             withObservationTracking { _ = home.isShowingTrackerPreview } onChange: { preview.fulfill() }
@@ -270,6 +276,9 @@ final class HomeRowBrowseTests: XCTestCase {
             let leading = home.state.value?.continueWatching.map(\.id) ?? []
             // Tied shows straddling the window boundary must arrive together.
             XCTAssertEqual(leading, (4...18).reversed().map { "next\($0)" })
+            if outcome == "peer" {
+                XCTAssertEqual(Set(home.state.value?.continueWatching.first?.allSourceAccountIDs ?? []), ["account", "peer"])
+            }
             XCTAssertTrue(home.hasLiveContinueWatching)
             XCTAssertFalse(home.pendingHeroFeeds.contains(.continueWatching))
             XCTAssertFalse(home.loadingRows.contains(.continueWatching))
@@ -279,7 +288,7 @@ final class HomeRowBrowseTests: XCTestCase {
             await load.value
             XCTAssertFalse(home.isShowingTrackerPreview)
             XCTAssertEqual(home.state.value?.continueWatching.map(\.id) ?? [],
-                           outcome == "complete" ? leading + ["next2", "next3", "next1"] : [])
+                           outcome == "complete" || outcome == "peer" ? leading + ["next2", "next3", "next1"] : [])
             if outcome == "denied" { XCTAssertEqual(home.rowFailures[.continueWatching], .unauthorized) }
         }
     }
@@ -1163,6 +1172,7 @@ private actor Pages {
 private struct TrackerPreviewHTTP: HTTPClient {
     let tail: Task<Void, Never>
     let deniesAccess: Bool
+    var range = 1...18
 
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let body: String
@@ -1173,10 +1183,10 @@ private struct TrackerPreviewHTTP: HTTPClient {
                 return (Data(#"{"Items":[],"TotalRecordCount":0}"#.utf8),
                         HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }
-            let titles = (1...18).map { id in
+            let titles = range.map { id in
                 #"{"Id":"\#(id)","Type":"Series","ProviderIds":{"Tvdb":"\#(id)"}}"#
             }
-            body = #"{"Items":[\#(titles.joined(separator: ","))],"TotalRecordCount":18}"#
+            body = #"{"Items":[\#(titles.joined(separator: ","))],"TotalRecordCount":\#(titles.count)}"#
         } else if endpoint.path.hasSuffix("/Episodes"), let id = endpoint.path.split(separator: "/").dropLast().last {
             if id == "1" {
                 await tail.value

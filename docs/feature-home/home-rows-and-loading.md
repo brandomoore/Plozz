@@ -94,9 +94,11 @@ or four when a full episode list is needed.
   a second recoverable failure. If a failure leaves no usable matches for
   the requested shelf, surface the error instead of reporting it empty.
 
-On an empty single-account row, targeted reads can supply a
+On an empty row, targeted reads can supply a
 [verified preview](../../Sources/CoreModels/README.md#tracker-continue-watching)
-and a [hero opener](hero-and-trailers.md). Reconcile pending local actions
+and a [hero opener](hero-and-trailers.md). Wait for a preview or completed
+read from every account sharing the tracker history. Merge only cards newer
+than all outstanding shows across those accounts. Reconcile pending local actions
 before showing it. The final read still owns errors, persistence and row
 completion. Withdraw the preview on cancellation, lost access or viewer
 change. Never commit a partial result in those cases.

@@ -78,18 +78,21 @@ struct TrackerFeedEvidence: Sendable {
         }
     }
 
-    mutating func add(_ record: TrackerHistoryObservation, parents: [MediaIdentity]) {
-        let ids = record.kind == .episode ? parents : record.identities
-        if record.kind != .movie, !ids.isEmpty, upcomingShows.insert(ids).inserted {
-            upcomingIDs.formUnion(ids)
+    mutating func add(_ record: TrackerHistoryObservation) -> [MediaIdentity] {
+        var ids = record.kind == .episode ? record.seriesIdentities : record.identities
+        if record.kind != .movie, !ids.isEmpty {
+            let show = upcomingShows.insert(ids)
+            if show.inserted { upcomingIDs.formUnion(ids) }
+            ids = show.memberAfterInsert
         }
+        let parents = record.kind == .episode ? ids : []
         let contributes: Bool = switch record.fact {
         case .watched: record.kind == .episode
         case .resume, .pausedPercentage, .resumePercentage: record.kind != .series
         case .animeList(let progress): record.kind == .series && (progress.episodesWatched ?? 0) > 0
         default: false
         }
-        guard contributes else { return }
+        guard contributes else { return parents }
         count += 1
         if record.kind == .movie {
             movies.insert(ids)
@@ -98,6 +101,7 @@ struct TrackerFeedEvidence: Sendable {
         } else if shows.insert(ids).inserted {
             parentIDs.formUnion(ids)
         }
+        return parents
     }
 }
 
@@ -223,6 +227,9 @@ public actor TrackerHistoryFeed {
     private var preparedRevision: Int?
     private var scanScopes: [String: TrackerFeedIndexHints.Scope] = [:]
     private var verifiedSeries: [String: [MediaItem]] = [:]
+    private var scheduledChecks: [String: (parent: MediaItem, library: MediaLibrary)] = [:]
+    private var scheduledFailures = ReadFailures()
+    private var upcomingAccessDenied = false
     private enum InventoryLimit: Error { case tooLarge }
 
     private struct LibraryRows {
@@ -234,7 +241,7 @@ public actor TrackerHistoryFeed {
         let library: MediaLibrary
         let parents: [String: MediaItem]
         let progress: [String: TrackerWatchHistory.EpisodeProgress]
-        let width: Int
+        var width: Int
     }
 
     private struct RemainingShows {
@@ -326,8 +333,46 @@ public actor TrackerHistoryFeed {
         try await check()
         guard items.count == ids.count, matches.count == ids.count, facts.coversAllShows(matches),
               await self.scope(library) == scope else { return nil }
-        verifiedSeries[library.id] = items
         return items
+    }
+
+    package func useUpcomingCatalog(_ matches: [MediaItem], in library: MediaLibrary) async throws {
+        try await check()
+        verifiedSeries[library.id] = matches.filter { belongs($0, to: library) }.map { $0.taggingLibrary(library.id) }
+    }
+
+    package func validateUpcomingAccess() async throws -> Bool {
+        try await check()
+        return !upcomingAccessDenied
+    }
+
+    package func denyUpcomingAccess() {
+        upcomingAccessDenied = true
+    }
+
+    package func continuingEpisode(for seriesID: String) async throws -> MediaItem? {
+        try await check()
+        if upcomingAccessDenied { throw AppError.accessRestricted }
+        guard let history, let (parent, library) = scheduledChecks[seriesID] else { return nil }
+        if let stopped = scheduledFailures.stopped { throw stopped }
+        if let rateLimit, rateLimit.until > Date() { throw rateLimit.error }
+        do {
+            let entry = try await rosterEntry(for: seriesID, parent: parent, in: library, history: history,
+                                              progress: history.episodeProgress(for: parent))
+            try await check()
+            guard let item = entry.item else { return nil }
+            let visible = await history.visibleEntries([item])
+            try await check()
+            return visible.first
+        } catch AppError.notFound {
+            return nil
+        } catch AppError.cancelled {
+            throw CancellationError()
+        } catch let error as AppError {
+            if error.deniesLibraryAccess { denyUpcomingAccess() }
+            try scheduledFailures.record(error)
+            throw error
+        }
     }
 
     package func rememberUpcomingSeries(_ matches: [String: [MediaIdentity]], in library: MediaLibrary) async throws {
@@ -344,11 +389,24 @@ public actor TrackerHistoryFeed {
         excluding excluded: Set<String> = [], limit: Int = .max,
         onLeadingItems: (@Sendable ([MediaItem]) async -> Void)? = nil
     ) async throws -> [MediaItem] {
+        guard let onLeadingItems else {
+            return try await rankedItems(shelf, inLibraries: libraryIDs, excluding: excluded, limit: limit, preview: nil)
+        }
+        return try await rankedItems(shelf, inLibraries: libraryIDs, excluding: excluded, limit: limit) { items, _ in
+            if !items.isEmpty { await onLeadingItems(items) }
+        }
+    }
+
+    package func rankedItems(
+        _ shelf: Shelf, inLibraries libraryIDs: [String]? = nil,
+        excluding excluded: Set<String>, limit: Int,
+        preview: (@Sendable ([MediaItem], Date) async -> Void)?
+    ) async throws -> [MediaItem] {
         let start = ContinuousClock.now
         do {
             return try await gate.runUnlessCancelled {
                 try await self.load(shelf, inLibraries: libraryIDs, excluding: excluded, limit: limit,
-                                    onLeadingItems: onLeadingItems)
+                                    onLeadingItems: preview)
             }
         } catch {
             let current = await history?.revision
@@ -400,7 +458,7 @@ public actor TrackerHistoryFeed {
 
     private func load(
         _ shelf: Shelf, inLibraries libraryIDs: [String]?, excluding excluded: Set<String>, limit: Int,
-        onLeadingItems: (@Sendable ([MediaItem]) async -> Void)?
+        onLeadingItems: (@Sendable ([MediaItem], Date) async -> Void)?
     ) async throws -> [MediaItem] {
         let start = ContinuousClock.now
         await captureRevision()
@@ -492,10 +550,8 @@ public actor TrackerHistoryFeed {
         if let onLeadingItems, failure == nil, let bound = remaining.map(\.latestActivity).max() {
             let visible = await history.visibleEntries(entries().filter { ($0.lastPlayedAt ?? .distantPast) > bound })
             try await check()
-            if !visible.isEmpty {
-                await onLeadingItems(Self.ranked(visible, limit: limit))
-                try await check()
-            }
+            await onLeadingItems(Self.ranked(visible, limit: limit), bound)
+            try await check()
         }
         for pending in remaining {
             if failures.stopped != nil { break }
@@ -614,6 +670,14 @@ public actor TrackerHistoryFeed {
                 failures.checked[scope] = candidates
             }
         }
+        // A pause without a completed episode can still add a show.
+        if forUpcoming, !hasEpisodeOnly, verifiedSeries[library.id] != nil {
+            for (id, parent) in parents where parent.hasViewingProgress {
+                scheduledChecks[id] = (parent, library)
+                candidates.remove(id)
+            }
+            parents = parents.filter { candidates.contains($0.key) }
+        }
         failures.matchedShows += candidates.count
         let windows = provider as? any TrackerEpisodeWindowProviding
         let windowWidth = windows?.trackerWindowConcurrency
@@ -656,11 +720,12 @@ public actor TrackerHistoryFeed {
             }
             return lhs < rhs
         }
-        let rosters = Rosters(library: library, parents: parents, progress: progress, width: width)
+        var rosters = Rosters(library: library, parents: parents, progress: progress, width: width)
         let first = split ? leadingCount : ordered.count
         try await resolve(ordered[..<first], in: rosters, history: history, into: &result, failures: &failures)
         guard split else { return nil }
         guard let bound = progress[ordered[first]]?.latestActivity else { throw AppError.invalidResponse }
+        rosters.width = max(1, windowWidth ?? rosterWidth)
         return RemainingShows(rosters: rosters, ids: ordered[first...], latestActivity: bound)
     }
 

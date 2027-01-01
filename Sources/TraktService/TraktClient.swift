@@ -543,11 +543,15 @@ struct TraktClient: Sendable {
         while page <= maximumPages {
             try Task.checkCancellation()
             try await validateScope()
-            // Wait for page one to establish bounds. Consume concurrent results in page
-            // order so corrections and duplicate checks see the exact prefix.
-            if parallelHistory, pending.isEmpty, let last = expectedPageCount, page < last {
-                pending = try await withThrowingTaskGroup(of: (Int, Page).self) { group in
-                    for number in page...min(page + 3, last) {
+            // Consume in order so corrections and duplicate checks see the exact prefix.
+            if parallelHistory, pending[page] == nil, let last = expectedPageCount, page < last {
+                var numbers = Array(page...min(page + 3, last)).filter { pending[$0] == nil }
+                // Filtered verification can advertise a stale total until the last page.
+                // Check that boundary early, but consume a stable page only in order.
+                let checkTail = reportFilteredPaginationChange && page == 2 && last > page + 3
+                if checkTail { numbers[numbers.count - 1] = last }
+                let batch = try await withThrowingTaskGroup(of: (Int, Page).self) { group in
+                    for number in numbers {
                         let endpoint = request(number)
                         group.addTask {
                             let data: Data, response: HTTPURLResponse
@@ -570,6 +574,21 @@ struct TraktClient: Sendable {
                     for try await (number, result) in group { batch[number] = result }
                     return batch
                 }
+                if checkTail, case let .success((data, tail)) = batch[last],
+                   tail.value(forHTTPHeaderField: "X-Pagination-Page").flatMap(Int.init) == last,
+                   tail.value(forHTTPHeaderField: "X-Pagination-Limit").flatMap(Int.init) == limit,
+                   let count = tail.value(forHTTPHeaderField: "X-Pagination-Item-Count").flatMap(Int.init),
+                   (0...(limit * maximumPages)).contains(count), count != expectedItemCount,
+                   tail.value(forHTTPHeaderField: "X-Pagination-Page-Count").flatMap(Int.init) != nil {
+                    try Task.checkCancellation()
+                    try await validateScope()
+                    if let maximumResponseBytes, data.count > maximumResponseBytes {
+                        throw TrackerHistoryError.incompleteSnapshot
+                    }
+                    do { _ = try decodePage(data) } catch { throw AppError.decoding }
+                    throw TraktFilteredPaginationChanged()
+                }
+                pending.merge(batch) { _, new in new }
             }
             let (data, response): (Data, HTTPURLResponse)
             if let buffered = pending.removeValue(forKey: page) {

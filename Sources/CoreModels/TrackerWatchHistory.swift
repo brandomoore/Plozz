@@ -282,6 +282,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
         let displayRecords: [TrackerHistoryObservation]
         let feedEvidence: TrackerFeedEvidence
         private let byIdentity: [MediaIdentity: [Int]]
+        private let episodeParents: [[MediaIdentity]]
         private let seriesCounts: [MediaIdentity: [Int]]
         private let mappedOriginals: IndexSet
         let numberedEpisodeRecords: IndexSet
@@ -342,18 +343,21 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             var lookup: [MediaIdentity: [Int]] = [:]
             var counts: [MediaIdentity: [Int]] = [:]
             var evidence = TrackerFeedEvidence()
+            var episodeParents: [[MediaIdentity]] = []
+            episodeParents.reserveCapacity(displayRecords.count)
             for (i, record) in records.enumerated() {
                 if record.kind == .series, case .animeList = record.fact {
                     for id in record.identities { counts[id, default: []].append(i) }
                 }
-                let series = record.seriesIdentities
-                evidence.add(record, parents: series)
+                let series = evidence.add(record)
+                episodeParents.append(series)
                 let parents = i < absoluteStart ? series : []
                 for id in Set((record.verifiedEpisodeIdentities ?? record.identities) + parents) {
                     lookup[id, default: []].append(i)
                 }
             }
-            for range in animeRanges { evidence.add(range.hint, parents: range.hint.seriesIdentities) }
+            for range in animeRanges { episodeParents.append(evidence.add(range.hint)) }
+            self.episodeParents = episodeParents
             feedEvidence = evidence
             byIdentity = lookup
             seriesCounts = counts
@@ -376,6 +380,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     hasRanges = true
                 }
             }
+            var matches = SeriesMatches(ids: ids)
             for i in indices {
                 // Simkl aliases can number the same play differently. Only the full
                 // roster establishes which order applies.
@@ -391,7 +396,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     continue
                 }
                 guard record.kind == .episode, let season = record.season, let episode = record.episode,
-                      !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities) else { continue }
+                      matches.accepts(episodeParents[i]) else { continue }
                 guard !mappedOriginals.contains(i), !record.recordID.hasPrefix("anime/") else { return nil }
                 let key = Position(season: season, episode: episode)
                 switch record.fact {
@@ -453,6 +458,19 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 result[tracker, default: []].append(observations[index])
             }
             return result
+        }
+
+        private struct SeriesMatches {
+            let ids: [MediaIdentity]
+            var results: [[MediaIdentity]: Bool] = [:]
+
+            mutating func accepts(_ parents: [MediaIdentity]) -> Bool {
+                if let result = results[parents] { return result }
+                let result = !Set(ids).isDisjoint(with: parents)
+                    && !MediaItemIdentity.externalIdentitiesConflict(ids, parents)
+                results[parents] = result
+                return result
+            }
         }
 
         func project(_ original: MediaItem, onWatch: ((Int?) -> Void)? = nil) -> MediaItem {
@@ -525,6 +543,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     }
                 }
             }
+            var matches = SeriesMatches(ids: ids)
             for i in candidates {
                 let record = displayRecords[i]
                 if mappedOriginals.contains(i), tmdb != nil {
@@ -535,12 +554,10 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     // episode order.
                     guard item.episodeOrdering == nil || item.episodeOrdering == .tmdb,
                           let tmdb = item.providerIDs.providerID(item.kind == .series ? .tmdb : .seriesTmdb),
-                          record.seriesIdentities.contains(.external(source: "tmdb", value: tmdb)) else { continue }
+                          episodeParents[i].contains(.external(source: "tmdb", value: tmdb)) else { continue }
                 }
                 if item.kind == .series, record.kind == .episode {
-                    guard !Set(ids).isDisjoint(with: record.seriesIdentities),
-                          !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities),
-                          case let .watched(date) = record.fact, let s = record.season,
+                    guard case let .watched(date) = record.fact, matches.accepts(episodeParents[i]), let s = record.season,
                           let e = record.episode else { continue }
                     if e < Int.max { watchedEpisodes[s, default: []].insert(e) }
                     if let date { item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, date) }

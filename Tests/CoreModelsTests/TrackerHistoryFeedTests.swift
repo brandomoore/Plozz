@@ -422,6 +422,31 @@ final class TrackerHistoryFeedTests: XCTestCase {
         return FeedCatalog(history: history, index: index, failures: failures)
     }
 
+    func testUpcomingReusesVerifiedTitlesAndRejectsDeferredChecksAfterHistoryChanges() async throws {
+        let provider = try catalog(failures: [:], shows: ["a"])
+        let account = ResolvedAccount(account: .init(id: "active", from: provider.session), provider: provider)
+        let library = MediaLibrary(id: "shows", title: "Series", kind: .series)
+        let initial = TrackerHistoryFeed(account: account, upcomingLibraries: [library])
+        _ = try await initial.upcomingSeriesKeys()
+        let cold = try await initial.upcomingSeries(in: library)
+        XCTAssertNil(cold)
+        try await initial.rememberUpcomingSeries(["a": [.external(source: "tvdb", value: "7")]], in: library)
+
+        let feed = TrackerHistoryFeed(account: account, upcomingLibraries: [library])
+        _ = try await feed.upcomingSeriesKeys()
+        let verified = try await feed.upcomingSeries(in: library)
+        try await feed.useUpcomingCatalog(XCTUnwrap(verified).map(provider.history.project), in: library)
+        let immediate = try await feed.items(.combined)
+        XCTAssertTrue(immediate.isEmpty)
+        let reads = await provider.requests.values
+        XCTAssertEqual(reads, ["batch:a"])
+        provider.history.replace(snapshots: [])
+        do {
+            _ = try await feed.continuingEpisode(for: "a")
+            XCTFail("An old schedule cannot use a different viewer's history")
+        } catch is CancellationError {}
+    }
+
     func testOverlappingLibrariesCountEachPlayableIDOnceBeforeLimitingButKeepScopedRows() async throws {
         let show = MediaItem(id: "a", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])
         let copy = MediaItem(id: "b", title: "Show", kind: .series, providerIDs: ["Tvdb": "7"])

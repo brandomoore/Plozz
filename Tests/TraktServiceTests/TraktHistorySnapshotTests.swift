@@ -472,6 +472,8 @@ final class TraktHistorySnapshotTests: XCTestCase {
         XCTAssertNil(read.snapshot)
         let valid = (1...10_070).filter { $0 != 10_069 }
         XCTAssertEqual(Set(read.observations.map(\.recordID)), Set(valid.map { "watched/\($0)" } + ["resume/1"]))
+        XCTAssertTrue(pages[40].sentPaths.contains(path + "/movies"))
+        XCTAssertFalse(pages[20].sentPaths.contains(path + "/movies"), "A stale category total should stop the scan early")
         let cached = await cache.load(scope: "grant")
         XCTAssertTrue(cached.isEmpty)
 
@@ -588,14 +590,34 @@ final class TraktHistorySnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testStableCategoryConsumesPrefetchedTailOnceInOrder() async throws {
+        let path = "/users/me/history/episodes"
+        let pages = (1...9).map { page in
+            let http = RecordingHTTPClient()
+            let ids = ((page - 1) * 250 + 1)...min(2001, page * 250)
+            let rows = ids.map { watch($0) }.joined(separator: ",")
+            http.stub(pathSuffix: path, json: "[\(rows)]", headers: headers(page: page, count: 2001, limit: 250))
+            return http
+        }
+        let client = TraktClient(config: .init(clientID: "fixture"), http: PagedHistoryHTTP(pages: pages),
+                                 historyRead: .init(cooldown: .init()))
+        let rows: [TraktHistoryRecord] = try await client.paginatedGET(
+            path: path, accessToken: "fixture", requiresCompleteEvidence: true,
+            reportFilteredPaginationChange: true, validateScope: {}
+        )
+        XCTAssertEqual(rows.map(\.id), Array(1...2001))
+        XCTAssertTrue(pages.allSatisfy { $0.sentPaths == [path] })
+    }
+
+    @MainActor
     func testCategoryCorrectionPrecedesLaterMissingPageButNeverOverridesDenial() async throws {
         let path = "/users/me/history/movies"
         for status in [404, 401] {
-            let pages = (1...5).map { page in
+            let pages = (1...9).map { page in
                 let http = RecordingHTTPClient()
                 let rows = page == 1 ? (1...250).map { watch($0) }.joined(separator: ",") : ""
                 http.stub(pathSuffix: path, json: "[\(rows)]", status: page == 3 ? status : 200,
-                          headers: headers(page: page, count: page == 1 ? 1250 : 250, limit: 250))
+                          headers: headers(page: page, count: page == 1 ? 2250 : 250, limit: 250))
                 return http
             }
             let client = TraktClient(config: .init(clientID: "fixture"), http: PagedHistoryHTTP(pages: pages),

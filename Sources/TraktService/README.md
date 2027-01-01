@@ -34,7 +34,9 @@ Do not retry a server error with `Retry-After`. Rate limits use their own
 cooldown. Never replay a mutation.
 
 History and playback pages require pagination headers, unique record IDs
-and stable activity timestamps. If filtered pages overlap or totals change,
+and stable activity timestamps. For long filtered histories, check the last
+page in the first concurrent batch and consume it in order if the reported
+total holds. If filtered pages overlap or totals change,
 discard them and try the complete list once.
 After a watch or removal, pages can overlap or disagree on the total.
 Never append a stale page.

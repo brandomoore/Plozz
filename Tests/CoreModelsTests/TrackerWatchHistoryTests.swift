@@ -197,6 +197,21 @@ final class TrackerWatchHistoryTests: XCTestCase {
         XCTAssertEqual(history.episodeProgress(for: show)?.watches, [.init(season: 1, episode: 5)])
     }
 
+    func testSeriesProjectionAndProgressKeepConflictingAliasesSeparate() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let watches = try (1...3).map { number in
+            try TrackerHistoryObservation(recordID: "\(number)", kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e\(number)", value: "7"),
+                             .external(source: "series-tmdb:s1e\(number)", value: number == 3 ? "9" : "8")],
+                season: 1, episode: number, fact: .watched(at: Date(timeIntervalSince1970: Double(number))))
+        }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: watches, expectedCount: watches.count)])
+        let show = MediaItem(id: "s", title: "Show", kind: .series, providerIDs: ["Tvdb": "7", "Tmdb": "8"])
+        XCTAssertEqual(history.project(show).lastPlayedAt, Date(timeIntervalSince1970: 2))
+        XCTAssertEqual(history.episodeProgress(for: show)?.watches.map(\.episode), [2, 1])
+    }
+
     func testEveryTrackerCanTargetItsVerifiedProgressWithoutInventingEpisodes() throws {
         let history = TrackerWatchHistory(enabled: true)
         let show = MediaItem(id: "s", title: "Series", kind: .series, episodeOrdering: .aired,

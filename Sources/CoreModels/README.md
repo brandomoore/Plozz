@@ -76,7 +76,10 @@ scoped paging. Never cache a preview as a complete library.
 
 Index distinct tracker title keys once per history snapshot. Upcoming can
 skip just-checked shows without a continuing episode from the same Home
-load, but never reuse a playable card. For sparse series matches, keep
+load, but never reuse a playable card. Reuse the verified series from
+Upcoming's catalog scan. For shows already known to be watched, resolve
+the next episode only for current or future releases. Still check pauses
+that can add a show without a completed episode. For sparse series matches, keep
 only IDs from a complete scan matching every tracked show. Recheck them in
 the authorized library, and rescan on missing matches or new interests.
 
