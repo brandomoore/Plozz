@@ -394,6 +394,38 @@ final class MacPosterFadeTests: XCTestCase {
         XCTAssertEqual(storage.calls.withLock { $0.total }, 0)
     }
 
+    func testLoadedRowStopsAnimatingItsPlaceholders() async throws {
+        let session = try makeSession(XCTUnwrap(URL(string: "http://127.0.0.1:9")))
+        defer { session.library?.deactivate() }
+        func rail(_ count: Int) -> some View {
+            MacCardRail(title: Text("Movies"), customTitle: nil,
+                        loadingCard: count == 0 ? .init(layout: .artwork(aspect: 2 / 3)) : nil) { width in
+                ForEach(0..<count, id: \.self) { _ in Color.green.frame(width: width, height: 80) }
+            }
+            .environment(session)
+            .environment(\.scenePhase, .active)
+            .environment(\._accessibilityReduceMotion, false)
+        }
+        func mainThreadLoad() async throws -> Double {
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            try await Task.sleep(for: .milliseconds(500))
+            return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 500_000_000
+        }
+        let host = NSHostingView(rootView: rail(0))
+        host.sizingOptions = []
+        let window = makeWindow()
+        defer { window.close() }
+        window.setContentSize(.init(width: 1000, height: 300))
+        window.contentView = host
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(500))
+        let loading = try await mainThreadLoad()
+        host.rootView = rail(20)
+        var loaded = loading
+        for _ in 0..<6 where loaded > loading / 20 { loaded = try await mainThreadLoad() }
+        XCTAssertLessThanOrEqual(loaded, loading / 20, "Placeholders kept animating: \(loading) before, \(loaded) after")
+    }
+
     func testSearchReservesPosterSlotsThenFadesInOnlyTheRequestedImage() async throws {
         let bytes = try XCTUnwrap(ImageRenderer(content: Color.white.frame(width: 160, height: 240))
             .nsImage?.tiffRepresentation)

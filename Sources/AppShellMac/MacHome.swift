@@ -961,6 +961,8 @@ struct MacCardRail<Cards: View>: View {
                 }
             }
             .scrollTargetLayout()
+            // Lazy stacks cache removed cells, so discarded placeholders would keep shimmering.
+            .id(cells.isEmpty)
             .frame(width: max(0, CGFloat(cells.count + placeholders) * layout.pitch - layout.spacing), alignment: .leading)
             // A trailing scroll margin shifts the leading card on right-to-left resize.
             .padding(.trailing, layout.trailingInset)

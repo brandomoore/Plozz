@@ -49,7 +49,7 @@ that every change in that PR was adopted.
 
 ## moofone
 
-14 merged or adopted PRs. [Profile](https://github.com/moofone)
+17 merged or adopted PRs. [Profile](https://github.com/moofone)
 
 - Saved guide-index answers for IPTV guide batches:
   [#456](https://github.com/brandomoore/Plozz/pull/456), integrated with
@@ -87,6 +87,12 @@ that every change in that PR was adopted.
   [#604](https://github.com/brandomoore/Plozz/pull/604).
 - Recovering startup when tvOS skips activation behind the profile picker:
   [#694](https://github.com/brandomoore/Plozz/pull/694).
+- Live TV performance work integrated in [#704](https://github.com/brandomoore/Plozz/pull/704):
+  keeping IPTV reads responsive during refreshes and avoiding redundant iCloud writes,
+  with fewer rewind control updates adapted from [#705](https://github.com/brandomoore/Plozz/pull/705)
+  and faster lineup loading, search, guide updates and poster rendering adapted from
+  [#706](https://github.com/brandomoore/Plozz/pull/706). The playback engine and guide
+  redesign were not adopted.
 
 ## kristofferR
 

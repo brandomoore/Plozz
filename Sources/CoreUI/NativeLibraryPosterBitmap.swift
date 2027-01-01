@@ -1285,8 +1285,7 @@ enum NativeLibraryPosterBitmap {
         #if DEBUG
         mainIndicatorRenders += 1
         #endif
-        // The inherited environment can retain library providers, so keep the renderer and
-        // its view graph out of the shared cache.
+        // Keep the renderer out of the shared cache: its environment can retain library providers.
         let active = ImageRenderer(content: Content(
             presentation: key.presentation, hasArtwork: source != nil, size: size, environment: environment
         ))
