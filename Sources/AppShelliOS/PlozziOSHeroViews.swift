@@ -2377,11 +2377,10 @@ struct PlozziOSDetailHeroForeground: View {
     }
 
     private func orderedInlineExtras(from actions: [ActionEntry]) -> [InlineExtra] {
-        var extras: [InlineExtra] = []
+        var extras = actions.filter(\.action.isPrimaryDetailAction).map { InlineExtra.primary($0) }
         if onPlayTrailer != nil {
             extras.append(.trailer)
         }
-        extras.append(contentsOf: actions.filter(\.action.isPrimaryDetailAction).map { InlineExtra.primary($0) })
         if !presentsEpisodeStill, let parentNavigationEntry = actions.first(where: { $0.action == .goToSeason }) {
             extras.append(.primary(parentNavigationEntry))
         }
@@ -2494,11 +2493,20 @@ struct PlozziOSDetailHeroForeground: View {
             )
             .accessibilityLabel(Text(trailerItem.trailerActionTitle))
         } else if onPlayTrailer != nil {
-            // The trailer resolves asynchronously. Reserve its slot on the first frame
-            // so Play stays in place when it arrives.
-            Color.clear
-                .frame(width: 48, height: 48)
-                .accessibilityHidden(true)
+            // The trailer resolves asynchronously. Reserve its circular button slot
+            // with a muted placeholder so Play stays put without leaving a blank hole.
+            Button {} label: {
+                TrailerActionButtonLabel(trailer: nil)
+                    .opacity(0.35)
+            }
+            .buttonStyle(
+                PlozziOSHeroActionButtonStyle(
+                    kind: .secondary,
+                    circular: true
+                )
+            )
+            .disabled(true)
+            .accessibilityHidden(true)
         }
     }
 
