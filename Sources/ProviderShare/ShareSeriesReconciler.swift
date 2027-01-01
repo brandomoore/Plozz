@@ -33,6 +33,7 @@ struct ShareSeriesReconciler {
         let mySet = Set(myStrong.map { "\($0.0):\($0.1)" })
 
         var candidates: [String] = []
+        var resolvedIDs = [key: ids]
         connection.query("SELECT item_id, provider_ids_json FROM enrichment WHERE item_id LIKE 'series:%';") { stmt in
             guard let itemID = CatalogConnection.columnText(stmt, 0),
                   let k = ShareCatalogID.seriesKey(forSeriesID: itemID), k != key,
@@ -42,7 +43,10 @@ struct ShareSeriesReconciler {
                 guard let v = other[ns], !v.isEmpty else { return nil }
                 return "\(ns.lowercased()):\(v.lowercased())"
             })
-            if !mySet.isDisjoint(with: otherSet) { candidates.append(k) }
+            if !mySet.isDisjoint(with: otherSet) {
+                candidates.append(k)
+                resolvedIDs[k] = other
+            }
         }
         guard !candidates.isEmpty else { return Outcome(ok: true, mergedCanonicalIDs: mergedCanonicalIDs) }
 
@@ -52,10 +56,21 @@ struct ShareSeriesReconciler {
            Set(candidates.compactMap(ShareCatalogID.seriesIdentityYear)).count > 1 {
             return Outcome(ok: true, mergedCanonicalIDs: [])
         }
+        let group = [key] + candidates
+        let identities = group.reduce(into: [String: FolderIdentity]()) {
+            $0[$1] = folderIdentity(forKey: $1, resolvedIDs: resolvedIDs[$1] ?? [:])
+        }
+        func folderTagsConflict(_ a: String, _ b: String) -> Bool {
+            guard let a = identities[a], let b = identities[b] else { return false }
+            return a.conflicts(with: b)
+        }
+        candidates.removeAll { other in
+            group.contains { folderTagsConflict(key, $0) != folderTagsConflict(other, $0) }
+        }
         var current = key
         for other in candidates {
             // A provider's title search can assign the same ID to different remakes, so
-            // conflicting explicit years outweigh a shared ID.
+            // conflicting explicit years or folder tags outweigh a shared ID.
             if let year = ShareCatalogID.seriesIdentityYear(current),
                let otherYear = ShareCatalogID.seriesIdentityYear(other), year != otherYear { continue }
             let (canonical, loser) = chooseCanonicalSeries(current, other, resolvedTitle: resolvedTitle)
@@ -88,6 +103,35 @@ struct ShareSeriesReconciler {
             current = next
         }
         return current
+    }
+
+    private struct FolderIdentity {
+        let tags: [String: String]
+        let ids: [String: String]
+
+        func conflicts(with other: Self) -> Bool {
+            Set(tags.keys).union(other.tags.keys).contains { namespace in
+                guard let mine = ids[namespace], let theirs = other.ids[namespace] else { return false }
+                return mine != theirs
+            }
+        }
+    }
+
+    private func folderIdentity(forKey key: String, resolvedIDs: [String: String]) -> FolderIdentity {
+        var tagged: [[String: String]] = []
+        connection.query("""
+        SELECT DISTINCT explicit_ids_json FROM assets
+        WHERE series_key=? AND kind='episode' AND explicit_ids_json IS NOT NULL;
+        """, bind: { CatalogConnection.bindText($0, 1, key) }) { stmt in
+            guard let json = CatalogConnection.columnText(stmt, 0),
+                  let ids = CatalogJSON.decode([String: String].self, json) else { return }
+            tagged.append(ids)
+        }
+        let tags = ShareExplicitIDPolicy.unambiguous(tagged).filter { tag in
+            Self.strongIDNamespaces.contains { $0.lowercased() == tag.key }
+        }
+        let ids = ShareExplicitIDPolicy.unambiguous([resolvedIDs]).merging(tags) { _, tag in tag }
+        return FolderIdentity(tags: tags, ids: ids)
     }
 
     // MARK: - Canonical selection
