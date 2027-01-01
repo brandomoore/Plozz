@@ -170,6 +170,14 @@ public final class LiveSubtitleModel {
     }
 
     func tick(engine: any VideoEngine) {
+        // A stopped engine reports zero while the overlay can still be mounted.
+        if engine.status == .idle {
+            primaryTimeline?.clear()
+            secondaryTimeline?.clear()
+            if !primary.isEmpty { primary = [] }
+            if !secondary.isEmpty { secondary = [] }
+            return
+        }
         dialogueFrameDuration = engine.dialogueFrameDuration
         tick(engine.subtitlePresentationTime, elapsed: engine.currentTime)
     }

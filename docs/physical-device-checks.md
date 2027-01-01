@@ -200,15 +200,14 @@ ffmpeg -i marked.mkv -map 0 -map_chapters -1 -vf "$filter" -c copy -c:v libx265 
   -preset ultrafast -crf 15 -fps_mode:v passthrough -max_interleave_delta 0 witness.mkv
 ```
 
-Serve `witness.mkv` and repeat the screenshot run. Check the new export:
+Serve `witness.mkv` and repeat the screenshot run. Check the requested count
+and run `python3 tools/subtitle-frame-probe.py "$RUN/frames" --witness-screens`.
+The marker repeats every 28 pictures; inspect the actual scene too.
 
-```sh
-python3 tools/subtitle-frame-probe.py "$RUN/frames" --witness-screens
-```
-
-Require both boxes in every frame, advancing video, matching positions and
-the requested screenshot count. The marker repeats every 28 frames; check
-the real scene as well to distinguish a whole-cycle offset.
+For 16:9 simulator captures, start `xcrun simctl io "$PLOZZ_SIM_ID" recordVideo capture.mov`
+before launch. `python3 tools/subtitle-frame-probe.py capture.mov --witness-recording`
+uses FFmpeg and NumPy to flag missing or mismatched markers and video jumps
+on every captured refresh, including preroll. A recording gap cannot prove a decoder stall.
 
 To test the bitmap decoder, replace the ASS track in the witness with
 one PGS display set per picture. Run the same two-box check.

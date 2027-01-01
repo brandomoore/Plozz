@@ -81,6 +81,17 @@ class SubtitleHardwareGateTests(unittest.TestCase):
 
 
 class SubtitleFrameProbeTests(unittest.TestCase):
+    def test_recording_checks_preroll_repeats_wrap_skips_and_ambiguous_refreshes(self):
+        frames = [(i, i) for i in range(1, 29)] + [(28, 28), (1, 1)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(PROBE.check_recording([(None, None), *frames, (None, None)]), 0)
+            for missing in [(1, None), (None, 1)]:
+                self.assertEqual(PROBE.check_recording([missing, *frames]), 1)
+            for extra in [(1, 2), (None, None), (3, 3)]:
+                self.assertEqual(PROBE.check_recording([*frames, extra, (2, 2)]), 1)
+            with self.assertRaises(ValueError):
+                PROBE.check_recording([(1, 1)] * 100)
+
     def test_redundant_video_band_can_survive_a_mask_but_must_not_disagree(self):
         class Capture:
             def getpixel(self, xy):

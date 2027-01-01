@@ -51,10 +51,11 @@ actor SubtitleSampleCanvas {
         }
         guard let format else { throw Failure.format }
         var sample: CMSampleBuffer?
-        // Common multiple of the 90 kHz media clock and 23.976, 29.97 and 59.94 fps grids.
-        let ticks = (time * 360_000).rounded()
+        // Common multiple of 90 kHz and half-frame steps through 59.94 fps, including 47.952.
+        let timescale: CMTimeScale = 1_440_000
+        let ticks = (time * Double(timescale)).rounded()
         guard let value = Int64(exactly: ticks) else { throw Failure.sample }
-        let pts = CMTime(value: value, timescale: 360_000)
+        let pts = CMTime(value: value, timescale: timescale)
         var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: pts, decodeTimeStamp: .invalid)
         guard CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: pixelBuffer,
             formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample) == noErr,
