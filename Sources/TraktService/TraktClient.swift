@@ -319,7 +319,7 @@ struct TraktClient: Sendable {
 
     func readHistory(
         accessToken: String, connectionID: String,
-        cache: TraktHistoryCache?, cacheScope: String?, policy: TraktHistoryReadPolicy,
+        cache: TraktHistoryCache?, cacheScope: String?, policy: TraktHistoryReadPolicy, admission: String? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerWatchHistory.Read {
         let start = ContinuousClock.now
@@ -355,8 +355,9 @@ struct TraktClient: Sendable {
         }
         if reusePartial, let cache, let cacheScope, let generation,
            let previous = try await cache.displayObservations(
-               scope: cacheScope, connection: connectionID, activity: before, generation: generation
+               scope: cacheScope, connection: connectionID, admission: admission, activity: before, generation: generation
            ) {
+            try await validateScope()
             if previous.pausesCurrent, policy == .automatic {
                 report(.cachedPartial)
                 return .partialTrakt(connectionID: connectionID, observations: previous.observations)
@@ -394,6 +395,7 @@ struct TraktClient: Sendable {
                 all = try await paginatedGET(
                     path: playback ? "/sync/playback" : "/users/me/history", accessToken: accessToken,
                     requiresCompleteEvidence: true, reportCorrectedWatchTotal: !playback,
+                    probeDisplayTail: policy == .automatic && entries.isEmpty && !playback,
                     decodePage: policy.decodePage, validateScope: validateScope
                 )
             } catch let correction as TraktCorrectedWatchTotal {
@@ -404,7 +406,7 @@ struct TraktClient: Sendable {
                 guard ranges.complete || allowPartial else {
                     throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
                 }
-                displayOnly = !ranges.complete
+                displayOnly = !ranges.complete || correction.truncatedTotal != nil
                 all = ranges.records
             }
             var unclassified = all.count
@@ -452,7 +454,7 @@ struct TraktClient: Sendable {
             }
             try await validateScope()
             if let cache, let cacheScope, let generation {
-                try await cache.rememberDisplay(observations, scope: cacheScope, connection: connectionID,
+                try await cache.rememberDisplay(observations, scope: cacheScope, connection: connectionID, admission: admission,
                                                 activity: before, generation: generation, reusedWatches: reusedWatches != nil)
             }
             let watches = reusedWatches?.count ?? TraktHistoryGroup.allCases.filter { !$0.playback }.reduce(0) {
@@ -478,7 +480,6 @@ struct TraktClient: Sendable {
         accessToken: String, validateScope: @Sendable () async throws -> Void
     ) async throws -> TraktHistoryActivity {
         try Task.checkCancellation()
-        try await validateScope()
         let endpoint = Endpoint(method: .get, path: "/sync/last_activities", headers: headers(accessToken: accessToken))
         let (data, response) = try await readPage(endpoint, validate: validateScope)
         try Task.checkCancellation()
@@ -502,6 +503,7 @@ struct TraktClient: Sendable {
         path: String, accessToken: String?, requiresCompleteEvidence: Bool,
         query: [URLQueryItem] = [], maximumResponseBytes: Int? = nil,
         reportCorrectedWatchTotal: Bool = false,
+        probeDisplayTail: Bool = false,
         reportFilteredPaginationChange: Bool = false,
         decodePage: @escaping @Sendable (Data) throws -> [T] = { try JSONDecoder.plozz.decode([T].self, from: $0) },
         validateScope: @escaping @Sendable () async throws -> Void
@@ -538,17 +540,27 @@ struct TraktClient: Sendable {
             }
             return endpoint
         }
-        typealias Page = Result<(Data, HTTPURLResponse), Error>
+        typealias Page = Result<([T], HTTPURLResponse), Error>
+        @Sendable func decode(_ data: Data) throws -> [T] {
+            if let maximumResponseBytes, data.count > maximumResponseBytes {
+                throw TrackerHistoryError.incompleteSnapshot
+            }
+            do { return try decodePage(data) }
+            catch { throw AppError.decoding }
+        }
         var pending: [Int: Page] = [:]
+        var truncatedTotal: Int?
         while page <= maximumPages {
             try Task.checkCancellation()
-            try await validateScope()
+            if let truncatedTotal, let original = expectedItemCount, pending[page] == nil {
+                try await validateScope()
+                throw TraktCorrectedWatchTotal(ids: seenIDs, count: original, disputedIDs: [], truncatedTotal: truncatedTotal)
+            }
             // Consume in order so corrections and duplicate checks see the exact prefix.
             if parallelHistory, pending[page] == nil, let last = expectedPageCount, page < last {
                 var numbers = Array(page...min(page + 3, last)).filter { pending[$0] == nil }
-                // Filtered verification can advertise a stale total until the last page.
-                // Check that boundary early, but consume a stable page only in order.
-                let checkTail = reportFilteredPaginationChange && page == 2 && last > page + 3
+                let checkTail = (reportFilteredPaginationChange || (probeDisplayTail && canRebuildFromRanges))
+                    && page == 2 && last > page + 3
                 if checkTail { numbers[numbers.count - 1] = last }
                 let batch = try await withThrowingTaskGroup(of: (Int, Page).self) { group in
                     for number in numbers {
@@ -561,56 +573,49 @@ struct TraktClient: Sendable {
                                 return (number, .failure(error))
                             }
                             try Task.checkCancellation()
-                            try await validateScope()
                             if response.statusCode != 200 {
                                 let error = oauthError(data: data, response: response)
                                 if error.interruptsAccountReads { throw error }
                                 return (number, .failure(error))
                             }
-                            return (number, .success((data, response)))
+                            return (number, Result { (try decode(data), response) })
                         }
                     }
                     var batch: [Int: Page] = [:]
                     for try await (number, result) in group { batch[number] = result }
                     return batch
                 }
-                if checkTail, case let .success((data, tail)) = batch[last],
+                try Task.checkCancellation()
+                try await validateScope()
+                if checkTail, case let .success((entries, tail)) = batch[last],
                    tail.value(forHTTPHeaderField: "X-Pagination-Page").flatMap(Int.init) == last,
                    tail.value(forHTTPHeaderField: "X-Pagination-Limit").flatMap(Int.init) == limit,
                    let count = tail.value(forHTTPHeaderField: "X-Pagination-Item-Count").flatMap(Int.init),
                    (0...(limit * maximumPages)).contains(count), count != expectedItemCount,
-                   tail.value(forHTTPHeaderField: "X-Pagination-Page-Count").flatMap(Int.init) != nil {
-                    try Task.checkCancellation()
-                    try await validateScope()
-                    if let maximumResponseBytes, data.count > maximumResponseBytes {
-                        throw TrackerHistoryError.incompleteSnapshot
+                   let pages = tail.value(forHTTPHeaderField: "X-Pagination-Page-Count").flatMap(Int.init) {
+                    if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
+                    // An empty page beyond the corrected end makes the original walk unusable.
+                    // Validate the rest of this batch before switching to independent ranges.
+                    if entries.isEmpty, pages == last - 1, count == pages * limit {
+                        truncatedTotal = count
                     }
-                    do { _ = try decodePage(data) } catch { throw AppError.decoding }
-                    throw TraktFilteredPaginationChanged()
                 }
                 pending.merge(batch) { _, new in new }
             }
-            let (data, response): (Data, HTTPURLResponse)
+            let (entries, response): ([T], HTTPURLResponse)
             if let buffered = pending.removeValue(forKey: page) {
-                (data, response) = try buffered.get()
+                (entries, response) = try buffered.get()
             } else {
+                let data: Data
                 (data, response) = try await readPage(request(page), validate: validateScope)
-            }
-            try Task.checkCancellation()
-            try await validateScope()
-            if let maximumResponseBytes, data.count > maximumResponseBytes {
-                throw TrackerHistoryError.incompleteSnapshot
-            }
-            if requiresCompleteEvidence {
-                guard response.statusCode == 200 else { throw oauthError(data: data, response: response) }
-            } else {
-                try validateWatchlistStatus(response, idempotentMutation: false)
-            }
-            let entries: [T]
-            do {
-                entries = try decodePage(data)
-            } catch {
-                throw AppError.decoding
+                try Task.checkCancellation()
+                try await validateScope()
+                if requiresCompleteEvidence {
+                    guard response.statusCode == 200 else { throw oauthError(data: data, response: response) }
+                } else {
+                    try validateWatchlistStatus(response, idempotentMutation: false)
+                }
+                entries = try decode(data)
             }
             if requiresCompleteEvidence {
                 // Log only fixed labels, never paths, accounts, headers or media
@@ -642,7 +647,8 @@ struct TraktClient: Sendable {
                       (expectedPageCount == nil || expectedPageCount == pages) else {
                     if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     if canRebuildFromRanges, let original = expectedItemCount, count != original {
-                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: original, disputedIDs: Set(entries.map(\.id)))
+                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: original, disputedIDs: Set(entries.map(\.id)),
+                                                       truncatedTotal: truncatedTotal)
                     }
                     throw TraktHistoryDiagnostics.incomplete(source, "pagination-totals")
                 }
@@ -657,7 +663,8 @@ struct TraktClient: Sendable {
                 guard entries.allSatisfy({ !seenIDs.contains($0.id) }) else {
                     if reportFilteredPaginationChange { throw TraktFilteredPaginationChanged() }
                     if canRebuildFromRanges {
-                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: count, disputedIDs: Set(entries.map(\.id)))
+                        throw TraktCorrectedWatchTotal(ids: seenIDs, count: count, disputedIDs: Set(entries.map(\.id)),
+                                                       truncatedTotal: truncatedTotal)
                     }
                     throw TraktHistoryDiagnostics.incomplete(source, "duplicate-record")
                 }

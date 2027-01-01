@@ -445,6 +445,7 @@ public enum UpcomingFeedLoader {
             do {
                 var offset = 0
                 var total: Int?
+                var prefetched: [Int: Result<MediaPage, Error>] = [:]
                 var seen = Set<String>()
                 var matching: [String: [MediaIdentity]] = [:]
                 var verified: [MediaItem] = []
@@ -475,9 +476,13 @@ public enum UpcomingFeedLoader {
                 }
                 while true {
                     try await checkScope(isCurrent)
-                    let page = try await account.provider.items(
-                        in: library.id, kind: .series, page: PageRequest(startIndex: offset, limit: 200)
-                    )
+                    let request = PageRequest(startIndex: offset, limit: 200)
+                    let page: MediaPage
+                    if let buffered = prefetched.removeValue(forKey: offset) {
+                        page = try buffered.get()
+                    } else {
+                        page = try await account.provider.items(in: library.id, kind: .series, page: request)
+                    }
                     try await checkScope(isCurrent)
                     guard page.startIndex == offset,
                         feed == nil || (page.endIndex <= page.totalCount && (total == nil || total == page.totalCount)),
@@ -495,6 +500,10 @@ public enum UpcomingFeedLoader {
                     if !page.hasMore { break }
                     guard page.endIndex > offset else { throw AppError.invalidResponse }
                     offset = page.endIndex
+                    if page.items.count != request.limit { prefetched.removeAll() }
+                    if let feed, prefetched.isEmpty {
+                        prefetched = try await feed.upcomingPages(after: page, in: library, limit: request.limit)
+                    }
                 }
                 try await feed?.useUpcomingCatalog(verified, in: library)
                 if matching.count * 4 < seen.count {

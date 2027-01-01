@@ -310,6 +310,19 @@ public actor TrackerHistoryFeed {
         return keys
     }
 
+    package func upcomingPages(after page: MediaPage, in library: MediaLibrary, limit: Int) async throws -> [Int: Result<MediaPage, Error>] {
+        guard page.items.count == limit, page.hasMore, batchWidth > 1 else { return [:] }
+        let offsets = Array(stride(from: page.endIndex, to: page.totalCount, by: limit).prefix(batchWidth))
+        var pages: [Int: Result<MediaPage, Error>] = [:]
+        try await readBatches(offsets) { [provider] offset in
+            try await provider.items(in: library.id, kind: .series, page: .init(startIndex: offset, limit: limit))
+        } consume: { offset, result in
+            pages[offset] = result
+            return true
+        }
+        return pages
+    }
+
     package func upcomingSeries(in library: MediaLibrary) async throws -> [MediaItem]? {
         guard let history, provider is any LibraryItemBatchProviding, let scope = await scope(library) else { return nil }
         try await check()
@@ -1041,6 +1054,10 @@ public actor TrackerHistoryFeed {
         }
     }
 
+    private var batchWidth: Int {
+        min(4, max(1, (provider as? any TrackerEpisodeWindowProviding)?.trackerWindowConcurrency ?? 1))
+    }
+
     // Consume results in catalog order. Any in-flight denial takes precedence over partial
     // success or rate limiting.
     @discardableResult
@@ -1048,7 +1065,7 @@ public actor TrackerHistoryFeed {
         _ inputs: [Input], fetch: @escaping @Sendable (Input) async throws -> Output,
         consume: (Input, Result<Output, Error>) throws -> Bool
     ) async throws -> Bool {
-        let width = min(4, max(1, (provider as? any TrackerEpisodeWindowProviding)?.trackerWindowConcurrency ?? 1))
+        let width = batchWidth
         for start in stride(from: 0, to: inputs.count, by: width) {
             try await check()
             let slice = inputs[start..<min(start + width, inputs.count)]

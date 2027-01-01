@@ -119,7 +119,8 @@ package final class TrackerWatchHistoryLoader {
         history.preparingSnapshot = next.foreground && !next.connections.isEmpty && cache.isEmpty
         guard next.foreground, !next.connections.isEmpty else { return }
         if history.observations.isEmpty { history.diagnosticRefresh = refresh }
-        load = Task(priority: .utility) { [weak self] in
+        let priority: TaskPriority = history.preparingSnapshot ? .userInitiated : .utility
+        load = Task(priority: priority) { [weak self] in
             guard let self else { return }
             let start = ContinuousClock.now
             var installed = false
@@ -140,7 +141,7 @@ package final class TrackerWatchHistoryLoader {
             let fresh = cache.merging(snapshots) { _, updated in updated }
             let previous = cache
             let reuse = installedRevision == history.revision
-            let inputs = await Task.detached(priority: .utility) { [fresh, needsMappings] in
+            let inputs = await Task.detached(priority: priority) { [fresh, needsMappings] in
                 if reuse, previous.count == fresh.count, fresh.allSatisfy({ key, read in
                     (previous[key]?.snapshot == nil) == (read.snapshot == nil)
                         && previous[key]?.observations == read.observations
@@ -293,7 +294,7 @@ package final class TrackerWatchHistoryLoader {
     private static func index(
         _ snapshots: [TrackerWatchHistory.Read], mappings: AnimeEpisodeMappings?
     ) async -> TrackerWatchHistory.Index {
-        await Task.detached(priority: .utility) {
+        await Task.detached(priority: Task.currentPriority) {
             do {
                 let anime = snapshots.first { $0.trackerID == "simkl" }?.observations ?? []
                 let aliases = try mappings.map { try anime.compactMap($0.alias(for:)) } ?? []
@@ -312,7 +313,7 @@ package final class TrackerWatchHistoryLoader {
     ) async throws -> TrackerWatchHistory.Read {
         func readHistory(reconcilePauses: Bool = false) async throws -> TrackerWatchHistory.Read {
             if allowPartial, let trakt = reader as? TraktService {
-                let force = refreshing || owner?.retryIncomplete == true || cache[connection] == nil
+                let force = refreshing || owner?.retryIncomplete == true
                 return try await trakt.readHistory(
                     expectedConnectionID: connection.connection,
                     policy: reconcilePauses ? .reconcilePauses : (force ? .retry : .automatic)

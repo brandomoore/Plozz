@@ -101,8 +101,11 @@ public final class TraktService: TrackerHistorySyncReading {
     }
 
     public var historyConnectionID: String? {
-        guard case .connected = phase, let tokens = tokenStore.load() else { return nil }
-        return "\(tokenStore.coordinationID)#\(profileGeneration.current)#\(tokens.stableAccountIdentity)"
+        historySyncIdentity.map { historyConnectionID(for: $0.connectionID) }
+    }
+
+    private func historyConnectionID(for identity: String) -> String {
+        "\(tokenStore.coordinationID)#\(profileGeneration.current)#\(identity)"
     }
 
     public var historySyncIdentity: TrackerHistorySyncIdentity? {
@@ -122,7 +125,9 @@ public final class TraktService: TrackerHistorySyncReading {
         let activation = historyActivationID
         let current: @MainActor @Sendable () throws -> Void = { [weak self] in
             try Task.checkCancellation()
-            guard self?.historyConnectionID == expectedConnectionID, self?.historyActivationID == activation
+            guard let self, let identity = self.historySyncIdentity?.connectionID,
+                  self.historyConnectionID(for: identity) == expectedConnectionID,
+                  self.activation.observedAdmission(for: identity) == activation
             else { throw TrackerHistoryError.scopeChanged }
         }
         try current()
@@ -135,7 +140,7 @@ public final class TraktService: TrackerHistorySyncReading {
         defer { attempt.reportSnapshotRequests() }
         let snapshot = try await TraktClient(config: config, http: http, historyRead: attempt).readHistory(
             accessToken: access, connectionID: expectedConnectionID, cache: historyCache, cacheScope: cacheScope,
-            policy: policy, validateScope: { try await current() }
+            policy: policy, admission: activation, validateScope: { try await current() }
         )
         try current()
         return snapshot

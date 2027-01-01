@@ -53,10 +53,10 @@ Each outbox drain reports which trackers changed. Refresh active readers
 together, but wait for Trakt's activity and playback pages to catch up only
 after a Trakt write. Server-led Continue Watching need not wait for trackers.
 
-`TrackerHistoryBaseline` is disposable evidence for WeTrakr, Simkl and
-MDBList. Scope it to the tracker, profile, grant and activation. Load it
-alongside live activity; each reader decides which revisions and positions
-can be reused. A damaged or missing file costs a full read. A failed network
+`TrackerHistoryBaseline` is disposable evidence for WeTrakr, Simkl,
+MDBList and Trakt's display-only reads. Scope it to the tracker, profile,
+grant and activation. Check live activity; each reader decides which revisions
+and positions can be reused. A damaged or missing file costs a full read. A failed network
 request cannot authorize an offline snapshot.
 
 ## Tracker Continue Watching
@@ -64,8 +64,8 @@ request cannot authorize an offline snapshot.
 Keep per-library matches for scoped browsing. Within one account, rank and
 deduplicate playable item IDs before limiting either a preview or a full row.
 For providers with concurrent episode windows, read up to four title pages,
-indexed title batches or cached episode-ID batches together. Consume them
-in request order. An access denial from any in-flight request overrides
+including Upcoming scans, indexed title batches or cached episode-ID batches
+together. Consume them in request order. An access denial from any in-flight request overrides
 partial success and rate limits.
 
 Resolve movie pauses, shows without a reliable activity bound and two batches

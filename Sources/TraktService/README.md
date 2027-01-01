@@ -36,8 +36,12 @@ cooldown. Never replay a mutation.
 History and playback pages require pagination headers, unique record IDs
 and stable activity timestamps. For long filtered histories, check the last
 page in the first concurrent batch and consume it in order if the reported
-total holds. If filtered pages overlap or totals change,
-discard them and try the complete list once.
+total holds. If filtered pages overlap or totals change, discard them and
+try the complete list once. On an automatic cold Home read, also probe the
+combined tail. If it is empty and the preceding page is the corrected end,
+finish validating the current batch and switch to independent ranges.
+Skipping pages never produces a complete snapshot. Require at least the
+corrected count and all known plays before using those ranges for display.
 After a watch or removal, pages can overlap or disagree on the total.
 Never append a stale page.
 Verify the count and known IDs with independent date ranges. Overlap by one
@@ -55,13 +59,14 @@ pause pagination and recheck activity and authorization before display.
 If individual records fail validation or have malformed fields, Home can
 use the remaining observations. Record IDs must still decode and be unique.
 Ignore a malformed ID only when the other IDs and the observation still
-validate. Report affected counts, not titles or IDs. Keep partial results
-in memory only, never replace a complete read with them, and require a
+validate. Report affected counts, not titles or IDs. Store partial results
+separately, never replace a complete read with them, and require a
 complete snapshot for sync, unwatch and remote pause removal.
 
-For 15 minutes, automatic Home reads can reuse display-only watches after
-checking both watch activity stamps. A pause change reloads playback, not
-the watch pages. Explicit Retry, a new grant and the first and final
+For 15 minutes, even across relaunches, automatic Home reads can reuse
+display-only watches for the same activation after checking both live
+watch activity stamps. A pause change reloads playback, not the watch
+pages. Explicit Retry, a new grant and the first and final
 post-write checks bypass this reuse. Intermediate post-write checks
 refresh pauses even if activity is delayed. If a pause disappears,
 read watches in the same check so a completion isn't missed. Playback

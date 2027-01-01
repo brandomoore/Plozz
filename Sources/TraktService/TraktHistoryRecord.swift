@@ -72,6 +72,7 @@ struct TraktCorrectedWatchTotal: Error {
     let ids: Set<Int>
     let count: Int
     let disputedIDs: Set<Int>
+    var truncatedTotal: Int?
 }
 
 @MainActor
@@ -136,7 +137,10 @@ final class TraktHistoryReadAttempt {
 
 extension TraktClient {
     func readPage(_ endpoint: Endpoint, validate: @Sendable () async throws -> Void) async throws -> (Data, HTTPURLResponse) {
-        guard let historyRead, endpoint.method == .get else { return try await http.sendRaw(endpoint, baseURL: config.apiBaseURL) }
+        guard let historyRead, endpoint.method == .get else {
+            try await validate()
+            return try await http.sendRaw(endpoint, baseURL: config.apiBaseURL)
+        }
         while true {
             try await validate()
             try await historyRead.beginGET(endpoint.path)
@@ -211,7 +215,7 @@ extension TraktClient {
         } catch is TraktFilteredPaginationChanged {
             LibraryDiagnosticJournal.shared.recordHistory(.traktValidation(.init("watch-categories", "pagination-changed")))
         }
-        guard coversKnown, !verified.isEmpty, verified.count <= 100_000 else {
+        guard coversKnown, verified.count >= (correction.truncatedTotal ?? 1), verified.count <= 100_000 else {
             throw TraktHistoryDiagnostics.incomplete("watches", "range-membership")
         }
         return (verified.values.sorted { $0.id < $1.id }, false)
@@ -248,7 +252,7 @@ extension TraktClient {
             movies: movieCount, episodes: partition.count - movieCount,
             matchesOriginal: matchesOriginal, matchesRanges: matchesRanges
         ))
-        guard matchesOriginal || (matchesRanges && includesKnown) else { return nil }
+        guard matchesOriginal || (matchesRanges && includesKnown && partition.count >= (correction.truncatedTotal ?? 0)) else { return nil }
         return partition.values.sorted { $0.id < $1.id }
     }
 }
@@ -350,8 +354,8 @@ extension TraktIDs {
     }
 }
 
-struct TraktHistoryActivity: Decodable, Equatable, Sendable {
-    struct MediaActivity: Decodable, Equatable, Sendable {
+struct TraktHistoryActivity: Codable, Equatable, Sendable {
+    struct MediaActivity: Codable, Equatable, Sendable {
         let watchedAt: String
         let pausedAt: String
         enum CodingKeys: String, CodingKey {
