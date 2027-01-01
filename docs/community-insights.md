@@ -25,7 +25,9 @@ shows the current lists.
 
 Settings cover navigation style (Apple TV), theme, featured area, card style,
 Circadian Mode, spoiler protection and theme music. They are read when leaving
-Plozz, so the profile picker can't attribute the wrong profile's choices.
+Plozz, so the profile picker can't attribute the wrong profile's choices. The
+Live TV preview style counts only after someone chooses one and watches Live TV
+that week.
 
 Video first frames, music starts, Live TV, download completions, tracker
 deliveries and secondary subtitle selections are counted at their respective

@@ -151,6 +151,28 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         #endif
     }
 
+    func testLiveTVPreviewCountsOnlyForViewersWhoChoseOneAndWatched() throws {
+        consent(true)
+        let insights = makeInsights()
+        insights.observeSettings { [insightsDefaults] in (insightsDefaults!, nil) }
+        let now = try noon("2027-01-25")
+        func previews() -> [String] { reports.flatMap(\.weekly).filter { $0.hasPrefix("livePreview") } }
+
+        insights.record(.live, now: now)
+        insights.leave(now: now)
+        XCTAssertEqual(previews(), [], "An untouched default isn't a choice.")
+
+        let store = LiveTVViewSettingsStore(defaults: insightsDefaults)
+        var settings = store.load()
+        settings.choosePreviewStyle(.topRight)
+        store.save(settings)
+        insights.leave(now: now)
+        XCTAssertEqual(previews(), ["livePreviewCorner"])
+
+        try insights.leave(now: noon("2027-02-01"))
+        XCTAssertEqual(previews(), ["livePreviewCorner"], "Live TV wasn't watched that week.")
+    }
+
     func testUpdatingMidweekDoesNotRecountAnEarlierVersionsReport() throws {
         consent(true)
         let insights = makeInsights()

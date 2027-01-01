@@ -17,6 +17,7 @@ public final class CommunityInsights {
         case themeSystem, themeLight, themeDark, themeBlack
         case heroCarousel, heroFollowsFocus, heroShowcase, heroOff
         case cardsFramed, cardsBorderless
+        case livePreviewBehind, livePreviewCorner, livePreviewOff
         case circadian, spoilers, themeMusic
     }
 
@@ -238,11 +239,17 @@ public final class CommunityInsights {
     }
 
     func leave(now: Date = Date()) {
-        record([.open] + (activeProfile?().map(settings) ?? []), now: now)
+        record([.open], now: now)
+        if let profile = activeProfile?() {
+            let watchedLive = stored(now: now)?.week.seen.contains(.live) == true
+            record(settings(in: profile, watchedLive: watchedLive), now: now)
+        }
         flush(now: now)
     }
 
-    private func settings(in profile: (defaults: UserDefaults, namespace: String?)) -> [Metric] {
+    private func settings(
+        in profile: (defaults: UserDefaults, namespace: String?), watchedLive: Bool
+    ) -> [Metric] {
         let (defaults, namespace) = profile
         var metrics: [Metric] = []
         #if os(tvOS)
@@ -268,6 +275,14 @@ public final class CommunityInsights {
         switch CardStyleSettingsStore(defaults: defaults, namespace: namespace).load() {
         case .framed: metrics.append(.cardsFramed)
         case .borderless: metrics.append(.cardsBorderless)
+        }
+        let live = LiveTVViewSettingsStore(defaults: defaults, namespace: namespace).load()
+        if watchedLive && live.hasChosenAutoPreview {
+            switch live.previewStyle {
+            case .behindGuide: metrics.append(.livePreviewBehind)
+            case .topRight: metrics.append(.livePreviewCorner)
+            case .off: metrics.append(.livePreviewOff)
+            }
         }
         if NightShiftSettingsStore(defaults: defaults, namespace: namespace).load().isEnabled { metrics.append(.circadian) }
         if SpoilerSettingsStore(defaults: defaults, namespace: namespace).load().isEnabled { metrics.append(.spoilers) }
