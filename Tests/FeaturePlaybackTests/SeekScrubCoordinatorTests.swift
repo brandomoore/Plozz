@@ -538,6 +538,38 @@ final class PlayerScrubInputTests: XCTestCase {
         XCTAssertTrue(recorder.targets.isEmpty)
     }
 
+    #if os(tvOS)
+    func testBackAfterModalRestoresMovieSurfaceAndDismissesOnce() throws {
+        let (controller, model, recorder) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        let menu = try XCTUnwrap(controller.view.gestureRecognizers?.first {
+            $0.allowedPressTypes == [NSNumber(value: UIPress.PressType.menu.rawValue)]
+        })
+        let pan = ScrubInputPan()
+        pan.phase = .began
+        pan.travel = CGPoint(x: 2, y: 20)
+        controller.handlePan(pan)
+        pan.phase = .changed
+        pan.travel = CGPoint(x: 4, y: 80)
+        controller.handlePan(pan)
+        pan.travel = CGPoint(x: 4, y: 90)
+        controller.handlePan(pan)
+        XCTAssertTrue(model.controlBarVisible)
+        XCTAssertFalse(menu.isEnabled)
+        controller.setSuspendedByModal(true)
+        controller.setSuspendedByModal(false)
+        XCTAssertFalse(model.controlBarVisible)
+        XCTAssertTrue(menu.isEnabled)
+        let surface = try XCTUnwrap(controller.preferredFocusEnvironments.first as? PlayerInputView)
+        XCTAssertTrue(surface.canBecomeFocused)
+        controller.handleMenu()
+        XCTAssertFalse(model.controlsVisible)
+        XCTAssertEqual(recorder.dismissals, 0)
+        controller.handleMenu()
+        XCTAssertEqual(recorder.dismissals, 1)
+    }
+    #endif
+
     func testDeliberateSwipeDownStillOpensInfo() {
         let (controller, model, _) = makeInput()
         defer { controller.viewDidDisappear(false) }
@@ -658,7 +690,8 @@ final class PlayerScrubInputTests: XCTestCase {
         pan.travel = CGPoint(x: 70, y: 0)
         pan.speed = CGPoint(x: 3_500, y: 0)
         controller.handlePan(pan)
-        try await Task.sleep(for: .milliseconds(10))
+        let deadline = ContinuousClock.now + .seconds(1)
+        while model.previewImage == nil, ContinuousClock.now < deadline { await Task.yield() }
         let firstImage = try XCTUnwrap(model.previewImage)
         pan.phase = .ended
         controller.handlePan(pan)
@@ -941,7 +974,8 @@ final class PlayerScrubInputTests: XCTestCase {
             engine: SeekSpyEngine(), model: model,
             actions: PlayerActions(
                 seek: { recorder.targets.append($0); model.currentSeconds = $0 },
-                togglePlayPause: { model.isPaused.toggle() }
+                togglePlayPause: { model.isPaused.toggle() },
+                dismiss: { recorder.dismissals += 1 }
             )
         )
         controller.loadViewIfNeeded()
@@ -952,6 +986,7 @@ final class PlayerScrubInputTests: XCTestCase {
 
 @MainActor
 private final class ScrubInputRecorder {
+    var dismissals = 0
     var targets: [TimeInterval] = []
 }
 

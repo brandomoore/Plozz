@@ -180,6 +180,8 @@ public protocol VideoEngine: AnyObject {
 
     var videoAspectRatio: Double? { get }
 
+    var decodedVideoHeight: Int? { get }
+
     // MARK: Tracks
 
     var audioTracks: [MediaTrack] { get }
@@ -227,6 +229,12 @@ public protocol VideoEngine: AnyObject {
 }
 
 public extension VideoEngine {
+    var decodedVideoHeight: Int? {
+        PlaybackDiagnostics.effectiveResolutionLines(
+            width: probedSourceFacts?.videoWidth,
+            height: probedSourceFacts?.videoHeight
+        )
+    }
     var canChangeDolbyVisionProfile7: Bool { false }
     var canChangeVideoUpscaling: Bool { false }
     func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws {

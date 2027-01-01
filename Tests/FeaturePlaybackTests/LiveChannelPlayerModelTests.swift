@@ -23,7 +23,9 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         let engine = LiveEngineSpy()
         let input = LiveChannelInput.stream(url: try XCTUnwrap(URL(string: "https://example.invalid/live.m3u8")),
                                             httpHeaders: [:])
-        let model = LiveChannelPlayerModel(engine: engine, channelID: "one", input: input, isAudible: false)
+        let model = LiveChannelPlayerModel(
+            engine: engine, channelID: "one", input: input, reloadsForRewind: true, isAudible: false
+        )
         defer { model.stop() }
         await model.start()
         for (range, needsLocal) in [(nil, true), (50.0...185.0, true), (50.0...1850.0, false)] {
@@ -45,10 +47,13 @@ final class LiveChannelPlayerModelTests: XCTestCase {
 
     func testRetainedPaneRetunesOnlyWhenItsLocalRewindRoleChanges() async throws {
         let engine = LiveEngineSpy()
+        engine.demotesRewind = false
         let channel = LibraryLiveChannelEngine(engine: engine)
         let url = try XCTUnwrap(URL(string: "https://example.invalid/live.ts"))
         let input = LiveChannelInput.stream(url: url, httpHeaders: [:])
-        let model = LiveChannelPlayerModel(engine: channel, channelID: "one", input: input, isAudible: false)
+        let model = LiveChannelPlayerModel(
+            engine: channel, channelID: "one", input: input, reloadsForRewind: true, isAudible: false
+        )
         defer { model.stop() }
         await model.start()
         for (expanded, multiview, preference) in [
@@ -68,6 +73,122 @@ final class LiveChannelPlayerModelTests: XCTestCase {
                 for: nonStream, expanded: true, multiview: false, preference: true
             ))
         }
+    }
+
+    private func makeInPlaceRewindModel(_ engine: LiveEngineSpy) -> LiveChannelPlayerModel {
+        LiveChannelPlayerModel(
+            engine: engine, channelID: "one",
+            input: .stream(url: URL(string: "https://example.invalid/live.ts")!, httpHeaders: [:]),
+            preparesRewind: true, reloadsForRewind: false, isAudible: false
+        )
+    }
+
+    /// Guide to full screen and back must stay on the running player: a reload there is a second channel join.
+    func testAppleTVRewindIsGrantedToThePlayingPreviewAfterItsFirstFrameAndNeverReloads() async {
+        let engine = LiveEngineSpy()
+        engine.promotesRewind = true
+        engine.liveSnapshot.firstFrameReady = false
+        let model = makeInPlaceRewindModel(engine)
+        defer { model.stop() }
+        await model.start()
+        await model.changeSource(channelID: "one", input: engine.loadedInputs[0], localRewind: true)
+        XCTAssertFalse(model.needsReload(forRewind: false))
+        model.refreshFromEngine()
+        XCTAssertEqual(engine.rewindPromotions, 0, "Nothing is asked of the engine before the picture.")
+
+        engine.liveSnapshot.firstFrameReady = true
+        model.refreshFromEngine()
+        model.refreshFromEngine()
+        XCTAssertEqual(engine.rewindPromotions, 1)
+
+        engine.liveSnapshot.behindLiveSeconds = 0
+        model.refreshFromEngine()
+        await model.changeSource(channelID: "one", input: engine.loadedInputs[0], localRewind: false)
+        XCTAssertEqual(engine.rewindDemotions, 1)
+        XCTAssertEqual(engine.liveLoads, 1)
+        XCTAssertEqual(engine.localRewindLoads, [false])
+        XCTAssertEqual(engine.preparedRewindLoads, [true])
+    }
+
+    func testAppleTVTunesAlreadyInFullScreenKeepTheFastJoin() async {
+        let engine = LiveEngineSpy()
+        let model = LiveChannelPlayerModel(
+            engine: engine, channelID: "one",
+            input: .stream(url: URL(string: "https://example.invalid/live.ts")!, httpHeaders: [:]),
+            localRewind: true, reloadsForRewind: false, isAudible: false
+        )
+        defer { model.stop() }
+        await model.start()
+        XCTAssertEqual(engine.localRewindLoads, [false], "A recording load gives up the fast join.")
+        XCTAssertEqual(engine.preparedRewindLoads, [true])
+        XCTAssertTrue(model.localRewind)
+        model.refreshFromEngine()
+        XCTAssertGreaterThan(engine.rewindPromotions, 0, "The playing channel must still be asked to record.")
+    }
+
+    func testMobileTunesAlreadyInFullScreenRecordFromTheFirstLoad() async {
+        let engine = LiveEngineSpy()
+        let model = LiveChannelPlayerModel(
+            engine: engine, channelID: "one",
+            input: .stream(url: URL(string: "https://example.invalid/live.ts")!, httpHeaders: [:]),
+            localRewind: true, reloadsForRewind: true, isAudible: false
+        )
+        defer { model.stop() }
+        await model.start()
+        XCTAssertEqual(engine.localRewindLoads, [true])
+        XCTAssertFalse(model.needsReload(forRewind: true))
+    }
+
+    func testARouteThatCannotRecordIsNotAskedForever() async {
+        let engine = LiveEngineSpy()
+        let model = makeInPlaceRewindModel(engine)
+        defer { model.stop() }
+        await model.start()
+        XCTAssertTrue(model.adoptRewindRole(true))
+        for _ in 0..<60 { model.refreshFromEngine() }
+        XCTAssertEqual(engine.rewindPromotions, 20)
+        XCTAssertEqual(engine.liveLoads, 1)
+    }
+
+    func testReturningToTheGuideWhileBehindLiveKeepsTheHistoryBeingWatched() async {
+        let engine = LiveEngineSpy()
+        engine.promotesRewind = true
+        let model = makeInPlaceRewindModel(engine)
+        defer { model.stop() }
+        await model.start()
+        XCTAssertTrue(model.adoptRewindRole(true))
+        model.refreshFromEngine()
+        engine.liveSnapshot.seekableRange = 0...600
+        engine.liveSnapshot.position = 400
+        engine.liveSnapshot.behindLiveSeconds = 200
+        model.refreshFromEngine()
+        XCTAssertFalse(model.isAtLiveEdge)
+        XCTAssertTrue(model.adoptRewindRole(false))
+        XCTAssertEqual(engine.rewindDemotions, 0)
+    }
+
+    /// A recorded window grows with every sample; redrawing the controls for each one would cost frames.
+    func testAGrowingWindowRedrawsTheControlsAtMostOnceASecond() async {
+        let engine = LiveEngineSpy()
+        engine.liveSnapshot.seekableRange = 0...100
+        engine.liveSnapshot.position = 100
+        engine.liveSnapshot.behindLiveSeconds = 0
+        let model = makeModel(engine: engine)
+        defer { model.stop() }
+        await model.start()
+        model.refreshFromEngine()
+        let changes = LiveChannelObservationChanges()
+        withObservationTracking { _ = model.seekWindowSeconds } onChange: { changes.record() }
+        for step in 1...3 {
+            engine.liveSnapshot.seekableRange = 0...(100 + Double(step) * 0.25)
+            engine.liveSnapshot.position = 100 + Double(step) * 0.25
+            model.refreshFromEngine()
+        }
+        XCTAssertEqual(changes.count, 0)
+        engine.liveSnapshot.seekableRange = 0...101
+        engine.liveSnapshot.position = 101
+        model.refreshFromEngine()
+        XCTAssertEqual(changes.count, 1)
     }
 
     func testVolumeBoostRollbackRefreshesLiveControlsWithoutChangingTracks() async {
@@ -1375,25 +1496,224 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         XCTAssertEqual(engine.stopCount, 1)
     }
 
-    func testConfirmedAudioOnlyChannelPlaysBeyondVideoStartupDeadlineAndResetsOnRetune() async {
+    /// A provider that never answered is named on the timeout screen, read before the engine is torn down.
+    func testStartupTimeoutReportsWhatTheRelaySawOfTheProvider() async {
         let clock = LiveTestClock()
         let engine = LiveEngineSpy()
         engine.liveSnapshot.firstFrameReady = false
-        engine.isAudioOnlyPlaybackReady = true
+        var root = PlaybackDeliveryEvidence.Request(sequence: 1, resource: .root, method: .get, startedMilliseconds: 40)
+        root.outcome = .pending
+        engine.liveDeliveryEvidence = .init(root: root, recent: [root])
         let model = makeModel(engine: engine, clock: clock)
         defer { model.stop() }
         await model.start()
-        clock.now = 40
-        model.refreshFromEngine()
-        XCTAssertEqual(model.phase, .playing)
-        XCTAssertTrue(model.hasStartedPlayback)
-        XCTAssertFalse(model.hasPresentedFrame)
-        engine.isAudioOnlyPlaybackReady = false
-        await model.changeSource(channelID: "next", streamURL: URL(string: "https://example.invalid/next.ts")!)
-        XCTAssertFalse(model.hasStartedPlayback)
-        clock.now = 80
+        clock.now = 30
         model.refreshFromEngine()
         XCTAssertEqual(model.phase, .failed(.startupTimedOut))
+        XCTAssertEqual(model.failureReport?.delivery, engine.liveDeliveryEvidence)
+        XCTAssertEqual(
+            model.failureReport.map { String(localized: $0.message) },
+            "The provider did not respond to the request for this channel."
+        )
+    }
+
+    // MARK: - Audio plays, no frame decodes (REPORT-16944)
+
+    /// An engine that plays audio, reports a video track, and never presents a frame.
+    private func makeAudioOnlyDecodingEngine(codec: String? = "avc1") -> LiveEngineSpy {
+        let engine = LiveEngineSpy()
+        engine.liveSnapshot = LiveChannelEngineSnapshot(
+            phase: .playing, firstFrameReady: false, position: 20, bufferedPosition: 30,
+            seekableRange: 10...30, behindLiveSeconds: 10, route: .nativeHLS
+        )
+        engine.liveVideoCodecName = codec
+        engine.supportsLiveSoftwareDecode = true
+        return engine
+    }
+
+    /// Audio position `seconds` after the first sample, on the model's clock.
+    private func observe(
+        _ model: LiveChannelPlayerModel, _ engine: LiveEngineSpy, _ clock: LiveTestClock, at seconds: TimeInterval
+    ) {
+        engine.liveSnapshot.position = 20 + seconds
+        clock.now = seconds
+        model.refreshFromEngine()
+    }
+
+    func testAudioPlayingWithoutFirstFrameRetriesWithSoftwareDecodeOnce() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine()
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        XCTAssertEqual(engine.liveDecodeHint, .automatic)
+
+        for second in [0.0, 1, 3, 5] { observe(model, engine, clock, at: second) }
+        XCTAssertNil(model.requestRetune(), "nothing is scheduled before 6 s of audio")
+        XCTAssertEqual(engine.liveLoads, 1)
+
+        observe(model, engine, clock, at: 6)
+        await model.requestRetune()?.value
+        XCTAssertEqual(engine.liveLoads, 2, "exactly one reload")
+        XCTAssertEqual(engine.liveDecodeHint, .software)
+        XCTAssertEqual(engine.stopCount, 0)
+        XCTAssertFalse(model.phase.isInterrupted)
+    }
+
+    func testNoVideoAfterSoftwareRetryFailsWithVideoNotDecodedAndCodec() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine(codec: "avc1")
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        observe(model, engine, clock, at: 0)
+        observe(model, engine, clock, at: 6)
+        await model.requestRetune()?.value
+        XCTAssertEqual(engine.liveLoads, 2)
+
+        // The retry's own evidence starts from the audio position its load began at (26).
+        observe(model, engine, clock, at: 7)
+        observe(model, engine, clock, at: 11)
+        XCTAssertFalse(model.phase.isInterrupted, "the retry gets its own 6 s")
+        observe(model, engine, clock, at: 12)
+        XCTAssertEqual(model.phase, .failed(.videoNotDecoded(codec: "avc1")))
+        XCTAssertEqual(engine.stopCount, 1)
+        XCTAssertEqual(engine.liveLoads, 2, "never a second retry")
+        XCTAssertEqual(model.failureReport?.failure, .videoNotDecoded(codec: "avc1"))
+    }
+
+    func testAChannelWithTenSecondKeyframesIsNotCalledUndecodable() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine()
+        engine.liveSnapshot.route = .software
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        for second in stride(from: 0.0, through: 10, by: 1) { observe(model, engine, clock, at: second) }
+        XCTAssertFalse(model.phase.isInterrupted, "audio plays while the first keyframe is still on its way")
+        XCTAssertEqual(engine.liveLoads, 1)
+        engine.liveSnapshot.firstFrameReady = true
+        observe(model, engine, clock, at: 11)
+        XCTAssertEqual(model.phase, .playing)
+    }
+
+    func testTheSoftwareRouteStillReportsVideoThatNeverComes() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine()
+        engine.liveSnapshot.route = .software
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        for second in stride(from: 0.0, through: 16, by: 1) { observe(model, engine, clock, at: second) }
+        XCTAssertEqual(model.phase, .failed(.videoNotDecoded(codec: "avc1")))
+    }
+
+    func testEngineWithoutSoftwareDecodeFailsWithoutRetry() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine(codec: "hevc")
+        engine.supportsLiveSoftwareDecode = false
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        observe(model, engine, clock, at: 0)
+        observe(model, engine, clock, at: 6)
+        XCTAssertEqual(model.phase, .failed(.videoNotDecoded(codec: "hevc")))
+        XCTAssertEqual(engine.liveLoads, 1)
+        XCTAssertEqual(engine.stopCount, 1)
+    }
+
+    func testHealthyPlaybackNeverTriggersSoftwareRetry() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine()
+        engine.liveSnapshot.firstFrameReady = true
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        for second in stride(from: 0.0, through: 60, by: 3) { observe(model, engine, clock, at: second) }
+        XCTAssertNil(model.requestRetune())
+        XCTAssertEqual(engine.liveLoads, 1)
+        XCTAssertEqual(model.phase, .playing)
+    }
+
+    func testAudioOnlyStreamWithoutVideoTrackIsNotARetryCandidate() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine(codec: nil)
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        observe(model, engine, clock, at: 0)
+        observe(model, engine, clock, at: 20)
+        XCTAssertFalse(model.phase.isInterrupted)
+        XCTAssertEqual(engine.liveLoads, 1)
+    }
+
+    func testArchiveWithUndecodedVideoFailsImmediatelyWithoutNoOpRetune() async throws {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine(codec: "hevc")
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/archive.ts"))
+        let model = LiveChannelPlayerModel(
+            engine: engine, channelID: "archive",
+            input: .archive(url: url, httpHeaders: [:], requestedDuration: 3_600),
+            uptime: { clock.now }
+        )
+        defer { model.stop() }
+        await model.start()
+        observe(model, engine, clock, at: 0)
+        observe(model, engine, clock, at: 6)
+        XCTAssertEqual(model.phase, .failed(.videoNotDecoded(codec: "hevc")))
+        XCTAssertEqual(engine.liveLoads, 0)
+        XCTAssertEqual(engine.stopCount, 1)
+    }
+
+    func testPendingRetuneSuppressesDuplicateUndecodedVideoFailure() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine(codec: "avc1")
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        observe(model, engine, clock, at: 0)
+        observe(model, engine, clock, at: 6)
+        XCTAssertEqual(model.phase, .reconnecting)
+        // Additional audio ticks while recoveryTask is pending must not trigger a premature failure.
+        observe(model, engine, clock, at: 7)
+        observe(model, engine, clock, at: 14)
+        XCTAssertEqual(model.phase, .reconnecting)
+        XCTAssertFalse(model.phase.isInterrupted)
+    }
+
+    func testStartupTimeoutStillFiresAt30sWhenPositionNeverAdvances() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine()
+        engine.liveSnapshot.position = 20
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        for second in [0.0, 10, 29] {
+            clock.now = second
+            model.refreshFromEngine()
+        }
+        XCTAssertFalse(model.phase.isInterrupted)
+        clock.now = 30
+        model.refreshFromEngine()
+        XCTAssertEqual(model.phase, .failed(.startupTimedOut))
+        XCTAssertEqual(engine.liveLoads, 1)
+    }
+
+    func testNewSourceResetsTheSoftwareRetry() async {
+        let clock = LiveTestClock()
+        let engine = makeAudioOnlyDecodingEngine()
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        observe(model, engine, clock, at: 0)
+        observe(model, engine, clock, at: 6)
+        await model.requestRetune()?.value
+        XCTAssertEqual(engine.liveDecodeHint, .software)
+
+        await model.changeSource(
+            channelID: "next", streamURL: URL(string: "https://example.invalid/next.m3u8")!
+        )
+        XCTAssertEqual(engine.liveDecodeHint, .automatic, "a new channel starts on the engine's own route")
     }
 
     func testStallAllowsEngineRecoveryButIsStillBounded() async {
@@ -1879,6 +2199,55 @@ final class LiveChannelPlayerModelTests: XCTestCase {
     }
 }
 
+final class LiveChannelOpenPanelsTests: XCTestCase {
+    private func change(
+        _ panels: LiveChannelOpenPanels, to expanded: Bool, isMultiview: Bool = false,
+        hasInlineControls: Bool = false, isAudioOnly: Bool = false
+    ) -> LiveChannelOpenPanels {
+        panels.changingFullScreen(
+            to: expanded, isMultiview: isMultiview, hasInlineControls: hasInlineControls, isAudioOnly: isAudioOnly)
+    }
+
+    func testNothingLeftOpenComesBackOverTheNextChannel() {
+        for controls in [true, false] {
+            for diagnostics in [true, false] {
+                let left = change(.init(controls: controls, diagnostics: diagnostics), to: false)
+                XCTAssertEqual(change(left, to: true), .init(controls: false, diagnostics: false))
+            }
+        }
+    }
+
+    func testMultiviewRadioAndTouchPreviewsKeepTheirControls() {
+        let open = LiveChannelOpenPanels(controls: true, diagnostics: true)
+        let closed = LiveChannelOpenPanels(controls: false, diagnostics: false)
+        XCTAssertEqual(change(open, to: false, isMultiview: true), .init(controls: true, diagnostics: false))
+        XCTAssertEqual(change(open, to: false, hasInlineControls: true), .init(controls: true, diagnostics: false))
+        XCTAssertTrue(change(closed, to: true, isMultiview: true).controls)
+        XCTAssertTrue(change(closed, to: true, isAudioOnly: true).controls)
+    }
+}
+
+final class LiveChannelBackPolicyTests: XCTestCase {
+    func testBackHidesTheControlsBeforeLeavingAsTheStreamingPlayerDoes() {
+        for phase in [LiveChannelPlaybackPhase.playing, .paused] {
+            XCTAssertEqual(
+                LiveChannelBackPolicy.resolve(controlsVisible: true, hasInteractiveControls: true, phase: phase),
+                .hideControls)
+            XCTAssertEqual(
+                LiveChannelBackPolicy.resolve(controlsVisible: false, hasInteractiveControls: true, phase: phase), .leave)
+        }
+    }
+
+    func testBackLeavesWhenTheControlsCannotStayHidden() {
+        XCTAssertEqual(
+            LiveChannelBackPolicy.resolve(controlsVisible: true, hasInteractiveControls: true, phase: .loading), .leave)
+        XCTAssertEqual(
+            LiveChannelBackPolicy.resolve(controlsVisible: true, hasInteractiveControls: true, phase: nil), .leave)
+        XCTAssertEqual(
+            LiveChannelBackPolicy.resolve(controlsVisible: true, hasInteractiveControls: false, phase: .playing), .leave)
+    }
+}
+
 final class LiveChannelPlaybackFocusPolicyTests: XCTestCase {
     func testPlaybackPrefersTheTimelineWhateverElseIsAvailable() {
         for canPlayPause in [true, false] {
@@ -2092,7 +2461,7 @@ final class LiveChannelPlaybackStartPolicyTests: XCTestCase {
             sourceMatches: sourceMatches,
             isExpanded: isExpanded,
             phase: phase,
-            hasStartedPlayback: hasPresentedFrame
+            hasPresentedFrame: hasPresentedFrame
         )
     }
 }
@@ -2104,23 +2473,6 @@ private final class LiveTestClock {
 #if os(tvOS)
 @MainActor
 final class LiveChannelFullscreenPresentationTests: XCTestCase {
-    func testColdFullscreenTuneKeepsMatchingOffUntilTheSDRProbeCompletes() async throws {
-        let probe = LiveFullscreenProbe()
-        probe.expanded = true
-        probe.settings.fadeOnFrameRateChange = false
-        probe.engine.suspendsLoads = true
-        let window = try await makeWindow(probe)
-        defer { window.isHidden = true; window.rootViewController = nil; probe.engine.stop() }
-        await waitUntil { probe.engine.liveLoads == 1 }
-        XCTAssertEqual(probe.engine.liveLoads, 1)
-        XCTAssertTrue(probe.engine.outputPolicy.suppressesDisplayMatching)
-        probe.engine.probedSourceFacts = .init(range: .sdr)
-        probe.engine.resumeLoad(1)
-        await waitUntil { !probe.engine.outputPolicy.suppressesDisplayMatching }
-        XCTAssertFalse(probe.engine.outputPolicy.suppressesDisplayMatching)
-        XCTAssertEqual(probe.engine.liveLoads, 1)
-    }
-
     func testNativeFullscreenCoversNavigationAndReturnsTheSameOutputWithoutRetuning() async throws {
         let probe = LiveFullscreenProbe()
         let window = try await makeWindow(probe)
@@ -2251,7 +2603,6 @@ final class LiveChannelFullscreenPresentationTests: XCTestCase {
 private final class LiveFullscreenProbe {
     let engine = LiveEngineSpy()
     let usesSidebar: Bool
-    var settings = PlaybackSettings(localLiveRewind: false)
     var expanded = false
     var active = false
     var channelID = "channel"
@@ -2291,8 +2642,7 @@ private struct LiveFullscreenHarness: View {
                         isExpanded: probe.expanded,
                         usesNativeFullscreen: true,
                         isActive: probe.active,
-                        onReturnToGuide: { probe.returns += 1; probe.expanded = false },
-                        displayTransitionSettings: { probe.settings }
+                        onReturnToGuide: { probe.returns += 1; probe.expanded = false }
                     )
                 }
                 .toolbar(probe.expanded ? .hidden : .visible, for: .tabBar)
@@ -2314,9 +2664,12 @@ final class LiveEngineSpy: LiveChannelEngine {
     var videoAspectRatio: Double?
     var liveStartupBuffer: LivePlaybackBuffer = .automatic
     var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic?
+    var liveDeliveryEvidence: PlaybackDeliveryEvidence?
     var liveTelemetry: EngineLiveTelemetry?
     var isCapturingLiveFailureDiagnostic = false
-    var isAudioOnlyPlaybackReady = false
+    var liveVideoCodecName: String?
+    var supportsLiveSoftwareDecode = false
+    var liveDecodeHint: LiveChannelDecodeHint = .automatic
     let outputView = UIView()
     var liveSnapshot = LiveChannelEngineSnapshot(
         phase: .playing, firstFrameReady: true, position: 100,
@@ -2388,6 +2741,26 @@ final class LiveEngineSpy: LiveChannelEngine {
     func setWatching(_ isWatching: Bool) { watching = isWatching }
 
     private(set) var localRewindLoads: [Bool] = []
+    private(set) var preparedRewindLoads: [Bool] = []
+    var promotesRewind = false
+    var demotesRewind = true
+    private(set) var rewindPromotions = 0
+    private(set) var rewindDemotions = 0
+
+    func promoteLocalRewind() -> Bool {
+        rewindPromotions += 1
+        return promotesRewind
+    }
+
+    func demoteLocalRewind() -> Bool {
+        rewindDemotions += 1
+        return demotesRewind
+    }
+
+    func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
+        preparedRewindLoads.append(preparesRewind)
+        try await loadChannel(input, localRewind: localRewind)
+    }
 
     func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
         localRewindLoads.append(localRewind)

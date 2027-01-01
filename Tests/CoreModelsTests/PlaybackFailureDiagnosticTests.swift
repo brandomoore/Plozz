@@ -80,6 +80,59 @@ final class PlaybackFailureDiagnosticTests: XCTestCase {
         XCTAssertEqual(PlaybackFailureDiagnostic.Domain("https://private.test"), .other)
     }
 
+    func testEndedReportRetainsDeliveryEvidence() throws {
+        let diagnostics = PlaybackFailureDiagnostics()
+        let buffer = PlaybackFailureBuffer()
+        diagnostics.start { buffer.append($0) }
+        let attempt = try XCTUnwrap(diagnostics.begin(layer: .liveEngine, content: .live))
+        var root = PlaybackDeliveryEvidence.Request(
+            sequence: 1, resource: .root, method: .get, startedMilliseconds: 4
+        )
+        root.status = 200
+        root.format = .hls
+        root.outcome = .complete
+        let snapshot = attempt.makeEndSnapshot(evidence: .init(
+            route: .nativeHLS, firstFrameReady: true, delivery: .init(root: root)
+        ))
+        let report = PlaybackDiagnosticReport.playback(.init(failure: .ended, diagnostic: snapshot))
+        XCTAssertTrue(report.supportText.contains("failure=ended"))
+        XCTAssertTrue(report.supportText.contains("route=nativeHLS"))
+        XCTAssertTrue(report.supportText.contains("first_frame=true"))
+        XCTAssertTrue(report.supportText.contains("upstream_root.http_status=200"))
+        XCTAssertTrue(report.supportText.contains("upstream_root.format=hls"))
+        XCTAssertTrue(buffer.values.isEmpty)
+        XCTAssertNil(attempt.diagnostic)
+    }
+
+    func testNativeStartupHTMLUsesRootEvidenceWithoutMaskingHTTPRefusal() throws {
+        for status in [200, 403] {
+            var root = PlaybackDeliveryEvidence.Request(
+                sequence: 1, resource: .root, method: .get, startedMilliseconds: 607
+            )
+            root.status = status
+            root.format = .html
+            root.outcome = .complete
+            root.redirected = true
+            let attempt = try XCTUnwrap(PlaybackFailureDiagnostics().begin(
+                layer: .liveEngine, content: .live, captureForPresentation: true
+            ))
+            attempt.fail(stage: .playback, engineFailure: .nativeItemFailed, domain: .coremedia,
+                         code: -16830, format: .html, evidence: .init(
+                            route: .nativeHLS, firstFrameReady: false, delivery: .init(root: root)
+                         ))
+            let report = PlaybackDiagnosticReport.playback(.init(
+                failure: .engine(.invalidResponse), diagnostic: attempt.diagnostic
+            ))
+            if status == 200 {
+                XCTAssertEqual(report.message, PlaybackFailureDiagnostic.Format.html.nonVideoMessage)
+            } else {
+                XCTAssertTrue(String(localized: try XCTUnwrap(report.message)).contains("HTTP 403"))
+            }
+            XCTAssertTrue(report.supportText.contains("upstream_root.http_status=\(status)"))
+            XCTAssertTrue(report.supportText.contains("upstream_root.redirected=true"))
+        }
+    }
+
     func testNativeChainAndCopiedReportKeepCausesWithoutPrivateUserInfo() throws {
         let privateText = "https://private.test/live/user/password?token=secret"
         let underlying = NSError(domain: "CoreMediaErrorDomain", code: -12939, userInfo: [

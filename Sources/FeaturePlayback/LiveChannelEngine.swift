@@ -79,6 +79,11 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
     }
 }
 
+public enum LiveChannelDecodeHint: Equatable, Sendable {
+    case automatic
+    case software
+}
+
 public typealias LiveChannelRewindPolicy = CoreModels.LiveChannelRewindPolicy
 
 public struct LiveChannelOutputPolicy: Equatable, Sendable {
@@ -106,11 +111,16 @@ public protocol LiveChannelEngine: VideoEngine {
     var isAudioOnlyPlaybackReady: Bool { get }
     var onLiveOutputReadinessChanged: (@MainActor () -> Void)? { get set }
     var liveStartupBuffer: LivePlaybackBuffer { get }
+    var liveStartupCushionSeconds: TimeInterval? { get }
     var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic? { get }
+    var liveDeliveryEvidence: PlaybackDeliveryEvidence? { get }
     var isCapturingLiveFailureDiagnostic: Bool { get }
     var onLiveSourceReset: (@MainActor () -> Void)? { get set }
     var onProgrammeChanged: (@MainActor () -> Void)? { get set }
     var supportsConcurrentPlayback: Bool { get }
+    var liveVideoCodecName: String? { get }
+    var supportsLiveSoftwareDecode: Bool { get }
+    var liveDecodeHint: LiveChannelDecodeHint { get set }
     var recoverableProgrammeIssue: LibraryChannelError? { get }
     var currentLibraryItem: LibraryChannelItem? { get }
     func configureLiveOutput(_ policy: LiveChannelOutputPolicy)
@@ -141,9 +151,17 @@ public extension LiveChannelEngine {
         set {}
     }
     var liveStartupBuffer: LivePlaybackBuffer { .automatic }
+    var liveStartupCushionSeconds: TimeInterval? { liveStartupBuffer.seconds }
     var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic? { nil }
+    var liveDeliveryEvidence: PlaybackDeliveryEvidence? { nil }
     var isCapturingLiveFailureDiagnostic: Bool { false }
     var supportsConcurrentPlayback: Bool { false }
+    var liveVideoCodecName: String? { nil }
+    var supportsLiveSoftwareDecode: Bool { false }
+    var liveDecodeHint: LiveChannelDecodeHint {
+        get { .automatic }
+        set {}
+    }
     var recoverableProgrammeIssue: LibraryChannelError? { nil }
     var currentLibraryItem: LibraryChannelItem? { nil }
     var onProgrammeChanged: (@MainActor () -> Void)? {
