@@ -485,6 +485,132 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertEqual(next, 0)
     }
 
+    func testFoldersTaggedWithDifferentIDsStaySeparateWhenALookupSharesAnotherID() async throws {
+        let shows = [
+            (folder: "One Piece (1999) {tmdb-37854}", ids: ["Tvdb": "81797"]),
+            (folder: "One Piece (2023) {tmdb-111110}", ids: ["Tvdb": "81797"])
+        ]
+        for order in [[0, 1], [1, 0]] {
+            let groups = try await seriesGroups(shows, enrichedIn: order)
+            XCTAssertEqual(groups, [[0], [1]], "enriched in order \(order)")
+        }
+    }
+
+    func testFoldersTaggedByDifferentProvidersMergeOnASharedID() async throws {
+        let shows = [
+            (folder: "One Piece {tmdb-37854}", ids: ["Tvdb": "81797"]),
+            (folder: "One Piece {tvdb-81797}", ids: ["Tvdb": "81797", "Tmdb": "37854"])
+        ]
+        for order in [[0, 1], [1, 0]] {
+            let groups = try await seriesGroups(shows, enrichedIn: order)
+            XCTAssertEqual(groups, [[0, 1]], "enriched in order \(order)")
+        }
+    }
+
+    func testSeasonScopedAnimeTagDoesNotKeepCopiesApart() async throws {
+        let shows = [
+            (folder: "One Piece {anilist-21}", ids: ["Tvdb": "81797"]),
+            (folder: "One Piece", ids: ["Tvdb": "81797", "AniList": "22"])
+        ]
+        let groups = try await seriesGroups(shows, enrichedIn: [0, 1])
+        XCTAssertEqual(groups, [[0, 1]])
+    }
+
+    func testThirdFolderJoinsOnlyTheNamesakeWhoseTagItMatches() async throws {
+        for third in ["One Piece", "One Piece {tvdb-81797}"] {
+            let shows = [
+                (folder: "One Piece (1999) {tmdb-37854}", ids: ["Tvdb": "81797"]),
+                (folder: "One Piece (2023) {tmdb-111110}", ids: ["Tvdb": "81797"]),
+                (folder: third, ids: ["Tvdb": "81797", "Tmdb": "37854"])
+            ]
+            for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+                let groups = try await seriesGroups(shows, enrichedIn: order)
+                XCTAssertEqual(groups, [[0, 2], [1]], "\(third) enriched in order \(order)")
+            }
+        }
+    }
+
+    func testUntaggedFolderStaysAloneWhenItFitsBothKnownNamesakes() async throws {
+        let shows = [
+            (folder: "One Piece (1999) {tmdb-37854}", ids: ["Tvdb": "81797"]),
+            (folder: "One Piece (2023) {tmdb-111110}", ids: ["Tvdb": "81797"]),
+            (folder: "One Piece", ids: ["Tvdb": "81797"])
+        ]
+        for order in [[0, 1, 2], [1, 0, 2], [0, 1, 2, 0], [0, 1, 2, 1]] {
+            let groups = try await seriesGroups(shows, enrichedIn: order)
+            XCTAssertEqual(groups, [[0], [1], [2]], "enriched in order \(order)")
+        }
+    }
+
+    func testUntaggedCopiesStillMergeBesideConflictingNamesakes() async throws {
+        let shows = [
+            (folder: "One Piece (1999) {tmdb-37854}", ids: ["Tvdb": "81797"]),
+            (folder: "One Piece (2023) {tmdb-111110}", ids: ["Tvdb": "81797"]),
+            (folder: "One Piece", ids: ["Tvdb": "81797"]),
+            (folder: "One Pieces", ids: ["Tvdb": "81797"])
+        ]
+        for order in [[0, 1, 2, 3], [1, 0, 3, 2], [0, 1, 2, 3, 0]] {
+            let groups = try await seriesGroups(shows, enrichedIn: order)
+            XCTAssertEqual(groups, [[0], [1], [2, 3]], "enriched in order \(order)")
+        }
+    }
+
+    func testLookupSavesBesideFoldersWhoseNamesDifferOnlyInUnicodeForm() async throws {
+        let store = ShareCatalogStore(accountKey: "unicode-forms", directory: tempDir())
+        let title = "오징어게임오징어게임"
+        let folders = [
+            title.precomposedStringWithCanonicalMapping, title.decomposedStringWithCanonicalMapping,
+            "\(title) {tmdb-93405}"
+        ]
+        let assets = folders.map { folder in
+            let entry = file("\(folder.replacingOccurrences(of: " {tmdb-93405}", with: "")) S01E01.mkv")
+            return ShareScanner.asset(relPath: "TV/\(folder)/\(entry.name)", entry: entry)
+        }
+        await store.upsert(assets, scanID: 1)
+        for asset in assets {
+            let saved = await store.saveEnrichment(
+                itemID: ShareCatalogID.series(try XCTUnwrap(asset.seriesKey)),
+                .init(providerIDs: ["Tvdb": "383275"], title: title), version: ShareEnricher.version
+            )
+            XCTAssertTrue(saved)
+        }
+    }
+
+    /// Scans one-episode show folders, saves their lookups in the given order and rescans.
+    /// Returns which folders share a series.
+    private func seriesGroups(
+        _ shows: [(folder: String, ids: [String: String])], enrichedIn order: [Int]
+    ) async throws -> [[Int]] {
+        let store = ShareCatalogStore(accountKey: "tagged-namesakes", directory: tempDir())
+        var tree: [String: [RemoteFileEntry]] = ["": [dir("TV")], "TV": shows.map { dir($0.folder) }]
+        for index in shows.indices { tree["TV/\(shows[index].folder)"] = [file("One Piece S01E0\(index + 1).mkv")] }
+        let scanner = makeScanner(store: store, fake: FakeShare(tree))
+        await scanner.scan()
+        let scanned = try await seriesByFolder(shows.map(\.folder), in: store)
+        XCTAssertEqual(Set(scanned).count, shows.count, "Every folder starts as its own series")
+        for index in order {
+            let saved = await store.saveEnrichment(
+                itemID: scanned[index], .init(providerIDs: shows[index].ids, title: "One Piece"),
+                version: ShareEnricher.version
+            )
+            XCTAssertTrue(saved)
+        }
+        await scanner.scan()
+        let final = try await seriesByFolder(shows.map(\.folder), in: store)
+        return Dictionary(grouping: final.indices, by: { final[$0] }).values.map { $0.sorted() }.sorted { $0[0] < $1[0] }
+    }
+
+    private func seriesByFolder(_ folders: [String], in store: ShareCatalogStore) async throws -> [String] {
+        var owners: [String: String] = [:]
+        for series in await store.series(in: .tv, offset: 0, limit: 10) {
+            let key = try XCTUnwrap(ShareCatalogID.seriesKey(forSeriesID: series.id))
+            for episode in await store.episodes(seriesKey: key, season: 1) { owners[episode.id] = series.id }
+        }
+        return try folders.indices.map { index in
+            try XCTUnwrap(owners[ShareCatalogID.file("TV/\(folders[index])/One Piece S01E0\(index + 1).mkv")])
+        }
+    }
+
     func testBluRayFolderIsOneMovieAndStandaloneTransportStreamsRemainPlayable() async {
         let store = ShareCatalogStore(accountKey: "bdmv", directory: tempDir())
         let fake = FakeShare([
