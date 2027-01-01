@@ -733,7 +733,7 @@ actor IPTVClient: ApplicationStorageParticipant {
                 }
                 record = IPTVMapping.enrich(record, with: data.object("info"))
                 if let container = data.object("movie_data").text("container_extension") { record.container = container }
-                if let refresh { try await refresh.value }
+                if refreshScope == "movies", let refresh { await refresh.value }
                 record = sanitizedArtwork(record)
                 try store(record)
             } else if record.item.kind == .series {
@@ -757,7 +757,7 @@ actor IPTVClient: ApplicationStorageParticipant {
         case .array(let values) where values.isEmpty: episodes = [:]
         default: throw IPTVError.malformed
         }
-        if let refresh { try await refresh.value }
+        if refreshScope == "series", let refresh { await refresh.value }
         try catalog.execute("BEGIN IMMEDIATE")
         do {
             let enriched = IPTVMapping.enrich(series, with: data.object("info"))
