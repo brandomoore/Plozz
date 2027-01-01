@@ -19,7 +19,7 @@ struct IPTVStreamDelivery: Sendable {
 
 actor IPTVClient: ApplicationStorageParticipant {
     private static let playlistCatalogScope = "playlist-v5"
-    private var cachedLineup: (stamp: LiveLineupStamp, entries: [IPTVLineupEntry])?
+    private var cachedLineup: (stamp: LiveLineupStamp, entries: [IPTVLineupEntry], channels: [ServerLiveTVChannel]?)?
     private var cachedGuideLineup: SavedGuideLineup?
     nonisolated let credential: IPTVCredential
     let portalPool: IPTVPortalPool
@@ -492,6 +492,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             let stage: IPTVImportProgress.Stage = library == "movies" ? .movies : library == "series" ? .series : .channels
             progress(IPTVImportProgress(stage: stage, entries: 0))
             let categories = try await categories(library: library)
+            let decoder = JSONDecoder()
             var count = 0
             var unnamedCount = 0
             defer {
@@ -510,15 +511,17 @@ actor IPTVClient: ApplicationStorageParticipant {
                 var parser = IPTVJSONArrayStream()
                 try await self.read(url: try self.endpoint(action: action, portal: portal)) { data in
                     try self.catalog.checkImport(importID)
-                    try parser.append(data) { bytes in
-                        let value = try JSONDecoder().decode(IPTVObject.self, from: bytes)
-                        try self.store(IPTVMapping.listEntry(
-                            value, library: library, categories: categories,
-                            archiveTimeZone: self.archiveTimeZone, outputFormats: self.liveFormats
-                        ), into: .incoming)
-                        if value.text("name") == nil { unnamedCount += 1 }
-                        count += 1
-                        if count.isMultiple(of: 1_000) { self.progress(IPTVImportProgress(stage: stage, entries: count)) }
+                    try self.catalog.batch {
+                        try parser.append(data) { bytes in
+                            let value = try decoder.decode(IPTVObject.self, from: bytes)
+                            try self.store(IPTVMapping.listEntry(
+                                value, library: library, categories: categories,
+                                archiveTimeZone: self.archiveTimeZone, outputFormats: self.liveFormats
+                            ), into: .incoming)
+                            if value.text("name") == nil { unnamedCount += 1 }
+                            count += 1
+                            if count.isMultiple(of: 1_000) { self.progress(IPTVImportProgress(stage: stage, entries: count)) }
+                        }
                     }
                 }
                 try parser.finish()
@@ -625,18 +628,20 @@ actor IPTVClient: ApplicationStorageParticipant {
         progress(IPTVImportProgress(stage: .playlist, entries: 0))
         func persist(_ entries: [M3UPlaylistParser.CatalogEntry]) throws {
             try catalog.checkImport(importID)
-            for entry in entries {
-                for record in IPTVMapping.playlistEntry(entry) {
-                    try store(record, overwrite: record.item.kind != .series && record.item.kind != .season, into: .incoming)
+            try catalog.batch {
+                for entry in entries {
+                    for record in IPTVMapping.playlistEntry(entry) {
+                        try store(record, overwrite: record.item.kind != .series && record.item.kind != .season, into: .incoming)
+                    }
+                    count += 1
+                    if count.isMultiple(of: 10_000) {
+                        LiveTVSourceDiagnostics.shared.record(
+                            .catalogProgress, identities: [.catalog: credential.identity.uuidString],
+                            counts: [.entries: count, .bytes: parser.byteCount]
+                        )
+                    }
+                    if count.isMultiple(of: 1_000) { progress(IPTVImportProgress(stage: .playlist, entries: count)) }
                 }
-                count += 1
-                if count.isMultiple(of: 10_000) {
-                    LiveTVSourceDiagnostics.shared.record(
-                        .catalogProgress, identities: [.catalog: credential.identity.uuidString],
-                        counts: [.entries: count, .bytes: parser.byteCount]
-                    )
-                }
-                if count.isMultiple(of: 1_000) { progress(IPTVImportProgress(stage: .playlist, entries: count)) }
             }
         }
         if let fileURL {
@@ -1005,13 +1010,17 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     private func committedLiveChannels() throws -> [ServerLiveTVChannel] {
-        try liveLineup().enumerated().map { index, entry in
+        let entries = try liveLineup()
+        if let channels = cachedLineup?.channels { return channels }
+        let channels = entries.enumerated().map { index, entry in
             ServerLiveTVChannel(
                 id: entry.id, name: entry.title,
                 number: entry.channelNumber.map(String.init) ?? String(index + 1),
                 imageURL: entry.posterURL, groups: entry.tags, replayAvailability: entry.replayAvailability
             )
         }
+        cachedLineup?.channels = channels
+        return channels
     }
 
     private func liveLineup() throws -> [IPTVLineupEntry] {
@@ -1033,7 +1042,8 @@ actor IPTVClient: ApplicationStorageParticipant {
             } catch { PlozzLog.networking.error("IPTV lineup copy could not be saved") }
         }
         try Task.checkCancellation()
-        if stamp.revision != nil { cachedLineup = (stamp, read.entries) }
+        if stamp.revision == nil { cachedLineup = nil }
+        else if cachedLineup?.stamp != stamp { cachedLineup = (stamp, read.entries, nil) }
         return read.entries
     }
 
@@ -1060,13 +1070,7 @@ actor IPTVClient: ApplicationStorageParticipant {
         if stamp.revision != nil, let cachedLineup, cachedLineup.stamp == stamp { return (cachedLineup.entries, nil) }
         let token = try stamp.revision.map { _ in try liveLineupToken() }
         if let token, let saved = try catalog.lineup(token: token) { return (saved, nil) }
-        var entries: [IPTVLineupEntry] = []
-        while true {
-            try Task.checkCancellation()
-            let page = try catalog.records(where: "live = 1", values: [], start: entries.count, limit: 1_000)
-            entries += page.map(IPTVLineupEntry.init)
-            if page.count < 1_000 { return (entries, token) }
-        }
+        return (try catalog.liveLineup(), token)
     }
 
     private func liveLineupToken() throws -> String {

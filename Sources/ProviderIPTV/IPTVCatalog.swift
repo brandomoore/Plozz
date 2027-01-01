@@ -42,6 +42,8 @@ final class IPTVCatalog {
     private var importID: UUID?
     private var importNeedsCleanup = false
     private var writeStatements: [String: OpaquePointer] = [:]
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     private static let teardownQueue = DispatchQueue(label: "com.plozz.iptv.catalog-teardown", qos: .utility)
     private static let indexes = [
@@ -165,9 +167,8 @@ final class IPTVCatalog {
     func insert(_ record: IPTVRecord, overwrite: Bool = true, into table: Table = .entries) throws {
         try storageLifecycle?.checkAccess()
         if !overwrite, try contains(record.item.id, in: table) { return }
-        let changesLive = try table == .entries && (record.isLive
-            || count(where: "id = ? AND live = 1", values: [record.item.id]) > 0)
-        let data = try JSONEncoder().encode(record)
+        let changesLive = try table == .entries && (record.isLive || contains(record.item.id, in: table, live: true))
+        let data = try encoder.encode(record)
         guard let sealed = try AES.GCM.seal(data, using: key).combined else { throw IPTVError.storage }
         let item = record.item
         let sql = """
@@ -187,6 +188,17 @@ final class IPTVCatalog {
             throw Self.databaseError(sqlite3_extended_errcode(db))
         }
         if changesLive { try invalidateLineup() }
+    }
+
+    func batch(_ body: () throws -> Void) throws {
+        try execute("BEGIN")
+        do {
+            try body()
+            try execute("COMMIT")
+        } catch {
+            if sqlite3_get_autocommit(db) == 0 { try? execute("ROLLBACK") }
+            throw error
+        }
     }
 
     func dataVersion() throws -> Int64 {
@@ -271,23 +283,35 @@ final class IPTVCatalog {
         start: Int = 0, limit: Int = 200
     ) throws -> [IPTVRecord] {
         guard start >= 0, limit > 0 else { throw AppError.invalidResponse }
-        let statement = try prepare(
-            "SELECT payload FROM entries WHERE \(predicate) ORDER BY \(order) LIMIT ? OFFSET ?"
-        )
-        defer { sqlite3_finalize(statement) }
-        try bind(values + [String(min(limit, 2_000)), String(start)], to: statement)
         var records: [IPTVRecord] = []
+        try forEachRecord(
+            "WHERE \(predicate) ORDER BY \(order) LIMIT ? OFFSET ?",
+            values: values + [String(min(limit, 2_000)), String(start)]
+        ) { records.append($0) }
+        return records
+    }
+
+    func liveLineup() throws -> [IPTVLineupEntry] {
+        var entries: [IPTVLineupEntry] = []
+        try forEachRecord("WHERE live = 1 ORDER BY title COLLATE NOCASE, id") { entries.append(IPTVLineupEntry($0)) }
+        return entries
+    }
+
+    private func forEachRecord(_ clause: String, values: [String] = [], _ body: (IPTVRecord) -> Void) throws {
+        let statement = try prepare("SELECT payload FROM entries \(clause)")
+        defer { sqlite3_finalize(statement) }
+        try bind(values, to: statement)
         while true {
             try Task.checkCancellation()
             let status = sqlite3_step(statement)
-            if status == SQLITE_DONE { return records }
+            if status == SQLITE_DONE { return }
             guard status == SQLITE_ROW else {
                 throw Self.databaseError(sqlite3_extended_errcode(db))
             }
             guard let bytes = sqlite3_column_blob(statement, 0) else { throw IPTVError.storage }
             let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0)))
             let decoded = try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: key)
-            records.append(try JSONDecoder().decode(IPTVRecord.self, from: decoded))
+            body(try decoder.decode(IPTVRecord.self, from: decoded))
         }
     }
 
@@ -462,8 +486,8 @@ final class IPTVCatalog {
         return sqlite3_column_int64(statement, 0)
     }
 
-    private func contains(_ id: String, in table: Table) throws -> Bool {
-        let statement = try writeStatement("SELECT 1 FROM \(table.rawValue) WHERE id = ?")
+    private func contains(_ id: String, in table: Table, live: Bool = false) throws -> Bool {
+        let statement = try writeStatement("SELECT 1 FROM \(table.rawValue) WHERE id = ?\(live ? " AND live = 1" : "")")
         defer { resetWriteStatement(statement) }
         try bind([id], to: statement)
         switch sqlite3_step(statement) {
