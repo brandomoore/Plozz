@@ -786,7 +786,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
                 }
                 guard !Task.isCancelled else { return }
                 if attempt < ArtworkResolveRetry.maxAttempts - 1 {
-                    try? await Task.sleep(nanoseconds: ArtworkResolveRetry.delayNanoseconds)
+                    try? await ArtworkResolveRetry.pause()
                 }
             }
             guard !Task.isCancelled else { return }
@@ -882,7 +882,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
             }
             if Task.isCancelled { return }
             if attempt < ArtworkResolveRetry.maxAttempts - 1 {
-                try? await Task.sleep(nanoseconds: ArtworkResolveRetry.delayNanoseconds)
+                try? await ArtworkResolveRetry.pause()
                 if Task.isCancelled { return }
             }
         }
@@ -953,8 +953,3 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
 }
 #endif
 #endif
-
-enum ArtworkResolveRetry {
-    static let maxAttempts = 3
-    static let delayNanoseconds: UInt64 = 400_000_000
-}

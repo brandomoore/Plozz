@@ -1108,6 +1108,20 @@ enum NativeLibraryPosterBitmap {
         let dynamicTypeSize: DynamicTypeSize
         let legibilityWeight: LegibilityWeight?
 
+        var drawsIndicatorsOnArtwork: Bool {
+            guard let playback else { return false }
+            if playback.kind == .folder
+                || showsProgressBars && MediaPlaybackIndicatorPresentation.showsProgress(for: playback) { return true }
+            return switch MediaPlaybackIndicatorPresentation.status(
+                for: playback, hidesStatus: hidesStatus, indicator: watchIndicator,
+                showsEpisodeCount: showsEpisodeCount, seerConnected: seerConnected
+            ) {
+            case .library, .unwatched: true
+            case .episodeCount: episodeCountStyle == .attached
+            case .watched, nil: false
+            }
+        }
+
         var indicators: MediaCardPlaybackIndicators? {
             playback.map {
                 MediaCardPlaybackIndicators(
@@ -1178,6 +1192,9 @@ enum NativeLibraryPosterBitmap {
     static var countLimit: Int { NativePosterBitmapCache.countLimit }
     static var retainedBytes: Int { NativePosterBitmapCache.retainedBytes }
     static var renderCount: Int { NativePosterBitmapCache.renderCount }
+    #if DEBUG
+    private(set) static var mainIndicatorRenders = 0
+    #endif
 
     private struct Content: View {
         let presentation: Presentation
@@ -1218,7 +1235,8 @@ enum NativeLibraryPosterBitmap {
 
     static func image(source: UIImage?, key: Key, environment: EnvironmentValues) -> UIImage? {
         if let cached = cachedImage(source: source, key: key) { return cached }
-        guard let overlay = indicatorLayer(source: source, key: key, environment: environment) else { return nil }
+        guard canComposite(source: source, key: key),
+              let overlay = indicatorLayer(source: source, key: key, environment: environment) else { return nil }
         let image = NativePosterArtworkBitmap.compose(
             source: source, overlay: overlay, size: key.size, scale: key.scale,
             backgroundColor: key.presentation.symbol == .folder ? nil : .darkGray,
@@ -1231,8 +1249,12 @@ enum NativeLibraryPosterBitmap {
 
     static func composite(source: UIImage?, key: Key, environment: EnvironmentValues) async -> UIImage? {
         if let cached = cachedImage(source: source, key: key) { return cached }
-        guard !Task.isCancelled,
-              let overlay = indicatorLayer(source: source, key: key, environment: environment) else { return nil }
+        guard !Task.isCancelled, canComposite(source: source, key: key) else { return nil }
+        var overlay: UIImage?
+        if source == nil || key.presentation.drawsIndicatorsOnArtwork {
+            overlay = indicatorLayer(source: source, key: key, environment: environment)
+            guard overlay != nil else { return nil }
+        }
         let purgesBefore = NativePosterBitmapCache.observePurges()
         guard let image = await NativePosterArtworkBitmap.composeOffMain(
             source: source, overlay: overlay, size: key.size, scale: key.scale,
@@ -1247,16 +1269,23 @@ enum NativeLibraryPosterBitmap {
         return image
     }
 
-    private static func indicatorLayer(source: UIImage?, key: Key, environment: EnvironmentValues) -> UIImage? {
+    private static func canComposite(source: UIImage?, key: Key) -> Bool {
         let size = key.size
         guard size.width.isFinite, size.height.isFinite, key.scale.isFinite,
               size.width > 0, size.height > 0, key.scale > 0,
               source.map({ $0.size.width > 0 && $0.size.height > 0 }) ?? true else {
             PlozzLog.app.error("Unable to composite library artwork with invalid dimensions")
-            return nil
+            return false
         }
-        // The inherited environment can retain library providers, so keep the renderer and
-        // its view graph out of the shared cache.
+        return true
+    }
+
+    private static func indicatorLayer(source: UIImage?, key: Key, environment: EnvironmentValues) -> UIImage? {
+        let size = key.size
+        #if DEBUG
+        mainIndicatorRenders += 1
+        #endif
+        // Keep the renderer out of the shared cache: its environment can retain library providers.
         let active = ImageRenderer(content: Content(
             presentation: key.presentation, hasArtwork: source != nil, size: size, environment: environment
         ))

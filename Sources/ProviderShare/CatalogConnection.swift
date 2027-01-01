@@ -118,6 +118,9 @@ final class CatalogConnection {
         );
         """)
         apply("CREATE INDEX IF NOT EXISTS idx_dir_state_scan ON dir_state(last_scan);")
+        if !hasColumn(table: "dir_state", column: "listing") {
+            apply("ALTER TABLE dir_state ADD COLUMN listing TEXT;")
+        }
         apply("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);")
         apply("""
         CREATE TABLE IF NOT EXISTS enrichment(

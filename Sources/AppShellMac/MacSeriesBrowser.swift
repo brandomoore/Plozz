@@ -19,6 +19,10 @@ final class MacSeriesEpisodes {
     var selectedSeason: MediaItem? { seasons.first { $0.id == selectedID } }
     var hasLooseEpisodes: Bool { !loose.isEmpty }
     var hasCatalog: Bool { catalogRevision != nil }
+    var catalogFailed: Bool {
+        if case .failed = episodes { return !hasCatalog }
+        return false
+    }
 
     func requestChildren(for revision: UUID) -> [MediaItem]? {
         guard catalogRevision == revision else { return nil }
@@ -270,6 +274,7 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                     MacCardRail(title: Text("Episodes"), customTitle: nil, preferredWidth: 260, showsHeading: false,
                                 loadingCard: .init(layout: .episode)) { _ in EmptyView() }
                         .accessibilityElement(children: .ignore).accessibilityLabel("Loading episodes…")
+                        .transition(.identity)
                 case .failed(let error):
                     HStack {
                         Text(error.userMessage)
@@ -309,8 +314,10 @@ struct MacSeriesBrowser<Route: Hashable>: View {
                         }
                     }
                     .id(model.selectedID)
+                    .transition(.identity)
                 }
             }
+            .modifier(MacCardArrival(loaded: model.episodes.value != nil))
             .animation(reduceMotion || !model.hasCatalog ? nil : MacDetail.revealAnimation, value: model.hasCatalog)
             .animation(reduceMotion || model.episodes.value == nil ? nil : MacDetail.revealAnimation, value: model.episodes.value != nil)
             .task(id: request) { await model.load(subject, library: library, session: session) }
@@ -356,10 +363,11 @@ private struct MacUpcomingEpisodeCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Color.clear.aspectRatio(16 / 9, contentMode: .fit)
                 .background { MacPosterArtwork(candidates: episode.artworkReferences(for: .detailBackdrop)) }
-                .overlay { Color.black.opacity(0.5) }
+                .overlay { Color.black.opacity(0.5).macCardDetail() }
                 .overlay {
                     Label { Text(SeasonEpisodeAvailability.unaired.title) } icon: { Image(systemName: "calendar") }
                         .font(.headline).foregroundStyle(.white)
+                        .macCardDetail()
                 }
                 .clipShape(CardGeometry.card)
             VStack(alignment: .leading, spacing: 3) {
@@ -369,6 +377,7 @@ private struct MacUpcomingEpisodeCard: View {
                 }
                 Text(date, style: .date).font(.headline)
             }
+            .macCardDetail()
         }
         .macCardPresentation(session.viewer?.cards.style ?? .default)
         .accessibilityElement(children: .combine)
@@ -401,9 +410,10 @@ private struct MacSeriesEpisodeCard<Route: Hashable>: View {
                                               barWidth: 38, barHeight: 4)
                             .font(.caption.weight(.semibold))
                             .padding(12)
+                            .macCardDetail()
                     }
                     .macWatchStatus(episode, spoilers: spoilers)
-                if showsLabels { caption(title) }
+                if showsLabels { caption(title).macCardDetail { MacEpisodeCaptionPlaceholder() } }
             }
             .fixedSize(horizontal: false, vertical: true)
             .contentShape(.rect)
@@ -421,6 +431,7 @@ private struct MacSeriesEpisodeCard<Route: Hashable>: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .accessibilityLabel("More actions for \(subtitle)")
             .padding(6)
+            .macCardDetail()
         }
         .macCardPresentation(session.viewer?.cards.style ?? .default)
         .contextMenu { actions(action, resumable: resumable) }
@@ -466,7 +477,7 @@ private struct MacSeriesThumbnail: View {
                     MacPosterArtwork(candidates: candidates, blurred: art.blurred, symbol: .init(for: episode))
                 }
             }
-            .overlay { MediaArtworkChromeScrim(top: true, bottom: true) }
+            .overlay { MediaArtworkChromeScrim(top: true, bottom: true).macCardDetail() }
             .environment(\.colorScheme, .dark)
     }
 }

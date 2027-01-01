@@ -677,21 +677,24 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                           startPosition: 0)
         let player = try XCTUnwrap(native.underlyingPlayer)
         let item = try XCTUnwrap(player.currentItem)
-        try await waitForAudio { native.capabilities.contains(.volumeBoost) }
+        try await waitForAudio { native.audioTracks.count == 2 }
         let group = try await item.asset.loadMediaSelectionGroup(for: .audible)
         let soundtracks = try XCTUnwrap(group)
         XCTAssertEqual(soundtracks.options.count, 2)
-        for option in soundtracks.options {
-            item.select(option, in: soundtracks)
-            try await waitForAudio { item.currentMediaSelection.selectedMediaOption(in: soundtracks) == option }
-            native.setVolumeBoost(.double, replacingSpatialAudio: false)
-            try await waitForAudio { native.volumeBoost == .double }
-            let target = option == soundtracks.defaultOption ? 9.0 : 2.0
-            let reached = await player.seek(to: CMTime(seconds: target, preferredTimescale: 48_000),
-                                            toleranceBefore: .zero, toleranceAfter: .zero)
-            XCTAssertTrue(reached)
+        for (track, option) in zip(native.audioTracks, soundtracks.options) {
+            native.selectAudioTrack(track)
             try await waitForAudio {
-                (target + 0.3..<target + 4).contains(player.currentTime().seconds) && native.volumeBoost == .double
+                native.currentAudioTrackID == track.id && native.capabilities.contains(.volumeBoost)
+                    && item.currentMediaSelection.selectedMediaOption(in: soundtracks) == option
+            }
+            native.setVolumeBoost(.double, replacingSpatialAudio: false)
+            try await waitForAudio { player.timeControlStatus == .playing && native.volumeBoost == .double }
+            let target = option == soundtracks.defaultOption ? 9.0 : 2.0
+            await native.seek(to: target)
+            let landed = player.currentTime().seconds
+            XCTAssertEqual(landed, target, accuracy: 1, "Native HLS seeks allow one second of tolerance")
+            try await waitForAudio {
+                (landed + 0.3..<landed + 4).contains(player.currentTime().seconds) && native.volumeBoost == .double
             }
             XCTAssertEqual(item.currentMediaSelection.selectedMediaOption(in: soundtracks), option)
             XCTAssertTrue(player.currentItem === item && player.isMuted)

@@ -1,5 +1,6 @@
 #if canImport(AVFoundation)
 import CoreModels
+import EngineTransport
 import XCTest
 @testable import FeatureHomeCore
 
@@ -78,7 +79,7 @@ final class FeaturedTrailerCoordinatorTests: XCTestCase {
         XCTAssertNotEqual(oldOwner, controller.featuredOwnerID)
         await gate.finish()
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertNil(controller.player.currentItem, "A stale signed URL must never reach the player.")
+        XCTAssertNil(controller.player, "A stale signed URL must never reach the player.")
         XCTAssertEqual(coordinator.activeItemID, item.stablePresentationID)
     }
 }

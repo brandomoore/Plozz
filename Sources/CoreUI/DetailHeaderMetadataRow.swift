@@ -113,10 +113,10 @@ public struct DetailHeaderMetadataRow: View {
     ) -> some View {
         WrappingHStackLayout(spacing: 12 * textScale, lineSpacing: 8 * textScale) {
             if let familyGuidanceAge {
-                FamilyGuidanceAgeBadge(age: familyGuidanceAge)
+                FamilyGuidanceAgeBadge(age: familyGuidanceAge).heroFactArrival(HeroFactID.familyGuidance)
             }
-            ForEach(Array(ratings.prefix(ratingCount))) { RatingBadge(rating: $0) }
-            ForEach(Array(badges.prefix(badgeCount))) { MetadataMediaBadgeChip(badge: $0) }
+            ForEach(Array(ratings.prefix(ratingCount))) { RatingBadge(rating: $0).heroFactArrival($0.id) }
+            ForEach(Array(badges.prefix(badgeCount))) { MetadataMediaBadgeChip(badge: $0).heroFactArrival($0.id) }
             if showsDisclosure {
                 disclosureChevron.accessibilityHidden(
                     familyGuidanceAge != nil || ratingCount > 0 || badgeCount > 0

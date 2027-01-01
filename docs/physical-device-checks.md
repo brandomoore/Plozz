@@ -122,6 +122,155 @@ item clock when available, and `muxMS` is the producer's audio restart gap.
 Neither measures audible lip sync. This direct-stream test bypasses provider
 negotiation, watch reporting and server transcoding.
 
+### Frame-by-frame subtitles
+
+For a short muted run, pass `PLOZZ_SYNC_FRAMES=1` and, for HDR styling,
+`PLOZZ_SYNC_HDR=1` to the child using the same devicectl prefix as above.
+This starts at zero, without the seek. Each `SYNC refresh` samples the
+displayed subtitle buffer (or the overlay layer for untimed captions) and a **new** AVPlayer video frame's
+item PTS (`-1` means no new buffer). A software route with no native samples
+cannot pass this comparison.
+
+For unmarked dialogue, compare the same interval with embedded captions
+and `PLOZZ_SYNC_SIDECAR=1` (serve a sibling `.srt` with the same stem).
+Set `PLOZZ_SYNC_SYSTEM_STYLE=1` for the device caption style. Run
+`python3 tools/subtitle-frame-probe.py capture.log --continuity` on each
+normal-speed log. It flags interior blanks with zero or one new video
+picture, not leading or trailing silence. Check the reported range, frame
+coverage and original cue times. A flag can be an authored gap or missing
+video samples; longer dropouts need separate inspection. `start` and `end`
+are model cue times, not the sample layer's display deadlines.
+
+Use a private zero-based 16:9 clip up to 75 seconds long. For a 1920×1080
+ASS script, add a green marker that moves once per source picture. Retain
+the original font attachments and interleave packets in timestamp order.
+Run from an ignored directory, with `ROOT` pointing at the checkout:
+
+```sh
+python3 "$ROOT/tools/subtitle-frame-probe.py" clip.mkv --mark original.ass > marked.ass
+ffmpeg -i clip.mkv -i marked.ass -map 0:v:0 -map 0:a:0 -map 1:s:0 -map '0:t?' \
+  -c copy -max_interleave_delta 0 marked.mkv
+```
+
+Serve `marked.mkv` from the TV-only relay. Save the `SYNC` lines as `capture.log`.
+Use `python3 "$ROOT/tools/subtitle-frame-probe.py" marked.mkv --compare capture.log`.
+If the muxer shifts timestamps, supply the independently measured item-minus-source
+seconds with `--item-shift`. Check the reported frame range: a short run
+doesn't prove coverage of a later effect. A gap isn't a successful sample.
+
+Don't apply a delay based on offscreen pixels alone. The synchronized layer
+can sample ahead of the compositor. Check actual screen pixels independently:
+set `PLOZZ_HOME_DEVICE_ID` to the approved hardware UDID, build and install
+the optimized FocusHost, then capture the marked clip.
+
+```sh
+tools/run-physical-home-rows-first.sh --build-grid-fixture
+python3 tools/install-verified.py --no-launch --force "$PLOZZ_HOME_DEVICE_ID" \
+  build/physical-home-paging-release-derived/Build/Products/Debug-appletvos/PlozzFocusHost.app
+tools/run-physical-home-rows-first.sh --build-runner
+PLOZZ_SYNC_STREAM="$RELAY_URL" tools/run-physical-home-rows-first.sh --capture-subtitles
+python3 tools/subtitle-frame-probe.py "$CLIP" --screens "$RUN/frames"
+```
+
+Use the marked file as `CLIP` and the printed artifacts directory as `RUN`.
+This comparison needs Pillow and NumPy. It identifies each picture by its
+center, independently of the top marker. Repeated or indistinguishable
+pictures are inconclusive. Inspect unmarked playback against a reference
+player too. Screenshots sample the whole screen, not every refresh or the HDMI signal.
+
+Screenshot runs leave the per-refresh readback off. For a short occlusion,
+set `PLOZZ_SYNC_RATE=0.25`, `PLOZZ_SYNC_FIRST_MS=29000`,
+`PLOZZ_SYNC_INTERVAL_MS=1000` and `PLOZZ_SYNC_COUNT=12` to sample around
+eight seconds into the clip. Requests start after the host confirms advancing
+video, not at app launch. Find the picture itself in the reference. Capturing
+a 4K screen can take nearly a second; a shorter interval cannot force it
+to finish faster. Repeat at normal speed.
+
+For near-identical anime pictures, make a **separate 1080p SDR diagnostic
+copy** with two white boxes in different bands of the video. One can be
+obscured by an authored mask. All readable boxes must line up horizontally
+with the green subtitle marker in every screenshot. This re-encodes the video,
+so never use it as the remux, HDR or performance check.
+
+```sh
+filter=$(python3 "$ROOT/tools/subtitle-frame-probe.py" marked.mkv --witness-filter)
+ffmpeg -i marked.mkv -map 0 -map_chapters -1 -vf "$filter" -c copy -c:v libx265 \
+  -preset ultrafast -crf 15 -fps_mode:v passthrough -max_interleave_delta 0 witness.mkv
+```
+
+Serve `witness.mkv` and repeat the screenshot run. Check the new export:
+
+```sh
+python3 tools/subtitle-frame-probe.py "$RUN/frames" --witness-screens
+```
+
+Require both boxes in every frame, advancing video, matching positions and
+the requested screenshot count. The marker repeats every 28 frames; check
+the real scene as well to distinguish a whole-cycle offset.
+
+To test the bitmap decoder, replace the ASS track in the witness with
+one PGS display set per picture. Run the same two-box check.
+
+```sh
+python3 "$ROOT/tools/subtitle-frame-probe.py" witness.mkv --mark-pgs > marker.sup
+ffmpeg -i witness.mkv -i marker.sup -map 0:v:0 -map 0:a:0 -map 1:s -c copy \
+  -max_interleave_delta 0 bitmap.mkv
+```
+
+For one-picture text transitions use a default TV style and a separate SDR
+copy. Alternate narrow and wide lines against the video marker. This detects
+an odd-frame displacement, not a two-frame shift. Repeat with `-c:s webvtt`
+instead of `-c:s copy` for embedded WebVTT.
+
+```sh
+python3 "$ROOT/tools/subtitle-frame-probe.py" clip.mkv --mark-text > marker.srt
+filter=$(python3 "$ROOT/tools/subtitle-frame-probe.py" clip.mkv --witness-filter --text)
+ffmpeg -i clip.mkv -i marker.srt -map 0:v:0 -map 0:a:0 -map 1:s -vf "$filter" \
+  -c:v libx264 -c:a copy -c:s copy -fps_mode:v passthrough -max_interleave_delta 0 text.mkv
+# After capturing text.mkv:
+python3 "$ROOT/tools/subtitle-frame-probe.py" "$RUN/frames" --witness-screens --text
+```
+
+### Apple TV 4K subtitle gate
+
+Use the [optimized host and runner](#frame-by-frame-subtitles) on a physical
+AppleTV6,2. Set `PLOZZ_HOME_DEVICE_ID` and its LAN IPv4 `TV_IP`. The locked
+runner serves only this TV. It tests direct streams, not Emby negotiation or transcodes.
+Use private 42–75 second, zero-based, 23.976 fps MKVs with one non-forced track:
+UHD PQ with embedded SRT and matching sibling `.srt`, UHD PQ with DVD subtitles
+(five long lines and real pauses in seconds 1–40), plus marked ASS and its witness.
+
+```sh
+failed=0
+gate() { python3 tools/run-subtitle-gate.py --tv "$TV_IP" "$@" || failed=1; }
+for track in off dialogue sidecar; do
+  for link in clean remote outage; do gate "$FILM" --case "$track" --link "$link"; done
+done
+for link in clean remote; do
+  gate "$BITMAP" --case bitmap --link "$link"
+  gate "$MARKED" --case animation --link "$link"
+done
+gate "$WITNESS" --case witness --link remote
+gate "$FILM" --case dialogue --link clean --delay 1
+gate "$FILM" --case dialogue --link clean --delay -1
+test "$failed" = 0
+```
+
+`remote` adds 120 ms per request and caps aggregate delivery at 34 Mbps.
+`outage` also interrupts delivery for 19 seconds after five seconds of
+playback. Require one actual 1–30 s freeze, stable ink and continuous picture
+timestamps through recovery. Compare bytes against Off. Only an earlier
+offset may exceed the embedded SRT budget of 125% of the clip's size.
+
+The gate requires at least 920 native pictures in seconds 1–40, no missing
+picture timestamps, p95 new-picture interval ≤51 ms (three 59.94 Hz refreshes),
+and no unexpected stalls or sampling holes over 100 ms. Dialogue checks
+look for brief clears, missing ink and stuck lines outside a 150 ms boundary
+margin. Animation checks require real artwork and ordered marker changes.
+Readback can lead the compositor: only `witness` compares the two markers
+on screen, requiring all 24 screenshots to match across at least eight marker
+positions. Keep `.build/subtitle-runs` evidence, including failed attempts.
+
 ## Apple TV grid
 
 For the shared System grid, `see-all-grid-scroll` checks a complete simulator

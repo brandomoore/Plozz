@@ -8,6 +8,7 @@ import HeroUI
 import MediaDownloads
 import MetadataKit
 import Observation
+import SharedRendering
 import SwiftUI
 import UIKit
 
@@ -788,7 +789,8 @@ struct PlozziOSHeroStage<Foreground: View>: View {
                 Color.clear
             }
         }
-        return Group {
+        // The playback task must outlive layout changes during navigation.
+        return ZStack {
             if surfaceRole == .detail && usesVerticalToolbar && (showsBackdrop || style == .landscape) {
                 VStack(spacing: 12) {
                     if separatesContent { compactDetailIdentity }
@@ -915,7 +917,7 @@ struct PlozziOSHeroStage<Foreground: View>: View {
     }
 
     private func updateTrailerPlayback() async {
-        guard !trailerController.isPlaybackSuppressed else { return }
+        guard !Task.isCancelled, !trailerController.isPlaybackSuppressed else { return }
         guard surfaceRole != .home || !trailerController.isFeaturedReserved else { return }
         guard isActive, surfaceTrailerEnabled else {
             if surfaceRole == .home {
@@ -1742,10 +1744,9 @@ private struct PlozziOSHeroReflection: View {
                 .compositingGroup()
                 .opacity(preparedArtwork?.opacity ?? 1)
 
-            if showsTrailer, trailerController.showsVideo(on: surfaceRole, itemID: itemID) {
-                PlozziOSMirrorVideoLayer(
-                    player: trailerController.player
-                )
+            if showsTrailer, trailerController.showsVideo(on: surfaceRole, itemID: itemID),
+               let player = trailerController.player?.nativePlayer {
+                PlozziOSMirrorVideoLayer(player: player)
                 .frame(width: contentWidth, height: height)
             }
 
@@ -3008,6 +3009,8 @@ struct PlozziOSHeroMetadata: View {
             }
         }
         .contentTransition(.identity)
+        .heroFactArrivals(ratings: effectiveRatings, familyGuidanceAge: effectiveFamilyGuidanceAge,
+                          badges: effectiveTechnicalBadges)
         .frame(maxWidth: .infinity, alignment: style == .compactPortrait ? .center : .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if width > 0 { availableWidth = width }
@@ -3272,7 +3275,7 @@ struct PlozziOSHeroPagingIndicator: View {
             now: now,
             isTransitioning: isTransitioning,
             trailerElapsed: trailerIsShowing
-                ? trailerController.player.currentTime().seconds
+                ? trailerController.currentTime
                 : nil,
             trailerDuration: trailerIsShowing ? trailerController.duration : nil
         )

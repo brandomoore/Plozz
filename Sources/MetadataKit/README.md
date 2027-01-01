@@ -9,6 +9,9 @@ and curated text. A public discovery result is not proof of ownership.
   IDs to another provider. Apply this to cached answers too. Include all
   known IDs, language and episode coordinates in enrichment keys. A result
   for a less specific identity may belong to a different work.
+- A server's AniList tag can point to an unrelated show. For mixed TV and
+  anime IDs, Upcoming checks the names and premiere year together. A later
+  season's own start year doesn't contradict the original series year.
 - Use series IDs for show lookups. An episode title and air year are not
   the show's title and premiere year. A series overview is not an episode
   description. Fill cast and crew gaps independently.

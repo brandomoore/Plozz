@@ -36,6 +36,87 @@ struct MacPosterArtwork: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var macCardDetailsShown = true
+}
+
+struct MacCardArrival: ViewModifier {
+    let loaded: Bool
+    @State private var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(loaded: Bool) {
+        self.loaded = loaded
+        _shown = State(initialValue: loaded)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.macCardDetailsShown, shown)
+            .onChange(of: loaded) { _, loaded in
+                withAnimation(loaded && !reduceMotion ? MacDetail.revealAnimation : nil) { shown = loaded }
+            }
+    }
+}
+
+private struct MacCardDetailFade<Placeholder: View>: ViewModifier {
+    @ViewBuilder let placeholder: Placeholder
+    @Environment(\.macCardDetailsShown) private var shown
+
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).overlay(alignment: .top) {
+            if !shown { placeholder.accessibilityHidden(true).transition(.opacity) }
+        }
+    }
+}
+
+extension View {
+    func macCardDetail(@ViewBuilder replacing placeholder: () -> some View = { EmptyView() }) -> some View {
+        modifier(MacCardDetailFade(placeholder: placeholder))
+    }
+}
+
+struct MacPlaceholderLine: View {
+    let font: Font
+    let fraction: CGFloat
+    var alignment: Alignment = .leading
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        Text(verbatim: " ").font(font).hidden()
+            .frame(maxWidth: .infinity)
+            .overlay {
+                GeometryReader { proxy in
+                    Capsule().fill(palette.fill)
+                        .frame(width: proxy.size.width * fraction, height: proxy.size.height * 0.7)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                }
+            }
+    }
+}
+
+struct MacPersonCaptionPlaceholder: View {
+    var body: some View {
+        MacPersonCaption {
+            MacPlaceholderLine(font: .body, fraction: 0.7, alignment: .center)
+            MacPlaceholderLine(font: .body, fraction: 0.5, alignment: .center)
+        }
+    }
+}
+
+struct MacEpisodeCaptionPlaceholder: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            MacPlaceholderLine(font: .caption2, fraction: 0.28)
+            MacPlaceholderLine(font: .headline, fraction: 0.7)
+            VStack(spacing: 0) {
+                MacPlaceholderLine(font: .subheadline, fraction: 0.9)
+                MacPlaceholderLine(font: .subheadline, fraction: 0.6)
+            }
+        }
+    }
+}
+
 struct MacPosterSkeleton: View {
     enum Layout {
         case poster
@@ -44,6 +125,7 @@ struct MacPosterSkeleton: View {
         case artwork(aspect: CGFloat)
         case episode
         case music(artist: Bool)
+        case person
     }
 
     var style: CollectionSection.CardStyle = .poster
@@ -52,7 +134,6 @@ struct MacPosterSkeleton: View {
     var showsSubtitle = false
     var layout: Layout = .poster
     @Environment(MacSession.self) private var session
-    @Environment(\.themePalette) private var palette
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -94,14 +175,7 @@ struct MacPosterSkeleton: View {
             case .episode:
                 VStack(alignment: .leading, spacing: 8) {
                     artwork(16 / 9)
-                    if captions.showsLabels(in: .episodes) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            line(.caption2, fraction: 0.28)
-                            line(.headline, fraction: 0.7)
-                            line(.subheadline, fraction: 0.9)
-                            line(.subheadline, fraction: 0.6)
-                        }
-                    }
+                    if captions.showsLabels(in: .episodes) { MacEpisodeCaptionPlaceholder() }
                 }
                 .macCardPresentation(cards?.style ?? .default)
             case .music(let artist):
@@ -113,6 +187,12 @@ struct MacPosterSkeleton: View {
                         line(.subheadline, fraction: 0.45)
                     }
                 }
+            case .person:
+                VStack(spacing: 6) {
+                    Circle().fill(.quaternary).aspectRatio(1, contentMode: .fit).padding(.bottom, 4)
+                    MacPersonCaptionPlaceholder()
+                }
+                .padding(.vertical, 5)
             }
         }
         .shimmering(active: phase == .active)
@@ -126,15 +206,7 @@ struct MacPosterSkeleton: View {
     }
 
     private func line(_ font: Font, fraction: CGFloat) -> some View {
-        Text(verbatim: " ").font(font).hidden()
-            .frame(maxWidth: .infinity)
-            .overlay {
-                GeometryReader { proxy in
-                    Capsule().fill(palette.fill)
-                        .frame(width: proxy.size.width * fraction, height: proxy.size.height * 0.7)
-                        .frame(maxHeight: .infinity)
-                }
-            }
+        MacPlaceholderLine(font: font, fraction: fraction)
     }
 }
 

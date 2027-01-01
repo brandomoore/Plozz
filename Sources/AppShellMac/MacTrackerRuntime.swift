@@ -159,6 +159,8 @@ final class MacTrackerRuntime: TrackerHistoryHost, UniversalWatchlistHost, Watch
         }
     }
 
+    func plexAccountToken(for accountID: String) -> String? { root?.source(accountID)?.plexAccountToken }
+
     private func hasResolvedPlexIdentity(_ id: String) -> Bool {
         guard let owner = root?.source(id), owner.authorized, owner.provider.kind == .plex else { return false }
         return historyProfile.homeUserBinding(forPlexAccount: id)?.homeUserID == owner.plexGrant?.user.id

@@ -74,6 +74,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
     private let secureStore: SecureStoring?
     private let lock = NSLock()
     private var didMigrateShared = false
+    private var decodedProfiles: (data: Data, profiles: [Profile])?
     #if canImport(OSLog)
     private static let logger = Logger(subsystem: "com.plozz.app", category: "profiles")
     #endif
@@ -119,8 +120,11 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     public func readProfiles() throws -> [Profile] {
         lock.lock(); defer { lock.unlock() }
-        let data = try readProfileDataLocked(profilesKey)
-        return try data.map { try JSONDecoder().decode([Profile].self, from: $0) } ?? []
+        guard let data = try readProfileDataLocked(profilesKey) else { return [] }
+        if let decodedProfiles, decodedProfiles.data == data { return decodedProfiles.profiles }
+        let profiles = try JSONDecoder().decode([Profile].self, from: data)
+        decodedProfiles = (data, profiles)
+        return profiles
     }
 
     public func saveProfiles(_ profiles: [Profile]) {

@@ -114,33 +114,59 @@ final class MacPlexHome {
 struct MacPlexUserChoices: View {
     let account: Account
     let users: [PlexHomeUser]
+    var scrolls = true
     let select: (PlexHomeUser) -> Void
+    @Environment(\.themePalette) private var palette
+    private static let rowHeight: CGFloat = 40
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 8) {
-                ForEach(users) { user in
-                    Button { select(user) } label: {
-                        HStack(spacing: 12) {
-                            MacServerPortrait(name: user.name, url: account.homePhotoURL(userID: user.id, fallback: user.avatarURL),
-                                              source: .init(accountID: account.id, homeUserID: user.id))
-                            Text(verbatim: user.name).font(.headline).lineLimit(2)
-                            Spacer(minLength: 4)
-                            if user.requiresPIN { Image(systemName: "lock.fill").foregroundStyle(.secondary) }
-                            Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 4)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(MacCardButtonStyle())
-                    .accessibilityLabel(Text(verbatim: user.name))
-                    .accessibilityValue(Text("Locked"), isEnabled: user.requiresPIN)
-                }
+        Group {
+            if scrolls {
+                ScrollView { rows }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: min(CGFloat(users.count), 9.5) * Self.rowHeight + 8)
+            } else {
+                rows
             }
-            .padding(6)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(242, CGFloat(users.count) * 76 + 12))
+        .background(palette.fill.opacity(0.55), in: CardGeometry.card)
+        .clipShape(CardGeometry.card)
+        .overlay { CardGeometry.card.strokeBorder(palette.cardBorder, lineWidth: 0.5).allowsHitTesting(false) }
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(users) { user in
+                Button { select(user) } label: {
+                    HStack(spacing: 10) {
+                        MacServerPortrait(name: user.name, url: account.homePhotoURL(userID: user.id, fallback: user.avatarURL),
+                                          source: .init(accountID: account.id, homeUserID: user.id), size: 28)
+                        Text(verbatim: user.name).font(.body.weight(.medium)).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if user.requiresPIN { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: Self.rowHeight)
+                }
+                .buttonStyle(RowStyle())
+                .accessibilityLabel(Text(verbatim: user.name))
+                .accessibilityValue(Text("Locked"), isEnabled: user.requiresPIN)
+            }
+        }
+        .padding(4)
+    }
+
+    private struct RowStyle: ButtonStyle {
+        @State private var hovered = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            let shape = RoundedRectangle(cornerRadius: CardGeometry.radius - 4, style: .continuous)
+            configuration.label
+                .background(.primary.opacity(configuration.isPressed ? 0.14 : hovered ? 0.08 : 0), in: shape)
+                .contentShape(shape)
+                .contentShape(.focusEffect, shape)
+                .onHover { hovered = $0 }
+        }
     }
 }
 
@@ -227,7 +253,7 @@ struct MacPlexUnlock: View {
                         .disabled(session.offlineMode || request.rejectedAccount != nil)
                 } else {
                     Text(verbatim: challenge.server.name).foregroundStyle(.secondary)
-                    MacPlexUserChoices(account: challenge, users: request.choices) { user in
+                    MacPlexUserChoices(account: challenge, users: request.choices, scrolls: chooser == nil) { user in
                         request.selections[challenge.id] = user.id
                         request.choices = []
                         running = true

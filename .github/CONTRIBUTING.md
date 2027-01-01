@@ -209,8 +209,8 @@ PLOZZ_SIM_ID="$UDID" tools/xcbuild.sh ios -scheme PlozziOSPresentationTests test
   -only-testing:PlozziOSPresentationTests/LibraryNavigationTests
 ```
 
-The wrapper generates a missing project. Pass `--regen` after project inputs
-or source paths change. Debug app and hosted test builds reuse
+The wrapper regenerates a missing project or stale workspace package lock.
+Pass `--regen` for other project input or source path changes. Debug app and hosted test builds reuse
 `.build/xcbuild/<platform>-debug` inside this checkout, including the private
 SwiftPM checkout. iPhone and iPad simulators share the iOS build. Each test
 run gets its own `.build/xcresults` directory. Xcode still checks inputs and

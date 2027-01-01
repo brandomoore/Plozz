@@ -341,7 +341,7 @@ final class WatchlistReconcilerTests: XCTestCase {
             target: target,
             destinationID: fixture.destination.id
         )
-        try await fixture.store.markSucceeded(key)
+        try await fixture.store.markSucceeded(key, now: Date().addingTimeInterval(-60))
 
         let removal = try await fixture.store.observeNative(
             key: key,
@@ -374,6 +374,35 @@ final class WatchlistReconcilerTests: XCTestCase {
             confirmationIdentity: target.identityFingerprint
         )
         XCTAssertEqual(laterAddition, .nativeAddition)
+    }
+
+    func testSaveMissingRightAfterItWasSentIsNotARemovalUntilTheListHasShownIt() async throws {
+        for shownFirst in [false, true] {
+            let fixture = try makeFixture()
+            let target = makeTarget()
+            let key = WatchlistMutationKey(
+                profileID: "p", aliasID: target.aliasID, destinationID: fixture.destination.id
+            )
+            let sentAt = Date()
+            try await fixture.store.enqueue(
+                profileID: "p", desiredState: .present, target: target,
+                destinationID: fixture.destination.id, now: sentAt
+            )
+            try await fixture.store.markSucceeded(key, now: sentAt)
+            func read(after seconds: TimeInterval, isPresent: Bool) async throws -> WatchlistNativeObservation {
+                let time = sentAt.addingTimeInterval(seconds)
+                return try await fixture.store.observeNative(
+                    key: key, isPresent: isPresent, localDesiredState: .present,
+                    confirmationIdentity: target.identityFingerprint, nativeReadStartedAt: time, now: time
+                )
+            }
+
+            let early = try await read(after: 1, isPresent: false)
+            XCTAssertEqual(early, .noChange)
+            if shownFirst { _ = try await read(after: 2, isPresent: true) }
+            let removal = try await read(after: shownFirst ? 3 : 31, isPresent: false)
+            XCTAssertEqual(removal, .confirmedNativeRemoval)
+        }
     }
 
     func testReadStartedBeforeSuccessfulAddCannotBecomeNativeRemoval() async throws {
@@ -456,7 +485,7 @@ final class WatchlistReconcilerTests: XCTestCase {
             target: target,
             destinationID: fixture.destination.id
         )
-        try await fixture.store.markSucceeded(key)
+        try await fixture.store.markSucceeded(key, now: Date().addingTimeInterval(-60))
         let removal = try await fixture.store.observeNative(
             key: key,
             isPresent: false,

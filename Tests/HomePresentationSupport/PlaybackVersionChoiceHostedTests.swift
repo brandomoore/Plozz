@@ -317,7 +317,7 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
         try await exercise(width: 1920, typeSize: .accessibility1, versionCount: 12, reduceTransparency: true)
     }
     #else
-    func testLongVersionCardsStayReadableInLightAppearance() async throws {
+    func testLongVersionListStaysReadableInLightAppearance() async throws {
         try await exercise(width: 390, typeSize: .large, versionCount: 8, colorScheme: .light)
     }
 
@@ -384,12 +384,9 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                 ), locale: locale)
                 XCTAssertEqual(presentation.releaseName, filename)
                 let contentWidth = width - 32
-                #if os(tvOS)
-                let label = Text(verbatim: MediaSourceDisplayName.wrappingFileName(filename)).font(.caption2)
+                let wrapped = MediaSourceDisplayName.wrappingFileName(filename)
+                let label = Text(verbatim: wrapped).font(.caption2)
                     .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
-                #else
-                let label = Text(verbatim: filename).font(.caption2).fixedSize()
-                #endif
                 let reference = UIHostingController(rootView:
                     label
                         .environment(\.dynamicTypeSize, typeSize)
@@ -404,13 +401,13 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                     .environment(\.versionPickerAudioLanguage, "en")
                     .environment(\.themePalette, .dark)
                     .environment(\.colorScheme, .dark)
+                let probe = HostedTextProbe()
                 #if os(tvOS)
                 let sizingHost = UIHostingController(rootView: card.environment(\._accessibilityReduceMotion, true))
-                let marquee = HostedTextProbe()
-                let displayedCard = card.environment(\._accessibilityReduceMotion, false).measuringHostedText(marquee)
+                let displayedCard = card.environment(\._accessibilityReduceMotion, false).measuringHostedText(probe)
                 #else
                 let sizingHost = UIHostingController(rootView: card)
-                let displayedCard = card
+                let displayedCard = card.measuringHostedText(probe)
                 #endif
                 let size = sizingHost.sizeThatFits(in: CGSize(width: contentWidth, height: 10_000))
                 XCTAssertGreaterThanOrEqual(size.height, fullText.height,
@@ -434,22 +431,18 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
                 let scroll = try XCTUnwrap(scrollViews(in: window).first)
                 XCTAssertLessThanOrEqual(scroll.contentSize.width, scroll.bounds.width + 1)
                 #if os(tvOS)
-                let line = try XCTUnwrap(marquee.samples.first {
+                let line = try XCTUnwrap(probe.samples.first {
                     $0.length == filename.utf16.count && !$0.truncated
-                }, "The focused marquee must contain the complete \(localeID) filename: \(marquee.samples)")
+                }, "The focused marquee must contain the complete \(localeID) filename: \(probe.samples)")
                 XCTAssertGreaterThan(line.bounds.width, contentWidth)
                 XCTAssertLessThan(line.bounds.height, fullText.height)
                 #else
-                let name = try XCTUnwrap(scroll.subviews.flatMap { scrollViews(in: $0) }.first)
-                XCTAssertTrue(name.isScrollEnabled)
-                XCTAssertGreaterThan(name.contentSize.width, name.bounds.width)
-                XCTAssertEqual(name.contentSize.width, fullText.width, accuracy: 1, localeID)
-                XCTAssertGreaterThanOrEqual(name.bounds.height + 1, fullText.height, localeID)
-                let end = name.contentSize.width - name.bounds.width
-                let target: CGFloat = name.contentOffset.x < end / 2 ? end : 0
-                name.setContentOffset(CGPoint(x: target, y: 0), animated: false)
-                try await waitForHostedLayout(window)
-                XCTAssertEqual(name.contentOffset.x, target, accuracy: 1)
+                XCTAssertFalse(scrollViews(in: window).contains { $0.contentSize.width > $0.bounds.width + 1 })
+                let name = try XCTUnwrap(probe.samples.first {
+                    $0.length == wrapped.utf16.count && !$0.truncated
+                }, "The complete \(localeID) filename must wrap without a swipe: \(probe.samples)")
+                XCTAssertGreaterThanOrEqual(name.bounds.height + 1, fullText.height)
+                XCTAssertLessThanOrEqual(name.bounds.width, contentWidth + 1)
                 #endif
                 _ = try await visibleText(
                     in: window, name: "version-filename-\(localeID)-\(Int(width))", screenshotsOnly: true

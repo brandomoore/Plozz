@@ -369,7 +369,7 @@ final class IPTVLibrarySelectionHostedTests: XCTestCase {
             loader: HostedIPTVSourceLoader(),
             preferencesStore: LiveTVPreferencesStore(defaults: defaults),
             scanCoordinator: LiveTVChannelScanCoordinator(
-                store: LiveTVChannelHealthStore(defaults: defaults, namespace: profile.id)
+                store: LiveTVChannelHealthStore(directory: directory, defaults: defaults, namespace: profile.id)
             ),
             context: { .init(profile: profile, parentalPIN: nil, activeAccountIDs: ["iptv"]) },
             accountAuthorizationID: { "fixture" },

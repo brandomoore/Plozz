@@ -499,7 +499,7 @@ public struct HomeView: View {
                                             .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
                                             .mediaItemActionContext(.init(isWatchHistoryRow: presentation.isWatchHistoryRow))
                                         case let .releases(releases):
-                                            UpcomingHomeRow(title: presentation.choice.displayName, releases: releases,
+                                            UpcomingHomeRow(title: presentation.choice.displayName, releases: releases, model: viewModel.upcoming,
                                                             layout: presentation.appearance.style, spoilers: spoilerSettings) {
                                                 onBrowse(.upcoming)
                                             }
@@ -1632,7 +1632,7 @@ public struct HomeView: View {
             .environment(\.plozzLandscapeTitleLogo, appearance.titleLogo)
         case .releases(let presentation, let releases):
             UpcomingHomeRow(
-                title: presentation.choice.displayName, releases: releases,
+                title: presentation.choice.displayName, releases: releases, model: viewModel.upcoming,
                 layout: presentation.appearance.style, spoilers: spoilerSettings, isShowcase: true,
                 onFocusEntered: reporter.entered, onFocusChange: onFocusChange,
                 onCardFocused: reporter.cardFocused

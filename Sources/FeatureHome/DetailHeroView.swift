@@ -4,6 +4,7 @@ import CoreModels
 import CoreUI
 import FeatureHomeCore
 import MetadataKit
+import SharedRendering
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -571,6 +572,7 @@ struct DetailHeroView: View, Equatable {
                         .environment(\.metadataTextScale, metadataScale)
                     }
                 }
+                .heroFactArrivals(ratings: heroRatings, familyGuidanceAge: heroFamilyGuidanceAge, badges: featureBadges)
                 .detailEntranceStage(.metadata)
             }
             .padding(.trailing, showsCreditColumn ? Self.creditColumnWidth + 60 : 0)
@@ -1541,13 +1543,13 @@ private struct DetailHeroFactsRow: View {
                     .contentTransition(.opacity)
             }
             if let familyGuidanceAge {
-                FamilyGuidanceAgeBadge(age: familyGuidanceAge)
+                FamilyGuidanceAgeBadge(age: familyGuidanceAge).heroFactArrival(HeroFactID.familyGuidance)
             }
             ForEach(ratings) { rating in
-                RatingBadge(rating: rating)
+                RatingBadge(rating: rating).heroFactArrival(rating.id)
             }
             ForEach(featureBadges) { badge in
-                MediaBadgeChip(badge: badge)
+                MediaBadgeChip(badge: badge).heroFactArrival(badge.id)
             }
         }
         .frame(maxWidth: 1200, alignment: .leading)

@@ -1386,6 +1386,7 @@ public final class AppState {
                 session: context.session,
                 accountID: context.accountID,
                 credentialRevision: context.credentialRevision,
+                cloudTokenResolver: context.cloudTokenResolver,
                 localMediaContext: context.localMediaContext,
                 trackerWatchHistory: context.trackerWatchHistory,
                 durableStore: durableLocalStateStore,

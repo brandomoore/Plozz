@@ -345,6 +345,20 @@ print(json.dumps(dict(result="Passed", totalTestCount=1, passedTests=1, failedTe
             self.assertFalse((self.root / "Plozz.xcodeproj/.regenerated").exists())
         self.assertTrue((self.root / "Plozz.xcodeproj/.regenerated").exists())
 
+    def test_changed_package_pin_refreshes_an_existing_project_once(self):
+        workspace = self.root / "Plozz.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        workspace.parent.mkdir(parents=True)
+        (self.root / "Plozz.xcodeproj/project.pbxproj").touch()
+        workspace.write_text("previous")
+        (self.root / "Package.resolved").write_text("current")
+        generator = self.root / "tools/generate-project.sh"
+        generator.write_text(f'#!/bin/bash\necho generated >> builds\ncp Package.resolved "{workspace}"\n')
+        for platform in ("ios", "tvos"):
+            result = self.build(platform)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(workspace.read_text(), "current")
+        self.assertEqual((self.root / "builds").read_text().splitlines(), ["generated"])
+
     def test_shared_compilation_and_module_caches_default_and_opt_out(self):
         home = self.root / "home"
         default_dd = home / "Library/Developer/Xcode/DerivedData"

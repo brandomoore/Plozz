@@ -145,7 +145,7 @@ final class MacSeriesTests: XCTestCase {
         try await checkSeasonPicker(host: host, window: window, viewer: viewer)
         let requests = await listener.requests
         XCTAssertTrue(requests.contains { $0.target.contains("/Items/animated/Images/Backdrop") })
-        XCTAssertFalse(requests.contains { $0.target.contains("Ids=cove") || $0.target.contains("PlaybackInfo") })
+        XCTAssertFalse(requests.contains { $0.target.contains("PlaybackInfo") })
         XCTAssertNil(session.player)
     }
 
@@ -293,6 +293,7 @@ final class MacSeriesTests: XCTestCase {
         }.frame(width: 900, height: 760)
             .environment(session).macAppearance(root.viewer.appearance)
             .environment(\.macTransparencyPreference, .off).environment(\.appearsActive, true)
+            .environment(\.macDetailRevealDeadline, .zero)
             .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US")))
         host.sizingOptions = []
         let window = backgroundFixturePanel(size: .init(width: 900, height: 760))

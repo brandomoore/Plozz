@@ -366,7 +366,7 @@ let package = Package(
         .target(
             name: "EngineTransport",
             dependencies: [
-                "CoreModels", "CoreNetworking", "MediaTransportCore", "SongRecognitionKit",
+                "CoreModels", "CoreNetworking", "MediaTransportCore", "SongRecognitionKit", "SharedRendering",
                 .product(name: "AetherEngine", package: "AetherEngine")
             ]
         ),
@@ -1201,7 +1201,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AppShellTests",
-            dependencies: ["AppRuntime", "AppShell", "CoreModels", "FeatureHomeCore", "FeatureShareOnboarding", "MediaTransportHTTP", "MediaTransportSFTP", "MediaTransportFTP", "MediaTransportNFS", "MediaTransportWebDAV", "TrackerRuntime"]
+            dependencies: ["AppRuntime", "AppShell", "CoreModels", "FeatureHomeCore", "FeatureShareOnboarding", "MediaTransportHTTP", "MediaTransportSFTP", "MediaTransportFTP", "MediaTransportNFS", "MediaTransportWebDAV", "ProviderPlex", "TrackerRuntime"]
         ),
         .testTarget(
             name: "CoreUITests",
@@ -1286,6 +1286,7 @@ let package = Package(
         .testTarget(
             name: "FeatureHomeTests",
             dependencies: [
+                "EngineTransport",
                 "FeatureHome",
                 "FeatureHomeCore",
                 "SharedRendering",
@@ -1297,7 +1298,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeatureHomeCoreTests",
-            dependencies: ["FeatureHomeCore", "SharedRendering", "CoreModels", "MetadataKit", "ProviderJellyfin",
+            dependencies: ["FeatureHomeCore", "SharedRendering", "EngineTransport", "CoreModels", "MetadataKit", "ProviderJellyfin",
                            "CoreNetworking", "TestSupportPerformance", "TestSupportContentRefresh"]
         ),
         .testTarget(

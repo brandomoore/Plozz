@@ -8,6 +8,7 @@ complete GitHub Actions YAML/expression grammar.
 from __future__ import annotations
 
 import importlib.util
+from collections import Counter
 from contextlib import redirect_stdout
 from io import StringIO
 import json
@@ -196,7 +197,8 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertIn("permissions:\n  contents: read", WORKFLOW)
         self.assertIn(
-            "  group: ci-${{ github.run_attempt > 1 && github.run_id || github.ref }}\n  cancel-in-progress: true",
+            "  group: ci-${{ github.run_attempt > 1 && github.run_id || github.ref }}\n"
+            "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}",
             WORKFLOW,
         )
         self.assertNotIn("pull_request_target", WORKFLOW)
@@ -226,7 +228,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", WORKFLOW + PREPARE + SAVE)
 
     def test_apple_jobs_share_bounded_queues_without_replacing_pending_checks(self):
-        groups = set()
+        groups = Counter()
         for lane in ("guards", *CACHE.LANES):
             with self.subTest(lane=lane):
                 block = JOBS[lane]
@@ -242,28 +244,12 @@ class WorkflowTests(unittest.TestCase):
                 expanded = {group.replace("${{ matrix.shard }}", str(shard)) for shard in shards}
                 self.assertEqual(len(expanded), len(shards), "Keep shards of the same suite parallel")
                 groups.update(expanded)
-        self.assertEqual(groups, {"plozz-ci-xcode-1", "plozz-ci-xcode-2", "plozz-ci-xcode-3"})
+        self.assertEqual(set(groups), {f"plozz-ci-xcode-{slot}" for slot in range(1, 6)})
+        self.assertEqual(sorted(groups.values()), [1, 1, 2, 2, 2], "Don't stack three jobs in one queue")
 
-    def test_all_original_preflight_checks_still_run_without_cache_gates(self):
-        checks = (
-            "python3 tools/arch-guard.py",
-            "python3 tools/test-hygiene.py",
-            "tools/l10n-guard.sh",
-            "python3 -m unittest discover -s tools/tests -p 'test_l10n_*.py'",
-            "python3 -m unittest discover -s tools/tests -p 'test_release_notes*.py'",
-            "python3 -m unittest discover -s tools/tests -p 'test_package_storage.py'",
-            "python3 -m unittest discover -s tools/tests -p 'test_fastlane_pipeline.py'",
-            "python3 -m unittest discover -s tools/tests -p 'test_ci_simulator.py'",
-            "python3 -m unittest discover -s tools/tests -p 'test_ci_pipeline.py'",
-            "python3 -m unittest discover -s tools/tests -p 'test_xcresult_summary.py'",
-            "python3 tools/l10n-sync.py --validate-only",
-            "python3 tools/l10n-export-source.py .build/ci-scratch/plozz-l10n-delta.json",
-            "--missing-for nl",
-            "--check-snapshot",
-        )
+    def test_shared_preflight_runs_without_cache_gates(self):
         before_artifact = JOBS["guards"].split("- name: Retain preflight diagnostics")[0]
-        for check in checks:
-            self.assertIn(check, before_artifact)
+        self.assertIn("run: tools/check.sh --ci\n", before_artifact)
         self.assertNotIn("if:", before_artifact)
         self.assertIn('GIT_CONFIG_PARAMETERS: "\'safe.bareRepository=all\'"', WORKFLOW)
 
@@ -454,6 +440,7 @@ class WorkflowTests(unittest.TestCase):
 
 class HostedRunnerTests(unittest.TestCase):
     def setUp(self):
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("APPLE_BUILD_LEASE_", "PLOZZ_"))}
         scratch = ROOT / ".build/ci-pipeline-tests"
         scratch.mkdir(parents=True, exist_ok=True)
         self.fixture = tempfile.TemporaryDirectory(dir=scratch, prefix="hosted runner ")
@@ -541,7 +528,7 @@ class HostedRunnerTests(unittest.TestCase):
         path.chmod(0o755)
 
     def run_presentation(self, platform, **overrides):
-        env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", CI="true", PRESENTATION_FIXTURE="1",
+        env = dict(self.env, PATH=f"{self.bin}:{os.environ['PATH']}", CI="true", PRESENTATION_FIXTURE="1",
                    PLOZZ_SIM_ID="owned-fixture-simulator" if platform == "ios" else "", **overrides)
         return subprocess.run(
             ["python3", "tools/ci-hosted.py", platform],
@@ -591,10 +578,7 @@ class HostedRunnerTests(unittest.TestCase):
             run.assert_not_called()
 
     def run_runner(self, **overrides):
-        env = dict(os.environ)
-        for key in tuple(env):
-            if key.startswith("PLOZZ_"):
-                del env[key]
+        env = self.env.copy()
         env.update(
             PATH=f"{self.bin}:{env['PATH']}", PLOZZ_SIM_ID="owned-fixture-simulator",
             PLOZZ_FOCUS_BUILD_TIMEOUT="11", PLOZZ_FOCUS_TEST_TIMEOUT="13",

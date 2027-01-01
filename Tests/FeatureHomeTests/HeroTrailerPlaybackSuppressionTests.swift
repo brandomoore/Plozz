@@ -2,6 +2,7 @@
 import AVFoundation
 import CoreVideo
 import CoreModels
+import EngineTransport
 import FeatureHomeCore
 @testable import SharedRendering
 import UIKit
@@ -14,36 +15,92 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         defer { controller.stop() }
         let released = expectation(description: "release after player detaches")
         let source = try await makeVideo(session: HeroTrailerSession { @MainActor [weak controller] in
-            XCTAssertNil(controller?.player.currentItem)
+            XCTAssertNil(controller?.player)
             released.fulfill()
         })
         controller.updateVolume(.init(0.37))
         controller.play(itemID: "movie", source: source, muted: true)
         controller.claimSurface(.home, itemID: "movie")
         try await wait { controller.isPlaying }
-        let item = try XCTUnwrap(controller.player.currentItem)
-        XCTAssertTrue(controller.player.isMuted)
+        let item = try XCTUnwrap(controller.player)
+        func preventsSleep() throws -> Bool {
+            if let native = item.nativePlayer { return native.preventsDisplaySleepDuringVideoPlayback }
+            let video = try XCTUnwrap(item.surface.layer.sublayers?.compactMap { $0 as? AVSampleBufferDisplayLayer }.first)
+            return video.preventsDisplaySleepDuringVideoPlayback
+        }
+        XCTAssertEqual(item.volume, 0)
+        XCTAssertFalse(try preventsSleep())
+        XCTAssertTrue(controller.isMuted)
         controller.toggleMuted()
-        XCTAssertFalse(controller.player.isMuted)
-        XCTAssertEqual(controller.player.volume, 0.37, accuracy: 0.001)
+        XCTAssertFalse(controller.isMuted)
+        XCTAssertEqual(item.volume, 0.37, accuracy: 0.001)
         controller.toggleMuted()
         controller.updateVolume(.off)
-        XCTAssertTrue(controller.player.isMuted)
+        XCTAssertTrue(controller.isMuted)
         controller.handoffToDetail(itemID: "movie")
         controller.stopHero()
         let fullscreen = try XCTUnwrap(controller.beginFullScreen(itemID: "movie", from: .detail))
-        XCTAssertFalse(controller.player.isMuted)
-        XCTAssertEqual(controller.player.volume, 0)
+        XCTAssertFalse(controller.isMuted)
+        XCTAssertEqual(controller.volume, 0)
         controller.updateVolume(.init(0.48))
-        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: item)
-        XCTAssertTrue(controller.player.currentItem === item, "Fullscreen still owns replay and seeking")
+        XCTAssertTrue(controller.fullScreenPlayback(id: fullscreen) === item)
+        XCTAssertTrue(try preventsSleep())
+        XCTAssertEqual(item.volume, 0.48, accuracy: 0.001)
+        await item.seek(to: item.duration - 1)
+        try await wait { item.ended }
+        XCTAssertTrue(controller.player === item, "Fullscreen still owns replay and seeking")
+        await item.seek(to: 4)
+        item.play()
+        try await wait { item.currentTime >= 4 && !item.ended }
         controller.endFullScreen(id: fullscreen)
-        XCTAssertTrue(controller.player.isMuted)
-        XCTAssertEqual(controller.player.volume, 0.48, accuracy: 0.001)
-        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: item)
-        XCTAssertNil(controller.player.currentItem)
+        XCTAssertFalse(try preventsSleep())
+        XCTAssertTrue(controller.isMuted)
+        XCTAssertEqual(item.volume, 0)
+        XCTAssertEqual(controller.volume, 0.48, accuracy: 0.001)
+        await item.seek(to: item.duration - 1)
+        try await wait { controller.player == nil }
         XCTAssertFalse(controller.prepare(itemID: "movie", source: source, muted: true), "Cannot replay a released grant")
         await fulfillment(of: [released], timeout: 2)
+    }
+
+    func testSuppressionRevokesTheBorrowedPlayerAndBlocksLateResume() async throws {
+        let controller = HeroTrailerController()
+        defer { controller.stop() }
+        let source = try await makeVideo()
+        controller.play(itemID: "movie", source: source, muted: true)
+        controller.claimSurface(.home, itemID: "movie")
+        try await wait { controller.isPlaying }
+        let id = try XCTUnwrap(controller.beginFullScreen(itemID: "movie", from: .home))
+        let borrowed = try XCTUnwrap(controller.fullScreenPlayback(id: id))
+        let owner = UUID()
+        controller.suspendForPlayback(owner: owner)
+        XCTAssertFalse(borrowed.isFullScreen)
+        XCTAssertNil(controller.fullScreenPlayback(id: id))
+        controller.endFullScreen(id: id)
+        controller.resumeAfterPlayback(owner: owner)
+        XCTAssertNil(controller.player)
+        XCTAssertTrue(borrowed.isPaused)
+    }
+
+    func testBackDuringReplayKeepsTheSharedSessionAdvancing() async throws {
+        let controller = HeroTrailerController()
+        defer { controller.stop() }
+        let source = try await makeVideo()
+        controller.play(itemID: "movie", source: source, muted: true)
+        controller.claimSurface(.home, itemID: "movie")
+        try await wait { controller.isPlaying }
+        let id = try XCTUnwrap(controller.beginFullScreen(itemID: "movie", from: .home))
+        let borrowed = try XCTUnwrap(controller.fullScreenPlayback(id: id))
+        await borrowed.seek(to: borrowed.duration - 1)
+        try await wait { borrowed.ended }
+        let seek = Task { await borrowed.seek(to: 0) }
+        try await wait { !borrowed.ended }
+        seek.cancel()
+        controller.endFullScreen(id: id)
+        await seek.value
+        try await wait { borrowed.currentTime > 0.1 && !borrowed.isPaused }
+        XCTAssertTrue(controller.player === borrowed)
+        XCTAssertTrue(controller.isMuted)
     }
 
     func testDuplicateReplacementAndStopConsumeOnlyTheirOwnGrants() async throws {
@@ -56,11 +113,11 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         }
         let sources = releases.indices.map(source)
         controller.prepare(itemID: "movie", source: sources[0], muted: true)
-        let original = try XCTUnwrap(controller.player.currentItem)
+        let original = try XCTUnwrap(controller.player)
         controller.prepare(itemID: "movie", source: sources[1], muted: true)
-        XCTAssertTrue(controller.player.currentItem === original)
+        XCTAssertTrue(controller.player === original)
         controller.prepare(itemID: "next", source: sources[2], muted: true)
-        XCTAssertFalse(controller.player.currentItem === original)
+        XCTAssertFalse(controller.player === original)
         let owner = UUID()
         controller.suspendForPlayback(owner: owner)
         XCTAssertFalse(controller.prepare(itemID: "late", source: sources[3], muted: true))
@@ -78,7 +135,7 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         let controller = HeroTrailerController()
         defer { controller.stop() }
         controller.play(itemID: "hero", source: source, muted: true)
-        try await wait { controller.isPlaying && controller.player.currentTime().seconds > 0.1 }
+        try await wait { controller.isPlaying && controller.currentTime > 0.1 }
         await controller.captureHandoffFrame()
         let frame = try XCTUnwrap(controller.handoffImage?.cgImage)
         XCTAssertEqual(frame.width, 160)
@@ -103,11 +160,11 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
                 return source
             }
         )
-        try await wait { controller.isPlaying && controller.player.currentTime().seconds > 0.1 }
+        try await wait { controller.isPlaying && controller.currentTime > 0.1 }
         XCTAssertTrue(controller.isClaimed(by: .featured, itemID: try XCTUnwrap(coordinator.playerItemID)))
         XCTAssertFalse(controller.isMuted)
         coordinator.withdraw(rowID: row)
-        XCTAssertNil(controller.player.currentItem)
+        XCTAssertNil(controller.player)
         XCTAssertFalse(controller.isFeaturedReserved)
     }
 
@@ -120,20 +177,20 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         XCTAssertTrue(controller.reserveFeaturedSurface(owner: owner))
         controller.play(itemID: "featured", source: source, muted: true, featuredOwner: owner)
         try await wait { controller.isPlaying }
-        let current = controller.player.currentItem
+        let current = controller.player
         controller.stopHero()
         controller.setPaused(true)
         controller.setMuted(false)
         controller.prepare(itemID: "late-hero", source: source, muted: false)
         controller.play(itemID: "late-hero", source: source, muted: false)
         controller.claimSurface(.home, itemID: "featured")
-        XCTAssertTrue(controller.player.currentItem === current)
+        XCTAssertTrue(controller.player === current)
         XCTAssertTrue(controller.isMuted)
         XCTAssertFalse(controller.isPaused)
         controller.releaseFeaturedSurface(owner: UUID())
         XCTAssertEqual(controller.currentItemID, "featured")
         controller.releaseFeaturedSurface(owner: owner)
-        XCTAssertNil(controller.player.currentItem)
+        XCTAssertNil(controller.player)
         XCTAssertTrue(controller.isPaused, "The receded hero must not resume offscreen.")
         XCTAssertFalse(controller.isFeaturedReserved)
     }
@@ -149,12 +206,12 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         controller.suspendForPlayback(owner: fullPlayer)
         XCTAssertFalse(controller.reserveFeaturedSurface(owner: UUID()))
         controller.startPrepared(featuredOwner: owner)
-        XCTAssertEqual(controller.player.rate, 0)
+        XCTAssertTrue(controller.player?.isPaused == true)
         controller.stop()
         controller.resumeAfterPlayback(owner: fullPlayer)
         controller.play(itemID: "late", source: source, muted: false, featuredOwner: owner)
         XCTAssertNil(controller.currentItemID)
-        XCTAssertNil(controller.player.currentItem)
+        XCTAssertNil(controller.player)
     }
 
     func testDepartingDetailCannotStopTheSameTitlesNewerTrailerOwner() async throws {
@@ -163,14 +220,14 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         defer { controller.stop() }
         controller.prepare(itemID: "movie", source: source, muted: true)
         controller.setEndHandler(ownerID: "new-page") {}
-        let current = controller.player.currentItem
+        let current = controller.player
         controller.stop(ifShowing: "movie", ownedBy: "old-page")
         controller.clearEndHandler(ownerID: "old-page")
         XCTAssertEqual(controller.currentItemID, "movie")
-        XCTAssertTrue(controller.player.currentItem === current)
+        XCTAssertTrue(controller.player === current)
         controller.stop(ifShowing: "movie", ownedBy: "new-page")
         XCTAssertNil(controller.currentItemID)
-        XCTAssertNil(controller.player.currentItem)
+        XCTAssertNil(controller.player)
     }
 
     func testMainPlaybackPausesExistingTrailerAndRejectsLateStarts() async throws {
@@ -178,29 +235,29 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         let controller = HeroTrailerController()
         defer { controller.stop() }
         controller.play(itemID: "hero", source: source, muted: false)
-        try await wait { controller.isPlaying && controller.player.currentTime().seconds > 0.1 }
-        let item = try XCTUnwrap(controller.player.currentItem)
+        try await wait { controller.isPlaying && controller.currentTime > 0.1 }
+        let item = try XCTUnwrap(controller.player)
         let owner = UUID()
         controller.suspendForPlayback(owner: owner)
-        let position = controller.player.currentTime().seconds
+        let position = controller.currentTime
         XCTAssertTrue(controller.isPaused)
-        XCTAssertEqual(controller.player.rate, 0)
+        XCTAssertTrue(controller.player?.isPaused == true)
 
         controller.setPaused(false)
         controller.startPrepared()
         controller.prepare(itemID: "late-result", source: source, muted: true)
         controller.play(itemID: "late-result", source: source, muted: true)
         try await Task.sleep(for: .milliseconds(200))
-        XCTAssertTrue(controller.player.currentItem === item)
+        XCTAssertTrue(controller.player === item)
         XCTAssertEqual(controller.currentItemID, "hero")
         XCTAssertFalse(controller.isMuted, "Suppression must preserve the live mute choice")
-        XCTAssertEqual(controller.player.rate, 0)
-        XCTAssertEqual(controller.player.currentTime().seconds, position, accuracy: 0.05)
+        XCTAssertTrue(controller.player?.isPaused == true)
+        XCTAssertEqual(controller.currentTime, position, accuracy: 0.05)
 
         controller.resumeAfterPlayback(owner: owner)
-        try await wait { controller.player.currentTime().seconds > position + 0.1 }
+        try await wait { controller.currentTime > position + 0.1 }
         XCTAssertFalse(controller.isPaused)
-        XCTAssertTrue(controller.player.currentItem === item)
+        XCTAssertTrue(controller.player === item)
     }
 
     func testReadinessArrivingUnderMainPlaybackCannotAutoplay() async throws {
@@ -212,10 +269,10 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         controller.suspendForPlayback(owner: owner)
         try await wait { controller.isReady }
         XCTAssertFalse(controller.isPlaying)
-        XCTAssertEqual(controller.player.rate, 0)
+        XCTAssertTrue(controller.player?.isPaused == true)
         controller.setPaused(false)
         controller.startPrepared()
-        XCTAssertEqual(controller.player.rate, 0)
+        XCTAssertTrue(controller.player?.isPaused == true)
         controller.resumeAfterPlayback(owner: owner)
         controller.startPrepared()
         try await wait { controller.isPlaying }
@@ -253,7 +310,7 @@ final class HeroTrailerPlaybackSuppressionTests: XCTestCase {
         controller.setPaused(false)
         controller.play(itemID: "late", source: source, muted: false)
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertNil(controller.player.currentItem)
+        XCTAssertNil(controller.player)
         XCTAssertNil(controller.currentItemID)
         XCTAssertFalse(controller.isReady, "A stale item's status must not publish readiness after teardown")
         XCTAssertTrue(controller.isPlaybackSuppressed)

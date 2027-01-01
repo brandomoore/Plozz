@@ -76,19 +76,43 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         engine.selectedDiscTitle?.subtitleClipRanges ?? [:]
     }
     public var audioTapPresentationTime: TimeInterval { engine.sourceTime }
+    public var dialogueFrameDuration: TimeInterval {
+        guard !engine.isLive, assDocument == nil, let rate = engine.sourceVideoFrameRate,
+              rate.isFinite, rate > 0 else { return 0 }
+        return 1 / rate
+    }
+
+    public var decodedSubtitleClock: SubtitlePresentationClock? {
+        guard assDocument == nil, !engine.isLive, !engine.isSeeking, engine.hasFirstFrameReadyForDisplay,
+              engine.activeSubtitleTrackIndex != nil, !usesNativeSubtitleCues, !wantsNativeSubtitles else { return nil }
+        return pictureClock
+    }
+
+    private var pictureClock: SubtitlePresentationClock? {
+        if let clock = engine.softwarePresentationTimebase { return .software(clock) }
+        return engine.currentAVPlayer?.currentItem.map(SubtitlePresentationClock.player)
+    }
+
+    public func decodedSubtitlePictures(from start: Double, through end: Double) -> [SubtitlePicture] {
+        let pictures = engine.softwarePresentationTimebase == nil ? nativePictures : softwarePictures
+        return pictures.pictures(from: start, through: end)
+    }
+
     public var subtitlePresentationTime: TimeInterval {
         if usesNativeSubtitleCues, let time = engine.currentAVPlayer?.currentTime().seconds, time.isFinite {
             return time
         }
-        if assDocument != nil, engine.hasFirstFrameReadyForDisplay, !engine.isSeeking {
+        if engine.hasFirstFrameReadyForDisplay, !engine.isSeeking, !engine.isLive || assDocument != nil {
             if let timebase = engine.softwarePresentationTimebase {
                 let time = CMTimebaseGetTime(timebase).seconds
-                if time.isFinite { return time }
+                if time.isFinite { return softwarePictures.frame(at: time)?.source ?? time }
             } else if let player = engine.currentAVPlayer,
-                      player.timeControlStatus != .waitingToPlayAtSpecifiedRate,
-                      let time = engine.presentationAxisMap.sourceSeconds(forItemSeconds: player.currentTime().seconds),
-                      time.isFinite {
-                return time
+                      player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
+                let itemTime = player.currentTime().seconds
+                if let frame = nativePictures.frame(at: itemTime) { return frame.source }
+                if let time = engine.presentationAxisMap.sourceSeconds(forItemSeconds: itemTime), time.isFinite {
+                    return time
+                }
             }
         }
         return engine.sourceTime
@@ -123,7 +147,43 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         return sourceRange(for: engine.sourceVideoFormat)
     }
 
+    private var matroskaPicture: MatroskaPicture?
+    var videoAperture: CGRect? { matroskaPicture?.area }
+
+    public var croppedSurfaceAspectRatio: Double? {
+        guard let picture = matroskaPicture else { return nil }
+        let size = engine.softwareDisplaySize ?? engine.currentAVPlayer?.currentItem?.presentationSize
+        if let size, size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite {
+            let plane = size.width / size.height
+            return engine.fillPictureArea == nil ? plane : plane * picture.area.width / picture.area.height
+        }
+        return videoAspectRatio
+    }
+
+    private func applyMatroskaPicture(_ picture: MatroskaPicture?) {
+        guard let picture, picture.size.width == CGFloat(engine.sourceVideoWidth),
+              picture.size.height == CGFloat(engine.sourceVideoHeight),
+              engine.sourceContainerFormat?.contains("matroska") == true else { return }
+        matroskaPicture = picture
+        let nativeSDR = engine.videoRoute == .loopback && engine.sourceVideoFormat == .sdr
+        let area = picture.area
+        let padding = (1 - area.width) * picture.size.width <= 16.001 &&
+            (1 - area.height) * picture.size.height <= 16.001
+        if !nativeSDR && !(engine.videoRoute == .loopback && padding) {
+            engine.setFillPictureArea(area, scaling: .fit)
+        }
+    }
+
+    private func clearMatroskaPicture() {
+        guard videoAperture != nil else { return }
+        matroskaPicture = nil
+        engine.setFillPictureArea(nil)
+    }
+
     public var videoAspectRatio: Double? {
+        if let matroskaPicture {
+            return matroskaPicture.aspectRatio(pixelAspect: engine.sourceVideoPixelAspectRatio)
+        }
         if let size = engine.softwareDisplaySize ?? engine.currentAVPlayer?.currentItem?.presentationSize,
            size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 {
             return Double(size.width / size.height)
@@ -154,7 +214,20 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             }
         }
         #endif
-        return VideoActivePictureState(engineState: state)
+        let sampled = VideoActivePictureState(engineState: state)
+        guard let area = videoAperture, let aspect = videoAspectRatio, let surface = croppedSurfaceAspectRatio,
+              case .measured(let rect, let size) = sampled, size.height > 0 else { return sampled }
+        let display = CGSize(width: size.height * aspect, height: size.height)
+        if abs(size.width / size.height - surface) < 0.01 {
+            return .measured(normalizedRect: rect, displaySize: display)
+        }
+        guard abs(size.width / size.height - surface * area.height / area.width) < 0.01 else { return sampled }
+        let inside = rect.intersection(area)
+        guard !inside.isNull, !inside.isEmpty else { return .unavailable }
+        return .measured(normalizedRect: CGRect(
+            x: (inside.minX - area.minX) / area.width, y: (inside.minY - area.minY) / area.height,
+            width: inside.width / area.width, height: inside.height / area.height
+        ), displaySize: display)
     }
 
     public func stopActivePictureAnalysis() { engine.stopActivePictureAnalysis() }
@@ -452,6 +525,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     /// rendering.
     public var onSubtitleCues: (@MainActor ([CoreModels.SubtitleCue]) -> Void)?
     private let assRenderer = ASSSubtitleRenderer()
+    private var nativePictures = SubtitlePictureClock()
+    private var softwarePictures = SubtitlePictureClock()
     private var assDocument: ASSSubtitleDocument?
     private var assEvents: [ASSSubtitleEvent] = []
     private var rendersAuthoredASS = true
@@ -541,6 +616,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         playbackPreferences: PlaybackPreferencesStore? = nil
     ) throws {
         self.engine = try AEEngine()
+        engine.maximumSubtitleAdvanceSeconds = 0
         // Plozz owns this audio session. Leaving it active after passthrough playback can
         // make the HDMI receiver loop the last MAT frame.
         engine.deactivatesAudioSessionOnStop = true
@@ -668,6 +744,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private func load(request: PlaybackRequest, startPosition: TimeInterval, archiveHeaders: [String: String]?) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
+        nativePictures = SubtitlePictureClock()
+        softwarePictures = SubtitlePictureClock()
+        engine.setNativeVideoFrameTimeObserver { [nativePictures] frame in
+            nativePictures.record(source: frame.source.seconds, presentation: frame.item.seconds, generation: frame.epoch)
+        }
+        engine.setSoftwareVideoFrameTimeObserver { [softwarePictures] frame in
+            let time = frame.presentation.seconds
+            softwarePictures.record(source: time, presentation: time, generation: frame.generation)
+        }
         networkFileOpening = nil
         networkFileFailure = nil
         #if PLOZZ_FRAME_ASS
@@ -748,6 +833,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         options.preferredSubtitleLanguages = request.preferredSubtitleLanguages
         let audioSourceStreamIndex = request.isTranscoding ? nil : request.preferredAudioTrackID.map(Int32.init)
 
+        var picture: MatroskaPicture?
         var stage = "audioSession"
         do {
             if request.discPlayback == .openMenu {
@@ -786,6 +872,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     options: options,
                     audioSourceStreamIndex: audioSourceStreamIndex
                 )
+                picture = reader.matroskaPicture
             } else if case .some(.networkDisc(let locator)) = request.playbackSource {
                 guard let networkFileResolver else {
                     throw MediaTransportError.unsupportedCapability("network-disc playback resolver")
@@ -954,6 +1041,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     guard outputLoadGeneration == outputGeneration, !Task.isCancelled else { return }
                 }
                 options.applyRemoteMatroskaStartup(for: request, url: url)
+                async let framing = MatroskaPicture.read(from: url, request: request)
                 let boundedProbe = PlozzigenRemoteProbePolicy.apply(to: &options, request: request, url: url)
                 if boundedProbe {
                     HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-file")
@@ -979,6 +1067,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                         audioSourceStreamIndex: audioSourceStreamIndex
                     )
                 }
+                picture = await framing
             }
             // Aether can start playing before load returns. Use generation rather than
             // transient status to detect stop or replacement across the await.
@@ -992,6 +1081,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 probeGeneration,
                 engineHasError: engineHasError
             ) else { return }
+            applyMatroskaPicture(picture)
             publishProbedSourceFacts(
                 format: engine.sourceVideoFormat,
                 generation: probeGeneration
@@ -1287,6 +1377,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginOutputLoad() async -> UUID? {
+        clearMatroskaPicture()
         openedGrant = nil
         preparingDiscResume = false
         resetVolumeBoost()
@@ -1828,6 +1919,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func stopEngine(resetDisplayCriteria: Bool) {
+        clearMatroskaPicture()
         networkFileOpening = nil
         networkFileFailure = nil
         resetVolumeBoost()
@@ -1967,7 +2059,13 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
               !engine.isSeeking, !outputLoadInProgress, outputPolicyReload == nil else { return false }
         return engine.setAudioDelayLive(seconds)
     }
-    public func setSubtitleDelay(_ seconds: TimeInterval) {}
+    public func setSubtitleDelay(_ seconds: TimeInterval) {
+        guard seconds.isFinite else { return }
+        let advance = max(0, -seconds)
+        if engine.maximumSubtitleAdvanceSeconds != advance {
+            engine.maximumSubtitleAdvanceSeconds = advance
+        }
+    }
     public func setDialogEnhanceEnabled(_ enabled: Bool) {}
 
     // MARK: - Tracks
@@ -2197,13 +2295,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     public var nowPlayingPlayer: AVPlayer? { engine.currentAVPlayer }
-    public var isDrivingPostSeekPlayback: Bool {
-        guard engine.videoRoute == .software else { return false }
-        switch engine.playbackPhase {
-        case .playing, .seeking, .rebuffering, .loading, .stalled: return true
-        case .idle, .paused, .ended, .error: return false
-        }
-    }
+    public var isDrivingPostSeekPlayback: Bool { engine.isDrivingSoftwarePlayback }
     #if os(iOS) || os(tvOS)
     public func previewVideoFrame() -> CVPixelBuffer? { engine.latestSoftwareVideoFrame() }
     public var previewFrameGeneration: UInt64? { engine.softwareVideoFrameGeneration }
@@ -2294,7 +2386,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private weak var artworkSink: (any ScheduledASSArtworkSink)?
-    private var scheduledItem: AVPlayerItem?
+    private var scheduledClock: SubtitlePresentationClock?
     private var scheduledOffset = 0.0
     #if PLOZZ_FRAME_ASS
     private var nextFrameSelection: (@MainActor ([MediaTrack]) -> Int?)?
@@ -2337,7 +2429,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public func setScheduledASSArtworkSink(_ sink: (any ScheduledASSArtworkSink)?) {
         guard artworkSink !== sink else { return }
-        if scheduledItem != nil { resetASSFrameForSeek() }
+        if scheduledClock != nil { resetASSFrameForSeek() }
         artworkSink = sink
     }
 
@@ -2358,30 +2450,52 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private func renderASS(at presentationTime: Double, offset: Double, style: SubtitleStyle, canSchedule: Bool) {
         applyASSStyle(style)
-        guard assDocument != nil, rendersAuthoredASS, !wantsNativeSubtitles else { return }
+        guard var document = assDocument, rendersAuthoredASS, !wantsNativeSubtitles else { return }
         #if PLOZZ_FRAME_ASS
         if engine.hasSoftwareASSArtworkProvider && engine.softwareFrameOwnsPrimarySubtitle { return }
         #endif
-        let item = canSchedule && artworkSink != nil && engine.softwarePresentationTimebase == nil
-            && engine.hasFirstFrameReadyForDisplay && !engine.isSeeking
-            && engine.presentationAxisMap.itemSeconds(forSourceSeconds: presentationTime) != nil
-            ? engine.currentAVPlayer?.currentItem : nil
+        if let source = document.storageSize {
+            let size = subtitleCanvas(source: source)
+            if size != document.size {
+                resetScheduledArtwork()
+                document.size = size
+                assDocument = document
+                assRenderer.update(document: document, events: assEvents)
+            }
+        }
+        let clock = canSchedule && artworkSink != nil && engine.hasFirstFrameReadyForDisplay && !engine.isSeeking
+            && (engine.softwarePresentationTimebase != nil && !engine.isLive
+                || engine.presentationAxisMap.itemSeconds(forSourceSeconds: presentationTime) != nil)
+            ? pictureClock : nil
         let jumped = previousScheduledTime.map { presentationTime < $0 - 0.05 || presentationTime > $0 + 1 } ?? false
-        if item !== scheduledItem || (item != nil && (scheduledOffset != offset || jumped)) {
+        if clock != scheduledClock || (clock != nil && (scheduledOffset != offset || jumped)) {
             resetASSFrameForSeek()
-            scheduledItem = item
+            scheduledClock = clock
             scheduledOffset = offset
             scheduleStart = presentationTime
         }
-        previousScheduledTime = item == nil ? nil : presentationTime
-        let ahead = item == nil ? 0 : min(ASSSubtitleRenderer.scheduleLookahead, max(0, presentationTime - scheduleStart))
+        previousScheduledTime = clock == nil ? nil : presentationTime
+        let ahead = clock == nil ? 0 : min(ASSSubtitleRenderer.scheduleLookahead, max(0, presentationTime - scheduleStart))
+        if let clock, !engine.isLive {
+            let pictures = engine.softwarePresentationTimebase == nil ? nativePictures : softwarePictures
+            if let frame = pictures.frame(at: clock.seconds + ahead) {
+                assRenderer.tick(frame.source - offset, timing: .picture(pictures, frame, offset: offset))
+                return
+            }
+        }
+        if canSchedule, clock == nil, !engine.isLive, !engine.isSeeking,
+           let timebase = engine.softwarePresentationTimebase,
+           let frame = softwarePictures.frame(at: CMTimebaseGetTime(timebase).seconds) {
+            assRenderer.tick(frame.source - offset, timing: .softwarePicture)
+            return
+        }
         assRenderer.tick(presentationTime - offset + ahead, frameRate: engine.sourceVideoFrameRate,
-                         scheduled: item != nil)
+                         timing: clock == nil ? .immediate : .scheduled)
     }
 
     private func resetScheduledArtwork() {
         artworkSink?.reset()
-        scheduledItem = nil
+        scheduledClock = nil
         previousScheduledTime = nil
     }
 
@@ -2412,26 +2526,38 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         onSubtitleCues?(cues)
     }
 
+    private func subtitleCanvas(source: CGSize) -> CGSize {
+        #if canImport(UIKit)
+        let scale = videoView.traitCollection.displayScale
+        let viewport = CGSize(width: videoView.bounds.width * scale, height: videoView.bounds.height * scale)
+        #else
+        let viewport = source
+        #endif
+        return ASSSubtitleDocument.canvas(source: source, viewport: viewport)
+    }
+
     private func updateASS(events: [ASSSubtitleEvent], header: String, trackID: Int?) {
-        let width = max(1, Double(engine.sourceVideoWidth))
-        let height = max(1, Double(engine.sourceVideoHeight))
-        let scale = min(1, 1_920 / width, 1_080 / height)
+        let source = CGSize(width: max(1, Int(engine.sourceVideoWidth)), height: max(1, Int(engine.sourceVideoHeight)))
         let document = ASSSubtitleDocument(
             identity: "\(outputLoadGeneration):\(trackID ?? -1):\(header)",
             header: header,
             fonts: engine.fontAttachments.map { ASSSubtitleFont(name: $0.filename, data: $0.data) },
-            size: CGSize(width: (width * scale).rounded(), height: (height * scale).rounded())
+            size: subtitleCanvas(source: source), storageSize: source
         )
         assDocument = document
         assEvents = events
         assRenderer.onFrame = { [weak self] cues in
             guard let self, self.assDocument != nil, !self.wantsNativeSubtitles, self.rendersAuthoredASS else { return }
-            if let item = self.scheduledItem, let sink = self.artworkSink {
+            if let clock = self.scheduledClock, let sink = self.artworkSink {
                 guard let time = self.assRenderer.sampledTime,
-                      item === self.engine.currentAVPlayer?.currentItem,
-                      let deadline = self.engine.presentationAxisMap.itemSeconds(forSourceSeconds: time + self.scheduledOffset)
-                else { sink.reset(); return }
-                sink.display(cues, at: deadline, item: item)
+                      clock == self.pictureClock else { sink.reset(); return }
+                let source = time + self.scheduledOffset
+                let deadline: Double? = switch clock {
+                case .player: self.engine.presentationAxisMap.itemSeconds(forSourceSeconds: source)
+                case .software: source
+                }
+                guard let presentation = self.assRenderer.sampledDeadline ?? deadline else { sink.reset(); return }
+                sink.display(cues, at: presentation, clock: clock)
                 return
             }
             self.onSubtitleCues?(cues)

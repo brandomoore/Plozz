@@ -79,8 +79,9 @@ struct MacHeroBadges: View {
                     FamilyGuidanceAgeLabel(age: age, size: RatingSourceMetrics.regularSize * scoreScale,
                                            spacing: RatingSourceMetrics.iconToValue * scoreScale, assets: .main)
                         .help("Common Sense Media, recommended age \(age, format: .number.precision(.fractionLength(0...1))) and older")
+                        .heroFactArrival(HeroFactID.familyGuidance)
                 }
-                ForEach(ratings) { MacHeroScore(score: $0, scale: scoreScale) }
+                ForEach(ratings) { MacHeroScore(score: $0, scale: scoreScale).heroFactArrival($0.id) }
             }
             let technical = ForEach(formats) { badge in
                 MediaFormatBadge(badge: badge, scale: badge.compactFormatScale * height / 18) { size, _ in
@@ -91,6 +92,7 @@ struct MacHeroBadges: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: badge.accessibilityText))
                 .help(badge.accessibilityText)
+                .heroFactArrival(badge.id)
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 9 * scale) {

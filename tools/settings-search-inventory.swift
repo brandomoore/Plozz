@@ -31,6 +31,24 @@ struct SearchRegistration: Codable {
     var routeGroup: String? = nil
 }
 
+private final class ButtonTitles: SyntaxVisitor {
+    var titles: [String] = []
+
+    override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
+        guard let name = node.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text else {
+            return .visitChildren
+        }
+        if let title = node.arguments.first(where: { $0.label?.text == "title" }) {
+            titles.append(title.expression.trimmedDescription)
+            return .skipChildren
+        }
+        guard name == "Text" || name == "Label",
+              let title = node.arguments.first?.expression else { return .visitChildren }
+        titles.append(title.trimmedDescription)
+        return .skipChildren
+    }
+}
+
 private final class SearchAnchorStrings: SyntaxVisitor {
     var values: [String] = []
     var references: Set<String> = []
@@ -314,8 +332,27 @@ final class SearchInventory: SyntaxVisitor {
             && inputKinds.contains("\(owner).\(kind)")) else { return .visitChildren }
         let title = node.arguments.first { ["title", "label"].contains($0.label?.text ?? "") }
             ?? node.arguments.first { $0.label == nil }
-        let label = title?.expression.trimmedDescription ?? node.additionalTrailingClosures
-            .first(where: { $0.label.text == "label" })?.closure.statements.trimmedDescription ?? "<dynamic>"
+        let content = node.additionalTrailingClosures.first(where: { $0.label.text == "label" })?.closure.statements
+        var label = title?.expression.trimmedDescription ?? content?.trimmedDescription ?? "<dynamic>"
+        var context = contexts.joined(separator: ".")
+        if kind == "Button" {
+            if let content {
+                let reader = ButtonTitles(viewMode: .sourceAccurate)
+                reader.walk(content)
+                if !reader.titles.isEmpty { label = reader.titles.joined(separator: " / ") }
+            }
+            var parent = node.parent
+            while let current = parent, !current.is(PatternBindingSyntax.self) {
+                if let closure = current.as(ClosureExprSyntax.self),
+                   let call = closure.parent?.as(FunctionCallExprSyntax.self),
+                   let name = call.calledExpression.as(MemberAccessExprSyntax.self)?.declName.baseName.text,
+                   name == "alert" || name == "confirmationDialog" {
+                    context += "." + name
+                    break
+                }
+                parent = current.parent
+            }
+        }
         var anchors: [String] = []
         for argument in node.arguments where ["searchAnchor", "searchAnchorID"].contains(argument.label?.text ?? "") {
             anchors.append(argument.expression.trimmedDescription)
@@ -352,7 +389,7 @@ final class SearchInventory: SyntaxVisitor {
             ancestor = current.parent
         }
         controls[owner, default: []].append(SearchControl(
-            owner: owner, context: contexts.joined(separator: "."), kind: kind, label: label,
+            owner: owner, context: context, kind: kind, label: label,
             line: locations.location(for: node.positionAfterSkippingLeadingTrivia).line,
             anchors: anchors
         ))

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ClientDevice: String, Sendable {
+public enum ClientDevice: String, Sendable, CaseIterable {
     case mac = "Mac"
     case iPhone = "iPhone"
     case iPad = "iPad"
@@ -14,12 +14,7 @@ public enum ClientDevice: String, Sendable {
         return .appleTV
         #elseif os(iOS)
         if ProcessInfo.processInfo.isiOSAppOnMac { return .mac }
-        #if targetEnvironment(simulator)
-        let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
-        #else
-        let model = DiagnosticsReport.machineIdentifier
-        #endif
-        return family(modelIdentifier: model)
+        return family(modelIdentifier: modelIdentifier)
         #else
         return .unknown
         #endif
@@ -41,12 +36,36 @@ public enum ClientDevice: String, Sendable {
         case .unknown: "Unknown"
         }
     }
+
+    // Session monitors infer the platform from the product before consulting other fields.
+    public var sessionProduct: String { // l10n:content — media server client identification
+        "Plozz for \(self == .mac ? platform : rawValue)"
+    }
 }
 
 /// Unlike `gethostname()`, `ProcessInfo.hostName` can prompt for local network access and block on
 /// reverse DNS long enough to trigger the launch watchdog. Keep it off the main thread.
 public enum DeviceDisplayName {
     private static let cacheKey = "com.plozz.deviceDisplayName.cached.v1"
+
+    public static var serverName: String {
+        #if targetEnvironment(simulator)
+        let host = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"]
+        #else
+        let host = posixHostName()
+        #endif
+        return serverName(host: host, model: ClientDevice.modelName)
+    }
+
+    static func serverName(host: String?, model: String) -> String {
+        guard let host, !host.isEmpty else { return model }
+        let name = fromHostName(host, fallback: model)
+        guard !name.contains("."), !name.contains(","),
+              name.rangeOfCharacter(from: .controlCharacters) == nil,
+              !ClientDevice.allCases.contains(where: { $0.rawValue.caseInsensitiveCompare(name) == .orderedSame })
+        else { return model }
+        return name
+    }
 
     public static func current(
         fallback: @autoclosure () -> String,

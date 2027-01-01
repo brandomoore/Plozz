@@ -128,6 +128,18 @@ final class ProfileStoreTests: XCTestCase {
         XCTAssertNil(store.activeAccountIDs(forProfile: "unknown"))
     }
 
+    func testRepeatedProfileReadsSeeChangesMadeElsewhere() throws {
+        let secure = InMemorySecureStoringDouble()
+        let reader = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        let writer = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        writer.saveProfiles([Profile(id: "one", name: "One")])
+        XCTAssertEqual(try reader.readProfiles().map(\.name), ["One"])
+        writer.saveProfiles([Profile(id: "one", name: "Renamed"), Profile(id: "two", name: "Two")])
+        XCTAssertEqual(try reader.readProfiles().map(\.name), ["Renamed", "Two"])
+        try secure.setString("not json", for: "com.plozz.profiles.v1")
+        XCTAssertThrowsError(try reader.readProfiles())
+    }
+
     func testThrowingMembershipReadDistinguishesAbsenceEmptyAndCorruption() throws {
         let secure = InMemorySecureStoringDouble()
         let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)

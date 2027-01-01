@@ -73,11 +73,7 @@ public final class HeroScheduleLines {
 
     private func apply(_ record: SeriesScheduleRecord?, to item: MediaItem) {
         guard let record else { return }
-        let line = SeriesUpcoming.heroLine(
-            nextEpisode: record.upcomingEpisode,
-            cadence: record.cadence,
-            schedule: record.upcomingEpisodes
-        )
+        let line = SeriesUpcoming.heroLine(for: record)
         guard lines[item.id] != line else { return }
         lines[item.id] = line
     }
@@ -87,12 +83,7 @@ public final class HeroScheduleLines {
         now: Date = Date()
     ) -> LocalizedStringResource? {
         guard let record, !record.isRefreshDue(now: now) else { return nil }
-        return SeriesUpcoming.heroLine(
-            nextEpisode: record.upcomingEpisode,
-            cadence: record.cadence,
-            schedule: record.upcomingEpisodes,
-            now: now
-        )
+        return SeriesUpcoming.heroLine(for: record, now: now)
     }
 
     static func carriesSchedule(_ item: MediaItem) -> Bool {

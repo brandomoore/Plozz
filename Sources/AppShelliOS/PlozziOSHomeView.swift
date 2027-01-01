@@ -1012,7 +1012,7 @@ struct PlozziOSHomeView: View {
                             )
                         }
                     case let .releases(releases):
-                        let row = UpcomingHomeRow(title: presentation.choice.displayName, releases: releases,
+                        let row = UpcomingHomeRow(title: presentation.choice.displayName, releases: releases, model: viewModel.upcoming,
                                                   layout: presentation.appearance.style, spoilers: appModel.settings.spoilers.settings) {
                             showingUpcoming = true
                         }

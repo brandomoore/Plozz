@@ -573,10 +573,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
 
     public func item(id: String) async throws -> MediaItem {
         if let discoverID = PlexClient.discoverMetadataID(from: id) {
+            let cloud = try await client.resolvingAccountToken()
             var item = mapDiscover(
-                metadata: try await client.discoverMetadata(
-                    metadataID: discoverID
-                )
+                metadata: try await cloud.discoverMetadata(metadataID: discoverID), client: cloud
             )
             item.locallyValidatedPlayableSource = false
             return item
@@ -2231,7 +2230,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         return kind == .episode ? dto.grandparentThumb : nil
     }
 
-    private func mapDiscover(metadata dto: PlexMetadata) -> MediaItem {
+    private func mapDiscover(metadata dto: PlexMetadata, client: PlexClient) -> MediaItem {
         var item = map(metadata: dto)
         let isEpisode = item.kind == .episode
         let posterPath = Self.posterPath(for: dto, kind: item.kind)
@@ -2961,9 +2960,10 @@ extension PlexProvider: WatchlistProviding {
     }
 
     public func watchlist(using client: PlexClient) async throws -> [MediaItem] {
-        let items =         try await client.watchlist()
+        let client = try await client.resolvingAccountToken()
+        let items = try await client.watchlist()
             .map { dto -> MediaItem in
-                var copy = mapDiscover(metadata: dto)
+                var copy = mapDiscover(metadata: dto, client: client)
                 copy.watchlistAddedAt = dto.watchlistedAt.map { Date(timeIntervalSince1970: TimeInterval($0)) }
                 copy.isFavorite = true
                 copy.locallyValidatedPlayableSource = false

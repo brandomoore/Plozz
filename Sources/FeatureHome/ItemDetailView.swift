@@ -596,11 +596,7 @@ public struct ItemDetailView: View {
             guard usesExternalDetail else { return nil }
             if detail.item.kind == .series,
                let schedule = detail.upcomingSchedule,
-               let line = SeriesUpcoming.heroLine(
-                   nextEpisode: schedule.upcomingEpisode,
-                   cadence: schedule.cadence,
-                   schedule: schedule.upcomingEpisodes
-               ) {
+               let line = SeriesUpcoming.heroLine(for: schedule) {
                 return line
             }
             return detail.externalAvailability?.primaryLine()

@@ -1,14 +1,16 @@
 import CoreModels
 import Foundation
+import MediaTransportCore
+import SharedRendering
 
 @MainActor
 public enum FastHeroTrailerResolver {
     public static func resolve(
         item: MediaItem,
         identitySources: [MediaSourceRef],
-        providerForAccountID: (String) -> (any MediaProvider)?,
+        providerForAccountID: @escaping @MainActor (String) -> (any MediaProvider)?,
         authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
-        resolveDuration: @MainActor (URL) async -> TimeInterval? = { await HeroTrailerController.resolvedDuration(of: $0) }
+        networkFileResolver: (any MediaTransportNetworkFileResolving)? = nil
     ) async -> HeroTrailerSource? {
         var sources = identitySources
         if let accountID = item.sourceAccountID,
@@ -25,6 +27,17 @@ public enum FastHeroTrailerResolver {
             )
         }
 
+        return await resolve(item: item, sources: sources[...], providerForAccountID: providerForAccountID,
+                             authenticatedHTTPResolver: authenticatedHTTPResolver, networkFileResolver: networkFileResolver)
+    }
+
+    private static func resolve(
+        item: MediaItem,
+        sources: ArraySlice<MediaSourceRef>,
+        providerForAccountID: @escaping @MainActor (String) -> (any MediaProvider)?,
+        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
+        networkFileResolver: (any MediaTransportNetworkFileResolving)?
+    ) async -> HeroTrailerSource? {
         func trace(_ stage: @autoclosure () -> String, error: Error? = nil) {
             guard HandoffDiagnostics.isEnabled else { return }
             let reason = error.map {
@@ -35,7 +48,8 @@ public enum FastHeroTrailerResolver {
         }
 
         trace("start sources=\(sources.count)")
-        for source in sources {
+        for index in sources.indices {
+            let source = sources[index]
             guard !Task.isCancelled else { return nil }
             guard let provider = providerForAccountID(source.accountID) else {
                 trace("inactive")
@@ -85,6 +99,29 @@ public enum FastHeroTrailerResolver {
                 await session?.release()
                 return nil
             }
+            let duration = local.runtime ?? request.item.runtime ?? 0
+            func withFallback(_ candidate: HeroTrailerSource) -> HeroTrailerSource {
+                let remaining = sources[(index + 1)...]
+                guard !remaining.isEmpty else { return candidate }
+                var result = candidate
+                result.fallback = {
+                    await resolve(item: item, sources: remaining, providerForAccountID: providerForAccountID,
+                                  authenticatedHTTPResolver: authenticatedHTTPResolver, networkFileResolver: networkFileResolver)
+                }
+                return result
+            }
+            if case .networkFile(let file) = request.playbackSource {
+                guard provider.kind == .mediaShare, file.accountID == source.accountID,
+                      let resolver = networkFileResolver?.withoutPlaybackAdmission() else {
+                    trace("missing-share")
+                    await session?.release()
+                    continue
+                }
+                return withFallback(HeroTrailerSource(ownerItemID: item.id, trailerItemID: local.id,
+                                                      duration: duration, session: session) {
+                    AmbientVideoPlayer(source: .share(file, resolver))
+                })
+            }
             let url: URL?
             if let streamURL = request.streamURL {
                 url = streamURL
@@ -110,21 +147,9 @@ public enum FastHeroTrailerResolver {
                 await session?.release()
                 continue
             }
-            trace("duration")
-            let measured = await resolveDuration(url)
-            guard !Task.isCancelled, providerForAccountID(source.accountID) != nil else {
-                trace(Task.isCancelled ? "cancelled" : "inactive")
-                await session?.release()
-                continue
-            }
-            guard let duration = measured else {
-                trace("duration-unavailable")
-                await session?.release()
-                continue
-            }
             trace("resolved")
-            return HeroTrailerSource(ownerItemID: item.id, trailerItemID: local.id, url: url,
-                                     duration: duration, session: session)
+            return withFallback(HeroTrailerSource(ownerItemID: item.id, trailerItemID: local.id, url: url,
+                                                  duration: duration, session: session))
         }
         return nil
     }

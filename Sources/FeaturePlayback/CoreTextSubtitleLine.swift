@@ -123,7 +123,6 @@ final class SubtitleLineView: UIView {
     }
 
     private var config: Config?
-    #if os(tvOS)
     private var dialogueInk: CGRect?
 
     func configureDialogue(_ config: Config, in band: CGRect, maxWidth: CGFloat, place: (CGSize) -> CGRect) {
@@ -140,7 +139,7 @@ final class SubtitleLineView: UIView {
         if !next.isEmpty { dirty = dirty.union(next) }
         if !dirty.isNull { setNeedsDisplay(dirty.integral) }
     }
-    #endif
+
     private struct Measurement {
         var width: CGFloat
         var layout: Layout
@@ -212,7 +211,6 @@ final class SubtitleLineView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let c = config, let ctx = UIGraphicsGetCurrentContext() else { return }
-        #if os(tvOS)
         let ink = dialogueInk ?? bounds
         guard !ink.isEmpty else {
             #if DEBUG
@@ -220,9 +218,6 @@ final class SubtitleLineView: UIView {
             #endif
             return
         }
-        #else
-        let ink = bounds
-        #endif
         let l: Layout
         // SwiftUI can assign the narrower measured ink width instead of the wrapping
         // proposal. Reshaping at that width can add lines beyond the measured height.

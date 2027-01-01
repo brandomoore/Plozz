@@ -41,6 +41,17 @@ with the range records. Recovery must retain cached plays in categories
 whose activity did not change. Never merge inconsistent reads.
 This recovery is not for playback or export.
 
+If category totals still shift or disagree, tracker-only Home may display
+the two validated date ranges when they cover every known ID. Validate
+pauses and recheck activity and authorization before display. Keep this
+result in memory only, never replace a complete read with it, and require
+a complete snapshot for sync, unwatch and remote pause removal.
+
+For 15 minutes, automatic Home reads can reuse display-only watches after
+checking both watch activity stamps. A pause change reloads playback, not
+the watch pages. Explicit Retry, a new grant and post-write reconciliation
+bypass this reuse. Playback updates do not extend the watch deadline.
+
 Trakt stores dropped shows in `/users/hidden/dropped`, not the watchlist.
 
 ## Playback and historical writes

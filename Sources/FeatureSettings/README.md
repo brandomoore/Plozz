@@ -87,9 +87,11 @@ so scrolling can create the row before revealing it. Native TV menus
 register focus targets during layout, after SwiftUI starts the task.
 Pass `focusAction` if the control owns its own focus binding.
 
-Run `tools/check-settings-search.sh` from the repository root. Review
-uncovered controls rather than treating `tools/settings-search-coverage.json`
-as a generated baseline. The guard cannot verify native focus or scrolling.
+`tools/check.sh` includes `tools/check-settings-search.sh`. Review new
+preferences separately from navigation and confirmation actions. Button
+coverage uses the title when available, not its surrounding layout.
+Don't regenerate `tools/settings-search-coverage.json` to silence a failure.
+The guard cannot verify native focus or scrolling.
 
 ## Tracker consent
 

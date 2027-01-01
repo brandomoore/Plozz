@@ -1485,6 +1485,10 @@ final class IPTVIntegrationTests: XCTestCase {
         ])
         let provider = try await makeXtreamGuideProvider(guideIndex: index) { _, _, _, _, _ in [] }
         await index.beforeNextAnswer {
+            IPTVFixture.state.handler = { request in
+                request.url?.query?.contains("action=get_live_streams") == true
+                    ? (200, [:], Data(Self.mixedLineup.utf8)) : try Self.xtream(request)
+            }
             _ = try await provider.refreshLiveTVAvailability()
         }
         let programmes = try await provider.liveTVGuide(channelIDs: ["live:10"], from: from, to: to)

@@ -75,8 +75,15 @@ struct PipelineShareResolver: ShareMetadataResolving {
             backdropURL: enrichment.homeHero,
             logoURL: enrichment.logoURL,
             title: enrichment.title,
-            cast: enrichment.cast
+            cast: Self.people(in: enrichment)
         )
+    }
+
+    private static func people(in enrichment: MetadataEnrichment) -> SourcedValue<[MediaPerson]>? {
+        let crew = [enrichment.directors, enrichment.writers, enrichment.producers, enrichment.composers].compactMap { $0 }
+        guard var people = enrichment.cast ?? crew.first else { return nil }
+        people.value = (enrichment.cast?.value ?? []) + crew.flatMap { $0.value.prefix(10) }
+        return people
     }
 
     static func presentFields(knownIDs: [String: String]) -> Set<MetadataField> {
@@ -88,7 +95,7 @@ struct PipelineShareResolver: ShareMetadataResolving {
             .title, .overview, .genres,
             .posterURL, .backdropURL, .homeHero, .detailBackdrop, .logoURL,
             .providerID("Imdb"), .providerID("Tvdb"), .providerID("Tmdb"),
-            .cast,
+            .cast, .directors, .writers, .producers, .composers,
         ]
         if isAnime {
             fields.formUnion([.providerID("AniList"), .providerID("Mal")])

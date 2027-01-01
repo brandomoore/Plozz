@@ -1427,8 +1427,14 @@ extension HomeRowArrangementHostedTests {
                 XCTAssertEqual(CGFloat(afterMiddle.upperBound), edge, accuracy: 1)
                 XCTAssertEqual(CGFloat(afterMiddle.count), diameter / 4, accuracy: 1.5)
 
-                rail.setContentOffset(CGPoint(x: rail.contentSize.width - rail.bounds.width + rail.adjustedContentInset.right,
-                                              y: rail.contentOffset.y), animated: false)
+                // Lazy cards refine the rail's width as they load, so follow its end until it stops moving.
+                for _ in 0..<10 {
+                    let endX = rail.contentSize.width - rail.bounds.width + rail.adjustedContentInset.right
+                    if abs(rail.contentOffset.x - endX) < 1 { break }
+                    rail.setContentOffset(CGPoint(x: endX, y: rail.contentOffset.y), animated: false)
+                    try await Task.sleep(for: .milliseconds(100))
+                    window.layoutIfNeeded()
+                }
                 let end = try await self.snapshot(window, name: "Cast end at \(width)")
                 let finalPortraits = try portraitRanges(end, channel: 1)
                 XCTAssertEqual(finalPortraits.count, 1)
@@ -4269,7 +4275,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 }
             }
         } inspect: { window in
-            let lines = try await self.capture(window, name: "Shared settings input placeholders")
+            let lines = try await self.capture(window, name: "Shared settings input placeholders", scale: 2)
             XCTAssertFalse(lines.contains { $0.0.contains("Row name") || $0.0.contains("Server address") })
             XCTAssertTrue(lines.contains { $0.0.contains("API key") })
             #if os(iOS)

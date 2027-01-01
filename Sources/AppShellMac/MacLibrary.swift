@@ -81,6 +81,7 @@ final class MacLibrary {
                         plexHomeUserID: plexGrant?.user.id, credentialRevision: account.credentialRevision)
     }
     private let store: AccountStore
+    var plexAccountToken: String? { store.plexAccountToken(for: account.id) }
     let shares: MacShares?
     var authorized: Bool {
         guard active, let current = store.sessionAccounts().first(where: { $0.id == account.id }) else { return false }
@@ -452,6 +453,7 @@ final class MacLibrary {
             store: LibraryPresentationSettingsStore(defaults: self.viewer.defaults, namespace: namespace)
         )
         let history = self.viewer.playback.trackerWatchHistory
+        upcoming.trackerHistory = history
         let session = try plexGrant?.session ?? Self.session(for: account, store: store)
         switch account.server.provider {
         case .mediaShare:
@@ -472,8 +474,9 @@ final class MacLibrary {
                                         catalogSchedule: SeriesScheduleResolver.catalogEpisodes)
         case .plex:
             provider = PlexProvider(session: session, accountID: account.id,
-                                    credentialRevision: account.credentialRevision, trackerWatchHistory: history,
-                                    http: http, hybridEngineEnabled: true,
+                                    credentialRevision: account.credentialRevision,
+                                    cloudTokenResolver: { plexGrant?.discoverToken ?? store.plexAccountToken(for: account.id) },
+                                    trackerWatchHistory: history, http: http, hybridEngineEnabled: true,
                                     connectionRefresh: PlexProvider.connectionRefresh(for: session))
         case .silo:
             let context = ProviderResolutionContext(session: session, accountID: account.id,

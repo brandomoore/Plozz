@@ -7,9 +7,9 @@ import FeatureHomeCore
 import SwiftUI
 
 public struct HeroTrailerPlayerFactory {
-    public var make: @MainActor (AVPlayer, UIView, String, Bool, @escaping () -> Void) -> UIViewController
+    public var make: @MainActor (any HeroTrailerPlayback, String, Bool, @escaping () -> Void) -> UIViewController
 
-    public init(make: @escaping @MainActor (AVPlayer, UIView, String, Bool, @escaping () -> Void) -> UIViewController) {
+    public init(make: @escaping @MainActor (any HeroTrailerPlayback, String, Bool, @escaping () -> Void) -> UIViewController) {
         self.make = make
     }
 }
@@ -230,8 +230,8 @@ struct TrailerFullscreenPresentation: UIViewControllerRepresentable {
                 return
             }
             guard let request, let factory, anchor.view.window != nil,
-                  let surface = controller.fullScreenSurface(id: request.id) else { return }
-            let player = factory.make(controller.player, surface, title, request.showsControls) { [weak self] in
+                  let playback = controller.fullScreenPlayback(id: request.id) else { return }
+            let player = factory.make(playback, title, request.showsControls) { [weak self] in
                 self?.clearRequest()
             }
             // Keep the SwiftUI owner mounted so profile revocation can dismiss the

@@ -380,7 +380,7 @@ struct ShowcasePosterStrip: UIViewRepresentable {
                 for attempt in 0..<ArtworkResolveRetry.maxAttempts {
                     guard !Task.isCancelled else { return }
                     if attempt > 0 {
-                        do { try await Task.sleep(nanoseconds: ArtworkResolveRetry.delayNanoseconds) }
+                        do { try await ArtworkResolveRetry.pause() }
                         catch { return }
                     }
                     if let full = await ArtworkFirstPaintResolver.resolve(

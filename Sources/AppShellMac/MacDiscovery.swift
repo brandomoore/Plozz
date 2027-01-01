@@ -37,6 +37,12 @@ final class MacDiscovery {
         let accounts: Set<String>
     }
 
+    struct SeasonCoverageKey: Hashable {
+        let scope: Audience
+        let itemKey: String
+    }
+
+    var seasonCoverage: [SeasonCoverageKey: MediaRequestAvailability] = [:]
     private weak var session: MacSession?
     private let connections: any SeerAccountConnectionStoring
     private(set) weak var root: MacLibrary?
@@ -179,7 +185,7 @@ final class MacDiscovery {
                     let auth = self.seer.authentication(url)
                     let result: SeerAuthenticatedAccount
                     if plex {
-                        guard let token = owner.plexGrant?.discoverToken ?? self.session?.store?.token(for: account.id)
+                        guard let token = owner.plexGrant?.discoverToken ?? self.session?.store?.plexAccountToken(for: account.id)
                         else { throw AppError.unauthorized }
                         result = try await auth.plex(token: token)
                     } else {

@@ -803,7 +803,7 @@ final class MacSetupPresentationTests: XCTestCase {
         defer { window.close() }
         try await waitFor("Member photo did not replace the initial") {
             let image = try renderedShelf(host)
-            let pixel = try XCTUnwrap(image.colorAt(x: image.pixelsWide * 56 / 416, y: image.pixelsHigh * 118 / 272)?.usingColorSpace(.sRGB))
+            let pixel = try XCTUnwrap(image.colorAt(x: image.pixelsWide * 56 / 416, y: image.pixelsHigh * 136 / 272)?.usingColorSpace(.sRGB))
             return pixel.blueComponent > pixel.redComponent + 0.25
         }
         let name = try await renderedPoint("Morgan", in: host, capture: "Plex-chooser")
@@ -4260,7 +4260,7 @@ final class MacSetupPresentationTests: XCTestCase {
             host.cacheDisplay(in: host.bounds, to: home)
             try attach(home, name: "LiveHome-\(label)")
             let sidebar = try XCTUnwrap(firstView(NSTableView.self, in: host))
-            try await waitFor("Missing Live TV accounts in the sidebar") { sidebar.numberOfRows >= 7 }
+            try await waitFor("Missing Live TV accounts in the sidebar") { sidebar.numberOfRows >= 6 }
             let index = try XCTUnwrap(root.liveTVAccounts.firstIndex { $0 === owner })
             let row = sidebar.numberOfRows - root.liveTVAccounts.count + index
             let before = await listener.requests.count

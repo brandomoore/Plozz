@@ -270,10 +270,13 @@ struct MacOfflineDetail: View {
                 if !session.spoilers.shouldHideText(for: item), let overview = item.overview {
                     Text(verbatim: overview)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, MacPageLayout.inset)
-                .padding(.vertical, MacPageLayout.verticalInset)
+            }
+            .modifier(MacHeroEntrance())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MacPageLayout.inset)
+            .padding(.vertical, MacPageLayout.verticalInset)
         }
+        .modifier(MacPageEntrance())
     }
 
     private func play(_ version: MediaVersion?, restart: Bool) {

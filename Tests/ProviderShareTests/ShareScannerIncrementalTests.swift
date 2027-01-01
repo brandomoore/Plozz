@@ -1,4 +1,5 @@
 import XCTest
+import os
 import CoreModels
 import MediaTransportCore
 @testable import ProviderShare
@@ -132,6 +133,7 @@ final class ShareScannerIncrementalTests: XCTestCase {
         tree: [String: [RemoteFileEntry]],
         recorder: ListingRecorder = ListingRecorder(),
         failures: Set<String> = [],
+        denied: Set<String> = [],
         gate: MetadataAsyncTestGate? = nil
     ) -> ShareScanner {
         ShareScanner(store: store, concurrency: 1, makeLister: {
@@ -139,6 +141,7 @@ final class ShareScannerIncrementalTests: XCTestCase {
                 await recorder.record(path)
                 if path == "B", let gate { await gate.wait() }
                 if failures.contains(path) { throw URLError(.cannotConnectToHost) }
+                if denied.contains(path) { throw MediaTransportError.permissionDenied }
                 return tree[path] ?? []
             }, close: {})
         })
@@ -281,6 +284,177 @@ final class ShareScannerIncrementalTests: XCTestCase {
         XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets;"), 2)
         XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets WHERE episode=1 AND season=1;"), 0)
         XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets WHERE season=2;"), 1)
+    }
+
+    func testUnchangedListingsAreStampedInsteadOfRewritten() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        func file(_ path: String, size: Int64 = 10, token: String? = "1") throws -> RemoteFileEntry {
+            try RemoteFileEntry(relativePath: path, kind: .file, size: size,
+                                modifiedAt: Date(timeIntervalSince1970: 100), changeToken: token)
+        }
+        var tree: [String: [RemoteFileEntry]] = [
+            "": [try directory("Movies")],
+            "Movies": [try directory("Movies/Film (2000)"), try video("Movies/Loose (2001).mkv")],
+            "Movies/Film (2000)": [
+                try directory("Movies/Film (2000)/Trailers"),
+                try video("Movies/Film (2000)/Film (2000).mkv"),
+                try file("Movies/Film (2000)/movie.nfo"),
+                try file("Movies/Film (2000)/poster.jpg")
+            ],
+            "Movies/Film (2000)/Trailers": [try video("Movies/Film (2000)/Trailers/Teaser.mkv")]
+        ]
+        let first = await scanner(store, tree: tree).scan()
+        XCTAssertEqual(first, .completedClean)
+        try fixture.execute("""
+        CREATE TABLE rewrites(value TEXT);
+        CREATE TRIGGER asset_rewrite AFTER UPDATE OF title ON assets BEGIN INSERT INTO rewrites VALUES('asset'); END;
+        CREATE TRIGGER extra_rewrite AFTER UPDATE OF title ON extras BEGIN INSERT INTO rewrites VALUES('extra'); END;
+        CREATE TRIGGER nfo_rewrite AFTER UPDATE OF size ON local_metadata_files BEGIN INSERT INTO rewrites VALUES('nfo'); END;
+        CREATE TRIGGER art_rewrite AFTER UPDATE OF size ON local_artwork_files BEGIN INSERT INTO rewrites VALUES('art'); END;
+        """)
+        func rescan(deep: Bool = false) async throws -> Int {
+            try fixture.execute("DELETE FROM rewrites;")
+            let outcome = await scanner(store, tree: tree).scan(deep: deep)
+            XCTAssertEqual(outcome, .completedClean)
+            XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets;"), 2)
+            XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM extras;"), 1)
+            XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM local_metadata_files;"), 1)
+            XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM local_artwork_files;"), 1)
+            return try fixture.integer("SELECT COUNT(*) FROM rewrites;")
+        }
+
+        var rewrites = try await rescan()
+        XCTAssertEqual(rewrites, 0)
+        rewrites = try await rescan()
+        XCTAssertEqual(rewrites, 0, "A stamped listing must stay usable for the next scan")
+
+        tree["Movies/Film (2000)"]?[3] = try file("Movies/Film (2000)/poster.jpg", size: 20)
+        rewrites = try await rescan()
+        XCTAssertGreaterThan(rewrites, 0)
+        XCTAssertEqual(try fixture.integer("SELECT size FROM local_artwork_files;"), 20)
+
+        tree["Movies/Film (2000)"]?[2] = try file("Movies/Film (2000)/movie.nfo", token: "2")
+        rewrites = try await rescan()
+        XCTAssertGreaterThan(rewrites, 0)
+
+        rewrites = try await rescan(deep: true)
+        XCTAssertGreaterThanOrEqual(rewrites, 5)
+
+        tree["Movies/Film (2000)"]?[2] = try file("Movies/Film (2000)/movie.nfo", token: nil)
+        _ = try await rescan()
+        rewrites = try await rescan()
+        XCTAssertEqual(rewrites, 0)
+    }
+
+    func testUnchangedLibraryDoesNotAnnounceAChange() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        let tree: [String: [RemoteFileEntry]] = [
+            "": [try directory("Movies"), try directory("Empty")],
+            "Movies": [try video("Movies/Loose (2001).mkv")],
+            "Empty": [try directory("Empty/Trailers")],
+            "Empty/Trailers": [try video("Empty/Trailers/Nobody's Teaser.mkv")]
+        ]
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        var reporter = ShareScanReporter.noop
+        reporter.scanChangedCatalog = { _ in changes.withLock { $0 += 1 } }
+        func scan(deep: Bool) async -> Int {
+            changes.withLock { $0 = 0 }
+            let outcome = await ShareScanner(store: store, reporter: reporter, concurrency: 1, makeLister: {
+                ShareScanner.ScanLister(list: { tree[$0] ?? [] }, close: {})
+            }).scan(deep: deep)
+            XCTAssertEqual(outcome, .completedClean)
+            return changes.withLock { $0 }
+        }
+        let first = await scan(deep: true)
+        XCTAssertEqual(first, 1)
+        XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM extras;"), 0, "A trailer for nothing isn't kept")
+        let second = await scan(deep: false)
+        XCTAssertEqual(second, 0, "The unused trailer must not count as a change every time")
+    }
+
+    func testFailedWriteIsTriedAgain() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        let tree: [String: [RemoteFileEntry]] = [
+            "": [try directory("Movies")],
+            "Movies": [try video("Movies/Loose (2001).mkv"), try video("Movies/poster.jpg")]
+        ]
+        _ = await store.movies(offset: 0, limit: 1)
+        for table in ["assets", "local_artwork_files"] {
+            try fixture.execute("""
+            CREATE TRIGGER blocked BEFORE INSERT ON \(table) BEGIN SELECT RAISE(ABORT, 'blocked'); END;
+            """)
+            let blocked = await scanner(store, tree: tree).scan()
+            XCTAssertEqual(blocked, .completedPartial)
+            try fixture.execute("DROP TRIGGER blocked;")
+            let retried = await scanner(store, tree: tree).scan(deep: false)
+            XCTAssertEqual(retried, .completedClean)
+            XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM \(table);"), 1)
+            try fixture.execute("DELETE FROM assets; DELETE FROM local_artwork_files;")
+        }
+    }
+
+    func testUnreadableFolderDoesNotKeepTheLibraryFromFinishing() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        var tree = try cancellationTree()
+        _ = await scanner(store, tree: tree).scan()
+        tree["A/Kept"] = []
+
+        let first = await scanner(store, tree: tree, denied: ["B"]).scan()
+        XCTAssertEqual(first, .completedClean)
+        XCTAssertEqual(try fixture.text("SELECT group_concat(title) FROM assets;"), "Pending",
+                       "The removed movie goes; the one in the unreadable folder stays")
+        let deepScan = await store.meta("last_deep_scan_at")
+        XCTAssertNotNil(deepScan)
+
+        let recorder = ListingRecorder()
+        let second = await scanner(store, tree: tree, recorder: recorder, denied: ["B"]).scan(deep: false)
+        XCTAssertEqual(second, .completedClean)
+        let paths = await recorder.paths
+        XCTAssertEqual(Set(paths), ["", "A", "B"], "Only the folders above a leaf, and the unreadable one, are listed")
+        XCTAssertEqual(try fixture.text("SELECT group_concat(title) FROM assets;"), "Pending")
+
+        tree["B/Pending"] = [try video("B/Pending/Readable (2003).mkv")]
+        let third = await scanner(store, tree: tree).scan(deep: true)
+        XCTAssertEqual(third, .completedClean)
+        XCTAssertEqual(try fixture.text("SELECT group_concat(title) FROM assets;"), "Readable")
+    }
+
+    func testUnreadableShareStillReportsAnIncompleteScan() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        let tree = try cancellationTree()
+        _ = await scanner(store, tree: tree).scan()
+        let outcome = await scanner(store, tree: tree, denied: [""]).scan()
+        XCTAssertEqual(outcome, .completedPartial)
+        XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets;"), 2)
+    }
+
+    func testCancelledUnchangedListingIsVisitedAgain() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        var tree = try cancellationTree()
+        tree["A"]?.append(try video("A/Loose (2002).mkv"))
+        _ = await scanner(store, tree: tree).scan()
+        let gate = MetadataAsyncTestGate()
+        let interrupted = scanner(store, tree: tree, gate: gate)
+        let task = Task { await interrupted.scan(deep: false) }
+        await gate.waitUntilEntered()
+        task.cancel()
+        gate.open()
+        _ = await task.value
+        let outcome = await scanner(store, tree: tree).scan(deep: false)
+        XCTAssertEqual(outcome, .completedClean)
+        XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets;"), 3)
     }
 
     private func cancellationTree() throws -> [String: [RemoteFileEntry]] {

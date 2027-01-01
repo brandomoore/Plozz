@@ -362,6 +362,23 @@ struct MacSidebarToolbarInset: NSViewRepresentable {
     }
 }
 
+private struct MacPageBackStyle: ButtonStyle {
+    @Environment(\.macReduceTransparency) private var opaque
+
+    func makeBody(configuration: Configuration) -> some View {
+        let label = configuration.label
+            .font(MacHeroButtonMetrics.font.weight(.regular))
+            .imageScale(.large)
+            .frame(width: MacHeroButtonMetrics.height, height: MacHeroButtonMetrics.height)
+            .contentShape(.circle)
+        if #available(macOS 26, *), !opaque {
+            label.glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            label.background(.quaternary, in: .circle).opacity(configuration.isPressed ? 0.7 : 1)
+        }
+    }
+}
+
 struct MacSidebarPeek<Sidebar: View>: ViewModifier {
     let presentation: MacSidebarPresentation
     let sidebar: Sidebar
@@ -384,7 +401,7 @@ struct MacSidebarPeek<Sidebar: View>: ViewModifier {
                     // AppKit's toolbar is above the floating sidebar. Put collapsed Back in the page layer.
                     Button("Back", systemImage: "chevron.backward", action: back)
                         .labelStyle(.iconOnly)
-                        .modifier(MacHeroButton(.icon))
+                        .buttonStyle(MacPageBackStyle())
                         .keyboardShortcut("[", modifiers: .command)
                         .help("Back")
                         .accessibilityIdentifier("browser-back")

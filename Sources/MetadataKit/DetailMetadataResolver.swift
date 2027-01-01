@@ -28,10 +28,24 @@ public actor DetailMetadataResolver {
         self.baseline = baseline
     }
 
+    package static let creditFields: Set<MetadataField> = [.cast, .directors, .writers, .producers, .composers]
+
     public func resolve(
         _ item: MediaItem, language: String = Locale.current.identifier
     ) async -> MetadataEnrichment {
+        await resolve(Self.missingFields(in: item).union(Self.refreshableTextFields(in: item)), for: item, language: language)
+    }
+
+    package func credits(for item: MediaItem, language: String) async -> MetadataEnrichment {
+        await resolve(Self.missingFields(in: item).intersection(Self.creditFields), for: item, language: language)
+    }
+
+    package func facts(for item: MediaItem, language: String) async -> MetadataEnrichment {
         let missing = Self.missingFields(in: item).union(Self.refreshableTextFields(in: item))
+        return await resolve(missing.subtracting(Self.creditFields), for: item, language: language)
+    }
+
+    private func resolve(_ missing: Set<MetadataField>, for item: MediaItem, language: String) async -> MetadataEnrichment {
         guard !missing.isEmpty, !Task.isCancelled else { return MetadataEnrichment() }
         let capabilities = Set(missing.compactMap(MetadataCapability.covering))
         let providers = ProductionMetadataProviders.make(
@@ -166,6 +180,10 @@ public actor DetailMetadataResolver {
             if let source = item.metadataProvenance[field]?.source { return external.contains(source) }
             return isDiscoverySeed && item.sourceAccountID == nil && !item.locallyValidatedPlayableSource
         })
+    }
+
+    package static func awaitsText(for item: MediaItem) -> Bool {
+        !refreshableTextFields(in: item).union(missingFields(in: item)).isDisjoint(with: [.title, .overview, .genres])
     }
 
     public static func applying(
