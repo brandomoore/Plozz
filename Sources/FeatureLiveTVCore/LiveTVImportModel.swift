@@ -1004,15 +1004,15 @@ public final class LiveTVImportModel {
         }) else { throw LiveTVDataError.invalidProgram }
         beforeCatalogPublication?(configuration, sourceChannels)
         guard ensureCatalogAuthorization(into: model) else { throw CancellationError() }
-        try model.replaceCatalog(channels: sourceChannels, programs: programs)
-        model.setProvisionalBrowse(nil)
         let pendingNativeChannels = serverSources.filter {
             $0.source.isEnabled && $0.availability?.supportsGuide == true && $0.guideFailure != .permissionDenied
         }.compactMap { cachedServerCatalogs[$0.id] }.flatMap(\.pendingGuideChannelIDs)
-        model.setKnownGuideChannels(
-            Set(chosen.keys).union(nativePrograms.map(\.channelID)).union(generatedChannels.map(\.id)),
-            pending: Set(pendingNativeChannels)
+        model.publishCatalog(
+            channels: sourceChannels, validatedPrograms: programs,
+            knownGuideChannelIDs: Set(chosen.keys).union(nativePrograms.map(\.channelID)).union(generatedChannels.map(\.id)),
+            pendingGuideChannelIDs: Set(pendingNativeChannels)
         )
+        model.setProvisionalBrowse(nil)
         selectedSourceByChannel = chosen.mapValues(\.sourceID)
         guideChannelCount = channelCount
         matchedChannelCount = chosen.count + Set(nativePrograms.map(\.channelID)).count

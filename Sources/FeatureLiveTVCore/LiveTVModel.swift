@@ -164,6 +164,10 @@ public struct LiveTVProgram: Codable, Identifiable, Equatable, Sendable {
         self.libraryItem = libraryItem
     }
 
+    static func guideOrder(_ lhs: LiveTVProgram, _ rhs: LiveTVProgram) -> Bool {
+        lhs.start == rhs.start ? lhs.id < rhs.id : lhs.start < rhs.start
+    }
+
     public func progress(at date: Date) -> Double {
         let duration = end.timeIntervalSince(start)
         guard duration > 0 else { return date < start ? 0 : 1 }
@@ -719,16 +723,36 @@ public final class LiveTVModel {
             throw LiveTVDataError.invalidProgram
         }
 
-        let updatedPrograms = Dictionary(grouping: programs, by: \.channelID)
-            .mapValues { values in
-                values.sorted { lhs, rhs in
-                    lhs.start == rhs.start ? lhs.id < rhs.id : lhs.start < rhs.start
-                }
-            }
+        let updatedPrograms = Self.programsByChannel(programs)
         guard importedPrograms != updatedPrograms else { return }
         importedPrograms = updatedPrograms
         catalogRevision &+= 1
         if guideOnly { refreshVisibleChannels() }
+    }
+
+    private static func programsByChannel(_ programs: [LiveTVProgram]) -> [String: [LiveTVProgram]] {
+        Dictionary(grouping: programs, by: \.channelID).mapValues { $0.sorted(by: LiveTVProgram.guideOrder) }
+    }
+
+    func publishCatalog(
+        channels: [LiveTVChannel], validatedPrograms programs: [LiveTVProgram],
+        knownGuideChannelIDs known: Set<String>, pendingGuideChannelIDs pending: Set<String>
+    ) {
+        let updatedPrograms = Self.programsByChannel(programs)
+        let programsChanged = importedPrograms != updatedPrograms
+        let guideChanged = knownGuideChannelIDs != known || guideState.pendingChannelIDs != pending
+        if programsChanged { importedPrograms = updatedPrograms }
+        if guideChanged {
+            knownGuideChannelIDs = known
+            guideState.pendingChannelIDs = pending
+        }
+        if suppliedChannels != channels {
+            suppliedChannels = channels
+            rebuildCatalog()
+        } else if programsChanged || guideChanged {
+            catalogRevision &+= 1
+            if guideOnly { refreshVisibleChannels() }
+        }
     }
 
     public func setKnownGuideChannels(_ ids: Set<String>, pending: Set<String> = []) {
@@ -751,9 +775,7 @@ public final class LiveTVModel {
                 && $0.end.timeIntervalSince1970.isFinite && $0.start < $0.end
         }) else { throw LiveTVDataError.invalidProgram }
         suppliedChannels = channels
-        importedPrograms = Dictionary(grouping: programs, by: \.channelID).mapValues {
-            $0.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
-        }
+        importedPrograms = Self.programsByChannel(programs)
         rebuildCatalog()
     }
 

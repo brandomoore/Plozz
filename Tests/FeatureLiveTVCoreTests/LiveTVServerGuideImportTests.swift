@@ -346,6 +346,21 @@ final class LiveTVServerGuideImportTests: XCTestCase {
         XCTAssertEqual(imports.serverSources[0].guideFailure, .permissionDenied)
     }
 
+    func testGuideBatchPublishesListingsAndCoverageInOneRevision() async throws {
+        let provider = WindowGuideProvider(channels: channels, programs: [program("one")], usesPerChannelLiveTVGuide: true)
+        let (imports, model) = makeImport(provider, kind: .iptv)
+        model.guideOnly = true
+        await imports.reload(into: model, forceServerRefresh: false, warmServerGuides: false)
+        let one = try globalID("one", in: imports)
+        let revision = model.catalogRevision
+        await imports.reloadServerGuides(
+            channelIDs: model.channels.map(\.id), from: now, to: now.addingTimeInterval(3_600), into: model
+        )
+        XCTAssertEqual(model.currentProgram(for: one)?.title, "one")
+        XCTAssertEqual(model.visibleChannels.map(\.id), [one])
+        XCTAssertEqual(model.catalogRevision, revision + 1)
+    }
+
     func testPartialGuidePublishesNewListingsPreservesMissingChannelsAndRemainsRetryable() async throws {
         let provider = WindowGuideProvider(channels: channels, programs: [
             program("old-one"), program("old-two", channelID: "two")
