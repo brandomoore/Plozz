@@ -283,6 +283,15 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
     private var frames: [Frame] = []
     private var slots: [CALayer] = []
     private static let maximumFrames = 64
+    static let sampleLead = 0.16
+
+    #if os(tvOS)
+    var animatedPlayerItem: AVPlayerItem? {
+        guard case .player(let item) = clock, sampleLayer != nil, frames.count >= 3,
+              frames[2].start - frames[0].start <= Self.sampleLead else { return nil }
+        return item
+    }
+    #endif
 
     var bitmapLayout: SubtitleOverlayGeometry.BitmapLayout? {
         didSet {
@@ -407,7 +416,7 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
         }
         // Keep the long lookahead as cropped regions, not full 4K surfaces.
         guard drawing == nil, let index = frames.firstIndex(where: { $0.start > (enqueuedThrough ?? -.infinity) }),
-              index < 10, frames[index].start <= now + 0.16 else { return }
+              index < 10, frames[index].start <= now + Self.sampleLead else { return }
         let frame = frames[index]
         let size = bounds.size
         let scale = min(traitCollection.displayScale, 3840 / max(size.width, size.height),

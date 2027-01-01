@@ -42,6 +42,7 @@ final class PhysicalSubtitleInputTests: XCTestCase {
             image.lifetime = .keepAlways
             add(image)
         }
+        print("PLZREMOTE_SUBTITLE \(playing.label)")
     }
 
     func testObserveExistingSubtitleEditor() throws {

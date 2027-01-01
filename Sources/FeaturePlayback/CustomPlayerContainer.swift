@@ -316,6 +316,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var subtitleOverlayHost: UIHostingController<LiveSubtitleOverlay>?
     private var subtitleModel: LiveSubtitleModel?
     private let scheduledArtwork = ScheduledASSArtworkView()
+    #if os(tvOS)
+    private var timedPicture: TimedSubtitlePicture? {
+        willSet { timedPicture?.detach() }
+    }
+    var isPresentingTimedPicture: Bool { timedPicture?.isPresenting == true }
+    #endif
     private var hasArtworkSink = false
     /// Sample the engine clock every frame but publish only when the active cues change.
     private var subtitleClock: CADisplayLink?
@@ -534,6 +540,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     fileprivate func stopSubtitleClock() {
+        #if os(tvOS)
+        timedPicture = nil
+        #endif
         subtitleClock?.invalidate()
         subtitleClock = nil
         setArtworkSinkEnabled(false)
@@ -565,8 +574,33 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             engine.renderSubtitles(at: time, offset: subtitleModel.offset, style: subtitleModel.style)
         }
         scheduledArtwork.pruneElapsedFrames()
+        #if os(tvOS)
+        updateTimedPicture()
+        #endif
         subtitleModel?.tick(engine: engine)
     }
+
+    #if os(tvOS)
+    private func updateTimedPicture() {
+        guard let item = scheduledArtwork.animatedPlayerItem, let player = engine.nowPlayingPlayer,
+              player.currentItem === item, player.timeControlStatus == .playing, player.rate == 1,
+              engine.diagnosticRoute == .localHLS, engine.streamingOutputDynamicRange == .sdr,
+              engine.isPlaybackPositionReady, engine.croppedSurfaceAspectRatio == nil,
+              !model.isScrubbing, !model.isSeeking, !model.systemPresentationActive,
+              !model.externalDisplayActive, !player.isExternalPlaybackActive,
+              model.videoZoom.settings.mode == .fit, videoPresentation.window?.windowScene?.isInFront == true,
+              let rect = videoPresentation.videoRect, !rect.isEmpty, let timebase = item.timebase else {
+            timedPicture = nil
+            return
+        }
+        if timedPicture?.item !== item || timedPicture?.timebase !== timebase {
+            timedPicture = TimedSubtitlePicture(item: item, timebase: timebase, host: videoPresentation)
+        }
+        let now = item.currentTime().seconds
+        timedPicture?.present(engine.decodedSubtitlePictures(from: now, through: now + ScheduledASSArtworkView.sampleLead),
+                              in: rect)
+    }
+    #endif
 
     /// Keep the controls mounted but noninteractive outside the bar so they cannot intercept
     /// indirect touches or take focus.

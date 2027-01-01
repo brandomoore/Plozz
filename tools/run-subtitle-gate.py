@@ -166,12 +166,21 @@ def witness(url, log, codec):
               if line.startswith("PLZREMOTE_SUBTITLE route=")]
     if len(routes) != 1 or routes[0] not in ("localHLS", "software"):
         raise ValueError(f"Expected a single verified video route; check the installed probe and runner: {log}")
+    coverage = re.findall(r"^PLZREMOTE_SUBTITLE paired (\d+)/(\d+)$", "\n".join(lines), re.M)
+    if len(coverage) != 1:
+        raise ValueError(f"Missing or conflicting timed-picture evidence: {log}")
+    paired, samples = map(int, coverage[0])
+    if samples < 24 or paired > samples:
+        raise ValueError(f"Incomplete timed-picture evidence: {log}")
     folder = Path(next(line[11:] for line in lines if line.startswith("Artifacts: "))) / "frames"
     if len(list(folder.glob("*.png"))) != 24:
         raise ValueError("Incomplete screen evidence")
     with (log.parent / "screens.txt").open("x") as report, contextlib.redirect_stdout(report):
         failed = PROBE["check_witness"](folder, text=codec in ("subrip", "webvtt"), minimum_positions=8)
-    return {"screens": str(folder), "route": routes[0], "errors": ["screen marker mismatch"] if failed else []}
+    errors = ["screen marker mismatch"] if failed else []
+    if paired != (samples if routes[0] == "localHLS" else 0):
+        errors.append(f"unexpected timed-picture coverage {paired}/{samples}")
+    return {"screens": str(folder), "route": routes[0], "errors": errors}
 
 
 def witness_runs(url, output, codec):

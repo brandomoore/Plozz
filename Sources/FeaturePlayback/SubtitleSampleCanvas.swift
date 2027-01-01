@@ -50,6 +50,11 @@ actor SubtitleSampleCanvas {
             }
         }
         guard let format else { throw Failure.format }
+        return try Self.timedSample(pixelBuffer, format: format, time: time)
+    }
+
+    static func timedSample(_ pixelBuffer: CVPixelBuffer, format: CMVideoFormatDescription,
+                            time: Double) throws -> CMSampleBuffer {
         var sample: CMSampleBuffer?
         // Common multiple of 90 kHz and half-frame steps through 59.94 fps, including 47.952.
         let timescale: CMTimeScale = 1_440_000

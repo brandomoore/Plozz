@@ -141,8 +141,11 @@ dialogue lines use the picture's paired deadline on AVPlayer or the software
 renderer. For millisecond software video, keep the original timestamp for
 cue selection but follow the renderer's even frame spacing for presentation.
 Limit scheduling to known pictures when the queue runs short.
-A transparent sample layer shares the video timebase without
-replacing HDR video. Keep libass storage
+A transparent sample layer shares the video timebase. On Apple TV, rapid
+caption changes over normal-speed, uncropped SDR loopback video can also
+present AVPlayer's decoded frames on that clock. No second player or source
+read is needed. HDR, external playback, zoom, seeks and missing pictures
+keep the native video surface. Keep libass storage
 dimensions separate from the displayed pixel size. Verify with the
 [frame probe](../../docs/physical-device-checks.md#frame-by-frame-subtitles).
 
