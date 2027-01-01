@@ -56,14 +56,19 @@ public final class IdentityIndexModel {
     private let onPublish: @MainActor () -> Void
     @ObservationIgnored
     private let isWarmingAllowed: @MainActor () -> Bool
+    @ObservationIgnored
+    private let now: @Sendable () -> Date
 
     public init(
         activeAccounts: @escaping @MainActor () -> [ResolvedAccount],
         namespace: @escaping @MainActor () -> String?,
         onPublish: @escaping @MainActor () -> Void,
         isWarmingAllowed: @escaping @MainActor () -> Bool = { true },
-        persistenceStore: (any IdentityIndexStoring)? = nil
+        persistenceStore: (any IdentityIndexStoring)? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
+        self.now = now
+        _identityIndex = IdentityIndex(now: now)
         self.activeAccounts = activeAccounts
         self.namespace = namespace
         self.onPublish = onPublish
@@ -77,7 +82,7 @@ public final class IdentityIndexModel {
 
 
     @ObservationIgnored
-    private var _identityIndex = IdentityIndex()
+    private var _identityIndex: IdentityIndex
 
     @ObservationIgnored
     private let persistence: IdentityIndexPersistence
@@ -188,74 +193,108 @@ public final class IdentityIndexModel {
                     snapshot, phase: restoredMembership ? "restore" : "retain"
                 ))
             }
-            let stale = await index.staleAccounts(olderThan: ttl)
+
+            let iptvIDs = Set(resolved.filter { $0.provider.kind == .iptv }.map(\.account.id))
+            let stale = await index.staleAccounts(olderThan: ttl).subtracting(iptvIDs)
 
             var accountsToWarm: [ResolvedAccount] = []
-            for resolvedAccount in resolved {
+            let listingChecks = resolved.filter { iptvIDs.contains($0.account.id) }
+            for resolvedAccount in resolved where !iptvIDs.contains(resolvedAccount.account.id) {
                 if Task.isCancelled { break }
-                let warm = await index.isWarm(resolvedAccount.account.id)
+                let accountID = resolvedAccount.account.id
+                let warm = await index.isWarm(accountID)
                 let needsVerification = await MainActor.run {
                     self?.accountsAwaitingLaunchVerification
                         .contains(resolvedAccount.account.id) ?? false
                 }
-                if warm, !force, !stale.contains(resolvedAccount.account.id),
-                   !needsVerification {
-                    continue
-                }
+                if warm, !force, !needsVerification, !stale.contains(accountID) { continue }
                 accountsToWarm.append(resolvedAccount)
             }
 
-            if Task.isCancelled, !stale.isEmpty, accountsToWarm.isEmpty {
+            let awaitingVerification = await MainActor.run {
+                !(self?.accountsAwaitingLaunchVerification.isEmpty ?? true)
+            }
+            if Task.isCancelled, awaitingVerification || !stale.isEmpty, accountsToWarm.isEmpty {
                 await MainActor.run { [weak self] in
                     guard let self, self.identityWarmTask?.isCancelled != false else { return }
                     self.identityWarmKey = nil
-                    self.warmIdentityIndex(force: true)
+                    self.warmIdentityIndex(force: force)
                 }
                 return
             }
-            if !accountsToWarm.isEmpty {
-                let warmOne: @Sendable (ResolvedAccount) async -> Void = { resolvedAccount in
+            let wave = accountsToWarm + listingChecks
+            if !wave.isEmpty {
+                let warmOne: @Sendable (ResolvedAccount) async -> Bool = { resolvedAccount in
                     let accountID = resolvedAccount.account.id
-                    if Task.isCancelled { return }
-                    await IdentityEnrichment.$isBackgroundScan.withValue(true) {
+                    if Task.isCancelled { return false }
+                    let listingFingerprint: String?
+                    if iptvIDs.contains(accountID) {
+                        let current = await resolvedAccount.provider.catalogListingFingerprint()
+                        if Task.isCancelled { return false }
+                        if !force, await index.isWarm(accountID) {
+                            let indexed = await index.listingFingerprint(for: accountID)
+                            let needsVerification = await MainActor.run {
+                                self?.accountsAwaitingLaunchVerification.contains(accountID) ?? false
+                            }
+                            if let current, current == indexed {
+                                await MainActor.run {
+                                    guard let self,
+                                          self.isCurrentWarm(warmGeneration, namespace: storeNamespace) else { return }
+                                    self.accountsAwaitingLaunchVerification.remove(accountID)
+                                }
+                                return false
+                            }
+                            if current == nil, !needsVerification { return false }
+                        }
+                        listingFingerprint = current
+                    } else {
+                        listingFingerprint = nil
+                    }
+                    let outcome = await IdentityEnrichment.$isBackgroundScan.withValue(true) {
                         await Self.indexAccount(
                             resolvedAccount,
                             into: index,
                             serverInfo: serverInfo[accountID],
                             chunkSize: chunkSize,
-                            maxPerLibrary: maxPerLibrary
+                            maxPerLibrary: maxPerLibrary,
+                            listingFingerprint: listingFingerprint
                         )
                     }
-                    if Task.isCancelled { return }
+                    if Task.isCancelled { return true }
                     if let snapshot = await self?.publishWarmedSnapshot(
                         from: index, generation: warmGeneration, namespace: storeNamespace
                     ), FanoutDiagnostics.isEnabled {
                         FanoutDiagnostics.emit(FanoutDiagnostics.indexStateLine(snapshot, phase: "warm"))
                     }
+                    guard outcome == .completed else { return true }
                     await MainActor.run {
                         guard let self,
                               self.isCurrentWarm(warmGeneration, namespace: storeNamespace) else { return }
                         self.accountsAwaitingLaunchVerification
                             .remove(resolvedAccount.account.id)
                     }
+                    return true
                 }
 
-                let window = max(1, min(fanoutLimit, accountsToWarm.count))
-                await withTaskGroup(of: Void.self) { group in
+                let window = max(1, min(fanoutLimit, wave.count))
+                let scannedAny = await withTaskGroup(of: Bool.self) { group in
                     var next = 0
+                    var scannedAny = false
                     for _ in 0..<window {
-                        let account = accountsToWarm[next]
+                        let account = wave[next]
                         next += 1
                         group.addTask { await warmOne(account) }
                     }
-                    while await group.next() != nil {
-                        guard next < accountsToWarm.count else { continue }
-                        let account = accountsToWarm[next]
+                    while let scanned = await group.next() {
+                        if scanned { scannedAny = true }
+                        guard next < wave.count else { continue }
+                        let account = wave[next]
                         next += 1
                         group.addTask { await warmOne(account) }
                     }
+                    return scannedAny
                 }
-                if !Task.isCancelled {
+                if scannedAny, !Task.isCancelled {
                     let persisted = await index.export()
                     guard self?.isCurrentWarm(warmGeneration, namespace: storeNamespace) == true else { return }
                     try? await persistence.save(
@@ -459,18 +498,22 @@ public final class IdentityIndexModel {
         return matches.filter { seen.insert($0.id).inserted }
     }
 
+    enum IndexOutcome: Equatable { case completed, inconclusive, rateLimited, stopped }
+
+    @discardableResult
     private static func indexAccount(
         _ resolved: ResolvedAccount,
         into index: IdentityIndex,
         serverInfo: SourceServerInfo?,
         chunkSize: Int,
-        maxPerLibrary: Int
-    ) async {
+        maxPerLibrary: Int,
+        listingFingerprint: String? = nil
+    ) async -> IndexOutcome {
         let provider = resolved.provider
         let accountID = resolved.account.id
         guard let libraries = try? await provider.libraries() else {
             FanoutDiagnostics.emit("index.account libraries FAILED")
-            return
+            return .inconclusive
         }
         FanoutDiagnostics.emit(
             "index.account libraries=\(libraries.count) kinds=\(libraries.map { "\($0.kind)" }.sorted())"
@@ -484,14 +527,25 @@ public final class IdentityIndexModel {
             return copy
         }
 
-        if Task.isCancelled { return }
+        if Task.isCancelled { return .stopped }
+        if await provider.hasActiveLiveStream { return .stopped }
         await index.beginRebuild(for: accountID)
         var inconclusive = false
         for library in libraries where [.movie, .series, .mixedLibrary].contains(library.kind) {
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                await index.cancelRebuild(for: accountID)
+                return .stopped
+            }
             var offset = 0
             while offset < maxPerLibrary {
-                if Task.isCancelled { return }
+                if Task.isCancelled {
+                    await index.cancelRebuild(for: accountID)
+                    return .stopped
+                }
+                if await provider.hasActiveLiveStream {
+                    await index.cancelRebuild(for: accountID)
+                    return .stopped
+                }
                 let page: MediaPage
                 do {
                     page = try await provider.items(
@@ -501,7 +555,14 @@ public final class IdentityIndexModel {
                 } catch {
                     let failure = (error as? AppError) ?? (error is CancellationError ? .cancelled : .invalidResponse)
                     FanoutDiagnostics.emit("index.page failed reason=\(HandoffDiagnostics.errorCode(failure))")
-                    if failure.interruptsAccountReads { return }
+                    if case .rateLimited = failure {
+                        await index.cancelRebuild(for: accountID)
+                        return .rateLimited
+                    }
+                    if failure.interruptsAccountReads {
+                        await index.cancelRebuild(for: accountID)
+                        return .stopped
+                    }
                     inconclusive = true
                     break
                 }
@@ -510,14 +571,20 @@ public final class IdentityIndexModel {
                     page.items,
                     enrichIdentifiedItems: provider.catalogIdentityRequiresEnrichment
                 ) { item in
-                    try await provider.item(id: item.id)
+                    if await provider.hasActiveLiveStream { throw AppError.cancelled }
+                    return try await provider.item(id: item.id)
                 }
                 inconclusive = inconclusive || prepared.inconclusive
-                if Task.isCancelled { return }
+                if Task.isCancelled {
+                    await index.cancelRebuild(for: accountID)
+                    return .stopped
+                }
                 await index.ingest(prepared.indexable, accountID: accountID, serverInfo: liveServerInfo, libraryID: library.id)
                 if let interruption = prepared.interruption {
                     FanoutDiagnostics.emit("index.enrichment stopped reason=\(HandoffDiagnostics.errorCode(interruption))")
-                    return
+                    await index.cancelRebuild(for: accountID)
+                    if case .rateLimited = interruption { return .rateLimited }
+                    return .stopped
                 }
                 offset += page.items.count
                 // A zero total can mean the provider omitted the count, not that
@@ -529,8 +596,25 @@ public final class IdentityIndexModel {
             )
         }
         if !inconclusive {
-            await index.finishRebuild(for: accountID)
+            await index.finishRebuild(for: accountID, listingFingerprint: listingFingerprint)
+            return .completed
         }
+        await index.cancelRebuild(for: accountID)
+        return .inconclusive
+    }
+
+    public func rebuildLibraryIndex(accountID: String) async {
+        guard let resolved = activeAccounts().first(where: { $0.account.id == accountID }) else { return }
+        let generation = identityWarmGeneration
+        let currentNamespace = namespace()
+        let index = _identityIndex
+        await resolved.provider.resetCatalogIdentityDetails()
+        await index.clearListingFingerprint(for: accountID)
+        guard isCurrentWarm(generation, namespace: currentNamespace),
+              activeAccounts().contains(where: { $0.account.id == accountID }) else { return }
+        accountsAwaitingLaunchVerification.insert(accountID)
+        identityWarmKey = nil
+        warmIdentityIndex()
     }
 
     private func publishWarmedSnapshot(
@@ -555,7 +639,7 @@ public final class IdentityIndexModel {
         identityWarmTask = nil
         identityWarmGeneration &+= 1
         publishedIndexRevision = 0
-        _identityIndex = IdentityIndex()
+        _identityIndex = IdentityIndex(now: now)
         persistedIndexLoadTask?.cancel()
         persistedIndexLoadTask = nil
         didRestorePersistedIndex = false

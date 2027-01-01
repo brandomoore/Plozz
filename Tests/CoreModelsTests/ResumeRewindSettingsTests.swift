@@ -71,12 +71,18 @@ final class ResumeRewindSettingsTests: XCTestCase {
         }
     }
 
+    /// Titles are read in a pinned locale: the runner's region changes the abbreviation (`en_CA` writes "0 secs.").
+    private static let english = Locale(identifier: "en_US")
+
     func testOffIsZeroSeconds() {
         XCTAssertEqual(ResumeRewindInterval.off.seconds, 0)
+        XCTAssertEqual(ResumeRewindInterval.off.title(locale: Self.english), "0 sec",
+                       "Off reads as 0 sec so the range shows as 0–60 seconds")
     }
 
     func testSixtySecondMaximum() {
         XCTAssertEqual(ResumeRewindInterval.sixty.seconds, 60)
+        XCTAssertEqual(ResumeRewindInterval.sixty.title(locale: Self.english), "60 sec")
         XCTAssertEqual(ResumeRewindInterval.allCases.map(\.rawValue).max(), 60,
                        "60s is the largest preset")
     }
@@ -96,6 +102,12 @@ final class ResumeRewindSettingsTests: XCTestCase {
             )
             XCTAssertEqual(interval.title, expected)
         }
+    }
+
+    func testTitleReadsAsSeconds() {
+        XCTAssertEqual(ResumeRewindInterval.off.title(locale: Self.english), "0 sec")
+        XCTAssertEqual(ResumeRewindInterval.one.title(locale: Self.english), "1 sec")
+        XCTAssertEqual(ResumeRewindInterval.twentyFive.title(locale: Self.english), "25 sec")
     }
 
     func testFormattedIntervalTitlesUseExplicitAppLocale() {

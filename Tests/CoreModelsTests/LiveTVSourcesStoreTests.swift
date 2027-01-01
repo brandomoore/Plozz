@@ -101,6 +101,33 @@ final class LiveTVSourcesStoreTests: XCTestCase {
         XCTAssertTrue(server.servers[0].isEnabled)
     }
 
+    func testSourceIDsAllowOnlyLettersDigitsAndDashUnderscoreDot() throws {
+        for id in ["abc", "A-b_c.9", "é1"] {
+            XCTAssertNoThrow(try source(id: id).validate(), id)
+            XCTAssertNoThrow(try LiveTVServerSource(id: id, name: "Server", accountID: "account").validate(), id)
+        }
+        for id in ["a/b", "a b", "a:b", "a+b", ""] {
+            XCTAssertThrowsError(try source(id: id).validate(), id) {
+                XCTAssertEqual($0 as? LiveTVSourcesValidationError, .invalidSourceID)
+            }
+            XCTAssertThrowsError(try LiveTVServerSource(id: id, name: "Server", accountID: "account").validate(), id) {
+                XCTAssertEqual($0 as? LiveTVSourcesValidationError, .invalidSourceID)
+            }
+        }
+        let playlist = source()
+        let guide = playlist.guideURLs[0]
+        XCTAssertNoThrow(try LiveTVPlaylistSource(
+            id: playlist.id, name: playlist.name, playlistURL: playlist.playlistURL,
+            guideURLs: [guide], guideSourceIDs: ["guide-1.a_b"]
+        ).validate())
+        XCTAssertThrowsError(try LiveTVPlaylistSource(
+            id: playlist.id, name: playlist.name, playlistURL: playlist.playlistURL,
+            guideURLs: [guide], guideSourceIDs: ["guide/1"]
+        ).validate()) {
+            XCTAssertEqual($0 as? LiveTVSourcesValidationError, .invalidGuideSources)
+        }
+    }
+
     func testSourcesMustHaveUniqueIDsAcrossPlaylistsAndServersAndValidAccountReferences() {
         let playlist = source()
         let duplicate = LiveTVServerSource(id: playlist.id, name: "Server", accountID: "account")

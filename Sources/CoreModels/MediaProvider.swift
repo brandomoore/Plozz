@@ -37,6 +37,12 @@ public protocol MediaProvider: Sendable {
 
     var catalogResumeRequiresEnrichment: Bool { get }
 
+    func catalogListingFingerprint() async -> String?
+
+    func resetCatalogIdentityDetails() async
+
+    var hasActiveLiveStream: Bool { get async }
+
     var playbackInventoryRequiresEnrichment: Bool { get }
 
     // MARK: Library browsing
@@ -348,6 +354,9 @@ public extension MediaProvider {
     }
     var catalogIdentityRequiresEnrichment: Bool { false }
     var catalogResumeRequiresEnrichment: Bool { false }
+    func catalogListingFingerprint() async -> String? { nil }
+    func resetCatalogIdentityDetails() async {}
+    var hasActiveLiveStream: Bool { get async { false } }
     var playbackInventoryRequiresEnrichment: Bool { false }
     var sharesLibraryInventoryAcrossProfiles: Bool { true }
 

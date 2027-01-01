@@ -107,10 +107,12 @@ public struct M3UPlaylistParser: Sendable {
 
     private let baseURL: URL?
     private let permitsAuthenticationHeaders: Bool
+    private let readsLogos: Bool
 
-    public init(baseURL: URL? = nil, permitsAuthenticationHeaders: Bool = false) {
+    public init(baseURL: URL? = nil, permitsAuthenticationHeaders: Bool = false, readsLogos: Bool = true) {
         self.baseURL = baseURL
         self.permitsAuthenticationHeaders = permitsAuthenticationHeaders
+        self.readsLogos = readsLogos
     }
 
     public func parse(_ data: Data) throws -> M3UPlaylistImport {
@@ -147,7 +149,7 @@ public struct M3UPlaylistParser: Sendable {
         private let parser: M3UPlaylistParser
         private let indexesCatalog: Bool
         private var catalogEntries: [CatalogEntry] = []
-        private var lineBuffer = Data()
+        private var lineBuffer: [UInt8] = []
         private var lineByteCount = 0
         private var previousByte: UInt8 = 0
         private var penultimateByte: UInt8 = 0
@@ -163,6 +165,7 @@ public struct M3UPlaylistParser: Sendable {
         private var headerCatchupCorrection: String?
         private var entryCount = 0
         private var skippedEntryCount = 0
+        private var onDemandCount = 0
         private var fallbackNumber = 0
         private var importedIndexes: [String: Int] = [:]
         private var declaredGuideURLs: [URL] = []
@@ -216,9 +219,9 @@ public struct M3UPlaylistParser: Sendable {
             if lineByteCount > 0 { try consumeBufferedLine() }
             if isHLS { throw LiveTVSourceImportError.streamManifest }
             if pending != nil { skippedEntryCount += 1; pending = nil }
-            guard hasPlaylistStart else { throw LiveTVSourceImportError.emptyPlaylist }
+            guard hasPlaylistStart, onDemandCount == 0 || !channels.isEmpty else { throw LiveTVSourceImportError.emptyPlaylist }
             return M3UPlaylistImport(
-                channels: channels, entryCount: entryCount, skippedEntryCount: skippedEntryCount,
+                channels: channels, entryCount: entryCount - onDemandCount, skippedEntryCount: skippedEntryCount,
                 declaredGuideURLs: declaredGuideURLs, originURL: parser.baseURL
             )
         }
@@ -253,8 +256,8 @@ public struct M3UPlaylistParser: Sendable {
                 pendingHeaders.removeAll()
                 return
             }
-            guard let rawLine = String(data: lineBuffer, encoding: .utf8)
-                ?? String(data: lineBuffer, encoding: .isoLatin1) else {
+            guard let rawLine = String(bytes: lineBuffer, encoding: .utf8)
+                ?? String(bytes: lineBuffer, encoding: .isoLatin1) else {
                 throw LiveTVSourceImportError.invalidPlaylist
             }
             for line in rawLine.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
@@ -354,9 +357,15 @@ public struct M3UPlaylistParser: Sendable {
                     entry.headers[header.name] = header.value
                 }
             }
+            if !indexesCatalog, M3UPlaylistParser.isOnDemand(
+                attributes: entry.attributes, url: streamURL, duration: entry.duration) {
+                onDemandCount += 1
+                return
+            }
+            try checkLimit(M3UPlaylistParser.maximumEntries)
             fallbackNumber += 1
             let tvgID = parser.clean(entry.attributes["tvg-id"])
-            let logoURL = (parser.clean(entry.attributes["tvg-logo"]) ?? parser.clean(entry.attributes["logo"]))
+            let logoURL = !parser.readsLogos ? nil : (parser.clean(entry.attributes["tvg-logo"]) ?? parser.clean(entry.attributes["logo"]))
                 .flatMap { parser.supportedURL($0, relativeTo: parser.baseURL) }
             let groups = parser.categoryNames(from: entry.attributes["group-title"] ?? defaultGroups)
             let groupDescription = groups.isEmpty ? "Other" : groups.joined(separator: " • ")
@@ -417,10 +426,33 @@ public struct M3UPlaylistParser: Sendable {
 
         private mutating func countEntry() throws {
             entryCount += 1
-            guard indexesCatalog || entryCount <= M3UPlaylistParser.maximumEntries else {
+            try checkLimit(M3UPlaylistParser.maximumEntries + 1)
+        }
+
+        private func checkLimit(_ maximum: Int) throws {
+            guard indexesCatalog || entryCount - onDemandCount <= maximum else {
                 throw parser.limitExceeded(.entries, observed: entryCount, maximum: M3UPlaylistParser.maximumEntries)
             }
         }
+    }
+
+    private static let fileContainers: Set<String> = ["mkv", "mp4", "avi", "m4v", "mov", "wmv", "mpg", "mpeg", "flv", "webm"]
+
+    static func isOnDemand(attributes: [String: String], url: URL, duration: TimeInterval?) -> Bool {
+        for key in ["tvg-type", "type"] {
+            switch (attributes[key] ?? "").trimmingCharacters(in: .whitespaces).lowercased() {
+            case "live", "channel", "radio": return false
+            case "movie", "movies", "vod", "series", "episode": return true
+            default: continue
+            }
+        }
+        let path = url.path.lowercased()
+        if path.contains("/live/") { return false }
+        let isFile = fileContainers.contains(url.pathExtension.lowercased())
+        if path.contains("/movie/") || path.contains("/series/") {
+            return isFile || url.deletingPathExtension().lastPathComponent.allSatisfy(\.isNumber)
+        }
+        return (duration ?? 0) > 0 && isFile
     }
 
     private func limitExceeded(
@@ -478,13 +510,15 @@ public struct M3UPlaylistParser: Sendable {
 
     private func firstUnquotedComma(in text: Substring) -> String.Index? {
         var quote: Character?
+        var previous: Character?
         var escaped = false
         for index in text.indices {
             let character = text[index]
             if (character == "\"" || character == "'") && !escaped {
                 if quote == character { quote = nil }
-                else if quote == nil { quote = character }
+                else if quote == nil, previous == "=" { quote = character }
             }
+            if !character.isWhitespace { previous = character }
             if character == "," && quote == nil {
                 return index
             }
@@ -630,6 +664,7 @@ public struct M3UPlaylistParser: Sendable {
     private func supportedURL(_ text: String, relativeTo baseURL: URL?) -> URL? {
         guard text.count <= 16_384,
               !(text.hasPrefix("[") && text.hasSuffix("]")),
+              !(!text.contains("://") && LiveTVDiscontinuedChannel.isDiscontinuedNoticeText(text)),
               let url = URL(string: text, relativeTo: baseURL)?.absoluteURL,
               let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme),

@@ -13,6 +13,7 @@ final class NavigationContentAvailabilityTests: XCTestCase {
     func testLiveOnlySourcesHideUpcomingWithoutChangingOtherMobileDefaults() {
         for accounts in [[], [account("iptv", provider: .iptv)]] {
             let facts = availability(accounts: accounts)
+            XCTAssertEqual(facts.hasLiveTVSource, !accounts.isEmpty)
             XCTAssertEqual(facts.automaticallyHiddenKeys, automaticKeys)
             XCTAssertTrue(facts.prefersLiveTV)
             let layout = NavigationLibraryLayout.default.resolvingAutomaticVisibility(
@@ -29,15 +30,37 @@ final class NavigationContentAvailabilityTests: XCTestCase {
             }
             XCTAssertEqual(NavigationLibraryLayout.default.resolvingAutomaticVisibility(
                 hidden: NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(
-                    available: NavigationDestinationDefaults.iOS, hasUpcomingContent: facts.hasUpcomingContent
+                    available: NavigationDestinationDefaults.iOS, hasUpcomingContent: facts.hasUpcomingContent,
+                    hasLiveTVSource: facts.hasLiveTVSource
                 )
             ).sections(
                 available: NavigationDestinationDefaults.iOS, requiredEnabled: []
             ).enabled, [
                 NavigationLibraryLayout.homeKey, NavigationLibraryLayout.downloadsKey,
                 NavigationLibraryLayout.searchKey
-            ])
+            ] + (accounts.isEmpty ? [] : [NavigationLibraryLayout.liveTVKey]))
         }
+    }
+
+    func testMobileLiveTVTabAppearsOnceATVSourceExistsAndExplicitHideWins() {
+        let available = NavigationDestinationDefaults.iOS
+        let key = NavigationLibraryLayout.liveTVKey
+        XCTAssertTrue(NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(available: available).contains(key))
+        let emby = account("emby", provider: .emby)
+        XCTAssertFalse(availability(accounts: [emby], known: [emby.id]).hasLiveTVSource)
+        let withSource = availability(accounts: [emby, account("iptv", provider: .iptv)], known: [emby.id])
+        XCTAssertTrue(withSource.hasLiveTVSource)
+        let hidden = NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(
+            available: available, hasLiveTVSource: true
+        )
+        XCTAssertFalse(hidden.contains(key))
+        let base = NavigationLibraryLayout.default
+        XCTAssertTrue(base.resolvingAutomaticVisibility(hidden: hidden)
+            .sections(available: available, requiredEnabled: []).enabled.contains(key))
+        var explicit = base
+        explicit.hiddenKeys.insert(key)
+        XCTAssertFalse(explicit.resolvingAutomaticVisibility(hidden: hidden)
+            .sections(available: available, requiredEnabled: []).enabled.contains(key))
     }
 
     func testIPTVMoviesOrSeriesEnableHomeAndSearch() {
