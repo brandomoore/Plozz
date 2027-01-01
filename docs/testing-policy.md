@@ -56,8 +56,10 @@ in a checkout. Keep playback muted.
   `actionlint .github/workflows/ci.yml` and `tools/check.sh --ci`.
   [CI](../.github/workflows/ci.yml) defines the required jobs.
   Branches share five standard Xcode slots. Preflight queues separately but
-  counts toward the same account-wide macOS limit. A new run supersedes an
-  older first attempt on the same ref, but a retry cannot displace a newer commit.
+  counts toward the same account-wide macOS limit. A push to
+  `main` never cancels a running check: it finishes, then the newest waiting
+  commit goes next. Elsewhere a new run replaces the older first attempt. A
+  retry cannot displace a newer commit.
   For pushes and same-repository manual runs, [runner recovery](../.github/workflows/ci-retry.yml)
   retries up to twice only when GitHub confirms it never assigned an Apple
   runner. For a failed check, use `gh run view RUN_ID --log-failed` and

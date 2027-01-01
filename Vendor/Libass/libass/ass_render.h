@@ -308,6 +308,16 @@ typedef struct {
     size_t composite_max_size;
 } CacheStore;
 
+typedef struct {
+    uint64_t serial;
+    bool isolated;
+    double y;
+    ASS_DRect bbox;
+    double asc;
+    int count;
+    GlyphInfo *glyphs;
+} ScrollLayout;
+
 struct ass_renderer {
     ASS_Library *library;
     FT_Library ftlibrary;
@@ -334,6 +344,8 @@ struct ass_renderer {
 
     RenderContext state;
     CacheStore cache;
+    ScrollLayout scroll;
+    uint64_t composite_serial;
 
     BitmapEngine engine;
 
@@ -343,6 +355,7 @@ struct ass_renderer {
 typedef struct render_priv {
     int top, height, left, width;
     int render_id;
+    uint64_t scroll_serial;
 } RenderPriv;
 
 typedef struct {

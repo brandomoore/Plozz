@@ -977,9 +977,10 @@ actor ShareCatalogStore {
         return candidatesByDirectory.keys.sorted().reduce(into: []) { result, directory in
             guard let scopedCandidates = candidatesByDirectory[directory] else { return }
             let assets = artworkCatalogAssets(relevantTo: scopedCandidates)
+            let index = ShareArtworkAssetIndex(assets: assets)
             let scopedAssociations = autoreleasepool {
                 scopedCandidates.flatMap {
-                    ShareArtworkAssociationPolicy.associations(candidate: $0, assets: assets)
+                    ShareArtworkAssociationPolicy.associations(candidate: $0, index: index)
                 }
             }
             result.append(contentsOf: scopedAssociations)

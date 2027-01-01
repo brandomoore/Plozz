@@ -63,6 +63,146 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         }
     }
 
+    func testHomeHeroAutoAdvancesExactlyOneItemAtATime() async throws {
+        let app = PlozziOSAppModel()
+        let items = (1...4).map { index in
+            MediaItem(
+                id: "hero-\(index)", title: "Hero \(index)", kind: .movie,
+                allowsTitleBasedMetadataMatching: false
+            )
+        }
+        let state = HeroAutoAdvanceFixtureState(items: items, autoAdvance: true, autoAdvanceSeconds: 2)
+        let content = HeroAutoAdvanceFixtureView(state: state)
+            .environment(app)
+            .environment(HeroTrailerController())
+            .environment(PlozziOSSidebarGeometryModel())
+        try await withWindow(content, sizeClass: .compact) { window in
+            try await self.settle(window)
+            XCTAssertEqual(state.settledHistory.first?.id, "hero-1")
+
+            let deadline = ContinuousClock.now + .seconds(12)
+            while state.settledHistory.count < 4, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+
+            let ids = state.settledHistory.prefix(4).map(\.id)
+            XCTAssertEqual(ids, ["hero-1", "hero-2", "hero-3", "hero-4"],
+                           "Auto-advance must step one item at a time; saw \(ids)")
+
+            for idx in 1..<min(4, state.settledHistory.count) {
+                let gap = state.settledHistory[idx - 1].at.duration(to: state.settledHistory[idx].at)
+                XCTAssertGreaterThanOrEqual(
+                    gap, .milliseconds(1400),
+                    "Slide \(idx - 1) -> \(idx) advanced too soon (\(gap)), indicating a double-advance"
+                )
+            }
+        }
+    }
+
+    func testHomeHeroArrivalKeepsViewerOnFirstItemAndFlowsNaturally() async throws {
+        let app = PlozziOSAppModel()
+        let first = MediaItem(
+            id: "hero-1", title: "Hero 1", kind: .movie,
+            allowsTitleBasedMetadataMatching: false
+        )
+        let second = MediaItem(
+            id: "hero-2", title: "Hero 2", kind: .movie,
+            allowsTitleBasedMetadataMatching: false
+        )
+        let third = MediaItem(
+            id: "hero-3", title: "Hero 3", kind: .movie,
+            allowsTitleBasedMetadataMatching: false
+        )
+        let state = HeroAutoAdvanceFixtureState(items: [first], autoAdvance: true, autoAdvanceSeconds: 2)
+        let content = HeroAutoAdvanceFixtureView(state: state)
+            .environment(app)
+            .environment(HeroTrailerController())
+            .environment(PlozziOSSidebarGeometryModel())
+        try await withWindow(content, sizeClass: .compact) { window in
+            try await self.settle(window)
+            XCTAssertEqual(state.latestPinned, ["hero-1"], "First visible hero item must be pinned immediately.")
+
+            // Wait longer than autoAdvanceSeconds while only the first item has arrived.
+            try await Task.sleep(for: .milliseconds(2400))
+            XCTAssertEqual(state.settledHistory.map(\.id), ["hero-1"])
+
+            // Additional hero items arrive. Viewer must remain on hero-1 for a full dwell, not jump immediately.
+            state.items = [first, second, third]
+            try await Task.sleep(for: .milliseconds(900))
+            XCTAssertEqual(state.settledHistory.last?.id, "hero-1",
+                           "Arriving hero items must not immediately yank the viewer off the first hero.")
+
+            let deadline = ContinuousClock.now + .seconds(5)
+            while state.settledHistory.count < 2, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(state.settledHistory.prefix(2).map(\.id), ["hero-1", "hero-2"])
+
+            // Ensure it does not double-advance to hero-3 right after reaching hero-2.
+            try await Task.sleep(for: .milliseconds(900))
+            XCTAssertEqual(state.settledHistory.last?.id, "hero-2",
+                           "Must stay on hero-2 for its dwell instead of double-advancing to hero-3.")
+        }
+    }
+
+    func testHomeHeroKeepsCurrentItemWhenLiveMergePrependsAndAppends() async throws {
+        let app = PlozziOSAppModel()
+        let zero = MediaItem(id: "hero-0", title: "Hero 0", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        let first = MediaItem(id: "hero-1", title: "Hero 1", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        let second = MediaItem(id: "hero-2", title: "Hero 2", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        let third = MediaItem(id: "hero-3", title: "Hero 3", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        let state = HeroAutoAdvanceFixtureState(items: [first, second], autoAdvance: false, autoAdvanceSeconds: 10)
+        let content = HeroAutoAdvanceFixtureView(state: state)
+            .environment(app)
+            .environment(HeroTrailerController())
+            .environment(PlozziOSSidebarGeometryModel())
+        try await withWindow(content, sizeClass: .compact) { window in
+            try await self.settle(window)
+            XCTAssertEqual(state.settledHistory.last?.id, "hero-1")
+
+            state.items = [zero, first, second, third]
+            try await self.settle(window)
+            XCTAssertEqual(state.settledHistory.last?.id, "hero-1",
+                           "Prepending/appending arriving items must keep the viewer on the hero they are already viewing.")
+            XCTAssertEqual(state.latestPinned, ["hero-1"])
+        }
+    }
+
+    func testHomeHeroShowsMoreInfoPrimaryButtonWhenUnplayableAndUnrequestable() async throws {
+        let app = PlozziOSAppModel()
+        let upcoming = MediaItem(
+            id: "tmdb:series:999", title: "Distant Horizon", kind: .series,
+            discoverySources: Array(HeroDiscoverySource.allCases.prefix(1)),
+            allowsTitleBasedMetadataMatching: false
+        )
+        let presentation = HeroPresentation(item: upcoming, artworkStyle: .compactPortrait, surface: .home)
+        let content = PlozziOSHomeHeroForeground(
+            item: upcoming,
+            detailItem: upcoming,
+            watchlistItem: upcoming,
+            presentation: presentation,
+            style: .compactPortrait,
+            onPlay: { _ in },
+            onOpenDetails: {},
+            heroRequest: PlozziOSHeroRequest(
+                cta: .unavailable,
+                isRequesting: false,
+                actingName: nil,
+                onRequest: { _ in },
+                readiness: .unavailable
+            )
+        )
+        .environment(app)
+        try await withWindow(content, sizeClass: .compact) { window in
+            try await self.settle(window)
+            let text = try self.renderedText(in: window)
+            XCTAssertTrue(
+                text.localizedCaseInsensitiveContains("More Info"),
+                "Unplayable/unrequestable hero items must render a More Info primary button; saw: \(text)"
+            )
+        }
+    }
+
     func testCompactDetailKeepsTitleAtArtworkBottomAndGrowsBelowIt() async throws {
         let app = PlozziOSAppModel()
         let original = app.profiles.activeProfileID
@@ -1861,5 +2001,52 @@ private final class NoScrollSeriesDetailProvider: MediaProvider, @unchecked Send
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
+}
+
+@MainActor @Observable
+private final class HeroAutoAdvanceFixtureState {
+    struct Entry {
+        let id: String
+        let at: ContinuousClock.Instant
+    }
+
+    var items: [MediaItem]
+    var autoAdvance: Bool
+    var autoAdvanceSeconds: Int
+    var latestPinned: Set<String> = []
+    var settledHistory: [Entry] = []
+
+    init(items: [MediaItem], autoAdvance: Bool, autoAdvanceSeconds: Int) {
+        self.items = items
+        self.autoAdvance = autoAdvance
+        self.autoAdvanceSeconds = autoAdvanceSeconds
+    }
+
+    func recordPinned(_ pinned: Set<String>) {
+        latestPinned = pinned
+        guard pinned.count == 1, let id = pinned.first else { return }
+        if settledHistory.last?.id != id {
+            settledHistory.append(Entry(id: id, at: ContinuousClock.now))
+        }
+    }
+}
+
+private struct HeroAutoAdvanceFixtureView: View {
+    let state: HeroAutoAdvanceFixtureState
+    @State private var pullModel = PlozziOSHomeHeroPullModel()
+
+    var body: some View {
+        NavigationStack {
+            PlozziOSHomeHeroCarousel(
+                items: state.items,
+                autoAdvance: state.autoAdvance,
+                autoAdvanceSeconds: state.autoAdvanceSeconds,
+                onPlay: { _ in },
+                onPinnedItemsChanged: { state.recordPinned($0) },
+                pullModel: pullModel
+            )
+            .environment(\.scenePhase, .active)
+        }
+    }
 }
 #endif

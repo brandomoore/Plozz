@@ -6,6 +6,30 @@ import XCTest
 
 @MainActor
 final class WatchIndicatorPreviewTests: XCTestCase {
+    func testSeriesCornerUsesRegularTrackerWatchesWithoutAssumingCompletion() throws {
+        let show = MediaItem(id: "series", title: "Series", kind: .series, unwatchedEpisodeCount: 3,
+                             providerIDs: ["Tmdb": "42"])
+        let history = TrackerWatchHistory(enabled: true)
+        func renderSeries(_ seasons: [Int], _ mode: WatchStatusIndicator) throws -> Data {
+            let watches = try seasons.map { season in
+                try TrackerHistoryObservation(recordID: "watch-\(season)", kind: .episode,
+                    identities: [.external(source: "series-tmdb:s\(season)e1", value: "42")],
+                    season: season, episode: 1, fact: .watched(at: nil))
+            }
+            history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                                   observations: watches, expectedCount: watches.count)])
+            let renderer = ImageRenderer(content: MediaCardPlaybackIndicators(item: history.project(show), badgeInset: 8)
+                .frame(width: 140, height: 210)
+                .environment(\.plozzWatchStatusIndicator, mode))
+            return try XCTUnwrap(renderer.uiImage?.pngData())
+        }
+        let hidden = try renderSeries([], .hidden)
+        XCTAssertNotEqual(try renderSeries([], .unwatched), hidden)
+        XCTAssertNotEqual(try renderSeries([0], .unwatched), hidden)
+        XCTAssertEqual(try renderSeries([1], .unwatched), hidden)
+        XCTAssertEqual(try renderSeries([1], .watched), hidden)
+    }
+
     func testHiddenPreviewRemovesMarksButPreservesCountAndProgressPixels() throws {
         let size = CGSize(width: 412, height: 150)
         let hidden = try render(.hidden, size: size, direction: .leftToRight, showsCount: true)

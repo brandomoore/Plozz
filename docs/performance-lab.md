@@ -1,24 +1,18 @@
 # Simulator performance lab
 
-Use `run` to measure a bounded workload, `profile` to find where tvOS
-navigation spends time, and `compare` to check two completed `run` results.
-For device frame pacing, decoder behavior or memory pressure, use the
-[physical profiling guide](performance-debugging.md).
+Use [physical profiling](performance-debugging.md) for frame pacing, decoders and memory pressure.
 
 ## Capture a baseline and candidate
 
-Work from the checkout root. Set `PLOZZ_SIM_ID` to a simulator UUID you own.
-Use `tvOS` for Apple TV and `iOS` for either iPhone or iPad. Measure each
-device type separately. The runner uses optimized Debug (`-O`), not Release.
+Run from the checkout root with your own `PLOZZ_SIM_ID`. Compare each device
+type separately. The runner uses optimized Debug (`-O`), not Release.
 
 ```sh
 export GIT_CONFIG_PARAMETERS="'safe.bareRepository=all'"
 python3 tools/performance.py list
 ```
 
-Pick the smallest workload that reproduces the symptom. `list` prints JSON
-with the fixture, description, counters and selection restrictions. Without a
-`platforms` restriction a scenario runs on both platforms.
+Pick the smallest reproducer from `list`. Scenarios without `platforms` run on both.
 
 Run **before editing**. For example, to measure unchanged sync and Share work:
 
@@ -27,12 +21,7 @@ python3 tools/performance.py run --platform tvOS --sim-id "$PLOZZ_SIM_ID" \
   --scenario sync-unchanged library-unchanged
 ```
 
-Alternatively, pass `--suite` instead of `--scenario`. Choose `core` (the
-default), `ui`, `matrix`, `diagnostics`, `network` or `all`. For example:
-
-```sh
-python3 tools/performance.py run --platform iOS --sim-id "$PLOZZ_SIM_ID" --suite ui
-```
+Or pass `--suite` with `core` (default), `ui`, `matrix`, `diagnostics`, `network` or `all`.
 
 - Suites filter by platform and omit `explicitOnly` scenarios, even for `all`.
   Pass explicit names once, after a single `--scenario`. An `isolatedProcess`
@@ -65,6 +54,14 @@ python3 tools/performance.py compare "$BASELINE" "$CANDIDATE"
 Runs stay in `.build/performance/runs/<id>/` with command logs, XCTest bundles
 and attachments. `compare` writes a new JSON file under
 `.build/performance/comparisons/`; it never updates a baseline.
+
+`--scenario subtitle-ass-static subtitle-ass-moving` measures timed 4K samples.
+For `--scenario subtitle-ass-long-text`, save JASSUB's pinned
+[scroll fixture](https://raw.githubusercontent.com/ThaUnknown/jassub/eaa67956c0b7dd466e0cc9c0ab4d7a35ca208778/test/fixtures/subtitles/perf/long-text.ass)
+at `.build/ass-online/long-text.ass`. Each pass starts a fresh renderer and
+includes first layout, 300 pictures at 1080p60 and the clear. An untimed replay
+compares every output pixel against full layout on a freshly cleared canvas.
+Check [picture sync on hardware](physical-device-checks.md#apple-tv-4k-subtitle-gate).
 
 ## What counts
 
@@ -150,8 +147,8 @@ of published entries, not image completion or first pixels.
 
 ### Share relaunch and scan pressure
 
-`share-home-relaunch` reopens 10,000 tagged movies and checks the resume
-position and 20 ordered Latest cards. It measures provider work, not app launch.
+`share-home-relaunch` checks resume and 20 Latest cards across 10,000 movies.
+It times provider work, not app launch.
 
 Use `--scenario multi-share-scanning`. Compare `peakListings` and worst cached
 read and main-actor delays against whole-scan time. Lower concurrency can cost

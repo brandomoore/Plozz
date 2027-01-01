@@ -168,8 +168,7 @@ public actor LiveTVGuideIndex {
         throw LiveTVGuideIndexError.generationChanged
     }
 
-    /// A supplied revision bypasses full lineup validation and must change whenever any catalog
-    /// field used for matching changes.
+    /// A supplied revision skips lineup validation, so it must change with any field used for matching.
     public func cachedPrograms(
         from url: URL, channels: [LiveTVChannel], range: DateInterval,
         trustsGuideIDs: Bool = false, catalogRevision: String? = nil,
@@ -464,7 +463,7 @@ public actor LiveTVGuideIndex {
         )
         let lineup = try catalog()
         try Task.checkCancellation()
-        _ = try await cache.importGuide(
+        try await cache.importGuideWhileReading(
             data: response.data, sourceID: sourceID, channels: lineup,
             provider: LiveTVGuideSource.provider(for: url), now: range.start,
             sourceURL: url, preferredLanguage: language, indexState: state

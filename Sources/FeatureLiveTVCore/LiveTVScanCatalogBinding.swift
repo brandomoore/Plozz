@@ -139,12 +139,15 @@ public final class LiveTVScanCatalogBinding {
             let channels = channels
             let profileID = profileID
             let request = preparationID
+            let store = coordinator.store
             let worker = Task.detached(priority: .utility) {
                 let sources = try playlists.map {
                     try Task.checkCancellation()
                     return try LiveTVChannelScanSource(source: $0, channels: channels)
                 }
-                return try LiveTVChannelScanCoordinator.prepareCatalog(profileID: profileID, sources: sources)
+                var catalog = try LiveTVChannelScanCoordinator.prepareCatalog(profileID: profileID, sources: sources)
+                catalog.records = LiveTVChannelScanCoordinator.loadRecords(from: store)
+                return catalog
             }
             preparation = Task { [weak self] in
                 do {

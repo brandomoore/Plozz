@@ -1,8 +1,7 @@
 import Foundation
 
 // MARK: - Sync record map (V3 wire schema)
-// Recapturing an applied record must reproduce its exact bytes or the ledger treats the difference
-// as a local edit and overwrites peers.
+// Recapture must preserve exact bytes or the ledger treats synced data as a local edit.
 
 public enum SyncRecordKind: String, Sendable, CaseIterable {
     case descriptor, profile, membership, setting
@@ -13,14 +12,19 @@ public struct SyncRecordKey: Hashable, Sendable {
     public let kind: SyncRecordKind
     public let id: String
     public let subkey: String
+    public let deviceFamily: String?
 
-    public init(kind: SyncRecordKind, id: String, subkey: String = "") {
+    public init(kind: SyncRecordKind, id: String, subkey: String = "", deviceFamily: String? = nil) {
         self.kind = kind; self.id = id; self.subkey = subkey
+        self.deviceFamily = deviceFamily
     }
 
     public var recordName: String {
         switch kind {
-        case .setting: return "setting:\(id):\(subkey)"
+        case .setting:
+            // Family first lets older clients retain these as settings for a not-yet-seen profile.
+            let scope = deviceFamily.map { "family.\($0):" } ?? ""
+            return "setting:\(scope)\(id):\(subkey)"
         default:       return "\(kind.rawValue):\(id)"
         }
     }
@@ -37,9 +41,16 @@ public struct SyncRecordKey: Hashable, Sendable {
         case .setting:
             guard let sep = remainder.firstIndex(of: ":") else { return nil }
             let id = String(remainder[..<sep])
-            let subkey = String(remainder[remainder.index(after: sep)...])
+            let subkey = remainder[remainder.index(after: sep)...]
             guard !id.isEmpty else { return nil }
-            return SyncRecordKey(kind: .setting, id: id, subkey: subkey)
+            if id.hasPrefix("family.") {
+                let family = String(id.dropFirst("family.".count))
+                guard !family.isEmpty, let split = subkey.firstIndex(of: ":"),
+                      split != subkey.startIndex else { return nil }
+                return SyncRecordKey(kind: .setting, id: String(subkey[..<split]),
+                                     subkey: String(subkey[subkey.index(after: split)...]), deviceFamily: family)
+            }
+            return SyncRecordKey(kind: .setting, id: id, subkey: String(subkey))
         default:
             return SyncRecordKey(kind: kind, id: remainder)
         }
@@ -314,7 +325,7 @@ public enum SyncCaptureFallback {
     public static func merge(
         live: [SyncRecordID: Data],
         fallback: [SyncRecordID: Data],
-        localProfileIDs: Set<String>
+        localProfileIDs: Set<String>, deviceFamily: String? = nil
     ) -> [SyncRecordID: Data] {
         var out = live
         for (name, data) in fallback where out[name] == nil {
@@ -322,7 +333,9 @@ public enum SyncCaptureFallback {
             switch key.kind {
             case .setting, .membership:
                 let parent = SyncRecordKey(kind: .profile, id: key.id).recordName
-                if !localProfileIDs.contains(key.id) && fallback[parent] == nil {
+                if localProfileIDs.contains(key.id) {
+                    if let family = key.deviceFamily, family != deviceFamily { out[name] = data }
+                } else if fallback[parent] == nil {
                     out[name] = data
                 }
             case .profile, .descriptor, .removal:

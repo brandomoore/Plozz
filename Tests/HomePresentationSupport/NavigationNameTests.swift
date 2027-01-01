@@ -1,8 +1,81 @@
 import CoreModels
+import FeatureAuth
+import UIKit
 import XCTest
+#if os(tvOS)
+@testable import AppShell
+#else
+@testable import AppShelliOS
+#endif
 
 @MainActor
 final class NavigationNameTests: XCTestCase {
+    func testCloudNavigationRefreshesOnlyTheMatchingDeviceFamilyAndProfile() throws {
+        let suite = "NavigationSync.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: store)
+        let viewer = profiles.add(name: "Viewer")
+        let other = profiles.add(name: "Other")
+        profiles.select(viewer.id)
+        defer {
+            for key in UserDefaults.standard.dictionaryRepresentation().keys
+            where key.contains(viewer.id) || key.contains(other.id) {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        let accounts = AccountStore(secureStore: InMemorySecureStore())
+        #if os(tvOS)
+        let app = AppState(accountStore: accounts, profilesModel: profiles)
+        let family = "tv"
+        var navigation: NavigationStyleSettingsModel { app.profileSettings.navigationStyleModel }
+        let home = app.profileSettings.homeLibraryVisibilityModel
+        navigation.style = .sidebar
+        #else
+        let app = PlozziOSAppModel(accountStore: accounts, profileStore: store)
+        let family = UIDevice.current.userInterfaceIdiom == .pad ? "pad" : "phone"
+        var navigation: NavigationStyleSettingsModel { app.settings.navigation }
+        let home = app.settings.homeVisibility
+        #endif
+        let keys = [NavigationLibraryLayout.homeKey, "server:movies", NavigationLibraryLayout.musicKey]
+        navigation.applyLibrarySections(.init(enabled: [keys[1], keys[0]], disabled: [keys[2]]), available: keys)
+        navigation.renameDestination(keys[1], to: "Cinema", homeVisibility: home)
+        let expected = navigation.libraryLayout
+        let records = app.captureSyncRecords(fallback: [:]).filter {
+            let key = SyncRecordKey.parse($0.key)
+            return key?.id == viewer.id && key?.deviceFamily == family
+        }
+        let layout = try XCTUnwrap(records.first { SyncRecordKey.parse($0.key)?.subkey == "layout" })
+        navigation.resetLibraryLayout()
+        navigation.renameDestination(keys[1], to: "", homeVisibility: home)
+        #if os(tvOS)
+        navigation.style = .rail
+        #endif
+        let original = navigation
+        let foreign = SyncRecordKey(kind: .setting, id: viewer.id, subkey: "layout", deviceFamily: "mac").recordName
+        let inactive = SyncRecordKey(kind: .setting, id: other.id, subkey: "layout", deviceFamily: family).recordName
+        app.applySyncRecords([foreign: layout.value, inactive: layout.value])
+        XCTAssertTrue(navigation === original)
+        XCTAssertEqual(navigation.libraryLayout, .default)
+        XCTAssertEqual(NavigationLibraryLayoutStore(namespace: other.id).load(), expected)
+        navigation.hasWatchlistItems = true
+        navigation.hasWatchlistTitles = true
+        app.applySyncRecords(records.mapValues(Optional.some))
+        XCTAssertEqual(navigation.libraryLayout, expected)
+        XCTAssertTrue(navigation.hasWatchlistItems)
+        XCTAssertTrue(navigation.hasWatchlistTitles)
+        #if os(tvOS)
+        XCTAssertEqual(navigation.style, .sidebar)
+        #endif
+        let captured = app.captureSyncRecords(fallback: [foreign: layout.value])
+        XCTAssertEqual(captured[foreign], layout.value)
+        XCTAssertEqual(captured[layout.key], layout.value)
+        app.applySyncRecords([layout.key: nil])
+        XCTAssertEqual(navigation.libraryLayout, .default)
+        XCTAssertEqual(NavigationLibraryLayoutStore(namespace: other.id).load(), expected)
+    }
+
     func testNamesPreserveIdentityAndArrangementAcrossPersistenceAndReset() throws {
         let suite = "NavigationNames.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

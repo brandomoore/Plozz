@@ -6,6 +6,7 @@ import runpy
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "subtitle-frame-probe.py"
@@ -66,6 +67,18 @@ class SubtitleHardwareGateTests(unittest.TestCase):
         self.assertEqual(self.replay(case="animation"), [])
         self.assertTrue(self.replay(case="animation", wrong_marker=111))
 
+    def test_clean_relaunch_cannot_hide_an_intermittent_marker_lead(self):
+        def capture(url, log):
+            log.write_text("captured")
+            errors = ["screen marker mismatch"] if log.parent.name == "launch-2" else []
+            return {"screens": str(log.parent), "errors": errors}
+
+        run = GATE["witness_runs"]
+        with patch.dict(run.__globals__, witness=capture):
+            result = run("http://127.0.0.1/clip.mkv", self.log.parent)
+        self.assertEqual(result["errors"], ["launch 2: screen marker mismatch"])
+        self.assertEqual(len(set(result["screens"])), 3)
+
 
 class SubtitleFrameProbeTests(unittest.TestCase):
     def test_redundant_video_band_can_survive_a_mask_but_must_not_disagree(self):
@@ -95,6 +108,18 @@ class SubtitleFrameProbeTests(unittest.TestCase):
             self.assertNotEqual(check([3, 0, 3]), 0)
             with self.assertRaises(ValueError):
                 check([0, 0, 0])
+
+    def test_faint_ink_is_reported_without_excusing_a_single_clear_refresh(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "capture.log"
+            for peak in (21, 0):
+                log.write_text("SYNC refresh=0 frame=0 pixels=40 peakAlpha=255\n"
+                               "SYNC refresh=0.017 frame=-1 pixels=0 peakAlpha=21\n"
+                               f"SYNC refresh=0.033 frame=0.033 pixels=0 peakAlpha={peak}\n"
+                               "SYNC refresh=0.05 frame=-1 pixels=40 peakAlpha=255\n")
+                with contextlib.redirect_stdout(io.StringIO()) as report:
+                    self.assertNotEqual(PROBE.continuity(log), 0)
+                self.assertIn(f"min_peak_alpha={peak} ", report.getvalue())
 
     def test_partial_occlusion_requires_agreement_across_uncovered_scanlines(self):
         class Capture:

@@ -3,6 +3,7 @@ import SwiftUI
 
 public struct LiquidArtworkBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     public var palette: [Color]
     public var animate: Bool = true
     public var style: Style = .dark
@@ -70,10 +71,11 @@ public struct LiquidArtworkBackground: View {
     @ViewBuilder
     private var gradientLayer: some View {
         let colors = resolvedColors
+        let shouldAnimate = animate && !reduceMotion && scenePhase == .active
         if #available(tvOS 18.0, *), ThemeMesh.supportsMesh {
-            MeshLiquidLayer(colors: colors, animate: animate && !reduceMotion)
+            MeshLiquidLayer(colors: colors, animate: shouldAnimate)
         } else {
-            BlobLiquidLayer(colors: colors, animate: animate && !reduceMotion)
+            BlobLiquidLayer(colors: colors, animate: shouldAnimate)
         }
     }
 
@@ -105,16 +107,23 @@ private struct MeshLiquidLayer: View {
     var animate: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animate)) { context in
-            let t = animate ? context.date.timeIntervalSinceReferenceDate : 0
-            MeshGradient(
-                width: 3,
-                height: 3,
-                points: points(at: t),
-                colors: meshColors,
-                smoothsColors: true
-            )
+        if animate {
+            TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
+                mesh(at: context.date.timeIntervalSinceReferenceDate)
+            }
+        } else {
+            mesh(at: 0)
         }
+    }
+
+    private func mesh(at t: TimeInterval) -> some View {
+        MeshGradient(
+            width: 3,
+            height: 3,
+            points: points(at: t),
+            colors: meshColors,
+            smoothsColors: true
+        )
     }
 
     private var meshColors: [Color] {
@@ -154,22 +163,28 @@ private struct BlobLiquidLayer: View {
 
     var body: some View {
         GeometryReader { proxy in
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animate)) { context in
-                let t = animate ? context.date.timeIntervalSinceReferenceDate : 0
-                let size = proxy.size
-                ZStack {
-                    ForEach(Array(colors.prefix(5).enumerated()), id: \.offset) { index, color in
-                        Circle()
-                            .fill(color)
-                            .frame(width: size.width * 0.85, height: size.width * 0.85)
-                            .position(position(index: index, in: size, t: t))
-                            .blendMode(.plusLighter)
-                    }
+            if animate {
+                TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
+                    blobs(in: proxy.size, at: context.date.timeIntervalSinceReferenceDate)
                 }
-                .blur(radius: 140)
-                .opacity(0.85)
+            } else {
+                blobs(in: proxy.size, at: 0)
             }
         }
+    }
+
+    private func blobs(in size: CGSize, at t: TimeInterval) -> some View {
+        ZStack {
+            ForEach(Array(colors.prefix(5).enumerated()), id: \.offset) { index, color in
+                Circle()
+                    .fill(color)
+                    .frame(width: size.width * 0.85, height: size.width * 0.85)
+                    .position(position(index: index, in: size, t: t))
+                    .blendMode(.plusLighter)
+            }
+        }
+        .blur(radius: 140)
+        .opacity(0.85)
     }
 
     private func position(index: Int, in size: CGSize, t: TimeInterval) -> CGPoint {

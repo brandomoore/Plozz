@@ -197,7 +197,8 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertIn("permissions:\n  contents: read", WORKFLOW)
         self.assertIn(
-            "  group: ci-${{ github.run_attempt > 1 && github.run_id || github.ref }}\n  cancel-in-progress: true",
+            "  group: ci-${{ github.run_attempt > 1 && github.run_id || github.ref }}\n"
+            "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}",
             WORKFLOW,
         )
         self.assertNotIn("pull_request_target", WORKFLOW)

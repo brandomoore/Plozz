@@ -55,6 +55,31 @@ final class LiveSubtitleModelTests: XCTestCase {
         }
     }
 
+    func testScrollingSamplesEraseTrailingPixelsAndPreserveOverlappingTransparency() async throws {
+        let canvas = SubtitleSampleCanvas()
+        let context = try XCTUnwrap(CGContext(data: nil, width: 12, height: 4, bitsPerComponent: 8,
+            bytesPerRow: 48, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 0.5)
+        context.fill(CGRect(x: 0, y: 0, width: 10, height: 4))
+        let image = SubtitleImage(cgImage: try XCTUnwrap(context.makeImage()), normalizedRect: .zero)
+        for (i, x) in [0, 3, 6, 3, 0, 8, 1].enumerated() {
+            let target = CGRect(x: x, y: 0, width: 12, height: 4)
+            let sample = try await canvas.makeSample(images: [image, image],
+                rects: [target, target.offsetBy(dx: 4, dy: 0)], size: CGSize(width: 24, height: 4), scale: 1,
+                time: Double(i) / 60)
+            let buffer = try XCTUnwrap(sample.imageBuffer)
+            XCTAssertEqual(CVPixelBufferLockBaseAddress(buffer, .readOnly), kCVReturnSuccess)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            let row = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self))
+            for j in 0..<24 {
+                let alpha = (4..<10).contains(j - x) ? 192 : (0..<14).contains(j - x) ? 128 : 0
+                XCTAssertEqual(Int(row[4 * j + 3]), alpha, accuracy: 1)
+                XCTAssertEqual(row[4 * j + 2], row[4 * j + 3])
+                XCTAssertEqual(row[4 * j], 0)
+            }
+        }
+    }
+
     func testDecodedChangesUseSourcePTSForSelectionAndItemPTSForDelivery() throws {
         let model = LiveSubtitleModel()
         model.beginLiveFeed()

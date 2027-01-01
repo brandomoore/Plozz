@@ -169,6 +169,16 @@ def witness(url, log):
     return {"screens": str(folder), "errors": ["screen marker mismatch"] if failed else []}
 
 
+def witness_runs(url, output):
+    runs = []
+    for index in range(3):
+        folder = output / f"launch-{index + 1}"
+        folder.mkdir()
+        runs.append(witness(url, folder / "capture.log"))
+    return {"screens": [run["screens"] for run in runs],
+            "errors": [f"launch {i}: {error}" for i, run in enumerate(runs, 1) for error in run["errors"]]}
+
+
 def packets(path, stream):
     result = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", stream,
                                       "-show_entries", "packet=pts_time,duration_time", "-of", "json", path])
@@ -312,7 +322,7 @@ def main():
             parser.error("Requires physical AppleTV6,2")
         with serve(str(tv), clip, args.case, args.link) as (server, url):
             if args.case == "witness":
-                result = witness(url, log)
+                result = witness_runs(url, output)
             else:
                 capture(device, server, url, args.case, args.link, log, args.delay)
                 if args.delay:

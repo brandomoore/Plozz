@@ -52,8 +52,12 @@ final class LiveTVChannelHealthTests: XCTestCase {
     func testPersistenceIsProfileScopedAndDoesNotTouchManualPreferences() throws {
         let suite = "LiveTVChannelHealthTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = LiveTVChannelHealthStore(defaults: defaults, namespace: "one")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = LiveTVChannelHealthStore(directory: directory, defaults: defaults, namespace: "one")
         let preferences = LiveTVPreferencesStore(defaults: defaults, namespace: "one")
         let manual = LiveTVPreferences(favoriteIDs: ["c"], hiddenChannels: [.init(id: "c", name: "Channel")])
         try preferences.save(manual)
@@ -63,7 +67,7 @@ final class LiveTVChannelHealthTests: XCTestCase {
         )
         try store.save([record])
         XCTAssertEqual(try store.load(), [record])
-        XCTAssertTrue(try LiveTVChannelHealthStore(defaults: defaults, namespace: "two").load().isEmpty)
+        XCTAssertTrue(try LiveTVChannelHealthStore(directory: directory, defaults: defaults, namespace: "two").load().isEmpty)
         try store.save([record.restored()])
         XCTAssertEqual(try preferences.load(), manual)
     }
@@ -71,13 +75,103 @@ final class LiveTVChannelHealthTests: XCTestCase {
     func testCorruptHealthIsNotSilentlyOverwritten() throws {
         let suite = "LiveTVChannelHealthTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
         let key = LiveTVChannelHealthStore.baseKey
         let original = Data("not-json".utf8)
         defaults.set(original, forKey: key)
-        let store = LiveTVChannelHealthStore(defaults: defaults)
+        let store = LiveTVChannelHealthStore(directory: directory, defaults: defaults)
         XCTAssertThrowsError(try store.load())
         XCTAssertThrowsError(try store.save([]))
+        XCTAssertThrowsError(try LiveTVChannelHealthStore(directory: directory, defaults: defaults).save([]), "Saving first must also check")
         XCTAssertEqual(defaults.data(forKey: key), original)
+    }
+
+    func testFailedLoadStopsAPreviouslyReadableStoreFromOverwriting() throws {
+        let suite = "LiveTVChannelHealthTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = LiveTVChannelHealthStore(directory: directory, defaults: defaults)
+        try store.save([])
+        let newer = Data(#"{"version":2}"#.utf8)
+        let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        try newer.write(to: file)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertThrowsError(try store.save([]))
+        XCTAssertEqual(try Data(contentsOf: file), newer)
+    }
+
+    func testLargeResultsStayOutOfDefaultsBecauseTVOSTerminatesAppsOverOneMegabyte() throws {
+        let suite = "LiveTVChannelHealthTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let records = records(3_000)
+        XCTAssertGreaterThan(try JSONEncoder().encode(records).count, 1_000_000)
+        try LiveTVChannelHealthStore(directory: directory, defaults: defaults).save(records)
+        XCTAssertNil(defaults.object(forKey: LiveTVChannelHealthStore.baseKey))
+        XCTAssertEqual(try LiveTVChannelHealthStore(directory: directory, defaults: defaults).load(), records)
+    }
+
+    func testResultsFromOlderVersionsMoveOutOfDefaultsWithoutReplacingNewerOnes() throws {
+        let suite = "LiveTVChannelHealthTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let key = LiveTVChannelHealthStore.baseKey
+        let older = records(2), newer = records(3)
+        defaults.set(try JSONEncoder().encode(older), forKey: key)
+        XCTAssertEqual(try LiveTVChannelHealthStore(directory: directory, defaults: defaults).load(), older)
+        XCTAssertNil(defaults.object(forKey: key))
+        let store = LiveTVChannelHealthStore(directory: directory, defaults: defaults)
+        XCTAssertEqual(try store.load(), older)
+        try store.save(newer)
+        defaults.set(try JSONEncoder().encode(older), forKey: key)
+        XCTAssertEqual(try store.load(), newer)
+        XCTAssertNil(defaults.object(forKey: key))
+    }
+
+    func testResultsStayInDefaultsWhenTheyCannotBeMoved() throws {
+        let suite = "LiveTVChannelHealthTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let blocked = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try Data().write(to: blocked)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: blocked)
+        }
+        let saved = records(2)
+        defaults.set(try JSONEncoder().encode(saved), forKey: LiveTVChannelHealthStore.baseKey)
+        let store = LiveTVChannelHealthStore(directory: blocked, defaults: defaults)
+        XCTAssertEqual(try store.load(), saved)
+        XCTAssertThrowsError(try store.save(records(3)))
+        XCTAssertEqual(try store.load(), saved)
+    }
+
+    private func records(_ count: Int) -> [LiveTVChannelHealthRecord] {
+        (0..<count).map {
+            .init(
+                identity: .init(
+                    profileID: "profile", sourceID: LiveTVChannelHealthIdentity.digest(["source"]),
+                    channelID: LiveTVChannelHealthIdentity.digest(["channel", "\($0)"]),
+                    streamIdentity: LiveTVChannelHealthIdentity.digest(["stream", "\($0)"])
+                ),
+                status: .unavailable, reason: .repeatedlyMissing,
+                checkedAt: Date(timeIntervalSinceReferenceDate: Double($0)), isScanHidden: true
+            )
+        }
     }
 }
