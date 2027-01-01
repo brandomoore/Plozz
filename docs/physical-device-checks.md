@@ -136,7 +136,9 @@ and `PLOZZ_SYNC_SIDECAR=1` (serve a sibling `.srt` with the same stem).
 Set `PLOZZ_SYNC_SYSTEM_STYLE=1` for the device caption style. Run
 `python3 tools/subtitle-frame-probe.py capture.log --continuity` on each
 normal-speed log. It flags interior blanks with zero or one new video
-picture, not leading or trailing silence. Check the reported range, frame
+picture, not leading or trailing silence. `min_peak_alpha` distinguishes a
+faint sample (1–32) from a clear (0) or older log (-1). Compare flagged
+fades against the authored track. Check the reported range, frame
 coverage and original cue times. A flag can be an authored gap or missing
 video samples; longer dropouts need separate inspection. `start` and `end`
 are model cue times, not the sample layer's display deadlines.
@@ -268,8 +270,8 @@ and no unexpected stalls or sampling holes over 100 ms. Dialogue checks
 look for brief clears, missing ink and stuck lines outside a 150 ms boundary
 margin. Animation checks require real artwork and ordered marker changes.
 Readback can lead the compositor: only `witness` compares the two markers
-on screen, requiring all 24 screenshots to match across at least eight marker
-positions. Keep `.build/subtitle-runs` evidence, including failed attempts.
+on screen. All three launches must independently match 24 screenshots across
+at least eight positions. Keep `.build/subtitle-runs` evidence, including failures.
 
 ## Apple TV grid
 

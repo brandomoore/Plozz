@@ -304,6 +304,17 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertEqual(frames, [2.042, 2.083])
     }
 
+    func testSeekThroughEmptyReadAheadRestoresIdenticalSign() async throws {
+        let renderer = ASSSubtitleRasterizer()
+        let events = [ASSSubtitleEvent(packet: "0,0,Default,,0,0,0,,Sign", start: 5, end: 7)]
+        for time in [5.5, 0, 5.5] {
+            let frame = try await renderer.render(document: document(), events: events, time: time,
+                                                  snapshotRevision: 1, needsBoundary: false)
+            XCTAssertTrue(frame.changed)
+            XCTAssertEqual(frame.images.isEmpty, time == 0)
+        }
+    }
+
     func testRewindRecomputesNextBoundaryWithAnUnchangedPacketSnapshot() async throws {
         let renderer = ASSSubtitleRasterizer()
         let doc = document()
@@ -663,6 +674,25 @@ final class ASSSubtitleRendererTests: XCTestCase {
         XCTAssertEqual(frames.map(\.1), [false, false, true])
         renderer.clear()
         XCTAssertNil(renderer.sampledTime)
+    }
+
+    @MainActor
+    func testScheduledEdgeWithinOneMillisecondOfLastSampleIsNotLostWhenPaused() async throws {
+        let renderer = ASSSubtitleRenderer()
+        var frames: [Double] = []
+        renderer.onFrame = { [weak renderer] _ in
+            if let time = renderer?.sampledTime { frames.append(time) }
+        }
+        renderer.update(document: document(), events: [
+            .init(packet: "0,0,Default,,0,0,0,,Sign", start: 0, end: 1)
+        ])
+        renderer.tick(0.9999, timing: .scheduled)
+        renderer.tick(1, timing: .scheduled)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while frames.count < 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(frames, [0.9999, 1])
     }
 
     @MainActor

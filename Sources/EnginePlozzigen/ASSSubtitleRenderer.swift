@@ -476,8 +476,7 @@ final class ASSSubtitleRenderer {
     }
 
     private func renderPendingFrame() {
-        guard pending == nil, let document, let time = requestedTime,
-              lastTime.map({ abs(time - $0) >= 0.001 }) ?? true else { return }
+        guard pending == nil, let document, let time = requestedTime, time != lastTime else { return }
         let renderTime: Double
         let deadline: Double?
         switch timing {

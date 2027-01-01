@@ -333,6 +333,52 @@ final class NativeSubtitlePresentationTests: XCTestCase {
             return ["changes": samples.count, "rasterPixels": pixels, "firstMicroseconds": Int(samples[0] * 1e6),
                     "rasterP95Microseconds": Int(samples.sorted()[285] * 1e6)]
         }
+        try await verifyScrollSamples(document, packet: packet, layout: layout)
+    }
+
+    private func verifyScrollSamples(_ document: ASSSubtitleDocument, packet: String,
+                                     layout: SubtitleOverlayGeometry.BitmapLayout) async throws {
+        let renderer = ASSSubtitleRasterizer(), reference = ASSSubtitleRasterizer()
+        let canvas = SubtitleSampleCanvas()
+        let bounds = CGRect(origin: .zero, size: document.size)
+        let width = Int(bounds.width), height = Int(bounds.height)
+        let expected = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue))
+        let bytes = try XCTUnwrap(expected.data)
+        let events = [ASSSubtitleEvent(packet: packet, start: 0, end: 5)]
+        var forcedFullLayout = packet
+        let moveEnd = try XCTUnwrap(forcedFullLayout.firstIndex(of: "}"))
+        forcedFullLayout.insert(contentsOf: "{}", at: forcedFullLayout.index(after: moveEnd))
+        let control = [ASSSubtitleEvent(packet: forcedFullLayout, start: 0, end: 5)]
+        for picture in 0...300 {
+            let time = Double(picture) / 60
+            let frame = try await renderer.render(document: document, events: events, time: time,
+                                                  snapshotRevision: 1, needsBoundary: false)
+            let full = try await reference.render(document: document, events: control, time: time,
+                                                  snapshotRevision: 1, needsBoundary: false)
+            XCTAssertTrue(full.changed && frame.changed)
+            XCTAssertEqual(full.images.isEmpty, picture == 300)
+            let sample = try await canvas.makeSample(images: frame.images, rects: layout.frames(for: frame.images, in: bounds),
+                                                     size: bounds.size, scale: 1, time: time)
+            let buffer = try XCTUnwrap(sample.imageBuffer)
+            expected.clear(bounds)
+            for image in full.images {
+                let rect = image.normalizedRect
+                expected.draw(image.cgImage, in: CGRect(x: (rect.minX * bounds.width).rounded(),
+                    y: ((1 - rect.maxY) * bounds.height).rounded(), width: CGFloat(image.cgImage.width),
+                    height: CGFloat(image.cgImage.height)))
+            }
+            guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else {
+                return XCTFail("Cannot read picture \(picture)")
+            }
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            let actual = try XCTUnwrap(CVPixelBufferGetBaseAddress(buffer))
+            let stride = CVPixelBufferGetBytesPerRow(buffer)
+            for y in 0..<height where memcmp(bytes + y * expected.bytesPerRow, actual + y * stride, width * 4) != 0 {
+                return XCTFail("Subtitle sample differs at picture \(picture), row \(y)")
+            }
+        }
     }
 
     func testLocalASSAnimationFrameBudget() async throws {

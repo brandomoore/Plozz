@@ -58,7 +58,6 @@ struct ASSSubtitleRegionLayout {
     private func sparseBands(_ rectangles: [CGRect], bounds: CGRect) -> [Region]? {
         let area = bounds.width * bounds.height
         guard rectangles.count >= 8, area >= 512 * 512 else { return nil }
-        // Split only across empty rows. Never cut a blur mask or move a particle independently.
         var rows = Array(repeating: CGRect.null, count: 8)
         for rect in rectangles {
             let row = min(7, Int((rect.minY - bounds.minY) * 8 / bounds.height))

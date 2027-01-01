@@ -3163,7 +3163,9 @@ ass_start_frame(ASS_Renderer *render_priv, ASS_Track *track,
     if (render_priv->library != track->library)
         return false;
 
-    if (track->n_events == 0)
+    // After a flush, compare the empty frame too. Otherwise identical artwork
+    // returning after a seek is compared with the pre-clear image.
+    if (track->n_events == 0 && !render_priv->images_root)
         return false;               // nothing to do
 
     render_priv->track = track;

@@ -182,9 +182,9 @@ def continuity(log):
             raise ValueError("Playback probe failed")
         if "SYNC refresh=" in line:
             row = dict(re.findall(r"(\w+)=(\S+)", line))
-            samples.append((float(row["refresh"]), float(row["frame"]), int(row["pixels"])))
-    frames = [pts for _, pts, _ in samples if pts >= 0]
-    if len(frames) < 2 or frames[-1] <= frames[0] or not any(ink for _, _, ink in samples):
+            samples.append((float(row["refresh"]), float(row["frame"]), int(row["pixels"]), int(row.get("peakAlpha", -1))))
+    frames = [row[1] for row in samples if row[1] >= 0]
+    if len(frames) < 2 or frames[-1] <= frames[0] or not any(row[2] for row in samples):
         raise ValueError("Need advancing native video and visible subtitle samples")
     if any(b[0] <= a[0] for a, b in zip(samples, samples[1:])):
         raise ValueError("Use one continuous capture")
@@ -194,11 +194,12 @@ def continuity(log):
         if run[0][2]:
             continue
         gaps += 1
-        pictures = [pts for _, pts, _ in run if pts >= 0]
+        pictures = [row[1] for row in run if row[1] >= 0]
         if len(pictures) <= 1:
             short += 1
             duration = groups[i + 1][0][0] - run[0][0]
-            print(f"refresh={run[0][0]:.6f} blank_ms={duration * 1000:.1f} new_frames={pictures}")
+            alpha = min(row[3] for row in run)
+            print(f"refresh={run[0][0]:.6f} low_ink_ms={duration * 1000:.1f} min_peak_alpha={alpha} new_frames={pictures}")
     print(f"frames={len(frames)} range={frames[0]:.3f}..{frames[-1]:.3f} gaps={gaps} short={short}")
     return int(short > 0)
 

@@ -65,7 +65,8 @@ and attachments. `compare` writes a new JSON file under
 For `--scenario subtitle-ass-long-text`, save JASSUB's pinned
 [scroll fixture](https://raw.githubusercontent.com/ThaUnknown/jassub/eaa67956c0b7dd466e0cc9c0ab4d7a35ca208778/test/fixtures/subtitles/perf/long-text.ass)
 at `.build/ass-online/long-text.ass`. Each pass starts a fresh renderer and
-includes the first layout, 300 moving pictures at 1080p60 and the clear.
+includes first layout, 300 pictures at 1080p60 and the clear. An untimed replay
+compares every output pixel against full layout on a freshly cleared canvas.
 Check [picture sync on hardware](physical-device-checks.md#apple-tv-4k-subtitle-gate).
 
 ## What counts
