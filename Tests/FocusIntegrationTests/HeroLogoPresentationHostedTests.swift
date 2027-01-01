@@ -425,14 +425,19 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
                          videoCodec: "hevc", videoRange: "HDR10", audioCodec: "eac3", audioChannels: 6),
             MediaVersion(id: "hd", width: 1920, height: 1080)
         ]
+        try await Task.sleep(for: .milliseconds(100))
+        withAnimation(SeriesHeroRevealTransition.movieReturn) { model.receded = false }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 420, height: 1080), format: format)
-        func capture() -> UIImage {
-            renderer.image { _ in
+        var frames: [UIImage] = []
+        let deadline = ContinuousClock.now + .milliseconds(800)
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(32))
+            frames.append(renderer.image { _ in
                 fixture.window.drawHierarchy(in: fixture.window.bounds, afterScreenUpdates: false)
-            }
+            })
         }
         func positions(_ image: UIImage) throws -> (play: Int, badge: Int, more: Int)? {
             let cg = try XCTUnwrap(image.cgImage)
@@ -443,19 +448,15 @@ final class HeroLogoPresentationHostedTests: XCTestCase {
                 range.contains { pixels[y * cg.bytesPerRow + $0 * 4] > peak / 2 }
             }
             let rows = 0..<cg.height
+            // Late formats fade independently of Play. Locate the wide badge rim on black,
+            // not the brighter More icon below it.
+            func badgeEdge(_ y: Int) -> Bool {
+                (260..<410).count { pixels[y * cg.bytesPerRow + $0 * 4] > 0 } >= 20
+            }
             guard let play = rows.last(where: { lit($0, 80..<170) }),
-                  let badge = rows.first(where: { lit($0, 260..<410) }),
+                  let badge = rows.first(where: badgeEdge),
                   let more = rows.last(where: { lit($0, 260..<410) }) else { return nil }
             return (play, badge, more)
-        }
-        // A still-visible outgoing Play button isn't a frame of the return.
-        try await waitUntil { try positions(capture()) == nil }
-        withAnimation(SeriesHeroRevealTransition.movieReturn) { model.receded = false }
-        var frames: [UIImage] = []
-        let deadline = ContinuousClock.now + .milliseconds(800)
-        while ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(32))
-            frames.append(capture())
         }
         let settled = try XCTUnwrap(positions(XCTUnwrap(frames.last)))
         var moving = 0
