@@ -151,6 +151,12 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         #endif
     }
 
+    func testInstalledIconNamesMapToTheirChoice() {
+        XCTAssertEqual([nil, "Mascot", "Classic", "Retired"].map(CommunityInsights.icon), [
+            .iconDefault, .iconPlozzy, .iconClassic, .iconDefault,
+        ])
+    }
+
     func testLiveTVPreviewCountsOnlyForViewersWhoChoseOneAndWatched() throws {
         consent(true)
         let insights = makeInsights()

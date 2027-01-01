@@ -23,7 +23,7 @@ addresses, account or profile names. The sender uses an ephemeral session
 without cookies, credential storage, caching or redirects. The settings preview
 shows the current lists.
 
-Settings cover navigation style (Apple TV), theme, featured area, card style,
+Settings cover navigation style (Apple TV), app icon (not Mac), theme, featured area, card style,
 Circadian Mode, spoiler protection and theme music. They are read when leaving
 Plozz, so the profile picker can't attribute the wrong profile's choices. The
 Live TV preview style counts only after someone chooses one and watches Live TV

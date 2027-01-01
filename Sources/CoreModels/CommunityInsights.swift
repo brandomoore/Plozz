@@ -18,6 +18,7 @@ public final class CommunityInsights {
         case heroCarousel, heroFollowsFocus, heroShowcase, heroOff
         case cardsFramed, cardsBorderless
         case livePreviewBehind, livePreviewCorner, livePreviewOff
+        case iconDefault, iconPlozzy, iconClassic
         case circadian, spoilers, themeMusic
     }
 
@@ -242,7 +243,18 @@ public final class CommunityInsights {
             let watchedLive = stored(now: now)?.week.seen.contains(.live) == true
             record(settings(in: profile, watchedLive: watchedLive), now: now)
         }
+        #if canImport(UIKit)
+        if observeLifecycle { record([Self.icon(named: UIApplication.shared.alternateIconName)], now: now) }
+        #endif
         flush(now: now)
+    }
+
+    static func icon(named name: String?) -> Metric {
+        switch name.flatMap(PlozzLogoChoice.init(rawValue:)) ?? .standard {
+        case .standard: .iconDefault
+        case .mascot: .iconPlozzy
+        case .classic: .iconClassic
+        }
     }
 
     private func settings(
