@@ -189,6 +189,15 @@ the published integration commit omitted it. Its history has not been rewritten.
 - Keeping the Apple TV playback timeline left to right in right-to-left layouts:
   [#651](https://github.com/brandomoore/Plozz/pull/651).
 
+## sale7205
+
+2 merged or adopted PRs. [Profile](https://github.com/sale7205)
+
+- Xtream channel numbers, sorting and saved-lineup upgrades:
+  [#710](https://github.com/brandomoore/Plozz/pull/710).
+- Making the rolled-back IPTV journal test independent of SQLite cache defaults:
+  [#711](https://github.com/brandomoore/Plozz/pull/711).
+
 ## Fletcher-Alderton
 
 1 merged or adopted PR. [Profile](https://github.com/Fletcher-Alderton)

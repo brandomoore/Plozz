@@ -19,6 +19,7 @@ struct IPTVStreamDelivery: Sendable {
 
 actor IPTVClient: ApplicationStorageParticipant {
     private static let playlistCatalogScope = "playlist-v5"
+    static let liveCatalogScope = "live-v2"
     private var cachedLineup: (revision: String, entries: [IPTVLineupEntry], channels: [ServerLiveTVChannel]?)?
     private var cachedGuideLineup: SavedGuideLineup?
     nonisolated let credential: IPTVCredential
@@ -332,14 +333,14 @@ actor IPTVClient: ApplicationStorageParticipant {
             try await authenticate()
             return
         }
-        let scope = credential.mode == .playlist ? Self.playlistCatalogScope : library
+        let scope = catalogScope(for: library)
         while true {
             try Task.checkCancellation()
             if !force, let committedAt = try catalogCommittedAt(scope) {
                 let needsGuideDiscovery = try credential.mode == .playlist
                     && !credential.automaticallyDiscoversGuides && credential.explicitGuideURLs.isEmpty
                     && catalog.state(Self.playlistCatalogScope) == nil
-                let ceiling: TimeInterval = credential.mode == .xtream && scope == "live" ? Self.maximumSavedLiveLineupAge : 1_800
+                let ceiling: TimeInterval = scope == Self.liveCatalogScope ? Self.maximumSavedLiveLineupAge : 1_800
                 let refreshesWhenRead = Date().timeIntervalSince(committedAt) >= ceiling
                 if needsGuideDiscovery || refreshesWhenRead, refresh == nil,
                    refreshRetryAfter[scope].map({ $0 <= Date() }) != false {
@@ -360,24 +361,25 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     func refreshSavedLiveLineup(olderThan interval: TimeInterval) async throws -> Date? {
-        guard credential.mode == .xtream, let committedAt = try catalogCommittedAt("live") else { return nil }
+        let scope = Self.liveCatalogScope
+        guard credential.mode == .xtream, let committedAt = try catalogCommittedAt(scope) else { return nil }
         guard Date().timeIntervalSince(committedAt) >= interval else {
             return committedAt.addingTimeInterval(interval)
         }
         while refresh != nil {
-            let isLive = refreshScope == "live"
+            let isLive = refreshScope == scope
             do { try await waitForRefresh() }
             catch {
                 try Task.checkCancellation()
                 if isLive { throw error }
             }
-            if isLive { return (try catalogCommittedAt("live") ?? Date()).addingTimeInterval(interval) }
+            if isLive { return (try catalogCommittedAt(scope) ?? Date()).addingTimeInterval(interval) }
         }
         try Task.checkCancellation()
-        if let retry = refreshRetryAfter["live"], retry > Date() { return retry }
-        startRefresh("live", scope: "live", background: true)
+        if let retry = refreshRetryAfter[scope], retry > Date() { return retry }
+        startRefresh("live", scope: scope, background: true)
         try await waitForRefresh()
-        return (try catalogCommittedAt("live") ?? Date()).addingTimeInterval(interval)
+        return (try catalogCommittedAt(scope) ?? Date()).addingTimeInterval(interval)
     }
 
     private func startRefresh(_ library: String, scope: String, background: Bool) {
@@ -444,8 +446,16 @@ actor IPTVClient: ApplicationStorageParticipant {
         )
     }
 
+    private func catalogScope(for library: String) -> String {
+        if credential.mode == .playlist { return Self.playlistCatalogScope }
+        return credential.mode == .xtream && library == "live" ? Self.liveCatalogScope : library
+    }
+
     private func catalogCommittedAt(_ scope: String) throws -> Date? {
         var raw = try catalog.state(scope)
+        // Older Xtream lineups are usable but due for a refresh to pick up channel numbers.
+        if raw == nil, scope == Self.liveCatalogScope, let legacy = try catalog.state("live"),
+           TimeInterval(legacy)?.isFinite == true { return .distantPast }
         if raw == nil, scope == Self.playlistCatalogScope { raw = try catalog.state("playlist-v4") }
         guard let raw, let time = TimeInterval(raw), time.isFinite else { return nil }
         return Date(timeIntervalSince1970: time)
@@ -548,7 +558,7 @@ actor IPTVClient: ApplicationStorageParticipant {
         diagnostic?.advance(to: .catalogCommit)
         try await commit(
             importID, library: credential.mode == .playlist ? nil : library,
-            scope: credential.mode == .playlist ? Self.playlistCatalogScope : library
+            scope: catalogScope(for: library)
         )
     }
 
@@ -891,7 +901,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             if revision != nil, let cachedGuideLineup, cachedGuideLineup.liveRevision == revision {
                 return cachedGuideLineup
             }
-            let scope = credential.mode == .xtream ? "live" : Self.playlistCatalogScope
+            let scope = catalogScope(for: "live")
             let committed = credential.mode == .file
                 ? try catalog.state("playlist") != nil : try catalogCommittedAt(scope) != nil
             guard committed else { return nil }
@@ -1024,7 +1034,7 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     func cachedLiveTVCatalog() throws -> ServerLiveTVCatalogSnapshot? {
-        let scope = credential.mode == .xtream ? "live" : Self.playlistCatalogScope
+        let scope = catalogScope(for: "live")
         let committed = credential.mode == .file
             ? try catalog.state("playlist") != nil : try catalogCommittedAt(scope) != nil
         LiveTVSourceDiagnostics.shared.record(
@@ -1032,10 +1042,10 @@ actor IPTVClient: ApplicationStorageParticipant {
             flags: [.committed: committed], deduplicate: true
         )
         guard committed else { return nil }
-        if credential.mode == .xtream, let savedAt = try catalogCommittedAt("live"),
+        if credential.mode == .xtream, let savedAt = try catalogCommittedAt(scope),
            Date().timeIntervalSince(savedAt) >= Self.maximumSavedLiveLineupAge, refresh == nil,
-           refreshRetryAfter["live"].map({ $0 <= Date() }) != false {
-            startRefresh("live", scope: "live", background: true)
+           refreshRetryAfter[scope].map({ $0 <= Date() }) != false {
+            startRefresh("live", scope: scope, background: true)
         }
         let supportsGuide = try credential.mode == .xtream || !credential.explicitGuideURLs.isEmpty
             || catalog.count(where: "kind = ?", values: [MediaItemKind.unknown.rawValue]) > 0

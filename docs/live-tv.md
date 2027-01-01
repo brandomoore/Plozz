@@ -54,6 +54,10 @@ A failed refresh is neither an empty playlist nor a reason to discard the
 last committed catalog. Its age determines when to refresh, not when to stop
 showing channels.
 
+Xtream live channels use the provider's positive integer `num` for display
+and channel-number sorting. Missing or invalid numbers fall back to lineup
+position. Older saved lineups open immediately and refresh in the background.
+
 Live-only M3U imports leave out on-demand titles. An explicit live or radio
 type wins over file and duration hints. IPTV accounts still import movies
 and episodes into their libraries. When channels share a name and filename,

@@ -527,7 +527,7 @@ final class IPTVCatalog {
             try storageLifecycle?.checkAccess()
             try setState(scope, String(Date().timeIntervalSince1970))
             // "live-revision" identifies the lineup, which only changes with its rows.
-            if scope != "live" { try setState("\(scope)-revision", UUID().uuidString) }
+            if library != "live" { try setState("\(scope)-revision", UUID().uuidString) }
             try execute("COMMIT")
             outcome = .succeeded
             reclaimJournal()

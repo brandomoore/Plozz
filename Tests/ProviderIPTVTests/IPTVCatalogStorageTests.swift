@@ -143,6 +143,8 @@ final class IPTVCatalogStorageTests: XCTestCase {
         let catalog = try IPTVCatalog(url: url, key: key)
         try importRows(1, into: catalog)
         try catalog.execute("PRAGMA wal_autocheckpoint=0; PRAGMA journal_size_limit=-1")
+        // Spill dirty pages before rollback so the journal exceeds the retention limit.
+        try catalog.execute("PRAGMA cache_size=32; PRAGMA cache_spill=ON")
         try catalog.beginImport()
         try catalog.execute("BEGIN IMMEDIATE; DELETE FROM entries")
         for index in 0..<2_000 {
