@@ -2,6 +2,7 @@ import CoreModels
 import FeatureAuthCore
 import FeatureLiveTVCore
 import HomeBrowseKit
+import ProviderPlex
 import SwiftUI
 import Vision
 import XCTest
@@ -661,6 +662,45 @@ final class MacHomeBrowseTests: XCTestCase {
         playerControl(in: node) {
             $0.accessibilityRole?() == .button && ($0.accessibilityLabel?() ?? $0.accessibilityTitle?()) == title
         }
+    }
+
+    func testUpNextReplacesPlexCreditsUntilDismissed() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-hd", withExtension: "mp4"))
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/library/metadata/1", json: """
+        {"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"episode","title":"Episode","Marker":[
+          {"type":"credits","startTimeOffset":20000,"endTimeOffset":30000}]}]}}
+        """)
+        let server = MediaServer(id: "fixture", name: "Server", baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+                                 provider: .plex)
+        let provider = PlexProvider(session: .init(server: server, userID: "1", userName: "Viewer",
+                                                   deviceID: "test", accessToken: "fixture"), http: http)
+        let item = MediaItem(id: "1", title: "Episode", kind: .episode, runtime: 35)
+        let player = try MacPlayer(url: url, title: item.title, request: .video(.init(item: item, streamURL: url)),
+                                   provider: provider, settings: .init(skipIntros: .on, showUpNextCard: true))
+        player.volume = 0
+        player.category = .tvShow
+        player.permitsPlaybackReport = { false }
+        player.upNext = { MacNextVideo(label: "Next Episode") { XCTFail("Dismiss must not advance") } }
+        let window = offscreenWindow(size: .init(width: 960, height: 540))
+        let host = NSHostingView(rootView: MacPlayerView(player: player, close: {})
+            .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US")))
+        window.contentView = host
+        window.orderBack(nil)
+        defer { player.stop(); window.close() }
+        try await wait { player.state == .playing && player.engine.duration > 30 && player.segments.first?.kind == .credits }
+        let seek = try XCTUnwrap(player.seek(19))
+        await seek.value
+        func nextButton() -> AnyObject? {
+            playerControl(in: host) { $0.accessibilityIdentifier?() == "play-up-next" }
+        }
+        try await wait { player.engine.currentTime >= 20.5 && nextButton() != nil }
+        XCTAssertNil(button("Skip Credits", in: host))
+        XCTAssertTrue(button("Dismiss", in: host)?.accessibilityPerformPress?() == true)
+        try await wait { button("Skip Credits", in: host) != nil }
+        XCTAssertNil(nextButton())
+        XCTAssertTrue(button("Skip Credits", in: host)?.accessibilityPerformPress?() == true)
+        try await wait { player.engine.currentTime >= 30 && button("Skip Credits", in: host) == nil }
     }
 
     func testSavedMultiviewRestoresBeyondHomePreviewAndReusesPlayingSideChannel() async throws {

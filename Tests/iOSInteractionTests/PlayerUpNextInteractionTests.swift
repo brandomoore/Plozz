@@ -99,19 +99,21 @@ final class PlayerUpNextInteractionTests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 5), app.debugDescription)
     }
 
-    func testSkippingCreditsKeepsThePreviewAndNextEpisodeCard() {
+    func testUpNextReplacesSkipCreditsUntilDismissed() {
         openPausedPlayer(arguments: ["--up-next-with-preview"])
         let skip = app.buttons["Skip Credits"]
-        XCTAssertTrue(skip.isHittable)
         XCTAssertTrue(app.buttons["player-up-next"].isHittable)
-        XCTAssertFalse(skip.frame.intersects(card.frame))
+        XCTAssertFalse(skip.exists)
+        app.buttons["Dismiss Up Next"].tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(skip.waitForExistence(timeout: 3))
+        XCTAssertTrue(skip.isHittable)
         skip.tap()
         XCTAssertTrue(skip.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(card.exists)
+        XCTAssertFalse(card.exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Keyboard episode 1"))
             .firstMatch.exists)
-        app.buttons["player-up-next"].tap()
-        XCTAssertTrue(app.staticTexts["rotation-load-count"].wait(for: \.label, toEqual: "Loads 2", timeout: 10))
+        XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 1")
     }
 
     func testCancellingUpNextVersionChoiceReturnsToTheSamePausedEpisode() {

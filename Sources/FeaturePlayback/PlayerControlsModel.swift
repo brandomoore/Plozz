@@ -525,7 +525,7 @@ public final class PlayerControlsModel {
     }
 
     public var skipButtonVisible: Bool {
-        guard activeSkipSegment != nil else { return false }
+        guard !upNextCard.isPresenting, activeSkipSegment != nil else { return false }
         // Up Next or other skip modes may have loaded these markers. Even a grace-window
         // seek must respect Off for this kind.
         guard skipMode != .off else { return false }

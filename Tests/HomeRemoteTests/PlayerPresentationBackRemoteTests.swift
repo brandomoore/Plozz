@@ -240,30 +240,38 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         XCTAssertFalse(card.exists)
     }
 
-    func testSkipCreditsAndUpNextAreSeparatelyReachable() {
-        let app = launch(extra: ["--player-up-next-versions", "--up-next-with-preview"])
+    func testLateUpNextReplacesFocusedSkipCreditsAndSelectOpensVersions() {
+        let signal = "com.thatcube.Plozz.up-next.neighbor.\(UUID().uuidString)"
+        let app = launch(extra: ["--player-up-next-versions", "--up-next-with-preview"],
+                         environment: ["PLOZZ_UP_NEXT_NEIGHBOR_NOTIFICATION": signal])
         defer { app.terminate() }
         let card = app.buttons["player-up-next"]
         let skip = app.buttons["Skip Credits"]
-        waitUntil("Both controls must appear") { card.exists && skip.exists }
-        XCTAssertFalse(card.frame.intersects(skip.frame))
-        if skip.hasFocus { XCUIRemote.shared.press(.right) }
-        waitUntil("Play Next must be reachable") { card.hasFocus }
-        XCUIRemote.shared.press(.left)
-        waitUntil("Skip Credits must be reachable without dismissing the card") { skip.hasFocus && card.exists }
+        waitUntil("Skip is available while the next episode is unknown") { skip.exists && skip.hasFocus }
+        XCTAssertFalse(card.exists)
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
+        waitUntil("Up Next must replace Skip without a directional press") { card.exists && card.hasFocus && !skip.exists }
         XCUIRemote.shared.press(.select)
-        waitUntil("Skipping to the preview must leave Play Next available") { !skip.exists && card.exists }
+        let version = app.buttons["version-choice-high"]
+        waitUntil("Select must open the next episode's versions") { version.exists && version.hasFocus }
+        XCUIRemote.shared.press(.menu)
+        waitUntil("Cancelling must restore only Up Next") { card.exists && card.hasFocus && !skip.exists }
+        XCUIRemote.shared.press(.menu)
+        waitUntil("Dismissing Up Next still allows skipping to the preview") { !card.exists && skip.exists && skip.hasFocus }
+        XCUIRemote.shared.press(.select)
+        waitUntil("Skipping must stay in the same episode") { !skip.exists && !card.exists }
         expect(app, "player-back-make-count", "1")
-        XCTAssertFalse(app.buttons["version-choice-high"].exists)
+        XCTAssertFalse(version.exists)
     }
 
     func testEpisodeEndingUnderUpNextHandsFocusToVersions() {
         let signal = "com.thatcube.Plozz.up-next.end.\(UUID().uuidString)"
-        let app = launch(extra: ["--player-up-next-versions", "--player-up-next-ends"],
+        let app = launch(extra: ["--player-up-next-versions", "--player-up-next-ends", "--up-next-with-preview"],
                          environment: ["PLOZZ_UP_NEXT_END_NOTIFICATION": signal])
         defer { app.terminate() }
         let next = app.buttons["player-up-next"]
         waitUntil("Up Next must receive native focus") { next.exists && next.hasFocus }
+        XCTAssertFalse(app.buttons["Skip Credits"].exists)
         XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
         let high = app.buttons["version-choice-high"]
         waitUntil("Autoplay at the end must move focus from Up Next to the versions") { high.exists && high.hasFocus }

@@ -161,6 +161,7 @@ private final class PlayerPresentationBackState {
     var playlist: VideoPlaylistPlaybackContext?
     let engine = PlayerPresentationBackEngine()
     let endGate = FixtureLoadGate(notificationKey: "PLOZZ_UP_NEXT_END_NOTIFICATION")
+    let neighborGate = FixtureLoadGate(notificationKey: "PLOZZ_UP_NEXT_NEIGHBOR_NOTIFICATION")
     var player: PlayerViewModel?
     var choice: PlaybackVersionChoiceModel?
     var makeCount = 0
@@ -239,7 +240,10 @@ private final class PlayerPresentationBackState {
                 ? EngineFactory(makeNative: { _ in engine })
                 : EngineFactory(makeNative: { NativeVideoEngine(style: $0, startsMuted: true) }),
             preferencesStore: PlaybackPreferencesStore(defaults: defaults),
-            neighborResolver: { (nil, next) }, playlistContext: request.playlist
+            neighborResolver: { [neighborGate] in
+                await neighborGate.wait()
+                return (nil, next)
+            }, playlistContext: request.playlist
         )
         self.player = player
         return player

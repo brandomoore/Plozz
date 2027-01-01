@@ -25,14 +25,9 @@ struct MacPlaybackActions: View {
     @State private var next: MacNextVideo?
 
     var body: some View {
-        VStack(alignment: .trailing) {
-            if let marker {
-                HStack {
-                    if deadline != nil {
-                        Button("Cancel automatic skip") { deadline = nil }
-                    }
-                    Button { skip(marker) } label: { Text(marker.kind.skipActionLabel) }
-                }
+        HStack {
+            if deadline != nil {
+                Button("Cancel automatic skip") { deadline = nil }
             }
             if nearEnd, !dismissed, let next {
                 HStack {
@@ -41,6 +36,8 @@ struct MacPlaybackActions: View {
                     Button { dismissed = true } label: { Label("Dismiss", systemImage: "xmark") }
                         .labelStyle(.iconOnly)
                 }.disabled(!player.canChangeStream)
+            } else if let marker {
+                Button { skip(marker) } label: { Text(marker.kind.skipActionLabel) }
             }
         }
         .controlSize(.large)

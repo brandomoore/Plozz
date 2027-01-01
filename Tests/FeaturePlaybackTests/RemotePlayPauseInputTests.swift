@@ -148,10 +148,55 @@ final class RemotePlayPauseInputTests: XCTestCase {
             for time in [280.0, 283, 295] {
                 model.currentSeconds = time
                 controller.evaluateSkipPresentation()
+                XCTAssertTrue(model.upNextCard.isPresenting)
+                XCTAssertFalse(model.skipSegments.isPresentingButton)
+                XCTAssertFalse(model.skipButtonVisible)
             }
             XCTAssertEqual(skippedTo, mode == .autoInstant || mode == .autoDelay ? [290] : [])
             XCTAssertTrue(model.upNextCard.isPresenting, "The preview still offers Play Next")
         }
+    }
+
+    func testLateUpNextTakesOverWithoutRestartingTheAutomaticSkipDelay() {
+        let (controller, model, _) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.currentSeconds = 7180
+        model.skipSegments.segments = [.init(id: "credits", kind: .credits, start: 7180, end: 7195)]
+        model.skipModes = .init(base: .autoDelay, automaticDelay: 5)
+        controller.evaluateSkipPresentation()
+        XCTAssertEqual(model.skipSegments.presentation, .focused)
+        XCTAssertEqual(model.autoSkipAtSeconds, 7185)
+        model.currentSeconds += 2
+        model.upNextCard.info = .init(item: .init(id: "next", title: "Next", kind: .episode),
+                                      showName: Text(verbatim: "Show"), metaLine: nil,
+                                      thumbnailURLs: [], blurThumbnail: false)
+        controller.evaluateSkipPresentation()
+        XCTAssertEqual(model.upNextCard.presentation, .focused)
+        XCTAssertEqual(model.skipSegments.presentation, .hidden)
+        XCTAssertFalse(model.skipButtonVisible)
+        XCTAssertEqual(model.autoSkipAtSeconds, 7185)
+        model.upNextCard.dismissed = true
+        controller.evaluateSkipPresentation()
+        XCTAssertFalse(model.upNextCard.isPresenting)
+        XCTAssertEqual(model.skipSegments.presentation, .focused)
+        XCTAssertEqual(model.autoSkipAtSeconds, 7185)
+    }
+
+    func testSeekingToCreditsOffersOnlyPassiveUpNext() {
+        let (controller, model, _) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.currentSeconds = 7180
+        model.skipSegments.segments = [.init(id: "credits", kind: .credits, start: 7180, end: 7200)]
+        model.skipModes = .init(base: .autoDelay)
+        model.skipSegments.seekLanding = .init(segmentID: "credits", isWithinGrace: true)
+        model.upNextCard.info = .init(item: .init(id: "next", title: "Next", kind: .episode),
+                                      showName: Text(verbatim: "Show"), metaLine: nil,
+                                      thumbnailURLs: [], blurThumbnail: false)
+        controller.evaluateSkipPresentation()
+        XCTAssertEqual(model.upNextCard.presentation, .passive)
+        XCTAssertEqual(model.skipSegments.presentation, .hidden)
+        XCTAssertFalse(model.skipButtonVisible)
+        XCTAssertNil(model.autoSkipAtSeconds)
     }
 
     func testContainerWithoutSharedTransportLeavesSystemPlayPauseToItsOverlay() {

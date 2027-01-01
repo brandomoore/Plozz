@@ -4,7 +4,7 @@ import CoreModels
 import CoreUI
 
 enum PlaybackOverlayDestination {
-    case surface, info, otherOverlay
+    case surface, info
 }
 
 struct SkipSegmentButton: View {
@@ -12,7 +12,6 @@ struct SkipSegmentButton: View {
     let palette: ThemePalette
     let onSkip: () -> Void
     let onDismiss: (PlaybackOverlayDestination) -> Void
-    @Environment(\.layoutDirection) private var layoutDirection
     let onPlayPause: () -> Void
     @FocusState private var focused: Bool
     @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
@@ -22,15 +21,14 @@ struct SkipSegmentButton: View {
         VStack {
             Spacer()
             HStack {
-                if !model.upNextCard.isPresenting { Spacer() }
+                Spacer()
                 if model.skipSegments.isPresentingButton, !model.controlBarVisible, let segment = model.activeSkipSegment {
                     skipControl(for: segment)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else if let notice = model.autoSkipNotice, !model.controlBarVisible {
+                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .identity))
+                } else if let notice = model.autoSkipNotice, !model.controlBarVisible, !model.upNextCard.isPresenting {
                     autoSkipNotice(notice)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                if model.upNextCard.isPresenting { Spacer() }
             }
             .padding(.horizontal, 60)
             .padding(.bottom, 200)
@@ -65,8 +63,6 @@ struct SkipSegmentButton: View {
                 switch direction {
                 case .up: onDismiss(.surface)
                 case .down: onDismiss(.info)
-                case .right where layoutDirection == .leftToRight, .left where layoutDirection == .rightToLeft:
-                    if model.upNextCard.isPresenting { onDismiss(.otherOverlay) }
                 default: break
                 }
             }

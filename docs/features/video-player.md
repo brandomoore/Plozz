@@ -116,6 +116,11 @@ In **Settings → Playback**, choose when to skip automatically, show
 **Up Next** or autoplay episodes and playlist items. Playlist order takes
 priority over episode order. Hiding a tab doesn't change playback.
 
+**Up Next** replaces **Skip Credits**, even if the next episode loads late.
+On Apple TV, Select plays the next item or opens its version choices.
+Dismiss **Up Next** to skip to a post-credits scene instead. Automatic
+skips still follow your settings.
+
 ## Driving it with Plozz
 
 Preconditions: Use a muted [test profile](README.md#live-test-setup), a
@@ -128,6 +133,10 @@ video with chapters and text subtitles, and another without chapters.
 3. Hide **Chapters** and reopen the same video. **Info** should remain
    but **Chapters** should be gone. Turn it back on. The tab should return
    for the first video but stay absent for the second.
+4. Enable manual **Skip Credits** and **Up Next**. Let an episode reach
+   its final credits. Check that only **Up Next** appears and has remote
+   focus on Apple TV. Dismiss it while credits are still playing and use
+   **Skip Credits**. With no next item, only the skip should appear.
 
 On iPhone, show and hide the controls. Close should fade with AirPlay.
 Tap **Rotate player** twice without moving the phone. Check that the video
