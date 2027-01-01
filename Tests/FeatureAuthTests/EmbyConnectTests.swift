@@ -115,7 +115,8 @@ final class EmbyConnectTests: XCTestCase {
                 case "/Connect/Exchange":
                     XCTAssertEqual(baseURL.host, "home.example.test")
                     let identity = try XCTUnwrap(endpoint.headers["X-Emby-Authorization"])
-                    XCTAssertTrue(identity.contains("Device=\"\(ClientDevice.current.rawValue)\""))
+                    XCTAssertTrue(identity.contains("Client=\"\(ClientDevice.current.sessionProduct)\""))
+                    XCTAssertTrue(identity.removingPercentEncoding?.contains(ClientDevice.modelName) == true)
                     XCTAssertTrue(identity.contains("Version=\"\(AppVersionIdentity.current.marketingVersion)\""))
                     XCTAssertEqual(endpoint.redirectPolicy, .doNotFollow)
                     XCTAssertFalse(endpoint.allowsAutomaticAddressRetry)

@@ -44,6 +44,15 @@ private struct RecencyCancellationHTTPClient: HTTPClient {
 }
 
 final class JellyfinDeviceProfileTests: XCTestCase {
+    func testDeviceNameCannotSplitTheAuthorizationHeader() {
+        let device = "Renée's iPad, \"A+B\" 100%\r\n"
+        let header = JellyfinDeviceProfile(device: device, deviceID: "DID").authorizationHeaderValue()
+        let fields = header.components(separatedBy: ", ")
+        XCTAssertEqual(fields.count, 4)
+        XCTAssertEqual(fields[1].removingPercentEncoding, "Device=\"\(device)\"")
+        XCTAssertTrue(header.utf8.allSatisfy { (32...126).contains($0) })
+    }
+
     func testAuthorizationHeaderFormat() {
         let profile = JellyfinDeviceProfile(client: "Plozz", device: "Apple TV", deviceID: "DID", version: "1.0")
         let header = profile.authorizationHeaderValue()

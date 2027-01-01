@@ -13,7 +13,7 @@ public struct PlexDeviceProfile: Sendable, Hashable {
     public var clientIdentifier: String
 
     public init(
-        product: String = "Plozz",
+        product: String = ClientDevice.current.sessionProduct,
         version: String = AppVersionIdentity.current.marketingVersion,
         device: String? = nil,
         platform: String? = nil,
@@ -23,13 +23,13 @@ public struct PlexDeviceProfile: Sendable, Hashable {
     ) {
         self.product = product
         self.version = version
-        self.device = device ?? ClientDevice.current.rawValue
+        self.device = device ?? ClientDevice.modelName
         self.platform = platform ?? ClientDevice.current.platform
         let osVersion = ProcessInfo.processInfo.operatingSystemVersion
         self.platformVersion = platformVersion ?? (osVersion.patchVersion == 0
             ? "\(osVersion.majorVersion).\(osVersion.minorVersion)"
             : "\(osVersion.majorVersion).\(osVersion.minorVersion).\(osVersion.patchVersion)")
-        self.deviceName = deviceName ?? DeviceDisplayName.current(fallback: self.device)
+        self.deviceName = deviceName ?? DeviceDisplayName.serverName
         self.clientIdentifier = clientIdentifier
     }
 
