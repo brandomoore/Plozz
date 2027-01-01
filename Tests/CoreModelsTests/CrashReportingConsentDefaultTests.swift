@@ -129,54 +129,100 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         XCTAssertEqual(reports.count, 1)
     }
 
-    func testActiveProfileSettingsAreReportedWithoutTheirProfile() throws {
+    func testActiveProfileSettingsAreReportedMonthlyWithoutTheirProfile() throws {
         consent(true)
-        ThemeSettingsStore(defaults: insightsDefaults, namespace: "kid-room").save(.dark)
-        CardStyleSettingsStore(defaults: insightsDefaults, namespace: "kid-room").save(.framed)
-        NavigationStyleSettingsStore(defaults: insightsDefaults, namespace: "kid-room").save(.tabBar)
+        let profile = "kid-room"
+        ThemeSettingsStore(defaults: insightsDefaults, namespace: profile).save(.dark)
+        NavigationStyleSettingsStore(defaults: insightsDefaults, namespace: profile).save(.tabBar)
+        var playback = PlaybackSettings.default
+        playback.askBeforeResuming = true
+        playback.externalPlayer = .init(player: .custom, customURLTemplate: "private://server")
+        PlaybackSettingsStore(defaults: insightsDefaults, namespace: profile).save(playback)
         let insights = makeInsights()
-        insights.observeSettings { [insightsDefaults] in (insightsDefaults!, "kid-room") }
+        insights.observeSettings { [insightsDefaults] in .init(defaults: insightsDefaults!, namespace: profile) }
         let now = try noon("2027-01-25")
         insights.open(now: now)
         insights.flush(now: now)
-        XCTAssertEqual(reports.last?.weekly, ["open"], "The profile may not be chosen yet.")
+        XCTAssertEqual(reports.last?.monthly, ["open"], "The profile may not be chosen yet.")
         insights.leave(now: now)
-        let sent = Set(try XCTUnwrap(reports.last).weekly)
-        XCTAssertTrue(sent.isSuperset(of: ["themeDark", "cardsFramed"]))
-        XCTAssertTrue(sent.isDisjoint(with: ["open", "themeLight", "themeBlack", "circadian"]))
+        let report = try XCTUnwrap(reports.last)
+        XCTAssertEqual(report.weekly, [], "Settings are counted by month only.")
+        XCTAssertTrue(Set(report.monthly).isSuperset(of: ["settings", "theme=dark", "ask-before-resuming"]))
+        XCTAssertFalse(report.monthly.contains { $0.contains("private") || $0.contains(profile) })
+        XCTAssertTrue(Set(report.monthly).isDisjoint(with: ["theme=system", "spoilers", "identify-songs"]))
         #if os(tvOS)
-        XCTAssertTrue(sent.contains("navTopBar"))
+        XCTAssertTrue(report.monthly.contains("navigation-layout=tabBar"))
+        XCTAssertFalse(report.monthly.contains { $0.hasPrefix("external-player") })
         #else
-        XCTAssertFalse(sent.contains("navTopBar"))
+        XCTAssertFalse(report.monthly.contains { $0.hasPrefix("navigation-layout") })
+        XCTAssertTrue(report.monthly.contains("external-player=other"))
         #endif
+        insights.leave(now: now)
+        XCTAssertEqual(reports.count, 2, "Unchanged settings aren't sent again.")
+    }
+
+    private func settings(iconName: String? = nil) -> [CommunityInsightsSetting] {
+        CommunityInsightsSetting.all(
+            defaults: insightsDefaults, namespace: nil, watchedLiveTV: true, iconName: iconName
+        )
+    }
+
+    func testAnUntouchedProfileReportsNoChangedSettings() {
+        let names = settings().compactMap(\.name)
+        XCTAssertEqual(names.filter { !$0.contains("=") }, [])
+        XCTAssertTrue(names.contains("theme=\(AppTheme.default.rawValue)"))
+    }
+
+    func testSettingNamesMatchSettingsSearchAndLeaveOutPersonalOnes() {
+        let settings = settings()
+        XCTAssertEqual(Set(settings.map(\.id)).count, settings.count)
+        let devices: [(CommunityInsightsSetting.Devices, SettingsSearchEntry.Platform)] = [
+            (.tv, .television), (.phone, .phone), (.tablet, .tablet),
+        ]
+        for setting in settings where setting.id != "skip-rules" {
+            guard let entry = SettingsSearchCatalog.entry(id: setting.id) else {
+                XCTFail("\(setting.id) isn't a setting"); continue
+            }
+            for (device, platform) in devices where setting.devices.contains(device) {
+                XCTAssertTrue(entry.platform == nil || entry.platform == platform
+                    || entry.platform == .mobile && platform != .television, "\(setting.id) isn't on \(platform)")
+            }
+        }
+        let personal = ["language", "audio-language", "subtitle-language", "circadian-region", "external-template"]
+        XCTAssertTrue(Set(settings.map(\.id)).isDisjoint(with: personal))
+        XCTAssertFalse(settings.contains { $0.id.hasPrefix("profile-") || $0.id.hasPrefix("tracker-enabled") })
     }
 
     func testInstalledIconNamesMapToTheirChoice() {
-        XCTAssertEqual([nil, "Mascot", "Classic", "Retired"].map(CommunityInsights.icon), [
-            .iconDefault, .iconPlozzy, .iconClassic, .iconDefault,
-        ])
+        let icons = [nil, "Mascot", "Classic", "Retired"].map { name in
+            settings(iconName: name).first { $0.id == "plozz-logo" }?.name
+        }
+        XCTAssertEqual(icons, ["default", "mascot", "classic", "default"].map { "plozz-logo=\($0)" })
     }
 
-    func testLiveTVPreviewCountsOnlyForViewersWhoChoseOneAndWatched() throws {
+    func testLiveTVSettingsCountOnlyForViewersWhoWatched() throws {
         consent(true)
         let insights = makeInsights()
-        insights.observeSettings { [insightsDefaults] in (insightsDefaults!, nil) }
+        insights.observeSettings { [insightsDefaults] in .init(defaults: insightsDefaults!, namespace: nil) }
         let now = try noon("2027-01-25")
-        func previews() -> [String] { reports.flatMap(\.weekly).filter { $0.hasPrefix("livePreview") } }
-
-        insights.record(.live, now: now)
-        insights.leave(now: now)
-        XCTAssertEqual(previews(), [], "An untouched default isn't a choice.")
-
+        func live() -> [String] { reports.flatMap(\.monthly).filter { $0.hasPrefix("live-") || $0 == "channel-order" } }
         let store = LiveTVViewSettingsStore(defaults: insightsDefaults)
         var settings = store.load()
+        settings.sortByName = true
+        store.save(settings)
+
+        insights.leave(now: now)
+        XCTAssertEqual(live(), [])
+        insights.record(.live, now: now)
+        insights.leave(now: now)
+        XCTAssertEqual(live(), ["channel-order"], "An untouched preview default isn't a choice.")
+
         settings.choosePreviewStyle(.topRight)
         store.save(settings)
         insights.leave(now: now)
-        XCTAssertEqual(previews(), ["livePreviewCorner"])
-
-        try insights.leave(now: noon("2027-02-01"))
-        XCTAssertEqual(previews(), ["livePreviewCorner"], "Live TV wasn't watched that week.")
+        #if os(tvOS)
+        XCTAssertEqual(live(), ["channel-order", "live-auto-preview=topRight"])
+        #endif
     }
 
     func testUpdatingMidweekDoesNotRecountAnEarlierVersionsReport() throws {

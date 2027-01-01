@@ -15,19 +15,29 @@ withdraw an already delivered report or subtract a contribution from a sum.
 Sentry is for private troubleshooting only. The public site does not read
 Sentry. A report is `{platform, week, weekly, month, monthly}`. Weeks start on
 Monday UTC and months are UTC. The two lists name what this device used for the
-first time that week or month: `open`, a feature, a source, a format or a setting
-of the active profile. Repeat use is never recorded or sent. The device remembers
+first time that week or month: `open`, a feature, a source or a format. The
+monthly list also names settings. Repeat use is never recorded or sent. The device remembers
 what it already reported, which gives weekly and monthly active totals without
 an identifier. No event stream, timestamps, stable IDs, titles, search terms,
 addresses, account or profile names. The sender uses an ephemeral session
 without cookies, credential storage, caching or redirects. The settings preview
 shows the current lists.
 
-Settings cover navigation style (Apple TV), app icon (not Mac), theme, featured area, card style,
-Circadian Mode, spoiler protection and theme music. They are read when leaving
-Plozz, so the profile picker can't attribute the wrong profile's choices. The
-Live TV preview style counts only after someone chooses one and watches Live TV
-that week.
+Settings are reported by month only, for the active profile, and read when
+leaving Plozz so the profile picker can't attribute the wrong profile's choices.
+`Sources/CoreModels/CommunityInsightsSettings.swift` lists them all except
+download settings, which are in `DownloadPreferences`. Most entries only say that
+a setting differs from its default, as its [Settings search](features/README.md) name, like
+`spoilers`. Where the choice matters the name carries it, like `theme=dark`.
+`settings` counts the devices that reported, which is what shares are measured
+against. Live TV settings count only on devices that watched Live TV that month, and the
+preview style only after someone chose one. A setting saved by an older version
+with a different default counts as changed.
+
+Every name is fixed in code. Never add text someone typed, accounts, servers,
+libraries, languages, regions, parental controls, profile details or which
+external player is used. Add a new name to the website's
+`shared/insight-settings.js` first, since the Worker skips names it doesn't know.
 
 Video first frames, music starts, Live TV, download completions, tracker
 deliveries and secondary subtitle selections are counted at their respective
