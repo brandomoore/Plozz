@@ -2,6 +2,43 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/082.5",
+      "version": "2026.12.31",
+      "marketingVersion": "2026.12.23",
+      "build": "82.5",
+      "releasedAt": "2026-12-31",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "On iPhone, tap Rotate to turn the player or hold it to lock the current orientation.", "platforms": ["iOS"]},
+            "Choose how Dolby Vision Profile 7 plays, or try optional HDR10+ to Dolby Vision conversion."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Animated subtitles look sharper and follow scene changes more closely.",
+            "Embedded subtitles use less bandwidth during normal playback.",
+            "Upcoming follows returning anime seasons and lets you hide a show without dropping it.",
+            "Local trailers can keep playing as you open a title’s details.",
+            "Network shares scan faster when nothing has changed."
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Failed subtitle downloads could appear successful.",
+            "MKV crop settings could be ignored or stretch the picture.",
+            "Shared Plex servers could prevent Watchlist access.",
+            "Older playback sessions could overwrite newer progress.",
+            {"text": "On Apple TV, Live TV captions could appear out of order or cover the guide preview.", "platforms": ["tvOS"]},
+            {"text": "On Apple TV, Jellyfin could show duplicate Continue Watching entries after switching devices.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/082.4",
       "version": "2026.12.31",
       "marketingVersion": "2026.12.23",
