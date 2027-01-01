@@ -361,6 +361,106 @@ final class LiveTVServerGuideImportTests: XCTestCase {
         XCTAssertEqual(model.catalogRevision, revision + 1)
     }
 
+    func testSuccessiveGuideBatchesLeaveNothingForAFullPublicationToChange() async throws {
+        let provider = WindowGuideProvider(
+            channels: channels, programs: [program("one"), program("two", channelID: "two")],
+            usesPerChannelLiveTVGuide: true
+        )
+        let (imports, model) = makeImport(provider, kind: .iptv)
+        await imports.reload(into: model, forceServerRefresh: false, warmServerGuides: false)
+        let one = try globalID("one", in: imports)
+        let two = try globalID("two", in: imports)
+        func verify(_ step: String) throws {
+            let revision = model.catalogRevision
+            let counts = [imports.programCount, imports.matchedChannelCount, model.guideChannelCount]
+            let coverage = [imports.coverageStart, imports.coverageEnd]
+            try imports.publishPlaylists(into: model)
+            XCTAssertEqual(model.catalogRevision, revision, step)
+            XCTAssertEqual([imports.programCount, imports.matchedChannelCount, model.guideChannelCount], counts, step)
+            XCTAssertEqual([imports.coverageStart, imports.coverageEnd], coverage, step)
+        }
+        func load(_ ids: [String], offset: TimeInterval = 0, _ step: String) async throws {
+            let from = now.addingTimeInterval(offset)
+            await imports.reloadServerGuides(
+                channelIDs: ids, from: from, to: from.addingTimeInterval(3_600), into: model, force: true
+            )
+            try verify(step)
+        }
+        await provider.setPreview([program("preview")])
+        try await load([one], "preview then completion")
+        XCTAssertEqual(model.programs(for: one, from: now).map(\.title), ["one"])
+        try await load([two], "second channel")
+        let revision = model.catalogRevision
+        try await load([one, two], "identical listings")
+        XCTAssertEqual(model.catalogRevision, revision)
+        await provider.replacePrograms([program("later", offset: 3_600)])
+        try await load([one], offset: 3_600, "later window")
+        XCTAssertEqual(model.programs(for: one, from: now).map(\.title), ["one", "later"])
+        await provider.replacePrograms([])
+        try await load([one], "emptied window")
+        XCTAssertEqual(model.programs(for: one, from: now).map(\.title), ["later"])
+        XCTAssertEqual(model.programs(for: two, from: now).map(\.title), ["two"])
+        XCTAssertEqual(imports.programCount, 2)
+    }
+
+    func testAccountChangeOrCancellationAfterAPreviewNeverPublishesTheRestOfTheBatch() async throws {
+        for cancels in [false, true] {
+            let provider = WindowGuideProvider(
+                channels: channels, programs: [program("two", channelID: "two")], usesPerChannelLiveTVGuide: true
+            )
+            let authorization = WindowAuthorization()
+            authorization.context = context(provider, kind: .iptv)
+            let imports = LiveTVImportModel(
+                configuration: .init(servers: [serverSource]), serverProviderResolver: { _ in authorization.context }
+            )
+            let model = LiveTVModel(now: now, channels: [])
+            await imports.reload(into: model, forceServerRefresh: false, warmServerGuides: false)
+            let one = try globalID("one", in: imports)
+            let two = try globalID("two", in: imports)
+            let end = now.addingTimeInterval(3_600)
+            await imports.reloadServerGuides(channelIDs: [two], from: now, to: end, into: model)
+            await provider.replacePrograms([program("complete")])
+            await provider.setPreview([program("preview")])
+            let started = expectation(description: "Preview delivered, completion pending")
+            await provider.suspendNextGuide(started)
+            let load = Task { await imports.reloadServerGuides(channelIDs: [one], from: now, to: end, into: model) }
+            await fulfillment(of: [started], timeout: 2)
+            XCTAssertEqual(model.currentProgram(for: one)?.title, "preview")
+            if cancels {
+                load.cancel()
+            } else {
+                authorization.context = context(provider, kind: .iptv, authorizationID: "other-profile")
+            }
+            await provider.resume()
+            await load.value
+            XCTAssertEqual(model.currentProgram(for: one)?.title, cancels ? "preview" : nil)
+            XCTAssertEqual(model.currentProgram(for: two)?.title, cancels ? "two" : nil)
+            XCTAssertEqual(model.channels.isEmpty, !cancels)
+            XCTAssertNil(imports.serverSources[0].guideFailure)
+        }
+    }
+
+    func testLosingAuthorizationWhilePublishingABatchDoesNotRestorePreviousListings() async throws {
+        let provider = WindowGuideProvider(channels: channels, programs: [program("old")], usesPerChannelLiveTVGuide: true)
+        let authorized = context(provider, kind: .iptv)
+        var profileIsCurrent = true
+        let imports = LiveTVImportModel(
+            configuration: .init(servers: [serverSource]), serverProviderResolver: { _ in authorized },
+            catalogIsAuthorized: { profileIsCurrent }
+        )
+        let model = LiveTVModel(now: now, channels: [])
+        await imports.reload(into: model, forceServerRefresh: false, warmServerGuides: false)
+        let one = try globalID("one", in: imports)
+        let end = now.addingTimeInterval(3_600)
+        await imports.reloadServerGuides(channelIDs: [one], from: now, to: end, into: model)
+        await provider.replacePrograms([program("new")])
+        imports.beforeCatalogPublication = { _, _ in profileIsCurrent = false }
+        await imports.reloadServerGuides(channelIDs: [one], from: now, to: end, into: model, force: true)
+        XCTAssertTrue(model.channels.isEmpty)
+        XCTAssertEqual(model.guideChannelCount, 0)
+        XCTAssertTrue(imports.cachedServerCatalogs.isEmpty)
+    }
+
     func testPartialGuidePublishesNewListingsPreservesMissingChannelsAndRemainsRetryable() async throws {
         let provider = WindowGuideProvider(channels: channels, programs: [
             program("old-one"), program("old-two", channelID: "two")

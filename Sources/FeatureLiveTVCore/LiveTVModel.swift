@@ -735,10 +735,16 @@ public final class LiveTVModel {
     }
 
     func publishCatalog(
-        channels: [LiveTVChannel], validatedPrograms programs: [LiveTVProgram],
+        channels: [LiveTVChannel], validatedPrograms programs: [LiveTVProgram], changedChannelIDs: Set<String>? = nil,
         knownGuideChannelIDs known: Set<String>, pendingGuideChannelIDs pending: Set<String>
     ) {
-        let updatedPrograms = Self.programsByChannel(programs)
+        var updatedPrograms = importedPrograms
+        if let changedChannelIDs, suppliedChannels == channels {
+            let changed = Self.programsByChannel(programs.filter { changedChannelIDs.contains($0.channelID) })
+            for id in changedChannelIDs { updatedPrograms[id] = changed[id] }
+        } else {
+            updatedPrograms = Self.programsByChannel(programs)
+        }
         let programsChanged = importedPrograms != updatedPrograms
         let guideChanged = knownGuideChannelIDs != known || guideState.pendingChannelIDs != pending
         if programsChanged { importedPrograms = updatedPrograms }

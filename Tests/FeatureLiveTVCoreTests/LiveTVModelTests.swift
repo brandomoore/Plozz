@@ -5,6 +5,28 @@ import XCTest
 
 @MainActor
 final class LiveTVModelTests: XCTestCase {
+    func testAPartialGuideUpdateFillsAModelThatHasNotSeenTheLineup() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let model = LiveTVModel(now: now, channels: [])
+        let channels = ["one", "two"].map {
+            LiveTVChannel(
+                id: $0, number: 1, name: $0, category: "Live TV", symbol: "tv",
+                accent: 0, source: .iptv, tagline: ""
+            )
+        }
+        let programs = channels.map {
+            LiveTVProgram(
+                id: "show-" + $0.id, channelID: $0.id, title: $0.id, subtitle: "",
+                start: now, end: now.addingTimeInterval(3_600)
+            )
+        }
+        model.publishCatalog(
+            channels: channels, validatedPrograms: programs, changedChannelIDs: ["one"],
+            knownGuideChannelIDs: ["one", "two"], pendingGuideChannelIDs: []
+        )
+        XCTAssertEqual(channels.map { model.currentProgram(for: $0.id)?.title }, ["one", "two"])
+    }
+
     func testALineupPreparedInTheBackgroundPublishesWhatAMainActorBuildWould() async throws {
         let lineup = (1...300).map { index in
             LiveTVChannel(
