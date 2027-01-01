@@ -21,6 +21,7 @@ RUBY = shutil.which("ruby")
 SECRET = "test-only-key-never-log-this"
 
 FASTFILE_HARNESS = r"""
+$LOADED_FEATURES << "fastlane_core/itunes_transporter.rb"
 require "json"
 require "fileutils"
 require "tmpdir"
@@ -199,7 +200,7 @@ end
 
 MOCK_PILOT_WORKER = r"""
 require ENV.fetch("PIPELINE_HELPER")
-$LOADED_FEATURES.concat(["fastlane.rb", "pilot.rb", "pilot/options.rb",
+$LOADED_FEATURES.concat(["fastlane.rb", "pilot.rb", "pilot/options.rb", "fastlane_core/itunes_transporter.rb",
   File.expand_path("tools/lib/apple_build_lease.rb")])
 module AppleBuildLease
   def self.with_shared(*)
@@ -584,14 +585,17 @@ def harness.marketing_version; "2026.9.25"; end
 def harness.sh(command)
   args = Shellwords.split(command)
   if command.include?("build-mac-direct.sh")
-    platform = args.include?("arm64") ? "AppleSilicon" : "Intel"
+    arch = args.include?("arm64") ? "arm64" : "x86_64"
+    platform = arch == "arm64" ? "AppleSilicon" : "Intel"
     path = File.join(ENV.fetch("SCRATCH"), "Plozz-#{platform}.dmg")
+    feed = File.join(ENV.fetch("SCRATCH"), "#{arch}.xml")
     File.write(path, platform)
     File.write("#{path}.sha256", "hash")
-    File.write(args.fetch(3).delete_prefix("GITHUB_OUTPUT="), "dmg=#{path}\n")
+    File.write(feed, "<rss/>")
+    File.write(args.fetch(3).delete_prefix("GITHUB_OUTPUT="), "dmg=#{path}\nfeed=#{feed}\n")
   elsif command.include?("gh release create")
     @body = File.read(args[args.index("--notes-file") + 1])
-    @files = args.select { |a| a.include?(".dmg") }
+    @files = args.select { |a| a.include?(".dmg") || a.end_with?(".xml") }
   elsif command.include?("gh release view")
     return JSON.generate(assets: @files.map { |p|
       {name: File.basename(p), digest: "sha256:#{Digest::SHA256.file(p).hexdigest}"}
@@ -605,14 +609,46 @@ puts JSON.generate(body: harness.instance_variable_get(:@body),
 """
         result = self.ruby(source)
         self.assertIn("Approved notes", result["body"])
-        self.assertEqual(len(result["files"]), 4)
-        for platform in ("AppleSilicon", "Intel"):
+        self.assertEqual(len(result["files"]), 6)
+        for arch, platform in (("arm64", "AppleSilicon"), ("x86_64", "Intel")):
             name = f"Plozz-{platform}.dmg"
             self.assertIn(f'/download/release/045/{name}"><img src="https://raw.githubusercontent.com/'
                           f'brandomoore/Plozz/refs/tags/release/045/docs/assets/readme/mac-{platform}.png"',
                           result["body"])
             self.assertIn(name, result["files"])
             self.assertIn(name + ".sha256", result["files"])
+            self.assertIn(f"{arch}.xml", result["files"])
+
+    def test_altool_workaround_ignores_benign_resume_path_error_only(self) -> None:
+        source = r"""
+require "json"
+require ENV.fetch("PIPELINE_HELPER")
+$LOADED_FEATURES << "fastlane_core/itunes_transporter.rb"
+module FastlaneCore
+  module UI
+    def self.verbose(*); end
+  end
+  class AltoolTransporterExecutor
+    ERROR_REGEX = /(?:\*\*\*\s*)?ERROR:\s+(.+)/i
+    attr_reader :errors
+    def initialize; @errors = []; end
+    def feed(line); parse_line(line, true); end
+    private
+    def parse_line(line, _hide_output)
+      @errors << $1 if line =~ ERROR_REGEX
+    end
+  end
+end
+PlozzTestflightPipeline.install_altool_workaround!
+benign = FastlaneCore::AltoolTransporterExecutor.new
+benign.feed("2027-01-01 04:23:49.526 ERROR: [ContentDelivery.Uploader.7C99065800] Failed to create URL for 'CDUploaderStateInfoResumeFilePath'. The file doesn’t exist. (4) The file doesn’t exist.")
+real = FastlaneCore::AltoolTransporterExecutor.new
+real.feed("2027-01-01 04:23:49.526 ERROR: Asset validation failed (90062)")
+puts JSON.generate(benign_errors: benign.errors, real_errors: real.errors)
+"""
+        result = self.ruby(source)
+        self.assertEqual(result["benign_errors"], [])
+        self.assertEqual(result["real_errors"], ["Asset validation failed (90062)"])
 
     def test_empty_platform_fallback_retains_public_version(self) -> None:
         source = FASTFILE_HARNESS.split("module AppleBuildLease")[0] + r"""

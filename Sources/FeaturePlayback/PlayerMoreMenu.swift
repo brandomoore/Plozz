@@ -515,6 +515,7 @@ public struct PlayerMoreMenuButton: View {
             if !sections.isEmpty || (layout == .consolidated &&
                 (actions.cinema?.watchlistAction != nil || actions.cinema?.canRequest == true)) {
                 PlayerGlassControlGroup { controls(sections, separateTracks: separateTracks) }
+                    .fixedSize(horizontal: true, vertical: false)
                     .background(alignment: .topTrailing) {
                         if !tabletop, separateTracks, sections.contains(where: { $0.kind == nil }) {
                             PlayerOverflowSurface(origin: overflowOrigin)
@@ -533,30 +534,28 @@ public struct PlayerMoreMenuButton: View {
         .onChange(of: availability.qualitySupport) { presentation.optionsChanged(sections) }
     }
 
+    @ViewBuilder
     private func controls(_ sections: [PlayerMenuSection], separateTracks: Bool) -> some View {
-        HStack(spacing: tabletop ? 8 : 0) {
-            if layout == .consolidated {
+        if layout == .consolidated {
+            PlayerNativeSectionMenu(
+                model: model, availability: availability, presentation: presentation, section: nil,
+                identifier: accessibilityIdentifier, actions: actions
+            )
+        } else {
+            ForEach(sections.filter { $0.kind != nil }) { section in
+                PlayerNativeSectionMenu(
+                    model: model, availability: availability, presentation: presentation, section: section,
+                    identifier: identifier(section.rawValue), actions: actions
+                )
+            }
+            if sections.contains(where: { $0.kind == nil }) {
                 PlayerNativeSectionMenu(
                     model: model, availability: availability, presentation: presentation, section: nil,
-                    identifier: accessibilityIdentifier, actions: actions
+                    settingsOnly: true, overflowOrigin: separateTracks && !tabletop ? overflowOrigin : nil,
+                    identifier: identifier("settings"), actions: actions
                 )
-            } else {
-                ForEach(sections.filter { $0.kind != nil }) { section in
-                    PlayerNativeSectionMenu(
-                        model: model, availability: availability, presentation: presentation, section: section,
-                        identifier: identifier(section.rawValue), actions: actions
-                    )
-                }
-                if sections.contains(where: { $0.kind == nil }) {
-                    PlayerNativeSectionMenu(
-                        model: model, availability: availability, presentation: presentation, section: nil,
-                        settingsOnly: true, overflowOrigin: separateTracks && !tabletop ? overflowOrigin : nil,
-                        identifier: identifier("settings"), actions: actions
-                    )
-                }
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func identifier(_ action: String) -> String {
@@ -618,7 +617,8 @@ private struct PlayerNativeSectionMenu: View {
             circadian: section == nil ? model.circadian?.settings : nil,
             audio: kind == .audio || kind == .playbackOptions ? model : nil
         )
-        .frame(width: tabletop ? 64 : 44, height: tabletop ? 54 : 44)
+        .frame(width: tabletop ? 64 : PlayerTouchLayout.utilityDiameter,
+               height: tabletop ? 54 : PlayerTouchLayout.utilityDiameter)
         .tabletopPressBounds(cornerRadius: 14, enabled: tabletop)
         .id(tabletop)
         .id(presentation.generation)

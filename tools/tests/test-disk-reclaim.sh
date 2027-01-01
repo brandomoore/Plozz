@@ -55,6 +55,7 @@ run_guarded() {
     PATH="${TEST_PATH:-$PATH}" \
     ACTIVE_MIN=0 \
     RECLAIM_BUILD_ROOTS="${RECLAIM_BUILD_ROOTS:-}" \
+    RECLAIM_MERGED_WORKTREE_ROOTS="${RECLAIM_MERGED_WORKTREE_ROOTS:-}" \
     RECLAIM_MAIN_REPOS="${RECLAIM_MAIN_REPOS:-}" \
     MCP_WORKSPACES_DIR="${MCP_WORKSPACES_DIR:-}" \
     RECLAIM_LOG="${RECLAIM_LOG:-}" \
@@ -305,12 +306,47 @@ assert_contains "$TMP/linked-common-dir.log" "unsafe Git common directory"
 reset_interlock
 
 RECLAIM_BUILD_ROOTS="$BUILD_ROOT" \
+RECLAIM_MERGED_WORKTREE_ROOTS="$TEST_HOME/no-t3" \
 RECLAIM_MAIN_REPOS="$TEST_HOME/no-main" \
 MCP_WORKSPACES_DIR="$TEST_HOME/no-mcp" \
 RECLAIM_LOG="$LOG" \
 TEST_PATH="$QUIET_PATH" \
   run_guarded "$ROOT/tools/reclaim-disk.sh" --days 0 --no-extras >"$TMP/reclaim-clear.log" 2>&1
 assert_missing "$BUILD_ROOT/idle/.build"
+
+# Clean, merged, idle T3 worktrees are removed; dirty or unmerged ones are kept.
+T3_MAIN="$TEST_HOME/t3-main"
+T3_ROOT="$TEST_HOME/.t3/worktrees/Plozz"
+mkdir -p "$T3_ROOT"
+git init -q -b main "$T3_MAIN"
+git -C "$T3_MAIN" config user.name "Fixture"
+git -C "$T3_MAIN" config user.email "fixture@example.invalid"
+printf 'base\n' > "$T3_MAIN/file.txt"
+git -C "$T3_MAIN" add file.txt
+git -C "$T3_MAIN" commit -q -m "base"
+
+git -C "$T3_MAIN" worktree add -q -b merged-clean "$T3_ROOT/merged-clean"
+git -C "$T3_MAIN" worktree add -q -b merged-dirty "$T3_ROOT/merged-dirty"
+printf 'dirty\n' > "$T3_ROOT/merged-dirty/untracked.txt"
+git -C "$T3_MAIN" worktree add -q -b unmerged-clean "$T3_ROOT/unmerged-clean"
+printf 'ahead\n' > "$T3_ROOT/unmerged-clean/ahead.txt"
+git -C "$T3_ROOT/unmerged-clean" add ahead.txt
+git -C "$T3_ROOT/unmerged-clean" commit -q -m "ahead"
+
+for wt in "$T3_ROOT/merged-clean" "$T3_ROOT/merged-dirty" "$T3_ROOT/unmerged-clean"; do
+  find "$wt" -exec touch -t 202001010000 {} +
+done
+reset_interlock
+RECLAIM_BUILD_ROOTS="$T3_ROOT" \
+RECLAIM_MERGED_WORKTREE_ROOTS="$T3_ROOT" \
+RECLAIM_MAIN_REPOS="$T3_MAIN" \
+MCP_WORKSPACES_DIR="$TEST_HOME/no-mcp" \
+RECLAIM_LOG="$LOG" \
+TEST_PATH="$QUIET_PATH" \
+  run_guarded "$ROOT/tools/reclaim-disk.sh" --days 1 --no-extras >"$TMP/t3-worktrees.log" 2>&1
+assert_missing "$T3_ROOT/merged-clean"
+assert_exists "$T3_ROOT/merged-dirty"
+assert_exists "$T3_ROOT/unmerged-clean"
 
 mkdir -p "$TEST_HOME/Library/Caches/org.swift.swiftpm/repository"
 set +e
@@ -325,7 +361,7 @@ set -e
 [ "$swiftpm_status" -ne 0 ] || fail "shared SwiftPM cache guard unexpectedly allowed deletion"
 assert_contains "$TMP/swiftpm.log" "Refusing unsafe cache deletion target"
 
-for unsafe in / "$TEST_HOME" relative-cache; do
+for unsafe in / "$TEST_HOME" "$TEST_HOME/.t3" "$TEST_HOME/.t3/worktrees" relative-cache; do
   set +e
   HOME="$TEST_HOME" \
   APPLE_BUILD_INTERLOCK_TESTING=1 \

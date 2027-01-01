@@ -106,11 +106,14 @@ profiles, memberships and supported sign-ins without resetting cloud data.
    For notarization export `PLOZZ_NOTARY_PROFILE` or use the team API key.
    Run `tools/build-mac-direct.sh arm64 --distribution` and repeat for
    `x86_64` as needed, serially. Keep the stapled images and signed feeds.
-2. Attach only missing DMGs and `.sha256` files. Verify public hashes, launch
-   and updates from the previous Direct release on both architectures.
-   Link the exact verified assets in the README, not `/releases/latest`.
-3. Before publishing feeds, confirm external Mac beta availability or live
-   Mac App Store availability for stable builds. Copy `arm64.xml` and
-   `x86_64.xml` unchanged to `docs/mac-updates/` on `main`. Compare public
-   feeds to the signed originals and check updates from Applications.
-   Keep the last working feeds on failure.
+2. `fastlane beta platform:macos` attaches both DMGs, `.sha256` files, and
+   signed `arm64.xml` / `x86_64.xml` feeds to the Mac GitHub prerelease.
+   For manual recovery attach only missing assets and link exact verified
+   assets in the README, not `/releases/latest`.
+3. [Store sync](../.github/workflows/app-store-releases.yml) runs
+   `tools/sync-mac-updates.py --apply` after release publication and hourly.
+   Once App Store Connect confirms external Mac beta availability, it verifies
+   the attached `arm64.xml` and `x86_64.xml` Ed25519 signatures and DMG
+   metadata, copies them unchanged to `docs/mac-updates/`, updates the README
+   links on `main`, and verifies the live raw feeds. Keep the last working
+   feeds on failure.
