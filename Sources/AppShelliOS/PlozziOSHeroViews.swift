@@ -484,7 +484,8 @@ struct PlozziOSHeroRequestButton: View {
             .overlay {
                 PlayResumeButtonLabel(
                     title: title, progress: nil, remainingText: nil, onLight: colorScheme == .light,
-                    spacing: 10, isPlaceholder: true, crossfadesPlaceholder: true
+                    spacing: 10, isPlaceholder: true, crossfadesPlaceholder: true,
+                    systemImage: "plus.circle"
                 )
             }
         }

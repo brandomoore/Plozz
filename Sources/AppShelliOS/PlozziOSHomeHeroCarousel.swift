@@ -462,6 +462,9 @@ struct PlozziOSHomeHeroCarousel: View {
         .task(id: heroSeasonRefreshKey) {
             await refreshVisibleHeroSeasonRequests()
         }
+        .task(id: "\(items.map(\.id).joined(separator: "|"))#\(appModel.seerService.hasRequestDestination)#\(scenePhase == .active)") {
+            await warmUpcomingHeroSeasonRequests()
+        }
         .task(id: items.map(\.id).joined(separator: "|")) {
             await schedules.loadCached(items)
         }
@@ -546,6 +549,25 @@ struct PlozziOSHomeHeroCarousel: View {
         } shouldContinue: {
             !seasonRefreshFailed(item)
                 && seasonRequestState(item)?.availability?.seasons.contains(where: \.isInFlight) == true
+        }
+    }
+
+    private func warmUpcomingHeroSeasonRequests() async {
+        guard scenePhase == .active,
+              appModel.seerService.hasRequestDestination,
+              let onRefreshSeasonRequests else { return }
+        for item in items {
+            guard !Task.isCancelled else { return }
+            guard item.id != currentItem?.id,
+                  item.kind == .series,
+                  seasonRequestState(item)?.availability == nil,
+                  !seasonRefreshFailed(item),
+                  TitleClassifier.isDiscoveryRouting(
+                      item,
+                      identitySources: appModel.identityIndex.identitySourcesProvider(item)
+                  ),
+                  appModel.seerService.hasRequestIdentity(for: item) else { continue }
+            _ = await onRefreshSeasonRequests(item)
         }
     }
 

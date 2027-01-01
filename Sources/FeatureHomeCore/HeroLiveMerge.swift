@@ -45,20 +45,38 @@ public enum HeroLiveMerge {
                 : Outcome(items: Array(showing.prefix(limit)))
         }
         var ordered = fresh
-        if let pinned = pinnedItemIDs.first(where: { id in
-            ordered.contains { $0.id == id || $0.stablePresentationID == id }
-        }), let index = ordered.firstIndex(where: {
-            $0.id == pinned || $0.stablePresentationID == pinned
-        }) {
-            ordered.insert(ordered.remove(at: index), at: 0)
-        } else if let pinnedItem = showing.first(where: { item in
-            pinnedItemIDs.contains(item.id) || pinnedItemIDs.contains(item.stablePresentationID)
-        }) {
-            let pinnedTokens = HeroDedupe.tokens(for: pinnedItem)
-            if let duplicate = ordered.firstIndex(where: { !HeroDedupe.tokens(for: $0).isDisjoint(with: pinnedTokens) }) {
-                ordered.insert(ordered.remove(at: duplicate), at: 0)
-            } else {
-                ordered.insert(pinnedItem, at: 0)
+        if !pinnedItemIDs.isEmpty {
+            let freshTokens = fresh.map { HeroDedupe.tokens(for: $0) }
+            var claimed = [Bool](repeating: false, count: fresh.count)
+            var kept: [MediaItem] = []
+            var keptTokens: [Set<String>] = []
+
+            for item in showing where pinnedItemIDs.contains(item.id) || pinnedItemIDs.contains(item.stablePresentationID) {
+                let tokens = HeroDedupe.tokens(for: item)
+                guard !keptTokens.contains(where: { !$0.isDisjoint(with: tokens) }) else { continue }
+                if let match = fresh.indices.first(where: { !claimed[$0] && !freshTokens[$0].isDisjoint(with: tokens) }) {
+                    claimed[match] = true
+                    kept.append(fresh[match])
+                    keptTokens.append(freshTokens[match])
+                } else {
+                    kept.append(item)
+                    keptTokens.append(tokens)
+                }
+            }
+
+            if !kept.isEmpty {
+                var remaining: [MediaItem] = []
+                for idx in fresh.indices where !claimed[idx] {
+                    guard !keptTokens.contains(where: { !$0.isDisjoint(with: freshTokens[idx]) }) else { continue }
+                    remaining.append(fresh[idx])
+                }
+                ordered = kept + remaining
+            } else if let pinned = pinnedItemIDs.first(where: { id in
+                ordered.contains { $0.id == id || $0.stablePresentationID == id }
+            }), let index = ordered.firstIndex(where: {
+                $0.id == pinned || $0.stablePresentationID == pinned
+            }) {
+                ordered.insert(ordered.remove(at: index), at: 0)
             }
         }
         let admitted = Array(ordered.prefix(limit))

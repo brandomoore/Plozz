@@ -675,6 +675,18 @@ final class HeroLiveMergeTests: XCTestCase {
                        "A pinned slide already visible on screen must not vanish when fresh hero items arrive.")
     }
 
+    func testFirstLiveCurationKeepsAllViewedSlidesInOrderAndAppendsFresh() {
+        let cached = [item("cached-a"), item("cached-b"), item("cached-c")]
+        let fresh = [item("fresh-a"), item("cached-b"), item("fresh-b")]
+
+        let replaced = HeroLiveMerge.replaceLaunchSnapshot(
+            showing: cached, fresh: fresh, limit: 4, pinnedItemIDs: ["cached-a", "cached-b"]
+        )
+
+        XCTAssertEqual(replaced.items.map(\.id), ["cached-a", "cached-b", "fresh-a", "fresh-b"],
+                       "All viewed launch slides must remain in their original order so slide 1 does not disappear after advancing to slide 2.")
+    }
+
     func testHeroResolutionCacheEntryRetainsValueAcrossIdentityIndexRevisionBump() {
         let scope = NSObject()
         let series = MediaItem(id: "show-1", title: "Signal", kind: .series, sourceAccountID: "acct-1")

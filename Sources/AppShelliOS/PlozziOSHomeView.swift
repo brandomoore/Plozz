@@ -1139,10 +1139,16 @@ struct PlozziOSHomeView: View {
 
     private func heroRequestReadiness(for item: MediaItem) -> PlozziOSHeroRequest.Readiness {
         if appModel.isOfflineMode || viewModel.rowFailures[.libraries] != nil { return .unavailable }
+        if item.kind == .series,
+           heroSeasonRequestContext == appModel.plozziOSSeasonRequestContextID,
+           heroSeasonRequestStates[heroSeasonRequestKey(for: item)]?.availability != nil {
+            return .ready
+        }
+        if item.kind == .movie, featuredStatusKey.isActive, completedStatusKey == featuredStatusKey {
+            return confirmedStatusIDs.contains(item.id) ? .ready : .unavailable
+        }
         guard viewModel.hasCompletedLiveLoad, heroCompletedLoadKey != nil else { return .checking }
         guard heroHasCompletedLiveCuration else { return .unavailable }
-        // Launch snapshots clear Seerr status to .unknown. Only a live reply
-        // distinguishes an untracked movie from a failed or pending lookup.
         guard item.kind == .movie, featuredStatusKey.isActive,
               heroItems.contains(where: { $0.id == item.id && $0.availability != nil }) else { return .ready }
         guard completedStatusKey == featuredStatusKey else { return .checking }
