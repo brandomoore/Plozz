@@ -466,6 +466,13 @@ SCENARIOS = {
             ("recovery", "PartialRecovery", "A delayed roster timeout and a late rate limit preserve verified matches."),
         )
     },
+    "trakt-history-unchanged": {
+        "suite": "network", "target": "TraktServiceTests",
+        "test": "TraktHistorySnapshotTests/testPerformanceUnchangedCompleteHistory",
+        "file": "Tests/TraktServiceTests/TraktHistorySnapshotTests.swift",
+        "description": "Revalidate 100,000 complete Trakt watches in memory with one activity GET and no simulated network delay.",
+        "counters": ["observations", "requests", "refreshMicros"],
+    },
     "trakt-history-recovery": {
         "suite": "network", "target": "TraktServiceTests",
         "test": "TraktHistorySnapshotTests/testPerformanceLargeHistoryRecovery",

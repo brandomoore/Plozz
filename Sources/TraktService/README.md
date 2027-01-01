@@ -26,6 +26,12 @@ The watched-title summary identifies titles to recheck, not individual
 plays. Trakt can return a headerless summary. If pagination is advertised
 but does not prove the summary fits one page, read the category instead.
 Refresh changed playback lists in full. There is no pause deletion cursor.
+On an unchanged read, reuse the validated in-memory snapshot only after
+checking live activity, the account, connection and cache generation.
+Bind write verification to the new read, never a cached access token.
+Retry at most one unreachable or transiently failed GET per history read.
+Do not retry a server error with `Retry-After`. Rate limits use their own
+cooldown. Never replay a mutation.
 
 History and playback pages require pagination headers, unique record IDs
 and stable activity timestamps. If filtered pages overlap or totals change,
@@ -44,7 +50,8 @@ This recovery is not for playback or export.
 If category totals still shift or disagree, tracker-only Home may display
 the two validated date ranges when they cover every known ID. Validate
 pause pagination and recheck activity and authorization before display.
-If individual records fail validation, Home can use the remaining observations.
+If individual records fail validation or have malformed fields, Home can
+use the remaining observations. Record IDs must still decode and be unique.
 Ignore a malformed ID only when the other IDs and the observation still
 validate. Report affected counts, not titles or IDs. Keep partial results
 in memory only, never replace a complete read with them, and require a

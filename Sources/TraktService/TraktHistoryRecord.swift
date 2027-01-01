@@ -4,6 +4,59 @@ import Foundation
 
 package enum TraktHistoryReadPolicy: Sendable {
     case complete, automatic, retry, reconcilePauses
+
+    func decodePage(_ data: Data) throws -> [TraktHistoryRecord] {
+        do { return try JSONDecoder.plozz.decode([TraktHistoryRecord].self, from: data) }
+        catch is DecodingError where self != .complete {
+            return try JSONDecoder.plozz.decode([DisplayRow].self, from: data).map(\.record)
+        }
+    }
+
+    private struct DisplayRow: Decodable {
+        let record: TraktHistoryRecord
+
+        init(from decoder: Decoder) throws {
+            if let valid = try? TraktHistoryRecord(from: decoder) {
+                record = valid
+                return
+            }
+            let row = try decoder.container(keyedBy: TraktHistoryRecord.CodingKeys.self)
+            func absent(_ key: TraktHistoryRecord.CodingKeys) throws -> Bool {
+                try !row.contains(key) || row.decodeNil(forKey: key)
+            }
+            let movie = try? row.decode(DisplayMedia.self, forKey: .movie)
+            let show = try? row.decode(DisplayMedia.self, forKey: .show)
+            let episode = try? row.decode(DisplayMedia.self, forKey: .episode)
+            record = TraktHistoryRecord(
+                id: try row.decode(Int.self, forKey: .id), type: try row.decode(String.self, forKey: .type),
+                movie: try absent(.episode) && absent(.show) ? movie.map { .init(ids: $0.ids) } : nil,
+                show: try absent(.movie) ? show.map { .init(ids: $0.ids) } : nil,
+                episode: episode.map { .init(season: $0.season, number: $0.number, ids: $0.ids) },
+                watchedAt: try? row.decode(String.self, forKey: .watchedAt),
+                action: try? row.decode(String.self, forKey: .action),
+                pausedAt: try? row.decode(String.self, forKey: .pausedAt),
+                progress: try? row.decode(Double.self, forKey: .progress), recovered: true
+            )
+        }
+    }
+
+    private struct DisplayMedia: Decodable {
+        let ids: TraktIDs
+        let season: Int?
+        let number: Int?
+        private enum Key: CodingKey { case ids, season, number, trakt, imdb, tmdb, tvdb }
+
+        init(from decoder: Decoder) throws {
+            let media = try decoder.container(keyedBy: Key.self)
+            let values = try media.nestedContainer(keyedBy: Key.self, forKey: .ids)
+            ids = TraktIDs(trakt: try? values.decode(Int.self, forKey: .trakt),
+                           imdb: try? values.decode(String.self, forKey: .imdb),
+                           tmdb: try? values.decode(Int.self, forKey: .tmdb),
+                           tvdb: try? values.decode(Int.self, forKey: .tvdb))
+            season = try? media.decode(Int.self, forKey: .season)
+            number = try? media.decode(Int.self, forKey: .number)
+        }
+    }
 }
 
 enum TraktHistoryDiagnostics {
@@ -35,11 +88,21 @@ final class TraktHistoryReadCooldown {
 
 @MainActor
 final class TraktHistoryReadAttempt {
-    let cooldown: TraktHistoryReadCooldown
-    private var retried = false
+    private let cooldown: TraktHistoryReadCooldown
+    private var retriedRateLimit = false
+    private var retriedTransient = false
     private var activity = 0, history = 0, playback = 0, summaries = 0
     init(cooldown: TraktHistoryReadCooldown) { self.cooldown = cooldown }
-    func recordGET(_ path: String) {
+    func retryTransient() async throws -> Bool {
+        guard !retriedTransient else { return false }
+        retriedTransient = true
+        HandoffDiagnostics.emit("TRAKT_HISTORY retry=transient")
+        try await waitForRetry(.milliseconds(250))
+        return true
+    }
+    func beginGET(_ path: String) throws {
+        try cooldown.requireReady()
+        try Task.checkCancellation()
         if path == "/sync/last_activities" { activity += 1 }
         else if path.hasPrefix("/users/me/history") { history += 1 }
         else if path.hasPrefix("/sync/playback") { playback += 1 }
@@ -58,24 +121,38 @@ final class TraktHistoryReadAttempt {
     func pause(after delay: TimeInterval?) async throws {
         let until = cooldown.block(seconds: delay)
         let remaining = until.timeIntervalSinceNow
-        guard !retried, delay != nil, remaining <= 15 else { throw AppError.rateLimited(retryAfter: remaining) }
-        retried = true
+        guard !retriedRateLimit, delay != nil, remaining <= 15 else { throw AppError.rateLimited(retryAfter: remaining) }
+        retriedRateLimit = true
         TrackerHistoryReadDetail.report?(.waiting(until: until))
-        try await Task.sleep(for: .seconds(max(0, remaining)))
+        defer { TrackerHistoryReadDetail.report?(nil) }
+        try await waitForRetry(.seconds(max(0, remaining)))
+    }
+    private func waitForRetry(_ delay: Duration) async throws {
+        try await Task.sleep(for: delay)
         try cooldown.requireReady()
-        TrackerHistoryReadDetail.report?(nil)
     }
 }
 
 extension TraktClient {
     func readPage(_ endpoint: Endpoint, validate: @Sendable () async throws -> Void) async throws -> (Data, HTTPURLResponse) {
-        guard let historyRead else { return try await http.sendRaw(endpoint, baseURL: config.apiBaseURL) }
+        guard let historyRead, endpoint.method == .get else { return try await http.sendRaw(endpoint, baseURL: config.apiBaseURL) }
         while true {
-            try await historyRead.cooldown.requireReady()
             try await validate()
-            try Task.checkCancellation()
-            await historyRead.recordGET(endpoint.path)
-            let result = try await http.sendRaw(endpoint, baseURL: config.apiBaseURL)
+            try await historyRead.beginGET(endpoint.path)
+            let result: (Data, HTTPURLResponse)
+            do {
+                result = try await http.sendRaw(endpoint, baseURL: config.apiBaseURL)
+            } catch AppError.serverUnreachable {
+                try await validate()
+                guard try await historyRead.retryTransient() else { throw AppError.serverUnreachable }
+                continue
+            }
+            if [500, 502, 503, 504].contains(result.1.statusCode),
+               result.1.value(forHTTPHeaderField: "Retry-After") == nil {
+                try await validate()
+                guard try await historyRead.retryTransient() else { return result }
+                continue
+            }
             guard result.1.statusCode == 429,
                   case .rateLimited(let delay) = oauthError(data: result.0, response: result.1) else { return result }
             HandoffDiagnostics.emit("TRAKT_HISTORY rate-limited")
@@ -85,7 +162,7 @@ extension TraktClient {
     }
 
     func verifyWatchRanges(
-        _ correction: TraktCorrectedWatchTotal, boundary: Date? = nil, accessToken: String,
+        _ correction: TraktCorrectedWatchTotal, boundary: Date? = nil, accessToken: String, policy: TraktHistoryReadPolicy,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> (records: [TraktHistoryRecord], complete: Bool) {
         var calendar = Calendar(identifier: .iso8601)
@@ -100,7 +177,8 @@ extension TraktClient {
         for (field, cutoff) in [("end_at", boundary), ("start_at", start)] {
             let records: [TraktHistoryRecord] = try await paginatedGET(
                 path: "/users/me/history", accessToken: accessToken, requiresCompleteEvidence: true,
-                query: [URLQueryItem(name: field, value: cutoff.formatted(.iso8601))], validateScope: validateScope
+                query: [URLQueryItem(name: field, value: cutoff.formatted(.iso8601))],
+                decodePage: policy.decodePage, validateScope: validateScope
             )
             for record in records {
                 guard let date = record.watchedAt.flatMap(Self.parseTimestamp),
@@ -125,7 +203,7 @@ extension TraktClient {
 
         do {
             if let confirmed = try await verifyWatchCategories(
-                correction, verified: verified, accessToken: accessToken, validateScope: validateScope
+                correction, verified: verified, accessToken: accessToken, policy: policy, validateScope: validateScope
             ) {
                 return (confirmed, true)
             }
@@ -140,6 +218,7 @@ extension TraktClient {
 
     private func verifyWatchCategories(
         _ correction: TraktCorrectedWatchTotal, verified: [Int: TraktHistoryRecord], accessToken: String,
+        policy: TraktHistoryReadPolicy,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> [TraktHistoryRecord]? {
         var partition: [Int: TraktHistoryRecord] = [:]
@@ -148,7 +227,7 @@ extension TraktClient {
             let records: [TraktHistoryRecord] = try await paginatedGET(
                 path: "/users/me/history/\(group.movies ? "movies" : "episodes")",
                 accessToken: accessToken, requiresCompleteEvidence: true,
-                reportFilteredPaginationChange: true, validateScope: validateScope
+                reportFilteredPaginationChange: true, decodePage: policy.decodePage, validateScope: validateScope
             )
             guard partition.count + records.count <= 100_000 else {
                 throw TraktHistoryDiagnostics.incomplete("watches", "category-limit")
@@ -183,6 +262,7 @@ struct TraktHistoryRecord: Codable, Equatable, Sendable {
     let action: String?
     let pausedAt: String?
     let progress: Double?
+    var recovered = false
 
     enum CodingKeys: String, CodingKey {
         case id, type, movie, show, episode, action, progress
@@ -191,7 +271,7 @@ struct TraktHistoryRecord: Codable, Equatable, Sendable {
     }
 
     func observation(playback: Bool, ignoringInvalidIDs: Bool = false) throws -> TrackerHistoryObservation {
-        guard id > 0 else { throw TrackerHistoryError.invalidObservation }
+        guard id > 0, !recovered || ignoringInvalidIDs else { throw TrackerHistoryError.invalidObservation }
         let fact: TrackerHistoryObservation.Fact
         if playback {
             guard let progress, let pausedAt, let date = TraktClient.parseTimestamp(pausedAt) else {

@@ -54,6 +54,7 @@ actor TraktHistoryCache {
     private let directory: URL?
     private var memoryScope: String?
     private var memory: [TraktHistoryGroup: Entry] = [:]
+    private var complete: (activity: TraktHistoryActivity, snapshot: TrackerHistorySnapshot)?
     private struct Display {
         let connection: String
         let activity: TraktHistoryActivity
@@ -73,6 +74,7 @@ actor TraktHistoryCache {
     func load(scope: String) -> [TraktHistoryGroup: Entry] {
         if memoryScope == scope { return memory }
         memoryScope = scope
+        complete = nil
         display = nil
         memory = [:]
         guard let directory else { return memory }
@@ -97,6 +99,16 @@ actor TraktHistoryCache {
         return memory
     }
 
+    func completeSnapshot(
+        scope: String, connection: String, activity: TraktHistoryActivity, generation: UInt64
+    ) throws -> TrackerHistorySnapshot? {
+        guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
+        guard memoryScope == scope else { throw TrackerHistoryError.scopeChanged }
+        guard let complete, complete.snapshot.connectionID == connection,
+              complete.activity.sameHistory(as: activity) else { return nil }
+        return complete.snapshot
+    }
+
     func displayObservations(
         scope: String, connection: String, activity: TraktHistoryActivity, generation: UInt64
     ) throws -> (observations: [TrackerHistoryObservation], pausesCurrent: Bool)? {
@@ -117,13 +129,15 @@ actor TraktHistoryCache {
         display = Display(connection: connection, activity: activity, observations: observations, expires: expires)
     }
 
-    func save(_ entries: [TraktHistoryGroup: Entry], scope: String, generation: UInt64) throws {
+    func save(_ entries: [TraktHistoryGroup: Entry], snapshot: TrackerHistorySnapshot,
+              activity: TraktHistoryActivity, scope: String, generation: UInt64) throws {
         guard entries.values.allSatisfy({ $0.invalidCount == 0 }) else { throw TrackerHistoryError.incompleteSnapshot }
         // A read started before removal must not repopulate an invalidated cache.
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
         if memoryScope == scope {
             display = nil
             memory.merge(entries) { _, new in new }
+            complete = (activity, snapshot)
         }
         guard let folder = directory?.appendingPathComponent(scope, isDirectory: true), !entries.isEmpty else { return }
         do {
@@ -142,6 +156,7 @@ actor TraktHistoryCache {
     func remove(scope: String, group: TraktHistoryGroup? = nil) {
         generation &+= 1
         if memoryScope == scope {
+            complete = nil
             display = nil
             if let group { memory[group] = nil }
             else { memoryScope = nil; memory = [:] }

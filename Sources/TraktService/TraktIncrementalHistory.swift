@@ -7,13 +7,13 @@ struct TraktFilteredPaginationChanged: Error {}
 extension TraktClient {
     func refreshedRecords(
         _ group: TraktHistoryGroup, prior: TraktHistoryCache.Entry?, revision: String, token: String,
-        validate: @escaping @Sendable () async throws -> Void
+        policy: TraktHistoryReadPolicy, validate: @escaping @Sendable () async throws -> Void
     ) async throws -> [TraktHistoryRecord] {
         let type = group.movies ? "movies" : "episodes"
         let path = group.playback ? "/sync/playback/\(type)" : "/users/me/history/\(type)"
         func category() async throws -> [TraktHistoryRecord] {
             try await paginatedGET(path: path, accessToken: token, requiresCompleteEvidence: true,
-                                   reportFilteredPaginationChange: true, validateScope: validate)
+                                   reportFilteredPaginationChange: true, decodePage: policy.decodePage, validateScope: validate)
         }
         // Trakt exposes no playback deletion cursor, so a watch-date window cannot
         // establish removals or capture backdated plays.
@@ -50,7 +50,8 @@ extension TraktClient {
         for (id, plays) in changed {
             let records: [TraktHistoryRecord] = try await paginatedGET(
                 path: "/users/me/history/\(group.movies ? "movies" : "shows")/\(id)", accessToken: token,
-                requiresCompleteEvidence: true, reportFilteredPaginationChange: true, validateScope: validate
+                requiresCompleteEvidence: true, reportFilteredPaginationChange: true,
+                decodePage: policy.decodePage, validateScope: validate
             )
             guard records.count == plays, records.allSatisfy({
                 $0.type == group.type && (group.movies ? $0.movie?.ids.trakt : $0.show?.ids.trakt) == id
