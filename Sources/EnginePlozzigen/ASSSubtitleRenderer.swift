@@ -192,6 +192,15 @@ actor ASSSubtitleRasterizer {
         let track: UnsafeMutablePointer<ASS_Track>
         let size: CGSize
         var regionLayout = ASSSubtitleRegionLayout()
+        private struct ScrollMask: Hashable {
+            let serial: UInt64
+            let type: UInt32
+            let color: UInt32
+            let x, y, height: Int32
+            let row: Int32
+        }
+        private var scrollImages: [[ScrollMask]: CGImage] = [:]
+        private var scrollBytes = 0
 
         init(document: ASSSubtitleDocument) throws {
             guard document.size.width > 0, document.size.height > 0,
@@ -268,31 +277,83 @@ actor ASSSubtitleRasterizer {
             let canvas = CGRect(origin: .zero, size: size)
             var layers: [ASS_Image] = []
             var rectangles: [CGRect] = []
+            var masks: [ScrollMask] = []
             var pointer = first
             while let image = pointer?.pointee {
                 if image.w > 0, image.h > 0 {
                     let bounds = CGRect(x: Int(image.dst_x), y: Int(image.dst_y),
                                         width: Int(image.w), height: Int(image.h)).intersection(canvas)
                     if !bounds.isNull, !bounds.isEmpty {
-                        layers.append(image)
+                        var full = ASS_Image()
+                        var row: Int32 = 0
+                        let serial = plozz_ass_scroll_mask(renderer, pointer, &full, &row)
+                        if serial != 0 {
+                            masks.append(.init(serial: serial, type: image.type, color: image.color,
+                                               x: full.dst_x - (layers.first?.dst_x ?? full.dst_x),
+                                               y: image.dst_y, height: image.h, row: row))
+                        }
+                        layers.append(serial != 0 ? full : image)
                         rectangles.append(bounds)
                     }
                 }
                 pointer = image.next
             }
-            return try regionLayout.regions(for: rectangles, canvas: size).map {
-                try composite(layers, clippedBounds: rectangles, region: $0)
+            let regions = regionLayout.regions(for: rectangles, canvas: size)
+            if masks.isEmpty, !scrollImages.isEmpty {
+                scrollImages.removeAll()
+                scrollBytes = 0
+            }
+            return try regions.map { region in
+                let bounds = region.bounds.integral
+                let image: CGImage
+                if regions.count == 1, masks.count == layers.count {
+                    image = try scrollImage(layers, masks: masks, visible: bounds)
+                } else {
+                    image = try composite(layers, clippedBounds: rectangles, region: region)
+                }
+                return SubtitleImage(cgImage: image,
+                                     normalizedRect: CGRect(x: bounds.minX / size.width, y: bounds.minY / size.height,
+                                                            width: bounds.width / size.width, height: bounds.height / size.height),
+                                     canvasSize: size, controlAvoidance: region.avoidance)
             }
         }
 
+        private func scrollImage(_ layers: [ASS_Image], masks: [ScrollMask], visible: CGRect) throws -> CGImage {
+            let rects = layers.map { CGRect(x: Int($0.dst_x), y: Int($0.dst_y), width: Int($0.w), height: Int($0.h)) }
+            let full = rects.reduce(CGRect.null) { $0.union($1) }
+            let indices = Array(layers.indices)
+            if full.width > size.width || full.width * full.height > 2_073_600 {
+                return try composite(layers, clippedBounds: rects.map { $0.intersection(visible) },
+                                     region: .init(indices: indices, bounds: visible, avoidance: .fixed))
+            }
+            let image: CGImage
+            if let cached = scrollImages[masks] {
+                image = cached
+            } else {
+                image = try composite(layers, clippedBounds: rects,
+                                      region: .init(indices: indices, bounds: full, avoidance: .fixed))
+                let bytes = image.bytesPerRow * image.height
+                if scrollImages.count >= 8 || scrollBytes + bytes > 16 * 1_024 * 1_024 {
+                    scrollImages.removeAll()
+                    scrollBytes = 0
+                }
+                scrollImages[masks] = image
+                scrollBytes += bytes
+            }
+            guard let crop = image.cropping(to: visible.offsetBy(dx: -full.minX, dy: -full.minY)) else {
+                throw ASSSubtitleRenderError.invalidBitmap
+            }
+            return crop
+        }
+
         private func composite(_ layers: [ASS_Image], clippedBounds: [CGRect],
-                               region: ASSSubtitleRegionLayout.Region) throws -> SubtitleImage {
+                               region: ASSSubtitleRegionLayout.Region) throws -> CGImage {
             let bounds = region.bounds.integral
             guard let context = CGContext(
                 data: nil, width: Int(bounds.width), height: Int(bounds.height),
                 bitsPerComponent: 8, bytesPerRow: Int(bounds.width) * 4,
                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
             ), let output = context.data?.assumingMemoryBound(to: UInt8.self) else {
                 throw ASSSubtitleRenderError.allocation
             }
@@ -312,14 +373,11 @@ actor ASSSubtitleRasterizer {
                 plozz_ass_blend_bitmap(
                     output.advanced(by: outputOffset), stride,
                     bitmap.advanced(by: maskOffset), Int(image.stride),
-                    Int(clipped.width), Int(clipped.height), image.color
+                    Int(clipped.width), Int(clipped.height), image.color.byteSwapped << 8 | (image.color & 255)
                 )
             }
             guard let image = context.makeImage() else { throw ASSSubtitleRenderError.allocation }
-            return SubtitleImage(cgImage: image,
-                                 normalizedRect: CGRect(x: bounds.minX / size.width, y: bounds.minY / size.height,
-                                                        width: bounds.width / size.width, height: bounds.height / size.height),
-                                 canvasSize: size, controlAvoidance: region.avoidance)
+            return image
         }
     }
 }

@@ -32,6 +32,7 @@ typedef uint64_t ass_hashcode;
 
 typedef struct {
     Bitmap bm, bm_o, bm_s;
+    uint64_t serial;
 } CompositeHashValue;
 
 typedef struct {

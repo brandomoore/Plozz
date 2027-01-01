@@ -41,8 +41,12 @@ static inline uint8x8_t rounded255(uint16x8_t sum) {
     return vraddhn_u16(sum, vrshrq_n_u16(sum, 8));
 }
 
-static inline uint8x8_t over(uint8x8_t dst, uint8x8_t inverse, uint8x8_t alpha, uint8_t src) {
-    return rounded255(vmlal_u8(vmull_u8(dst, inverse), alpha, vdup_n_u8(src)));
+static inline uint8x16_t over(uint8x16_t dst, uint8x16_t inverse, uint8x16_t alpha, uint8_t src) {
+    uint8x16_t color = vdupq_n_u8(src);
+    uint16x8_t lo = vmull_u8(vget_low_u8(dst), vget_low_u8(inverse));
+    uint16x8_t hi = vmull_high_u8(dst, inverse);
+    return vcombine_u8(rounded255(vmlal_u8(lo, vget_low_u8(alpha), vget_low_u8(color))),
+                       rounded255(vmlal_high_u8(hi, alpha, color)));
 }
 #endif
 
@@ -62,18 +66,21 @@ void plozz_ass_blend_bitmap(uint8_t *output, size_t output_stride,
         const uint8_t *coverage = mask + y * mask_stride;
         size_t x = 0;
 #if defined(__aarch64__)
-        for (; width - x >= 8; x += 8) {
-            uint8x8_t a = vld1_u8(coverage + x);
+        for (; width - x >= 16; x += 16) {
+            uint8x16_t a = vld1q_u8(coverage + x);
             // Transparent padding and blur margins do not need a destination read or write.
-            if (!vget_lane_u64(vreinterpret_u64_u8(a), 0)) continue;
-            if (opacity != 255) a = rounded255(vmull_u8(a, vdup_n_u8(opacity)));
-            uint8x8_t inv = vmvn_u8(a);
-            uint8x8x4_t dst = vld4_u8(pixel + 4*x);
+            if (!vmaxvq_u8(a)) continue;
+            if (opacity != 255) {
+                a = vcombine_u8(rounded255(vmull_u8(vget_low_u8(a), vdup_n_u8(opacity))),
+                                rounded255(vmull_high_u8(a, vdupq_n_u8(opacity))));
+            }
+            uint8x16_t inv = vmvnq_u8(a);
+            uint8x16x4_t dst = vld4q_u8(pixel + 4*x);
             dst.val[0] = over(dst.val[0], inv, a, red);
             dst.val[1] = over(dst.val[1], inv, a, green);
             dst.val[2] = over(dst.val[2], inv, a, blue);
-            dst.val[3] = vadd_u8(a, rounded255(vmull_u8(dst.val[3], inv)));
-            vst4_u8(pixel + 4*x, dst);
+            dst.val[3] = over(dst.val[3], inv, a, 255);
+            vst4q_u8(pixel + 4*x, dst);
         }
 #endif
         for (; x < width; x++) {

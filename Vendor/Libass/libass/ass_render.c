@@ -23,6 +23,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 
 #ifdef CONFIG_UNIBREAK
 #include <linebreak.h>
@@ -34,8 +35,10 @@
 #include "ass_parse.h"
 #include "ass_priv.h"
 #include "ass_shaper.h"
+#include "../include/PlozzASSBlend.h"
 
 #define MAX_GLYPHS_INITIAL 1024
+#define MAX_SCROLL_GLYPHS 4096
 #define MAX_LINES_INITIAL 64
 #define MAX_BITMAPS_INITIAL 16
 #define MAX_SUB_BITMAPS_INITIAL 64
@@ -172,11 +175,21 @@ fail:
     return NULL;
 }
 
+static void clear_scroll(ScrollLayout *layout)
+{
+    for (int i = 0; i < layout->count; i++)
+        ass_cache_dec_ref(layout->glyphs[i].outline);
+    free(layout->glyphs);
+    layout->glyphs = NULL;
+    layout->count = 0;
+}
+
 void ass_renderer_done(ASS_Renderer *render_priv)
 {
     if (!render_priv)
         return;
 
+    clear_scroll(&render_priv->scroll);
     ass_frame_unref(render_priv->images_root);
     ass_frame_unref(render_priv->prev_images_root);
 
@@ -2095,6 +2108,13 @@ static bool parse_events(RenderContext *state, ASS_Event *event)
             // Raise maximum number of glyphs
             int new_max = 2 * FFMIN(FFMAX(text_info->max_glyphs, text_info->length / 2 + 1),
                                     INT_MAX / 2);
+            // Avoid repeatedly moving large glyph arrays for uninterrupted text.
+            if (text_info->max_glyphs == MAX_GLYPHS_INITIAL) {
+                int remaining = 0;
+                for (char *s = p; *s && *s != '{' && *s != '\\' && remaining < 262144; ++s)
+                    remaining += (*s & 0xC0) != 0x80;
+                new_max = FFMAX(new_max, text_info->length + 1 + remaining);
+            }
             if (text_info->length >= new_max)
                 goto fail;
             if (!ASS_REALLOC_ARRAY(text_info->glyphs, new_max) ||
@@ -2646,6 +2666,7 @@ size_t ass_composite_construct(void *key, void *value, void *priv)
     CompositeHashKey *k = key;
     CompositeHashValue *v = value;
     memset(v, 0, sizeof(*v));
+    v->serial = ++render_priv->composite_serial;
 
     ASS_Rect rect, rect_o;
     rectangle_reset(&rect);
@@ -2789,33 +2810,95 @@ static void add_background(RenderContext *state, EventImages *event_images)
     }
 }
 
-/**
- * \brief Main ass rendering function, glues everything together
- * \param event event to render
- * \param event_images struct containing resulting images, will also be initialized
- * Process event, appending resulting ASS_Image's to images_root.
- */
-static bool
-ass_render_event(RenderContext *state, ASS_Event *event,
-                 EventImages *event_images)
+static ASS_RenderPriv *get_render_priv(ASS_Renderer *render_priv, ASS_Event *event);
+
+// Only a single move override: the rest of the event must be plain text.
+static char *scroll_tag(ASS_Event *event)
+{
+    if (*event->Text != '{' || (event->Effect && *event->Effect))
+        return NULL;
+    char *tag = event->Text + 1;
+    skip_spaces(&tag);
+    if (strncmp(tag, "\\move(", 6))
+        return NULL;
+    char *end = strchr(tag, '}');
+    if (!end || strchr(tag + 1, '\\') || strchr(end + 1, '{'))
+        return NULL;
+    return end;
+}
+
+// Skip only whole runs well outside the vertical clip. Keep padding for
+// stroke, shadow, subpixel rounding and the rasterizer's tile expansion.
+static void remember_scroll(RenderContext *state, ASS_DRect bbox, double device_y)
+{
+    ASS_Renderer *renderer = state->renderer;
+    TextInfo *text = &state->text_info;
+    char *end = scroll_tag(state->event);
+    if (!end || state->border_style != 1 || state->frz || state->blur || state->be)
+        return;
+    double padding = (2 << renderer->engine.tile_order) +
+        (2 * fabs(state->border_y) + fabs(state->shadow_y)) * state->border_scale_y;
+    int first = text->length, last = 0, run = 0;
+    for (int i = 0; i < text->length; i++) {
+        GlyphInfo *g = &text->glyphs[i];
+        if (g->next) return;
+        if (g->starts_new_run) run = i;
+        if (g->skip || !g->outline) continue;
+        double y = device_y + d6_to_double(g->pos.y);
+        if (y + d6_to_double(g->bbox.y_max) < -padding ||
+            y + d6_to_double(g->bbox.y_min) > renderer->height + padding)
+            continue;
+        first = FFMIN(first, run);
+        last = i + 1;
+    }
+    while (last < text->length && !text->glyphs[last].starts_new_run)
+        last++;
+    if (last <= first || last - first > MAX_SCROLL_GLYPHS)
+        return;
+    ASS_RenderPriv *priv = get_render_priv(renderer, state->event);
+    if (!priv) return;
+    ScrollLayout *layout = &renderer->scroll;
+    clear_scroll(layout);
+    layout->glyphs = ass_realloc_array(NULL, last - first, sizeof(GlyphInfo));
+    if (!layout->glyphs) return;
+    layout->count = last - first;
+    memcpy(layout->glyphs, text->glyphs + first, layout->count * sizeof(GlyphInfo));
+    for (int i = 0; i < layout->count; i++)
+        ass_cache_inc_ref(layout->glyphs[i].outline);
+    text->length = layout->count;
+    memcpy(text->glyphs, layout->glyphs, layout->count * sizeof(GlyphInfo));
+    layout->y = state->pos_y;
+    layout->asc = text->lines[0].asc;
+    layout->bbox = bbox;
+    static _Atomic uint64_t next_serial;
+    priv->scroll_serial = layout->serial = atomic_fetch_add_explicit(&next_serial, 1, memory_order_relaxed) + 1;
+}
+
+static bool layout_event(RenderContext *state, ASS_Event *event, ASS_DRect *bbox)
 {
     ASS_Renderer *render_priv = state->renderer;
-    if (event->Style >= render_priv->track->n_styles) {
-        ass_msg(render_priv->library, MSGL_WARN, "No style found");
-        return false;
+    TextInfo *text_info = &state->text_info;
+    ScrollLayout *layout = &render_priv->scroll;
+    if (layout->count && event->render_priv &&
+        event->render_priv->render_id == render_priv->render_id &&
+        event->render_priv->scroll_serial == layout->serial) {
+        char *end = strchr(event->Text, '}');
+        if (end)
+            ass_parse_tags(state, event->Text, end, 1., false);
+        if (state->evt_type == EVENT_POSITIONED && state->pos_y == layout->y) {
+            memcpy(text_info->glyphs, layout->glyphs, layout->count * sizeof(GlyphInfo));
+            text_info->length = layout->count;
+            text_info->lines[0].asc = layout->asc;
+            text_info->height = layout->bbox.y_max - layout->bbox.y_min;
+            *bbox = layout->bbox;
+            return true;
+        }
+        init_render_context(state, event);
     }
-    if (!event->Text) {
-        ass_msg(render_priv->library, MSGL_WARN, "Empty event");
-        return false;
-    }
-
-    free_render_context(state);
-    init_render_context(state, event);
 
     if (!parse_events(state, event))
         return false;
 
-    TextInfo *text_info = &state->text_info;
     if (text_info->length == 0) {
         // no valid symbols in the event; this can be smth like {comment}
         free_render_context(state);
@@ -2839,14 +2922,10 @@ ass_render_event(RenderContext *state, ASS_Event *event,
 
     preliminary_layout(state);
 
-    int valign = state->alignment & 12;
-
     int MarginL =
         (event->MarginL) ? event->MarginL : state->style->MarginL;
     int MarginR =
         (event->MarginR) ? event->MarginR : state->style->MarginR;
-    int MarginV =
-        (event->MarginV) ? event->MarginV : state->style->MarginV;
 
     // calculate max length of a line
     double max_text_width =
@@ -2864,10 +2943,35 @@ ass_render_event(RenderContext *state, ASS_Event *event,
     align_lines(state, max_text_width);
 
     // determine text bounding box
-    ASS_DRect bbox;
-    compute_string_bbox(text_info, &bbox);
+    compute_string_bbox(text_info, bbox);
 
     apply_baseline_shear(state);
+    return true;
+}
+
+static bool
+ass_render_event(RenderContext *state, ASS_Event *event,
+                 EventImages *event_images)
+{
+    ASS_Renderer *render_priv = state->renderer;
+    if (event->Style >= render_priv->track->n_styles) {
+        ass_msg(render_priv->library, MSGL_WARN, "No style found");
+        return false;
+    }
+    if (!event->Text) {
+        ass_msg(render_priv->library, MSGL_WARN, "Empty event");
+        return false;
+    }
+
+    free_render_context(state);
+    init_render_context(state, event);
+    ASS_DRect bbox;
+    if (!layout_event(state, event, &bbox))
+        return false;
+    TextInfo *text_info = &state->text_info;
+    int valign = state->alignment & 12;
+    int MarginL = event->MarginL ? event->MarginL : state->style->MarginL;
+    int MarginV = event->MarginV ? event->MarginV : state->style->MarginV;
 
     // determine device coordinates for text
     double device_x = 0;
@@ -2986,6 +3090,8 @@ ass_render_event(RenderContext *state, ASS_Event *event,
         state->clip_y1 = FFMIN(state->clip_y1, y1);
     }
 
+    if (text_info->length > MAX_SCROLL_GLYPHS && state->evt_type == EVENT_POSITIONED)
+        remember_scroll(state, bbox, device_y);
     calculate_rotation_params(state, &bbox, device_x, device_y);
 
     render_and_combine_glyphs(state, device_x, device_y);
@@ -3394,6 +3500,13 @@ ASS_Image *ass_render_frame(ASS_Renderer *priv, ASS_Track *track,
         }
     }
 
+    if (!cnt && priv->scroll.count)
+        clear_scroll(&priv->scroll);
+    priv->scroll.isolated = cnt == 1 && priv->scroll.count &&
+        priv->eimg[0].event->render_priv &&
+        priv->eimg[0].event->render_priv->render_id == priv->render_id &&
+        priv->eimg[0].event->render_priv->scroll_serial == priv->scroll.serial;
+
     // sort by layer
     if (cnt > 0)
         qsort(priv->eimg, cnt, sizeof(EventImages), cmp_event_layer);
@@ -3440,6 +3553,30 @@ ASS_Image *ass_render_frame(ASS_Renderer *priv, ASS_Track *track,
         ass_prune_events(track, now - track->parser_priv->prune_delay);
 
     return priv->images_root;
+}
+
+// Recover the horizontal extent of a plain scroll before screen clipping.
+// Cache keys use the lifetime of the composite, never a recyclable pointer.
+uint64_t plozz_ass_scroll_mask(const ASS_Renderer *renderer, const ASS_Image *src,
+                               ASS_Image *unclipped, int *row)
+{
+    if (!renderer->scroll.isolated)
+        return 0;
+    const CompositeHashValue *value = ((const ASS_ImagePriv *)src)->source;
+    if (!value)
+        return 0;
+    const Bitmap *mask = src->type == IMAGE_TYPE_SHADOW ? &value->bm_s :
+                         src->type == IMAGE_TYPE_OUTLINE ? &value->bm_o : &value->bm;
+    if (!mask->buffer || mask->w > renderer->width || mask->stride < mask->w)
+        return 0;
+    ptrdiff_t offset = src->bitmap - mask->buffer;
+    ptrdiff_t left = offset % mask->stride;
+    *row = (int)(offset / mask->stride);
+    *unclipped = *src;
+    unclipped->bitmap -= left;
+    unclipped->dst_x -= left;
+    unclipped->w = mask->w;
+    return value->serial;
 }
 
 /**

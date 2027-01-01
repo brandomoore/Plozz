@@ -299,6 +299,42 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         }
     }
 
+    func testPerformanceASSLongText() async throws {
+        try PerformanceProbe.requireEnabled()
+        guard let path = ProcessInfo.processInfo.environment["PLOZZ_ASS_LONG_TEXT"] else {
+            throw XCTSkip("Select subtitle-ass-long-text in the performance lab.")
+        }
+        let source = try String(contentsOfFile: path, encoding: .utf8)
+        let split = try XCTUnwrap(source.range(of: "Dialogue: 0,0:00:00.00,0:00:05.00,"))
+        let document = ASSSubtitleDocument(identity: "long-text", header: String(source[..<split.lowerBound]),
+                                           fonts: [], size: CGSize(width: 1920, height: 1080))
+        let packet = "0,0," + source[split.upperBound...].trimmingCharacters(in: .newlines)
+        let events = [ASSSubtitleEvent(packet: packet, start: 0, end: 5)]
+        let layout = SubtitleOverlayGeometry.BitmapLayout(style: .default, videoRect: nil, activePictureRect: nil,
+                                                         sourceAspectRatio: nil, controls: [])
+        try await PerformanceProbe.measure(self, scenario: "subtitle-ass-long-text") {
+            let renderer = ASSSubtitleRasterizer()
+            let canvas = SubtitleSampleCanvas()
+            var samples: [Double] = []
+            var pixels = 0
+            for picture in 0...300 {
+                let time = Double(picture) / 60
+                let frame = try await renderer.render(document: document, events: events, time: time,
+                                                      snapshotRevision: 1, needsBoundary: false)
+                XCTAssertTrue(frame.changed)
+                XCTAssertEqual(frame.images.isEmpty, picture == 300)
+                samples.append(frame.renderSeconds)
+                for image in frame.images { pixels += image.cgImage.width * image.cgImage.height }
+                let rects = layout.frames(for: frame.images, in: CGRect(origin: .zero, size: document.size))
+                let sample = try await canvas.makeSample(images: frame.images, rects: rects,
+                                                         size: document.size, scale: 1, time: time)
+                XCTAssertEqual(sample.presentationTimeStamp.seconds, time, accuracy: 0.000001)
+            }
+            return ["changes": samples.count, "rasterPixels": pixels, "firstMicroseconds": Int(samples[0] * 1e6),
+                    "rasterP95Microseconds": Int(samples.sorted()[285] * 1e6)]
+        }
+    }
+
     func testLocalASSAnimationFrameBudget() async throws {
         guard let path = ProcessInfo.processInfo.environment["PLOZZ_ASS_ANIMATION_REPRO"] else {
             throw XCTSkip("Requires the explicitly supplied private ASS animation fixture.")

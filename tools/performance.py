@@ -210,6 +210,13 @@ SCENARIOS = {
         }
         for kind in ("static", "moving")
     },
+    "subtitle-ass-long-text": {
+        "suite": "ui", "explicitOnly": True,
+        "test": "NativeSubtitlePresentationTests/testPerformanceASSLongText",
+        "file": "Tests/SubtitlePresentationSupport/NativeSubtitlePresentationTests.swift",
+        "description": "JASSUB long-text.ass, complete 5-second 1080p60 scroll and clear, including cold layout and timed samples.",
+        "counters": ["changes", "rasterPixels", "firstMicroseconds", "rasterP95Microseconds"],
+    },
     "disc-java-flush": {
         "suite": "ui",
         "test": "DiscGraphicsHostedTests/testPerformanceJavaRepeatedFlushes",
@@ -1393,6 +1400,14 @@ class Lane:
         if hosted:
             source = project / "xcshareddata/xcschemes" / f"{target}.xcscheme"
             tree = configure_scheme(ET.parse(source))
+            if "subtitle-ass-long-text" in names:
+                fixture = self.root / ".build/ass-online/long-text.ass"
+                if not fixture.is_file() or hashlib.sha256(fixture.read_bytes()).hexdigest() != (
+                    "f571757b034631035f609cf06cb3d19540932447c014df279cd8e7d108931efb"
+                ):
+                    raise Failure("Missing or changed JASSUB long-text.ass; see docs/performance-lab.md.")
+                ET.SubElement(tree.getroot().find("TestAction/EnvironmentVariables"), "EnvironmentVariable",
+                              key="PLOZZ_ASS_LONG_TEXT", value=str(fixture), isEnabled="YES")
             scheme = source.with_name(scheme_name + ".xcscheme")
         else:
             targets = {SCENARIOS[name]["target"] for name in names}

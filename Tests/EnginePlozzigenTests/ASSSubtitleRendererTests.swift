@@ -216,6 +216,32 @@ final class ASSSubtitleRendererTests: XCTestCase {
         }
     }
 
+    func testLongScrollMatchesFullLayoutThroughClippingAndDirectionChanges() async throws {
+        func pixels(_ image: CGImage) throws -> Data {
+            let context = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return Data(bytes: try XCTUnwrap(context.data), count: image.height * context.bytesPerRow)
+        }
+        let text = String(repeating: "A long line of wrapped text with descenders. ", count: 300)
+        for move in [#" \move(-90,210,730,210,100,900)"#, #"\move(600,300,0,40)"#] {
+            let renderer = ASSSubtitleRasterizer(), reference = ASSSubtitleRasterizer()
+            let packet = "0,0,Default,,0,0,0,,{\(move)}"
+            let moving = [ASSSubtitleEvent(packet: packet + text, start: 0, end: 1)]
+            let full = [ASSSubtitleEvent(packet: packet + "{comment}" + text, start: 0, end: 1)]
+            for time in [0.0, 0.134, 0.499, 0.815, 0.765, 0.2, 1] {
+                let actual = try await renderer.render(document: document(), events: moving, time: time)
+                let expected = try await reference.render(document: document(), events: full, time: time)
+                XCTAssertEqual(actual.changed, expected.changed)
+                XCTAssertEqual(actual.images.map(\.normalizedRect), expected.images.map(\.normalizedRect))
+                for (a, b) in zip(actual.images, expected.images) {
+                    XCTAssertEqual(try pixels(a.cgImage), try pixels(b.cgImage), "Different pixels at \(time)")
+                }
+            }
+        }
+    }
+
     func testAuthoredSignsStartAndEndAtTheirMillisecondBoundaries() async throws {
         let renderer = ASSSubtitleRasterizer()
         let events = (0..<12).map { index in
