@@ -13,20 +13,14 @@ public final class CommunityInsights {
         case video, music, downloads, live, trackers, dual, direct, transcode, hevc, h264
         case plex, jellyfin, emby, silo, subsonic, mediaShare, iptv
         case smb, webDAV, nfs, sftp, ftp
-        case navPinned, navSidebar, navTopBar
-        case themeSystem, themeLight, themeDark, themeBlack
-        case heroCarousel, heroFollowsFocus, heroShowcase, heroOff
-        case cardsFramed, cardsBorderless
-        case livePreviewBehind, livePreviewCorner, livePreviewOff
-        case circadian, spoilers, themeMusic
     }
 
     private struct Period: Codable {
         var start: Int
-        var seen: Set<Metric> = []
-        var sent: Set<Metric> = []
+        var seen: Set<String> = []
+        var sent: Set<String> = []
 
-        var unsent: [String] { seen.subtracting(sent).map(\.rawValue).sorted() }
+        var unsent: [String] { seen.subtracting(sent).sorted() }
 
         mutating func roll(to current: Int) {
             if start != current { self = Period(start: current) }
@@ -41,6 +35,18 @@ public final class CommunityInsights {
         let platform: String
         var week: Period
         var month: Period
+    }
+
+    public struct Profile {
+        let defaults: UserDefaults
+        let namespace: String?
+        let downloads: [CommunityInsightsSetting]
+
+        public init(defaults: UserDefaults, namespace: String?, downloads: [CommunityInsightsSetting] = []) {
+            self.defaults = defaults
+            self.namespace = namespace
+            self.downloads = downloads
+        }
     }
 
     struct Report: Codable, Equatable {
@@ -68,7 +74,7 @@ public final class CommunityInsights {
     private let observeLifecycle: Bool
     private static let key = "community.active"
     private static let legacyKey = "community.weekly"
-    private var activeProfile: (() -> (defaults: UserDefaults, namespace: String?)?)?
+    private var activeProfile: (() -> Profile?)?
     private var upload: URLSessionDataTask?
     private var inFlight = false
     private var observers: [NSObjectProtocol] = []
@@ -144,16 +150,26 @@ public final class CommunityInsights {
         observers.removeAll()
     }
 
-    private var platform: String {
+    static var device: CommunityInsightsSetting.Devices {
         #if os(macOS)
-        "mac"
+        .mac
         #elseif os(tvOS)
-        "tv"
+        .tv
         #elseif os(iOS)
-        UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone
         #else
-        "unsupported"
+        []
         #endif
+    }
+
+    private var platform: String {
+        switch Self.device {
+        case .mac: "mac"
+        case .tv: "tv"
+        case .tablet: "ipad"
+        case .phone: "iphone"
+        default: "unsupported"
+        }
     }
 
     private func stored(now: Date) -> Ledger? {
@@ -178,9 +194,9 @@ public final class CommunityInsights {
               let legacy = try? JSONDecoder().decode(Legacy.self, from: data),
               legacy.platform == platform else { return nil }
         var week = Period(start: legacy.week)
-        week.seen = Set(legacy.counts.keys.compactMap(Metric.init)).union([.open])
-        week.sent = Set((legacy.sent ?? [:]).keys.compactMap(Metric.init))
-        if legacy.announced == true { week.sent.insert(.open) }
+        week.seen = Set(legacy.counts.keys).union([Metric.open.rawValue])
+        week.sent = Set((legacy.sent ?? [:]).keys)
+        if legacy.announced == true { week.sent.insert(Metric.open.rawValue) }
         return Ledger(platform: platform, week: week, month: Period(start: Self.month(of: now)))
     }
 
@@ -188,8 +204,8 @@ public final class CommunityInsights {
         guard let ledger = stored(now: Date()) else { return nil }
         let report = Report(
             platform: ledger.platform,
-            week: ledger.week.start, weekly: ledger.week.seen.map(\.rawValue).sorted(),
-            month: ledger.month.start, monthly: ledger.month.seen.map(\.rawValue).sorted()
+            week: ledger.week.start, weekly: ledger.week.seen.sorted(),
+            month: ledger.month.start, monthly: ledger.month.seen.sorted()
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -228,71 +244,37 @@ public final class CommunityInsights {
     }
 
     /// The active profile's settings are read on leaving Plozz, since opening it can show the profile picker.
-    public func observeSettings(of profile: @escaping () -> (defaults: UserDefaults, namespace: String?)?) {
+    public func observeSettings(of profile: @escaping () -> Profile?) {
         activeProfile = profile
     }
 
     func open(now: Date = Date()) {
-        record([.open], now: now)
+        record(.open, now: now)
     }
 
     func leave(now: Date = Date()) {
-        record([.open], now: now)
-        if let profile = activeProfile?() {
-            let watchedLive = stored(now: now)?.week.seen.contains(.live) == true
-            record(settings(in: profile, watchedLive: watchedLive), now: now)
+        record(.open, now: now)
+        if authorized, let profile = activeProfile?() {
+            let watchedLiveTV = stored(now: now)?.month.seen.contains(Metric.live.rawValue) == true
+            var iconName: String?
+            #if canImport(UIKit)
+            if observeLifecycle { iconName = UIApplication.shared.alternateIconName }
+            #endif
+            let settings = CommunityInsightsSetting.all(
+                defaults: profile.defaults, namespace: profile.namespace,
+                watchedLiveTV: watchedLiveTV, iconName: iconName
+            ) + profile.downloads
+            let names = settings.filter { $0.devices.contains(Self.device) }.compactMap(\.name)
+            record([], monthly: ["settings"] + names, now: now)
         }
         flush(now: now)
     }
 
-    private func settings(
-        in profile: (defaults: UserDefaults, namespace: String?), watchedLive: Bool
-    ) -> [Metric] {
-        let (defaults, namespace) = profile
-        var metrics: [Metric] = []
-        #if os(tvOS)
-        switch NavigationStyleSettingsStore(defaults: defaults, namespace: namespace).load() {
-        case .rail: metrics.append(.navPinned)
-        case .sidebar: metrics.append(.navSidebar)
-        case .tabBar: metrics.append(.navTopBar)
-        }
-        #endif
-        switch ThemeSettingsStore(defaults: defaults, namespace: namespace).load() {
-        case .system: metrics.append(.themeSystem)
-        case .light: metrics.append(.themeLight)
-        case .dark: metrics.append(.themeDark)
-        case .pureBlack: metrics.append(.themeBlack)
-        }
-        let hero = HeroSettingsStore(defaults: defaults, namespace: namespace).load()
-        switch hero.style {
-        case .followsFocus: metrics.append(.heroFollowsFocus)
-        case _ where !hero.isActive: metrics.append(.heroOff)
-        case .carousel: metrics.append(.heroCarousel)
-        case .heroShowcase: metrics.append(.heroShowcase)
-        }
-        switch CardStyleSettingsStore(defaults: defaults, namespace: namespace).load() {
-        case .framed: metrics.append(.cardsFramed)
-        case .borderless: metrics.append(.cardsBorderless)
-        }
-        let live = LiveTVViewSettingsStore(defaults: defaults, namespace: namespace).load()
-        if watchedLive && live.hasChosenAutoPreview {
-            switch live.previewStyle {
-            case .behindGuide: metrics.append(.livePreviewBehind)
-            case .topRight: metrics.append(.livePreviewCorner)
-            case .off: metrics.append(.livePreviewOff)
-            }
-        }
-        if NightShiftSettingsStore(defaults: defaults, namespace: namespace).load().isEnabled { metrics.append(.circadian) }
-        if SpoilerSettingsStore(defaults: defaults, namespace: namespace).load().isEnabled { metrics.append(.spoilers) }
-        if ThemeMusicSettingsStore(defaults: defaults, namespace: namespace).load().isEnabled { metrics.append(.themeMusic) }
-        return metrics
-    }
-
     public func record(_ metric: Metric, now: Date = Date()) {
-        record([.open, metric], now: now)
+        record([Metric.open.rawValue, metric.rawValue], now: now)
     }
 
-    private func record(_ metrics: [Metric], now: Date) {
+    private func record(_ names: [String], monthly: [String] = [], now: Date) {
         guard authorized else { return }
         let week = Self.week(of: now)
         let month = Self.month(of: now)
@@ -302,8 +284,8 @@ public final class CommunityInsights {
         guard ledger.week.start <= week, ledger.month.start <= month else { return }
         ledger.week.roll(to: week)
         ledger.month.roll(to: month)
-        ledger.week.seen.formUnion(metrics)
-        ledger.month.seen.formUnion(metrics)
+        ledger.week.seen.formUnion(names)
+        ledger.month.seen.formUnion(names + monthly)
         save(ledger)
         if let previous, previous.week.start != week || previous.month.start != month {
             send(previous, now: now)

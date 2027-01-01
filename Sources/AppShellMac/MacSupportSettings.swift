@@ -3,6 +3,7 @@ import AppKit
 import CoreModels
 import CoreNetworking
 import CrashReporting
+import DownloadRuntime
 import SharedRendering
 import SwiftUI
 
@@ -156,7 +157,10 @@ extension MacSession {
         let context = diagnosticContext
         let version = AppVersionIdentity.current
         CommunityInsights.shared.observeSettings { [weak self] in
-            self?.viewer.map { ($0.defaults, $0.namespace) }
+            self?.viewer.map {
+                .init(defaults: $0.defaults, namespace: $0.namespace,
+                      downloads: DownloadPreferences.insights(profileID: $0.profileID, defaults: $0.defaults))
+            }
         }
         crashReporter.apply(enabled: context.enabled, context: .make(
             bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.thatcube.Plozz",
