@@ -310,11 +310,12 @@ package final class TrackerWatchHistoryLoader {
     private func snapshot(
         for connection: Connection, reader: any TrackerHistorySyncReading, request: Request, refreshing: Bool, allowPartial: Bool
     ) async throws -> TrackerWatchHistory.Read {
-        func readHistory() async throws -> TrackerWatchHistory.Read {
+        func readHistory(reconcilePauses: Bool = false) async throws -> TrackerWatchHistory.Read {
             if allowPartial, let trakt = reader as? TraktService {
+                let force = refreshing || owner?.retryIncomplete == true || cache[connection] == nil
                 return try await trakt.readHistory(
-                    expectedConnectionID: connection.connection, allowPartial: true,
-                    retryPartial: refreshing || owner?.retryIncomplete == true || cache[connection] == nil
+                    expectedConnectionID: connection.connection,
+                    policy: reconcilePauses ? .reconcilePauses : (force ? .retry : .automatic)
                 )
             }
             return .complete(try await reader.historySnapshot(expectedConnectionID: connection.connection))
@@ -322,12 +323,15 @@ package final class TrackerWatchHistoryLoader {
         // Trakt receipts may precede activity stamps and consistent pagination. Retry reads
         // only, never the mutation.
         if refreshing, connection.tracker == "trakt", let prior = cache[connection] {
+            var reconcilePauses = false
             for delay in [Duration.seconds(1), .seconds(3), .seconds(6)] {
                 do {
-                    let result = try await readHistory()
+                    let result = try await readHistory(reconcilePauses: reconcilePauses)
                     guard result.connectionID == connection.connection, result.trackerID == connection.tracker,
                           result.observations == prior.observations else { return result }
+                    reconcilePauses = result.snapshot == nil
                 } catch TrackerHistoryError.incompleteSnapshot {
+                    reconcilePauses = false
                     HandoffDiagnostics.emit("TRAKT_HISTORY retry=post-write-incomplete")
                 }
                 try await Task.sleep(for: delay)

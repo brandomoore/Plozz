@@ -38,6 +38,7 @@ public enum PlaybackFilePreparation {
 enum PlaybackVersionDecision {
     case play(MediaItem)
     case ask(MediaItem, versions: [MediaVersion], selectedID: String?)
+    case sourceUnavailable
     case unresolved
 
     init(
@@ -49,6 +50,16 @@ enum PlaybackVersionDecision {
             item = item.selectingVersion(nil)
         }
         let versions = PlayerVersionSelection.versions(for: item)
+        if item.explicitVersionSelection, item.selectedVersionID != nil {
+            guard item.versions.contains(where: { $0.playbackMediaSourceID != nil }) else {
+                self = .play(item)
+                return
+            }
+            guard DetailPlaybackSelection.explicitVersion(for: item, in: versions) != nil else {
+                self = .sourceUnavailable
+                return
+            }
+        }
         guard versions.count > 1 || (mode == .serverOrder && !versions.isEmpty) else {
             self = .play(item)
             return

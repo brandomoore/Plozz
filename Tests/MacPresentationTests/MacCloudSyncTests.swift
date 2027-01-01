@@ -436,6 +436,9 @@ final class MacCloudSyncTests: XCTestCase {
         viewer.cards.captions.setOverride(.hide, for: .search)
         viewer.subtitles.style.textColor = .cyan
         viewer.home.setEnabled(false, for: "\(account.id):films")
+        viewer.navigation.showsMusic = false
+        viewer.navigation.renameDestination(NavigationLibraryLayout.homeKey, to: "Start", homeVisibility: viewer.home)
+        viewer.navigation.renameDestination(NavigationLibraryLayout.watchlistKey, to: "Queue", homeVisibility: viewer.home)
         let records = source.cloud.capture([:])
         XCTAssertFalse(records.values.contains { $0.range(of: Data("private-fixture-only".utf8)) != nil })
         target.cloud.apply(records.mapValues(Optional.some))
@@ -444,6 +447,9 @@ final class MacCloudSyncTests: XCTestCase {
         XCTAssertEqual(local.cards.captions.customization(in: .search), .hide)
         XCTAssertEqual(local.subtitles.style.textColor, .cyan)
         XCTAssertFalse(local.home.isEnabled("\(account.id):films"))
+        XCTAssertFalse(local.navigation.showsMusic)
+        XCTAssertEqual(local.navigation.libraryLayout.customNames[NavigationLibraryLayout.homeKey], "Start")
+        XCTAssertEqual(local.home.visibility.homeRowName(for: .global(.watchlist)), "Queue")
         XCTAssertNil(target.library)
         XCTAssertNil(target.store?.token(for: account.id))
         XCTAssertEqual(target.cloud.pending.map(\.id), [account.id])
@@ -451,6 +457,12 @@ final class MacCloudSyncTests: XCTestCase {
         for (key, value) in records { XCTAssertTrue(captured[key] == value, "Cloud value changed for \(key)") }
         try signIn(target)
         let active = try XCTUnwrap(target.library)
+        viewer.navigation.resetLibraryLayout()
+        let changes = source.cloud.capture(records).filter { records[$0.key] != $0.value }
+        target.cloud.apply(changes.mapValues(Optional.some))
+        XCTAssertTrue(target.viewer?.navigation.showsMusic == true)
+        XCTAssertEqual(target.viewer?.navigation.libraryLayout.customNames[NavigationLibraryLayout.homeKey], "Start")
+        XCTAssertTrue(target.library === active)
         let key = SyncRecordKey(kind: .setting, id: local.profileID, subkey: "com.plozz.appTheme").recordName
         target.cloud.apply([key: nil])
         XCTAssertTrue(target.library === active)

@@ -5,10 +5,12 @@ import Foundation
 public struct HouseholdSyncRecords {
     private let profiles: ProfilesModel
     private let defaults: UserDefaults
+    private let device: ClientDevice
 
-    public init(profiles: ProfilesModel, defaults: UserDefaults = .standard) {
+    public init(profiles: ProfilesModel, defaults: UserDefaults = .standard, device: ClientDevice = .current) {
         self.profiles = profiles
         self.defaults = defaults
+        self.device = device
     }
 
     public func capture(accounts: [Account], deviceName: String, kind: String,
@@ -43,11 +45,11 @@ public struct HouseholdSyncRecords {
             let membershipKey = SyncRecordKey(kind: .membership, id: p.id).recordName
             out[membershipKey] = profiles.captureAccountMembership(for: p.id, fallback: fallback[membershipKey])
             let ns = p.settingsNamespace(isDefault: profiles.isDefault(p))
-            for (baseKey, blob) in ProfileSettingsTransfer.capture(namespace: ns, defaults: defaults) {
-                out[SyncRecordKey(kind: .setting, id: p.id, subkey: baseKey).recordName] = blob
-            }
+            ProfileSettingsTransfer.captureCloud(
+                profileID: p.id, namespace: ns, defaults: defaults, device: device, fallback: fallback, into: &out)
         }
-        return SyncCaptureFallback.merge(live: out, fallback: fallback, localProfileIDs: localProfileIDs)
+        return SyncCaptureFallback.merge(live: out, fallback: fallback, localProfileIDs: localProfileIDs,
+                                         deviceFamily: device.navigationSyncFamily)
     }
 
     private static func stableDescriptorBytes(_ d: SyncedAccountDescriptor, fallback: Data?) -> Data? {
@@ -88,8 +90,7 @@ public struct HouseholdSyncRecords {
         var profileDeletes: Set<String> = []
         var membershipSet: [String: [String]] = [:]
         var membershipClear: Set<String> = []
-        var settingWrites: [(pid: String, key: String, blob: Data)] = []
-        var settingRemoves: [(pid: String, key: String)] = []
+        var settings: [(SyncRecordKey, Data?)] = []
         var descriptorsTouched = false
         var receivedDescriptors: [SyncedAccountDescriptor] = []
         var pendingStore = PendingSyncedServersStore(defaults: defaults)
@@ -106,8 +107,7 @@ public struct HouseholdSyncRecords {
                 if let value, let ids = CanonicalJSON.decode([String].self, from: value) { membershipSet[key.id] = ids }
                 else if value == nil { membershipClear.insert(key.id) }
             case .setting:
-                if let value { settingWrites.append((key.id, key.subkey, value)) }
-                else { settingRemoves.append((key.id, key.subkey)) }
+                settings.append((key, value))
             case .descriptor:
                 descriptorsTouched = true
                 if let value, let d = CanonicalJSON.decode(SyncedAccountDescriptor.self, from: value) {
@@ -157,13 +157,12 @@ public struct HouseholdSyncRecords {
                 )
             }
         }
-        for w in settingWrites {
-            guard let ns = namespace(forProfileID: w.pid) else { continue }
-            ProfileSettingsTransfer.applyOne(baseKey: w.key, blob: w.blob, namespace: ns, defaults: defaults)
-        }
-        for r in settingRemoves {
-            guard let ns = namespace(forProfileID: r.pid) else { continue }
-            ProfileSettingsTransfer.removeOne(baseKey: r.key, namespace: ns, defaults: defaults)
+        var changedSettings: Set<String> = []
+        for (key, value) in settings {
+            guard let ns = namespace(forProfileID: key.id) else { continue }
+            if ProfileSettingsTransfer.applyCloud(key, value: value, namespace: ns, defaults: defaults, device: device) {
+                changedSettings.insert(key.id)
+            }
         }
         if !membershipSet.isEmpty || !membershipClear.isEmpty {
             for (pid, ids) in membershipSet {
@@ -176,7 +175,7 @@ public struct HouseholdSyncRecords {
             for pid in membershipClear { profiles.clearActiveAccountIDs(for: pid) }
         }
         return Applied(descriptorsTouched: descriptorsTouched,
-                       settings: Set(settingWrites.map(\.pid) + settingRemoves.map(\.pid)),
+                       settings: changedSettings,
                        memberships: Set(membershipSet.keys).union(membershipClear),
                        receivedProfiles: Set(profileUpserts.keys))
     }

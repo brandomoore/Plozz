@@ -1,5 +1,6 @@
 import AppKit
 import CoreModels
+import SharedRendering
 import SwiftUI
 import XCTest
 @testable import AppShellMac
@@ -157,6 +158,18 @@ final class MacAppearancePreferencesTests: XCTestCase {
         XCTAssertGreaterThan(try edgeContrast(), 0.3)
         try await choose(.borderless, at: size.width * 0.25)
         XCTAssertLessThan(try edgeContrast(), 0.05)
+    }
+
+    func testSeriesWatchMarkRecognizesEpisodeHistoryWithoutAPercentage() throws {
+        for started in [false, true] {
+            let item = MediaItem(id: "series", title: "Series", kind: .series, hasBeenPlayed: started)
+            let card = Color.white.frame(width: 120, height: 180)
+                .macWatchStatus(item, spoilers: .default)
+                .environment(\.plozzWatchStatusIndicator, .unwatched)
+                .environment(\.plozzWatchIndicatorColor, .red)
+            let corner = try pixel(card, x: 109, y: 9)
+            XCTAssertEqual(corner.redComponent > corner.blueComponent + 0.4, !started)
+        }
     }
 
     func testWatchChoicesUpdateMountedPostersAndKeepCountsIndependent() async throws {

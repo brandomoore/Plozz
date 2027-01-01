@@ -45,6 +45,15 @@ public struct NavigationLibraryLayout: Codable, Equatable, Sendable {
         case order, hiddenKeys, shownKeys, settingsWasMoved, customNames
     }
 
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(order, forKey: .order)
+        try values.encode(hiddenKeys.sorted(), forKey: .hiddenKeys)
+        try values.encode(shownKeys.sorted(), forKey: .shownKeys)
+        try values.encode(settingsWasMoved, forKey: .settingsWasMoved)
+        try values.encode(customNames, forKey: .customNames)
+    }
+
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         order = try values.decode([String].self, forKey: .order)
@@ -219,6 +228,7 @@ public protocol NavigationLibraryLayoutStoring: Sendable {
 }
 
 public final class NavigationLibraryLayoutStore: NavigationLibraryLayoutStoring, @unchecked Sendable {
+    static let storageKey = "com.plozz.navigationLibraryLayout"
     private let defaults: UserDefaults
     private let key: String
     private let defaultLayout: NavigationLibraryLayout
@@ -229,7 +239,7 @@ public final class NavigationLibraryLayoutStore: NavigationLibraryLayoutStoring,
         defaultLayout: NavigationLibraryLayout = .default
     ) {
         self.defaults = defaults
-        self.key = SettingsKey.scoped("com.plozz.navigationLibraryLayout", namespace: namespace)
+        self.key = SettingsKey.scoped(Self.storageKey, namespace: namespace)
         self.defaultLayout = defaultLayout
     }
 

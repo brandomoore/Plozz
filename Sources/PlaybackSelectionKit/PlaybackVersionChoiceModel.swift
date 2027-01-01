@@ -152,6 +152,9 @@ public final class PlaybackVersionChoiceModel {
         ) {
         case .play(let selected):
             return selected
+        case .sourceUnavailable:
+            PlozzLog.playback.error("The selected file is no longer available.")
+            throw StreamingQualityError.sourceUnavailable
         case .unresolved:
             PlozzLog.playback.error("Could not resolve a playback version for the selected mode.")
             throw AppError.invalidResponse

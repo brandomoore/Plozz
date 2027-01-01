@@ -41,6 +41,48 @@ final class CloudSyncRestorationTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(second.first).hasSamePersistedState(as: expected))
     }
 
+    func testFirstFetchDoesNotStagePreviouslyLocalNavigationOverAnotherDevice() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("primary.json")
+        let layout = SyncRecordKey(kind: .setting, id: "viewer", subkey: "layout", deviceFamily: "tv").recordName
+        let style = SyncRecordKey(kind: .setting, id: "viewer", subkey: "style", deviceFamily: "tv").recordName
+        let title = SyncRecordKey(kind: .setting, id: "viewer", subkey: "watchlistName", deviceFamily: "tv").recordName
+        var baseline = SyncLedger()
+        _ = baseline.applyFetched(saved: [
+            .init(recordName: style, value: Data([1]), editedAt: 1, systemFields: Data())
+        ], deleted: [], now: 1)
+        try JSONEncoder().encode(PrimaryState(ledger: baseline)).write(to: file)
+        var config = configuration(file)
+        config.isEnabled = { true }
+        let local = OSAllocatedUnfairLock(initialState: [layout: Data([2]), style: Data([3]), title: Data([5])])
+        config.captureRecords = { _ in local.withLock { $0 } }
+        config.applyRecords = { changes in
+            local.withLock { values in
+                for (key, value) in changes { values[key] = value }
+            }
+        }
+        func stage() async throws -> SyncLedger {
+            let service = CloudConfigSyncService(config)
+            let admitted = await service.confirmAccountIdentity("account", reverifyIdentity: { "account" })
+            XCTAssertTrue(admitted)
+            let staged = await service.stageLocalChangesBeforeFetch()
+            XCTAssertTrue(staged)
+            let ledgers = try await service.restoredLedgers()
+            return try XCTUnwrap(ledgers.first)
+        }
+        var result = try await stage()
+        XCTAssertEqual(local.withLock { $0[style] }, Data([1]))
+        XCTAssertNil(result.entries[title])
+        let remote = SyncRemoteRecord(recordName: layout, value: Data([4]), editedAt: 2, systemFields: Data())
+        XCTAssertEqual(result.applyFetched(saved: [remote], deleted: [], now: 3)[layout], .some(remote.value))
+        local.withLock { $0[style] = Data([6]) }
+        let restarted = try await stage()
+        XCTAssertEqual(restarted.entries[style]?.localValue, Data([6]))
+        XCTAssertTrue(restarted.entries[style]?.dirty == true)
+    }
+
     func testRestoresEveryChannelIncludingLegacyWrappedLedger() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

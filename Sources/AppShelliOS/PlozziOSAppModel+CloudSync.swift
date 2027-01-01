@@ -320,6 +320,8 @@ extension PlozziOSAppModel {
         withObservationTracking {
             _ = profiles.profiles
             _ = accountsProviders.accounts
+            _ = settings.navigation.libraryLayout
+            _ = settings.homeVisibility.visibility.homeRowName(for: .global(.watchlist))
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.scheduleCloudPublish()
