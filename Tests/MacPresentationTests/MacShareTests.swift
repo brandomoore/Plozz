@@ -144,13 +144,43 @@ final class MacShareTests: XCTestCase {
         let reference: ArtworkReference
     }
 
-    private func posterFixture() async throws -> PosterFixture {
+    func testWebDAVTrailerPlaysTheSidecarAndKeepsItsReaderAcrossHandoff() async throws {
+        let clip = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "glow-software", withExtension: "mkv"))
+        let fixture = try await posterFixture(trailer: Data(contentsOf: clip))
+        let session = fixture.session
+        let viewer = fixture.owner.viewer
+        let ambient = session.ambient
+        defer { ambient.trailer.stop(); fixture.owner.deactivate() }
+        try session.moveSetup(viewer, to: .theme)
+        try session.moveSetup(viewer, to: .lockOffer)
+        try session.moveSetup(viewer, to: nil)
+        viewer.heroBackground.settings.trailerSources = .serverOnly
+        viewer.heroBackground.settings.homeTrailerEnabled = true
+        viewer.heroBackground.settings.homeTrailerMuted = true
+        viewer.heroBackground.settings.detailMode = .trailer
+        await ambient.play(fixture.item, role: .home, surface: UUID(), in: session)
+        try await waitFor { ambient.trailer.isPlaying && ambient.trailer.currentTime > 0.1 }
+        let player = try XCTUnwrap(ambient.trailer.player)
+        let position = player.currentTime
+        let detail = UUID()
+        await ambient.play(fixture.item, role: .detail, surface: detail, in: session)
+        XCTAssertTrue(ambient.trailer.player === player)
+        try await waitFor { player.currentTime > position + 0.1 }
+        XCTAssertEqual(player.volume, 0)
+        let reads = await fixture.server.requests
+        XCTAssertTrue(reads.contains { $0.target.hasSuffix("/Orbit-trailer.mkv") && $0.headers["range"] != nil })
+        ambient.release(detail)
+        XCTAssertNil(ambient.trailer.player)
+    }
+
+    private func posterFixture(trailer: Data? = nil) async throws -> PosterFixture {
         func png(_ color: Color) throws -> Data {
             let image = try XCTUnwrap(ImageRenderer(content: color.frame(width: 160, height: 240)).cgImage)
             return try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
         }
-        let files = MacShareFixture(files: ["Orbit/Orbit.mkv": Data(repeating: 0, count: 1024),
-                                             "Orbit/poster.png": try png(.blue)])
+        var contents = ["Orbit/Orbit.mkv": Data(repeating: 0, count: 1024), "Orbit/poster.png": try png(.blue)]
+        contents["Orbit/Orbit-trailer.mkv"] = trailer
+        let files = MacShareFixture(files: contents)
         let remote = try png(.red)
         let gate = PosterGate()
         let listener = try LoopbackHTTPServer { request in

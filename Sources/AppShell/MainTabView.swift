@@ -1030,6 +1030,7 @@ struct MainTabView: View {
                 libraryPreferencesNamespace: liveTVPreferencesNamespace,
                 detailSnapshotCache: detailSnapshotCache,
                 authenticatedHTTPResolver: authenticatedHTTPResolver,
+                networkFileResolver: networkFileResolver,
                 seer: seer,
                 activeSeerrIdentity: seer.requestIdentity,
                 activeSeerrUserName: seer.requestAccountName,
@@ -1102,6 +1103,7 @@ struct MainTabView: View {
                 pendingWatchMutations: pendingWatchMutations,
                 detailSnapshotCache: detailSnapshotCache,
                 authenticatedHTTPResolver: authenticatedHTTPResolver,
+                networkFileResolver: networkFileResolver,
                 seer: seer,
                 activeSeerrIdentity: seer.requestIdentity,
                 activeSeerrUserName: seer.requestAccountName,
@@ -1768,9 +1770,9 @@ struct MainTabView: View {
             "\(seer.connectionRevision)|\(activeProfile.id)|\(activeProfile.seerrUserID.map(String.init) ?? "admin")|\(activeProfile.seerrServerIdentity?.canonicalURL ?? "")"
         )
         .environment(heroTrailerController)
-        .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, surface, title, showsControls, dismiss in
+        .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, title, showsControls, dismiss in
             BorrowedTrailerPlayer(
-                player: player, surface: surface, title: title, showsControls: showsControls,
+                player: player, title: title, showsControls: showsControls,
                 playbackSettings: playbackModel, circadian: nightShiftModel, palette: resolvedPalette, onDismiss: dismiss
             )
         })
@@ -1779,6 +1781,7 @@ struct MainTabView: View {
                 heroTrailerController.resumeAfterPlayback(owner: profileTrailerSuppressionID)
             } else {
                 heroTrailerController.suspendForPlayback(owner: profileTrailerSuppressionID)
+                heroTrailerController.stop()
             }
         }
         .environment(heroBackgroundModel)

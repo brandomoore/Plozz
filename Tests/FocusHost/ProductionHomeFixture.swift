@@ -1,6 +1,7 @@
 import CoreModels
 import CoreSecureStore
 import CoreUI
+import EngineTransport
 import FeatureAuth
 import AVFoundation
 import notify
@@ -460,8 +461,8 @@ struct ProductionHomeFixture: View {
             }
         }
         .environment(\.plozzCardFocusStyle, Self.focusStyle)
-        .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, surface, title, showsControls, dismiss in
-            BorrowedTrailerPlayer(player: player, surface: surface, title: title, showsControls: showsControls, onDismiss: dismiss)
+        .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, title, showsControls, dismiss in
+            BorrowedTrailerPlayer(player: player, title: title, showsControls: showsControls, onDismiss: dismiss)
         })
         .environment(\.gradientBackgroundsEnabled, !ProcessInfo.processInfo.arguments.contains("--gradient-off"))
         .environment(\.themePalette, ProcessInfo.processInfo.arguments.contains("--gradient-black") ? .pureBlack : .dark)
@@ -1264,6 +1265,9 @@ private struct ProductionHomeContent: View {
                                     ? .tabBar : .default)),
                         onSelectItem: { selection in
                             lastDetailRoute = "browse"
+                            if fixture.background.settings.detailTrailerEnabled {
+                                fixture.trailer.handoffToDetail(itemID: selection.initialEpisode?.id ?? selection.item.id)
+                            }
                             selection.open(in: $path) { item in
                                 withCinematicDetailNavigation(for: item) { path.append(item) }
                             }
@@ -1630,7 +1634,9 @@ private final class ProductionHomeState {
             color: .white
         )
         let trailerURL: URL?
-        if ProcessInfo.processInfo.arguments.contains("--library-detail-sequence")
+        if ProcessInfo.processInfo.arguments.contains("--software-hero-trailer") {
+            trailerURL = Bundle.main.url(forResource: "active-picture", withExtension: "webm")
+        } else if ProcessInfo.processInfo.arguments.contains("--library-detail-sequence")
             || ProcessInfo.processInfo.arguments.contains("--hero-trailer-controls") {
             do {
                 trailerURL = try await makeTrailerVideo()

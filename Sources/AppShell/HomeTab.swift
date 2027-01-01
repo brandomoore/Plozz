@@ -4,6 +4,7 @@ import AppRuntime
 import CoreModels
 import CoreNetworking
 import CoreUI
+import EngineTransport
 import FeatureHome
 import FeatureHomeCore
 import FeatureMusic
@@ -102,6 +103,7 @@ struct HomeTab: View {
     var libraryPreferencesNamespace: String? = nil
     let detailSnapshotCache: DetailSnapshotCache
     let authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+    let networkFileResolver: any MediaTransportNetworkFileResolving
     let seer: SeerService
     let activeSeerrIdentity: SeerRequestIdentity
     let activeSeerrUserName: String?
@@ -164,10 +166,10 @@ struct HomeTab: View {
             await FastHeroTrailerResolver.resolve(
                 item: item,
                 identitySources: identitySources(item),
-                providerForAccountID: {
-                    resolveOptionalProvider($0, in: accounts)
+                providerForAccountID: { [accounts, isProfileAuthorized] in
+                    isProfileAuthorized() ? resolveOptionalProvider($0, in: accounts) : nil
                 },
-                authenticatedHTTPResolver: authenticatedHTTPResolver
+                authenticatedHTTPResolver: authenticatedHTTPResolver, networkFileResolver: networkFileResolver
             )
         }
     }

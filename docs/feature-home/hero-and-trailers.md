@@ -61,6 +61,11 @@ video. Mobile can fall back to the browser; Apple TV reports failure.
 
 ## Trailer playback and handoff
 
+Open local trailers with Aether through `EngineTransport`, including
+indexed share extras. Use catalog runtime only as a hint. Let the engine
+measure duration and signal the first picture before hiding artwork.
+Do not require a separate AVFoundation probe or a native player layer.
+
 Transfer the playing trailer before pushing matching detail. SwiftUI may
 tear down Home before detail appears. Match the exact destination source,
 not the title. Only the current owner may stop playback or move the shared
