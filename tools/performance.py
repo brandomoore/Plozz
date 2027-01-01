@@ -717,6 +717,13 @@ SCENARIOS = {
         "description": "Traverse a 24-row production See All grid down and back; verify both end cards are visible and focusable.",
         "counters": ["scrolls", "titles"],
     },
+    "library-poster-composition": {
+        "suite": "core", "platforms": ["tvOS"], "explicitOnly": True, "target": "CoreUITests",
+        "test": "NativeLibraryPosterBitmapTests/testPerformanceUncachedLibraryPosters",
+        "file": "Tests/CoreUITests/NativeLibraryPosterBitmapTests.swift",
+        "description": "Compose 60 uncached library posters: a third each unmarked, watched and in progress.",
+        "counters": ["posters", "mainIndicatorRenders", "mainThreadMicroseconds"],
+    },
     "cards-lifecycle": {
         "suite": "ui", "test": "CardPerformanceTests/testPerformanceLifecycle",
         "file": "Tests/PerformancePresentationSupport/CardPerformanceTests.swift",
