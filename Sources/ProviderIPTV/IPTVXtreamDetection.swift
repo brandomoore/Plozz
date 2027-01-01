@@ -30,7 +30,8 @@ enum IPTVXtreamDetection {
             additionalGuideURLs: Array(credential.explicitGuideURLs.dropFirst()),
             guideHeaders: credential.explicitGuideHeaders,
             discoversPlaylistGuides: credential.automaticallyDiscoversGuides,
-            alternateAddresses: credential.alternateAddresses
+            alternateAddresses: credential.alternateAddresses,
+            extraGuideURLs: credential.extraGuideURLs
         )
     }
 

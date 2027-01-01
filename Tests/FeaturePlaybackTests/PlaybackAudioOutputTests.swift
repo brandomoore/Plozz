@@ -36,6 +36,41 @@ final class PlaybackAudioOutputTests: XCTestCase {
         ])
     }
 
+    func testDTSHDMAWithPCMDecodeKeepsSourceSeparateFromChangingOutput() {
+        var output: PlaybackDiagnostics.AudioOutput?
+        let sampler = PlaybackDiagnosticsSampler(audioOutputReader: { output })
+        defer { sampler.stop() }
+        let source = MediaSourceMetadata.AudioStream(
+            codec: "dca", profile: "DTS-HD MA", channels: 8, channelLayout: "7.1", sampleRate: 48_000
+        )
+        var telemetry: EngineLiveTelemetry? = .init(
+            audioPipelineDescription: "libavcodec DTS → CoreAudio", audioDelivery: .decoded
+        )
+        sampler.start(
+            player: nil, mode: .plozzigen, metadata: .init(audio: source),
+            engineTelemetry: { telemetry }, probedFacts: { .init(activeAudioTrack: source) }
+        )
+        for route: PlaybackDiagnostics.AudioOutput? in [
+            .init(renderingMode: .format("Multichannel"), connections: [.format("HDMI")]),
+            .init(renderingMode: .localized("Mono / Stereo"), connections: [.format("HDMI")]),
+            nil
+        ] {
+            output = route
+            sampler.sampleTick()
+            XCTAssertEqual(sampler.latest?.audioCodec, "DTS-HD MA")
+            XCTAssertEqual(sampler.latest?.audioChannels, 8)
+            XCTAssertEqual(sampler.latest?.audioChannelLayout, "7.1")
+            XCTAssertEqual(sampler.latest?.audioDelivery, .decoded)
+            XCTAssertEqual(sampler.latest?.audioEncodingDescription, "Decoded to PCM")
+            XCTAssertEqual(sampler.latest?.audioOutput, route)
+            XCTAssertNil(sampler.latest?.audioOutputDescription)
+        }
+        telemetry = nil
+        sampler.sampleTick()
+        XCTAssertNil(sampler.latest?.audioDelivery)
+        XCTAssertNil(sampler.latest?.audioEncodingDescription)
+    }
+
     func testSystemOutputRefreshesAndClearsForEveryPlaybackMode() {
         for mode: PlaybackDiagnostics.PlaybackMode in [.plozzigen, .directPlay, .remux, .transcode] {
             var output: PlaybackDiagnostics.AudioOutput? = .init(renderingMode: .format("Dolby Atmos"), connections: [.format("HDMI")])

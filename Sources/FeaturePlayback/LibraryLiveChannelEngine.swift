@@ -25,6 +25,9 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     public var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic? {
         hasSource && decoderGeneration == generation ? underlyingEngine.livePlaybackFailureDiagnostic : nil
     }
+    public var liveDeliveryEvidence: PlaybackDeliveryEvidence? {
+        hasSource && decoderGeneration == generation ? underlyingEngine.liveDeliveryEvidence : nil
+    }
     public var isCapturingLiveFailureDiagnostic: Bool {
         hasSource && decoderGeneration == generation && underlyingEngine.isCapturingLiveFailureDiagnostic
     }
@@ -79,6 +82,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     private var loadFailure: AppError?
     private var outputPolicy = LiveChannelOutputPolicy()
     private var appliedOutputPolicy: LiveChannelOutputPolicy?
+    private var reportedFirstFrameReadiness = false
 
     public init(
         engine: any LiveChannelEngine,
@@ -423,6 +427,20 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         return underlyingEngine.liveStartupBuffer
     }
 
+    public var liveStartupCushionSeconds: TimeInterval? {
+        guard hasSource, case .stream? = currentInput else { return nil }
+        return underlyingEngine.liveStartupCushionSeconds
+    }
+
+    public var liveVideoCodecName: String? {
+        hasSource && decoderGeneration == generation ? underlyingEngine.liveVideoCodecName : nil
+    }
+    public var supportsLiveSoftwareDecode: Bool { underlyingEngine.supportsLiveSoftwareDecode }
+    public var liveDecodeHint: LiveChannelDecodeHint {
+        get { underlyingEngine.liveDecodeHint }
+        set { underlyingEngine.liveDecodeHint = newValue }
+    }
+
     public func configureLiveOutput(_ policy: LiveChannelOutputPolicy) {
         outputPolicy = policy
         applyOutputPolicy()
@@ -430,10 +448,17 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
 
     private func applyOutputPolicy() {
         var effective = outputPolicy
+        let allowsAudioBeforeFirstFrame: Bool
+        if case .stream? = currentInput, outputPolicy.allowsFastJoin {
+            allowsAudioBeforeFirstFrame = true
+        } else {
+            allowsAudioBeforeFirstFrame = false
+        }
         effective.isAudible = outputPolicy.isAudible
-            && hasSource && decoderGeneration == generation && !isLoading
-            && loadFailure == nil && !intendedPause && status == .ready
-            && (liveSnapshot.firstFrameReady || isAudioOnlyPlaybackReady)
+            && hasSource && decoderGeneration == generation
+            && loadFailure == nil && !intendedPause
+            && (allowsAudioBeforeFirstFrame
+                || (!isLoading && status == .ready && (liveSnapshot.firstFrameReady || isAudioOnlyPlaybackReady)))
         guard effective != appliedOutputPolicy else { return }
         appliedOutputPolicy = effective
         underlyingEngine.configureLiveOutput(effective)
@@ -510,10 +535,18 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     private func installCallbacks(stamp: UUID, scheduled: Bool) {
         decoderGeneration = stamp
         callbackGeneration = UUID()
+        reportedFirstFrameReadiness = false
         let callbackStamp = callbackGeneration
         underlyingEngine.onLiveOutputReadinessChanged = { [weak self] in
             guard let self, self.generation == stamp, self.callbackGeneration == callbackStamp else { return }
+            let previousPolicy = self.appliedOutputPolicy
             self.applyOutputPolicy()
+            if self.hasPresentedVideoFrame, !self.reportedFirstFrameReadiness {
+                self.reportedFirstFrameReadiness = true
+                if self.appliedOutputPolicy == previousPolicy {
+                    self.onLiveOutputReadinessChanged?()
+                }
+            }
         }
         #if os(iOS)
         installPresentationCallback(stamp: stamp)
@@ -600,6 +633,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     }
     #endif
     public var videoAspectRatio: Double? { underlyingEngine.videoAspectRatio }
+    public var decodedVideoHeight: Int? { underlyingEngine.decodedVideoHeight }
     public var audioTracks: [MediaTrack] { underlyingEngine.audioTracks }
     public var subtitleTracks: [MediaTrack] { underlyingEngine.subtitleTracks }
     public var currentAudioTrackID: Int? { underlyingEngine.currentAudioTrackID }

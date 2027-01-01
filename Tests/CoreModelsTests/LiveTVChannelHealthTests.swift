@@ -79,5 +79,8 @@ final class LiveTVChannelHealthTests: XCTestCase {
         XCTAssertThrowsError(try store.load())
         XCTAssertThrowsError(try store.save([]))
         XCTAssertEqual(defaults.data(forKey: key), original)
+        let unread = LiveTVChannelHealthStore(defaults: defaults)
+        XCTAssertThrowsError(try unread.save([]), "A save that never loaded still checks first.")
+        XCTAssertEqual(defaults.data(forKey: key), original)
     }
 }

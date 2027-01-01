@@ -8,39 +8,33 @@ import Observation
 final class LiveChannelDisplayTransition {
     let veil: HDRTransitionModel
     private(set) var isExiting = false
-    private(set) var waitsForSourceRange = false
     private var generation = UUID()
     private var acceptsDisplayEvents = false
     private var pendingRange: EffectiveDynamicRange?
-    private var promotedSDRDidSwitch: Bool?
+    private let displayCanSwitchMode: @MainActor () -> Bool
 
     var hidesControls: Bool { !isExiting && veil.isVeiled }
 
-    init(veil: HDRTransitionModel? = nil) {
+    init(
+        veil: HDRTransitionModel? = nil,
+        displayCanSwitchMode: @escaping @MainActor () -> Bool = { true }
+    ) {
         self.veil = veil ?? HDRTransitionModel()
+        self.displayCanSwitchMode = displayCanSwitchMode
     }
 
     func beginPlayback(
         isFullscreen: Bool, changesSource: Bool, range: SourceDynamicRange?,
-        wasMatchingDisplay: Bool = false, retainsPresentedPreview: Bool = false, settings: PlaybackSettings
+        settings: PlaybackSettings
     ) -> UUID {
         reset()
         veil.isDynamicRangeFadeEnabled = settings.fadeOnDynamicRangeChange
         veil.isFrameRateFadeEnabled = settings.fadeOnFrameRateChange
-        if isFullscreen {
-            if !changesSource, retainsPresentedPreview, range == .sdr {
-                promotedSDRDidSwitch = false
-                return generation
-            }
+        if isFullscreen, displayCanSwitchMode() {
             let hint = changesSource ? nil : range
-            let previous = changesSource && wasMatchingDisplay ? range.map(HDRDisplayMode.init) : .sdr
-            if hint == nil, previous?.isHDR != true,
-               settings.fadeOnDynamicRangeChange, !settings.fadeOnFrameRateChange {
-                waitsForSourceRange = true
-                return generation
-            }
             pendingRange = .awaitingEngineProbe(hint: hint)
-            veil.beginProbeTransition(replacing: previous, hint: hint)
+            veil.beginProbeTransition(
+                replacing: changesSource ? range.map(HDRDisplayMode.init) : .sdr, hint: hint)
         }
         return generation
     }
@@ -58,9 +52,20 @@ final class LiveChannelDisplayTransition {
         return true
     }
 
-    func update(range: SourceDynamicRange?, hasPresentedFrame: Bool, audioOnly: Bool = false, failed: Bool) {
-        guard !isExiting, acceptsDisplayEvents, !waitsForSourceRange else { return }
-        if failed || audioOnly {
+    func beginModeSwitch(
+        from current: HDRDisplayMode, to next: HDRDisplayMode, settings: PlaybackSettings
+    ) -> UUID? {
+        reset()
+        veil.isDynamicRangeFadeEnabled = settings.fadeOnDynamicRangeChange
+        veil.isFrameRateFadeEnabled = settings.fadeOnFrameRateChange
+        guard displayCanSwitchMode() else { return nil }
+        veil.raiseVeil(kind: current == next ? .frameRate : .dynamicRange)
+        return veil.isVeiled ? generation : nil
+    }
+
+    func update(range: SourceDynamicRange?, hasPresentedFrame: Bool, failed: Bool) {
+        guard !isExiting, acceptsDisplayEvents else { return }
+        if failed {
             reset()
         } else if hasPresentedFrame, let range, let pendingRange {
             self.pendingRange = nil
@@ -71,17 +76,6 @@ final class LiveChannelDisplayTransition {
     func displayDidSettle() {
         guard acceptsDisplayEvents else { return }
         veil.displayDidSettle()
-    }
-
-    func displayWillSwitch() {
-        guard acceptsDisplayEvents, !isExiting, promotedSDRDidSwitch != nil else { return }
-        promotedSDRDidSwitch = true
-        veil.beginFrameRateTransition()
-    }
-
-    func exitKindForCurrentPlayback(range: SourceDynamicRange?, settings: PlaybackSettings) -> DisplayTransitionKind? {
-        if range == .sdr, promotedSDRDidSwitch == false { return nil }
-        return Self.exitKind(range: range, settings: settings)
     }
 
     static func exitKind(
@@ -118,9 +112,7 @@ final class LiveChannelDisplayTransition {
     func reset() {
         generation = UUID()
         acceptsDisplayEvents = false
-        waitsForSourceRange = false
         pendingRange = nil
-        promotedSDRDidSwitch = nil
         isExiting = false
         veil.cancelTransition()
     }

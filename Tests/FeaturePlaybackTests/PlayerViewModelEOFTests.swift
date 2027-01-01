@@ -3308,6 +3308,76 @@ final class PlayerViewModelEOFTests: XCTestCase {
         }
     }
 
+    /// A provider that keeps played facts (IPTV) receives the file's real size, range and audio languages once the
+    /// engine knows the picture size, once per file.
+    func testPlayedFileFactsGoToAProviderThatKeepsThem() async throws {
+        let request = try makeNetworkFileRequest()
+        let provider = RecordingPlaybackProvider(request: request)
+        let plozzigen = SpyVideoEngine()
+        plozzigen.audioTracks = [
+            MediaTrack(id: 1, kind: .audio, displayTitle: "Deutsch", language: "deu", isDefault: true),
+            MediaTrack(id: 2, kind: .audio, displayTitle: "English", language: "eng"),
+        ]
+        let viewModel = PlayerViewModel(
+            provider: provider,
+            itemID: request.item.id,
+            engineFactory: EngineFactory(
+                makeNative: { _ in SpyVideoEngine() },
+                makePlozzigen: { plozzigen }
+            )
+        )
+        await viewModel.load()
+        plozzigen.onProbedSourceFactsChanged?(EngineProbedSourceFacts(range: .dolbyVision))
+        let facts = EngineProbedSourceFacts(
+            range: .dolbyVision, videoWidth: 3840, videoHeight: 2160, audioCodec: "eac3", audioChannels: 6
+        )
+        plozzigen.onProbedSourceFactsChanged?(facts)
+        plozzigen.onProbedSourceFactsChanged?(facts)
+        for _ in 0..<200 {
+            if !(await provider.playedStreamFacts.isEmpty) { break }
+            await Task.yield()
+        }
+        for _ in 0..<20 { await Task.yield() }
+        let recorded = await provider.playedStreamFacts
+        XCTAssertEqual(recorded.map(\.itemID), [request.item.id], "Nothing before the picture size, and no repeat.")
+        XCTAssertEqual(recorded.first?.facts.probe.videoHeight, 2160)
+        XCTAssertEqual(recorded.first?.facts.probe.videoRangeType, "DOVI")
+        XCTAssertEqual(recorded.first?.facts.probe.audioCodec, "eac3")
+        XCTAssertEqual(recorded.first?.facts.audioLanguages, ["deu", "eng"])
+        await viewModel.stop()
+    }
+
+    func testTrailersExtrasAndSuppressedWatchReportingDoNotRecordPlayedStreamFacts() async throws {
+        let baseRequest = try makeNetworkFileRequest()
+        var trailerRequest = baseRequest
+        trailerRequest.item.isTrailer = true
+        var extraRequest = baseRequest
+        extraRequest.item.isExtra = true
+        var suppressedRequest = baseRequest
+        suppressedRequest.suppressOrdinaryWatchReporting = true
+
+        for request in [trailerRequest, extraRequest, suppressedRequest] {
+            let provider = RecordingPlaybackProvider(request: request)
+            let plozzigen = SpyVideoEngine()
+            let viewModel = PlayerViewModel(
+                provider: provider,
+                itemID: request.item.id,
+                engineFactory: EngineFactory(
+                    makeNative: { _ in SpyVideoEngine() },
+                    makePlozzigen: { plozzigen }
+                )
+            )
+            await viewModel.load()
+            plozzigen.onProbedSourceFactsChanged?(EngineProbedSourceFacts(
+                range: .hdr10, videoWidth: 3840, videoHeight: 2160, audioCodec: "eac3", audioChannels: 6
+            ))
+            for _ in 0..<30 { await Task.yield() }
+            let recorded = await provider.playedStreamFacts
+            XCTAssertTrue(recorded.isEmpty)
+            await viewModel.stop()
+        }
+    }
+
     func testEngineProbeCorrectsProviderHDRHintToSDR() async throws {
         let request = try makeNetworkFileRequest(
             metadata: MediaSourceMetadata(video: .init(videoRangeType: "HDR10"))
@@ -4222,7 +4292,7 @@ private actor RecordingCommunityMarkers: CommunitySkipMarkerFetching {
     }
 }
 
-private actor RecordingPlaybackProvider: MediaProvider {
+private actor RecordingPlaybackProvider: MediaProvider, PlayedStreamFactsRecording {
     struct Report: Sendable {
         let event: PlaybackEvent
         let progress: PlaybackProgress
@@ -4262,6 +4332,11 @@ private actor RecordingPlaybackProvider: MediaProvider {
     private(set) var reports: [Report] = []
     private(set) var playbackInfoCallCount = 0
     private(set) var itemCallCount = 0
+    private(set) var playedStreamFacts: [(itemID: String, facts: PlayedStreamFacts)] = []
+
+    func recordPlayedStreamFacts(_ facts: PlayedStreamFacts, itemID: String) async {
+        playedStreamFacts.append((itemID, facts))
+    }
 
     init(
         request: PlaybackRequest,

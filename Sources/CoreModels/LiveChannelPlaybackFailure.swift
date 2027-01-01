@@ -2,6 +2,7 @@ import Foundation
 
 public enum LiveChannelPlaybackFailure: Equatable, Sendable {
     case startupTimedOut
+    case videoNotDecoded(codec: String?)
     case bufferingTimedOut
     case recoveryExhausted
     case engine(AppError)
@@ -13,6 +14,7 @@ public enum LiveChannelPlaybackFailure: Equatable, Sendable {
     public var message: LocalizedStringResource {
         switch self {
         case .startupTimedOut: "The player did not present channel video before the startup time limit."
+        case .videoNotDecoded: "Audio is playing, but this channel’s video could not be decoded."
         case .bufferingTimedOut: "The player did not resume channel video before the buffering time limit."
         case .recoveryExhausted: "The player could not recover this channel within its retry limit."
         case .engine(let error): Self.engineMessage(error)
@@ -48,9 +50,18 @@ public enum LiveChannelPlaybackFailure: Equatable, Sendable {
         }
     }
 
+    var videoNotDecodedCodecField: String? {
+        guard case .videoNotDecoded(let codec) = self else { return nil }
+        let name = codec?.lowercased() ?? ""
+        let isFourCharacterName = (3...4).contains(name.count)
+            && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return isFourCharacterName ? name : "unknown"
+    }
+
     var diagnosticCode: String {
         switch self {
         case .startupTimedOut: "startupTimedOut"
+        case .videoNotDecoded: "videoNotDecoded"
         case .bufferingTimedOut: "bufferingTimedOut"
         case .recoveryExhausted: "recoveryExhausted"
         case .input: "unsupportedSource"
@@ -78,11 +89,18 @@ public enum LiveChannelPlaybackFailure: Equatable, Sendable {
 public struct LiveChannelFailureReport: Equatable, Sendable {
     public let failure: LiveChannelPlaybackFailure
     public let diagnostic: PlaybackFailureDiagnostic?
+    public let delivery: PlaybackDeliveryEvidence?
 
-    public init(failure: LiveChannelPlaybackFailure, diagnostic: PlaybackFailureDiagnostic? = nil) {
+    public init(
+        failure: LiveChannelPlaybackFailure, diagnostic: PlaybackFailureDiagnostic? = nil,
+        delivery: PlaybackDeliveryEvidence? = nil
+    ) {
         self.failure = failure
         self.diagnostic = diagnostic
+        self.delivery = delivery
     }
+
+    public var deliveryEvidence: PlaybackDeliveryEvidence? { diagnostic?.evidence?.delivery ?? delivery }
 
     public var message: LocalizedStringResource {
         if case .engine(.invalidResponse) = failure,
@@ -91,6 +109,22 @@ public struct LiveChannelFailureReport: Equatable, Sendable {
            let message = diagnostic.format.nonVideoMessage {
             return message
         }
+        if case .engine(.invalidResponse) = failure,
+           let diagnostic, diagnostic.engineFailure == .nativeItemFailed,
+           diagnostic.evidence?.firstFrameReady == false,
+           let root = diagnostic.evidence?.delivery?.root,
+           root.method == .get, root.outcome == .complete, root.format == .html {
+            let status = diagnostic.httpStatus ?? root.status
+            if let message = PlaybackDiagnosticReport.providerMessage(
+                httpStatus: status, networkCode: diagnostic.domain == .url ? diagnostic.code : nil
+            ) {
+                return message
+            }
+            if status.map({ (200...299).contains($0) }) != false,
+               let message = root.format.nonVideoMessage {
+                return message
+            }
+        }
         return switch failure {
         case .engine(.conflict): failure.message
         case .engine:
@@ -98,7 +132,47 @@ public struct LiveChannelFailureReport: Equatable, Sendable {
                 httpStatus: diagnostic?.httpStatus,
                 networkCode: diagnostic?.domain == .url ? diagnostic?.code : nil
             ) ?? diagnostic?.engineFailure.message ?? failure.message
+        case .startupTimedOut:
+            capturedMessage ?? deliveryEvidence?.observedCause(sinceVideo: false) ?? failure.message
+        case .bufferingTimedOut, .ended:
+            capturedMessage ?? deliveryEvidence?.observedCause(sinceVideo: true) ?? failure.message
         default: failure.message
         }
+    }
+
+    private var capturedMessage: LocalizedStringResource? {
+        PlaybackDiagnosticReport.providerMessage(
+            httpStatus: diagnostic?.httpStatus, networkCode: diagnostic?.domain == .url ? diagnostic?.code : nil
+        )
+    }
+}
+
+extension PlaybackDeliveryEvidence {
+    func observedCause(sinceVideo: Bool) -> LocalizedStringResource? {
+        let failures = sinceVideo
+            ? recent.filter { $0.outcome == .upstreamFailure || ($0.status ?? 0) >= 400 }
+            : [firstFailure].compactMap(\.self) + recent.filter { ($0.status ?? 0) >= 400 }
+        for request in failures {
+            let status = request.status.flatMap { (400...599).contains($0) ? $0 : nil }
+            if let message = PlaybackDiagnosticReport.providerMessage(httpStatus: status, networkCode: request.networkCode) {
+                return message
+            }
+            if let status, request.outcome != .pending {
+                return "The provider refused the stream (HTTP \(String(status)))."
+            }
+        }
+        guard !sinceVideo, let root else { return nil }
+        if root.status == nil, root.outcome != .complete {
+            return "The provider did not respond to the request for this channel."
+        }
+        if let status = root.status, (200...299).contains(status), root.outcome != .complete, root.receivedBytes == 0 {
+            return "The provider accepted the request but sent no data for this channel."
+        }
+        let segments = recent.filter { $0.resource == .child && $0.method == .get }
+        if root.outcome == .complete, root.playlist?.isMaster == false,
+           !segments.isEmpty, segments.allSatisfy({ $0.receivedBytes == 0 }) {
+            return "The provider sent the channel’s playlist but no video."
+        }
+        return nil
     }
 }

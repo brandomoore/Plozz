@@ -452,6 +452,7 @@ public extension URLSession {
         config.timeoutIntervalForResource = 20
         config.httpMaximumConnectionsPerHost = 8
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
         return OfflineNetworkSession.make(configuration: config)
     }()
 
@@ -463,6 +464,7 @@ public extension URLSession {
         config.timeoutIntervalForResource = 12
         config.httpMaximumConnectionsPerHost = 6
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
         config.waitsForConnectivity = false
         return OfflineNetworkSession.make(configuration: config)
     }()
@@ -472,6 +474,7 @@ public extension URLSession {
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 60
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
         config.waitsForConnectivity = false
         return OfflineNetworkSession.make(configuration: config)
     }()

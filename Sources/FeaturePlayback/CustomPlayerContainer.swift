@@ -878,8 +878,16 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         if suspended {
             if presentingUpNext { exitUpNext() }
             if presentingSkipButton { exitSkipButton() }
+            if focusContext == .controlBar { returnFocusToSurface() }
         }
         view.isUserInteractionEnabled = !suspended
+        #if os(tvOS)
+        playerInputView.allowsFocus = !suspended && focusContext == .surface
+        if !suspended {
+            setNeedsFocusUpdate()
+            updateFocusIfNeeded()
+        }
+        #endif
     }
 
     private func exitUpNext() {

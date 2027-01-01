@@ -38,6 +38,7 @@ public protocol AccountPersisting: Sendable {
     func updateServerMetadata(expected: Account, server: MediaServer) throws
     func updateAvatar(expected: Account, url: URL?, homeUserID: String?) throws
     func replaceIPTVAlternateAddresses(expected: Account, addresses: [URL]) throws
+    func replaceIPTVExtraGuides(expected: Account, urls: [URL]) throws
 }
 
 public struct AccountRegistration: Sendable {
@@ -66,6 +67,10 @@ public extension AccountPersisting {
     }
 
     func replaceIPTVAlternateAddresses(expected: Account, addresses: [URL]) throws {
+        throw AccountStoreError.metadataUpdatesUnavailable
+    }
+
+    func replaceIPTVExtraGuides(expected: Account, urls: [URL]) throws {
         throw AccountStoreError.metadataUpdatesUnavailable
     }
 
@@ -642,6 +647,19 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         guard try persistedAccountsLockedThrowing().first(where: { $0.id == expected.id }) == expected,
               let token = try secureStore.readString(for: tokenKey(expected.id)) else { throw AppError.conflict }
         let updated = try IPTVCredential.decode(token).replacingAlternateAddresses(addresses)
+        _ = try addManagedAccountLocked(expected, token: try updated.encoded(), activate: false)
+    }
+
+    public func replaceIPTVExtraGuides(expected: Account, urls: [URL]) throws {
+        guard expected.server.provider == .iptv else { throw AccountStoreError.metadataUpdatesUnavailable }
+        Self.processMutationLock.lock()
+        defer { Self.processMutationLock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
+        defer { invalidateCredentialCacheAfterMutationLocked() }
+        guard try persistedAccountsLockedThrowing().first(where: { $0.id == expected.id }) == expected,
+              let token = try secureStore.readString(for: tokenKey(expected.id)) else { throw AppError.conflict }
+        let updated = try IPTVCredential.decode(token).replacingExtraGuideURLs(urls)
         _ = try addManagedAccountLocked(expected, token: try updated.encoded(), activate: false)
     }
 
