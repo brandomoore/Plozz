@@ -213,6 +213,40 @@ final class VideoNowPlayingCoordinator {
 
     private func handle(_ command: NowPlayingCommand) {
         guard publisher.isActive, let host else { return }
+        perform(command, host: host)
+    }
+
+    func performRemote(_ command: RemotePlaybackCommand) -> Bool {
+        guard item != nil, let host else { return false }
+        let ready = host.nowPlayingReady
+        switch command {
+        case .play:
+            guard host.nowPlayingCanPlay else { return false }
+            perform(.play, host: host)
+        case .pause:
+            // On Apple TV a second Pause resumes, which only suits a remote's single button.
+            if !host.nowPlayingPaused { perform(.pause, host: host) }
+        case .togglePlayPause:
+            return performRemote(host.nowPlayingPaused ? .play : .pause)
+        case .stop:
+            perform(.stop, host: host)
+        case .next:
+            guard ready, host.nowPlayingCanPlay, host.nowPlayingNext != nil else { return false }
+            perform(.nextTrack, host: host)
+        case .previous:
+            guard ready, host.nowPlayingCanPlay, host.nowPlayingPrevious != nil else { return false }
+            perform(.previousTrack, host: host)
+        case .seek(let position):
+            guard ready, position.isFinite else { return false }
+            perform(.seek(position), host: host)
+        case .skip(let forward):
+            guard ready else { return false }
+            perform(.skip(forward ? host.nowPlayingForwardInterval : -host.nowPlayingBackwardInterval), host: host)
+        }
+        return true
+    }
+
+    private func perform(_ command: NowPlayingCommand, host: any VideoNowPlayingHost) {
         #if os(tvOS)
         if command == .play || command == .pause || command == .togglePlayPause {
             HandoffDiagnostics.emit("remote PLAY_PAUSE origin=system command=\(command) paused=\(host.nowPlayingPaused)")

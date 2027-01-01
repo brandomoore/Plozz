@@ -71,6 +71,62 @@ final class WatchProgressReporterTests: XCTestCase {
         XCTAssertTrue(checkpoints.samples.isEmpty)
     }
 
+    func testLongPauseKeepsCheckingInAndStillSavesOnExit() async {
+        let clock = TestClock()
+        let (sut, host, provider, _, _) = makeSUT(now: { clock.now })
+        provider.trackerWatchHistory?.setEnabled(false)
+        host.engineCurrentTime = 500
+        host.resumePosition = 500
+        await sut.reportStart(isPaused: false, positionOverride: 0)
+        host.engineIsPaused = true
+        await sut.report(event: .pause, isPaused: true)
+        await provider.setResumePosition(500)
+        for _ in 0..<3 {
+            clock.now += 60
+            await sut.checkInWhilePaused()?.value
+            await provider.setLastPlayedAt(clock.now)
+        }
+        await sut.report(event: .stop, isPaused: true)
+
+        let events = await provider.events.map(\.event)
+        XCTAssertEqual(events, [.start, .pause, .pause, .pause, .pause, .stop])
+        XCTAssertFalse(sut.wasPlayedElsewhere)
+    }
+
+    func testPausedCheckInNeverOverwritesProgressFromAnotherDevice() async {
+        let (sut, host, provider, _, _) = makeSUT()
+        provider.trackerWatchHistory?.setEnabled(false)
+        host.engineCurrentTime = 500
+        host.resumePosition = 500
+        await sut.reportStart(isPaused: false, positionOverride: 0)
+        host.engineIsPaused = true
+        await sut.report(event: .pause, isPaused: true)
+        await provider.setResumePosition(530)
+        await sut.checkInWhilePaused()?.value
+        await sut.report(event: .stop, isPaused: true)
+
+        let events = await provider.events.map(\.event)
+        XCTAssertEqual(events, [.start, .pause])
+        XCTAssertTrue(sut.wasPlayedElsewhere)
+    }
+
+    func testPausedCheckInSkipsWhatTheServerDidNotSave() async {
+        for (saved, expected) in [(nil, 0), (490.0, 0), (497.0, 1)] as [(TimeInterval?, Int)] {
+            let (sut, host, provider, _, _) = makeSUT()
+            provider.trackerWatchHistory?.setEnabled(false)
+            host.engineCurrentTime = 500
+            host.resumePosition = 500
+            await sut.reportStart(isPaused: false, positionOverride: 0)
+            host.engineIsPaused = true
+            await sut.report(event: .pause, isPaused: true)
+            await provider.setResumePosition(saved)
+            await sut.checkInWhilePaused()?.value
+            let events = await provider.events
+            XCTAssertEqual(events.count, 2 + expected)
+            XCTAssertFalse(sut.wasPlayedElsewhere)
+        }
+    }
+
     func testLeavingAPausedPlayerStillSavesWhenNothingElsePlayed() async {
         for (idle, lastPlayed) in [(7_200.0, 1.0), (7_200.0, nil), (30.0, 25.0)] {
             let clock = TestClock()
@@ -662,7 +718,8 @@ private final class SpyReporterHost: WatchProgressReporterHost {
     var reporterResumePosition: TimeInterval { resumePosition }
 }
 
-private actor RecordingProvider: VideoPlaybackSessionReleasing {
+private actor RecordingProvider: VideoPlaybackSessionReleasing, RemotePlaybackControlling {
+    func receiveRemoteCommands(for playback: RemotePlayback) async throws {}
     struct Reported {
         let event: PlaybackEvent
         let position: TimeInterval
@@ -714,9 +771,11 @@ private actor RecordingProvider: VideoPlaybackSessionReleasing {
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     private var lastPlayedAt: Date?
+    private var resumePosition: TimeInterval?
+    func setResumePosition(_ position: TimeInterval?) { resumePosition = position }
     func setLastPlayedAt(_ date: Date?) { lastPlayedAt = date }
     func item(id: String) async throws -> MediaItem {
-        MediaItem(id: id, title: "", kind: .movie, lastPlayedAt: lastPlayedAt)
+        MediaItem(id: id, title: "", kind: .movie, resumePosition: resumePosition, lastPlayedAt: lastPlayedAt)
     }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
