@@ -66,6 +66,7 @@ struct PlozziOSHomeHeroCarousel: View {
 
     @State private var schedules = HeroScheduleLines()
     @State private var detailOpenTrigger = 0
+    @State private var unresolvedPlayTargetIDs: Set<String> = []
 
     private var isTrailerShowingSelected: Bool {
         selectedItemID.map { trailerController.isShowing($0) } ?? false
@@ -204,7 +205,9 @@ struct PlozziOSHomeHeroCarousel: View {
                         ),
                         style: style,
                         onPlay: onPlay,
-                        onOpenDetails: detailProvider != nil ? { detailOpenTrigger &+= 1 } : nil,
+                        onOpenDetails: shouldOfferMoreInfoFallback(for: currentItem, playItem: playItem, detailProvider: detailProvider)
+                            ? { detailOpenTrigger &+= 1 }
+                            : nil,
                         movieUnavailable: unavailableMovie != nil && preparation.heroInventoryTarget(for: playItem)?.id == unavailableMovie,
                         heroRequest: heroRequest(for: currentItem),
                         scheduleLine: scheduleLine,
@@ -577,7 +580,7 @@ struct PlozziOSHomeHeroCarousel: View {
     }
 
     private func rootItem(for item: MediaItem) -> MediaItem {
-        rootItems[item.id]?.value(for: resolutionKey(for: item)) ?? item
+        rootItems[item.id]?.retainedValue(for: resolutionKey(for: item)) ?? item
     }
 
     private func resolutionKey(for item: MediaItem) -> HeroPlaybackResolutionKey {
@@ -628,9 +631,24 @@ struct PlozziOSHomeHeroCarousel: View {
         )
     }
 
+    private func shouldOfferMoreInfoFallback(
+        for item: MediaItem,
+        playItem: MediaItem,
+        detailProvider: (any MediaProvider)?
+    ) -> Bool {
+        guard detailProvider != nil else { return false }
+        if item.kind == .series,
+           playItem.kind == .series,
+           (item.discoverySources.isEmpty || item.locallyValidatedPlayableSource),
+           !unresolvedPlayTargetIDs.contains(item.id) {
+            return false
+        }
+        return true
+    }
+
     private func playTarget(for item: MediaItem) -> MediaItem? {
         guard item.discoverySources.isEmpty || item.locallyValidatedPlayableSource else { return nil }
-        if let resolved = playTargets[item.id]?.value(for: resolutionKey(for: item)) {
+        if let resolved = playTargets[item.id]?.retainedValue(for: resolutionKey(for: item)) {
             return resolved
         }
         switch item.kind {
@@ -731,10 +749,17 @@ struct PlozziOSHomeHeroCarousel: View {
         guard playTargets[item.id]?.value(for: key) == nil else { return }
         let selected = bestLibraryItem(for: item)
         guard selected.discoverySources.isEmpty || selected.locallyValidatedPlayableSource else { return }
-        guard let provider = provider(for: selected) else { return }
+        guard let provider = provider(for: selected) else {
+            unresolvedPlayTargetIDs.insert(item.id)
+            return
+        }
         guard let projected = await HeroDiscoveryPlaybackTarget.resolve(
             original: item, selected: selected, provider: provider
-        ), !Task.isCancelled else { return }
+        ), !Task.isCancelled else {
+            if !Task.isCancelled { unresolvedPlayTargetIDs.insert(item.id) }
+            return
+        }
+        unresolvedPlayTargetIDs.remove(item.id)
         playTargets[item.id] = HeroResolutionCacheEntry(key: key, item: projected)
     }
 

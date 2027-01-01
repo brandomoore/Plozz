@@ -1783,12 +1783,11 @@ struct PlozziOSHomeView: View {
             : []
         let merge: HeroLiveMerge.Outcome
         if isLaunchCuration {
-            // Do not give stale launch titles the retention grace used for live refreshes.
             merge = HeroLiveMerge.replaceLaunchSnapshot(
-                showing: heroItems,
+                showing: sourceEligibility.filtering(heroItems),
                 fresh: sourceEligibility.filtering(curated),
                 limit: settings.maxItems,
-                pinnedItemIDs: heroPinnedItemIDs,
+                pinnedItemIDs: heroPinnedItemIDs.union(heroRetainedItemIDs),
                 freshIsAuthoritative: freshIsAuthoritative
             )
             if !merge.items.isEmpty || freshIsAuthoritative {

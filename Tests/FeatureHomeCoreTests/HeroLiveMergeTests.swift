@@ -662,4 +662,32 @@ final class HeroLiveMergeTests: XCTestCase {
 
         XCTAssertTrue(replaced.items.isEmpty)
     }
+
+    func testFirstLiveCurationKeepsPinnedFrontedSlideEvenWhenAbsentFromFresh() {
+        let cached = [item("cached-a"), item("cached-b")]
+        let fresh = [item("fresh-a"), item("fresh-b")]
+
+        let replaced = HeroLiveMerge.replaceLaunchSnapshot(
+            showing: cached, fresh: fresh, limit: 3, pinnedItemIDs: ["cached-a"]
+        )
+
+        XCTAssertEqual(replaced.items.map(\.id), ["cached-a", "fresh-a", "fresh-b"],
+                       "A pinned slide already visible on screen must not vanish when fresh hero items arrive.")
+    }
+
+    func testHeroResolutionCacheEntryRetainsValueAcrossIdentityIndexRevisionBump() {
+        let scope = NSObject()
+        let series = MediaItem(id: "show-1", title: "Signal", kind: .series, sourceAccountID: "acct-1")
+        let episode = MediaItem(id: "ep-1", title: "Pilot", kind: .episode, seriesID: "show-1", sourceAccountID: "acct-1")
+        let key1 = HeroPlaybackResolutionKey(item: series, scopeID: ObjectIdentifier(scope), identityIndexRevision: 1)
+        let key2 = HeroPlaybackResolutionKey(item: series, scopeID: ObjectIdentifier(scope), identityIndexRevision: 2)
+        let otherScope = HeroPlaybackResolutionKey(item: series, scopeID: ObjectIdentifier(NSObject()), identityIndexRevision: 2)
+
+        let entry = HeroResolutionCacheEntry(key: key1, item: episode)
+        XCTAssertNil(entry.value(for: key2), "Exact key lookup must still trigger background refresh on index bump.")
+        XCTAssertEqual(entry.retainedValue(for: key2)?.id, "ep-1",
+                       "Retained lookup must keep the resolved Play target so the button does not flicker.")
+        XCTAssertNil(entry.retainedValue(for: otherScope),
+                     "A different Home scope must never inherit the previous scope's Play target.")
+    }
 }

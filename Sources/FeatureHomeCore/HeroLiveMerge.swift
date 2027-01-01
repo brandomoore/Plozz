@@ -39,8 +39,10 @@ public enum HeroLiveMerge {
         freshIsAuthoritative: Bool = false
     ) -> Outcome {
         guard limit > 0 else { return Outcome(items: []) }
-        guard !fresh.isEmpty || freshIsAuthoritative else {
-            return Outcome(items: Array(showing.prefix(limit)))
+        guard !fresh.isEmpty else {
+            return freshIsAuthoritative
+                ? Outcome(items: [])
+                : Outcome(items: Array(showing.prefix(limit)))
         }
         var ordered = fresh
         if let pinned = pinnedItemIDs.first(where: { id in
@@ -49,6 +51,15 @@ public enum HeroLiveMerge {
             $0.id == pinned || $0.stablePresentationID == pinned
         }) {
             ordered.insert(ordered.remove(at: index), at: 0)
+        } else if let pinnedItem = showing.first(where: { item in
+            pinnedItemIDs.contains(item.id) || pinnedItemIDs.contains(item.stablePresentationID)
+        }) {
+            let pinnedTokens = HeroDedupe.tokens(for: pinnedItem)
+            if let duplicate = ordered.firstIndex(where: { !HeroDedupe.tokens(for: $0).isDisjoint(with: pinnedTokens) }) {
+                ordered.insert(ordered.remove(at: duplicate), at: 0)
+            } else {
+                ordered.insert(pinnedItem, at: 0)
+            }
         }
         let admitted = Array(ordered.prefix(limit))
         return Outcome(items: admitted, admitted: admitted.map(\.id))
