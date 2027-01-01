@@ -120,7 +120,7 @@ private struct MacRatingSources: View {
             Text("Anime").tag(RatingCategory.anime)
         }
         .pickerStyle(.segmented)
-        .task(id: Lookup(providers: session?.metadata.providers.settings, revision: session?.metadata.credentialRevision)) {
+        .task(id: Lookup(providers: session?.metadata.providers.settings, revision: session?.metadata.lookupRevision)) {
             online = session?.activeProfile?.isKids == false ? session?.metadata.availableRatingSources() ?? [] : []
             guard let library, canSample else { return }
             let accounts = library.customRowAccounts

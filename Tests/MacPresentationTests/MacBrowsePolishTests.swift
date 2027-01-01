@@ -1393,7 +1393,10 @@ final class MacBrowsePolishTests: XCTestCase {
         let fullWidthCard = CGPoint(x: card.x - presentation.width, y: card.y)
         for shortcut in [false, true] {
             if shortcut { try goBack(window) }
-            else { try click(window, at: backPoint) }
+            else {
+                // The far edge only responds when Back is as large as the toolbar's.
+                try click(window, at: .init(x: start + pinned.width, y: backPoint.y))
+            }
             try await rendered("Search after collapsed Back", at: fullWidthCard, matches: orange)
             try await waitFor("The root still showed Back") { field() != nil && !hasBack() }
             try click(window, at: .init(x: fullWidthCard.x, y: host.bounds.height - fullWidthCard.y))

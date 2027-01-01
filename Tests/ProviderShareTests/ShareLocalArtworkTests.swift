@@ -455,6 +455,29 @@ final class ShareLocalArtworkTests: XCTestCase {
         XCTAssertTrue(backdrop.filter { $0.placement == .landscapeCard }.isEmpty)
     }
 
+    func testHeroesUseCleanBackdropBeforeTitledLandscape() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        await store.configureArtworkReferenceContext(accountID: "art-account", credentialRevision: CredentialRevision())
+        let asset = movie()
+        await store.upsert([asset], scanID: 1)
+        await store.upsertArtwork([candidate("Movies/Film/landscape.jpg"), candidate("Movies/Film/backdrop.jpg")], scanID: 1)
+        for file in await store.pendingArtworkProbes(limit: 10) {
+            await store.setArtworkProbeResult(file, result: .validated(width: 1920, height: 1080, contentType: "image/jpeg"))
+        }
+        let loaded = await store.item(id: ShareCatalogID.file(asset.relPath))
+        let item = try XCTUnwrap(loaded)
+        let landscape = try XCTUnwrap(item.artworkReferences(for: .landscapeCard).first)
+        for placement in [ArtworkPlacement.homeHero, .detailBackdrop] {
+            for prefersLibrary in [false, true] {
+                let references = item.artworkReferences(for: placement, preferringLibrarySelection: prefersLibrary)
+                XCTAssertEqual(references.count, 2)
+                XCTAssertEqual(references.last, landscape)
+            }
+        }
+    }
+
     func testExistingLandscapeAssociationsUpgradeWithoutARescan() async throws {
         let fixture = ShareCatalogSQLiteFixture()
         defer { fixture.cleanup() }
@@ -889,6 +912,25 @@ final class ShareLocalArtworkTests: XCTestCase {
             1,
             "credential rotation must rematerialize catalog state without rereading artwork"
         )
+    }
+
+    func testReferenceShownBeforeARescanStillLoadsTheCurrentFile() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        await store.configureArtworkReferenceContext(accountID: "art-account", credentialRevision: CredentialRevision())
+        await store.upsert([movie()], scanID: 1)
+        await store.upsertArtwork([candidate("Movies/Film/poster.jpg")], scanID: 1)
+        let loaded = await store.item(id: ShareCatalogID.file(movie().relPath))
+        guard case .networkFile(let shown) = loaded?.artworkReferences(for: .poster).first else {
+            return XCTFail("Expected a network-file artwork reference")
+        }
+
+        await store.upsertArtwork([candidate("Movies/Film/poster.jpg", etag: "\"art-2\"")], scanID: 2)
+
+        let locator = await store.artworkLocator(for: shown)
+        XCTAssertEqual(locator?.relativePath, "Movies/Film/poster.jpg")
+        XCTAssertEqual(locator?.representation.identity, try RemoteFileIdentity(kind: .strongETag, value: "\"art-2\""))
     }
 
     func testUnknownOpaqueArtworkReferenceFailsClosed() async throws {

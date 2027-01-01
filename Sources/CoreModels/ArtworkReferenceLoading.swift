@@ -12,6 +12,14 @@ public enum ArtworkNetworkFileFailure: String, Codable, Sendable, Equatable {
     case cancelled
 }
 
+package enum ArtworkResolveRetry {
+    package static let maxAttempts = 3
+
+    package static func pause() async throws {
+        try await Task.sleep(for: .milliseconds(400))
+    }
+}
+
 public struct ArtworkNetworkFileLoadError: Error, Sendable, Equatable {
     public let failure: ArtworkNetworkFileFailure
 

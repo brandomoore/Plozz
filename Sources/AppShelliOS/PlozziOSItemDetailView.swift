@@ -870,7 +870,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
 
     private func upcomingHeroLine(for detail: ItemDetailViewModel.Detail) -> LocalizedStringResource? {
         guard let schedule = detail.upcomingSchedule ?? appModel.detailSchedules.record(for: detail.item, scope: detailScheduleScope) else { return nil }
-        return SeriesUpcoming.heroLine(nextEpisode: schedule.upcomingEpisode, cadence: schedule.cadence, schedule: schedule.upcomingEpisodes)
+        return SeriesUpcoming.heroLine(for: schedule)
     }
 
     private var detailScheduleScope: String {

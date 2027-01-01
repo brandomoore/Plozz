@@ -1023,11 +1023,7 @@ struct SeriesDetailView: View {
 
     private var upcomingHeroLine: LocalizedStringResource? {
         guard let schedule = viewModel.state.value?.upcomingSchedule else { return nil }
-        return SeriesUpcoming.heroLine(
-            nextEpisode: schedule.upcomingEpisode,
-            cadence: schedule.cadence,
-            schedule: schedule.upcomingEpisodes
-        )
+        return SeriesUpcoming.heroLine(for: schedule)
     }
 
     private var revealsCastWithoutBrowser: Bool {

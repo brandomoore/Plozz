@@ -184,6 +184,12 @@ public enum ArtworkReference: Codable, Hashable, Sendable {
 }
 
 public extension ArtworkReference {
+    func isSameArtwork(as other: ArtworkReference) -> Bool {
+        guard case .networkFile(let file) = self, case .networkFile(let otherFile) = other else { return self == other }
+        return file.accountID == otherFile.accountID && file.credentialRevision == otherFile.credentialRevision
+            && file.catalogArtworkID == otherFile.catalogArtworkID
+    }
+
     var privacySafeIdentity: String {
         switch self {
         case .remote(let url):

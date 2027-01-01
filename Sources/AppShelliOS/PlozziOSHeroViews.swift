@@ -8,6 +8,7 @@ import HeroUI
 import MediaDownloads
 import MetadataKit
 import Observation
+import SharedRendering
 import SwiftUI
 import UIKit
 
@@ -3004,6 +3005,8 @@ struct PlozziOSHeroMetadata: View {
             }
         }
         .contentTransition(.identity)
+        .heroFactArrivals(ratings: effectiveRatings, familyGuidanceAge: effectiveFamilyGuidanceAge,
+                          badges: effectiveTechnicalBadges)
         .frame(maxWidth: .infinity, alignment: style == .compactPortrait ? .center : .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             if width > 0 { availableWidth = width }

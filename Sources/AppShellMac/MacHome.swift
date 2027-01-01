@@ -742,6 +742,8 @@ extension EnvironmentValues {
     @Entry var macHomeRailLayout = false
     @Entry var macBrowserPath: Binding<NavigationPath>? = nil
     @Entry var macHeroControlSize: ControlSize = .large
+    @Entry var macDetailRevealDeadline: Duration = .milliseconds(400)
+    @Entry var macDetailCreditsDeadline: Duration = .seconds(2)
     @Entry var macPlaylistOrigin: VideoPlaylistPlaybackOrigin? = nil
 }
 
@@ -1155,6 +1157,7 @@ extension View {
         overlay(alignment: .topTrailing) {
             if visible {
                 MacCardWatchMark(item, spoilers: spoilers, seerConnected: seerConnected)
+                    .macCardDetail()
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }

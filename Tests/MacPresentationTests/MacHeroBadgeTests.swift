@@ -1132,4 +1132,48 @@ final class MacHeroBadgeTests: XCTestCase {
             }
         }
     }
+
+    @MainActor func testScoresThatArriveLateFadeInUnlessMotionIsReduced() async throws {
+        struct Row: View {
+            let ratings: [ExternalRating]
+            let reduced: Bool
+            var body: some View {
+                VStack { MacHeroBadges(ratings: ratings, familyGuidanceAge: nil, formats: []) }
+                    .heroFactArrivals(ratings: ratings, familyGuidanceAge: nil, badges: [])
+                    .foregroundStyle(.white)
+                    .frame(width: 300, height: 60)
+                    .background(.black)
+                    .environment(\._accessibilityReduceMotion, reduced)
+            }
+        }
+        for reduced in [false, true] {
+            let host = NSHostingView(rootView: Row(ratings: [], reduced: reduced))
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 60), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = host
+            window.orderBack(nil)
+            func brightest() throws -> CGFloat {
+                host.layoutSubtreeIfNeeded()
+                let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                var result: CGFloat = 0
+                for y in 0..<bitmap.pixelsHigh { for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+                    result = max(result, bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.brightnessComponent ?? 0)
+                } }
+                return result
+            }
+            XCTAssertLessThan(try brightest(), 0.05)
+            host.rootView = Row(ratings: [.init(source: .imdb, value: 7.9, scale: .outOfTen)], reduced: reduced)
+            var levels: [CGFloat] = []
+            let deadline = ContinuousClock.now + .seconds(4)
+            repeat {
+                levels.append(try brightest())
+                try await Task.sleep(for: .milliseconds(8))
+            } while (levels.last ?? 0) < 0.9 && ContinuousClock.now < deadline
+            XCTAssertGreaterThan(levels.last ?? 0, 0.9)
+            XCTAssertEqual(levels.contains { $0 > 0.08 && $0 < 0.8 }, !reduced, "reduced: \(reduced), \(levels)")
+        }
+    }
+
 }

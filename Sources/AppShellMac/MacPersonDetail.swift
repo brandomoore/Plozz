@@ -83,6 +83,20 @@ struct MacPersonRoute: Hashable {
     }
 }
 
+struct MacPersonCaption<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(verbatim: " ").font(.body.weight(.medium)).lineLimit(2, reservesSpace: true)
+            Text(verbatim: " ").font(.body).lineLimit(2, reservesSpace: true)
+        }
+        .hidden()
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) { VStack(spacing: 6) { content } }
+    }
+}
+
 struct MacPersonPortrait: View {
     let person: MediaPerson
     let size: CGFloat
@@ -235,19 +249,21 @@ struct MacPersonHeader: View {
 
     var body: some View {
         HStack(spacing: diameter / 5) {
-            MacPersonPortrait(person: person, size: diameter)
+            MacPersonPortrait(person: person, size: diameter).modifier(MacHeroEntrance())
             VStack(alignment: .leading, spacing: DesktopMediaRailLayout.headingSpacing) {
                 Text(verbatim: person.name)
                     .font(.system(size: titleSize, weight: .bold))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                if let summary = person.lifeSummary { Text(verbatim: summary).foregroundStyle(.secondary) }
+                    .modifier(MacHeroEntrance())
+                if let summary = person.lifeSummary { Text(verbatim: summary).foregroundStyle(.secondary).modifier(MacHeroEntrance()) }
                 if let bio = person.biography, !bio.isEmpty {
                     HStack(alignment: .lastTextBaseline, spacing: DesktopMediaRailLayout.headingSpacing) {
                         MacExpandableText(text: bio.overviewPlainText)
                     }
                     .font(.title3)
                     .lineSpacing(4)
+                    .modifier(MacHeroEntrance())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -305,6 +321,7 @@ struct MacPersonDetail: View {
     let library: MacLibrary
     let route: MacPersonRoute
     @State private var record: MediaPerson?
+    @State private var recordSettled = false
     @State private var credits: Credits?
     @State private var failure: LocalizedStringResource?
     @State private var retry = 0
@@ -325,22 +342,26 @@ struct MacPersonDetail: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: MacPageLayout.sectionSpacing) {
                     MacPersonHeader(person: record ?? route.person)
-                    if let credits, !credits.all.isEmpty {
-                        shelf("Known for", items: credits.all)
-                        ForEach(MediaCrewRole.allCases, id: \.self) { role in
-                            if let matches = credits.byRole[role] { shelf(role.title, items: matches) }
+                    Group {
+                        if let credits, !credits.all.isEmpty {
+                            shelf("Known for", items: credits.all)
+                            ForEach(MediaCrewRole.allCases, id: \.self) { role in
+                                if let matches = credits.byRole[role] { shelf(role.title, items: matches) }
+                            }
+                        }
+                        if let failure {
+                            MacBrowseFailure(message: failure) { retry += 1 }
+                        } else if credits == nil {
+                            MacCardRail(title: Text("Known for"), customTitle: nil,
+                                        loadingCard: .init(captionView: .filmography, showsSubtitle: true)) { _ in EmptyView() }
+                        } else if credits?.all.isEmpty == true {
+                            ContentUnavailableView("No matching titles in your libraries", systemImage: "film")
                         }
                     }
-                    if let failure {
-                        MacBrowseFailure(message: failure) { retry += 1 }
-                    } else if credits == nil {
-                        MacCardRail(title: Text("Known for"), customTitle: nil,
-                                    loadingCard: .init(captionView: .filmography, showsSubtitle: true)) { _ in EmptyView() }
-                    } else if credits?.all.isEmpty == true {
-                        ContentUnavailableView("No matching titles in your libraries", systemImage: "film")
-                    }
+                    .modifier(MacHeroEntrance(animatesArrival: false))
                 }.padding(.vertical, MacPageLayout.verticalInset)
             }
+            .modifier(MacPageEntrance(ready: recordSettled))
             .task(id: retry) {
                 guard credits == nil || failure != nil else { return }
                 if credits?.all.isEmpty == true { credits = nil }
@@ -359,6 +380,7 @@ struct MacPersonDetail: View {
             }
             .task {
                 guard record == nil, current else { return }
+                defer { recordSettled = true }
                 do {
                     let match = try await route.information(in: library) { current }
                     guard current, !Task.isCancelled else { return }

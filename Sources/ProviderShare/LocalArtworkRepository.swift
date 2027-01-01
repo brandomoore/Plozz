@@ -7,6 +7,10 @@ struct ResolvedLocalArtworkFile: Sendable, Equatable {
     let fingerprint: String
     let scanGenerationBound: Bool
     let lastScan: Int64
+    let size: Int64
+    let modifiedAt: Date
+    let stableFileID: String?
+    let strongETag: String?
 }
 
 struct LocalArtworkRepository {
@@ -135,7 +139,7 @@ struct LocalArtworkRepository {
     func resolve(catalogArtworkID: String) -> ResolvedLocalArtworkFile? {
         var result: ResolvedLocalArtworkFile?
         connection.query("""
-        SELECT rel_path,fingerprint,scan_generation_bound,last_scan
+        SELECT rel_path,fingerprint,scan_generation_bound,last_scan,size,modified_at,stable_file_id,strong_etag
         FROM local_artwork_files
         WHERE catalog_artwork_id=?
           AND probe_status IN ('pending','unvalidated','validated')
@@ -147,7 +151,11 @@ struct LocalArtworkRepository {
                 relPath: path,
                 fingerprint: fingerprint,
                 scanGenerationBound: sqlite3_column_int64($0, 2) != 0,
-                lastScan: sqlite3_column_int64($0, 3)
+                lastScan: sqlite3_column_int64($0, 3),
+                size: sqlite3_column_int64($0, 4),
+                modifiedAt: Date(timeIntervalSince1970: sqlite3_column_double($0, 5)),
+                stableFileID: CatalogConnection.columnText($0, 6),
+                strongETag: CatalogConnection.columnText($0, 7)
             )
         }
         return result

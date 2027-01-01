@@ -1,5 +1,6 @@
 import Foundation
 import CoreModels
+import MetadataKit
 
 public enum SeriesUpcoming {
     /// AniList uses absolute numbers while a library may restart numbering each season. Accept
@@ -62,6 +63,10 @@ public enum SeriesUpcoming {
     }
 
     static let maximumSequenceGap = 26
+
+    public static func heroLine(for record: SeriesScheduleRecord, now: Date = Date()) -> LocalizedStringResource? {
+        heroLine(nextEpisode: record.upcomingEpisode, cadence: record.cadence, schedule: record.upcomingEpisodes, now: now)
+    }
 
     public static func heroLine(
         nextEpisode: UpcomingEpisode?,

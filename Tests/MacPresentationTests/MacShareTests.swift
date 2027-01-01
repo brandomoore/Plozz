@@ -81,6 +81,51 @@ final class MacShareTests: XCTestCase {
         next.deactivate()
     }
 
+    func testShownPosterStaysWhenARescanRestampsItsFile() async throws {
+        let fixture = try await posterFixture()
+        defer { fixture.owner.deactivate() }
+        guard case .networkFile(let shown) = fixture.reference else { return XCTFail("Expected a share poster") }
+        let restamped = try NetworkArtworkReference(
+            accountID: shown.accountID, credentialRevision: shown.credentialRevision,
+            catalogArtworkID: shown.catalogArtworkID, representation: shown.representation,
+            sourceRevision: "restamped", contentType: shown.contentType, dimensions: shown.dimensions
+        )
+        func poster(_ file: NetworkArtworkReference) -> some View {
+            MacArtwork(candidates: [.networkFile(file)], fadeIn: true) { image, _, _ in
+                if let image { Image(decorative: image, scale: 1).resizable() } else { Color.black }
+            }.environment(fixture.session)
+        }
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 80, height: 120),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: poster(shown))
+        window.contentView = host
+        window.orderBack(nil)
+        func blue() throws -> CGFloat {
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)
+            return try XCTUnwrap(color?.usingColorSpace(.sRGB)).blueComponent
+        }
+        try await waitFor { (try? blue()) ?? 0 > 0.9 }
+
+        let reading = expectation(description: "Restamped poster read")
+        let gate = AsyncStream.makeStream(of: Void.self)
+        defer { gate.continuation.finish() }
+        fixture.gate.hold.withLock { hold in
+            hold = {
+                reading.fulfill()
+                for await _ in gate.stream { break }
+            }
+        }
+        host.rootView = poster(restamped)
+        XCTAssertGreaterThan(try blue(), 0.9, "Poster blanked as soon as its file was restamped")
+        await fulfillment(of: [reading], timeout: 5)
+        XCTAssertGreaterThan(try blue(), 0.9, "Poster blanked while the restamped file loaded")
+    }
+
     func testWebDAVPosterCancellationAndRetirementFenceLateReads() async throws {
         let fixture = try await posterFixture()
         let owner = fixture.owner

@@ -126,6 +126,50 @@ private struct MacHeroPull: ViewModifier {
     }
 }
 
+private struct MacHeroReadyTitle: PreferenceKey {
+    static let defaultValue: MediaItem? = nil
+    static func reduce(value: inout MediaItem?, nextValue: () -> MediaItem?) { value = value ?? nextValue() }
+}
+
+extension EnvironmentValues {
+    @Entry var macHeroRevealed: Bool?
+}
+
+struct MacHeroEntrance: ViewModifier {
+    static let rise: CGFloat = 10
+    var ready = true
+    var animatesArrival = true
+    @State private var arrived = false
+    @Environment(\.macHeroRevealed) private var revealed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let shown = revealed.map { $0 && ready && (arrived || !animatesArrival) } ?? true
+        content
+            .geometryGroup()
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : Self.rise)
+            .animation(reduceMotion ? nil : MacDetail.revealAnimation, value: shown)
+            .onAppear { arrived = true }
+    }
+}
+
+struct MacPageEntrance: ViewModifier {
+    var ready = true
+    @State private var revealed = false
+    @Environment(\.macDetailRevealDeadline) private var deadline
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.macHeroRevealed, revealed)
+            .task(id: ready) {
+                guard !revealed else { return }
+                if !ready { guard (try? await Task.sleep(for: deadline)) != nil else { return } }
+                revealed = true
+            }
+    }
+}
+
 struct MacHero: View {
     @Environment(\.macEditingHome) private var editingHome
     @Environment(\.supplementalRatings) private var supplementalRatings
@@ -138,6 +182,12 @@ struct MacHero: View {
     var quality: StreamingQuality?
     var detailActions: MacDetailActions?
     var awaitingDetail = false
+    var awaitingContent = false
+    var awaitingText = false
+    var awaitingCredits = false
+    var playTarget: MediaItem?
+    var scheduleLine: LocalizedStringResource?
+    var onReveal: () -> Void = {}
     var preparedBackdrop: MacHeroPicture?
     var pager: MacHeroPager?
     var slide: MacHeroSlide?
@@ -148,6 +198,9 @@ struct MacHero: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.macDetailRevealDeadline) private var revealDeadline
+    @State private var readyTitle: MediaItem?
+    @State private var revealed = false
     @Environment(\.macOpenHomeHero) private var openHomeHero
     @Environment(\.macOpeningHero) private var openingHero
     @Environment(\.macHeroScroll) private var heroScroll
@@ -199,6 +252,7 @@ struct MacHero: View {
             kind: item.kind, isAnime: item.isAnimeForPresentation,
             hidesRatings: hidesRatings
         )
+        let awaiting = !revealed && (awaitingContent || readyTitle != target)
         return Color.clear
             .containerRelativeFrame(.vertical) { height, _ in
                 usesHomeLayout ? MacHomeEditor.heroHeight(in: height, editing: editingHome)
@@ -244,7 +298,7 @@ struct MacHero: View {
                         }
                         MacHeroMetadata(item: target, detail: detail, spoilers: spoilers,
                                         ratings: ratings, logoSize: logoSize, textSize: textSize, version: version,
-                                        awaitingDetail: awaitingDetail,
+                                        awaitingText: awaitingDetail || awaitingText, playTarget: playTarget, scheduleLine: scheduleLine,
                                         familyGuidanceAge: preferences.headerFamilyGuidanceAge(
                                             from: item.familyGuidance?.recommendedAge, hidesRatings: hidesRatings),
                                         backdrop: picture?.bitmap)
@@ -252,11 +306,14 @@ struct MacHero: View {
                             if !movieUnavailable, [.movie, .episode, .video, .series, .season].contains(target.kind),
                                target.heroCTA(seerConnected: false) == .play, !target.opensExternalSource, !target.isUpcomingUnaired {
                                 MacHeroPlay(item: target, detail: detail, version: version, quality: quality,
-                                            versionPicker: detailActions?.versionPicker)
+                                            versionPicker: detailActions?.versionPicker, playTarget: playTarget)
                                     .id(target.stablePresentationID)
+                                    .modifier(MacHeroEntrance())
                             }
                             if detail {
-                                detailActions
+                                if let detailActions {
+                                    detailActions.modifier(MacHeroEntrance())
+                                }
                             } else {
                                 if let owner = session.library?.source(item.sourceAccountID), owner.supportsFavorites,
                                    item.sourceAccountID != nil || owner.canToggleFavorite(item),
@@ -286,16 +343,29 @@ struct MacHero: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if detail, detailWidth >= 920, !spoilers.shouldHideText(for: target) {
-                        MacHeroCredits(item: target, textSize: textSize, width: min(280, detailWidth * 0.24))
+                        let width = min(280, detailWidth * 0.24)
+                        if awaitingCredits {
+                            Color.clear.frame(width: width, height: 0)
+                        } else {
+                            MacHeroCredits(item: target, textSize: textSize, width: width)
+                        }
                     }
                 }
                 .padding(.horizontal, editingHome ? MacPageLayout.spacing : MacPageLayout.inset)
                 .padding(.bottom, usesHomeLayout ? 40 : 24)
                 .opacity(foregroundVisible ? 1 : 0)
+                .environment(\.macHeroRevealed, detail ? revealed : nil)
+                .onPreferenceChange(MacHeroReadyTitle.self) { readyTitle = $0 }
                 .allowsHitTesting(slide == nil)
                 .accessibilityHidden(slide != nil)
             }
             .overlay(alignment: .bottom) { pager.opacity(editingHome ? 0 : 1) }
+            .task(id: awaiting) {
+                guard detail, !revealed else { return }
+                if awaiting { guard (try? await Task.sleep(for: revealDeadline)) != nil else { return } }
+                revealed = true
+                onReveal()
+            }
             .modifier(MacHeroAmbient(item: target, detail: detail, enabled: ambientEnabled && slide == nil))
     }
 
@@ -346,6 +416,18 @@ struct MacHero: View {
         .clipShape(.rect(cornerRadius: editingHome ? CardGeometry.radius : 0))
         .modifier(MacHeroSidebarExtension(stillDetail: detail && !showingTrailer && slide == nil))
         .accessibilityHidden(true)
+    }
+}
+
+extension MediaItem {
+    func keepingHeroText(of shown: MediaItem?) -> MediaItem {
+        guard let shown else { return self }
+        var item = self
+        if !shown.title.isEmpty { item.title = shown.title }
+        if shown.overview?.isEmpty == false { item.overview = shown.overview }
+        if !shown.taglines.isEmpty { item.taglines = shown.taglines }
+        if !shown.genres.isEmpty { item.genres = shown.genres }
+        return item
     }
 }
 
@@ -440,6 +522,7 @@ private struct MacHeroCredits: View {
             .frame(width: width, alignment: .trailing)
             .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
             .allowsHitTesting(false)
+            .modifier(MacHeroEntrance())
         }
     }
 
@@ -460,19 +543,33 @@ struct MacHeroMetadata: View {
     let logoSize: HeroLogoSize
     let textSize: HeroTextSize
     var version: MediaVersion?
-    var awaitingDetail = false
+    var awaitingText = false
+    var playTarget: MediaItem?
+    var scheduleLine: LocalizedStringResource?
     var familyGuidanceAge: Double?
     var backdrop: CGImage?
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.themePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize = MacPageLayout.heroTitleSize
     @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 15
 
     var body: some View {
         let copy = MacHeroCopy(item: item, detail: detail, spoilers: spoilers)
         let font = Font.system(size: bodySize * textSize.scale)
+        let formats = MacHeroCopy.formats(for: playTarget ?? item, version: version)
         let copyWidth = detail ? 480 : max(420, 320 * logoSize.scale)
         VStack(alignment: .leading, spacing: 9) {
+            if let scheduleLine {
+                let shape = RoundedRectangle(cornerRadius: 8 * textSize.scale, style: .continuous)
+                Text(scheduleLine).font(font.weight(.semibold))
+                    .padding(.horizontal, 10 * textSize.scale)
+                    .padding(.vertical, 5 * textSize.scale)
+                    .background(.regularMaterial, in: shape)
+                    .overlay { shape.stroke(palette.primaryText.opacity(0.16)) }
+                    .accessibilityIdentifier("detail-schedule")
+                    .modifier(MacHeroEntrance())
+            }
             MacHeroWordmark(item: item, area: detail ? .details : .home, title: copy.title,
                             candidates: copy.logoReferences, size: logoSize, backdrop: backdrop,
                             showsLogo: !spoilers.shouldHideText(for: item))
@@ -493,7 +590,8 @@ struct MacHeroMetadata: View {
                 }
                 .lineLimit(1)
                 .frame(maxWidth: copyWidth, alignment: .leading)
-            } else if awaitingDetail, [.movie, .series].contains(item.kind), !spoilers.shouldHideText(for: item) {
+                .modifier(MacHeroEntrance())
+            } else if awaitingText, [.movie, .series].contains(item.kind), !spoilers.shouldHideText(for: item) {
                 // Sparse listings often omit genres. Keep the wordmark clear of the incoming line.
                 Text(verbatim: " ").font(font.weight(.medium)).hidden()
             }
@@ -501,13 +599,17 @@ struct MacHeroMetadata: View {
                 MacHeroOverview(title: copy.title, summary: summary, font: font,
                                 lines: textSize.descriptionLineLimit(base: detail ? 3 : 2))
                     .frame(maxWidth: copyWidth, alignment: .leading)
+                    .modifier(MacHeroEntrance())
             }
             MacHeroBadges(ratings: ratings, familyGuidanceAge: familyGuidanceAge,
-                          formats: MacHeroCopy.formats(for: item, version: version),
+                          formats: formats,
                           textSize: textSize, facts: copy.details)
                 .font(.system(size: bodySize * textSize.scale * 0.84, weight: .medium))
                 .opacity(0.85)
+                .modifier(MacHeroEntrance())
         }
+        .heroFactArrivals(ratings: ratings, familyGuidanceAge: familyGuidanceAge, badges: formats,
+                          rise: MacHeroEntrance.rise, animation: MacDetail.revealAnimation)
         .foregroundStyle(palette.primaryText)
         .shadow(color: (palette.isLight ? Color.white : .black).opacity(0.65), radius: 3, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -572,6 +674,7 @@ struct MacHeroWordmark: View {
     let size: HeroLogoSize
     let backdrop: CGImage?
     var showsLogo = true
+    @Environment(\.macHeroRevealed) private var revealed
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let backgrounds = MacWordmarkSamples<HeroBackgroundSample> {
         ArtworkToneSampler.background($0, region: CGRect(x: 0, y: 0.28, width: 0.5, height: 0.4))
@@ -590,8 +693,10 @@ struct MacHeroWordmark: View {
             }
             .frame(maxWidth: .infinity, alignment: .bottomLeading)
             .frame(height: 90 * size.scale, alignment: .bottomLeading)
-            .animation(reduceMotion || logo == nil ? nil : MacDetail.revealAnimation, value: logo != nil)
+            .animation(reduceMotion || revealed != nil || logo == nil ? nil : MacDetail.revealAnimation, value: logo != nil)
+            .modifier(MacHeroEntrance(ready: !pending))
             .task(id: background.map(ObjectIdentifier.init)) { await background?.resolve() }
+            .preference(key: MacHeroReadyTitle.self, value: pending ? nil : item)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: title))
@@ -783,6 +888,7 @@ struct MacHeroPlay: View {
     let version: MediaVersion?
     let quality: StreamingQuality?
     var versionPicker: MacHeroVersionPicker?
+    var playTarget: MediaItem?
     @Environment(MacSession.self) private var session
     @Environment(\.themePalette) private var palette
     @Environment(\.appearsActive) private var active
@@ -793,7 +899,7 @@ struct MacHeroPlay: View {
 
     var body: some View {
         let container = item.kind.needsPlaybackTargetResolution
-        let target = container ? MacHeroPlayback.knownTarget(for: item, session: session) ?? item : item
+        let target = container ? MacHeroPlayback.knownTarget(for: item, session: session) ?? playTarget ?? item : item
         let extensionWidth = versionPicker == nil ? 0 : MacHeroButtonMetrics.height
         HStack(spacing: 0) {
             // Extend only the native button's bezel under the separate menu target.

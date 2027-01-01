@@ -257,6 +257,41 @@ final class MacMetadataSettingsTests: XCTestCase {
         }
     }
 
+    func testContinueWatchingFindsLogosForEpisodesWithoutProviderIDsAndRetriesAfterClearingCaches() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let cache = MetadataDiskCache(directory: nil)
+        let runtime = MacMetadataRuntime(defaults: defaults, diskCache: cache,
+                                         baseline: .init(order: [.tvmaze], priority: .init(rules: [])),
+                                         acceptsOnlineLookups: true)
+        let session = MacSession(defaults: defaults, initialVolume: 0, metadata: runtime)
+        session.restore { AccountStore(secureStore: InMemorySecureStore()) }
+        session.choosingServer = true
+        let base = try XCTUnwrap(URL(string: "https://fixture.invalid"))
+        let server = MediaServer(id: suite, name: "Cinema", baseURL: base, provider: .emby)
+        try session.connect(.init(server: server, userID: "u", userName: "Viewer", deviceID: "test", accessToken: "fixture"))
+        let library = try XCTUnwrap(session.library)
+        defer { library.deactivate() }
+        let episode = MediaItem(id: "e5", title: "Low Tide", kind: .episode, parentTitle: "Coast", seriesID: "coast")
+            .taggingSource(library.account.id)
+        XCTAssertFalse(runtime.mayEnrich(episode, in: session))
+        let logo = base.appendingPathComponent("logo")
+        let query = MetadataQuery(ArtworkRouter.seriesArtworkItem(for: episode)).forArtworkLanguage("en")
+        await cache.store(logo, for: ArtworkRouter.providerCacheKey(query: query, kind: .logo, source: .tvmaze))
+        let found = await runtime.onlineArtwork(for: episode, placements: [.logo], language: "en",
+                                                session: session, area: .continueWatching)
+        XCTAssertEqual(found, logo)
+        func request() -> MacArtworkLookup? {
+            .lookup(episode, area: .continueWatching, placements: [.logo], local: [], session: session,
+                    locale: Locale(identifier: "en"))
+        }
+        let before = try XCTUnwrap(request())
+        XCTAssertEqual(request(), before)
+        await runtime.clearCaches()
+        XCTAssertNotEqual(try XCTUnwrap(request()), before, "Cards on screen must retry after Clear Cache")
+    }
+
     func testRatingAvailabilityTracksKeyAndDisabledProvidersBeforeAnyNetworkLookup() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

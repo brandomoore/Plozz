@@ -50,6 +50,19 @@ for the title and actions.
   Fade them together only if still missing at entry and arriving while
   visible. Skip that fade on return, quality changes and Reduce Motion.
   Crossfade the Play label without shrinking its reserved width.
+- On Mac, start the detail hero's entrance once the details, next episode and
+  logo are ready. Everything fades in and rises together with `MacHeroEntrance`, a quicker
+  version of Apple TV's motion. After 0.4 seconds show what's there. Text and buttons that arrive
+  later make the same move; artwork fades into its reserved space. Person, unowned title and
+  downloaded title pages use it too, through `MacPageEntrance`.
+  Hold cast placeholders until the online credits settle, for up to 2 seconds, so a late
+  director never moves people already on screen. Never hide the group again for a later refresh.
+  Show the hero's stars and director together from those same credits. Once its title,
+  description and genres show, a later refresh only fills gaps. Play never waits for either.
+  Look credits up on their own, without waiting for ratings. Swap placeholder cards for
+  loaded ones in place: only art and text fade, so shapes and headings never move.
+- On every device, fade in scores and formats that arrive after the hero with
+  `heroFactArrivals`. Don't hold the hero for online scores.
 - On Mac, keep Home's hero height, top crop and action inset on push and
   Back, even without a seed. An episode opening its series may pass known
   parent art, never the still. Wait for the detail lookup before choosing a

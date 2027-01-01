@@ -665,6 +665,8 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
                 guard let dimensions = network.dimensions else { return false }
                 return dimensions.aspectRatio <= 3
             }
+            let cardsWithTitle = artworkSelections.first { $0.placement == .landscapeCard }?.references ?? []
+            references = references.filter { !cardsWithTitle.contains($0) } + references.filter(cardsWithTitle.contains)
         }
         references.append(contentsOf: legacy)
         if placement == .landscapeCard {

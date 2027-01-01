@@ -516,19 +516,8 @@ private struct MacNavigationSidebar: View {
         let editable = MacNavigationSettings.canEdit(session) && session.library === library && plan.sections.enabled.count > 1
         return List(selection: page) {
             ForEach(reorder.displayed(plan.visible, id: \.id)) { item in
-                if item.showsHeader {
-                    Section {
-                        ForEach(item.rows) { row in
-                            shortcut(item, row: row, editable: editable)
-                        }
-                    } header: {
-                        item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                            .opacity(reorder.lift?.key == item.id ? 0 : 1)
-                    }
-                } else {
-                    ForEach(item.rows) { row in
-                        shortcut(item, row: row, editable: editable)
-                    }
+                ForEach(item.rows) { row in
+                    shortcut(item, row: row, editable: editable)
                 }
             }
         }
@@ -542,10 +531,6 @@ private struct MacNavigationSidebar: View {
 
     private func liftedShortcut(_ item: MacNavigationPlan.Shortcut) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if item.showsHeader {
-                item.title.font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(maxHeight: .infinity)
-            }
             ForEach(item.rows) { row in
                 MacSidebarLabel(item: item, row: row)
                     .labelStyle(MacSidebarLabelStyle())
@@ -557,20 +542,18 @@ private struct MacNavigationSidebar: View {
     }
 
     private func shortcut(_ item: MacNavigationPlan.Shortcut, row: MacNavigationPlan.Row, editable: Bool) -> some View {
-        MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id, dragging: reorder.lift != nil)
+        MacSidebarRow(item: item, row: row, selected: page.wrappedValue == row.id, dragging: reorder.lift != nil) {
+            if editable && plan.sections.enabled.contains(item.id) {
+                MacReorderGrip(reorder: reorder, key: item.id, select: { page.wrappedValue = row.id }) { grip in
+                    reorder.begin(key: item.id, plan: plan, grip: grip, destination: row.id)
+                } commit: { target in
+                    plan.move(item.id, to: target, session: session, library: library)
+                }
+            }
+        }
             .opacity(reorder.lift?.key == item.id ? 0 : 1)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 reorder.sidebarFrames[row.id] = $0
-            }
-            .overlay {
-                if editable && plan.sections.enabled.contains(item.id) {
-                    MacReorderGrip(reorder: reorder, key: item.id, select: { page.wrappedValue = row.id }) { grip in
-                        reorder.begin(key: item.id, plan: plan, grip: grip, destination: row.id)
-                    } commit: { target in
-                        plan.move(item.id, to: target, session: session, library: library)
-                    }
-                    .padding(.horizontal, -6)
-                }
             }
             .tag(row.id)
             .listRowInsets(.init(top: 2, leading: 6, bottom: 2, trailing: 6))
@@ -592,11 +575,12 @@ private struct MacNavigationSidebar: View {
     }
 }
 
-private struct MacSidebarRow: View {
+private struct MacSidebarRow<Grip: View>: View {
     let item: MacNavigationPlan.Shortcut
     let row: MacNavigationPlan.Row
     let selected: Bool
     let dragging: Bool
+    @ViewBuilder let grip: Grip
     @State private var hovered = false
     @Environment(\.themePalette) private var palette
     @Environment(\.colorSchemeContrast) private var contrast
@@ -616,6 +600,7 @@ private struct MacSidebarRow: View {
                     .padding(.horizontal, -6)
                 if selected { MacSidebarSelectionStyle() }
             }
+            .overlay { grip.padding(.horizontal, -6) }
             .onHover { hovered = $0 }
             .help(row.title ?? item.title)
     }

@@ -555,6 +555,41 @@ final class MacProfileManagementTests: XCTestCase {
         XCTAssertEqual(restored.viewer?.profileID, adult.id)
     }
 
+    func testFullWindowPlexChooserShowsEveryHomeUserWithoutScrolling() async throws {
+        let (session, store, profiles) = try household()
+        let source = try account("cinema", provider: .plex, in: store)
+        let adult = Profile(name: "Adult")
+        let guest = Profile(name: "Guest")
+        profiles.saveProfiles([adult, guest])
+        profiles.setActiveAccountIDs([source.id], forProfile: adult.id)
+        profiles.setActiveAccountIDs([], forProfile: guest.id)
+        profiles.setActiveProfileID(adult.id)
+        session.restore { store }
+        defer { session.cancelPlexSwitch(); session.library?.deactivate() }
+        let names = ["Alex", "Bailey", "Casey", "Drew", "Emery", "Finley", "Harper", "Jordan", "Morgan", "Parker", "Quinn", "Rowan"]
+        let users = names.map { #"{"uuid":"\#($0)","title":"\#($0)","protected":\#($0 == "Alex")}"# }.joined(separator: ",")
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[\#(users)]}"#)
+        session.plexHome.client = { PlexAuthClient(deviceProfile: .init(clientIdentifier: $0), http: http) }
+        try session.saveAccess(guest, membership: [], selected: [source.id], kids: false)
+        session.select(profile: guest.id)
+        let request = try XCTUnwrap(session.plexHome.pending)
+        let size = CGSize(width: 1000, height: 700)
+        let identity = MacProfileChoiceLabel(profile: guest, size: 96, namespace: Namespace().wrappedValue)
+        let host = NSHostingView(rootView: MacPlexUnlock(session: session, request: request,
+                                                         chooser: .init(identity: identity, size: size, fromGrid: true))
+            .frame(width: size.width, height: size.height).macSheetSurface().environment(session)
+            .environment(\.themePalette, .dark).environment(\.colorScheme, .dark))
+        host.sizingOptions = []
+        let window = offscreenWindow(size: size)
+        window.contentView = host
+        window.orderBack(nil)
+        defer { window.close() }
+        let first = try await renderedPoint("Alex", in: host, capture: "Plex-chooser-full-window")
+        let last = try await renderedPoint("Rowan", in: host)
+        XCTAssertEqual(abs(first.y - last.y), 440, accuracy: 4)
+    }
+
     func testLockedEditorProofDoesNotAuthorizeActivationOrSurviveReplacement() async throws {
         let (session, store, profiles) = try household()
         let owner = Profile(id: ProfileStore.defaultProfileID, name: "Owner")
