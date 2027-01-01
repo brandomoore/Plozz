@@ -1571,6 +1571,15 @@ public actor CloudConfigSyncService {
                     }
                 )
                 channel.ledgerAuthority = restored.authority
+                if !restored.ledger.entries.isEmpty,
+                   channel.ledger.entries.count == restored.ledger.entries.count,
+                   !(channel.isPrimary && needsFullFetch) {
+                    channel.persistence.markRestored(
+                        ledger: channel.ledger,
+                        engineRevision: channel.isPrimary ? engineStateRevision : nil,
+                        authority: channel.ledgerAuthority
+                    )
+                }
             }
             hasRestoredLocalState = true
             return true
