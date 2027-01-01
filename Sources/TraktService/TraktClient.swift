@@ -335,6 +335,7 @@ struct TraktClient: Sendable {
             try await self.historyActivity(accessToken: accessToken, validateScope: validateScope).sameHistory(as: before)
         }
         var reusedWatches: [TrackerHistoryObservation]?
+        var priorPauseIDs = Set<String>()
         var updates: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         var unsupported = 0
         func report(_ mode: LibraryDiagnosticJournal.TraktRead) {
@@ -360,14 +361,17 @@ struct TraktClient: Sendable {
                 report(.cachedPartial)
                 return .partialTrakt(connectionID: connectionID, observations: previous.observations)
             }
-            reusedWatches = previous.observations.filter {
-                if case .watched = $0.fact { return true }
-                return false
+            var watches: [TrackerHistoryObservation] = []
+            watches.reserveCapacity(previous.observations.count)
+            for observation in previous.observations {
+                if case .watched = observation.fact { watches.append(observation) }
+                else if policy == .reconcilePauses { priorPauseIDs.insert(observation.recordID) }
             }
-            displayOnly = true
+            reusedWatches = watches
             entries.removeAll()
         }
-        for playback in [false, true] where playback || reusedWatches == nil {
+        let readOrder = priorPauseIDs.isEmpty ? [false, true] : [true, false]
+        for playback in readOrder where playback || reusedWatches == nil {
             let groups = TraktHistoryGroup.allCases.filter { $0.playback == playback }
             let changed = groups.filter { entries[$0]?.stamp != $0.stamp(before) }
             if changed.isEmpty { continue }
@@ -418,6 +422,10 @@ struct TraktClient: Sendable {
             }
             guard unclassified == 0 || allowPartial else { throw TrackerHistoryError.invalidObservation }
             unsupported += unclassified
+            if playback, !priorPauseIDs.isEmpty {
+                for entry in updates.values { priorPauseIDs.subtract(entry.observations.map(\.recordID)) }
+                if !priorPauseIDs.isEmpty { reusedWatches = nil }
+            }
         }
         if !updates.isEmpty {
             let after = try await historyActivity(accessToken: accessToken, validateScope: validateScope)
@@ -437,7 +445,7 @@ struct TraktClient: Sendable {
             ))
             displayOnly = true
         }
-        if displayOnly {
+        if displayOnly || reusedWatches != nil {
             guard !observations.isEmpty else { throw TrackerHistoryError.invalidObservation }
             guard Set(observations.map(\.recordID)).count == observations.count else {
                 throw TraktHistoryDiagnostics.incomplete("watches", "duplicate-record")

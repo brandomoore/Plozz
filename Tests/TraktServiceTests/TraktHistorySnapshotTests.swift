@@ -779,6 +779,45 @@ final class TraktHistorySnapshotTests: XCTestCase {
         }
     }
 
+    func testUnreadableTypesPreserveOtherWatchesAndPausesForDisplayOnly() async throws {
+        let pause = #"{"id":1,"progress":35,"paused_at":"\#(date)","type":"movie","movie":{"ids":{"tmdb":42}}}"#
+        for row in [#"{"id":2}"#, #"{"id":2,"type":null}"#, #"{"id":2,"type":[]}"#] {
+            let transport = http(history: "[\(watch()),\(row)]", historyCount: 2, resume: "[\(row),\(pause)]", resumeCount: 2)
+            let client = TraktClient(config: .init(clientID: "fixture"), http: transport)
+            let read = try await client.readHistory(accessToken: "fixture", connectionID: "test", cache: nil,
+                                                    cacheScope: nil, policy: .automatic, validateScope: {})
+            XCTAssertNil(read.snapshot)
+            XCTAssertEqual(read.observations.map(\.recordID), ["watched/1", "resume/1"])
+            do {
+                _ = try await snapshot(transport)
+                XCTFail("An unreadable type cannot authorize writes")
+            } catch AppError.decoding {}
+        }
+    }
+
+    func testPostWritePauseRemovalRechecksWatchesBeforeActivityAdvances() async throws {
+        let pause = #"{"id":1,"progress":35,"paused_at":"\#(date)","type":"movie","movie":{"ids":{"tmdb":42}}}"#
+        let replacement = pause.replacingOccurrences(of: #""id":1"#, with: #""id":2"#)
+            .replacingOccurrences(of: #""tmdb":42"#, with: #""tmdb":43"#)
+        let invalid = watch(7, media: #""type":"unknown""#)
+        let completion = watch(8, media: #""type":"movie","movie":{"ids":{"tmdb":42}}"#)
+        for replaced in [false, true] {
+            let cache = TraktHistoryCache()
+            let first = http(history: "[\(invalid)]", historyCount: 1, resume: "[\(pause)]", resumeCount: 1)
+            _ = try await TraktClient(config: .init(clientID: "fixture"), http: first).readHistory(
+                accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant", policy: .retry, validateScope: {}
+            )
+            let next = http(history: "[\(invalid),\(completion)]", historyCount: 2,
+                            resume: replaced ? "[\(replacement)]" : "[]", resumeCount: replaced ? 1 : 0)
+            let read = try await TraktClient(config: .init(clientID: "fixture"), http: next).readHistory(
+                accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant", policy: .reconcilePauses, validateScope: {}
+            )
+            XCTAssertNil(read.snapshot)
+            XCTAssertEqual(read.observations.map(\.recordID), replaced ? ["watched/8", "resume/2"] : ["watched/8"])
+            XCTAssertEqual(next.sentPaths, ["/sync/last_activities", "/sync/playback", "/users/me/history", "/sync/last_activities"])
+        }
+    }
+
     func testClearingOnlyPauseDoesNotTurnUnreadableWatchesIntoEmptyHistory() async throws {
         let cache = TraktHistoryCache()
         let invalid = watch(media: #""type":"movie","movie":{"ids":{"tmdb":[]}}"#)

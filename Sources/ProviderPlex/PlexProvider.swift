@@ -580,7 +580,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             item.locallyValidatedPlayableSource = false
             return item
         }
-        let record = try await client.metadata(ratingKey: id)
+        let record = try await client.metadata(ratingKey: id, checkFiles: true)
         let counts = try await specialCounts(for: [record])
         return await stampExtra(map(metadata: record, libraryID: nil, specials: counts))
     }
@@ -1159,7 +1159,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     ) async throws -> PlaybackRequest {
         try streaming?.quality.validate()
         if streaming?.isCinemaPreview == true, !PlexMetadata.isLibraryKey(itemID) { throw AppError.invalidResponse }
-        let detail = try await client.metadata(ratingKey: itemID, includeChapters: true)
+        let detail = try await client.metadata(
+            ratingKey: itemID, includeChapters: true, checkFiles: streaming?.isCinemaPreview != true
+        )
         let hostedPreview = streaming?.isCinemaPreview == true && !detail.isServerClip
         if streaming?.isCinemaPreview == true {
             guard detail.ratingKey == itemID, detail.isPlayableCinemaClip,
@@ -1184,13 +1186,14 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         let mediaList = detail.Media ?? []
         let mediaIndex: Int?
         if let mediaSourceID {
-            guard let index = mediaList.firstIndex(where: { $0.id.map(String.init) == mediaSourceID }) else {
+            guard let index = mediaList.firstIndex(where: { $0.id.map(String.init) == mediaSourceID }),
+                  !mediaList[index].isUnavailable else {
                 PlozzLog.playback.error("Selected media source is no longer available.")
                 throw StreamingQualityError.sourceUnavailable
             }
             mediaIndex = index
         } else {
-            mediaIndex = mediaList.indices.first
+            mediaIndex = mediaList.firstIndex { !$0.isUnavailable && $0.Part?.first != nil }
         }
         guard let mediaIndex,
               let part = mediaList[mediaIndex].Part?.first else {
@@ -1324,8 +1327,10 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             mediaVideoDisplayTitle: media.videoStreamDisplayTitle
         )
 
-        if let trackerWatchHistory, trackerWatchHistory.enabled {
+        if mediaList.count > 1 || trackerWatchHistory?.enabled == true {
             mappedItem.selectedVersionID = selectedMediaSourceID
+        }
+        if let trackerWatchHistory, trackerWatchHistory.enabled {
             mappedItem.runtime = PlexTime.seconds(fromMilliseconds: media.duration ?? part.duration)
                 ?? ((detail.Media?.count ?? 0) <= 1 ? mappedItem.runtime : nil)
             mappedItem = trackerWatchHistory.project(mappedItem)
@@ -2042,15 +2047,16 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
 
     public func subtitleTracks(context: RemoteSubtitleContext) async throws -> [MediaTrack] {
-        let detail = try await client.metadata(ratingKey: context.itemID)
+        let detail = try await client.metadata(ratingKey: context.itemID, checkFiles: true)
         let media: PlexMedia?
         if let sourceID = context.mediaSourceID {
-            guard let selected = detail.Media?.first(where: { $0.id.map(String.init) == sourceID }) else {
+            guard let selected = detail.Media?.first(where: { $0.id.map(String.init) == sourceID }),
+                  !selected.isUnavailable else {
                 throw AppError.notFound
             }
             media = selected
         } else {
-            media = detail.Media?.first
+            media = detail.Media?.first { !$0.isUnavailable && $0.Part?.first != nil }
         }
         let streams = media?.Part?.first?.Stream ?? []
         return try streams.filter { $0.streamType == 3 }.map {
@@ -2376,7 +2382,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
 
     static func versions(from media: [PlexMedia]?, edition: String? = nil) -> [MediaVersion] {
         guard let media, media.count > 1 else { return [] }
-        return media.enumerated().map { index, m in
+        let firstAvailable = media.firstIndex { !$0.isUnavailable }
+        return media.enumerated().compactMap { index, m in
+            guard !m.isUnavailable else { return nil }
             let metadata = Self.sourceMetadata(from: m)
             return MediaVersion(
                 id: m.id.map(String.init) ?? "\(index)",
@@ -2388,7 +2396,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                 bitrate: Self.bitrateBitsPerSecond(from: m),
                 sizeBytes: fileSizeBytes(from: m),
                 duration: m.duration.map { TimeInterval($0) / 1_000 },
-                isDefault: index == 0,
+                isDefault: index == firstAvailable,
                 videoCodec: m.videoCodec,
                 videoRange: metadata?.video?.videoRangeType ?? metadata?.video?.videoRange,
                 audioCodec: m.audioCodec,
@@ -2490,7 +2498,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
 
     static func bestMedia(from medias: [PlexMedia]?) -> PlexMedia? {
         guard let medias, !medias.isEmpty else { return nil }
-        return medias.max(by: { mediaQualityRank($0) < mediaQualityRank($1) })
+        return medias.lazy.filter { !$0.isUnavailable }.max(by: { mediaQualityRank($0) < mediaQualityRank($1) })
     }
 
     private static func mediaQualityRank(_ m: PlexMedia) -> (Int, Int) {

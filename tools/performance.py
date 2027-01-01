@@ -430,6 +430,26 @@ SCENARIOS = {
         "description": "One authorized Silo generation logged separately, then measured reload and six-hour guide projection.",
         "counters": ["channels"],
     },
+    "live-tv-channel-scan": {
+        "suite": "core", "platforms": ["iOS"], "target": "FeatureLiveTVCoreTests",
+        "test": "LiveTVChannelScanCoordinatorTests/testPerformanceChannelScanSaves",
+        "file": "Tests/FeatureLiveTVCoreTests/LiveTVChannelScanCoordinatorTests.swift",
+        "description": "Scan 10,000 channels with immediate synthetic results and the real saved-result store; measure the longest main-queue delay.",
+        "counters": ["channels", "hidden", "longestMainDelayMicroseconds"],
+    },
+    "live-tv-large-lineup": {
+        "suite": "core", "target": "FeatureLiveTVCoreTests",
+        "test": "LiveTVLargeLineupPerformanceTests/testPerformanceLargeLineup",
+        "file": "Tests/FeatureLiveTVCoreTests/LiveTVLargeLineupPerformanceTests.swift",
+        "description": "Open a saved server lineup, type a search, fill guide batches and hide a channel with 30 and 41,000 channels; in-process provider, no HTTP or rendering.",
+        "counters": [
+            f"{name}{count}" for count in (30, 41_000) for name in (
+                "openMicroseconds", "openStallMicroseconds", "searchMicroseconds",
+                "searchSlowestKeyMicroseconds", "searchMatches", "programmeScopeMicroseconds",
+                "guideBatchMicroseconds", "guideRepeatMicroseconds", "programmes", "hideChannelMicroseconds",
+            )
+        ],
+    },
     "live-tv-schedule-sync": {
         "suite": "core", "target": "FeatureLiveTVCoreTests",
         "test": "LibraryChannelSyncSizeTests/testPerformanceLibrarySyncPayload",
@@ -639,6 +659,15 @@ SCENARIOS = {
         "description": "Fresh local SQLite import of 10,000 generated records per sample.",
         "counters": ["records"],
     },
+    "catalog-refresh-reads": {
+        "suite": "network", "target": "ProviderIPTVTests",
+        "test": "IPTVPerformanceProbeTests/testPerformanceCatalogRefreshReads",
+        "file": "Tests/ProviderIPTVTests/IPTVPerformanceProbeTests.swift",
+        "description": "50,000-channel import, unchanged refresh and one-percent refresh while channel lookups continue; synthetic in-process HTTP.",
+        "counters": ["channels", "reads", "longestReadMicroseconds", "coldImportMicroseconds", "coldCommitMicroseconds",
+                     "unchangedRefreshMicroseconds", "unchangedCommitMicroseconds",
+                     "changedRefreshMicroseconds", "changedCommitMicroseconds"],
+    },
     "catalog-cached-refresh": {
         "suite": "network", "target": "ProviderIPTVTests",
         "test": "IPTVPerformanceProbeTests/testPerformanceCachedPlaylistRefresh",
@@ -843,6 +872,13 @@ SCENARIOS = {
         "file": "Tests/HomePresentationSupport/HomeRowArrangementHostedTests.swift",
         "description": "Traverse a 24-row production See All grid down and back; verify both end cards are visible and focusable.",
         "counters": ["scrolls", "titles"],
+    },
+    "library-poster-composition": {
+        "suite": "core", "platforms": ["tvOS"], "explicitOnly": True, "target": "CoreUITests",
+        "test": "NativeLibraryPosterBitmapTests/testPerformanceUncachedLibraryPosters",
+        "file": "Tests/CoreUITests/NativeLibraryPosterBitmapTests.swift",
+        "description": "Compose 60 uncached library posters: a third each unmarked, watched and in progress.",
+        "counters": ["posters", "mainIndicatorRenders", "mainThreadMicroseconds"],
     },
     "cards-lifecycle": {
         "suite": "ui", "test": "CardPerformanceTests/testPerformanceLifecycle",

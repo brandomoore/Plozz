@@ -61,8 +61,9 @@ For 15 minutes, automatic Home reads can reuse display-only watches after
 checking both watch activity stamps. A pause change reloads playback, not
 the watch pages. Explicit Retry, a new grant and the first and final
 post-write checks bypass this reuse. Intermediate post-write checks
-refresh pauses even if activity is delayed. Playback updates do not
-extend the watch deadline.
+refresh pauses even if activity is delayed. If a pause disappears,
+read watches in the same check so a completion isn't missed. Playback
+updates do not extend the watch deadline.
 
 Trakt stores dropped shows in `/users/hidden/dropped`, not the watchlist.
 

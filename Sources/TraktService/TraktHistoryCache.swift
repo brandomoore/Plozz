@@ -35,7 +35,6 @@ actor TraktHistoryCache {
                 do { return try record.observation(playback: group.playback) }
                 catch TrackerHistoryError.invalidObservation where allowPartial {
                     invalid += 1
-                    // A valid completion with one bad alias still supersedes an older pause.
                     do { return try record.observation(playback: group.playback, ignoringInvalidIDs: true) }
                     catch TrackerHistoryError.invalidObservation { return nil }
                 }

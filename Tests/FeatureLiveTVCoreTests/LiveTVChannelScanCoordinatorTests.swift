@@ -1,7 +1,9 @@
 import CoreModels
 import Foundation
+import Synchronization
 import XCTest
 @testable import FeatureLiveTVCore
+@testable import TestSupportPerformance
 
 @MainActor
 final class LiveTVChannelScanCoordinatorTests: XCTestCase {
@@ -101,8 +103,11 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
         let coordinator = LiveTVChannelScanCoordinator(store: store, probe: probe)
         try coordinator.bind(profileID: "profile", sources: [catalog])
         XCTAssertTrue(coordinator.canScan(sourceID: "source"))
+        XCTAssertFalse(coordinator.hasResults(sourceID: "source"))
         XCTAssertTrue(coordinator.start(sourceID: "source"))
         await coordinator.waitUntilFinished()
+        XCTAssertTrue(coordinator.hasResults(sourceID: "source"))
+        XCTAssertFalse(coordinator.hasResults(sourceID: "other"))
         let requests = await transport.requests
         XCTAssertTrue(requests.isEmpty)
         XCTAssertEqual(coordinator.progress?.completed, 3)
@@ -379,6 +384,101 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
         XCTAssertLessThanOrEqual(store.saveCount, 9)
     }
 
+    func testPerformanceChannelScanSaves() async throws {
+        try PerformanceProbe.requireEnabled()
+        let count = 10_000
+        let targets = try (0..<count).map { try scanTarget(id: "channel-\($0)") }
+        let catalog = try source(targets)
+        try await PerformanceProbe.measure(self, scenario: "live-tv-channel-scan") {
+            let suite = "LiveTVChannelScanPerformance.\(UUID())"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let store = LiveTVChannelHealthStore(directory: directory, defaults: defaults)
+            let coordinator = LiveTVChannelScanCoordinator(store: store, probe: ScanImmediateProbe())
+            try coordinator.bind(profileID: "profile", sources: [catalog])
+            let delay = MainQueueDelay()
+            coordinator.start(sourceID: "source")
+            await coordinator.waitUntilFinished()
+            let longest = delay.stop()
+            XCTAssertEqual(coordinator.progress?.isFinished, true)
+            XCTAssertEqual(try store.load().count, count)
+            return [
+                "channels": count, "hidden": coordinator.scanHiddenChannelIDs.count,
+                "longestMainDelayMicroseconds": longest
+            ]
+        }
+    }
+
+    func testScanKeepsCheckingWhileEarlierResultsAreSaved() async throws {
+        let targets = try (0..<300).map { try scanTarget(id: "channel-\($0)") }
+        let store = ScanHeldHealthStore(entered: expectation(description: "First batch is being saved"))
+        let coordinator = LiveTVChannelScanCoordinator(
+            store: store, probe: ScanResultProbe(outcomes: Dictionary(uniqueKeysWithValues: targets.map { ($0.id, .unavailable) }))
+        )
+        try coordinator.bind(profileID: "profile", sources: [try source(targets)])
+        coordinator.start(sourceID: "source")
+        await fulfillment(of: [store.entered], timeout: 5)
+        await waitUntilChecked(300, by: coordinator)
+        XCTAssertTrue(coordinator.scanHiddenChannelIDs.isEmpty, "Only saved hides may be published")
+        XCTAssertTrue(coordinator.isScanning)
+        store.release()
+        await coordinator.waitUntilFinished()
+        XCTAssertEqual(coordinator.progress?.isFinished, true)
+        XCTAssertEqual(coordinator.scanHiddenChannelIDs.count, 300)
+        XCTAssertEqual(try store.load().count, 300)
+        XCTAssertEqual(store.mainThreadSaves, 0)
+    }
+
+    func testRestoreDuringABackgroundSaveIsNotOverwrittenByIt() async throws {
+        let targets = try (0..<300).map { try scanTarget(id: "channel-\($0)") }
+        let store = ScanHeldHealthStore(entered: expectation(description: "First batch is being saved"))
+        let coordinator = LiveTVChannelScanCoordinator(
+            store: store, probe: ScanResultProbe(outcomes: Dictionary(uniqueKeysWithValues: targets.map { ($0.id, .unavailable) }))
+        )
+        try coordinator.bind(profileID: "profile", sources: [try source(targets)])
+        coordinator.start(sourceID: "source")
+        await fulfillment(of: [store.entered], timeout: 5)
+        await waitUntilChecked(300, by: coordinator)
+        DispatchQueue.global().async { store.release() }
+        coordinator.restoreAll(sourceID: "source")
+        XCTAssertTrue(coordinator.scanHiddenChannelIDs.isEmpty)
+        await coordinator.waitUntilFinished()
+        XCTAssertTrue(coordinator.scanHiddenChannelIDs.isEmpty)
+        XCTAssertEqual(try store.load().count, 300)
+        XCTAssertFalse(try store.load().contains(where: \.isScanHidden))
+    }
+
+    func testProfileChangeDuringABackgroundSaveKeepsResultsAndPublishesNoHides() async throws {
+        let targets = try (0..<300).map { try scanTarget(id: "channel-\($0)") }
+        let store = ScanHeldHealthStore(entered: expectation(description: "First batch is being saved"))
+        let probe = ScanResultProbe(outcomes: Dictionary(uniqueKeysWithValues: targets.map { ($0.id, .unavailable) }))
+        let coordinator = LiveTVChannelScanCoordinator(store: store, probe: probe)
+        let catalog = try source(targets)
+        try coordinator.bind(profileID: "profile", sources: [catalog])
+        coordinator.start(sourceID: "source")
+        await fulfillment(of: [store.entered], timeout: 5)
+        await waitUntilChecked(300, by: coordinator)
+        DispatchQueue.global().async { store.release() }
+        try coordinator.bind(profileID: "other", sources: [catalog])
+        XCTAssertEqual(try store.load().count, 300)
+        XCTAssertFalse(coordinator.hasResults(sourceID: "source"))
+        await probe.replace(outcomes: [:])
+        coordinator.start(sourceID: "source")
+        await coordinator.waitUntilFinished()
+        XCTAssertTrue(coordinator.scanHiddenChannelIDs.isEmpty)
+        XCTAssertEqual(try store.load().count, 600, "Both profiles' results must survive")
+    }
+
+    private func waitUntilChecked(_ count: Int, by coordinator: LiveTVChannelScanCoordinator) async {
+        while let progress = coordinator.progress, progress.completed < count {
+            await withCheckedContinuation { continuation in
+                withObservationTracking { _ = coordinator.progress } onChange: { continuation.resume() }
+            }
+        }
+    }
+
     func testStoreFailuresAreVisibleAndNeverPublishUnsavedHides() async throws {
         let store = ScanMemoryHealthStore()
         let coordinator = LiveTVChannelScanCoordinator(
@@ -427,6 +527,32 @@ final class LiveTVChannelScanCoordinatorTests: XCTestCase {
     ) throws -> LiveTVChannelScanSource {
         try LiveTVChannelScanSource(id: "source", generation: generation, targets: targets)
     }
+}
+
+private struct ScanImmediateProbe: LiveTVChannelProbing {
+    func probe(_ target: LiveTVChannelScanTarget) async throws -> LiveTVChannelProbeResult {
+        target.id.hasSuffix("7")
+            ? .init(status: .unavailable, reason: .repeatedlyMissing)
+            : .init(status: .reachable, reason: .mediaObserved)
+    }
+}
+
+private final class MainQueueDelay: Sendable {
+    private let state = Mutex((longest: 0, stopped: false))
+
+    init() {
+        Thread.detachNewThread { [self] in
+            while !state.withLock({ $0.stopped }) {
+                let start = DispatchTime.now().uptimeNanoseconds
+                DispatchQueue.main.sync {}
+                let delay = Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000)
+                state.withLock { $0.longest = max($0.longest, delay) }
+                usleep(2_000)
+            }
+        }
+    }
+
+    func stop() -> Int { state.withLock { $0.stopped = true; return $0.longest } }
 }
 
 private actor ScanResultProbe: LiveTVChannelProbing {
@@ -489,6 +615,29 @@ final class ScanMemoryHealthStore: LiveTVChannelHealthStoring, @unchecked Sendab
             self.records = records
             writes += 1
         }
+    }
+}
+
+private final class ScanHeldHealthStore: LiveTVChannelHealthStoring, @unchecked Sendable {
+    let entered: XCTestExpectation
+    private let held = DispatchSemaphore(value: 0)
+    private let state = Mutex((records: [LiveTVChannelHealthRecord](), backgroundSaves: 0, mainThreadSaves: 0))
+
+    init(entered: XCTestExpectation) { self.entered = entered }
+
+    var mainThreadSaves: Int { state.withLock { $0.mainThreadSaves } }
+    func release() { held.signal() }
+    func load() throws -> [LiveTVChannelHealthRecord] { state.withLock { $0.records } }
+    func save(_ records: [LiveTVChannelHealthRecord]) throws {
+        let isFirstBackgroundSave = state.withLock { state in
+            if Thread.isMainThread { state.mainThreadSaves += 1 } else { state.backgroundSaves += 1 }
+            return !Thread.isMainThread && state.backgroundSaves == 1
+        }
+        if isFirstBackgroundSave {
+            entered.fulfill()
+            guard held.wait(timeout: .now() + 10) == .success else { throw LiveTVChannelHealthStoreError.encodingFailed }
+        }
+        state.withLock { $0.records = records }
     }
 }
 

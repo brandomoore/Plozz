@@ -36,6 +36,10 @@ and artwork. Reject incomplete pages rather than guessing.
 
 ## Playback and reporting
 
+Request `checkFiles=1` for version selection and playback. Exclude versions
+with missing or inaccessible parts, but keep the original `Media` array
+indices for PMS transcodes. Omitted file flags do not mean a file is missing.
+
 PMS uses GET for writes and session actions. Do not coalesce them or the
 metadata reads that authorize writes. See [sharing and retry](../CoreNetworking/README.md#sharing-and-retry).
 

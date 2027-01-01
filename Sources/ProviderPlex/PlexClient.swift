@@ -550,13 +550,14 @@ public struct PlexClient: Sendable {
         ).MediaContainer.Metadata ?? []
     }
 
-    func metadata(ratingKey: String, includeChapters: Bool = false) async throws -> PlexMetadata {
+    func metadata(ratingKey: String, includeChapters: Bool = false, checkFiles: Bool = false) async throws -> PlexMetadata {
         let endpoint = Endpoint(
             path: "/library/metadata/\(ratingKey)",
             queryItems: [
                 URLQueryItem(name: "includeGuids", value: "1"),
                 URLQueryItem(name: "includePreferences", value: "1")
-            ] + (includeChapters ? [URLQueryItem(name: "includeChapters", value: "1")] : []),
+            ] + (includeChapters ? [URLQueryItem(name: "includeChapters", value: "1")] : [])
+              + (checkFiles ? [URLQueryItem(name: "checkFiles", value: "1")] : []),
             headers: headers,
             allowsRequestCoalescing: false
         )

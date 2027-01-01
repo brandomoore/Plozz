@@ -773,7 +773,8 @@ public final class LiveTVImportModel {
         else { guidePhase = .idle }
     }
 
-    func publishPlaylists(into model: LiveTVModel) throws {
+    func publishPlaylists(into model: LiveTVModel, changedGuideChannelIDs: Set<String>? = nil) throws {
+        let changedGuideChannelIDs = publishedModel === model ? changedGuideChannelIDs : nil
         publishedModel = model
         let playlists = playlistSources.filter(\.source.isEnabled).compactMap { status in
             cachedPlaylists[status.id].map { (status.id, $0) }
@@ -784,7 +785,7 @@ public final class LiveTVImportModel {
         preparedPublication = nil
         if inputs == publishedChannelInputs {
             publishedChannelInputs = inputs
-            try publishGuides(into: model)
+            try publishGuides(into: model, changedChannelIDs: changedGuideChannelIDs)
             return
         }
         let channels: [LiveTVChannel]
@@ -808,12 +809,12 @@ public final class LiveTVImportModel {
         playlistSourceIDByChannel = Dictionary(uniqueKeysWithValues: playlists.flatMap { sourceID, playlist in
             playlist.channels.map { ($0.id, sourceID) }
         })
-        serverChannelReferences = servers.reduce(into: [:]) { result, catalog in
+        serverChannelReferences = servers.count == 1 ? servers[0].references : servers.reduce(into: [:]) { result, catalog in
             result.merge(catalog.references) { current, _ in current }
         }
-        configuredSourceIDByChannel = playlistSourceIDByChannel.merging(
-            serverChannelReferences.mapValues(\.sourceID)
-        ) { current, _ in current }
+        let serverSourceIDs = serverChannelReferences.mapValues(\.sourceID)
+        configuredSourceIDByChannel = playlistSourceIDByChannel.isEmpty ? serverSourceIDs
+            : playlistSourceIDByChannel.merging(serverSourceIDs) { current, _ in current }
         for channel in generatedChannels { configuredSourceIDByChannel[channel.id] = channel.configuredSourceID }
         do {
             try publishGuides(into: model)
@@ -947,9 +948,9 @@ public final class LiveTVImportModel {
     }
 
     func preparePublication(
-        replacing sourceID: String, with catalog: LiveTVServerCatalog, into model: LiveTVModel
+        replacing replacement: (sourceID: String, catalog: LiveTVServerCatalog)? = nil, into model: LiveTVModel
     ) async {
-        let inputs = publicationInputs(replacing: (sourceID, catalog))
+        let inputs = publicationInputs(replacing: replacement)
         guard inputs != publishedChannelInputs else { return }
         let joined = await Task.detached(priority: .userInitiated) {
             let channels = inputs.flatMap(\.channels)
@@ -960,8 +961,9 @@ public final class LiveTVImportModel {
         preparedPublication = (inputs, joined.0, joined.1)
     }
 
-    private func publishGuides(into model: LiveTVModel) throws {
+    private func publishGuides(into model: LiveTVModel, changedChannelIDs: Set<String>? = nil) throws {
         guard ensureCatalogAuthorization(into: model) else { throw CancellationError() }
+        let changedChannelIDs = cachedGuides.isEmpty ? changedChannelIDs : nil
         let channelIDs = sourceChannelIDs
         var chosen: [String: (
             sourceID: String, method: LiveTVGuideMatchMethod,
@@ -998,24 +1000,25 @@ public final class LiveTVImportModel {
         guard programs.count <= LiveTVXMLTVParser.maximumRetainedPrograms else {
             throw LiveTVSourceImportError.guideTooLarge
         }
-        guard Set(programs.map(\.id)).count == programs.count, programs.allSatisfy({
+        guard changedChannelIDs != nil || (Set(programs.map(\.id)).count == programs.count && programs.allSatisfy {
             channelIDs.contains($0.channelID) && $0.start.timeIntervalSince1970.isFinite
                 && $0.end.timeIntervalSince1970.isFinite && $0.start < $0.end
         }) else { throw LiveTVDataError.invalidProgram }
         beforeCatalogPublication?(configuration, sourceChannels)
         guard ensureCatalogAuthorization(into: model) else { throw CancellationError() }
-        try model.replaceCatalog(channels: sourceChannels, programs: programs)
-        model.setProvisionalBrowse(nil)
         let pendingNativeChannels = serverSources.filter {
             $0.source.isEnabled && $0.availability?.supportsGuide == true && $0.guideFailure != .permissionDenied
-        }.compactMap { cachedServerCatalogs[$0.id] }.flatMap(\.pendingGuideChannelIDs)
-        model.setKnownGuideChannels(
-            Set(chosen.keys).union(nativePrograms.map(\.channelID)).union(generatedChannels.map(\.id)),
-            pending: Set(pendingNativeChannels)
+        }.compactMap { cachedServerCatalogs[$0.id]?.pendingGuideChannelIDs }
+        let nativeChannelIDs = Set(nativePrograms.map(\.channelID))
+        model.publishCatalog(
+            channels: sourceChannels, validatedPrograms: programs, changedChannelIDs: changedChannelIDs,
+            knownGuideChannelIDs: nativeChannelIDs.union(chosen.keys).union(generatedChannels.map(\.id)),
+            pendingGuideChannelIDs: pendingNativeChannels.dropFirst().reduce(pendingNativeChannels.first ?? []) { $0.union($1) }
         )
+        model.setProvisionalBrowse(nil)
         selectedSourceByChannel = chosen.mapValues(\.sourceID)
         guideChannelCount = channelCount
-        matchedChannelCount = chosen.count + Set(nativePrograms.map(\.channelID)).count
+        matchedChannelCount = chosen.count + nativeChannelIDs.count
         programCount = programs.count
         let activeGuides = guideSources.filter { enabledSourceIDs.contains($0.id) }.compactMap { cachedGuides[$0.id] }
         coverageStart = (activeGuides.compactMap(\.coverageStart) + nativePrograms.map(\.start)).min()
@@ -1093,6 +1096,8 @@ public final class LiveTVImportModel {
                     guideSources[index].lastRefresh = freshness?.refreshedAt
                 }
             }
+            await preparePublication(into: model)
+            guard request == revision, !Task.isCancelled, ensureCatalogAuthorization(into: model) else { return }
             try publishPlaylists(into: model)
             let window = requestedGuideWindow ?? (
                 channelIDs: Array(model.visibleChannels.prefix(LiveTVIndexedCache.maximumWindowChannels).map(\.id)),

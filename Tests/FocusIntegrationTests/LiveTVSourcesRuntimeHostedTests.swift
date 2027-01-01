@@ -417,7 +417,7 @@ final class LiveTVSourcesRuntimeHostedTests: XCTestCase {
                 cache: cache, loader: EmptyLoader(),
                 preferencesStore: LiveTVPreferencesStore(defaults: defaults, namespace: profileID),
                 scanCoordinator: LiveTVChannelScanCoordinator(
-                    store: LiveTVChannelHealthStore(defaults: defaults, namespace: profileID)
+                    store: LiveTVChannelHealthStore(directory: directory, defaults: defaults, namespace: profileID)
                 ),
                 context: {
                     state.authorized && !accounts.activeProfileAwaitsIdentity

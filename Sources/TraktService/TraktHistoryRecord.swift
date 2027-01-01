@@ -28,7 +28,8 @@ package enum TraktHistoryReadPolicy: Sendable {
             let show = try? row.decode(DisplayMedia.self, forKey: .show)
             let episode = try? row.decode(DisplayMedia.self, forKey: .episode)
             record = TraktHistoryRecord(
-                id: try row.decode(Int.self, forKey: .id), type: try row.decode(String.self, forKey: .type),
+                id: try row.decode(Int.self, forKey: .id),
+                type: (try? row.decode(String.self, forKey: .type)) ?? "unsupported",
                 movie: try absent(.episode) && absent(.show) ? movie.map { .init(ids: $0.ids) } : nil,
                 show: try absent(.movie) ? show.map { .init(ids: $0.ids) } : nil,
                 episode: episode.map { .init(season: $0.season, number: $0.number, ids: $0.ids) },

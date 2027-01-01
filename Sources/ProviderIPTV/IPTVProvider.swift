@@ -20,7 +20,8 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
     public init(
         context: ProviderResolutionContext, durableStore: DurableLocalStateStore? = nil,
         cacheDirectory: URL? = nil, configuration: URLSessionConfiguration? = nil,
-        guideLoader: IPTVGuideLoader? = nil, guideIndex: (any IPTVGuideIndexLoading)? = nil
+        guideLoader: IPTVGuideLoader? = nil, guideIndex: (any IPTVGuideIndexLoading)? = nil,
+        importProgress: @escaping @Sendable (IPTVImportProgress) -> Void = { _ in }
     ) throws {
         guard context.session.server.provider == .iptv, let local = context.localMediaContext,
               local.accountID == context.accountID else { throw ProviderResolutionError.localMediaContextRequired(.iptv) }
@@ -33,7 +34,8 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         client = try IPTVClient(
             credential: credential, directory: cacheDirectory, configuration: configuration,
             liveFormatPreference: credential.mode == .xtream
-                ? .init(accountID: local.accountID, profileID: local.profileID) : nil
+                ? .init(accountID: local.accountID, profileID: local.profileID) : nil,
+            progress: importProgress
         )
         watch = LocalMediaWatchStore(localMediaContext: local, durableStore: durableStore)
         playback = IPTVPlaybackSessions(client: client, configuration: configuration)

@@ -48,10 +48,8 @@ extension LiveTVImportModel {
                     try await mapping.value
                 } onCancel: { mapping.cancel() }
                 try Task.checkCancellation()
-                if replacement != nil {
-                    await preparePublication(replacing: source.id, with: restored, into: model)
-                    try Task.checkCancellation()
-                }
+                await preparePublication(replacing: (source.id, restored), into: model)
+                try Task.checkCancellation()
                 guard acceptServerResult(
                     source, context: context, request: request, sourceRevision: sourceRevision, into: model
                 ) else { continue }
@@ -242,7 +240,7 @@ extension LiveTVImportModel {
                 guard acceptServerResult(
                     source, context: context, request: request, sourceRevision: sourceRevision, into: model
                 ) else { continue }
-                await preparePublication(replacing: source.id, with: catalog, into: model)
+                await preparePublication(replacing: (source.id, catalog), into: model)
                 let preparedElapsed = HandoffDiagnostics.ms(started)
                 try Task.checkCancellation()
                 guard acceptServerResult(
