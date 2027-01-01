@@ -615,7 +615,11 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             let format = UIGraphicsImageRendererFormat()
             format.scale = window.traitCollection.displayScale
             let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                #if os(tvOS)
+                XCTAssertTrue(host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true))
+                #else
                 host.view.layer.render(in: context.cgContext)
+                #endif
             }
             let attachment = XCTAttachment(image: image)
             attachment.name = "Guide \(programs.count) at \(offset)"

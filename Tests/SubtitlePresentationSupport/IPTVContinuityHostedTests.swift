@@ -321,6 +321,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         var firstFrame: ContinuousClock.Instant?
         var lastFrame = started
         var longestGap: Duration = .zero
+        var longGaps = 0
         var changedFrames = 0
         var previewGaps: [Duration] = [], fullscreenGaps: [Duration] = []
         var promotedAt: ContinuousClock.Instant?
@@ -349,6 +350,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 } else {
                     let gap = lastFrame.duration(to: now)
                     longestGap = max(longestGap, gap)
+                    if gap >= .seconds(3) { longGaps += 1 }
                     if checksDisplayPromotion, let firstFrame {
                         if let promotedAt, now < promotedAt + .seconds(3) { fullscreenGaps.append(gap) }
                         else if promotedAt == nil, now >= firstFrame + .seconds(3) { previewGaps.append(gap) }
@@ -480,7 +482,11 @@ final class IPTVContinuityHostedTests: XCTestCase {
             }
             XCTAssertTrue(model.isAtLiveEdge, "The intentional cushion must not appear as a user rewind.")
         }
-        let gapLimit: Duration = fault == .none || fault == .guide || fault == .evictHistory ? .seconds(3)
+        // AetherEngine pauses a chunked stream once, for about four seconds, to build a buffer.
+        let buffersOnce = raw && expectedRawRoute == .software && fault == .none
+        if buffersOnce { XCTAssertLessThanOrEqual(longGaps, 1, "Playback must not keep stopping to buffer.") }
+        let gapLimit: Duration = buffersOnce ? .seconds(5)
+            : fault == .none || fault == .guide || fault == .evictHistory ? .seconds(3)
             : fault == .disconnect || fault == .longSession ? .seconds(12) : .seconds(8)
         XCTAssertLessThan(longestGap, gapLimit)
         let counts = source.counts
