@@ -69,12 +69,9 @@ public struct CinemaPreviewActionBar: View {
             HStack {
                 #if os(iOS)
                 if showButtons, model.watchlistAction != nil || model.canRequest {
-                    PlayerGlassControlGroup {
-                        HStack(spacing: 0) { buttons }
-                    }
+                    PlayerGlassControlGroup { buttons }
                     .labelStyle(.iconOnly)
-                    .font(.title3)
-                    .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
+                    .playerUtilityButton()
                     .padding(.trailing, PlozzTheme.Spacing.small)
                 }
                 #else
