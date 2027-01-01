@@ -155,6 +155,7 @@ package struct MediaEpisodeCountBadge: View {
 public struct MediaPlaybackIndicatorState: Equatable, Sendable {
     public let kind: MediaItemKind
     public let isPlayed: Bool
+    fileprivate let hasWatchedEpisodes: Bool
     public let playedPercentage: Double?
     public let unwatchedEpisodeCount: Int?
     public let resumePosition: Double?
@@ -164,6 +165,7 @@ public struct MediaPlaybackIndicatorState: Equatable, Sendable {
     public init(_ item: MediaItem) {
         kind = item.kind
         isPlayed = item.isPlayed
+        hasWatchedEpisodes = (item.kind == .series || item.kind == .season) && item.hasBeenPlayed
         let showsPlaybackProgress = item.hasVisiblePlaybackProgress
         playedPercentage = showsPlaybackProgress ? item.playedPercentage ?? item.resumeProgressFraction : nil
         unwatchedEpisodeCount = item.unwatchedEpisodeCount
@@ -245,6 +247,7 @@ package enum MediaPlaybackIndicatorPresentation {
     }
 
     package static func hasStartedPlayback(_ item: MediaPlaybackIndicatorState) -> Bool {
+        if item.hasWatchedEpisodes { return true }
         if let percentage = item.playedPercentage, percentage > 0 { return true }
         if let resume = item.resumePosition, resume > 0 { return true }
         return false

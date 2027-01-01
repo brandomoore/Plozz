@@ -540,7 +540,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 if item.kind == .series, record.kind == .episode {
                     guard !Set(ids).isDisjoint(with: record.seriesIdentities),
                           !MediaItemIdentity.externalIdentitiesConflict(ids, record.seriesIdentities),
-                          case let .watched(date) = record.fact, let s = record.season, let e = record.episode else { continue }
+                          case let .watched(date) = record.fact, let s = record.season, s > 0,
+                          let e = record.episode else { continue }
                     if e < Int.max { watchedEpisodes[s, default: []].insert(e) }
                     if let date { item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, date) }
                     continue

@@ -88,6 +88,11 @@ Toggle **Show progress bars**. Compare a partially watched movie and a
 series with unwatched episodes. The bar should change without changing
 the episode count. Reopen Cards to check the choice persisted, then restore it.
 
+With **Unwatched** indicators and [tracker-only history](watch-history.md),
+compare an unstarted show with one where you've watched regular episodes.
+Only the unstarted show should have a corner flag, even when the tracker
+doesn't know the episode total. Watching just a special doesn't start the series.
+
 On Apple TV, the [remote check](../../.github/skills/plozz-verification/tv.md)
 below covers changing labels and restoring the preset, not card dimensions.
 
