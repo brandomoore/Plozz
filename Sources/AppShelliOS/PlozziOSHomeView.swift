@@ -234,6 +234,7 @@ struct PlozziOSHomeView: View {
     @State private var heroItems: [MediaItem] = []
     /// Keep both visible slides in place while a swipe is in progress.
     @State private var heroPinnedItemIDs: Set<String> = []
+    @State private var heroRetainedItemIDs: Set<String> = []
     /// An explicit settings change starts a new lineup instead of merging into the old one.
     @State private var heroCuratedConfiguration: HeroConfigurationKey?
     @State private var heroCompletedLoadKey: HeroCurationLoadKey?
@@ -527,6 +528,7 @@ struct PlozziOSHomeView: View {
         .onChange(of: appModel.settings.homeVisibility.visibility.disabledKeys) { _, disabled in
             heroOpeningKey = nil
             heroPinnedItemIDs = []
+            heroRetainedItemIDs = []
             heroRetainedMisses = [:]
             let settings = appModel.settings.hero.effectiveSettings
             heroItems = HeroDiscoveryStatus.retainingRequestStatus(
@@ -926,7 +928,10 @@ struct PlozziOSHomeView: View {
                     onRefreshSeasonRequests: {
                         await refreshHeroSeasonAvailability(for: $0)
                     },
-                    onPinnedItemsChanged: { heroPinnedItemIDs = $0 },
+                    onPinnedItemsChanged: { pinned in
+                        heroPinnedItemIDs = pinned
+                        heroRetainedItemIDs.formUnion(pinned)
+                    },
                     onItemExposed: { viewModel.recordHeroExposure($0) },
                     exposureScopeID: ObjectIdentifier(viewModel),
                     identityIndexRevision: discoveryIdentityRevision,
@@ -1515,6 +1520,7 @@ struct PlozziOSHomeView: View {
         heroSupportingIndex.reset()
         heroCandidatePool = .empty
         heroPinnedItemIDs = []
+        heroRetainedItemIDs = []
         heroRetainedMisses = [:]
         heroCompletedLoadKey = nil
         heroOpeningKey = nil
@@ -1794,7 +1800,7 @@ struct PlozziOSHomeView: View {
                 showing: showing,
                 fresh: curated,
                 limit: settings.maxItems,
-                pinnedItemIDs: heroPinnedItemIDs,
+                pinnedItemIDs: heroPinnedItemIDs.union(heroRetainedItemIDs),
                 misses: foldsIntoLoadedSet ? heroRetainedMisses : [:],
                 freshIsAuthoritative: freshIsAuthoritative,
                 preservesPinnedItems: true,

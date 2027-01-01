@@ -65,6 +65,7 @@ struct PlozziOSHomeHeroCarousel: View {
     let pullModel: PlozziOSHomeHeroPullModel
 
     @State private var schedules = HeroScheduleLines()
+    @State private var detailOpenTrigger = 0
 
     private var isTrailerShowingSelected: Bool {
         selectedItemID.map { trailerController.isShowing($0) } ?? false
@@ -172,9 +173,15 @@ struct PlozziOSHomeHeroCarousel: View {
                         isSelected: isActive
                     )
 
-                    if let provider = provider(for: currentItem) {
-                        PlozziOSHomeHeroArtworkLink(item: currentItem, provider: provider, zoomSource: zoomSource)
-                            .disabled(!isFrontmost || swipeTarget != nil)
+                    let detailProvider = provider(for: currentItem)
+                    if let detailProvider {
+                        PlozziOSHomeHeroArtworkLink(
+                            item: currentItem,
+                            provider: detailProvider,
+                            zoomSource: zoomSource,
+                            openTrigger: detailOpenTrigger
+                        )
+                        .disabled(!isFrontmost || swipeTarget != nil)
                     }
 
                     let rootItem = rootItem(for: currentItem)
@@ -197,6 +204,7 @@ struct PlozziOSHomeHeroCarousel: View {
                         ),
                         style: style,
                         onPlay: onPlay,
+                        onOpenDetails: detailProvider != nil ? { detailOpenTrigger &+= 1 } : nil,
                         movieUnavailable: unavailableMovie != nil && preparation.heroInventoryTarget(for: playItem)?.id == unavailableMovie,
                         heroRequest: heroRequest(for: currentItem),
                         scheduleLine: scheduleLine,

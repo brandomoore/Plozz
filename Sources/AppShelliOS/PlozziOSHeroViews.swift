@@ -1898,36 +1898,15 @@ struct PlozziOSHomeHeroArtworkLink: View {
     let item: MediaItem
     let provider: any MediaProvider
     let zoomSource: MediaArtworkZoomSource
+    var openTrigger: Int = 0
 
     var body: some View {
-        Button {
-            let style: HeroArtworkStyle = horizontalSizeClass == .compact ? .compactPortrait : .landscape
-            let presentation = HeroPresentation(item: item, artworkStyle: style, surface: .home)
-            seedArtwork = PlozziOSHeroArtworkSeed(
-                item: item, displayed: displayedArtwork?.displayed,
-                displayedLogo: displayedArtwork?.displayedLogo,
-                profileID: appModel.profiles.activeProfileID,
-                policy: artworkPolicy.heroPolicy.forPlacement(presentation.artworkPlacement)
-            )
-            if appModel.settings.heroBackground.settings.detailTrailerEnabled {
-                let selection = DetailOpenEnvironment.initialSourceSelection(
-                    for: item,
-                    isDiscovery: DetailOpenEnvironment.isDiscovery(
-                        item, identitySources: appModel.identityIndex.identitySourcesProvider
-                    ),
-                    libraryOrigin: nil,
-                    identitySources: appModel.identityIndex.identitySourcesProvider,
-                    sourceLocality: {
-                        appModel.accountsProviders.provider(forAccountID: $0)?.connectionLocality
-                    }
-                )
-                trailerController.handoffToDetail(
-                    itemID: item.id, destinationItemID: selection.selected?.itemID ?? item.id
-                )
-            }
-            showsDetail = true
-        } label: {
+        Button(action: openDetail) {
             Color.clear.contentShape(Rectangle())
+        }
+        .onChange(of: openTrigger) { oldValue, newValue in
+            guard newValue != oldValue else { return }
+            openDetail()
         }
         .navigationDestination(isPresented: $showsDetail) {
             PlozziOSItemDetailView(
@@ -1943,6 +1922,34 @@ struct PlozziOSHomeHeroArtworkLink: View {
         .accessibilityLabel("More Info")
         .accessibilityValue(Text(verbatim: item.title))
         .accessibilityIdentifier("home-hero-artwork-detail")
+    }
+
+    private func openDetail() {
+        let style: HeroArtworkStyle = horizontalSizeClass == .compact ? .compactPortrait : .landscape
+        let presentation = HeroPresentation(item: item, artworkStyle: style, surface: .home)
+        seedArtwork = PlozziOSHeroArtworkSeed(
+            item: item, displayed: displayedArtwork?.displayed,
+            displayedLogo: displayedArtwork?.displayedLogo,
+            profileID: appModel.profiles.activeProfileID,
+            policy: artworkPolicy.heroPolicy.forPlacement(presentation.artworkPlacement)
+        )
+        if appModel.settings.heroBackground.settings.detailTrailerEnabled {
+            let selection = DetailOpenEnvironment.initialSourceSelection(
+                for: item,
+                isDiscovery: DetailOpenEnvironment.isDiscovery(
+                    item, identitySources: appModel.identityIndex.identitySourcesProvider
+                ),
+                libraryOrigin: nil,
+                identitySources: appModel.identityIndex.identitySourcesProvider,
+                sourceLocality: {
+                    appModel.accountsProviders.provider(forAccountID: $0)?.connectionLocality
+                }
+            )
+            trailerController.handoffToDetail(
+                itemID: item.id, destinationItemID: selection.selected?.itemID ?? item.id
+            )
+        }
+        showsDetail = true
     }
 }
 
@@ -1961,6 +1968,7 @@ struct PlozziOSHomeHeroForeground: View {
     let presentation: HeroPresentation
     let style: HeroArtworkStyle
     let onPlay: (MediaItem) -> Void
+    var onOpenDetails: (() -> Void)? = nil
     var movieUnavailable = false
     var heroRequest: PlozziOSHeroRequest?
     var scheduleLine: LocalizedStringResource?
@@ -2061,6 +2069,15 @@ struct PlozziOSHomeHeroForeground: View {
             .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))
             .accessibilityIdentifier("home-hero-play")
             .resumePromptAnchor(id: item.id)
+        } else if heroRequest == nil, let onOpenDetails {
+            Button(action: onOpenDetails) {
+                Label("More Info", systemImage: "info.circle")
+                    .font(.headline.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .buttonStyle(PlozziOSHeroActionButtonStyle(kind: .primary))
+            .accessibilityIdentifier("home-hero-more-info")
         }
 
         heroRequestButton

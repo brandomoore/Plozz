@@ -168,6 +168,35 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         }
     }
 
+    func testHomeHeroShowsMoreInfoPrimaryButtonWhenUnplayableAndUnrequestable() async throws {
+        let app = PlozziOSAppModel()
+        let upcoming = MediaItem(
+            id: "tmdb:series:999", title: "Distant Horizon", kind: .series,
+            discoverySources: Array(HeroDiscoverySource.allCases.prefix(1)),
+            allowsTitleBasedMetadataMatching: false
+        )
+        let presentation = HeroPresentation(item: upcoming, artworkStyle: .compactPortrait, surface: .home)
+        let content = PlozziOSHomeHeroForeground(
+            item: upcoming,
+            detailItem: upcoming,
+            watchlistItem: upcoming,
+            presentation: presentation,
+            style: .compactPortrait,
+            onPlay: { _ in },
+            onOpenDetails: {},
+            heroRequest: nil
+        )
+        .environment(app)
+        try await withWindow(content, sizeClass: .compact) { window in
+            try await self.settle(window)
+            let text = try self.renderedText(in: window)
+            XCTAssertTrue(
+                text.localizedCaseInsensitiveContains("More Info"),
+                "Unplayable/unrequestable hero items must render a More Info primary button; saw: \(text)"
+            )
+        }
+    }
+
     func testCompactDetailKeepsTitleAtArtworkBottomAndGrowsBelowIt() async throws {
         let app = PlozziOSAppModel()
         let original = app.profiles.activeProfileID
