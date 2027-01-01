@@ -18,9 +18,9 @@ including the Mac app. A local catalog cannot verify that authorization.
 
 ## Playback recovery
 
-Keep file selection separate from stream recovery. For Jellyfin and Emby,
+Keep file selection separate from stream recovery. For Plex, Jellyfin and Emby,
 `AutomaticPlaybackRecovery` can try another file for the same account and
-item during initial negotiation. A tiny placeholder can look like a successful
+item during initial negotiation. On Jellyfin and Emby a tiny placeholder can look like a successful
 direct-play response. Release rejected sessions without reporting progress.
 Do not switch files on an explicit selection, a network error or a quality
 change.
