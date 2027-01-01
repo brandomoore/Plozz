@@ -152,7 +152,7 @@
         private var tvCalendar: some View {
             VStack(alignment: .leading, spacing: PlozzTheme.Spacing.medium) {
                 calendarPage(UpcomingPeriod(selected: selectedDay, month: true, interval: calendarInterval, calendar: calendar))
-                if model.lastHiddenTitle != nil {
+                if model.canUndoHide {
                     Button("Undo hide", action: model.undoHide)
                 }
             }
@@ -229,7 +229,7 @@
             .plozzActionButton(role: .secondary)
             .onAppear { model.refreshIfStale() }
             #if os(iOS)
-            if model.lastHiddenTitle != nil {
+            if model.canUndoHide {
                 Button("Undo hide", action: model.undoHide)
             }
             #endif
@@ -349,7 +349,7 @@
                         }
                         #endif
                     }
-                    if model.lastHiddenTitle != nil {
+                    if model.canUndoHide {
                         Button("Undo hide", action: model.undoHide)
                             #if os(tvOS)
                             .padding(.horizontal, PlozzTheme.Metrics.screenPadding)

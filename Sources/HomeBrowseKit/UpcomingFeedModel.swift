@@ -7,6 +7,7 @@ public struct UpcomingFeedSnapshot: Sendable {
     public var releases: [UpcomingRelease]
     public var failedSourceCount: Int
     public var failedAccountIDs: Set<String>
+    var deniedAccountIDs = Set<String>()
     public var requestsFailed: Bool
     public var failedTitleInterests: [String: Set<UpcomingInterest>]
     public var failedEpisodeStateTitles: Set<String>
@@ -52,7 +53,8 @@ public final class UpcomingFeedModel {
     public private(set) var scopeKey: String?
     public var filters = UpcomingFilters()
     public private(set) var hiddenTitles = Set<String>()
-    public private(set) var lastHiddenTitle: String?
+    private var lastHiddenKeys = Set<String>()
+    public var canUndoHide: Bool { !lastHiddenKeys.isEmpty }
     public var refreshRevision = 0 {
         didSet {
             refreshedAt = nil
@@ -94,7 +96,7 @@ public final class UpcomingFeedModel {
     }
 
     public var visibleReleases: [UpcomingRelease] {
-        undroppedReleases.filter { !hiddenTitles.contains($0.titleKey) && filters.includes($0) }
+        undroppedReleases.filter { !$0.isHidden(by: hiddenTitles) && filters.includes($0) }
     }
 
     public func homeReleases(continuingEpisodes: [MediaItem] = [], now: Date = Date()) -> UpcomingHomeReleases {
@@ -182,21 +184,21 @@ public final class UpcomingFeedModel {
 
     public func hide(_ release: UpcomingRelease) {
         guard !isRetired else { return }
-        hiddenTitles.insert(release.titleKey)
-        lastHiddenTitle = release.titleKey
+        lastHiddenKeys = release.titleKeys.subtracting(hiddenTitles)
+        hiddenTitles.formUnion(lastHiddenKeys)
         saveHiddenTitles()
     }
 
     public func undoHide() {
-        guard let lastHiddenTitle else { return }
-        hiddenTitles.remove(lastHiddenTitle)
-        self.lastHiddenTitle = nil
+        guard !lastHiddenKeys.isEmpty else { return }
+        hiddenTitles.subtract(lastHiddenKeys)
+        lastHiddenKeys = []
         saveHiddenTitles()
     }
 
     public func restoreHiddenTitles() {
         hiddenTitles = []
-        lastHiddenTitle = nil
+        lastHiddenKeys = []
         saveHiddenTitles()
     }
 
@@ -250,7 +252,7 @@ public final class UpcomingFeedModel {
         failedSourceCount = 0
         filters = UpcomingFilters()
         hiddenTitles = []
-        lastHiddenTitle = nil
+        lastHiddenKeys = []
         hiddenKey = nil
         layoutKey = nil
         layout = .timeline
@@ -388,6 +390,8 @@ public final class UpcomingFeedModel {
                     }
                 }
                 for previous in self.releases {
+                    guard snapshot.deniedAccountIDs.isEmpty ||
+                        snapshot.deniedAccountIDs.isDisjoint(with: previous.item.allSourceAccountIDs) else { continue }
                     var retainedInterests = Set<UpcomingInterest>()
                     if previous.item.sourceAccountID.map(snapshot.failedAccountIDs.contains) == true,
                        previous.interests.contains(.watching) {

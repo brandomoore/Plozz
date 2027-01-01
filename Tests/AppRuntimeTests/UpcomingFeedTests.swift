@@ -204,6 +204,17 @@ final class UpcomingFeedTests: XCTestCase {
         let revoked = try await load(denied)
         XCTAssertTrue(revoked.releases.isEmpty)
         XCTAssertEqual(revoked.failedAccountIDs, ["account"])
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = UpcomingFeedCache(directory: directory)
+        let model = UpcomingFeedModel(cache: cache)
+        await model.refresh(scope: "viewer", namespace: nil, cacheScope: "viewer", isCurrent: { true }) { refreshed }
+        XCTAssertEqual(model.visibleReleases.count, 2)
+        await model.refresh(scope: "viewer", namespace: nil, force: true, cacheScope: "viewer", isCurrent: { true }) { revoked }
+        XCTAssertTrue(model.visibleReleases.isEmpty)
+        XCTAssertTrue(model.homeReleases(now: Self.day).upcoming.isEmpty)
+        let cached = await cache.load(scope: "viewer", namespace: nil)
+        XCTAssertTrue(try XCTUnwrap(cached).releases.isEmpty)
         let pages = await denied.pages
         XCTAssertTrue(pages.isEmpty)
         store.update(.empty)
@@ -859,6 +870,41 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(model.visibleReleases.count, 1)
         await model.refresh(scope: "scope", namespace: "alice", isCurrent: { true }) { .init(releases: [old]) }
         XCTAssertTrue(model.visibleReleases.isEmpty)
+    }
+
+    func testRemovingSequelBeforeWatchingArrivesHidesTheMergedBatchAndLaterDates() async throws {
+        let suite = "upcoming-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = UpcomingFeedModel(defaults: defaults)
+        var first = Self.episode()
+        first.aniListAiringID = 501
+        var second = Self.episode()
+        second.episodeNumber = 2
+        var later = Self.episode()
+        later.episodeNumber = 3
+        later.airDate = Self.day.addingTimeInterval(7 * 86_400)
+        let show = MediaItem(id: "parent", title: "Series", kind: .series, providerIDs: ["Tvdb": "7"])
+        let sequel = MediaItem(id: "season", title: "Season", kind: .series, providerIDs: ["AniList": "42"])
+        let saved = UpcomingReleaseBuilder.episodes([first], for: sequel, interests: [.watchlist])
+        let watching = UpcomingReleaseBuilder.episodes([first, second, later], for: show)
+        await model.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init(releases: saved) }
+        model.hide(try XCTUnwrap(model.visibleReleases.first))
+        for input in [saved + watching, watching + saved] {
+            let merged = UpcomingReleaseBuilder.merging(input)
+            XCTAssertEqual(merged.map(\.episodes.count), [2, 1])
+            XCTAssertEqual(merged.first?.interests, [.watching, .watchlist])
+            await model.refresh(scope: "viewer", namespace: nil, force: true, isCurrent: { true }) { .init(releases: merged) }
+            XCTAssertTrue(model.visibleReleases.isEmpty)
+            XCTAssertTrue(model.homeReleases(now: Self.day).upcoming.isEmpty)
+        }
+        model.undoHide()
+        XCTAssertEqual(model.visibleReleases.map(\.item.id), ["parent", "parent"])
+        model.hide(try XCTUnwrap(model.visibleReleases.first))
+        await model.refresh(scope: "viewer", namespace: nil, force: true, isCurrent: { true }) { .init(releases: saved) }
+        XCTAssertTrue(model.visibleReleases.isEmpty)
+        model.undoHide()
+        XCTAssertEqual(model.visibleReleases, saved)
     }
 
     func testRequestFailureRetainsShowInterestWithoutRestoringRemovedWatchlistMembership() async {

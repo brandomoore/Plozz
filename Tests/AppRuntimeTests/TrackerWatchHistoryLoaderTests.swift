@@ -425,7 +425,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
              "episode":{"season":1,"number":1,"ids":{"tmdb":200}},"show":{"ids":{"tvdb":7}}}
             """
         }.joined(separator: ",") + "]"
-        for _ in 0..<3 {
+        for _ in 0..<4 {
             http.stub(pathSuffix: path, json: watches, headers: page(251))
             http.stub(pathSuffix: path, json: "[]", headers: page(250, 2))
             http.stub(pathSuffix: path, json: watches, headers: page(250))
@@ -435,7 +435,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
             http.stub(pathSuffix: path + "/episodes", json: "[]", headers: page(250, 2))
         }
         http.stub(pathSuffix: path, json: watches, headers: page(250))
-        for progress in [35, 45] {
+        for progress in [35, 35, 45] {
             http.stub(pathSuffix: "/sync/playback", json: """
                 [{"id":1,"progress":\(progress),"paused_at":"\(stamp)","type":"movie","movie":{"ids":{"tmdb":42}}}]
                 """, headers: page(1, limit: 100))
@@ -516,7 +516,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         history.requestRefresh(afterWriting: ["trakt"])
         try await wait { history.project(movie).resumePosition == 450 }
         XCTAssertTrue(history.refreshFailed)
-        XCTAssertEqual(http.sentPaths.filter { $0 == path + "/movies" }.count, 3)
+        XCTAssertEqual(http.sentPaths.filter { $0 == path + "/movies" }.count, 4)
         let updated = history.project(movie)
         XCTAssertFalse(history.canDismiss(updated))
         history.requestRefresh(retryIncomplete: true)

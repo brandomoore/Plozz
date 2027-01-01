@@ -162,6 +162,18 @@ final class DroppedShowsTests: XCTestCase {
         XCTAssertNil(MediaItemActionCatalog.dropAction(for: series(tvdb: "2"), isDropped: false, trackerHistory: history))
     }
 
+    func testTrackerPlaybackAtZeroDoesNotEnableDrop() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        for percent in [0.0, 1.0] {
+            history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer", observations: [
+                .init(recordID: "pause", kind: .episode, identities: [.external(source: "series-tvdb:s1e1", value: "1")],
+                      season: 1, episode: 1, fact: .resumePercentage(percent: percent, updatedAt: Date()))
+            ], expectedCount: 1)])
+            XCTAssertEqual(MediaItemActionCatalog.dropAction(for: series(), isDropped: false, trackerHistory: history),
+                           percent == 0 ? nil : .dropShow)
+        }
+    }
+
     func testWatchingADroppedAnimeAdvancesItsList() throws {
         let dropped = try TrackerAnimeListProgress(
             status: .dropped, episodesWatched: 4, repeats: nil, score: nil, updatedAt: nil

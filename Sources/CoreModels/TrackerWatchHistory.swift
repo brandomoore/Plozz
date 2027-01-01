@@ -397,6 +397,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 switch record.fact {
                 case .watched(let date):
                     watches[key] = max(watches[key] ?? .distantPast, date ?? .distantPast)
+                case .resumePercentage(let percent, _) where percent == 0:
+                    continue
                 case .pausedPercentage(_, let date), .resumePercentage(_, let date), .resume(_, _, let date):
                     pauses[key] = max(pauses[key] ?? .distantPast, date ?? .distantPast)
                 default: break

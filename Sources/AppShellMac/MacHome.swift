@@ -302,7 +302,7 @@ struct MacHome: View {
             if library.upcoming.failedSourceCount > 0 {
                 MacUpcomingFailure(model: library.upcoming).padding(.horizontal, MacPageLayout.inset)
             }
-            if library.upcoming.lastHiddenTitle != nil {
+            if library.upcoming.canUndoHide {
                 Button("Undo hide") { library.upcoming.undoHide() }.padding(.horizontal, MacPageLayout.inset)
             }
         }

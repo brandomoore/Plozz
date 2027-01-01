@@ -61,7 +61,9 @@ change your Home rows.
 
 For anime, Upcoming follows dated seasons linked as sequels on AniList.
 You can keep following the original show even if the next season has
-its own listing. A side story or film doesn't count as a new season.
+its own listing. When both listings identify the same broadcast, it
+appears once, including episodes released together. Removing it hides
+both listings. A side story or film doesn't count as a new season.
 
 Movies appear once, on the first announced digital release in the
 device's region. A cinema or disc date isn't a substitute. Without a

@@ -42,6 +42,13 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
     public let episodes: [UpcomingEpisode]
     public let regionCode: String?
     private var excludedHomeNumbers: Set<Int>?
+    fileprivate var linkedTitleKeys: Set<String>?
+
+    package var titleKeys: Set<String> { linkedTitleKeys ?? [titleKey] }
+
+    package func isHidden(by hidden: Set<String>) -> Bool {
+        hidden.contains(titleKey) || linkedTitleKeys?.isDisjoint(with: hidden) == false
+    }
 
     public init(
         id: String, titleKey: String, item: MediaItem, date: Date,
@@ -95,11 +102,13 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
             return nil
         }
         guard remaining.count != episodes.count else { return self }
-        return Self(
+        var trimmed = Self(
             id: id, titleKey: titleKey, item: item, date: first.airDate,
             datePrecision: remaining.count == 1 ? first.datePrecision : .dateOnly,
             kind: kind, interests: interests, episodes: remaining, regionCode: regionCode
         )
+        trimmed.linkedTitleKeys = linkedTitleKeys
+        return trimmed
     }
 
     public var subtitle: LocalizedStringResource? {
@@ -208,29 +217,52 @@ public struct UpcomingFilters: Equatable, Codable, Sendable {
 public enum UpcomingReleaseBuilder {
     public static func merging(_ releases: [UpcomingRelease]) -> [UpcomingRelease] {
         var merged: [String: UpcomingRelease] = [:]
-        var broadcastKeys: [String: String] = [:]
-        for release in releases {
-            if release.episodes.count == 1, let airing = release.episodes.first?.aniListAiringID {
-                broadcastKeys[release.id] = "anilist-airing:\(airing)"
+        var batches: [Int: String] = [:]
+        for release in releases where release.episodes.count > 1 {
+            for episode in release.episodes {
+                if let airing = episode.aniListAiringID { batches[airing] = release.id }
             }
         }
+        var broadcastKeys: [String: String] = [:]
+        for release in releases where release.episodes.count == 1 {
+            if let airing = release.episodes.first?.aniListAiringID {
+                broadcastKeys[release.id] = batches[airing] ?? "anilist-airing:\(airing)"
+            }
+        }
+        var linked: [String: Set<String>] = [:]
         for release in releases {
             let key = release.kind == .digital ? "\(release.titleKey)|digital" : broadcastKeys[release.id] ?? release.id
             if var existing = merged[key] {
-                if !existing.interests.contains(.watching), release.interests.contains(.watching) {
-                    if release.kind == .episode, release.id != existing.id {
-                        var watched = release
-                        watched.interests.formUnion(existing.interests)
-                        merged[key] = watched
-                        continue
-                    }
+                let preferWatching = !existing.interests.contains(.watching) && release.interests.contains(.watching)
+                if release.kind == .episode, release.id != existing.id {
+                    let keys = existing.titleKeys.union(release.titleKeys)
+                    for title in keys { linked[title, default: []].formUnion(keys) }
+                    let preferIncoming = release.episodes.count > existing.episodes.count
+                        || (release.episodes.count == existing.episodes.count && preferWatching)
+                    var batch = preferIncoming ? release : existing
+                    batch.interests = existing.interests.union(release.interests)
+                    batch.linkedTitleKeys = keys
+                    merged[key] = batch
+                    continue
+                }
+                if preferWatching {
                     existing.item = release.item
+                }
+                if let keys = release.linkedTitleKeys {
+                    existing.linkedTitleKeys = existing.titleKeys.union(keys)
                 }
                 existing.interests.formUnion(release.interests)
                 existing.retainHomeExclusions(from: release)
                 merged[key] = existing
             } else {
                 merged[key] = release
+            }
+        }
+        if !linked.isEmpty {
+            for (key, release) in merged {
+                if let keys = linked[release.titleKey] {
+                    merged[key]?.linkedTitleKeys = release.titleKeys.union(keys)
+                }
             }
         }
         return merged.values.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
@@ -324,7 +356,7 @@ public struct UpcomingHomeReleases: Sendable {
         let continuing = ContinuingSeries(episodes: continuingEpisodes)
         let eligible = releases.compactMap { release -> UpcomingRelease? in
             guard release.date >= today else { counts.past += 1; return nil }
-            guard !hiddenTitles.contains(release.titleKey) else { counts.hidden += 1; return nil }
+            guard !release.isHidden(by: hiddenTitles) else { counts.hidden += 1; return nil }
             guard !continuing.contains(release.item) else { counts.continuing += 1; return nil }
             return release.homeRelease(now: now, counts: &counts)
         }

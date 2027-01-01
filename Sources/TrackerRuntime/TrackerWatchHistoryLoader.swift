@@ -310,14 +310,23 @@ package final class TrackerWatchHistoryLoader {
     private func snapshot(
         for connection: Connection, reader: any TrackerHistorySyncReading, request: Request, refreshing: Bool, allowPartial: Bool
     ) async throws -> TrackerWatchHistory.Read {
+        func readHistory() async throws -> TrackerWatchHistory.Read {
+            if allowPartial, let trakt = reader as? TraktService {
+                return try await trakt.readHistory(
+                    expectedConnectionID: connection.connection, allowPartial: true,
+                    retryPartial: refreshing || owner?.retryIncomplete == true || cache[connection] == nil
+                )
+            }
+            return .complete(try await reader.historySnapshot(expectedConnectionID: connection.connection))
+        }
         // Trakt receipts may precede activity stamps and consistent pagination. Retry reads
         // only, never the mutation.
-        if refreshing, connection.tracker == "trakt", let prior = cache[connection]?.snapshot {
+        if refreshing, connection.tracker == "trakt", let prior = cache[connection] {
             for delay in [Duration.seconds(1), .seconds(3), .seconds(6)] {
                 do {
-                    let result = try await reader.historySnapshot(expectedConnectionID: connection.connection)
+                    let result = try await readHistory()
                     guard result.connectionID == connection.connection, result.trackerID == connection.tracker,
-                          result.observations == prior.observations else { return .complete(result) }
+                          result.observations == prior.observations else { return result }
                 } catch TrackerHistoryError.incompleteSnapshot {
                     HandoffDiagnostics.emit("TRAKT_HISTORY retry=post-write-incomplete")
                 }
@@ -325,13 +334,7 @@ package final class TrackerWatchHistoryLoader {
                 guard current()?.0 == request else { throw TrackerHistoryError.scopeChanged }
             }
         }
-        if allowPartial, let trakt = reader as? TraktService {
-            return try await trakt.readHistory(
-                expectedConnectionID: connection.connection, allowPartial: true,
-                retryPartial: refreshing || owner?.retryIncomplete == true || cache[connection] == nil
-            )
-        }
-        return .complete(try await reader.historySnapshot(expectedConnectionID: connection.connection))
+        return try await readHistory()
     }
 
     deinit { load?.cancel() }

@@ -155,7 +155,7 @@ public enum UpcomingFeedLoader {
                     } catch {
                         journal.recordUpcoming(.interrupted(reason: .init(error)), account: account.account.id)
                         PlozzLog.networking.error("Upcoming viewing history could not be refreshed")
-                        return WatchingHistory(failed: true)
+                        return WatchingHistory(failed: true, denied: (error as? AppError)?.deniesLibraryAccess == true)
                     }
                 }
                 try await checkScope(isCurrent)
@@ -176,10 +176,10 @@ public enum UpcomingFeedLoader {
                     }
                 }
                 var snapshot = try await resolve(titles, watching: true, continuing: continuing)
-                snapshot.failedAccountIDs = Set(
-                    zip(accounts, watched).compactMap { account, result in
-                        result.failed ? account.account.id : nil
-                    })
+                for (account, result) in zip(accounts, watched) where result.failed {
+                    snapshot.failedAccountIDs.insert(account.account.id)
+                    if result.denied { snapshot.deniedAccountIDs.insert(account.account.id) }
+                }
                 snapshot.failedSourceCount += snapshot.failedAccountIDs.count
                 return snapshot
             }
@@ -205,6 +205,7 @@ public enum UpcomingFeedLoader {
                 combined.releases += snapshot.releases
                 combined.failedSourceCount += snapshot.failedSourceCount
                 combined.failedAccountIDs.formUnion(snapshot.failedAccountIDs)
+                combined.deniedAccountIDs.formUnion(snapshot.deniedAccountIDs)
                 combined.failedEpisodeStateTitles.formUnion(snapshot.failedEpisodeStateTitles)
                 for (key, interests) in snapshot.failedTitleInterests {
                     combined.failedTitleInterests[key, default: []].formUnion(interests)
@@ -311,6 +312,7 @@ public enum UpcomingFeedLoader {
         var items: [MediaItem] = []
         var continuingEpisodes: [MediaItem] = []
         var failed = false
+        var denied = false
     }
 
     private static func homeEpisodeEvidence(
@@ -447,7 +449,7 @@ public enum UpcomingFeedLoader {
                 }
             } catch is CancellationError {
                 throw CancellationError()
-            } catch let error as AppError where feed != nil && error.deniesLibraryAccess {
+            } catch let error as AppError where error.deniesLibraryAccess {
                 throw error
             } catch {
                 failure = .init(error)
@@ -479,7 +481,7 @@ public enum UpcomingFeedLoader {
             }
         } catch is CancellationError {
             throw CancellationError()
-        } catch let error as AppError where feed != nil && error.deniesLibraryAccess {
+        } catch let error as AppError where error.deniesLibraryAccess {
             throw error
         } catch {
             failure = .init(error)
