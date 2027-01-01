@@ -2,6 +2,7 @@ import CoreModels
 import CoreNetworking
 import CryptoKit
 import Foundation
+import Observation
 import SQLite3
 import Synchronization
 import XCTest
@@ -1438,6 +1439,126 @@ final class LiveTVGuideIndexTests: XCTestCase {
         XCTAssertEqual(downloads, 1)
     }
 
+    func testSavedListingsAreReadWhileAnotherGuideImports() async throws {
+        let fixture = try documentFixture()
+        let now = now, savedURL = url, range = range
+        let incomingURL = try XCTUnwrap(URL(string: "https://example.test/incoming.xml"))
+        let channels = [channel("a")]
+        let index = LiveTVGuideIndex(cache: fixture.cache, clock: { now })
+        let initial = response(document())
+        let saved = try await index.programs(from: savedURL, catalog: channels, channels: channels, range: range) { initial }
+        let held = HeldImport(entered: expectation(description: "The import has staged listings"))
+        await fixture.cache.setGuideImportProgressForTesting(held.pause)
+        let incoming = response(longDocument(10_000))
+        let importing = Task {
+            try await index.programs(from: incomingURL, catalog: channels, channels: channels, range: range) { incoming }
+        }
+        await fulfillment(of: [held.entered], timeout: 10)
+        let read = expectation(description: "Saved listings returned during the import")
+        let reading = Task {
+            let result = try await index.cachedPrograms(from: savedURL, channels: channels, range: range) { channels }
+            read.fulfill()
+            return result
+        }
+        let unfinished = Task {
+            try await index.cachedPrograms(from: incomingURL, channels: channels, range: range) { channels }
+        }
+        await fulfillment(of: [read], timeout: 5)
+        let during = try await reading.value
+        XCTAssertEqual(during, saved)
+        let uncommitted = try await unfinished.value
+        XCTAssertNil(uncommitted)
+        held.release()
+        let imported = try await importing.value
+        XCTAssertEqual(imported.count, 10_000)
+        let after = try await index.cachedPrograms(from: incomingURL, channels: channels, range: range) { channels }
+        XCTAssertEqual(after, imported)
+        let unchanged = try await index.cachedPrograms(from: savedURL, channels: channels, range: range) { channels }
+        XCTAssertEqual(unchanged, saved)
+    }
+
+    func testSuspendingOrCancellingAnImportReleasesTheDatabaseAndKeepsSavedListings() async throws {
+        for suspends in [true, false] {
+            let lifecycle = ApplicationStorageLifecycle()
+            let fixture = try CacheFixture(lifecycle: lifecycle)
+            defer { fixture.removeOwnedFiles() }
+            let now = now, url = url, range = range
+            let channels = [channel("a")]
+            let index = LiveTVGuideIndex(cache: fixture.cache, clock: { now })
+            let initial = response(document())
+            let saved = try await index.programs(from: url, catalog: channels, channels: channels, range: range) { initial }
+            let held = HeldImport(entered: expectation(description: "The import has staged listings"))
+            await fixture.cache.setGuideImportProgressForTesting(held.pause)
+            let replacement = response(longDocument(20_000))
+            await index.invalidate()
+            let importing = Task {
+                try await index.programs(from: url, catalog: channels, channels: channels, range: range) { replacement }
+            }
+            await fulfillment(of: [held.entered], timeout: 10)
+            let inactive = expectation(description: "Storage is inactive")
+            let stopping = Task {
+                if suspends {
+                    withObservationTracking { _ = lifecycle.acceptsCatalogLoads } onChange: { inactive.fulfill() }
+                    await lifecycle.setApplicationActive(false, revision: 1)
+                } else {
+                    importing.cancel()
+                    inactive.fulfill()
+                    await index.cancel()
+                }
+            }
+            await fulfillment(of: [inactive], timeout: 5)
+            held.release()
+            do { _ = try await importing.value; XCTFail("A stopped import must not publish") } catch {}
+            await stopping.value
+            await lifecycle.setApplicationActive(false, revision: 2)
+            try Self.documentSQL(fixture.directory, "PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; ROLLBACK")
+            await lifecycle.setApplicationActive(true, revision: 3)
+            let reader = LiveTVGuideIndex(cache: fixture.cache, clock: { now })
+            let restored = try await reader.cachedPrograms(from: url, channels: channels, range: range) { channels }
+            XCTAssertEqual(restored, saved)
+            await lifecycle.setApplicationActive(false, revision: 4)
+        }
+    }
+
+    func testIndexedImportAnnouncesAWaitingGuideMappingOnce() async throws {
+        let fixture = try documentFixture()
+        let channels = [channel("a")]
+        let mapping = LiveTVPortableGuideMapping(
+            guideSourceID: "feed-v1-" + LiveTVChannelHealthIdentity.digest(["unresolved"]), guideChannelID: "news"
+        )
+        let resolved = try await fixture.cache.applyPortableGuideMappings(["a": mapping])
+        XCTAssertTrue(resolved.isEmpty)
+        let announced = expectation(forNotification: .plozzLiveTVPortableStateDidChange, object: nil)
+        announced.assertForOverFulfill = true
+        let incoming = response(document())
+        let index = LiveTVGuideIndex(cache: fixture.cache)
+        _ = try await index.programs(from: url, catalog: channels, channels: channels, range: range) { incoming }
+        await fulfillment(of: [announced], timeout: 1)
+    }
+
+    func testImportDoesNotRecreateADatabaseRemovedDuringItsDownload() async throws {
+        let fixture = try documentFixture()
+        let now = now, url = url, range = range, directory = fixture.directory
+        let channels = [channel("a")]
+        let index = LiveTVGuideIndex(cache: fixture.cache, clock: { now })
+        let incoming = response(document())
+        do {
+            _ = try await index.programs(from: url, catalog: channels, channels: channels, range: range) {
+                try FileManager.default.removeItem(at: directory)
+                return incoming
+            }
+            XCTFail("A removed catalogue must not accept an import")
+        } catch { XCTAssertEqual(error as? LiveTVCacheError, .unavailable) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    private func longDocument(_ count: Int) -> Data {
+        let programmes = (0..<count).map {
+            "<programme channel=\"news\" start=\"19700101000140 +0000\" stop=\"19700101000820 +0000\"><title>Item \($0)</title></programme>"
+        }.joined()
+        return Data("<tv><channel id=\"news\"><display-name>News</display-name></channel>\(programmes)</tv>".utf8)
+    }
+
     func testInvalidationCancelsAndDrainsInFlightImport() async throws {
         let fixture = try CacheFixture()
         defer { fixture.removeOwnedFiles() }
@@ -1461,6 +1582,20 @@ final class LiveTVGuideIndexTests: XCTestCase {
         let state = try await fixture.cache.guideIndexState(sourceID: LiveTVGuideIndex.sourceID(url), sourceURL: url)
         XCTAssertNil(state)
     }
+}
+
+private final class HeldImport: @unchecked Sendable {
+    let entered: XCTestExpectation
+    private let held = DispatchSemaphore(value: 0)
+    init(entered: XCTestExpectation) { self.entered = entered }
+
+    func pause(_ count: Int) throws {
+        guard count == 10_000 else { return }
+        entered.fulfill()
+        guard held.wait(timeout: .now() + 20) == .success else { throw URLError(.timedOut) }
+    }
+
+    func release() { held.signal() }
 }
 
 private actor DownloadCounter {

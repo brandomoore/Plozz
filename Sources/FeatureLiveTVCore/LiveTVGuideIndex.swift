@@ -464,7 +464,7 @@ public actor LiveTVGuideIndex {
         )
         let lineup = try catalog()
         try Task.checkCancellation()
-        _ = try await cache.importGuide(
+        try await cache.importGuideWhileReading(
             data: response.data, sourceID: sourceID, channels: lineup,
             provider: LiveTVGuideSource.provider(for: url), now: range.start,
             sourceURL: url, preferredLanguage: language, indexState: state
