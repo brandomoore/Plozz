@@ -12,8 +12,6 @@ actor IPTVTestHTTPServer {
         var delay: Duration = .zero
         var range: Range<Int>?
         var chunkSize = 65_536
-        var omitContentLength = false
-        var holdOpenAfterBody: Duration = .zero
 
         static func rangedFile(_ file: URL, size: Int, type: String, request: String) -> Self {
             let header = request.components(separatedBy: "\r\n").first {
@@ -170,9 +168,7 @@ actor IPTVTestHTTPServer {
             let range = response.range ?? 0..<count
             guard range.lowerBound >= 0, range.upperBound <= count else { throw URLError(.badServerResponse) }
             var fields = response.headers
-            if !response.omitContentLength {
-                fields["Content-Length"] = String(range.count)
-            }
+            fields["Content-Length"] = String(range.count)
             fields["Connection"] = "close"
             let head = "HTTP/1.1 \(response.status) Fixture\r\n"
                 + fields.map { "\($0): \($1)\r\n" }.joined() + "\r\n"
@@ -194,9 +190,6 @@ actor IPTVTestHTTPServer {
                 try await send(chunk, on: connection)
                 offset += chunk.count
                 bodyBytesSent += chunk.count
-            }
-            if response.holdOpenAfterBody != .zero {
-                try await Task.sleep(for: response.holdOpenAfterBody)
             }
         } catch {
             print("IPTV test fixture transfer ended: \(type(of: error))")

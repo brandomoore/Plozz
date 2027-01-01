@@ -167,7 +167,7 @@ final class MetadataKitTests: XCTestCase {
         let expected: [ContentType: [ArtworkKind: [MetadataSource]]] = [
             .anime: [
                 .hero: [.tmdb, .anilist, .kitsu],
-                .poster: [.tmdb, .anilist, .kitsu],
+                .poster: [.anilist, .kitsu, .tmdb],
                 .thumbnail: [.tmdb],
                 .logo: [.tmdb, .wikidata, .wikipedia]
             ],

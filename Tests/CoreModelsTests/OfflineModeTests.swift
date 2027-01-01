@@ -4,9 +4,7 @@ import XCTest
 final class OfflineModeTests: XCTestCase {
     func testRolloutIsEnabledInBothBuildConfigurations() {
         XCTAssertTrue(RuntimeFeatureFlags.productionDefault.isEnabled(.offlineMode))
-        var build = RuntimeFeatureFlags.buildDefault
-        build.set(.schedulesDirect, enabled: false)  // DEBUG-only research flag
-        XCTAssertEqual(build, .productionDefault)
+        XCTAssertEqual(RuntimeFeatureFlags.buildDefault, .productionDefault)
     }
 
     func testDisabledFlagCannotBlockNetworking() throws {

@@ -72,15 +72,6 @@ public struct MediaBadge: Hashable, Sendable, Identifiable {
         self.detail = detail
     }
 
-    public static func channelTag(_ label: String, isLanguage: Bool = false) -> MediaBadge {  // l10n:content — provider tag, never translated
-        if isLanguage { return MediaBadge(label, style: .audio) }
-        return MediaBadge(label, style: channelResolutionTags.contains(label.uppercased()) ? .prominent : .spec)
-    }
-
-    private static let channelResolutionTags: Set<String> = [
-        "8K", "4K", "UHD", "2160P", "1440P", "FHD", "1080P", "1080I", "HD", "720P", "SD", "576P", "576I", "480P", "480I",
-    ]
-
     public var accessibilityText: String {  // l10n:content — composed from brand/spec labels, never translated
         guard let detail, !detail.isEmpty else { return label }
         return "\(label) \(detail)"
@@ -100,11 +91,12 @@ public struct MediaBadge: Hashable, Sendable, Identifiable {
 
 public extension MediaSourceMetadata {
     var resolutionBadge: MediaBadge? {
-        guard let video, let lines = PlaybackDiagnostics.effectiveResolutionLines(
+        guard let video else { return nil }
+        guard let lines = PlaybackDiagnostics.effectiveResolutionLines(
             width: video.width,
             height: video.height
         ) else {
-            return declaredResolution.map { MediaBadge($0, style: .prominent) }
+            return nil
         }
         let label: String  // l10n:content — technical spec (resolution tier), never translated
         switch lines {

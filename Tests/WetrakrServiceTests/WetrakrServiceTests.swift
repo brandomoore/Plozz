@@ -21,9 +21,7 @@ final class WetrakrAuthorizationTests: XCTestCase {
     func testBuildRolloutMatchesConfiguration() {
         XCTAssertTrue(RuntimeFeatureFlags.buildDefault.isEnabled(.universalWatchlist))
         XCTAssertTrue(RuntimeFeatureFlags.buildDefault.isEnabled(.wetrakr))
-        var build = RuntimeFeatureFlags.buildDefault
-        build.set(.schedulesDirect, enabled: false)  // DEBUG-only research flag
-        XCTAssertEqual(build, .productionDefault)
+        XCTAssertEqual(RuntimeFeatureFlags.buildDefault, .productionDefault)
     }
 
     func testDefaultConfigurationUsesBuildRollout() {

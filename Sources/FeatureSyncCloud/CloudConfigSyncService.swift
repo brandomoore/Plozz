@@ -430,9 +430,7 @@ public actor CloudConfigSyncService {
                     channel.schema.zoneName.hasPrefix(CloudSyncSchemaDescriptor.liveTVSourcesV1.zoneName)
                         ? .liveTVSources : .trackerSignIns
                 case CloudSyncSchemaDescriptor.mediaStateV1.recordType:
-                    if channel.schema.zoneName.hasPrefix(CloudSyncSchemaDescriptor.liveTVLogosV1.zoneName) {
-                        .liveTVPreferences
-                    } else if channel.schema.zoneName.hasPrefix(CloudSyncSchemaDescriptor.droppedShowsV1.zoneName) {
+                    if channel.schema.zoneName.hasPrefix(CloudSyncSchemaDescriptor.droppedShowsV1.zoneName) {
                         DroppedShowRecordKey.parse(name) != nil ? .droppedShows : .other
                     } else if channel.schema.zoneName.hasPrefix(CloudSyncSchemaDescriptor.liveTVStateV1.zoneName) {
                         switch LiveTVPortableRecordKey.parse(name)?.kind {
@@ -1573,10 +1571,6 @@ public actor CloudConfigSyncService {
                     }
                 )
                 channel.ledgerAuthority = restored.authority
-                if !channel.isPrimary, !restored.ledger.entries.isEmpty,
-                   channel.ledger.entries.count == restored.ledger.entries.count {
-                    channel.persistence.markRestored(ledger: channel.ledger, authority: channel.ledgerAuthority)
-                }
             }
             hasRestoredLocalState = true
             return true

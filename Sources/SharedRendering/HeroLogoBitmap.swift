@@ -133,11 +133,9 @@ package struct HeroLogoBitmap: Sendable {
         let sampleWidth = maxX - minX + 1, sampleHeight = maxY - minY + 1
         guard sampleWidth > 2, sampleHeight > 2 else { return nil }
 
-        var rSum = 0, gSum = 0, bSum = 0, aSum = 0, count = 0, ringCount = 0
+        var rSum = 0, gSum = 0, bSum = 0, aSum = 0, count = 0
         func sample(_ x: Int, _ y: Int) {
             let i = y * bytesPerRow + x * bpp
-            ringCount += 1
-            guard data[i + 3] > 0 else { return }
             rSum += Int(data[i]); gSum += Int(data[i + 1]); bSum += Int(data[i + 2]); aSum += Int(data[i + 3])
             count += 1
         }
@@ -149,7 +147,7 @@ package struct HeroLogoBitmap: Sendable {
             sample(minX, y)
             sample(maxX, y)
         }
-        guard count > 0, count * 10 >= ringCount * 9 else { return nil }
+        guard count > 0 else { return nil }
 
         let avgA = aSum / count
         guard avgA > 250 else { return nil }
@@ -163,7 +161,7 @@ package struct HeroLogoBitmap: Sendable {
         func dev(_ x: Int, _ y: Int) {
             let i = y * bytesPerRow + x * bpp
             let a = Double(data[i + 3]) / 255.0
-            guard a > 0 else { return }
+            guard a > 0 else { maxDev = .greatestFiniteMagnitude; return }
             let r = Double(data[i]) / 255.0 / a * 255.0
             let g = Double(data[i + 1]) / 255.0 / a * 255.0
             let b = Double(data[i + 2]) / 255.0 / a * 255.0

@@ -275,7 +275,6 @@ private extension LiveTVChannelHealthReason {
         switch self {
         case .mediaObserved: "Media reached."
         case .repeatedlyMissing: "Link unavailable on repeated checks."
-        case .offlinePlaceholder: "Channel is serving an offline placeholder clip."
         case .authorizationRequired: "Check this source's sign-in or access."
         case .restricted: "Access is restricted in this region."
         case .timedOut: "Check timed out. Try again later."

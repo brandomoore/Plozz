@@ -7,7 +7,7 @@ public enum TMDbAccess: Sendable, Equatable {
     case userToken(String)
     case disabled
 
-    public var isEnabled: Bool {
+    var isEnabled: Bool {
         if case .disabled = self { return false }
         return true
     }

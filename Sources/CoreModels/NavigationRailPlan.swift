@@ -137,10 +137,9 @@ public enum NavigationDestinationDefaults {
     }
 
     public static func iOSAutomaticallyHiddenKeys(
-        available: [String], hasUpcomingContent: Bool = true, hasLiveTVSource: Bool = false
+        available: [String], hasUpcomingContent: Bool = true
     ) -> Set<String> {
         var hidden = Set(available).subtracting(iOSDefaultVisibleKeys + [NavigationLibraryLayout.musicKey])
-        if hasLiveTVSource { hidden.remove(NavigationLibraryLayout.liveTVKey) }
         if !hasUpcomingContent { hidden.insert(NavigationLibraryLayout.upcomingKey) }
         return hidden
     }

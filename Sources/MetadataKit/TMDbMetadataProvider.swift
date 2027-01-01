@@ -551,65 +551,6 @@ public struct TMDbMetadataProvider: ArtworkProvider {
         return nil
     }
 
-    public func strictMatch(_ query: CatalogTitleQuery) async -> CatalogTitleMatch {
-        guard isEnabled else { return .unavailable }
-        let titles = [query.title, query.alternateTitle].compactMap { $0 }
-        let keys = Set(titles.map(Self.strictKey).filter { !$0.isEmpty })
-        guard !keys.isEmpty else { return .notFound }
-        var results: [SearchResult] = []
-        for title in titles {
-            guard !Task.isCancelled else { return .unavailable }
-            guard let escaped = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    .addingPercentEncoding(withAllowedCharacters: .alphanumerics), !escaped.isEmpty,
-                  let url = url("/3/search/\(query.isSeries ? "tv" : "movie")?query=\(escaped)&include_adult=false")
-            else { continue }
-            do {
-                guard let response = try await detailResponse(SearchResponse.self, url: url) else { return .unavailable }
-                results += response.results
-            } catch MetadataDiscoveryHTTPError.status(let status, _) where [400, 414, 422].contains(status) {
-                continue
-            } catch {
-                return .unavailable
-            }
-        }
-        return Self.strictDecision(among: results, keys: keys, year: query.year).map { .matched(tmdbID: String($0)) }
-            ?? .notFound
-    }
-
-    static func strictDecision(among results: [SearchResult], keys: Set<String>, year: Int?) -> Int? {
-        var exact: [Int: Int?] = [:]
-        for result in results {
-            guard let id = result.id, id > 0 else { continue }
-            let names = [result.title, result.name, result.original_title, result.original_name].compactMap { $0 }
-            if names.contains(where: { keys.contains(strictKey($0)) }) { exact[id] = result.year }
-        }
-        guard let year else { return exact.count == 1 ? exact.keys.first : nil }
-        for distance in 0...1 {
-            let found = exact.filter { $0.value.map { abs($0 - year) == distance } ?? false }
-            if found.count == 1 { return found.keys.first }
-            if found.count > 1 { return nil }
-        }
-        return nil
-    }
-
-    static func strictKey(_ title: String) -> String {
-        let folded = title.lowercased().map { character -> String in
-            switch character {
-            case "ħ": "h"
-            case "ł": "l"
-            case "ø": "o"
-            case "đ": "d"
-            case "ı": "i"
-            case "ß": "ss"
-            case "æ": "ae"
-            case "œ": "oe"
-            case "&": " and "
-            default: String(character)
-            }
-        }.joined()
-        return MediaItemIdentity.normalizedTitle(folded)
-    }
-
     private func detailResponse<Value: Decodable & Sendable>(_ type: Value.Type, url: URL) async throws -> Value? {
         var request = URLRequest(url: url)
         for (name, value) in authHeaders { request.setValue(value, forHTTPHeaderField: name) }
@@ -1025,8 +966,4 @@ private extension String {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
-}
-
-extension TMDbMetadataProvider: CatalogTitleMatching {
-    public func match(_ query: CatalogTitleQuery) async -> CatalogTitleMatch { await strictMatch(query) }
 }

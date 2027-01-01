@@ -2,16 +2,6 @@ import Foundation
 
 public typealias ServerLiveTVGuidePreview = @Sendable ([ServerLiveTVProgramme]) async throws -> Void
 
-public struct LiveTVChannelClosures: Sendable, Equatable {
-    public let closed: Set<String>
-    public let open: Set<String>
-
-    public init(closed: Set<String> = [], open: Set<String> = []) {
-        self.closed = closed
-        self.open = open
-    }
-}
-
 public protocol ServerLiveTVProviding: Sendable {
     var usesPerChannelLiveTVGuide: Bool { get }
     func cachedLiveTVCatalog() async throws -> ServerLiveTVCatalogSnapshot?
@@ -20,7 +10,8 @@ public protocol ServerLiveTVProviding: Sendable {
     func refreshLiveTVAvailability() async throws -> ServerLiveTVAvailability
     func completeLiveTVGuideDiscovery() async throws -> Bool?
     func liveTVChannels() async throws -> [ServerLiveTVChannel]
-    func liveTVLineupRevision() async throws -> String?
+    /// Limit requests to 48 hours and 2,000 provider-local channel IDs. Some servers need a
+    /// separate request per channel per day.
     func liveTVGuide(
         channelIDs: [String],
         from: Date,
@@ -29,71 +20,11 @@ public protocol ServerLiveTVProviding: Sendable {
     func liveTVGuide(
         channelIDs: [String], from: Date, to: Date, onPreview: ServerLiveTVGuidePreview?
     ) async throws -> [ServerLiveTVProgramme]
-    func cachedLiveTVGuide(
-        channelIDs: [String],
-        from: Date,
-        to: Date
-    ) async throws -> [ServerLiveTVProgramme]?
-    func cachedDiscontinuedLiveTVChannelIDs(at now: Date) async throws -> Set<String>
-    func cachedLiveTVChannelClosures(at now: Date) async throws -> LiveTVChannelClosures
-    func searchSavedLiveTVGuide(
-        query: String, channelIDs: [String]?, from: Date, to: Date, limit: Int
-    ) async throws -> [ServerLiveTVProgramme]
     func invalidateLiveTVGuideCache() async
     func updateSavedLiveTVGuide() async throws -> Date?
-    func refreshSavedLiveTVGuide(trigger: SavedGuideRefreshTrigger) async throws -> SavedGuideRefreshReport?
-    func liveTVGuideSnapshotRecords(from: Date, to: Date) async throws -> [LiveTVGuideSnapshot.GuideRecord]?
-    func liveTVExtraGuideSnapshotRecords(from: Date, to: Date) async throws -> [LiveTVGuideSnapshot.GuideRecord]?
     func openLiveTVChannel(id: String) async throws -> any LiveTVStreamLease
     func openLiveTVReplay(id: String, start: Date, end: Date) async throws -> any LiveTVStreamLease
     func warmLiveTVConnection() async
-    func liveTVEPGProbe(channelID: String, limit: Int) async -> LiveTVEPGProbeResult
-    var supportsLiveTVChannelScanning: Bool { get }
-    var maxConcurrentLiveTVChannelProbes: Int { get }
-    func probeLiveTVChannel(id: String) async throws -> ServerLiveTVChannelProbeResult
-}
-
-public struct ServerLiveTVChannelProbeResult: Equatable, Sendable {
-    public let status: LiveTVChannelHealthStatus
-    public let reason: LiveTVChannelHealthReason
-    public let measuredWidth: Int?
-    public let measuredHeight: Int?
-    public let measuredBitrateKbps: Int?
-
-    public init(
-        status: LiveTVChannelHealthStatus,
-        reason: LiveTVChannelHealthReason,
-        measuredWidth: Int? = nil,
-        measuredHeight: Int? = nil,
-        measuredBitrateKbps: Int? = nil
-    ) {
-        self.status = status
-        self.reason = reason
-        self.measuredWidth = measuredWidth
-        self.measuredHeight = measuredHeight
-        self.measuredBitrateKbps = measuredBitrateKbps
-    }
-}
-
-public struct LiveTVEPGProbeResult: Sendable, Equatable {
-    public enum Outcome: String, Sendable { case answered, failed, unsupported }
-    public let channelID: String
-    public let outcome: Outcome
-    public let listingCount: Int
-    public let epgID: String?
-    public let statusClass: Int?
-    public let elapsedMilliseconds: Int
-    public init(
-        channelID: String, outcome: Outcome = .answered, listingCount: Int = 0, epgID: String? = nil,
-        statusClass: Int? = nil, elapsedMilliseconds: Int = 0
-    ) {
-        self.channelID = channelID
-        self.outcome = outcome
-        self.listingCount = listingCount
-        self.epgID = epgID
-        self.statusClass = statusClass
-        self.elapsedMilliseconds = elapsedMilliseconds
-    }
 }
 
 public extension ServerLiveTVProviding {
@@ -110,29 +41,9 @@ public extension ServerLiveTVProviding {
 
     var usesPerChannelLiveTVGuide: Bool { false }
     func cachedLiveTVCatalog() async throws -> ServerLiveTVCatalogSnapshot? { nil }
-    func liveTVLineupRevision() async throws -> String? { nil }
-    func cachedLiveTVGuide(channelIDs: [String], from: Date, to: Date) async throws -> [ServerLiveTVProgramme]? { nil }
-    func cachedDiscontinuedLiveTVChannelIDs(at now: Date) async throws -> Set<String> { [] }
-    func cachedLiveTVChannelClosures(at now: Date) async throws -> LiveTVChannelClosures {
-        .init(closed: try await cachedDiscontinuedLiveTVChannelIDs(at: now))
-    }
-    func searchSavedLiveTVGuide(
-        query: String, channelIDs: [String]?, from: Date, to: Date, limit: Int
-    ) async throws -> [ServerLiveTVProgramme] { [] }
     func completeLiveTVGuideDiscovery() async throws -> Bool? { nil }
     func invalidateLiveTVGuideCache() async {}
     func updateSavedLiveTVGuide() async throws -> Date? { nil }
-    func refreshSavedLiveTVGuide(trigger: SavedGuideRefreshTrigger) async throws -> SavedGuideRefreshReport? {
-        switch trigger {
-        case .scheduled: SavedGuideRefreshReport(nextDue: try await updateSavedLiveTVGuide(), transferredGuides: 0)
-        case .manual: nil
-        }
-    }
-    func liveTVGuideSnapshotRecords(from: Date, to: Date) async throws -> [LiveTVGuideSnapshot.GuideRecord]? { nil }
-    func liveTVEPGProbe(channelID: String, limit: Int) async -> LiveTVEPGProbeResult {
-        LiveTVEPGProbeResult(channelID: channelID, outcome: .unsupported)
-    }
-    func liveTVExtraGuideSnapshotRecords(from: Date, to: Date) async throws -> [LiveTVGuideSnapshot.GuideRecord]? { nil }
 
     func refreshLiveTVAvailability() async throws -> ServerLiveTVAvailability {
         try await liveTVAvailability()
@@ -142,12 +53,6 @@ public extension ServerLiveTVProviding {
 
     func openLiveTVReplay(id: String, start: Date, end: Date) async throws -> any LiveTVStreamLease {
         throw ServerLiveTVError.unsupportedPlaybackMode
-    }
-
-    var supportsLiveTVChannelScanning: Bool { false }
-    var maxConcurrentLiveTVChannelProbes: Int { 1 }
-    func probeLiveTVChannel(id: String) async throws -> ServerLiveTVChannelProbeResult {
-        ServerLiveTVChannelProbeResult(status: .uncertain, reason: .unsupportedMedia)
     }
 }
 
@@ -247,15 +152,9 @@ public struct ServerLiveTVChannel: Hashable, Identifiable, Sendable {
     public let number: String?
     public let imageURL: URL?
     public let isRadio: Bool
-    public var isAdult: Bool
     public let groups: [String]
     public let currentProgramme: ServerLiveTVProgramme?
     public let replayAvailability: LiveTVReplayAvailability?
-    public let guideID: String?
-    public let guideName: String?
-    public let guideCountry: String?
-    public let guideLanguage: String?
-    public let guideLogoURL: URL?
 
     public init(
         id: String,
@@ -263,27 +162,15 @@ public struct ServerLiveTVChannel: Hashable, Identifiable, Sendable {
         number: String? = nil,
         imageURL: URL? = nil,
         isRadio: Bool = false,
-        isAdult: Bool = false,
         groups: [String] = [],
         currentProgramme: ServerLiveTVProgramme? = nil,
-        replayAvailability: LiveTVReplayAvailability? = nil,
-        guideID: String? = nil,
-        guideName: String? = nil,
-        guideCountry: String? = nil,
-        guideLanguage: String? = nil,
-        guideLogoURL: URL? = nil
+        replayAvailability: LiveTVReplayAvailability? = nil
     ) {
-        self.guideID = guideID
-        self.guideName = guideName
-        self.guideCountry = guideCountry
-        self.guideLanguage = guideLanguage
-        self.guideLogoURL = guideLogoURL
         self.id = id
         self.name = name
         self.number = number
         self.imageURL = imageURL
         self.isRadio = isRadio
-        self.isAdult = isAdult
         self.groups = groups
         self.currentProgramme = currentProgramme
         self.replayAvailability = replayAvailability

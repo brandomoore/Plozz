@@ -12,12 +12,8 @@ public extension CloudSyncSchemaDescriptor {
         kindDerivation: .prefixBeforeFirstColon
     )
 
-    static let liveTVLogosV1 = CloudSyncSchemaDescriptor(
-        recordType: "PlozzMediaStateV1Record",
-        zoneName: "PlozzLiveTVLogosV1Zone",
-        kindDerivation: .prefixBeforeFirstColon
-    )
-
+    /// Older media-state clients delete unfamiliar record names, so dropped shows need a
+    /// separate zone.
     static let droppedShowsV1 = CloudSyncSchemaDescriptor(
         recordType: "PlozzMediaStateV1Record",
         zoneName: "PlozzDroppedShowsV1Zone",

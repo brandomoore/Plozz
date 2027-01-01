@@ -12,7 +12,6 @@ public struct EngineProbedSourceFacts: Equatable, Sendable {
     public var audioIsAtmos: Bool
     public var audioDecoder: String?
     public var activeAudioTrack: MediaSourceMetadata.AudioStream?
-    public var videoFrameRate: Double?
 
     public init(
         range: SourceDynamicRange? = nil,
@@ -23,8 +22,7 @@ public struct EngineProbedSourceFacts: Equatable, Sendable {
         audioChannels: Int? = nil,
         audioIsAtmos: Bool = false,
         audioDecoder: String? = nil,
-        activeAudioTrack: MediaSourceMetadata.AudioStream? = nil,
-        videoFrameRate: Double? = nil
+        activeAudioTrack: MediaSourceMetadata.AudioStream? = nil
     ) {
         self.range = range
         self.videoWidth = videoWidth
@@ -35,6 +33,5 @@ public struct EngineProbedSourceFacts: Equatable, Sendable {
         self.audioIsAtmos = audioIsAtmos
         self.audioDecoder = audioDecoder
         self.activeAudioTrack = activeAudioTrack
-        self.videoFrameRate = videoFrameRate
     }
 }

@@ -24,11 +24,10 @@ final class MetadataEnrichmentConfigTests: XCTestCase {
         XCTAssertTrue(order.contains(.tvdb))
     }
 
-    /// TMDb leads every artwork chain, anime posters included; AniList and Kitsu remain the fallbacks.
-    func testDefaultPolicyOrdersAnimePosterTMDbFirstWithAniListFallback() {
+    func testDefaultPolicyOrdersAnimePosterAniListFirst() {
         let config = MetadataEnrichmentConfig()
         let order = config.orderedSources(for: .posterURL, query: makeQuery(.anime))
-        XCTAssertEqual(Array(order.prefix(3)), [.tmdb, .anilist, .kitsu])
+        XCTAssertEqual(order.first, .anilist)
     }
 
     func testHomeHeroAndDetailBackdropShareTheHeroChain() {

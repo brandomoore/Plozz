@@ -35,16 +35,6 @@ final class CloudSyncPersistenceStateTests: XCTestCase {
         return ledger
     }
 
-    func testRestoredLedgerIsWrittenOnlyOnceItChanges() {
-        let state = CloudSyncPersistenceState()
-        state.markRestored(ledger: ledger(), authority: "account")
-        var writes = 0
-        XCTAssertFalse(state.writeIfChanged(ledger: ledger(), engineRevision: nil, authority: "account") { writes += 1 })
-        XCTAssertTrue(state.writeIfChanged(ledger: ledger(), engineRevision: nil, authority: "other") { writes += 1 })
-        XCTAssertTrue(state.writeIfChanged(ledger: ledger(value: 2), engineRevision: nil, authority: "other") { writes += 1 })
-        XCTAssertEqual(writes, 2)
-    }
-
     func testUnchangedLedgerDoesNotEncodeOrWriteAgain() {
         let state = CloudSyncPersistenceState()
         let ledger = ledger()

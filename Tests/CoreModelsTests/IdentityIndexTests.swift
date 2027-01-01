@@ -822,27 +822,4 @@ final class IdentityIndexTests: XCTestCase {
         ]))
         XCTAssertEqual(Set(provider(movie("x", account: "jf", tmdb: "42")).map(\.id)), ["jf:j1", "plex:p1"])
     }
-
-    func testCancelRebuildClearsShadowBucketSoSubsequentIngestUpdatesLiveIndex() async {
-        let index = IdentityIndex()
-        let first = movie("j1", account: "jf", tmdb: "42")
-        let aborted = movie("j2", account: "jf", tmdb: "99")
-        let liveAfterCancel = movie("j3", account: "jf", tmdb: "100")
-
-        await index.ingest([first], accountID: "jf")
-        await index.finishRebuild(for: "jf")
-
-        await index.beginRebuild(for: "jf")
-        await index.ingest([aborted], accountID: "jf")
-        await index.cancelRebuild(for: "jf")
-
-        let afterCancel = await index.snapshot()
-        XCTAssertEqual(afterCancel.sourceRefs(for: first).map(\.id), ["jf:j1"])
-        XCTAssertTrue(afterCancel.sourceRefs(for: aborted).isEmpty)
-
-        await index.ingest([liveAfterCancel], accountID: "jf")
-        let afterIngest = await index.snapshot()
-        XCTAssertEqual(afterIngest.sourceRefs(for: liveAfterCancel).map(\.id), ["jf:j3"])
-        XCTAssertTrue(afterIngest.sourceRefs(for: aborted).isEmpty)
-    }
 }

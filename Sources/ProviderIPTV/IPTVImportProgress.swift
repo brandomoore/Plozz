@@ -1,4 +1,3 @@
-import CoreModels
 import Foundation
 
 public struct IPTVImportProgress: Sendable, Equatable {
@@ -49,19 +48,6 @@ public struct IPTVImportProgress: Sendable, Equatable {
         case .movies: "Movies read"
         case .series: "TV shows read"
         case .catalogCommit: "Library records saved"
-        }
-    }
-}
-
-extension IPTVImportProgress.Stage {
-    var activityStage: ServerCatalogImportActivity.Import.Stage {
-        switch self {
-        case .connecting: .connecting
-        case .playlist: .playlist
-        case .channels: .channels
-        case .movies: .movies
-        case .series: .series
-        case .catalogCommit: .saving
         }
     }
 }

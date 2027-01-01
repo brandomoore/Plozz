@@ -4,7 +4,6 @@ public enum RuntimeFeatureFlag: String, CaseIterable, Codable, Hashable, Sendabl
     case universalWatchlist
     case wetrakr
     case offlineMode
-    case schedulesDirect
 }
 
 public struct RuntimeFeatureFlags: Codable, Hashable, Sendable {
@@ -30,11 +29,5 @@ public struct RuntimeFeatureFlags: Codable, Hashable, Sendable {
         enabled: [.universalWatchlist, .wetrakr, .offlineMode]
     )
 
-    #if DEBUG
-    public static let buildDefault = RuntimeFeatureFlags(
-        enabled: productionDefault.enabled.union([.schedulesDirect])
-    )
-    #else
     public static let buildDefault = productionDefault
-    #endif
 }

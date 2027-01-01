@@ -15,51 +15,49 @@ private struct ShimmerModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shimmerAnimationsEnabled) private var animationsEnabled
     @Environment(\.plozzShimmerEnabled) private var shimmerEnabled
-    @State private var start = Date()
-
-    static func phase(at date: Date, since start: Date, duration: Double) -> CGFloat {
-        let elapsed = max(0, date.timeIntervalSince(start))
-        let progress = elapsed.truncatingRemainder(dividingBy: duration) / duration
-        return CGFloat(UnitCurve.easeInOut.value(at: progress)) * 2 - 1
-    }
+    @State private var phase: CGFloat = -1
 
     private var intensity: Double {
         colorScheme == .dark ? darkIntensity : lightIntensity
     }
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if !active || !animationsEnabled {
-            content
-        } else if reduceMotion || !ThemeMesh.supportsMesh {
-            content.opacity(0.65)
-        } else if !shimmerEnabled {
-            content
-        } else {
+        guard active && animationsEnabled else { return AnyView(content) }
+        if reduceMotion || !ThemeMesh.supportsMesh {
+            return AnyView(content.opacity(0.65))
+        }
+        guard shimmerEnabled else { return AnyView(content) }
+        return AnyView(
             content
                 .overlay {
-                    TimelineView(.animation) { timeline in
-                        GeometryReader { geo in
-                            let width = geo.size.width
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0.0),
-                                    .init(color: .white.opacity(intensity), location: 0.5),
-                                    .init(color: .clear, location: 1.0)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .frame(width: max(width, 1) * 0.95)
-                            .drawingGroup()
-                            .offset(x: Self.phase(at: timeline.date, since: start, duration: duration) * max(width, 1) * 2.0)
-                            .blendMode(.plusLighter)
-                            .allowsHitTesting(false)
-                        }
+                    GeometryReader { geo in
+                        let width = geo.size.width
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .white.opacity(intensity), location: 0.5),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: max(width, 1) * 0.95)
+                        .drawingGroup()
+                        .offset(x: phase * max(width, 1) * 2.0)
+                        .animation(
+                            .easeInOut(duration: duration).repeatForever(autoreverses: false),
+                            value: phase
+                        )
+                        .blendMode(.plusLighter)
+                        .allowsHitTesting(false)
                     }
                     .mask(content)
                 }
-        }
+                .onAppear {
+                    phase = 1
+                }
+                .onDisappear { phase = -1 }
+        )
     }
 }
 

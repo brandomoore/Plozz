@@ -1,5 +1,4 @@
 import CoreModels
-import CoreNetworking
 import Foundation
 import XCTest
 @testable import ProviderIPTV
@@ -28,7 +27,6 @@ final class IPTVLineupTests: XCTestCase {
         full.guideID = "news.se"
         full.guideName = "Nyheter"
         full.guideCountry = "SE"
-        full.guideLanguage = "SV"
         full.replay = .xtream(LiveTVReplayAvailability(retentionDays: 2, xtreamTimeZoneID: "Europe/Stockholm")!, hls: false)
         return [IPTVLineupEntry(full), IPTVLineupEntry(live("live:2", title: ""))]
     }
@@ -40,70 +38,6 @@ final class IPTVLineupTests: XCTestCase {
         try catalog.commitImport(library: library, scope: library)
     }
 
-    private func playlistRows(_ urls: [String]) throws -> [IPTVRecord] {
-        var parser = M3UPlaylistParser().makeCatalogStream()
-        let text = "#EXTM3U\n" + urls.map { "#EXTINF:-1 group-title=\"News\",Aurora News\n\($0)\n" }.joined()
-        try parser.append(Data(text.utf8))
-        _ = try parser.finish()
-        return parser.takeCatalogEntries().flatMap(IPTVMapping.playlistEntry)
-    }
-
-    private func imported(_ urls: [String], secrets: Set<String> = []) throws -> [IPTVRecord] {
-        let catalog = try IPTVCatalog(url: location(), key: key)
-        try catalog.beginImport()
-        defer { catalog.discardImport() }
-        var collisions = Set<String>()
-        for row in try playlistRows(urls) { try catalog.insertPlaylistLive(row, secrets: secrets, collidedIDs: &collisions) }
-        try catalog.commitImport(library: nil, scope: "playlist")
-        return try catalog.records(where: "live = 1", values: [], order: "id")
-    }
-
-    func testPlaylistEndpointCollisionsAreOrderIndependentAndKeepEveryEndpoint() throws {
-        let urls = ["https://tv.example.test/london/index.m3u8", "https://tv.example.test/manchester/index.m3u8",
-                    "https://tv.example.test/glasgow/index.m3u8"]
-        for count in [2, 3] {
-            let forward = try imported(Array(urls.prefix(count)))
-            let reverse = try imported(Array(urls.prefix(count).reversed()))
-            XCTAssertEqual(forward.count, count)
-            XCTAssertEqual(Dictionary(uniqueKeysWithValues: forward.map { ($0.streamURL, $0.item.id) }),
-                           Dictionary(uniqueKeysWithValues: reverse.map { ($0.streamURL, $0.item.id) }))
-            XCTAssertTrue(forward.allSatisfy { $0.item.id.count == "live:".count + 64 + 1 + 24 })
-        }
-    }
-
-    func testPlaylistEndpointFingerprintKeepsChannelQueryButNotCredentialsOrExpiry() throws {
-        let separate = try imported(["https://tv.example.test/play/index.m3u8?id=1", "https://tv.example.test/play/index.m3u8?id=2"])
-        XCTAssertEqual(separate.count, 2)
-        let rotated = try imported(["https://tv.example.test/play/index.m3u8?id=1&token=first&exp=1",
-                                    "http://TV.example.test/play/index.m3u8?exp=2&token=second&id=1"])
-        XCTAssertEqual(rotated.count, 1)
-        let old = try imported(["https://tv.example.test/user/old-secret/london/index.m3u8?route=old-secret",
-                                "https://tv.example.test/user/old-secret/manchester/index.m3u8?route=old-secret"],
-                               secrets: ["user", "old-secret"])
-        let new = try imported(["https://tv.example.test/user/new-secret/london/index.m3u8?route=new-secret",
-                                "https://tv.example.test/user/new-secret/manchester/index.m3u8?route=new-secret"],
-                               secrets: ["user", "new-secret"])
-        XCTAssertEqual(old.map(\.item.id), new.map(\.item.id))
-        XCTAssertEqual(try imported(["https://tv.example.test/london/index.m3u8"]).map(\.item.id),
-            ["live:8a4d20c7d8a897d8d23488c884ae6b969c123296cc909a52df0e75c3aaeffd6c"])
-    }
-
-    func testDiscardedPlaylistCollisionCannotLeakIntoRetriedImport() throws {
-        let catalog = try IPTVCatalog(url: location(), key: key)
-        var collisions = Set<String>()
-        let rows = try playlistRows(["https://tv.example.test/london/index.m3u8", "https://tv.example.test/manchester/index.m3u8"])
-        let first = try catalog.beginImport()
-        for row in rows { try catalog.insertPlaylistLive(row, secrets: [], collidedIDs: &collisions) }
-        catalog.discardImport(first)
-        let second = try catalog.beginImport()
-        defer { catalog.discardImport(second) }
-        collisions = []
-        XCTAssertTrue(try catalog.records(where: "1 = 1", values: [], in: .incoming).isEmpty)
-        try catalog.insertPlaylistLive(rows[0], secrets: [], collidedIDs: &collisions)
-        try catalog.commitImport(library: nil, scope: "playlist")
-        XCTAssertEqual(try catalog.records(where: "1 = 1", values: []).map(\.item.id), [rows[0].item.id])
-    }
-
     func testLineupSurvivesEncodingWithAbsentAndEmptyFields() throws {
         let entries = entries()
         let data = try XCTUnwrap(IPTVLineupEntry.encode(entries))
@@ -111,35 +45,11 @@ final class IPTVLineupTests: XCTestCase {
         XCTAssertEqual(IPTVLineupEntry.decode(try XCTUnwrap(IPTVLineupEntry.encode([]))), [])
     }
 
-    func testOldLineupAndRecordWithoutLanguageStillDecode() throws {
-        var data = Data([1, 1, 0, 0, 0])
-        for value in ["old", "Aurora News"] {
-            var length = UInt32(value.utf8.count).littleEndian
-            withUnsafeBytes(of: &length) { data.append(contentsOf: $0) }
-            data.append(contentsOf: value.utf8)
-        }
-        for _ in 0..<5 { data.append(contentsOf: [255, 255, 255, 255]) }
-        data.append(contentsOf: [0, 0, 0, 0])
-        let decoded = try XCTUnwrap(IPTVLineupEntry.decode(data))
-        XCTAssertEqual(decoded.map(\.title), ["Aurora News"])
-        XCTAssertNil(decoded.first?.guideLanguage)
-        let oldRecord = try JSONEncoder().encode(live("old", title: "Aurora News"))
-        XCTAssertNil(try JSONDecoder().decode(IPTVRecord.self, from: oldRecord).guideLanguage)
-    }
-
     func testLegacyLineupRestoresWithoutInventingArchiveSupport() throws {
         let entry = IPTVLineupEntry(live("live:1"))
-        // Construct a genuine v1 blob (no tag table, string channelNumber, no guideLanguage, no replay).
-        var legacy = Data([1, 1, 0, 0, 0])
-        for value in [entry.id, entry.title] {
-            var length = UInt32(value.utf8.count).littleEndian
-            withUnsafeBytes(of: &length) { legacy.append(contentsOf: $0) }
-            legacy.append(contentsOf: value.utf8)
-        }
-        // Five absent optional strings: channelNumber, posterURL, guideID, guideName, guideCountry.
-        for _ in 0..<5 { legacy.append(contentsOf: [255, 255, 255, 255]) }
-        // Zero tags.
-        legacy.append(contentsOf: [0, 0, 0, 0])
+        var legacy = try XCTUnwrap(IPTVLineupEntry.encode([entry]))
+        legacy[0] = 1
+        legacy.removeLast(8) // v1 ended immediately after the tag list.
         let saved = try XCTUnwrap(IPTVLineupEntry.decode(legacy))
         XCTAssertEqual(saved, [entry])
         XCTAssertNil(saved.first?.replayAvailability)
@@ -156,12 +66,6 @@ final class IPTVLineupTests: XCTestCase {
         var malformed = object
         malformed["tv_archive_duration"] = .boolean(true)
         XCTAssertNil(try IPTVMapping.listEntry(malformed, library: "live", archiveTimeZone: "UTC").replay)
-    }
-
-    func testVersionTwoLineupIsRebuiltBecauseItsLayoutIsAmbiguous() throws {
-        var data = try XCTUnwrap(IPTVLineupEntry.encode([IPTVLineupEntry(live("live:1"))]))
-        data[data.startIndex] = 2
-        XCTAssertNil(IPTVLineupEntry.decode(data))
     }
 
     func testDamagedLineupIsRejectedRatherThanPartlyRead() throws {
@@ -223,44 +127,6 @@ final class IPTVLineupTests: XCTestCase {
 
         XCTAssertEqual(try catalog.lineup(token: "one"), entries())
         XCTAssertEqual(try catalog.state("live-revision"), revision)
-    }
-
-    func testChannelProjectionInvalidatesForChangedSameAndMissingRevision() async throws {
-        for revisionMode in ["changed", "same", "missing"] {
-            let (reader, writer, _) = try await guideLookupFixture()
-            let savedRevision = try XCTUnwrap(writer.state("live-revision"))
-            let before = try await reader.cachedLiveTVCatalog()
-            XCTAssertEqual(before?.channels.map(\.name), ["Original"])
-            let cached = try await reader.cachedLiveTVCatalog()
-            XCTAssertEqual(cached?.channels, before?.channels)
-
-            var replacement = live("live:1", title: "Replacement", number: 42)
-            replacement.item.tags = ["New group"]
-            replacement.item.posterURL = URL(string: "https://fixture.test/replacement.png")
-            replacement.guideID = "replacement.guide"
-            replacement.guideName = "Replacement guide"
-            replacement.guideCountry = "GB"
-            try writer.execute("BEGIN IMMEDIATE")
-            try writer.insert(replacement)
-            if revisionMode == "same" { try writer.setState("live-revision", savedRevision) }
-            if revisionMode == "missing" { try writer.execute("DELETE FROM state WHERE key = 'live-revision'") }
-            try writer.execute("COMMIT")
-
-            let latest = try await reader.cachedLiveTVCatalog()
-            let expected = ServerLiveTVChannel(
-                id: "live:1", name: "Replacement", number: "42", imageURL: replacement.item.posterURL,
-                groups: ["New group"], guideID: "replacement.guide", guideName: "Replacement guide", guideCountry: "GB"
-            )
-            XCTAssertEqual(latest?.channels, [expected])
-            XCTAssertEqual(before?.channels.map(\.name), ["Original"], "Previously returned values stay immutable")
-            var callerCopy = try XCTUnwrap(latest?.channels)
-            callerCopy.removeAll()
-            let again = try await reader.cachedLiveTVCatalog()
-            XCTAssertEqual(again?.channels, [expected], "Caller mutation must not corrupt the cache")
-            try replace(library: "live", with: [], in: writer)
-            let empty = try await reader.cachedLiveTVCatalog()
-            XCTAssertEqual(empty?.channels, [], "Removing every channel must discard the cached projection")
-        }
     }
 
     func testGuideLookupInvalidatesOnExternalCommitEvenAtSameRevisionAndCount() async throws {
@@ -352,60 +218,5 @@ final class IPTVLineupTests: XCTestCase {
         let other = try IPTVCatalog(url: url, key: key)
         try other.insert(live("live:2"))
         XCTAssertNotEqual(try catalog.dataVersion(), before)
-    }
-
-    func testXtreamIsAdultFlagPropagatesThroughLineupAndCatalog() throws {
-        let payload: IPTVObject = [
-            "stream_id": .text("555"),
-            "name": .text("Playboy TV"),
-            "category_id": .text("10"),
-            "is_adult": .number(1)
-        ]
-        let record = try IPTVMapping.listEntry(payload, library: "live", categories: ["10": "Entertainment"])
-        XCTAssertEqual(record.item.officialRating, "18+")
-
-        let adultEntry = IPTVLineupEntry(record)
-        let normalEntry = IPTVLineupEntry(live("live:556", title: "News One"))
-        XCTAssertTrue(adultEntry.isAdult)
-        XCTAssertFalse(normalEntry.isAdult)
-
-        let encoded = try XCTUnwrap(IPTVLineupEntry.encode([adultEntry, normalEntry]))
-        let decoded = try XCTUnwrap(IPTVLineupEntry.decode(encoded))
-        XCTAssertEqual(decoded, [adultEntry, normalEntry])
-        XCTAssertTrue(decoded[0].isAdult)
-        XCTAssertFalse(decoded[1].isAdult)
-
-        let built = IPTVCatalogReader.buildLiveChannels(decoded)
-        XCTAssertEqual(built.count, 2)
-        XCTAssertEqual(built[0].name, "Playboy TV")
-        XCTAssertEqual(built[0].groups, ["Entertainment"])
-        XCTAssertTrue(built[0].isAdult)
-        XCTAssertFalse(built[1].isAdult)
-
-        var v4 = Data([4])
-        func appendU32(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { v4.append(contentsOf: $0) } }
-        func appendText(_ text: String?) {
-            guard let text else { appendU32(UInt32.max); return }
-            appendU32(UInt32(text.utf8.count))
-            v4.append(contentsOf: text.utf8)
-        }
-        appendU32(1)
-        appendText("Entertainment")
-        appendU32(1)
-        appendText("live:555")
-        appendText("Playboy TV")
-        appendU32(UInt32.max)
-        appendText(nil)
-        appendText(nil)
-        appendText(nil)
-        appendText(nil)
-        appendText(nil)
-        appendU32(1)
-        appendU32(0)
-        appendU32(UInt32.max)
-        appendText(nil)
-        let decodedV4 = try XCTUnwrap(IPTVLineupEntry.decode(v4))
-        XCTAssertEqual(decodedV4.count, 1)
-        XCTAssertFalse(decodedV4[0].isAdult)
     }
 }

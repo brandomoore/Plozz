@@ -33,7 +33,6 @@ public final class InitialSetupRestoration {
         self.isManualSetupPending = flag.isManualSetupPending
         self.completedManualSetupProfileID = flag.completedManualSetupProfileID
         if flag.isInitialRestorationPending && !flag.isManualSetupPending {
-            LaunchDiagnostics.shared.noteRestorePendingAtLaunch()
             phase = .checking
             activity = .checkingICloud
             recordProgress()
@@ -45,7 +44,6 @@ public final class InitialSetupRestoration {
         onRestored: @escaping @MainActor () -> Void = {}
     ) {
         guard task == nil, !isManualSetupPending else { return }
-        LaunchDiagnostics.shared.restoreStarted()
         flag.isInitialRestorationPending = true
         generation += 1
         let current = generation
@@ -73,7 +71,6 @@ public final class InitialSetupRestoration {
             inactivityTask = nil
             phase = completed ? .hidden : .unavailable
             activity = nil
-            LaunchDiagnostics.shared.restoreFinished(completed ? .restored : .unavailable)
             if completed {
                 flag.isInitialRestorationPending = false
                 onRestored()
@@ -90,7 +87,6 @@ public final class InitialSetupRestoration {
         guard phase == .checking || phase == .restoring,
               let lastProgress, lastProgress.duration(to: now()) >= Self.inactivityDelay else { return }
         phase = .slow
-        LaunchDiagnostics.shared.mark(.restoreStalled)
     }
 
     public func recordProgress() {
@@ -117,7 +113,6 @@ public final class InitialSetupRestoration {
         return { [weak self] activity in
             guard let self, generation == current,
                   phase == .checking || phase == .restoring || phase == .slow else { return }
-            if let activity { LaunchDiagnostics.shared.restoreActivity(activity) }
             self.activity = activity
             self.recordProgress()
         }
@@ -128,7 +123,6 @@ public final class InitialSetupRestoration {
         onReady: @escaping @MainActor () -> Void = {}
     ) {
         guard phase == .slow || phase == .unavailable else { return }
-        LaunchDiagnostics.shared.restoreFinished(.manual)
         flag.isManualSetupPending = true
         flag.isInitialRestorationPending = false
         flag.completedManualSetupProfileID = nil
@@ -173,7 +167,6 @@ public final class InitialSetupRestoration {
     }
 
     public func cancel() {
-        LaunchDiagnostics.shared.restoreFinished(.cancelled)
         flag.isInitialRestorationPending = false
         generation += 1
         task?.cancel()

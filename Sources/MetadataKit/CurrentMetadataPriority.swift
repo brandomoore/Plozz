@@ -16,7 +16,7 @@ enum CurrentMetadataPriority {
 
     private static let artworkRules: [MetadataPriorityRule] = [
         artwork(.anime, .hero, [.tmdb, .anilist, .kitsu]),
-        artwork(.anime, .poster, [.tmdb, .anilist, .kitsu]),
+        artwork(.anime, .poster, [.anilist, .kitsu, .tmdb]),
         artwork(.anime, .thumbnail, [.tmdb]),
         artwork(.anime, .logo, [.tmdb, .wikidata, .wikipedia]),
 

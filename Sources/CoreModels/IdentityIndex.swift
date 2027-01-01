@@ -388,7 +388,6 @@ public actor IdentityIndex {
     private var rebuilding: Set<String> = []
     private var warmAccounts: Set<String> = []
     private var builtAtByAccount: [String: Date] = [:]
-    private var listingFingerprintByAccount: [String: String] = [:]
     private var cachedSnapshot: IdentityIndexSnapshot?
     private var membershipRevision: UInt64 = 0
     private let now: @Sendable () -> Date
@@ -465,13 +464,7 @@ public actor IdentityIndex {
         rebuilding.insert(accountID)
     }
 
-    public func cancelRebuild(for accountID: String) {
-        pendingRebuild[accountID] = nil
-        rebuilding.remove(accountID)
-    }
-
-    public func finishRebuild(for accountID: String, listingFingerprint: String? = nil) {
-        listingFingerprintByAccount[accountID] = listingFingerprint
+    public func finishRebuild(for accountID: String) {
         if rebuilding.contains(accountID) {
             let replacement = pendingRebuild[accountID] ?? [:]
             let changed = (byAccount[accountID] ?? [:]) != replacement
@@ -490,7 +483,6 @@ public actor IdentityIndex {
         rebuilding.remove(accountID)
         warmAccounts.remove(accountID)
         builtAtByAccount[accountID] = nil
-        listingFingerprintByAccount[accountID] = nil
         if let removed, !removed.isEmpty { invalidateSnapshot() }
     }
 
@@ -514,11 +506,7 @@ public actor IdentityIndex {
             entriesByAccount[accountID] = entries
         }
         let builtAt = builtAtByAccount.filter { warmAccounts.contains($0.key) }
-        let fingerprints = listingFingerprintByAccount.filter { warmAccounts.contains($0.key) }
-        return PersistedIdentityIndex(
-            entriesByAccount: entriesByAccount, builtAtByAccount: builtAt,
-            listingFingerprintByAccount: fingerprints.isEmpty ? nil : fingerprints
-        )
+        return PersistedIdentityIndex(entriesByAccount: entriesByAccount, builtAtByAccount: builtAt)
     }
 
     @discardableResult
@@ -539,18 +527,12 @@ public actor IdentityIndex {
             // Restored membership is usable but not a fresh scan. Mark it stale so the
             // warm loop checks the server for additions.
             builtAtByAccount[accountID] = .distantPast
-            listingFingerprintByAccount[accountID] = persisted.listingFingerprintByAccount?[accountID]
             restoredAny = true
         }
         if restoredAny { invalidateSnapshot() }
         return restoredAny
     }
 
-    public func listingFingerprint(for accountID: String) -> String? { listingFingerprintByAccount[accountID] }
-
-    public func clearListingFingerprint(for accountID: String) {
-        listingFingerprintByAccount[accountID] = nil
-    }
     public func isWarm(_ accountID: String) -> Bool { warmAccounts.contains(accountID) }
 
     public func staleAccounts(olderThan ttl: TimeInterval) -> Set<String> {
@@ -708,17 +690,12 @@ public struct PersistedIdentityIndex: Codable, Sendable, Equatable {
 
     public var entriesByAccount: [String: [Entry]]
     public var builtAtByAccount: [String: Date]
-    public var listingFingerprintByAccount: [String: String]?
 
     public static let empty = PersistedIdentityIndex(entriesByAccount: [:], builtAtByAccount: [:])
 
-    public init(
-        entriesByAccount: [String: [Entry]], builtAtByAccount: [String: Date],
-        listingFingerprintByAccount: [String: String]? = nil
-    ) {
+    public init(entriesByAccount: [String: [Entry]], builtAtByAccount: [String: Date]) {
         self.entriesByAccount = entriesByAccount
         self.builtAtByAccount = builtAtByAccount
-        self.listingFingerprintByAccount = listingFingerprintByAccount
     }
 
     public var isEmpty: Bool { entriesByAccount.isEmpty }

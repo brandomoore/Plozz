@@ -148,7 +148,7 @@ public struct MediaVersion: Codable, Hashable, Identifiable, Sendable {
             edition: item.edition,
             width: video?.width,
             height: video?.height,
-            bitrate: video?.bitrate ?? item.mediaInfo?.bitrate,
+            bitrate: video?.bitrate,
             sizeBytes: item.mediaInfo?.fileSizeBytes,
             duration: item.runtime,
             isDefault: false,

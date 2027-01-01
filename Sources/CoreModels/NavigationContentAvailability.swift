@@ -6,7 +6,6 @@ public struct NavigationContentAvailability: Equatable, Sendable {
     public let hasWatchlistItems: Bool
     public let hasUpcomingContent: Bool
     public let prefersLiveTV: Bool
-    public let hasLiveTVSource: Bool
     private let hasMusicOnlyAccount: Bool
 
     public init(
@@ -19,7 +18,6 @@ public struct NavigationContentAvailability: Equatable, Sendable {
         hasWatchlistTitles: Bool = false
     ) {
         let accountIDs = Set(accounts.map(\.id))
-        hasLiveTVSource = accounts.contains { $0.server.provider == .iptv }
         hasMusicOnlyAccount = !accounts.isEmpty && accounts.allSatisfy { $0.server.provider == .subsonic }
         let hasLibraries = libraries.contains {
             accountIDs.contains($0.accountID)

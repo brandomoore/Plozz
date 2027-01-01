@@ -15,7 +15,6 @@ public struct LiveTVHiddenChannel: Codable, Equatable, Hashable, Identifiable, S
 }
 
 public struct LiveTVChannelMetadataOverride: Codable, Equatable, Sendable {
-    public var parseName: Bool?
     public var name: String?
     public var category: String?
     public var language: String?
@@ -68,7 +67,6 @@ public struct LiveTVPreferences: Codable, Equatable, Sendable {
     public let browse: LiveTVBrowsePreferences
     public let favoriteMultiviews: [LiveTVMultiviewFavorite]
     public var organization: LiveTVChannelOrganization
-    public var stableChannelNumbers: LiveTVStableChannelNumbers
     public var hiddenChannelIDs: Set<String> { Set(hiddenChannels.map(\.id)) }
 
     public init(
@@ -80,11 +78,9 @@ public struct LiveTVPreferences: Codable, Equatable, Sendable {
         channelOverrides: [String: LiveTVChannelMetadataOverride] = [:],
         browse: LiveTVBrowsePreferences = .init(),
         favoriteMultiviews: [LiveTVMultiviewFavorite] = [],
-        organization: LiveTVChannelOrganization = .init(),
-        stableChannelNumbers: LiveTVStableChannelNumbers = .empty
+        organization: LiveTVChannelOrganization = .init()
     ) {
         self.favoriteIDs = favoriteIDs
-        self.stableChannelNumbers = stableChannelNumbers
         var ordered = Set<String>()
         self.favoriteOrder = favoriteOrder.filter { favoriteIDs.contains($0) && ordered.insert($0).inserted }
             + favoriteIDs.subtracting(ordered).sorted()
@@ -115,7 +111,6 @@ public struct LiveTVPreferences: Codable, Equatable, Sendable {
         case favoriteOrder, favoriteChannels, channelOverrides, browse
         case favoriteMultiviews
         case organization
-        case stableChannelNumbers
     }
 
     public init(from decoder: any Decoder) throws {
@@ -143,9 +138,7 @@ public struct LiveTVPreferences: Codable, Equatable, Sendable {
             channelOverrides: try container.decodeIfPresent([String: LiveTVChannelMetadataOverride].self, forKey: .channelOverrides) ?? [:],
             browse: try container.decodeIfPresent(LiveTVBrowsePreferences.self, forKey: .browse) ?? .init(),
             favoriteMultiviews: multiviews,
-            organization: try container.decodeIfPresent(LiveTVChannelOrganization.self, forKey: .organization) ?? .init(),
-            stableChannelNumbers: try container.decodeIfPresent(
-                LiveTVStableChannelNumbers.self, forKey: .stableChannelNumbers) ?? .empty
+            organization: try container.decodeIfPresent(LiveTVChannelOrganization.self, forKey: .organization) ?? .init()
         )
     }
 
@@ -156,8 +149,7 @@ public struct LiveTVPreferences: Codable, Equatable, Sendable {
             recentChannelIDs: recentChannelIDs,
             hiddenChannels: hiddenChannels + [LiveTVHiddenChannel(id: id, name: name)],
             favoriteOrder: favoriteOrder, favoriteChannels: favoriteChannels, channelOverrides: channelOverrides,
-            browse: browse, favoriteMultiviews: favoriteMultiviews, organization: organization,
-            stableChannelNumbers: stableChannelNumbers
+            browse: browse, favoriteMultiviews: favoriteMultiviews, organization: organization
         )
     }
 
@@ -167,8 +159,7 @@ public struct LiveTVPreferences: Codable, Equatable, Sendable {
             recentChannelIDs: recentChannelIDs,
             hiddenChannels: hiddenChannels.filter { $0.id != id },
             favoriteOrder: favoriteOrder, favoriteChannels: favoriteChannels, channelOverrides: channelOverrides,
-            browse: browse, favoriteMultiviews: favoriteMultiviews, organization: organization,
-            stableChannelNumbers: stableChannelNumbers
+            browse: browse, favoriteMultiviews: favoriteMultiviews, organization: organization
         )
         if organization.hasVisibilityRules && hiddenChannelIDs.contains(id) {
             restored.organization.shownChannelIDs.insert(id)
@@ -181,8 +172,7 @@ public struct LiveTVPreferences: Codable, Equatable, Sendable {
             favoriteIDs: favoriteIDs,
             recentChannelIDs: recentChannelIDs,
             favoriteOrder: favoriteOrder, favoriteChannels: favoriteChannels, channelOverrides: channelOverrides,
-            browse: browse, favoriteMultiviews: favoriteMultiviews, organization: organization,
-            stableChannelNumbers: stableChannelNumbers
+            browse: browse, favoriteMultiviews: favoriteMultiviews, organization: organization
         )
         if organization.hasVisibilityRules { restored.organization.shownChannelIDs.formUnion(hiddenChannelIDs) }
         return restored
@@ -202,8 +192,7 @@ public struct LiveTVPreferences: Codable, Equatable, Sendable {
             favoriteChannels: favoriteChannels.map { .init(id: identifier($0.id), name: $0.name) },
             channelOverrides: overrides, browse: browse,
             favoriteMultiviews: favoriteMultiviews.map { $0.migratingChannelIDs(migration) },
-            organization: organization.migratingChannelIDs(migration),
-            stableChannelNumbers: stableChannelNumbers.migratingChannelIDs(migration)
+            organization: organization.migratingChannelIDs(migration)
         )
     }
 }

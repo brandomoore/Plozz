@@ -32,85 +32,14 @@ enum IPTVMapping {
             streamID: nativeID, container: value.text("container_extension"),
             guideID: value.text("epg_channel_id"), isLive: library == "live"
         )
-        if kind != .video {
-            record.listingName = name
-            let parsed = IPTVTitleParser.parse(name)
-            if !parsed.codes.isEmpty || parsed.year != nil || parsed.country != nil {
-                record.item.title = parsed.title
-                record.item.productionYear = parsed.year
-                record.item.edition = parsed.label ?? parsed.country
-            }
-            if parsed.qualityClaims.contains(where: { $0 == "4K" || $0 == "UHD" }) {
-                record.item.mediaInfo = MediaSourceMetadata(
-                    container: record.container?.lowercased(), declaredResolution: "4K"
-                )
-            }
-        }
         if record.isLive, nativeID.utf8.count <= 32, nativeID.utf8.allSatisfy({ (48...57).contains($0) }),
            value.integer("tv_archive") == 1, let days = archiveDays(value["tv_archive_duration"]),
            let archiveTimeZone, let availability = LiveTVReplayAvailability(retentionDays: days, xtreamTimeZoneID: archiveTimeZone),
            outputFormats.isEmpty || !outputFormats.isDisjoint(with: ["ts", "m3u8"]) {
             record.replay = .xtream(availability, hls: outputFormats.contains("m3u8") && !outputFormats.contains("ts"))
         }
-        if library == "live" {
-            if value.integer("is_adult") == 1 { record.item.officialRating = "18+" }
-        } else {
-            record = enrich(record, with: value)
-        }
-        record.listingStamp = listingFormat + ["name", "added", "last_modified", "tmdb", "tmdb_id", "container_extension"]
-            .map { value.text($0) ?? "" }.joined(separator: "|")
-        if kind != .video { stampPresentation(&record) }
+        record = enrich(record, with: value)
         return record
-    }
-
-    static func keepingWordPrefix(_ entry: IPTVRecord) -> IPTVRecord {
-        guard let name = entry.listingName else { return entry }
-        let parsed = IPTVTitleParser.parse(name, wordPrefixIsCode: false)
-        var result = entry
-        result.item.title = parsed.title
-        result.item.edition = parsed.country
-        stampPresentation(&result)
-        return result
-    }
-
-    private static func stampPresentation(_ record: inout IPTVRecord) {
-        let item = record.item
-        let text = ([item.title, item.edition ?? ""] + item.tags).joined(separator: "\u{1F}")
-        record.listingStamp = listingIdentity(record.listingStamp ?? "") + "\u{1E}"
-            + digest(item.posterURL?.absoluteString ?? "").prefix(16) + ":" + digest(text).prefix(16)
-    }
-
-    static func listingIdentity(_ stamp: String) -> String {
-        stamp.lastIndex(of: "\u{1E}").map { String(stamp[..<$0]) } ?? stamp
-    }
-
-    static func refreshed(_ stored: IPTVRecord, from entry: IPTVRecord) -> IPTVRecord {
-        func poster(_ stamp: String?) -> Substring? {
-            stamp.flatMap { text in text.lastIndex(of: "\u{1E}").map { text[$0...].prefix(17) } }
-        }
-        var result = stored
-        result.item.title = entry.item.title
-        result.item.edition = entry.item.edition
-        result.item.tags = entry.item.tags
-        if let previous = poster(stored.listingStamp), previous != poster(entry.listingStamp), let url = entry.item.posterURL {
-            result.item.posterURL = url
-        }
-        result.listingStamp = entry.listingStamp
-        return result
-    }
-
-    static let listingFormat = "listing-3\u{1F}"
-
-    static func listsChangeDate(_ stamp: String?) -> Bool {
-        guard let fields = stamp?.split(separator: "|", omittingEmptySubsequences: false), fields.count >= 6 else { return false }
-        let date = fields[fields.count - 4]
-        return !date.isEmpty && date != "0"
-    }
-
-    static func isLowGradeCopy(_ value: IPTVObject) -> Bool {
-        if value.text("container_extension")?.lowercased() == "avi" { return true }
-        guard let name = value.text("name"), name.range(of: "cam", options: .caseInsensitive) != nil else { return false }
-        return IPTVTitleParser.parse(name).qualityClaims.contains("CAM")
     }
 
     private static func archiveDays(_ field: IPTVValue?) -> Int? {
@@ -149,114 +78,7 @@ enum IPTVMapping {
                 return MediaPerson(id: "iptv-person:" + digest(name), name: name)
             }
         }
-        if [.movie, .episode, .video].contains(record.item.kind),
-           var facts = streamFacts(value, container: record.container) {
-            if facts.video == nil { facts.declaredResolution = record.item.mediaInfo?.declaredResolution }
-            result.item.mediaInfo = facts
-        }
         return result
-    }
-
-    static func streamFacts(_ value: IPTVObject, container: String?) -> MediaSourceMetadata? {
-        var video = value.object("video")
-        if isPicture(video) { video = [:] }
-        let audio = value.object("audio")
-        func positive(_ number: Int?) -> Int? { number.flatMap { $0 > 0 ? $0 : nil } }
-        let fileBitrate = positive(value.integer("bitrate")).flatMap { kbps -> Int? in
-            let (bits, overflow) = kbps.multipliedReportingOverflow(by: 1_000)
-            return overflow ? nil : bits
-        }
-        guard !video.isEmpty || !audio.isEmpty || fileBitrate != nil else { return nil }
-        var facts = MediaSourceMetadata(container: container?.lowercased(), bitrate: fileBitrate)
-        if !video.isEmpty {
-            let codec = video.text("codec_name")?.lowercased()
-            let dolbyVision = video.array("side_data_list").map(\.object).first { $0.integer("dv_profile") != nil }
-            facts.video = MediaSourceMetadata.VideoStream(
-                codec: codec,
-                codecTag: video.text("codec_tag_string").flatMap { tag in
-                    tag.count == 4 && tag.allSatisfy { $0.isLetter || $0.isNumber } ? tag.lowercased() : nil
-                },
-                profile: videoProfile(video.text("profile"), codec: codec),
-                isInterlaced: video.text("field_order").flatMap { order in
-                    order == "progressive" ? false : ["tt", "bb", "tb", "bt"].contains(order) ? true : nil
-                },
-                width: positive(video.integer("width")),
-                height: positive(video.integer("height")),
-                bitDepth: bitDepth(video),
-                bitrate: positive(video.integer("bit_rate")) ?? positive(video.object("tags").integer("BPS")) ?? fileBitrate,
-                frameRate: frameRate(video.text("avg_frame_rate")) ?? frameRate(video.text("r_frame_rate")),
-                videoRangeType: dolbyVision.map { side in
-                    switch side.integer("dv_bl_signal_compatibility_id") {
-                    case 1, 6: "DOVIWithHDR10"
-                    case 2: "DOVIWithSDR"
-                    case 4: "DOVIWithHLG"
-                    default: "DOVI"
-                    }
-                },
-                colorTransfer: video.text("color_transfer")?.lowercased(),
-                dolbyVisionProfile: dolbyVision?.integer("dv_profile")
-            )
-        }
-        if !audio.isEmpty {
-            let profile = audio.text("profile").flatMap { $0.allSatisfy(\.isNumber) ? nil : $0 }
-            facts.audio = MediaSourceMetadata.AudioStream(
-                codec: audio.text("codec_name")?.lowercased(),
-                profile: profile,
-                channels: positive(audio.integer("channels")),
-                channelLayout: audio.text("channel_layout"),
-                sampleRate: positive(audio.integer("sample_rate")),
-                bitrate: positive(audio.integer("bit_rate")) ?? positive(audio.object("tags").integer("BPS")),
-                language: language(audio.object("tags"))
-            )
-            facts.audioLanguages = facts.audio?.language.map { [$0] }
-        }
-        return facts
-    }
-
-    private static func language(_ tags: IPTVObject) -> String? {
-        guard let code = (tags.text("language") ?? tags.text("LANGUAGE"))?
-            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !code.isEmpty, code != "und" else { return nil }
-        return code
-    }
-
-    static func isPicture(_ stream: IPTVObject) -> Bool {
-        if stream.object("disposition").integer("attached_pic") == 1 { return true }
-        guard let codec = stream.text("codec_name")?.lowercased() else { return false }
-        return ["png", "mjpeg", "jpeg", "bmp", "gif", "webp", "tiff"].contains(codec)
-    }
-
-    private static func videoProfile(_ raw: String?, codec: String?) -> String? {
-        guard let raw else { return nil }
-        guard let id = Int(raw) else { return raw }
-        switch (codec, id) {
-        case ("hevc", 1): return "Main"
-        case ("hevc", 2): return "Main 10"
-        case ("hevc", 4): return "Rext"
-        case ("h264", 66): return "Baseline"
-        case ("h264", 77): return "Main"
-        case ("h264", 100): return "High"
-        case ("h264", 110): return "High 10"
-        default: return nil
-        }
-    }
-
-    private static func bitDepth(_ video: IPTVObject) -> Int? {
-        if let bits = video.integer("bits_per_raw_sample"), bits > 0 { return bits }
-        guard let format = video.text("pix_fmt")?.lowercased() else { return nil }
-        let trimmed = format.hasSuffix("le") || format.hasSuffix("be") ? String(format.dropLast(2)) : format
-        let digits = trimmed.reversed().prefix { $0.isNumber }
-        if let bits = Int(String(digits.reversed())), trimmed.dropLast(digits.count).hasSuffix("p"), bits > 8 {
-            return bits
-        }
-        return trimmed.hasSuffix("p") ? 8 : nil
-    }
-
-    private static func frameRate(_ text: String?) -> Double? {
-        guard let parts = text?.split(separator: "/"), parts.count == 2,
-              let numerator = Double(parts[0]), let denominator = Double(parts[1]),
-              numerator > 0, denominator > 0 else { return nil }
-        return numerator / denominator
     }
 
     static func season(_ series: IPTVRecord, number: Int) -> IPTVRecord {
@@ -277,7 +99,7 @@ enum IPTVMapping {
         guard let nativeID = value.text("id"), nativeID.allSatisfy(\.isNumber),
               let seriesID = series.streamID else { throw IPTVError.malformed }
         let number = value.integer("episode_num")
-        let title = value.text("title").map(IPTVTitleParser.episodeTitle) ?? number.map(String.init) ?? nativeID
+        let title = value.text("title") ?? number.map(String.init) ?? nativeID
         let result = IPTVRecord(
             item: MediaItem(
                 id: "episode:\(seriesID):\(nativeID)", title: title, kind: .episode,
@@ -287,13 +109,7 @@ enum IPTVMapping {
                 fallbackArtworkURL: series.item.backdropURL, libraryID: "series"
             ), parentID: season.item.id, streamID: nativeID, container: value.text("container_extension")
         )
-        var record = enrich(result, with: value.object("info"))
-        if record.item.mediaInfo?.video == nil, let claim = series.item.mediaInfo?.declaredResolution {
-            var info = record.item.mediaInfo ?? MediaSourceMetadata(container: record.container?.lowercased())
-            info.declaredResolution = claim
-            record.item.mediaInfo = info
-        }
-        return record
+        return enrich(result, with: value.object("info"))
     }
 
     static func playlistEntry(_ entry: M3UPlaylistParser.CatalogEntry) -> [IPTVRecord] {
@@ -342,52 +158,15 @@ enum IPTVMapping {
         )
         return [IPTVRecord(item: item, streamURL: url, headers: channel.httpHeaders,
                            guideID: channel.guideID, guideName: channel.guideName, guideCountry: channel.country,
-                           guideLanguage: channel.language,
                            channelNumber: channel.number, isLive: live,
                            replay: live ? channel.replayTemplate.map(IPTVReplaySource.playlist) : nil)]
-    }
-
-    static func playlistEndpointFingerprint(_ url: URL, secrets: Set<String>) -> String {
-        let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        let rotatingNames: Set<String> = ["exp", "expire", "expires", "expiry", "hdnts", "hdnea", "hdntl"]
-        func stable(_ value: String) -> String {
-            secrets.contains(value) && !value.isEmpty ? "<credential>" : value
-        }
-        var endpoint = URLComponents()
-        endpoint.host = parts?.host?.lowercased()
-        endpoint.port = parts?.port
-        endpoint.path = url.path.components(separatedBy: "/").map(stable).joined(separator: "/")
-        let query = parts?.queryItems?.filter {
-            !SensitiveQueryPolicy.isSensitive($0.name) && !rotatingNames.contains($0.name.lowercased())
-        }.map { URLQueryItem(name: $0.name, value: $0.value.map(stable)) }
-            .sorted { ($0.name, $0.value ?? "") < ($1.name, $1.value ?? "") }
-        endpoint.queryItems = query?.isEmpty == true ? nil : query
-        return digest(endpoint.string ?? "")
-    }
-
-    private static func mayContainEpisodeMarker(_ name: String) -> Bool {
-        let utf8 = name.utf8
-        var index = utf8.startIndex
-        while index < utf8.endIndex {
-            let byte = utf8[index]
-            if byte == 0x53 || byte == 0x73 {
-                let next = utf8.index(after: index)
-                if next < utf8.endIndex {
-                    let nextByte = utf8[next]
-                    if nextByte >= 0x30 && nextByte <= 0x39 { return true }
-                }
-            }
-            index = utf8.index(after: index)
-        }
-        return false
     }
 
     private static func episodeIdentity(_ name: String, attributes: [String: String])
         -> (title: String, season: Int, number: Int)? {
         if let title = attributes["series-name"], let season = attributes["season-number"].flatMap(Int.init),
            let number = attributes["episode-number"].flatMap(Int.init) { return (title, season, number) }
-        guard mayContainEpisodeMarker(name),
-              let match = episodeExpression.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+        guard let match = episodeExpression.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
               let titleRange = Range(match.range(at: 1), in: name),
               let seasonRange = Range(match.range(at: 2), in: name),
               let episodeRange = Range(match.range(at: 3), in: name),

@@ -179,7 +179,6 @@ final class NightShiftModelTests: XCTestCase {
         XCTAssertTrue(model.isActiveNow)
     }
 
-    /// The locale is pinned: the runner's own region changes the abbreviation (`en_CA` writes "45 mins").
     func testFadeLabel() {
         let usEnglish = Locale(identifier: "en_US")
         XCTAssertEqual(NightShiftSettingsModel.fadeLabel(minutes: 45, locale: usEnglish), "45 min")
