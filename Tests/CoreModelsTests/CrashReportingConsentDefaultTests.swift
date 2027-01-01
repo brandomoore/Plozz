@@ -9,7 +9,7 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
         model.isEnabled = true
-        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { _ in XCTFail(); return nil }
         insights.setActive(true)
         for scheme in ["smb", "http", "https", "nfs", "sftp", "ftp", "ftps", "unknown"] {
             insights.source(.mediaShare, transport: MediaShareTransportKind(mediaShareScheme: scheme))
@@ -26,7 +26,7 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
-        let insights = CommunityInsights(defaults: defaults, ready: true) { _ in XCTFail(); return nil }
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { _ in XCTFail(); return nil }
         insights.setActive(true)
         insights.record(.music)
         model.isEnabled = true
@@ -50,7 +50,7 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
         model.isEnabled = true
         var sent: [Data] = []
-        let insights = CommunityInsights(defaults: defaults, ready: true) { sent.append($0); return nil }
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { sent.append($0); return nil }
         insights.setActive(true)
         let monday = Date(timeIntervalSince1970: 345600 + 604800 * 10)
         insights.record(.video, now: monday.addingTimeInterval(-1))
@@ -60,9 +60,52 @@ final class CrashReportingConsentDefaultTests: XCTestCase {
         insights.record(.live, now: monday.addingTimeInterval(604800 * 2))
         XCTAssertEqual(sent.count, 1)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(sent.first)) as? [String: Any])
-        XCTAssertEqual(Set(payload.keys), ["week", "platform", "counts"])
+        XCTAssertEqual(Set(payload.keys), ["week", "platform", "first", "adopted", "counts"])
         XCTAssertEqual(payload["week"] as? Int, 9)
+        XCTAssertEqual(payload["first"] as? Bool, true)
+        XCTAssertEqual(payload["adopted"] as? [String], ["video"])
         XCTAssertEqual(payload["counts"] as? [String: Int], ["video": 1])
+    }
+
+    func testSameWeekFlushesSendAdoptionOnceAndIncrementalDeltas() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = CrashReportingSettingsModel(store: CrashReportingSettingsStore(defaults: defaults))
+        model.isEnabled = true
+        var sent: [Data] = []
+        let insights = CommunityInsights(defaults: defaults, ready: true, observeLifecycle: false) { sent.append($0); return nil }
+        insights.setActive(true)
+        let t0 = Date(timeIntervalSince1970: 345600 + 604800 * 10 + 3600)
+
+        insights.record(.video, now: t0)
+        insights.record(.video, now: t0)
+        insights.record(.plex, now: t0)
+        insights.flush(now: t0)
+        insights.flush(now: t0)
+        XCTAssertEqual(sent.count, 1)
+
+        let firstPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: sent[0]) as? [String: Any])
+        XCTAssertEqual(firstPayload["week"] as? Int, 10)
+        XCTAssertEqual(firstPayload["first"] as? Bool, true)
+        XCTAssertEqual(firstPayload["adopted"] as? [String], ["plex", "video"])
+        XCTAssertEqual(firstPayload["counts"] as? [String: Int], ["plex": 1, "video": 2])
+
+        insights.record(.video, now: t0.addingTimeInterval(600))
+        insights.record(.music, now: t0.addingTimeInterval(600))
+        insights.flush(now: t0.addingTimeInterval(600))
+        XCTAssertEqual(sent.count, 2)
+
+        let secondPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: sent[1]) as? [String: Any])
+        XCTAssertEqual(secondPayload["week"] as? Int, 10)
+        XCTAssertEqual(secondPayload["first"] as? Bool, false)
+        XCTAssertEqual(secondPayload["adopted"] as? [String], ["music"])
+        XCTAssertEqual(secondPayload["counts"] as? [String: Int], ["music": 1, "video": 1])
+
+        // Preview still shows cumulative totals for the week
+        let preview = try XCTUnwrap(insights.preview)
+        let batch = try JSONDecoder().decode(CommunityInsights.Batch.self, from: Data(preview.utf8))
+        XCTAssertEqual(batch.counts, ["music": 1, "plex": 1, "video": 3])
     }
 
     func testAppreciationRequiresThreeSessionsAndIsConsumedOnce() throws {
