@@ -322,17 +322,18 @@ actor ShareCatalogStore {
             : nil
     }
 
+    @discardableResult
     func upsert(
         _ assets: [CatalogAsset],
         scanID: Int64,
         now: Date = Date(),
         scanGeneration: UUID? = nil,
         recordPlayableInventory: Bool = true
-    ) async {
+    ) async -> Bool {
         ensureOpen()
         let operationRevision = lifecycleRevision
         guard admits(scanGeneration, lifecycleRevision: operationRevision),
-              db != nil, !assets.isEmpty else { return }
+              db != nil, !assets.isEmpty else { return false }
         let started = Date()
         var slowestChunkMs = 0
         let sql = """
@@ -363,7 +364,7 @@ actor ShareCatalogStore {
             guard admits(
                 scanGeneration,
                 lifecycleRevision: operationRevision
-            ) else { return }
+            ) else { return false }
             let end = min(index + Self.writeChunkSize, assets.count)
             let chunkStarted = Date()
             let committed = connection.withImmediateTransaction {
@@ -411,7 +412,7 @@ actor ShareCatalogStore {
             }
             guard committed else {
                 PlozzLog.boot("share.catalog asset upsert rolled back count=\(end - index)")
-                return
+                return false
             }
             slowestChunkMs = max(slowestChunkMs, Int(Date().timeIntervalSince(chunkStarted) * 1_000))
             index = end
@@ -430,18 +431,21 @@ actor ShareCatalogStore {
                 "share.catalog slow upsert files=\(assets.count) total=\(Int(Date().timeIntervalSince(started) * 1_000))ms maxChunk=\(slowestChunkMs)ms"
             )
         }
+        return true
     }
 
+    @discardableResult
     func upsertExtras(
         _ extras: [CatalogExtraCandidate],
         scanID: Int64,
         scanGeneration: UUID? = nil,
         recordPlayableInventory: Bool = true
-    ) {
+    ) -> Bool {
         ensureOpen()
-        guard admits(scanGeneration), db != nil, !extras.isEmpty else { return }
-        if !extraRepo.upsert(extras, scanID: scanID) {
+        guard admits(scanGeneration), db != nil, !extras.isEmpty else { return false }
+        guard extraRepo.upsert(extras, scanID: scanID) else {
             PlozzLog.boot("share.catalog extras upsert failed count=\(extras.count)")
+            return false
         }
         if recordPlayableInventory {
             _ = upsertPlayablePaths(
@@ -450,6 +454,7 @@ actor ShareCatalogStore {
                 scanGeneration: scanGeneration
             )
         }
+        return true
     }
 
     func resolveExtraOwners(scanGeneration: UUID? = nil) {
@@ -735,14 +740,9 @@ actor ShareCatalogStore {
                 let resolved = artworkRepo.resolve(
                   catalogArtworkID: reference.catalogArtworkID
                 ),
-                reference.sourceRevision == opaqueArtworkRevision(
-                  accountID: context.accountID,
-                  path: resolved.relPath,
-                  fingerprint: artworkSourceFingerprint(
-                      fingerprint: resolved.fingerprint,
-                      scanGenerationBound: resolved.scanGenerationBound,
-                      lastScan: resolved.lastScan
-                  )
+                let representation = artworkRepresentation(
+                    size: resolved.size, stableID: resolved.stableFileID,
+                    etag: resolved.strongETag, modifiedAt: resolved.modifiedAt
                 )
             else { return nil }
             return try? NetworkFileLocator(
@@ -750,7 +750,7 @@ actor ShareCatalogStore {
                 sourceID: reference.accountID,
                 credentialRevision: reference.credentialRevision,
                 relativePath: resolved.relPath,
-                representation: reference.representation,
+                representation: representation,
                 formatHint: MediaFormatHint(
                   container: (resolved.relPath as NSString).pathExtension,
                   mimeType: reference.contentType
@@ -877,16 +877,17 @@ actor ShareCatalogStore {
         }
     }
 
+    @discardableResult
     func upsertArtwork(
         _ artwork: [LocalArtworkCandidate],
         scanID: Int64,
         now: Date = Date(),
         scanGeneration: UUID? = nil
-    ) async {
+    ) async -> Bool {
         ensureOpen()
-        guard admits(scanGeneration), db != nil, !artwork.isEmpty else { return }
+        guard admits(scanGeneration), db != nil, !artwork.isEmpty else { return false }
         let priorItems = artworkAssociatedItemIDs(paths: artwork.map(\.relPath))
-        _ = connection.withImmediateTransaction {
+        return connection.withImmediateTransaction {
             guard artworkRepo.upsert(
                 artwork,
                 scanID: scanID,
@@ -1248,10 +1249,9 @@ actor ShareCatalogStore {
         _ row: ArtworkRow,
         context: (accountID: String, credentialRevision: CredentialRevision)
     ) -> NetworkArtworkReference? {
-        guard let identity = artworkIdentity(stableID: row.stableID, etag: row.etag, modifiedAt: row.modifiedAt),
-              let representation = try? RemoteFileRepresentation(
-                size: row.size, identity: identity, consistency: .changeDetecting
-              ) else { return nil }
+        guard let representation = artworkRepresentation(
+            size: row.size, stableID: row.stableID, etag: row.etag, modifiedAt: row.modifiedAt
+        ) else { return nil }
         return try? NetworkArtworkReference(
             accountID: context.accountID, credentialRevision: context.credentialRevision,
             catalogArtworkID: row.catalogArtworkID, representation: representation,
@@ -1448,6 +1448,14 @@ actor ShareCatalogStore {
         scanGenerationBound ? "\(fingerprint)|scan:\(lastScan)" : fingerprint
     }
 
+    private func artworkRepresentation(
+        size: Int64, stableID: String?, etag: String?, modifiedAt: Date
+    ) -> RemoteFileRepresentation? {
+        artworkIdentity(stableID: stableID, etag: etag, modifiedAt: modifiedAt).flatMap {
+            try? RemoteFileRepresentation(size: size, identity: $0, consistency: .changeDetecting)
+        }
+    }
+
     private func artworkIdentity(stableID: String?, etag: String?, modifiedAt: Date) -> RemoteFileIdentity? {
         if let etag, let identity = try? RemoteFileIdentity(kind: .strongETag, value: etag) { return identity }
         if let stableID, let identity = try? RemoteFileIdentity(kind: .fileIdentifier, value: stableID) { return identity }
@@ -1471,16 +1479,18 @@ actor ShareCatalogStore {
 
     static let maxLocalAttempts = 3
 
+    @discardableResult
     func upsertSidecars(
         _ sidecars: [LocalSidecarCandidate],
         scanID: Int64,
+        rereadingWeak: Bool = true,
         now: Date = Date(),
         scanGeneration: UUID? = nil
-    ) async {
+    ) async -> Bool {
         ensureOpen()
         let operationRevision = lifecycleRevision
         guard admits(scanGeneration, lifecycleRevision: operationRevision),
-              db != nil, !sidecars.isEmpty else { return }
+              db != nil, !sidecars.isEmpty else { return false }
         let sql = """
         INSERT INTO local_metadata_files(
           rel_path, parent_dir, basename, kind, size, modified_at,
@@ -1497,17 +1507,17 @@ actor ShareCatalogStore {
           last_scan=excluded.last_scan, fingerprint=excluded.fingerprint,
           scan_generation_bound=excluded.scan_generation_bound,
           status=CASE
-            WHEN excluded.scan_generation_bound=1 THEN 'pending'
+            WHEN excluded.scan_generation_bound=1 AND ?15 THEN 'pending'
             WHEN local_metadata_files.fingerprint IS NOT excluded.fingerprint THEN 'pending'
             ELSE local_metadata_files.status
           END,
           processed_fingerprint=CASE
-            WHEN excluded.scan_generation_bound=1 THEN NULL
+            WHEN excluded.scan_generation_bound=1 AND ?15 THEN NULL
             WHEN local_metadata_files.fingerprint IS NOT excluded.fingerprint THEN NULL
             ELSE local_metadata_files.processed_fingerprint
           END,
           local_attempts=CASE
-            WHEN excluded.scan_generation_bound=1 THEN 0
+            WHEN excluded.scan_generation_bound=1 AND ?15 THEN 0
             WHEN local_metadata_files.fingerprint IS NOT excluded.fingerprint THEN 0
             ELSE local_metadata_files.local_attempts
           END,
@@ -1518,7 +1528,7 @@ actor ShareCatalogStore {
             guard admits(
                 scanGeneration,
                 lifecycleRevision: operationRevision
-            ) else { return }
+            ) else { return false }
             let end = min(index + Self.writeChunkSize, sidecars.count)
             var affectedItemIDs = Set<String>()
             let committed = connection.withImmediateTransaction {
@@ -1550,7 +1560,7 @@ actor ShareCatalogStore {
                         priorFingerprint = self.columnText(existing, 0)
                         priorItemID = self.columnText(existing, 1)
                     }
-                    if hadPriorRow, weakTransport || priorFingerprint != fingerprint {
+                    if hadPriorRow, (weakTransport && rereadingWeak) || priorFingerprint != fingerprint {
                         if let priorItemID { affectedItemIDs.insert(priorItemID) }
                     }
                     sqlite3_reset(stmt)
@@ -1568,13 +1578,14 @@ actor ShareCatalogStore {
                     bindOptText(stmt, 12, fingerprint)
                     sqlite3_bind_int64(stmt, 13, weakTransport ? 1 : 0)
                     sqlite3_bind_double(stmt, 14, now.timeIntervalSince1970)
+                    sqlite3_bind_int64(stmt, 15, rereadingWeak ? 1 : 0)
                     guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
                 }
                 return true
             }
             guard committed else {
                 PlozzLog.boot("share.catalog sidecar upsert rolled back count=\(end - index)")
-                return
+                return false
             }
             for itemID in affectedItemIDs {
                 _ = materializeCachedLocalMetadata(itemID: itemID)
@@ -1582,6 +1593,7 @@ actor ShareCatalogStore {
             index = end
             if index < sidecars.count { await yieldAtWriteChunkBoundary() }
         }
+        return true
     }
 
     // MARK: - Atomic clean-scan finalization (Batch 5)
@@ -1844,9 +1856,13 @@ actor ShareCatalogStore {
         var repsByGroup: [String: String] = [:]
         query("""
         SELECT rel_path, movie_key, movie_group_key FROM assets
-        WHERE library='movies' AND kind='movie'
-          AND (substr(rel_path,1,length(rel_path)-length(basename)-1)=? OR metadata_root=?);
-        """, bind: { self.bindText($0, 1, dir); self.bindText($0, 2, dir) }) { stmt in
+        WHERE +library='movies' AND +kind='movie'
+          AND ((rel_path > ? AND rel_path < ?) OR metadata_root=?);
+        """, bind: {
+            self.bindText($0, 1, dir.isEmpty ? "" : "\(dir)/")
+            self.bindText($0, 2, dir.isEmpty ? "\u{10FFFF}" : "\(dir)0")
+            self.bindText($0, 3, dir)
+        }) { stmt in
             guard let relPath = self.columnText(stmt, 0),
                   ShareBluRayFolder.metadataDirectory(relPath) == dir else { return }
             let key = self.columnText(stmt, 2) ?? self.columnText(stmt, 1) ?? relPath
@@ -2837,6 +2853,31 @@ extension ShareCatalogStore {
         return out
     }
 
+    struct RecordedListing: Equatable {
+        let signature: String
+        let modifiedAt: TimeInterval
+    }
+
+    func recordedListings() -> [String: RecordedListing] {
+        ensureOpen()
+        guard db != nil,
+              let completed = meta(Self.completedDirectoryStateScanKey),
+              let completedScanID = Int64(completed)
+        else { return [:] }
+        var out: [String: RecordedListing] = [:]
+        query(
+            "SELECT rel_path, listing, modified_at FROM dir_state WHERE last_scan = ? AND listing IS NOT NULL;",
+            bind: { sqlite3_bind_int64($0, 1, completedScanID) }
+        ) { stmt in
+            guard let path = self.columnText(stmt, 0),
+                  let signature = self.columnText(stmt, 1) else { return }
+            out[path] = RecordedListing(
+                signature: signature, modifiedAt: sqlite3_column_double(stmt, 2)
+            )
+        }
+        return out
+    }
+
     static let completedDirectoryStateScanKey = "dir_state_complete_scan"
     static let completedPlayableInventoryScanKey = "playable_inventory_complete_scan"
 
@@ -2978,6 +3019,7 @@ extension ShareCatalogStore {
     func recordDirectory(
         relPath: String,
         modifiedAt: Date?,
+        listing: String? = nil,
         scanID: Int64,
         scanGeneration: UUID? = nil
     ) {
@@ -2985,9 +3027,10 @@ extension ShareCatalogStore {
         guard admits(scanGeneration), db != nil else { return }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, """
-        INSERT INTO dir_state(rel_path, modified_at, last_scan) VALUES(?,?,?)
+        INSERT INTO dir_state(rel_path, modified_at, last_scan, listing) VALUES(?,?,?,?)
         ON CONFLICT(rel_path) DO UPDATE SET
-            modified_at=excluded.modified_at, last_scan=excluded.last_scan;
+            modified_at=excluded.modified_at, last_scan=excluded.last_scan,
+            listing=excluded.listing;
         """, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, relPath)
@@ -2995,6 +3038,7 @@ extension ShareCatalogStore {
         // skipping.
         sqlite3_bind_double(stmt, 2, modifiedAt?.timeIntervalSince1970 ?? 0)
         sqlite3_bind_int64(stmt, 3, scanID)
+        bindOptText(stmt, 4, listing)
         _ = sqlite3_step(stmt)
     }
 
@@ -3085,6 +3129,25 @@ extension ShareCatalogStore {
             recent = Int(sqlite3_column_int64(stmt, 0))
         }
         return (total, recent)
+    }
+
+    func keepUnreadableDirectory(_ relPath: String, scanID: Int64, scanGeneration: UUID? = nil) -> Bool {
+        recordDirectory(relPath: relPath, modifiedAt: nil, scanID: scanID, scanGeneration: scanGeneration)
+        guard admits(scanGeneration), db != nil else { return false }
+        return connection.withImmediateTransaction {
+            [
+                "assets", "extras", "local_metadata_files", "local_artwork_files",
+                "playable_inventory", "dir_state",
+            ].allSatisfy { table in
+                connection.runUpdate(
+                    "UPDATE \(table) SET last_scan=? WHERE rel_path > ? AND rel_path < ?;"
+                ) {
+                    sqlite3_bind_int64($0, 1, scanID)
+                    bindText($0, 2, "\(relPath)/")
+                    bindText($0, 3, "\(relPath)0")
+                }
+            }
+        }
     }
 
     private func stampScan(_ sql: String, scanID: Int64) -> Bool {
