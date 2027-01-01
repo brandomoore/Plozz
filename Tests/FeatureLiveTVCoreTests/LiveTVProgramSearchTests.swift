@@ -7,6 +7,64 @@ import XCTest
 final class LiveTVProgramSearchTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_767_225_600)
 
+    func testFirstProgrammeSearchScopeForLargeLineup() {
+        let kinds: [LiveTVSource] = [.jellyfin, .plex, .emby, .iptv, .plozz]
+        let channels = (0..<10_000).map { channel("channel-\($0)", source: kinds[$0 % kinds.count]) }
+        let model = LiveTVModel(now: now, channels: channels)
+        model.query = "Hockey"
+        // No eligibility read before this point: a repeated projection must not stand in for first-search work.
+        let clock = ContinuousClock()
+        let start = clock.now
+        let cold = model.programmeSearchChannelIDs
+        let coldTime = start.duration(to: clock.now)
+        let repeatedStart = clock.now
+        let repeated = model.programmeSearchChannelIDs
+        let repeatedTime = repeatedStart.duration(to: clock.now)
+        func milliseconds(_ duration: Duration) -> Double {
+            Double(duration.components.seconds) * 1_000 + Double(duration.components.attoseconds) / 1e15
+        }
+        print("PROGRAMME_SEARCH_SCOPE channels=10000 cold_ms=\(milliseconds(coldTime)) repeated_ms=\(milliseconds(repeatedTime))")
+        XCTAssertEqual(cold, Set(channels.map(\.id)), "Programme search must not use the channel-name query as its scope.")
+        XCTAssertEqual(repeated, cold)
+        model.source = .plex
+        XCTAssertEqual(model.programmeSearchChannelIDs, Set(channels.filter { $0.source == .plex }.map(\.id)))
+    }
+
+    func testProgrammeSearchScopeReflectsFilterChangesWithoutRememberingAnEarlierAnswer() throws {
+        let channels = ["first", "second"].map { id in
+            LiveTVChannel(
+                id: id, number: 1, name: id, category: "Régional", symbol: "tv", accent: 0, source: .jellyfin,
+                tagline: "", playlistSourceID: "server", language: "French", country: "Canada")
+        }
+        let model = LiveTVModel(now: now, channels: channels)
+        model.category = "REGIONAL"
+        model.language = "FRENCH"
+        model.country = "CANADA"
+        model.playlistSourceID = "server"
+        XCTAssertEqual(model.programmeSearchChannelIDs, ["first", "second"])
+        model.language = "English"
+        XCTAssertTrue(model.programmeSearchChannelIDs.isEmpty)
+        model.language = nil
+        model.country = "USA"
+        XCTAssertTrue(model.programmeSearchChannelIDs.isEmpty)
+        model.country = nil
+        model.playlistSourceID = "another-server"
+        XCTAssertTrue(model.programmeSearchChannelIDs.isEmpty)
+        model.playlistSourceID = nil
+        model.favoritesOnly = true
+        XCTAssertTrue(model.programmeSearchChannelIDs.isEmpty)
+        model.toggleFavorite("first")
+        XCTAssertEqual(model.programmeSearchChannelIDs, ["first"])
+        model.guideOnly = true
+        XCTAssertTrue(model.programmeSearchChannelIDs.isEmpty)
+        try model.replacePrograms([program("slot", channelID: "first", title: "Hockey")])
+        XCTAssertEqual(model.programmeSearchChannelIDs, ["first"])
+        model.setScanHiddenChannelIDs(["first"])
+        XCTAssertTrue(model.programmeSearchChannelIDs.isEmpty)
+        model.setScanHiddenChannelIDs([])
+        XCTAssertEqual(model.programmeSearchChannelIDs, ["first"])
+    }
+
     func testGeneratedSearchLoadsRequestedRangeRatherThanPublishedWindow() async throws {
         let imports = LiveTVImportModel(loader: ProgramSearchNoNetworkLoader())
         let model = LiveTVModel(now: now, channels: [])
@@ -149,6 +207,42 @@ final class LiveTVProgramSearchTests: XCTestCase {
         XCTAssertFalse(LiveTVProgramSearchMatcher("missing").matches("Morning report"))
         XCTAssertFalse(LiveTVProgramSearchMatcher(" ... ").matches("Anything"))
         XCTAssertEqual(LiveTVProgramSearchMatcher(String(repeating: "word ", count: 1_000)).tokens.count, 12)
+    }
+
+    func testSectionsPutChannelsAiringTheSearchFirstOncePerChannel() {
+        let programs = [
+            program("later", channelID: "tsn", title: "NHL Hockey", offset: 7_200),
+            program("now-tsn", channelID: "tsn", title: "NHL Hockey", offset: -600),
+            program("now-tsn-2", channelID: "tsn", title: "Hockey Tonight", offset: -300),
+            program("now-sn", channelID: "sn", title: "Hockey Night in Canada", offset: -60),
+            program("ended", channelID: "cbc", title: "Hockey Classics", offset: -3_600),
+            detailed("talk", channelID: "sn1", title: "Sports Talk", offset: -60, description: "Hockey trade rumours")
+        ]
+        let sections = LiveTVProgramSearchSections(programs: programs, query: "find channels with hockey", now: now)
+        XCTAssertEqual(sections.onNow.map(\.id), ["now-tsn", "now-sn"])
+        XCTAssertEqual(sections.named.map(\.id), ["later", "now-tsn-2", "ended"])
+        XCTAssertEqual(sections.mentioned.map(\.id), ["talk"], "A mention in the details never claims the channel is showing it.")
+    }
+
+    func testSectionsReadDictatedProgrammeNames() {
+        let programs = [
+            program("rookie", channelID: "ctv", title: "The Rookie", offset: -60),
+            program("rookie-later", channelID: "ctv", title: "The Rookie", offset: 3_600)
+        ]
+        let sections = LiveTVProgramSearchSections(programs: programs, query: "Show me The Rookie.", now: now)
+        XCTAssertEqual(sections.onNow.map(\.id), ["rookie"])
+        XCTAssertEqual(sections.named.map(\.id), ["rookie-later"])
+        XCTAssertTrue(LiveTVProgramSearchSections(programs: [], query: "the rookie", now: now).isEmpty)
+    }
+
+    private func detailed(
+        _ id: String, channelID: String, title: String, offset: TimeInterval, description: String
+    ) -> LiveTVProgram {
+        .init(
+            id: id, channelID: channelID, title: title, subtitle: "",
+            start: now.addingTimeInterval(offset), end: now.addingTimeInterval(offset + 3_600),
+            details: LiveTVProgramDetails(description: description)
+        )
     }
 
     private func channel(_ id: String, source: LiveTVSource) -> LiveTVChannel {

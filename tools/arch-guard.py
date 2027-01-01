@@ -177,6 +177,10 @@ TRACKED_MUTABLE_ALLOWLIST = {
     "UnifiedAddShareModel": 36,
     "PlayerViewModel": 28,
     "ItemDetailViewModel": 20,
+    # Live TV sources/import model: at the default 20, plus `enabledServerPhases`, which keeps `catalogPhase` from
+    # invalidating the guide screens on every server guide window (a re-render per window while scrolling). Debt:
+    # split the server-source status out into its own facet and drop this entry.
+    "LiveTVImportModel": 21,
     # The iOS shell's composition root. tvOS split the equivalent surface out of
     # `AppState` into facets (ProfileFlowModel et al.) and landed at 7; the iOS
     # twin hasn't had that pass yet, so this is seeded at its TRUE count as a debt

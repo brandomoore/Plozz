@@ -19,8 +19,7 @@ final class LiveTVChannelNameTests: XCTestCase {
         model.toggleFavorite("one")
         model.tune("one")
         XCTAssertTrue(model.recordWatched("one"))
-        model.cleanChannelNames = true
-        XCTAssertEqual(model.channels.map(\.name), ["UK | BBC One HD", "UK | BBC One HD"])
+        XCTAssertEqual(model.channels.map(\.name), ["BBC One", "BBC One"])
         XCTAssertEqual(model.channels.map(\.id), channels.map(\.id))
         for (original, displayed) in zip(channels, model.channels) {
             XCTAssertEqual(displayed.streamURL, original.streamURL)
@@ -35,8 +34,7 @@ final class LiveTVChannelNameTests: XCTestCase {
         XCTAssertEqual(model.playingChannelID, "one")
         XCTAssertEqual(model.favoriteIDs, ["one"])
         XCTAssertEqual(model.recentChannelIDs, ["one"])
-        model.cleanChannelNames = false
-        XCTAssertEqual(model.channels, channels)
+        XCTAssertEqual(model.channels.map(\.tags), [[.country("GB"), .hd], [.country("GB"), .hd]])
         XCTAssertEqual(model.currentProgram(for: "one"), program)
         XCTAssertEqual(model.playingChannelID, "one")
     }
@@ -46,32 +44,25 @@ final class LiveTVChannelNameTests: XCTestCase {
             channel($0.rawValue, source: $0)
         }
         let model = LiveTVModel(channels: channels)
-        model.cleanChannelNames = true
         XCTAssertEqual(model.channels.dropFirst().map(\.name), channels.dropFirst().map(\.name))
         let custom = "## My H D ##"
         XCTAssertTrue(model.setMetadataOverride(.init(name: custom), channelID: "iptv"))
         XCTAssertEqual(model.channel(id: "iptv")?.name, custom)
-        model.cleanChannelNames = false
-        XCTAssertEqual(model.channel(id: "iptv")?.name, custom)
-        model.cleanChannelNames = true
         XCTAssertTrue(model.setMetadataOverride(.init(category: "Personal"), channelID: "iptv"))
-        XCTAssertEqual(model.channel(id: "iptv")?.name, "UK | BBC One HD")
+        XCTAssertEqual(model.channel(id: "iptv")?.name, "BBC One")
         XCTAssertEqual(model.channel(id: "iptv")?.category, "Personal")
         XCTAssertTrue(model.setMetadataOverride(nil, channelID: "iptv"))
         try model.replaceChannels([channel("iptv", name: "## UK|BBC One U H D ##")])
-        XCTAssertEqual(model.channel(id: "iptv")?.name, "UK | BBC One UHD")
-        model.cleanChannelNames = false
-        XCTAssertEqual(model.channel(id: "iptv")?.name, "## UK|BBC One U H D ##")
+        XCTAssertEqual(model.channel(id: "iptv")?.name, "BBC One")
+        XCTAssertEqual(model.channel(id: "iptv")?.tags, [.country("GB"), .uhd])
     }
 
     func testRecoveryLabelsDoNotPersistCleanedNamesWhenASourceDisappears() throws {
         let original = channel("one")
         let model = LiveTVModel(channels: [original])
-        model.cleanChannelNames = true
         model.toggleFavorite(original.id)
         XCTAssertTrue(model.hideChannel(try XCTUnwrap(model.channel(id: original.id))))
         try model.replaceChannels([])
-        model.cleanChannelNames = false
         XCTAssertEqual(model.unavailableFavorites.first?.name, original.name)
         XCTAssertEqual(model.hiddenChannels.first?.name, original.name)
     }
@@ -82,11 +73,24 @@ final class LiveTVChannelNameTests: XCTestCase {
             channel("a", name: "** Alpha H D **"),
             channel("other-a", name: "Alpha HD", sourceID: "other")
         ])
-        model.cleanChannelNames = true
         model.sort = .name
-        XCTAssertEqual(model.visibleChannels.map(\.name), ["Alpha HD", "Alpha HD", "Zed HD"])
-        model.query = "Alpha HD"
+        XCTAssertEqual(model.visibleChannels.map(\.name), ["Alpha", "Alpha", "Zed"])
+        model.query = "Alpha"
         XCTAssertEqual(Set(model.visibleChannels.map(\.id)), ["a", "other-a"])
+    }
+
+    func testManualCorrectionIsParsedAndResetRestoresProvider() throws {
+        let original = channel("iptv")
+        let model = LiveTVModel(channels: [original])
+        XCTAssertTrue(model.renameChannel(original.id, to: "UK: BBC Two UHD"))
+        let updated = try XCTUnwrap(model.channel(id: original.id))
+        XCTAssertEqual(updated.name, "BBC Two")
+        XCTAssertTrue(updated.tags.contains(.uhd))
+        XCTAssertEqual(updated.guideName, "UK: BBC Two UHD")
+        XCTAssertEqual(updated.streamURL, original.streamURL)
+        XCTAssertTrue(model.renameChannel(original.id, to: nil))
+        XCTAssertEqual(model.channel(id: original.id)?.name, "BBC One")
+        XCTAssertEqual(model.channel(id: original.id)?.guideName, original.guideName)
     }
 
     private func channel(

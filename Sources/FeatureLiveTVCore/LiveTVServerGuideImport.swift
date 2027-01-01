@@ -7,9 +7,111 @@ extension LiveTVImportModel {
     public static let maximumServerGuideRequestDuration: TimeInterval = 48 * 3_600
     public static let maximumServerGuideChannelsPerRequest = 2_000
     private static let maximumServerGuideWindows = 128
+    static let maximumHeldServerListings = 30_000
+    static let retainedServerListings = 20_000
 
     public static func guideStart(at date: Date) -> Date {
         Date(timeIntervalSince1970: floor(date.timeIntervalSince1970 / 1_800) * 1_800)
+    }
+
+    public func preloadCachedServerGuides(
+        channelIDs: [String], from: Date, to: Date, into model: LiveTVModel
+    ) async {
+        var seen = Set<String>()
+        let requestedIDs = channelIDs.filter { seen.insert($0).inserted && serverChannelReferences[$0] != nil }
+        guard !requestedIDs.isEmpty else { return }
+        noteServerGuideUse(requestedIDs)
+        let duration = to.timeIntervalSince(from)
+        guard from.timeIntervalSince1970.isFinite, to.timeIntervalSince1970.isFinite, duration > 0,
+              duration <= Self.maximumServerGuideRequestDuration * Double(Self.maximumServerGuideWindows) else {
+            return
+        }
+        let request = serverRevision
+        for source in configuration.servers where source.isEnabled {
+            guard request == serverRevision, !Task.isCancelled else { return }
+            let globalIDs = requestedIDs.filter {
+                serverChannelReferences[$0]?.sourceID == source.id
+                    && serverChannelReferences[$0]?.accountID == source.accountID
+            }
+            guard !globalIDs.isEmpty, let cachedCatalog = cachedServerCatalogs[source.id],
+                  (serverSources.first(where: { $0.id == source.id })?.availability?.supportsGuide
+                    ?? cachedCatalog.isProvisional) == true
+            else { continue }
+            guard let context = authorizedContext(for: source),
+                  cachedServerCatalogs[source.id]?.authorizationID == context.authorizationID,
+                  cachedServerCatalogs[source.id]?.kind == context.kind else { continue }
+            let sourceRevision = serverSourceRevisions[source.id, default: 0]
+            var start = from
+            while start < to {
+                guard currentServerRequest(source, request: request, sourceRevision: sourceRevision),
+                      !Task.isCancelled else { return }
+                let end = min(to, start.addingTimeInterval(Self.maximumServerGuideRequestDuration))
+                guard end > start else { return }
+                let chunkStart = start
+                start = end
+                let missingIDs = globalIDs.filter {
+                    switch serverGuideState(channelID: $0, from: chunkStart, to: end) {
+                    case .noListings: return false
+                    case .loading:
+                        return !serverGuideCoveragePhases(channelID: $0, from: chunkStart, to: end)
+                            .allSatisfy { $0 == .loaded }
+                    default: return true
+                    }
+                }
+                for offset in stride(from: 0, to: missingIDs.count, by: Self.maximumServerGuideChannelsPerRequest) {
+                    guard currentServerRequest(source, request: request, sourceRevision: sourceRevision),
+                          !Task.isCancelled else { return }
+                    let batch = Array(missingIDs[offset..<min(
+                        missingIDs.count, offset + Self.maximumServerGuideChannelsPerRequest
+                    )])
+                    let nativeIDs = batch.compactMap { serverChannelReferences[$0]?.channelID }
+                    guard nativeIDs.count == batch.count else { continue }
+                    guard let nativePrograms = try? await context.provider.cachedLiveTVGuide(
+                        channelIDs: nativeIDs, from: chunkStart, to: end
+                    ), !nativePrograms.isEmpty else { continue }
+                    await guideMotion.waitUntilStopped()
+                    guard !Task.isCancelled,
+                          acceptServerResult(
+                            source, context: context, request: request, sourceRevision: sourceRevision, into: model
+                          ),
+                          var catalog = cachedServerCatalogs[source.id] else { return }
+                    let requested = Set(batch)
+                    guard let programs = try? catalog.mapPrograms(nativePrograms, source: source).filter({
+                        requested.contains($0.channelID) && $0.end > chunkStart && $0.start < end
+                    }), !programs.isEmpty else { continue }
+                    let covered = Set(programs.map(\.channelID))
+                    let previous = cachedServerCatalogs[source.id]
+                    let programsChanged = catalog.mergePrograms(
+                        programs, replacing: covered, from: chunkStart, to: end
+                    )
+                    let pendingChanged = !catalog.pendingGuideChannelIDs.isDisjoint(with: covered)
+                    guard programsChanged || pendingChanged else { continue }
+                    catalog.pendingGuideChannelIDs.subtract(covered)
+                    let dropped = dropDistantListings(from: &catalog, sourceID: source.id, keeping: Set(globalIDs), playing: model)
+                    cachedServerCatalogs[source.id] = catalog
+                    do {
+                        try validateCacheBudget()
+                        try publishServerGuideBatch(
+                            incoming: programs, replacing: covered, from: chunkStart, to: end,
+                            dropping: dropped, into: model
+                        )
+                        commitDroppedListings(dropped, sourceID: source.id)
+                        if reportedSavedListings != request {
+                            reportedSavedListings = request
+                            HandoffDiagnostics.emit("LIVE_TV event=savedListings rows=\(covered.count)")
+                        }
+                    } catch {
+                        cachedServerCatalogs[source.id] = previous
+                    }
+                }
+            }
+            Task { @MainActor [weak self] in
+                await self?.refreshServerDiscontinuedChannels(
+                    for: source, context: context, request: request, sourceRevision: sourceRevision, into: model,
+                    afterFetch: false
+                )
+            }
+        }
     }
 
     public func reloadServerGuides(
@@ -32,6 +134,7 @@ extension LiveTVImportModel {
         var seen = Set<String>()
         let requestedIDs = channelIDs.filter { seen.insert($0).inserted && serverChannelReferences[$0] != nil }
         guard !requestedIDs.isEmpty else { return .completed }
+        noteServerGuideUse(requestedIDs)
         let duration = to.timeIntervalSince(from)
         guard from.timeIntervalSince1970.isFinite, to.timeIntervalSince1970.isFinite, duration > 0,
               duration <= Self.maximumServerGuideRequestDuration * Double(Self.maximumServerGuideWindows) else {
@@ -98,14 +201,16 @@ extension LiveTVImportModel {
                         sourceID: source.id, channelIDs: batch, from: chunkStart, to: end
                     )
                     do {
+                        openTrace("guide.providerReadBegin")
                         let nativePrograms: [ServerLiveTVProgramme]
                         var partialFailure: LiveTVServerImportError?
                         do {
                             nativePrograms = try await context.provider.liveTVGuide(
                                 channelIDs: nativeIDs, from: chunkStart, to: end
                             ) { @MainActor rows in
-                                _ = try self.publishGuideRows(
-                                    rows, mode: .preview, window: window, source: source, context: context,
+                                await self.guideMotion.waitUntilStopped()
+                                try self.publishGuidePreview(
+                                    rows, window: window, source: source, context: context,
                                     request: request, sourceRevision: sourceRevision, into: model
                                 )
                             }
@@ -116,18 +221,50 @@ extension LiveTVImportModel {
                             nativePrograms = partial.programmes
                             partialFailure = failure
                         }
-                        let count = try publishGuideRows(
-                            nativePrograms, mode: partialFailure == nil ? .complete : .partial, window: window,
-                            source: source, context: context, request: request, sourceRevision: sourceRevision, into: model
+                        openTrace("guide.providerReadDone")
+                        await guideMotion.waitUntilStill()
+                        try Task.checkCancellation()
+                        guard activeServerGuideRequests.contains(window.id) else { return .cancelled }
+                        guard acceptServerResult(
+                            source, context: context, request: request, sourceRevision: sourceRevision, into: model
+                        ) else { return .cancelled }
+                        guard var catalog = cachedServerCatalogs[source.id] else { return .cancelled }
+                        let requested = Set(batch)
+                        let programs = try catalog.mapPrograms(nativePrograms, source: source).filter {
+                            requested.contains($0.channelID) && $0.end > chunkStart && $0.start < end
+                        }
+                        let replaced = partialFailure == nil ? requested : Set(programs.map(\.channelID))
+                        let previous = cachedServerCatalogs[source.id]
+                        let programsChanged = catalog.mergePrograms(
+                            programs, replacing: replaced, from: chunkStart, to: end
                         )
+                        catalog.pendingGuideChannelIDs.subtract(replaced)
+                        let dropped = dropDistantListings(from: &catalog, sourceID: source.id, keeping: Set(globalIDs), playing: model)
+                        cachedServerCatalogs[source.id] = catalog
+                        if programsChanged
+                            || previous?.pendingGuideChannelIDs != catalog.pendingGuideChannelIDs
+                            || !dropped.isEmpty {
+                            do {
+                                try validateCacheBudget()
+                                try publishServerGuideBatch(
+                                    incoming: programs, replacing: replaced, from: chunkStart, to: end,
+                                    dropping: dropped, into: model
+                                )
+                                commitDroppedListings(dropped, sourceID: source.id)
+                            } catch {
+                                cachedServerCatalogs[source.id] = previous
+                                throw LiveTVServerImportError.invalidGuide
+                            }
+                        }
+                        openTrace("guide.published")
                         if let partialFailure {
                             result = .failed
                             finishServerGuideWindow(window.id, phase: .failed, failure: partialFailure)
                         } else {
-                            finishServerGuideWindow(window.id, phase: .loaded, isEmpty: count == 0)
+                            finishServerGuideWindow(window.id, phase: .loaded, isEmpty: programs.isEmpty)
                         }
                         updateServerStatus(source.id) {
-                            $0.programCount = cachedServerCatalogs[source.id]?.programs.count ?? 0
+                            $0.programCount = catalog.programCount
                             if partialFailure == nil { $0.lastGuideRefresh = Date() }
                         }
                     } catch {
@@ -136,19 +273,22 @@ extension LiveTVImportModel {
                             finishServerGuideWindow(window.id, phase: .idle)
                             return .cancelled
                         }
-                        guard acceptServerResult(
-                            source, context: context, request: request, sourceRevision: sourceRevision, into: model
-                        ) else { return .cancelled }
                         if isCancellation(error) {
+                            await guideMotion.waitUntilStill()
                             finishServerGuideWindow(window.id, phase: .idle)
                             return .cancelled
                         }
+                        guard acceptServerResult(
+                            source, context: context, request: request, sourceRevision: sourceRevision, into: model
+                        ) else { return .cancelled }
                         let failure = LiveTVServerImportError.sanitizedGuide(error)
                         result = .failed
                         let accessDenied = failure == .permissionDenied || failure == .subscriptionRequired
                         if accessDenied {
                             cachedServerCatalogs[source.id]?.programs = []
                             cachedServerCatalogs[source.id]?.pendingGuideChannelIDs = []
+                            cachedServerCatalogs[source.id]?.discontinuedChannelIDs = []
+                            cachedServerCatalogs[source.id]?.openChannelIDs = []
                             try? publishPlaylists(into: model)
                             removeServerGuideWindows(source.id)
                             serverGuideWindows.append(window)
@@ -156,58 +296,171 @@ extension LiveTVImportModel {
                         }
                         finishServerGuideWindow(window.id, phase: .failed, failure: failure)
                         updateServerStatus(source.id) {
-                            $0.programCount = cachedServerCatalogs[source.id]?.programs.count ?? 0
+                            $0.programCount = cachedServerCatalogs[source.id]?.programCount ?? 0
                         }
                         if accessDenied { return .failed }
                     }
                 }
             }
+            await refreshServerDiscontinuedChannels(
+                for: source, context: context, request: request, sourceRevision: sourceRevision, into: model,
+                afterFetch: true, force: force
+            )
         }
+        captureServerGuideSnapshot(now: from)
         return result
     }
 
-    private enum GuideRowMode { case preview, partial, complete }
-
-    private func publishGuideRows(
-        _ rows: [ServerLiveTVProgramme], mode: GuideRowMode, window: LiveTVServerGuideWindowStatus,
+    private func publishGuidePreview(
+        _ rows: [ServerLiveTVProgramme], window: LiveTVServerGuideWindowStatus,
         source: LiveTVServerSource, context: LiveTVAuthorizedServerProvider,
         request: Int, sourceRevision: Int, into model: LiveTVModel
-    ) throws -> Int {
+    ) throws {
         try Task.checkCancellation()
         guard activeServerGuideRequests.contains(window.id),
               acceptServerResult(source, context: context, request: request, sourceRevision: sourceRevision, into: model),
               var catalog = cachedServerCatalogs[source.id] else { throw CancellationError() }
-        var requested = Set(window.channelIDs)
-        if mode == .preview {
-            for row in catalog.programs where row.end > window.from && row.start < window.to {
-                requested.remove(row.channelID)
-            }
+        var blank = Set<String>()
+        for id in window.channelIDs {
+            let hasOverlap = catalog.programsByChannel[id]?.contains { $0.end > window.from && $0.start < window.to } == true
+            if !hasOverlap { blank.insert(id) }
         }
         let programs = try catalog.mapPrograms(rows, source: source).filter {
-            requested.contains($0.channelID) && $0.end > window.from && $0.start < window.to
+            blank.contains($0.channelID) && $0.end > window.from && $0.start < window.to
         }
-        if mode == .preview, programs.isEmpty { return 0 }
-        let replaced = mode == .complete ? requested : Set(programs.map(\.channelID))
-        var merged = Dictionary(uniqueKeysWithValues: catalog.programs.filter {
-            !replaced.contains($0.channelID) || $0.end <= window.from || $0.start >= window.to
-        }.map { ($0.id, $0) })
-        for program in programs { merged[program.id] = program }
+        guard !programs.isEmpty else { return }
+        let covered = Set(programs.map(\.channelID))
         let previous = cachedServerCatalogs[source.id]
-        catalog.programs = merged.values.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
-        if mode != .preview { catalog.pendingGuideChannelIDs.subtract(replaced) }
+        guard catalog.mergePrograms(programs, replacing: covered, from: window.from, to: window.to) else { return }
         cachedServerCatalogs[source.id] = catalog
         do {
             try validateCacheBudget()
-            try publishPlaylists(into: model)
+            try publishServerGuideBatch(
+                incoming: programs, replacing: covered, from: window.from, to: window.to,
+                dropping: [], into: model
+            )
         } catch {
-            if activeServerGuideRequests.contains(window.id),
-               acceptServerResult(source, context: context, request: request, sourceRevision: sourceRevision, into: model) {
-                cachedServerCatalogs[source.id] = previous
-            }
-            if isCancellation(error) { throw error }
+            cachedServerCatalogs[source.id] = previous
             throw LiveTVServerImportError.invalidGuide
         }
-        return programs.count
+        openTrace("guide.previewPublished")
+    }
+
+    private func noteServerGuideUse(_ channelIDs: [String]) {
+        serverGuideUseCount += 1
+        for id in channelIDs { serverGuideUse[id] = serverGuideUseCount }
+    }
+
+    private func dropDistantListings(
+        from catalog: inout LiveTVServerCatalog, sourceID: String, keeping requested: Set<String>, playing model: LiveTVModel
+    ) -> Set<String> {
+        guard catalog.programCount > Self.maximumHeldServerListings else { return [] }
+        var keeping = requested
+        if let playing = model.playingChannelID { keeping.formUnion(model.listingChannelIDs(for: playing)) }
+        for window in serverGuideWindows where window.sourceID == sourceID && activeServerGuideRequests.contains(window.id) {
+            keeping.formUnion(window.channelIDs)
+        }
+        var held = 0
+        for (id, list) in catalog.programsByChannel where keeping.contains(id) {
+            held += list.count
+        }
+        var dropped = Set<String>()
+        let others = catalog.programsByChannel.keys.filter { !keeping.contains($0) }.sorted {
+            let (lhs, rhs) = (serverGuideUse[$0, default: 0], serverGuideUse[$1, default: 0])
+            return lhs == rhs ? $0 < $1 : lhs > rhs
+        }
+        for id in others {
+            let count = catalog.programsByChannel[id]?.count ?? 0
+            if dropped.isEmpty, held + count <= Self.retainedServerListings { held += count } else { dropped.insert(id) }
+        }
+        guard !dropped.isEmpty else { return [] }
+        var airing = Set<String>()
+        for id in dropped {
+            guard let list = catalog.programsByChannel[id] else { continue }
+            if list.contains(where: {
+                !LiveTVDiscontinuedChannel.isDiscontinuedProgramme(title: $0.title, description: $0.details?.description)
+            }) {
+                airing.insert(id)
+            }
+        }
+        dropped = airing
+        guard !dropped.isEmpty else { return [] }
+        catalog.removePrograms(for: dropped)
+        catalog.pendingGuideChannelIDs.formUnion(dropped)
+        return dropped
+    }
+
+    private func commitDroppedListings(_ dropped: Set<String>, sourceID: String) {
+        guard !dropped.isEmpty else { return }
+        for id in dropped { serverGuideUse[id] = nil }
+        serverGuideWindows = serverGuideWindows.compactMap { window in
+            guard window.sourceID == sourceID, window.channelIDs.contains(where: dropped.contains) else { return window }
+            var window = window
+            window.channelIDs.removeAll { dropped.contains($0) }
+            return window.channelIDs.isEmpty ? nil : window
+        }
+    }
+
+    func syncIndexedDiscontinuedChannels(into model: LiveTVModel) {
+        let catalogs = serverSources.filter(\.source.isEnabled).compactMap { cachedServerCatalogs[$0.id] }
+        model.setIndexedDiscontinuedChannelIDs(
+            standaloneDiscontinuedChannelIDs.union(catalogs.flatMap(\.discontinuedChannelIDs)),
+            open: Set(catalogs.flatMap(\.openChannelIDs))
+        )
+    }
+
+    func refreshServerDiscontinuedChannels(
+        for source: LiveTVServerSource, context: LiveTVAuthorizedServerProvider,
+        request: Int, sourceRevision: Int, into model: LiveTVModel, afterFetch: Bool = true, force: Bool = true
+    ) async {
+        guard currentServerRequest(source, request: request, sourceRevision: sourceRevision),
+              !Task.isCancelled else { return }
+        let check = "\(source.id)|\(sourceRevision)|\(afterFetch)"
+        if !force, let last = discontinuedChecks[check], (0..<60).contains(guideClock().timeIntervalSince(last)) { return }
+        discontinuedChecks[check] = guideClock()
+        guard let closures = try? await context.provider.cachedLiveTVChannelClosures(at: model.now) else { return }
+        guard !Task.isCancelled,
+              acceptServerResult(source, context: context, request: request, sourceRevision: sourceRevision, into: model),
+              var catalog = cachedServerCatalogs[source.id] else { return }
+        func globalIDs(_ nativeIDs: Set<String>) -> Set<String> {
+            Set(nativeIDs.compactMap { nativeID -> String? in
+                let id = LiveTVServerCatalog.channelID(source: source, nativeID: nativeID)
+                return catalog.references[id] != nil ? id : nil
+            })
+        }
+        let (closed, open) = (globalIDs(closures.closed), globalIDs(closures.open))
+        guard catalog.discontinuedChannelIDs != closed || catalog.openChannelIDs != open else { return }
+        catalog.discontinuedChannelIDs = closed
+        catalog.openChannelIDs = open
+        cachedServerCatalogs[source.id] = catalog
+        syncIndexedDiscontinuedChannels(into: model)
+    }
+
+    func captureServerGuideSnapshot(now: Date) {
+        guard let directory = LiveTVGuideSnapshotWriter.launchDirectory(),
+              LiveTVGuideSnapshotWriter.beginCapture() else { return }
+        let providers = configuration.servers.filter(\.isEnabled).compactMap { authorizedContext(for: $0)?.provider }
+        let held = cachedServerCatalogs.values.flatMap(\.programs)
+        let channels = cachedServerCatalogs.values.flatMap(\.channels)
+        let references = serverChannelReferences
+        let lineupIsComplete = !cachedServerCatalogs.values.contains(where: \.isProvisional)
+        Task.detached(priority: .utility) {
+            defer { LiveTVGuideSnapshotWriter.endCapture() }
+            for provider in providers {
+                guard let records = await LiveTVGuideSnapshotWriter.captureGuide(from: provider, now: now, directory: directory)
+                else { continue }
+                let extraRecords = try? await provider.liveTVExtraGuideSnapshotRecords(
+                    from: now, to: now.addingTimeInterval(LiveTVGuideSnapshot.guideWindow)
+                )
+                if let line = LiveTVGuideCoverage.logLine(channels: channels, records: records, extraRecords: extraRecords) {
+                    LiveTVDiagnosticLog.notice(line)
+                }
+                await LiveTVEPGProbe.run(
+                    provider: provider, channels: channels, lineupIsComplete: lineupIsComplete, records: records, references: references)
+                return
+            }
+            LiveTVGuideSnapshotWriter.writeGuide(guideChannels: [:], programmes: held, now: now, directory: directory)
+        }
     }
 
     public func serverGuideState(channelID: String, from: Date, to: Date) -> LiveTVGuideGapState {
@@ -236,8 +489,8 @@ extension LiveTVImportModel {
         channelID: String, from: Date, to: Date, validatedAt: Date? = nil
     ) -> [LiveTVImportPhase?] {
         guard let reference = serverChannelReferences[channelID] else { return [nil] }
-        let windows = serverGuideWindows.filter {
-            $0.sourceID == reference.sourceID && $0.channelIDs.contains(channelID) && $0.from < to && $0.to > from
+        let windows = serverGuideWindows(covering: channelID).filter {
+            $0.sourceID == reference.sourceID && $0.from < to && $0.to > from
         }
         let boundaries = Set([from, to] + windows.flatMap { [max(from, $0.from), min(to, $0.to)] }).sorted()
         return zip(boundaries, boundaries.dropFirst()).map { start, end in

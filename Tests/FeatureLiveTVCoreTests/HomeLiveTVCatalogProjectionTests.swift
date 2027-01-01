@@ -63,7 +63,7 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
             LiveTVChannel(
                 id: "channel-\(index)", number: index, name: "Channel \(index)",
                 category: "TV", symbol: "tv", accent: 0, source: .iptv, tagline: "",
-                logoURL: URL(string: "https://example.test/logo?token=artwork-credential"),
+                logoURL: URL(string: "https://example.test/logo/\(index)?token=artwork-credential"),
                 streamURL: URL(string: "https://example.test/stream?password=must-not-reach-home"),
                 configuredSourceID: source.id
             )
@@ -97,7 +97,8 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
             ).map(\.route.channelID)
         }
         XCTAssertEqual(spoken("channel 3123"), ["channel-3123"])
-        XCTAssertEqual(spoken("3123", source: "Playlist"), ["channel-3123"])
+        // A spoken number is the guide's own number, which counts from 1.
+        XCTAssertEqual(spoken("3123", source: "Playlist"), ["channel-3122"])
         XCTAssertTrue(spoken("3123", source: "Other").isEmpty)
         XCTAssertTrue(spoken("Channel").isEmpty)
         for _ in 0..<100 { XCTAssertEqual(snapshot(), result) }
@@ -106,7 +107,7 @@ final class HomeLiveTVCatalogProjectionTests: XCTestCase {
         XCTAssertEqual(reads, 0)
         XCTAssertEqual(imports.playlistPhase, .idle)
         XCTAssertEqual(model.recentChannelIDs, ["channel-4500"], "Home does not record viewing.")
-        XCTAssertEqual(result.channels.first?.logoURL, channels[4_000].logoURL)
+        XCTAssertNil(result.channels.first?.logoURL, "the playlist provider's logo is never drawn, so the card draws the name")
         let encoded = try JSONEncoder().encode(result.channels)
         XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("streamURL"))
 

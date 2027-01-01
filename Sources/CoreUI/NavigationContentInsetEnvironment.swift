@@ -144,10 +144,12 @@ private struct PlozzPinnedSidebarInteractionKey: EnvironmentKey {
     static let defaultValue: PlozzPinnedSidebarInteraction? = nil
 }
 
-public final class PlozzPinnedSidebarInteraction: ObservableObject {
-    @Published public private(set) var heroHasFocus = false
-    @Published public private(set) var searchResultsHaveFocus = false
-    @Published public private(set) var openRequest = 0
+@Observable
+public final class PlozzPinnedSidebarInteraction {
+    public private(set) var heroHasFocus = false
+    public private(set) var searchResultsHaveFocus = false
+    public private(set) var openRequest = 0
+    public private(set) var railIsExpanded = false
 
     public init() {}
 
@@ -161,6 +163,25 @@ public final class PlozzPinnedSidebarInteraction: ObservableObject {
     public func setSearchResultsFocused(_ focused: Bool) {
         guard searchResultsHaveFocus != focused else { return }
         searchResultsHaveFocus = focused
+    }
+
+    public private(set) var pageHoldsFocus = false
+    @ObservationIgnored
+    public var pageBackHandler: (@MainActor (_ panelsOnly: Bool) -> Bool)?
+
+    @MainActor
+    public func setPageHoldsFocus(_ holds: Bool) {
+        guard pageHoldsFocus != holds else { return }
+        pageHoldsFocus = holds
+    }
+
+    @MainActor
+    public func performPageBack(panelsOnly: Bool = false) -> Bool { pageBackHandler?(panelsOnly) ?? false }
+
+    @MainActor
+    public func setRailExpanded(_ expanded: Bool) {
+        guard railIsExpanded != expanded else { return }
+        railIsExpanded = expanded
     }
 
     @MainActor

@@ -63,6 +63,7 @@ let package = Package(
         .library(name: "MDBListService", targets: ["MDBListService"]),
         .library(name: "PublicMetaDBService", targets: ["PublicMetaDBService"]),
         .library(name: "SeerService", targets: ["SeerService"]),
+        .library(name: "SchedulesDirectService", targets: ["SchedulesDirectService"]),
         .library(name: "SimklService", targets: ["SimklService"]),        .library(name: "AniListService", targets: ["AniListService"]),
         .library(name: "MALService", targets: ["MALService"]),
         .library(name: "LastFmService", targets: ["LastFmService"]),
@@ -480,6 +481,10 @@ let package = Package(
             dependencies: ["CoreModels", "CoreNetworking"]
         ),
         .target(
+            name: "SchedulesDirectService",
+            dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore"]
+        ),
+        .target(
             name: "SimklService",
             dependencies: ["CoreModels", "CoreNetworking", "CoreSecureStore"]
         ),
@@ -595,7 +600,8 @@ let package = Package(
         ),
         .target(
             name: "FeatureLiveTVCore",
-            dependencies: ["CoreModels", "CoreNetworking"]
+            dependencies: ["CoreModels", "CoreNetworking", "MetadataKit"],
+            resources: [.process("Resources")]
         ),
         .target(
             name: "FeatureLiveTV",
@@ -1190,7 +1196,7 @@ let package = Package(
             name: "AppRuntimeTests",
             dependencies: [
                 "CloudSyncRuntime", "SeerService",
-                "AppRuntime", "TrackerRuntime", "CoreModels", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore",
+                "AppRuntime", "TrackerRuntime", "CoreModels", "MetadataKit", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore",
                 .target(name: "FeatureHome", condition: .when(platforms: [.tvOS])),
                 "FeatureSyncCloud", "MediaTransportCore", "ProviderShare", "TestSupportPerformance", "TestSupportNetworking"
             ]
@@ -1277,6 +1283,10 @@ let package = Package(
             dependencies: ["LastFmService", "CoreModels", "CoreNetworking", "TestSupportNetworking"]
         ),
         .testTarget(
+            name: "SchedulesDirectServiceTests",
+            dependencies: ["SchedulesDirectService", "CoreModels", "CoreNetworking"]
+        ),
+        .testTarget(
             name: "SeerServiceTests",
             dependencies: ["SeerService", "CoreModels", "CoreNetworking", "FeatureSearchCore", "TestSupportPerformance"]
         ),
@@ -1307,7 +1317,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeatureLiveTVCoreTests",
-            dependencies: ["CoreModels", "FeatureLiveTVCore", "TestSupportPerformance"]
+            dependencies: ["CoreModels", "FeatureLiveTVCore", "MetadataKit", "TestSupportPerformance"]
         ),
         .testTarget(
             name: "FeatureLiveTVTests",

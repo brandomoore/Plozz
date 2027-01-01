@@ -28,16 +28,12 @@ final class LiveTVModelTests: XCTestCase {
             XCTAssertEqual(lhs.favoriteIDs, rhs.favoriteIDs, line: line)
         }
 
-        func cleaning() -> LiveTVModel {
-            let model = LiveTVModel(channels: [])
-            model.cleanChannelNames = true
-            return model
-        }
+        func cleaning() -> LiveTVModel { LiveTVModel(channels: []) }
 
         let direct = cleaning()
         try direct.replaceCatalog(channels: lineup, programs: [])
         XCTAssertEqual(direct.preparedInstallCount, 0)
-        XCTAssertEqual(direct.channel(id: "c1")?.name, "US | Channel 1 HD")
+        XCTAssertEqual(direct.channel(id: "c1")?.name, "Channel 1")
 
         let prepared = cleaning()
         await prepared.prepareCatalog(channels: lineup)

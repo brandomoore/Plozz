@@ -13,6 +13,9 @@ public final class LiveTVScanCatalogBinding {
     @ObservationIgnored private weak var model: LiveTVModel?
     @ObservationIgnored private let authorization:
         @MainActor (LiveTVSourcesConfiguration) throws -> LiveTVSourceAuthorization
+    @ObservationIgnored private let serverProviderResolver: LiveTVServerProviderResolver
+    @ObservationIgnored private let includesAdult: @MainActor () -> Bool
+    @ObservationIgnored private let serverChannelReferences: @MainActor () -> [String: LiveTVServerChannelReference]
     @ObservationIgnored private var configuration = LiveTVSourcesConfiguration.empty
     @ObservationIgnored private var channels: [LiveTVChannel] = []
     @ObservationIgnored private var isActive = false
@@ -20,18 +23,29 @@ public final class LiveTVScanCatalogBinding {
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var preparationID = UUID()
     @ObservationIgnored private var preparedInput: (
-        authority: LiveTVSourceAuthorization, playlists: [LiveTVPlaylistSource], channels: [LiveTVChannel]
+        authority: LiveTVSourceAuthorization,
+        playlists: [LiveTVPlaylistSource],
+        servers: [LiveTVServerSource],
+        channels: [LiveTVChannel],
+        referenceCount: Int,
+        includesAdult: Bool
     )?
 
     public init(
         profileID: String, model: LiveTVModel,
         coordinator: LiveTVChannelScanCoordinator,
-        authorization: @escaping @MainActor (LiveTVSourcesConfiguration) throws -> LiveTVSourceAuthorization
+        authorization: @escaping @MainActor (LiveTVSourcesConfiguration) throws -> LiveTVSourceAuthorization,
+        includesAdult: @escaping @MainActor () -> Bool = { false },
+        serverProviderResolver: @escaping LiveTVServerProviderResolver = { _ in nil },
+        serverChannelReferences: @escaping @MainActor () -> [String: LiveTVServerChannelReference] = { [:] }
     ) {
         self.profileID = profileID
         self.model = model
         self.coordinator = coordinator
         self.authorization = authorization
+        self.includesAdult = includesAdult
+        self.serverProviderResolver = serverProviderResolver
+        self.serverChannelReferences = serverChannelReferences
     }
 
     deinit {
@@ -56,12 +70,26 @@ public final class LiveTVScanCatalogBinding {
         isActive = active
         if active {
             let previous = Self.activeBindings[profileID]?.value
-            previous?.revokeScan()
+            if previous !== self { previous?.revokeScan() }
             Self.activeBindings[profileID] = WeakBinding(self)
             ownsScan = true
             bind()
         } else {
             releaseScan()
+        }
+    }
+
+    public func ensureBound(configuration: LiveTVSourcesConfiguration, channels: [LiveTVChannel]) {
+        self.configuration = configuration
+        self.channels = channels
+        if !ownsScan {
+            isActive = false
+            setActive(true)
+        } else if !isActive {
+            setActive(true)
+        } else if coordinator.sourceIDs.isEmpty && !coordinator.isPreparingCatalog
+                    || preparedInput.map({ $0.includesAdult != includesAdult() }) == true {
+            bind()
         }
     }
 
@@ -75,7 +103,6 @@ public final class LiveTVScanCatalogBinding {
         cancelPreparation()
         if coordinator.isPreparingCatalog { coordinator.deactivate() }
         for id in sourceIDs { coordinator.invalidate(sourceID: id) }
-        synchronizeVisibility()
     }
 
     public func deactivate() {
@@ -127,24 +154,54 @@ public final class LiveTVScanCatalogBinding {
         do {
             let authority = try authorization(configuration)
             guard authority.profileID == profileID else { throw LiveTVChannelScanError.sourceUnavailable }
-            let playlists = authority.filtering(configuration).playlists.filter(\.isEnabled)
+            let filteredConfig = authority.filtering(configuration)
+            let playlists = filteredConfig.playlists.filter(\.isEnabled)
+            let servers = filteredConfig.servers.filter(\.isEnabled)
+            let references = serverChannelReferences()
+            let includesAdult = self.includesAdult()
             if let input = preparedInput,
-               input.authority == authority, input.playlists == playlists, input.channels == channels {
+               input.authority == authority, input.playlists == playlists, input.servers == servers,
+               input.channels == channels, input.referenceCount == references.count,
+               input.includesAdult == includesAdult {
                 return
             }
-            clearRuntime()
+            var serverProviders: [(source: LiveTVServerSource, provider: any ServerLiveTVProviding)] = []
+            for server in servers {
+                if let resolved = serverProviderResolver(server.accountID),
+                   resolved.provider.supportsLiveTVChannelScanning {
+                    serverProviders.append((server, resolved.provider))
+                }
+            }
+            cancelPreparation()
+            coordinator.deactivate()
             coordinator.beginCatalogPreparation()
             issue = nil
-            preparedInput = (authority, playlists, channels)
+            preparedInput = (authority, playlists, servers, channels, references.count, includesAdult)
             let channels = channels
             let profileID = profileID
             let request = preparationID
+            let coordinator = coordinator
             let worker = Task.detached(priority: .utility) {
-                let sources = try playlists.map {
+                let channels = includesAdult ? channels : LiveTVLineupFilter.withoutAdult(channels)
+                var sources = try playlists.map {
                     try Task.checkCancellation()
                     return try LiveTVChannelScanSource(source: $0, channels: channels)
                 }
-                return try LiveTVChannelScanCoordinator.prepareCatalog(profileID: profileID, sources: sources)
+                for entry in serverProviders {
+                    try Task.checkCancellation()
+                    let serverScanSource = try LiveTVChannelScanSource(
+                        serverSource: entry.source,
+                        channels: channels,
+                        references: references,
+                        provider: entry.provider
+                    )
+                    if serverScanSource.channelCount > 0 {
+                        sources.append(serverScanSource)
+                    }
+                }
+                var catalog = try LiveTVChannelScanCoordinator.prepareCatalog(profileID: profileID, sources: sources)
+                catalog.savedRecords = coordinator.loadSavedRecords()
+                return catalog
             }
             preparation = Task { [weak self] in
                 do {
@@ -158,6 +215,7 @@ public final class LiveTVScanCatalogBinding {
                     guard try self.authorization(self.configuration) == authority else {
                         throw LiveTVChannelScanError.sourceUnavailable
                     }
+                    guard self.includesAdult() == includesAdult else { return self.bind() }
                     try self.coordinator.bind(catalog)
                     self.preparation = nil
                     self.synchronizeVisibility()
@@ -179,8 +237,9 @@ public final class LiveTVScanCatalogBinding {
     }
 
     private func fail(_ error: Error) {
-        issue = (error as? LiveTVChannelScanError) ?? .sourceUnavailable
+        let resolved = (error as? LiveTVChannelScanError) ?? .sourceUnavailable
+        issue = resolved
         clearRuntime()
-        HandoffDiagnostics.emit("LIVE_TV event=scanCatalogUnavailable")
+        HandoffDiagnostics.emit("LIVE_TV event=scanCatalogUnavailable reason=\(resolved)")
     }
 }

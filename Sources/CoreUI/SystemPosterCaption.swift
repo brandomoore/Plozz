@@ -201,6 +201,7 @@ public final class NativePosterCaptionLine: UIView {
     private var placeholderWidthFraction: CGFloat?
     private var placeholderHeight: CGFloat = 0
     private var motion: Motion?
+    private var overflows = false
     private static let animationKey = "captionMarquee"
     public var lineHeight: CGFloat { ceil(label.font.lineHeight) }
     var contentWidth: CGFloat {
@@ -239,8 +240,8 @@ public final class NativePosterCaptionLine: UIView {
         centersShortText: Bool = true, horizontalInset: CGFloat = 0
     ) {
         let changesLayout =
-            placeholderWidthFraction != nil
-            || label.text != text || label.font != font || self.scrolls != scrolls
+            placeholderWidthFraction != nil || motion == nil
+            || label.text != text || label.font != font || (self.scrolls != scrolls && overflows)
             || self.centersShortText != centersShortText
             || self.horizontalInset != horizontalInset
         placeholderWidthFraction = nil
@@ -248,7 +249,10 @@ public final class NativePosterCaptionLine: UIView {
         label.isHidden = false
         if label.text != text { label.text = text }
         if label.font != font { label.font = font }
-        if label.textColor != color { label.textColor = color }
+        let shade = color.cgColor.alpha
+        let solid = shade < 1 ? color.withAlphaComponent(1) : color
+        if label.textColor != solid { label.textColor = solid }
+        if label.layer.opacity != Float(shade) { label.layer.opacity = Float(shade) }
         self.scrolls = scrolls
         self.centersShortText = centersShortText
         self.horizontalInset = horizontalInset
@@ -305,7 +309,7 @@ public final class NativePosterCaptionLine: UIView {
         let width = contentWidth
         let inset = min(max(0, horizontalInset), bounds.width / 2)
         let availableWidth = bounds.width - inset * 2
-        let overflows = width > availableWidth + 0.5
+        overflows = width > availableWidth + 0.5
         let x =
             overflows || !centersShortText
             ? (rightToLeft ? bounds.width - inset - width : inset) : (bounds.width - width) / 2

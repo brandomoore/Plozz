@@ -315,6 +315,121 @@ final class LiveTVScanCatalogBindingTests: XCTestCase {
         XCTAssertEqual(newCoordinator.sourceIDs, ["source"])
     }
 
+    func testAdultChannelsAreCheckedOnlyWhileTheyAreOn() async {
+        let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
+        var includesAdult = false
+        let model = LiveTVModel(channels: [])
+        let binding = LiveTVScanCatalogBinding(
+            profileID: "profile", model: model, coordinator: coordinator,
+            authorization: { _ in
+                LiveTVSourceAuthorization(profileID: "profile", identity: "allowed", allowedPlaylistIDs: ["source"])
+            },
+            includesAdult: { includesAdult }
+        )
+        let channels = [scanChannel(id: "harbour"), scanChannel(id: "XXX lantern")]
+        binding.updateCatalog(configuration(), channels: channels)
+        binding.setActive(true)
+        await binding.waitUntilPrepared()
+        XCTAssertEqual(coordinator.matchingChannelCount(sourceID: "source", onlyChannelIDs: nil), 1)
+        includesAdult = true
+        binding.ensureBound(configuration: configuration(), channels: channels)
+        await binding.waitUntilPrepared()
+        XCTAssertEqual(coordinator.matchingChannelCount(sourceID: "source", onlyChannelIDs: nil), 2)
+    }
+
+    func testRefreshKeepsScanHiddenChannelsHiddenWithoutFlashing() async throws {
+        let channels = [scanChannel(id: "broken"), scanChannel(id: "healthy", url: "https://fixture.test/healthy.m3u8")]
+        let model = LiveTVModel(channels: channels)
+        let transport = ScanFixtureTransport(responses: [
+            "/master.m3u8": [.init(statusCode: 404)],
+            "/healthy.m3u8": [.ok("#EXTM3U\n#EXTINF:6,\nseg.ts\n")],
+            "/seg.ts": [.init(statusCode: 200, data: scanTransportStream)]
+        ])
+        let coordinator = LiveTVChannelScanCoordinator(
+            store: ScanMemoryHealthStore(),
+            probe: LiveTVChannelProbe(transport: transport, limits: .init(retryDelay: .zero))
+        )
+        let binding = makeBinding(model: model, coordinator: coordinator)
+        binding.updateCatalog(configuration(), channels: channels)
+        binding.setActive(true)
+        await binding.waitUntilPrepared()
+        XCTAssertTrue(coordinator.start(sourceID: "source"))
+        await coordinator.waitUntilFinished()
+        binding.synchronizeVisibility()
+        XCTAssertEqual(model.scanHiddenChannelIDs, ["broken"])
+        XCTAssertEqual(model.visibleChannels.map(\.id), ["healthy"])
+
+        binding.invalidate(["source"])
+        XCTAssertEqual(model.scanHiddenChannelIDs, ["broken"])
+        XCTAssertEqual(model.visibleChannels.map(\.id), ["healthy"])
+
+        binding.updateCatalog(configuration(), channels: channels)
+        XCTAssertEqual(model.scanHiddenChannelIDs, ["broken"])
+        XCTAssertEqual(model.visibleChannels.map(\.id), ["healthy"])
+
+        await binding.waitUntilPrepared()
+        XCTAssertEqual(model.scanHiddenChannelIDs, ["broken"])
+        XCTAssertEqual(model.visibleChannels.map(\.id), ["healthy"])
+
+        binding.deactivate()
+        XCTAssertTrue(model.scanHiddenChannelIDs.isEmpty)
+    }
+
+    func testPublishWithScanHiddenChannelsPreservesPreparedBuildCacheHit() async throws {
+        struct StubCatalogServerProvider: ServerLiveTVProviding {
+            let channels: [ServerLiveTVChannel]
+            func cachedLiveTVCatalog() async throws -> ServerLiveTVCatalogSnapshot? {
+                ServerLiveTVCatalogSnapshot(channels: channels, supportsGuide: false)
+            }
+            func liveTVAvailability() async throws -> ServerLiveTVAvailability {
+                ServerLiveTVAvailability(status: .available, channelCount: channels.count, supportsGuide: false)
+            }
+            func liveTVChannels() async throws -> [ServerLiveTVChannel] { channels }
+            func liveTVGuide(channelIDs: [String], from: Date, to: Date) async throws -> [ServerLiveTVProgramme] { [] }
+            func openLiveTVChannel(id: String) async throws -> any LiveTVStreamLease { throw ServerLiveTVError.invalidChannel }
+        }
+
+        let serverSource = LiveTVServerSource(id: "srv-1", name: "Server", accountID: "acct-1", isEnabled: true)
+        let config = LiveTVSourcesConfiguration(servers: [serverSource])
+        let model = LiveTVModel(channels: [])
+        let brokenID = LiveTVServerCatalog.channelID(source: serverSource, nativeID: "ch-1")
+        model.setScanHiddenChannelIDs([brokenID])
+
+        let provider = StubCatalogServerProvider(channels: [
+            ServerLiveTVChannel(id: "ch-1", name: "Broken One", number: "1", groups: ["News"]),
+            ServerLiveTVChannel(id: "ch-2", name: "Healthy Two", number: "2", groups: ["News"])
+        ])
+        let resolved = LiveTVAuthorizedServerProvider(
+            accountID: "acct-1", authorizationID: "auth-1", kind: .iptv, provider: provider
+        )
+        let imports = LiveTVImportModel(
+            configuration: config,
+            serverProviderResolver: { $0 == "acct-1" ? resolved : nil }
+        )
+        let coordinator = LiveTVChannelScanCoordinator(store: ScanMemoryHealthStore())
+        let binding = LiveTVScanCatalogBinding(
+            profileID: "profile", model: model, coordinator: coordinator,
+            authorization: { _ in
+                LiveTVSourceAuthorization(profileID: "profile", identity: "allowed", allowedPlaylistIDs: [])
+            },
+            serverProviderResolver: { $0 == "acct-1" ? resolved : nil },
+            serverChannelReferences: { imports.serverChannelReferences }
+        )
+        var scanHiddenRightBeforeReplace: Set<String>?
+        imports.beforeSourceRefresh = { [weak binding] in binding?.invalidate($0) }
+        imports.beforeCatalogPublication = { [weak binding] configuration, channels in
+            binding?.updateCatalog(configuration, channels: channels)
+            binding?.setActive(true)
+            scanHiddenRightBeforeReplace = model.scanHiddenChannelIDs
+        }
+
+        let beforeInstalls = model.preparedInstallCount
+        await imports.restoreCachedServerCatalogs(into: model)
+        XCTAssertEqual(scanHiddenRightBeforeReplace, [brokenID])
+        XCTAssertEqual(model.preparedInstallCount, beforeInstalls + 1)
+        binding.deactivate()
+    }
+
     private func makeBinding(
         model: LiveTVModel, coordinator: LiveTVChannelScanCoordinator,
         profileID: String = "profile"

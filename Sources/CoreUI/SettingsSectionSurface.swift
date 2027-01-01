@@ -446,6 +446,7 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
     private let content: Content
     private let footer: Footer
     private let accessory: AnyView?
+    private var description: Text?
 
     public init(
         _ title: LocalizedStringResource? = nil,
@@ -517,6 +518,16 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
                 #else
                 .padding(.top, 8)
                 #endif
+            }
+            if let description {
+                description
+                    .font(SettingsRowMetrics.helperFont)
+                    .plozzForeground(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    #if os(iOS)
+                    .padding(.horizontal, horizontalInset)
+                    #endif
+                    .padding(.bottom, 6)
             }
 
             let cardRadii = SettingsFormMetrics.rowCornerRadii(first: isFirstCard, last: isLastCard, outer: cornerRadius)
@@ -592,6 +603,14 @@ public struct SettingsSectionGroup<Content: View, Footer: View>: View {
         #if !os(tvOS)
         .listRowSeparator(.hidden)
         #endif
+    }
+}
+
+public extension SettingsSectionGroup {
+    func sectionDescription(_ text: Text) -> Self {
+        var copy = self
+        copy.description = text
+        return copy
     }
 }
 

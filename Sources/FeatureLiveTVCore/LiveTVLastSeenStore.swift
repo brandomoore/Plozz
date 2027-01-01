@@ -5,6 +5,7 @@ import Foundation
 
 public struct LiveTVLastSeenSnapshot: Codable, Equatable, Sendable {
     public static let maximumChannels = 150
+    public static let maximumProgramsPerChannel = 2
 
     public struct Entry: Codable, Equatable, Sendable {
         public let nativeID: String
@@ -19,11 +20,13 @@ public struct LiveTVLastSeenSnapshot: Codable, Equatable, Sendable {
         /// contain.
         public let viewerScopeID: String?
         public let entries: [Entry]
+        public let programs: [LiveTVProgram]?
 
         public init(
             sourceID: String, accountID: String, kind: LiveTVSource,
-            entries: [Entry], viewerScopeID: String? = nil
+            entries: [Entry], viewerScopeID: String? = nil, programs: [LiveTVProgram]? = nil
         ) {
+            self.programs = programs
             self.sourceID = sourceID
             self.accountID = accountID
             self.kind = kind
@@ -34,6 +37,34 @@ public struct LiveTVLastSeenSnapshot: Codable, Equatable, Sendable {
 
     public let sources: [Source]
     public let browse: LiveTVBrowseSummary
+    public let viewport: LiveTVGuideViewport?
+
+    public init(sources: [Source], browse: LiveTVBrowseSummary, viewport: LiveTVGuideViewport? = nil) {
+        self.sources = sources
+        self.browse = browse
+        self.viewport = viewport
+    }
+}
+
+public struct LiveTVGuideViewport: Codable, Equatable, Sendable {
+    public let anchorChannelID: String
+    public let relativeOffset: Double
+    public let focusedChannelID: String?
+    public let category: String?
+    public let favoriteFilterID: String?
+    public let sort: String
+
+    public init(
+        anchorChannelID: String, relativeOffset: Double, focusedChannelID: String?,
+        category: String?, favoriteFilterID: String?, sort: String
+    ) {
+        self.anchorChannelID = anchorChannelID
+        self.relativeOffset = relativeOffset
+        self.focusedChannelID = focusedChannelID
+        self.category = category
+        self.favoriteFilterID = favoriteFilterID
+        self.sort = sort
+    }
 }
 
 public struct LiveTVBrowseSummary: Codable, Equatable, Sendable {

@@ -17,7 +17,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     private var compositeTask: Task<Void, Never>?
     private var imageRevision = UUID()
     private let caption = SystemPosterCaption.CaptionView()
-    private let nativeArtwork = TVMediaItemContentView(configuration: TVMediaItemContentConfiguration.wideCell())
+    private var nativeArtwork: TVMediaItemContentView?
     private let plate = UIView()
     private let marker = DetailTransitionSourceView()
     private let entryFocusRegion = NavigationEntryFocusRegionView()
@@ -25,8 +25,9 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     private var overlay: (UIView & UIContentView)?
     private var removalOverlay: UIView?
     private var overlayFocused = false
+    private var inputs: Inputs?
     private var isConfiguredForDisplay = false
-    private var compositedArtwork: NativePosterImageView?
+    private var compositedArtwork: PosterLiftView?
     private var compositeKey: NativeLibraryPosterBitmap.Key?
     private weak var compositeSource: UIImage?
     private var compositeItem: String?
@@ -49,7 +50,6 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         backgroundConfiguration = .clear()
         addSubview(plate)
         sendSubviewToBack(plate)
-        addSubview(nativeArtwork)
         addSubview(caption)
         addSubview(marker)
         addSubview(entryFocusRegion)
@@ -102,6 +102,15 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         item: MediaItem?, spoilerSettings: SpoilerSettings, environment: EnvironmentValues,
         style: PosterCardView.Style = .poster, isPendingRemoval: Bool = false
     ) {
+        let next = Inputs(
+            item: item, spoilerSettings: spoilerSettings, look: Look(environment), style: style,
+            isPendingRemoval: isPendingRemoval
+        )
+        if inputs == next, usesCompositedArtwork {
+            self.environment = environment
+            return
+        }
+        inputs = next
         let styleChanged = self.style != style
         self.style = style
         isConfiguredForDisplay = true
@@ -207,36 +216,100 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
             }
         }
         updateOverlay()
-        updateCaption(animated: false)
+        updateCaption(focused: isFocused, animated: false)
         setNeedsUpdateConfiguration()
         setNeedsLayout()
+    }
+
+    private struct Inputs: Equatable {
+        let item: MediaItem?
+        let spoilerSettings: SpoilerSettings
+        let look: Look
+        let style: PosterCardView.Style
+        let isPendingRemoval: Bool
+    }
+
+    private struct Look: Equatable {
+        let metrics: PlozzMetrics
+        let palette: ThemePalette
+        let artworkPolicy: ArtworkPresentationPolicy
+        let cardStyle: CardStyle
+        let focusStyle: CardFocusStyle
+        let captionsHidden: Bool
+        let watchIndicator: WatchStatusIndicator
+        let watchIndicatorColor: WatchIndicatorColor
+        let episodeCountStyle: EpisodeCountBadgeStyle
+        let showsEpisodeCount: Bool
+        let showsProgressBars: Bool
+        let seerConnected: Bool
+        let isEnabled: Bool
+        let reduceMotion: Bool
+        let reduceTransparency: Bool
+        let isComposited: Bool
+        let locale: Locale
+        let layoutDirection: LayoutDirection
+        let colorScheme: ColorScheme
+        let contrast: ColorSchemeContrast
+        let dynamicTypeSize: DynamicTypeSize
+        let legibilityWeight: LegibilityWeight?
+
+        init(_ environment: EnvironmentValues) {
+            metrics = environment.plozzMetrics
+            palette = environment.themePalette
+            artworkPolicy = environment.plozzArtworkPolicy
+            cardStyle = environment.plozzCardStyle
+            focusStyle = environment.plozzCardFocusStyle
+            captionsHidden = environment.plozzCardCaptionsHidden
+            watchIndicator = environment.plozzWatchStatusIndicator
+            watchIndicatorColor = environment.plozzWatchIndicatorColor
+            episodeCountStyle = environment.plozzEpisodeCountBadgeStyle
+            showsEpisodeCount = environment.plozzShowsUnwatchedEpisodeCount
+            showsProgressBars = environment.plozzShowsProgressBars
+            seerConnected = environment.plozzSeerConnected
+            isEnabled = environment.isEnabled
+            reduceMotion = environment.accessibilityReduceMotion
+            reduceTransparency = environment.plozzReduceTransparency || environment.accessibilityReduceTransparency
+            isComposited = environment.compositedLibraryPosters
+            locale = environment.locale
+            layoutDirection = environment.layoutDirection
+            colorScheme = environment.colorScheme
+            contrast = environment.colorSchemeContrast
+            dynamicTypeSize = environment.dynamicTypeSize
+            legibilityWeight = environment.legibilityWeight
+        }
     }
 
     public override func updateConfiguration(using state: UICellConfigurationState) {
         super.updateConfiguration(using: state)
         if usesCompositedArtwork {
-            if !nativeArtwork.isHidden {
-                nativeArtwork.isHidden = true
-                nativeArtwork.configuration = TVMediaItemContentConfiguration.wideCell()
-            }
+            nativeArtwork?.removeFromSuperview()
+            nativeArtwork = nil
             if compositedArtwork == nil {
-                compositedArtwork = NativePosterImageView(masksFocusEffectToContents: LegacyTVFocusShape.needsExplicitCorners)
+                compositedArtwork = PosterLiftView(effect: .suited(to: environment.plozzHardwareTier))
+                compositedArtwork?.setLifted(isFocused, with: nil)
             }
             if let compositedArtwork, compositedArtwork.superview !== self {
                 insertSubview(compositedArtwork, belowSubview: caption)
             }
-            source.nativeArtworkView = compositedArtwork
+            let palette = environment.themePalette
+            compositedArtwork?.outlineColor = palette.isLight ? UIColor(palette.primaryText) : .white
+            source.nativeArtworkView = compositedArtwork?.picture
             setNeedsLayout()
             return
         }
         compositeTask?.cancel()
         compositeTask = nil
         compositedArtwork?.removeFromSuperview()
-        compositedArtwork?.image = nil
-        compositedArtwork?.updateIndicator(nil, focused: false)
+        compositedArtwork = nil
         compositeKey = nil
         compositeItem = nil
-        nativeArtwork.isHidden = false
+        let nativeArtwork = self.nativeArtwork
+            ?? TVMediaItemContentView(configuration: TVMediaItemContentConfiguration.wideCell())
+        if nativeArtwork.superview !== self {
+            insertSubview(nativeArtwork, belowSubview: caption)
+            self.nativeArtwork = nativeArtwork
+            setNeedsLayout()
+        }
         var configuration = TVMediaItemContentConfiguration.wideCell()
         configuration.image = artwork ?? Self.placeholder
         configuration.overlayView = overlay
@@ -267,32 +340,27 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                     size: size, scale: scale
                 )
                 if key != compositeKey || compositeSource !== artwork {
-                    compositedArtwork.updateIndicator(
-                        NativeLibraryPosterBitmap.overlay(key: key, environment: environment), focused: isFocused
-                    )
+                    compositedArtwork.setMarks(NativeLibraryPosterBitmap.overlay(key: key, environment: environment)?.image)
                     compositeKey = key
                     compositeSource = artwork
                     compositeTask?.cancel()
                     compositeTask = nil
                     let itemKey = item?.stablePresentationID
                     if let cached = NativeLibraryPosterBitmap.cachedImage(source: artwork, key: key) {
-                        willDisplayArtwork(artwork, in: compositedArtwork)
-                        compositedArtwork.setArtwork(cached)
+                        willDisplayArtwork(artwork, in: compositedArtwork.picture)
+                        compositedArtwork.picture.image = cached
                         compositeItem = itemKey
                     } else {
-                        let needsRoundedPreview = LegacyTVFocusShape.needsExplicitCorners
-                            && (isFocused || compositedArtwork.adjustsImageWhenAncestorFocused)
-                        if !needsRoundedPreview,
-                           let artwork, compositeItem != itemKey || displayedArtwork != .image,
+                        if let artwork, compositeItem != itemKey || displayedArtwork != .image,
                            abs(artwork.size.width / artwork.size.height - size.width / size.height) < 0.03 {
-                            willDisplayArtwork(artwork, in: compositedArtwork)
-                            compositedArtwork.setArtwork(artwork)
+                            willDisplayArtwork(artwork, in: compositedArtwork.picture)
+                            compositedArtwork.picture.image = artwork
                             compositeItem = itemKey
-                        } else if compositedArtwork.image == nil || compositeItem != itemKey {
-                            willDisplayArtwork(nil, in: compositedArtwork)
-                            compositedArtwork.setArtwork(NativePosterArtworkBitmap.placeholder(
+                        } else if compositedArtwork.picture.image == nil || compositeItem != itemKey {
+                            willDisplayArtwork(nil, in: compositedArtwork.picture)
+                            compositedArtwork.picture.image = NativePosterArtworkBitmap.placeholder(
                                 size: size, scale: scale, clipsToArtwork: false
-                            ))
+                            )
                             compositeItem = itemKey
                         }
                         let pending = artwork, environment = environment
@@ -302,16 +370,17 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                             )
                             guard !Task.isCancelled, let self, let image,
                                   self.compositeKey == key, self.compositeSource === pending else { return }
-                            if let view = self.compositedArtwork {
+                            if let view = self.compositedArtwork?.picture {
                                 self.willDisplayArtwork(pending, in: view)
-                                view.setArtwork(image)
+                                view.image = image
                             }
                             self.compositeItem = itemKey
+                            self.compositeTask = nil
                         }
                     }
                 }
             }
-        } else {
+        } else if let nativeArtwork {
             if nativeArtwork.frame != artworkFrame { nativeArtwork.frame = artworkFrame }
             nativeArtwork.layoutIfNeeded()
         }
@@ -330,15 +399,14 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         sendSubviewToBack(plate)
     }
 
+    public override func focusItems(in rect: CGRect) -> [any UIFocusItem] { [] }
+
     public override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        if isFocused, LegacyTVFocusShape.needsExplicitCorners, let compositedArtwork,
-           let compositeSource, compositedArtwork.image === compositeSource {
-            compositedArtwork.setArtwork(NativePosterArtworkBitmap.placeholder)
-        }
-        compositedArtwork?.updateFocus(isFocused, coordinator: coordinator)
+        let isFocused = isFocused
+        compositedArtwork?.setLifted(isFocused, with: coordinator)
         source.isFocused = isFocused
-        updateCaption(animated: true)
+        updateCaption(focused: isFocused, animated: true)
         if overlayFocused != isFocused {
             overlayFocused = isFocused
             if !usesCompositedArtwork { updateOverlay() }
@@ -380,6 +448,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
 
     public override func prepareForReuse() {
         super.prepareForReuse()
+        inputs = nil
         setPendingRemoval(false)
         stopArtworkFade()
         imageTask?.cancel()
@@ -390,8 +459,9 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         artworkReferences = []
         artworkDisplayIdentity = nil
         artwork = nil
-        compositedArtwork?.image = nil
-        compositedArtwork?.updateIndicator(nil, focused: false)
+        compositedArtwork?.picture.image = nil
+        compositedArtwork?.setMarks(nil)
+        compositedArtwork?.setLifted(false, with: nil)
         compositeKey = nil
         compositeSource = nil
         compositeItem = nil
@@ -409,6 +479,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     }
 
     public func cancelArtwork() {
+        inputs = nil
         stopArtworkFade()
         imageTask?.cancel()
         imageTask = nil
@@ -437,12 +508,12 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         revealSurface = nil
     }
 
-    private func updateCaption(animated: Bool) {
+    private func updateCaption(focused: Bool, animated: Bool) {
         caption.isHidden = environment.plozzCardCaptionsHidden
         let metrics = environment.plozzMetrics
         let palette = environment.themePalette
-        let color = UIColor(isFocused ? palette.primaryText : palette.secondaryText)
-        let scrolls = isFocused && !caption.isHidden && !environment.accessibilityReduceMotion
+        let color = UIColor(focused ? palette.primaryText : palette.secondaryText)
+        let scrolls = focused && !caption.isHidden && !environment.accessibilityReduceMotion
         caption.semanticContentAttribute =
             environment.layoutDirection == .rightToLeft
             ? .forceRightToLeft : .forceLeftToRight
@@ -468,7 +539,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
             )
         }
         caption.setFocused(
-            isFocused, travel: metrics.nativePosterCaptionFocusTravel,
+            focused, travel: compositedArtwork?.effect == .outline ? 0 : metrics.nativePosterCaptionFocusTravel,
             animated: animated && !environment.accessibilityReduceMotion)
     }
 

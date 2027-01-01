@@ -8,6 +8,7 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
     private let header = UIHostingController(rootView: AnyView(EmptyView()))
     private let footer = UIHostingController(rootView: AnyView(EmptyView()))
     private let navigationID = UUID()
+    private let presses = PosterGridPresses()
     private weak var navigation: TopNavigationScroll?
     private var headerHeight: CGFloat = 0
     private var footerHeight: CGFloat = 0
@@ -190,6 +191,11 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
         system?.updateFocusIfNeeded()
     }
 
+    package func stop() {
+        presses.left()
+        bindNavigation(nil)
+    }
+
     package func bindNavigation(_ target: TopNavigationScroll?) {
         guard navigation !== target else { return }
         navigation?.unregister(source: navigationID)
@@ -211,14 +217,21 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
     // UIKit can retain a focused cell outside the viewport, so cell presence alone doesn't
     // establish visibility.
     package var visibleRange: ClosedRange<Int>? {
-        guard let attributes = flow.layoutAttributesForElements(in: bounds) else { return nil }
-        var first = Int.max
-        var last = -1
-        for entry in attributes where entry.representedElementCategory == .cell && entry.frame.intersects(bounds) {
-            first = min(first, entry.indexPath.item)
-            last = max(last, entry.indexPath.item)
-        }
-        return first <= last ? first...last : nil
+        Self.visibleRange(of: total, in: flow, showing: bounds)
+    }
+
+    static func visibleRange(
+        of total: Int, in layout: UICollectionViewFlowLayout, showing bounds: CGRect
+    ) -> ClosedRange<Int>? {
+        guard total > 0, let first = layout.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))?.frame,
+              first.width > 0, first.height > 0, first.minY < bounds.maxY else { return nil }
+        let across = layout.collectionViewContentSize.width - layout.sectionInset.left - layout.sectionInset.right
+        let columns = max(1, Int((across + layout.minimumInteritemSpacing) / (first.width + layout.minimumInteritemSpacing)))
+        let pitch = first.height + layout.minimumLineSpacing
+        let top = bounds.minY < first.maxY ? 0 : Int((bounds.minY - first.maxY) / pitch) + 1
+        let bottom = Int(((bounds.maxY - first.minY) / pitch).rounded(.up)) - 1
+        guard top <= bottom, top * columns < total else { return nil }
+        return top * columns...min(total, (bottom + 1) * columns) - 1
     }
 
     package func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -258,7 +271,12 @@ package final class TVMediaGridView: UICollectionView, UICollectionViewDataSourc
         _ collectionView: UICollectionView, didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
         with coordinator: UIFocusAnimationCoordinator
     ) {
-        if let path = context.nextFocusedIndexPath { lastFocusedIndex = path }
+        if let path = context.nextFocusedIndexPath {
+            lastFocusedIndex = path
+            presses.moved(in: self)
+        } else {
+            presses.left()
+        }
         onFocus?(context)
     }
 
@@ -492,7 +510,7 @@ package struct TVMediaGrid: UIViewControllerRepresentable {
         }
 
         func stop() {
-            collection.bindNavigation(nil)
+            collection.stop()
             pendingViewport?.cancel()
             pendingViewport = nil
             requestedCount = nil

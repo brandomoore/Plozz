@@ -16,43 +16,6 @@ private extension LiveTVImportModel {
 
 @MainActor
 final class LiveTVImportModelTests: XCTestCase {
-    func testChannelNamePreviewUsesAuthorizedOriginalIPTVNamesAndExcludesOverridesAndHiddenChannels() async throws {
-        var authorized = true
-        let channels = ["## News H D ##", "|UK| Sport U H D", "** Films F H D **", "## Plex H D ##"]
-            .enumerated().map { index, name in
-                LiveTVChannel(
-                    id: "preview-\(index)", number: index + 1, name: name, category: "Test",
-                    symbol: "tv", accent: 0, source: index == 3 ? .plex : .iptv, tagline: ""
-                )
-            }
-        let source = LiveTVPlaylistSource(
-            id: "preview", name: "Preview provider", playlistURL: URL(string: "https://example.test/list.m3u")!
-        )
-        let loader = ImportLoaderStub(channels: channels)
-        let imports = LiveTVImportModel(
-            configuration: .init(playlists: [source]), loader: loader, catalogIsAuthorized: { authorized }
-        )
-        let model = LiveTVModel(channels: [])
-        XCTAssertTrue(imports.channelNamePreviewSamples.isEmpty)
-        await imports.reload(into: model)
-        let originals = Array(channels.prefix(3).map(\.name))
-        XCTAssertEqual(imports.channelNamePreviewSamples, originals)
-        model.cleanChannelNames = true
-        XCTAssertEqual(imports.channelNamePreviewSamples, originals)
-        let custom = try XCTUnwrap(model.channels.first { $0.name == "News HD" })
-        XCTAssertTrue(model.setMetadataOverride(.init(name: "My news"), channelID: custom.id))
-        let hidden = try XCTUnwrap(model.channels.first { $0.name == "UK | Sport UHD" })
-        XCTAssertTrue(model.hideChannel(hidden))
-        XCTAssertEqual(imports.channelNamePreviewSamples, ["** Films F H D **"])
-        authorized = false
-        XCTAssertTrue(imports.channelNamePreviewSamples.isEmpty, "Revocation hides samples before the next reload.")
-        authorized = true
-        try imports.applyConfiguration(.empty, into: model)
-        XCTAssertTrue(imports.channelNamePreviewSamples.isEmpty)
-        let guideLoads = await loader.guideLoads
-        XCTAssertEqual(guideLoads, 0)
-    }
-
     func testNameCleanupNeverChangesNamesSubmittedForGuideMatching() async {
         let channel = LiveTVChannel(
             id: "decorated", number: 1, name: "## UK|BBC One H D ##",
@@ -62,15 +25,13 @@ final class LiveTVImportModelTests: XCTestCase {
         let loader = ImportLoaderStub(channels: [channel])
         let imports = LiveTVImportModel(sources: [.us2], loader: loader)
         let model = LiveTVModel(channels: [])
-        model.cleanChannelNames = true
         await imports.reload(into: model)
         let submitted = await loader.submittedChannels
         XCTAssertEqual(submitted, [channel])
-        XCTAssertEqual(model.channel(id: channel.id)?.name, "UK | BBC One HD")
-        model.cleanChannelNames = false
-        XCTAssertEqual(model.channel(id: channel.id), channel)
+        XCTAssertEqual(model.channel(id: channel.id)?.name, "BBC One")
+        XCTAssertEqual(model.channel(id: channel.id)?.tags, [.country("GB"), .hd])
         let loads = await loader.guideLoads
-        XCTAssertEqual(loads, 1, "A presentation change must not reload a guide")
+        XCTAssertEqual(loads, 1)
     }
 
     func testSuppliedGuideIDsRemainConfiguredAcrossPlaylistDiscovery() async {
@@ -121,6 +82,10 @@ final class LiveTVImportModelTests: XCTestCase {
         let options = try await imports.guideChannelOptions(sourceID: source.id, query: "Alternate")
         XCTAssertEqual(options.map(\.id), ["one", "two"])
         XCTAssertEqual(options.map(\.name), ["Primary name", "Regional name"])
+        let regional = try await imports.guideChannelOptions(sourceID: source.id, query: "Alternate Regional")
+        XCTAssertEqual(regional.map(\.id), ["two"])
+        let absent = try await imports.guideChannelOptions(sourceID: source.id, query: "Alternate West")
+        XCTAssertTrue(absent.isEmpty)
         XCTAssertTrue(imports.mappingOverrides.isEmpty)
         XCTAssertNil(model.currentProgram(for: LiveTVCatalog.channels[0].id))
     }

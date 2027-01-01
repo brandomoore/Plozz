@@ -84,11 +84,14 @@ public enum ManagedProviderRegistry {
         }
     }
 
-    public static func registerIPTV(into registry: ProviderRegistry, durableStore: DurableLocalStateStore?) {
+    public static func registerIPTV(
+        into registry: ProviderRegistry, durableStore: DurableLocalStateStore?
+    ) {
         registry.register(.iptv) { context in
             try IPTVProvider(
                 context: context, durableStore: durableStore,
-                guideIndex: IPTVAccountGuideIndex(context: context)
+                guideIndex: IPTVAccountGuideIndex(context: context),
+                titleMatcher: CurrentTMDbTitleMatcher()
             )
         }
     }
@@ -120,5 +123,11 @@ public enum ManagedProviderRegistry {
                 imageURL: $0.details?.artworkURL, categories: $0.details?.categories ?? []
             )
         }
+    }
+}
+
+struct CurrentTMDbTitleMatcher: CatalogTitleMatching {
+    func match(_ query: CatalogTitleQuery) async -> CatalogTitleMatch {
+        await TMDbMetadataProvider(access: MetadataAccessRuntime.currentConfig().tmdb).strictMatch(query)
     }
 }
