@@ -11,7 +11,7 @@ final class TVProfileInterfaceStore {
     private static let logger = Logger(subsystem: "com.plozz.app", category: "profiles")
 
     private static let baseKeys = [
-        NavigationStyle.storageKey, "com.plozz.navigationLibraryLayout", "preventsAccidentalExit",
+        NavigationStyle.storageKey, NavigationLibraryLayoutStore.storageKey, "preventsAccidentalExit",
         NavigationStyleSettingsStore.discoverInSearchKey, "com.plozz.homeLibraryVisibility",
         "com.plozz.uiDensity", "com.plozz.appTheme", ThemeSettingsStore.gradientStorageKey,
         TransparencyPreference.storageKey, "com.plozz.cardStyle", "com.plozz.cardFocusStyle",

@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 public struct ProfileSettingsSnapshot: Codable, Hashable, Sendable {
     public var profileID: String
@@ -36,7 +37,7 @@ public enum ProfileSettingsTransfer {
         "com.plozz.heroBackgroundSettings",
         "com.plozz.detailPageSettings",
         "com.plozz.heroSettings",
-        "com.plozz.homeLibraryVisibility",
+        HomeLibraryVisibilityStore.storageKey,
         LibraryBrowsePreferencesStore.storageKey,
         WatchlistBrowsePreferencesStore.storageKey,
         DiscoverFiltersStore.storageKey,
@@ -56,8 +57,12 @@ public enum ProfileSettingsTransfer {
         namespace: String?,
         defaults: UserDefaults = .standard
     ) -> [String: Data] {
+        capture(namespace: namespace, defaults: defaults, keys: transferableBaseKeys)
+    }
+
+    private static func capture(namespace: String?, defaults: UserDefaults, keys: [String]) -> [String: Data] {
         var entries: [String: Data] = [:]
-        for base in transferableBaseKeys {
+        for base in keys {
             let key = SettingsKey.scoped(base, namespace: namespace)
             guard let value = defaults.object(forKey: key) else { continue }
             // Sync compares encoded bytes, so changing dictionary key order alone can
@@ -143,5 +148,133 @@ public enum ProfileSettingsTransfer {
             defaults.set(true, forKey: key + ".migrated")
         }
         defaults.removeObject(forKey: key)
+    }
+}
+
+extension ClientDevice {
+    package var navigationSyncFamily: String? {
+        switch self {
+        case .appleTV: "tv"
+        case .iPhone: "phone"
+        case .iPad: "pad"
+        case .mac: "mac"
+        case .unknown: nil
+        }
+    }
+}
+
+extension ProfileSettingsTransfer {
+    private static let homeKey = HomeLibraryVisibilityStore.storageKey
+    private static let sharedKeys = transferableBaseKeys.filter { $0 != homeKey }
+    private static let logger = Logger(subsystem: "com.plozz.app", category: "sync")
+
+    package static func captureCloud(
+        profileID: String, namespace: String?, defaults: UserDefaults, device: ClientDevice,
+        fallback: [SyncRecordID: Data], into records: inout [SyncRecordID: Data]
+    ) {
+        func name(_ key: String, family: String? = nil) -> String {
+            SyncRecordKey(kind: .setting, id: profileID, subkey: key, deviceFamily: family).recordName
+        }
+        for (key, value) in capture(namespace: namespace, defaults: defaults, keys: sharedKeys) {
+            records[name(key)] = value
+        }
+        let family = device.navigationSyncFamily
+        do {
+            var home = try CloudHome(defaults.data(forKey: SettingsKey.scoped(homeKey, namespace: namespace)))
+            if let family, let title = home.watchlistName {
+                records[name("watchlistName", family: family)] = CanonicalJSON.encode(title)
+            }
+            home.watchlistName = nil
+            if let shared = try home.encoded() { records[name(homeKey)] = encodePropertyList(shared) }
+        } catch {
+            logger.error("Could not read Home preferences; retaining the sync baseline")
+            records[name(homeKey)] = fallback[name(homeKey)]
+            if let family {
+                let key = name("watchlistName", family: family)
+                records[key] = fallback[key]
+            }
+        }
+        guard let family else { return }
+        let layoutKey = SettingsKey.scoped(NavigationLibraryLayoutStore.storageKey, namespace: namespace)
+        if let data = defaults.data(forKey: layoutKey) {
+            let key = name("layout", family: family)
+            if let layout = CanonicalJSON.decode(NavigationLibraryLayout.self, from: data) {
+                records[key] = CanonicalJSON.encode(layout)
+            } else {
+                logger.error("Could not read navigation layout; retaining the sync baseline")
+                records[key] = fallback[key]
+            }
+        }
+        if device == .appleTV,
+           let style = defaults.string(forKey: SettingsKey.scoped(NavigationStyle.storageKey, namespace: namespace)) {
+            records[name("style", family: family)] = CanonicalJSON.encode(style)
+        }
+    }
+
+    package static func applyCloud(
+        _ key: SyncRecordKey, value: Data?, namespace: String?, defaults: UserDefaults, device: ClientDevice
+    ) -> Bool {
+        let localHome = SettingsKey.scoped(homeKey, namespace: namespace)
+        do {
+            if let family = key.deviceFamily {
+                guard family == device.navigationSyncFamily else { return false }
+                switch key.subkey {
+                case "layout":
+                    if let value { _ = try JSONDecoder().decode(NavigationLibraryLayout.self, from: value) }
+                    defaults.set(value, forKey: SettingsKey.scoped(NavigationLibraryLayoutStore.storageKey, namespace: namespace))
+                case "style" where device == .appleTV:
+                    let style = try value.map { try JSONDecoder().decode(NavigationStyle.self, from: $0) }
+                    defaults.set(style?.rawValue, forKey: SettingsKey.scoped(NavigationStyle.storageKey, namespace: namespace))
+                case "watchlistName":
+                    var home = try CloudHome(defaults.data(forKey: localHome))
+                    home.watchlistName = try value.map { try JSONDecoder().decode(String.self, from: $0) }
+                    defaults.set(try home.encoded(), forKey: localHome)
+                default: return false
+                }
+            } else if key.subkey == homeKey {
+                let data = try value.map { blob in
+                    let wrapped = try PropertyListDecoder().decode([Data].self, from: blob)
+                    guard let data = wrapped.first else { throw CocoaError(.fileReadCorruptFile) }
+                    return data
+                }
+                var home = try CloudHome(data)
+                home.watchlistName = try CloudHome(defaults.data(forKey: localHome)).watchlistName
+                defaults.set(try home.encoded(), forKey: localHome)
+            } else if let value {
+                applyOne(baseKey: key.subkey, blob: value, namespace: namespace, defaults: defaults)
+            } else {
+                removeOne(baseKey: key.subkey, namespace: namespace, defaults: defaults)
+            }
+            return true
+        } catch {
+            logger.error("Could not apply synced preferences; retaining local values")
+            return false
+        }
+    }
+
+    private struct CloudHome {
+        private static let watchlist = HomeRowID.global(.watchlist).presentationID
+        private var fields: [String: Any] = [:]
+
+        init(_ data: Data?) throws {
+            guard let data else { return }
+            guard let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            self.fields = fields
+        }
+
+        var watchlistName: String? {
+            get { (fields["homeRowNames"] as? [String: Any])?[Self.watchlist] as? String }
+            set {
+                var names = fields["homeRowNames"] as? [String: Any] ?? [:]
+                names[Self.watchlist] = newValue
+                fields["homeRowNames"] = names.isEmpty ? nil : names
+            }
+        }
+
+        func encoded() throws -> Data? {
+            fields.isEmpty ? nil : try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        }
     }
 }

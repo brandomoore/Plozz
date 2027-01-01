@@ -14,12 +14,13 @@ public extension HomeLibraryVisibilityStoring {
 }
 
 public final class HomeLibraryVisibilityStore: HomeLibraryVisibilityStoring, @unchecked Sendable {
+    static let storageKey = "com.plozz.homeLibraryVisibility"
     private let defaults: UserDefaults
     private let key: String
 
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
-        self.key = SettingsKey.scoped("com.plozz.homeLibraryVisibility", namespace: namespace)
+        self.key = SettingsKey.scoped(Self.storageKey, namespace: namespace)
     }
 
     public func load() -> HomeLibraryVisibility {

@@ -41,6 +41,12 @@ choose which tabs appear **inside** your libraries and in what order.
 Resetting app navigation restores shortcut order and visibility but
 keeps custom names. Library tabs reset separately.
 
+With [iCloud Sync](sync-and-recovery.md) on, each profile shares shortcut
+order, visibility and names between devices of the same kind. iPhone and
+iPad have separate layouts. Apple TVs also share the navigation style.
+The Watchlist name stays the same on Home, in navigation and on its page
+within each device family.
+
 ### Library tabs
 
 - **Apple TV:** Open **Settings → Screens & Navigation → Libraries →

@@ -6,7 +6,54 @@ final class ProfileSettingsTransferTests: XCTestCase {
         let suite = "ProfileSettingsTransferTests.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: suite)!
         d.removePersistentDomain(forName: suite)
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         return d
+    }
+
+    func testCloudNavigationAndWatchlistTitleFollowFamilyWhileOtherHomeRowsFollowProfile() throws {
+        let phone = makeDefaults()
+        let pad = makeDefaults()
+        let peer = makeDefaults()
+        func capture(_ source: UserDefaults, _ device: ClientDevice) -> [String: Data] {
+            var result: [String: Data] = [:]
+            ProfileSettingsTransfer.captureCloud(profileID: "viewer", namespace: nil, defaults: source,
+                                                 device: device, fallback: [:], into: &result)
+            return result
+        }
+        let layout = NavigationLibraryLayout(order: ["server:movies", NavigationLibraryLayout.homeKey],
+                                             hiddenKeys: ["one", "two"], shownKeys: ["three", "four"])
+        NavigationLibraryLayoutStore(defaults: phone).save(layout)
+        var home = HomeLibraryVisibility.default
+        home.setHomeRowName("Phone queue", for: .global(.watchlist))
+        home.setHomeRowName("Next", for: .global(.upcoming))
+        HomeLibraryVisibilityStore(defaults: phone).save(home)
+        let padHome = HomeLibraryVisibilityStore(defaults: pad)
+        var tablet = HomeLibraryVisibility.default
+        tablet.setHomeRowName("Tablet queue", for: .global(.watchlist))
+        padHome.save(tablet)
+        let records = capture(phone, .iPhone)
+        for (name, data) in records {
+            let key = try XCTUnwrap(SyncRecordKey.parse(name))
+            XCTAssertTrue(ProfileSettingsTransfer.applyCloud(key, value: data, namespace: nil, defaults: peer, device: .iPhone))
+            XCTAssertEqual(ProfileSettingsTransfer.applyCloud(key, value: data, namespace: nil, defaults: pad, device: .iPad),
+                           key.deviceFamily == nil)
+        }
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: peer).load(), layout)
+        XCTAssertEqual(HomeLibraryVisibilityStore(defaults: peer).load(), home)
+        XCTAssertEqual(capture(peer, .iPhone), records)
+        XCTAssertEqual(NavigationLibraryLayoutStore(defaults: pad).load(), .default)
+        XCTAssertEqual(padHome.load().homeRowName(for: .global(.watchlist)), "Tablet queue")
+        XCTAssertEqual(padHome.load().homeRowName(for: .global(.upcoming)), "Next")
+
+        let shared = try XCTUnwrap(records.keys.compactMap(SyncRecordKey.parse).first { $0.deviceFamily == nil })
+        XCTAssertTrue(ProfileSettingsTransfer.applyCloud(shared, value: nil, namespace: nil, defaults: peer, device: .iPhone))
+        XCTAssertEqual(HomeLibraryVisibilityStore(defaults: peer).load().homeRowName(for: .global(.watchlist)), "Phone queue")
+        XCTAssertNil(capture(peer, .iPhone)[shared.recordName])
+        let title = try XCTUnwrap(records.keys.compactMap(SyncRecordKey.parse).first { $0.subkey == "watchlistName" })
+        XCTAssertTrue(ProfileSettingsTransfer.applyCloud(title, value: nil, namespace: nil, defaults: peer, device: .iPhone))
+        XCTAssertEqual(HomeLibraryVisibilityStore(defaults: peer).load(), .default)
+        XCTAssertFalse(ProfileSettingsTransfer.applyCloud(title, value: nil, namespace: nil, defaults: pad, device: .iPad))
+        XCTAssertEqual(padHome.load().homeRowName(for: .global(.watchlist)), "Tablet queue")
     }
 
     func testCaptureThenApplyRoundTripsAcrossStores() {
@@ -20,7 +67,7 @@ final class ProfileSettingsTransferTests: XCTestCase {
         let entries = ProfileSettingsTransfer.capture(namespace: nil, defaults: source)
         XCTAssertNotNil(entries["com.plozz.playbackSettings"])
         XCTAssertNotNil(entries["musicLyricsEnabled"])
-        XCTAssertNil(entries["navigationStyle"], "device-local settings must not be captured")
+        XCTAssertNil(entries["navigationStyle"], "One-time setup is not scoped to a device family")
         XCTAssertNil(entries["preventsAccidentalExit"], "tvOS-only settings must not be captured")
         XCTAssertNil(entries["detailZoomEnabled"], "Retired preferences must not be captured.")
 
