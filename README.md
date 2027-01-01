@@ -23,12 +23,12 @@
 
 ### Mac beta
 
-macOS 15 or later · [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/082/Plozz-AppleSilicon.dmg) · [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/082/Plozz-Intel.dmg) · [TestFlight](https://testflight.apple.com/join/EKfReNMu)
+macOS 15 or later · [Apple silicon DMG](https://github.com/brandomoore/Plozz/releases/download/release/082.7/Plozz-AppleSilicon.dmg) · [Intel DMG](https://github.com/brandomoore/Plozz/releases/download/release/082.7/Plozz-Intel.dmg) · [TestFlight](https://testflight.apple.com/join/EKfReNMu)
 
 <details>
 <summary>Which Mac download should I use?</summary>
 
-Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose Apple silicon or TestFlight. For an Intel **Processor**, choose Intel. [Check the download](https://github.com/brandomoore/Plozz/releases/tag/release/082), open the DMG and drag Plozz into Applications.
+Open the Apple menu and choose **About This Mac**. If you see **Chip**, choose Apple silicon or TestFlight. For an Intel **Processor**, choose Intel. [Check the download](https://github.com/brandomoore/Plozz/releases/tag/release/082.7), open the DMG and drag Plozz into Applications.
 
 Both DMGs are signed and notarized. Turn on **iCloud Sync** to restore profiles, settings, Watchlist and supported sign-ins from your other Plozz devices. You may need to reconnect unsynced accounts. Some third-party integrations are unavailable in direct downloads.
 

@@ -5,28 +5,36 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Plozz</title>
         <sparkle:bundleIdentifier>com.thatcube.Plozz.Direct</sparkle:bundleIdentifier>
         <item>
-            <title>2026.12.20</title>
-            <pubDate>Mon, 21 Dec 2026 23:33:24 -0500</pubDate>
-            <sparkle:version>80.2</sparkle:version>
-            <sparkle:shortVersionString>2026.12.20</sparkle:shortVersionString>
+            <title>2026.12.27</title>
+            <pubDate>Fri, 01 Jan 2027 12:49:11 -0500</pubDate>
+            <sparkle:version>82.7</sparkle:version>
+            <sparkle:shortVersionString>2026.12.27</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="plain-text"><![CDATA[Plozz 2026.12.21 (80.2)
+            <description sparkle:format="plain-text"><![CDATA[Plozz 2027.1.1 (82.7)
 
 New
-• Turn on iCloud Sync to bring over profiles, settings, Watchlist and supported sign-ins from your other Plozz devices.
+• Choose how Dolby Vision Profile 7 plays, or try optional HDR10+ to Dolby Vision conversion.
+• Local trailers can keep playing as you open a title’s details.
+• Refresh server metadata and artwork without rebuilding your library.
 
 Updated
-• The Mac app is now named Plozz.
-• Each copy of Plozz keeps its sign-ins separate. You may need to reconnect accounts that weren’t synced to iCloud.
+• Home uses far less CPU and battery while idling after rows finish loading.
+• Network shares scan much faster when nothing has changed.
+• Live TV imports and searches large channel lists faster without stalling the screen.
+• Title detail pages open with coordinated artwork and layout matching iPhone and Apple TV.
+• Media server sessions now identify your Mac.
 
 Fixed
-• Repeated Keychain password prompts and a misleading provider error at startup.
+• Hidden Home loading placeholders no longer keep animating in the background after rows load.
+• Shared Plex servers no longer block Watchlist access, and unavailable multi-version copies are skipped cleanly.
+• Shows with regular episode watch history no longer keep an unwatched corner badge.
+• Animated subtitles restore repeated signs after seeks and stay crisp on static lines.
 ]]></description>
-            <enclosure url="https://github.com/brandomoore/Plozz/releases/download/release/080.2/Plozz-AppleSilicon.dmg" length="91968356" type="application/octet-stream" sparkle:edSignature="Zj2U05fJnBQWF9KWBSLNVDIeSmRVDniAy7RyxJtIn6G2ulHKKifUYgT/Kpa+qf8FPi1BLbAl5IyJy6tLANpdAQ=="></enclosure>
+            <enclosure url="https://github.com/brandomoore/Plozz/releases/download/release/082.7/Plozz-AppleSilicon.dmg" length="87876213" type="application/octet-stream" sparkle:edSignature="kE1hdT2SGvkoWk4t3jCK6r+N23UIgs1P3i7nauRdww90Oyn1spixHg+Z6n/HVU8cAPhWVshAi15TR7oJg5GwAQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: A7wT6iMGBaYtuifKkS0qu5h0J/nISKSOckGJKdOJMvPnGfDICmFad5UaV6m1xtCbUyq2FPeTwCIAm9rzrcKzAw==
-length: 1715
+edSignature: tx4L/Vj9urqG8wJWM3FgdyL6nF9sqx9lGgP5fY0PJ2FfCO8Klm0yoI31kUP1FU+0Z6q/06xzCnH3oSwPw7IwBQ==
+length: 2353
 -->
