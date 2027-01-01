@@ -1017,7 +1017,7 @@ struct CatalogReadQueries {
             SELECT r.key, (
                 SELECT COALESCE(a.movie_group_key, a.movie_key)
                 FROM assets a
-                WHERE a.movie_key=r.key
+                WHERE a.library='movies' AND a.kind='movie' AND a.movie_key=r.key
                 LIMIT 1
             )
             FROM requested r;
@@ -1287,27 +1287,40 @@ struct CatalogReadQueries {
         return best?.rel
     }
 
-    func canonicalItemID(_ id: String) -> String {  // l10n:content — SQL query text embedded in the function body, not user-facing prose
-        guard db != nil else { return id }
-        if let key = ShareCatalogID.movieKey(forMovieID: id) {
-            return ShareCatalogID.movie(resolvedMovieGroupKey(key))
+    func canonicalItemID(_ id: String) -> String {
+        canonicalItemIDs([id])[id] ?? id
+    }
+
+    func canonicalItemIDs(_ ids: [String]) -> [String: String] {
+        let movies = resolvedMovieGroupKeys(ids.compactMap(ShareCatalogID.movieKey(forMovieID:)))
+        var result: [String: String] = [:]
+        for (key, group) in movies { result[ShareCatalogID.movie(key)] = ShareCatalogID.movie(group) }
+        let paths = ids.compactMap(ShareCatalogID.relPath(forFileID:))
+        forEachQueryBatch(paths) { batch in
+            let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
+            query("""
+            SELECT rel_path, COALESCE(movie_group_key, movie_key) FROM assets
+            WHERE kind='movie' AND rel_path IN (\(placeholders));
+            """, bind: { stmt in
+                for (offset, path) in batch.enumerated() { self.bindText(stmt, Int32(offset + 1), path) }
+            }) { stmt in
+                guard let path = self.columnText(stmt, 0), let group = self.columnText(stmt, 1) else { return }
+                result[ShareCatalogID.file(path)] = ShareCatalogID.movie(group)
+            }
         }
-        guard let rel = ShareCatalogID.relPath(forFileID: id) else { return id }
-        var key: String?
-        query("SELECT COALESCE(movie_group_key, movie_key) FROM assets WHERE rel_path=? AND kind='movie';",
-              bind: { self.bindText($0, 1, rel) }) { stmt in key = self.columnText(stmt, 0) }
-        if let key { return ShareCatalogID.movie(key) }
-        if let group = movieAliasGroup(for: id) { return ShareCatalogID.movie(group) }
-        return id
+        let missing = paths.map(ShareCatalogID.file).filter { result[$0] == nil }
+        for (id, group) in movieAliasGroups(for: missing) { result[id] = ShareCatalogID.movie(group) }
+        return result
     }
 
     func watchStateAliases(for itemIDs: [String]) -> [String: String] {
         guard db != nil, !itemIDs.isEmpty else { return [:] }
 
+        let resolved = canonicalItemIDs(itemIDs)
         var aliases: [String: String] = [:]
         var canonicalByGroup: [String: String] = [:]
         for id in itemIDs {
-            let canonical = canonicalItemID(id)
+            let canonical = resolved[id] ?? id
             aliases[id] = canonical
             aliases[canonical] = canonical
             if let group = ShareCatalogID.movieKey(forMovieID: canonical) {
@@ -1315,20 +1328,18 @@ struct CatalogReadQueries {
             }
         }
 
-        let groups = Array(canonicalByGroup.keys)
-        guard !groups.isEmpty else { return aliases }
-        let placeholders = Array(repeating: "?", count: groups.count).joined(separator: ",")
-        query("SELECT alias_id, group_key FROM movie_alias WHERE group_key IN (\(placeholders));",
-              bind: { stmt in
-                  for (offset, group) in groups.enumerated() {
-                      self.bindText(stmt, Int32(offset + 1), group)
-                  }
-              }) { stmt in
-            guard let alias = self.columnText(stmt, 0),
-                  let group = self.columnText(stmt, 1),
-                  let canonical = canonicalByGroup[group] else { return }
-            let storedID = alias.hasPrefix("f:") ? alias : ShareCatalogID.movie(alias)
-            aliases[storedID] = canonical
+        forEachQueryBatch(Array(canonicalByGroup.keys)) { groups in
+            let placeholders = Array(repeating: "?", count: groups.count).joined(separator: ",")
+            query("SELECT alias_id, group_key FROM movie_alias WHERE group_key IN (\(placeholders));",
+                  bind: { stmt in
+                      for (offset, group) in groups.enumerated() { self.bindText(stmt, Int32(offset + 1), group) }
+                  }) { stmt in
+                guard let alias = self.columnText(stmt, 0),
+                      let group = self.columnText(stmt, 1),
+                      let canonical = canonicalByGroup[group] else { return }
+                let storedID = alias.hasPrefix("f:") ? alias : ShareCatalogID.movie(alias)
+                aliases[storedID] = canonical
+            }
         }
         return aliases
     }
@@ -1343,33 +1354,8 @@ struct CatalogReadQueries {
 
     /// Saved Continue Watching entries, deep links and queued writes can still refer to a
     /// movie’s key from before adjacent years were grouped.
-    func resolvedMovieGroupKey(_ key: String) -> String {  // l10n:content — SQL query text embedded in the function body, not user-facing prose
-        guard db != nil else { return key }
-        var resolved: String?
-        query("""
-        SELECT COALESCE(movie_group_key, movie_key) FROM assets
-        WHERE library='movies' AND kind='movie' AND movie_key=? LIMIT 1;
-        """, bind: { self.bindText($0, 1, key) }) { stmt in
-            resolved = self.columnText(stmt, 0)
-        }
-        if let resolved { return resolved }
-        query("""
-        SELECT movie_group_key FROM assets
-        WHERE library='movies' AND kind='movie' AND movie_group_key=? LIMIT 1;
-        """, bind: { self.bindText($0, 1, key) }) { stmt in
-            resolved = self.columnText(stmt, 0)
-        }
-        if let resolved { return resolved }
-        return movieAliasGroup(for: key) ?? key
-    }
-
-    private func movieAliasGroup(for aliasID: String) -> String? {  // l10n:content — SQL query text embedded in the function body, not user-facing prose
-        var group: String?
-        query("SELECT group_key FROM movie_alias WHERE alias_id=? LIMIT 1;",
-              bind: { self.bindText($0, 1, aliasID) }) { stmt in
-            group = self.columnText(stmt, 0)
-        }
-        return group
+    func resolvedMovieGroupKey(_ key: String) -> String {
+        resolvedMovieGroupKeys([key])[key] ?? key
     }
 
     private static func movieVersion(relPath: String, basename: String, size: Int64) -> MediaVersion {

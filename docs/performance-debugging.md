@@ -158,7 +158,10 @@ adds serial parser work per directory on the simulator only. On an M1 Max
 this approximated the first-gen 4K's scan rate during remote navigation,
 not its GPU, memory limits or remote latency. Use `--work-ms 0` for the
 unthrottled comparison. Recheck listings/s before comparing changes.
-`firstFrameMS` samples layer motion, not HDMI presentation.
+`firstFrameMS` samples layer motion, not HDMI presentation. On the same
+Showcase route, scanning p95 was 47 ms on the calibrated simulator versus
+82 ms on the first-gen TV (20 transitions each). Use the simulator to spot
+regressions, not to certify a hardware latency budget.
 
 On an idle, leased TV, install the [optimized host and runner](physical-device-checks.md#frame-by-frame-subtitles).
 Use the same hardware UDID for `PLOZZ_HOME_DEVICE_ID` and `PLOZZ_HOME_ROWS_FIRST`,

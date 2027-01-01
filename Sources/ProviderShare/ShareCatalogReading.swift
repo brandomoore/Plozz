@@ -54,6 +54,8 @@ public protocol ShareCatalogReading: Sendable {
     func defaultMovieRelPath(forKey key: String) async -> String?
 
     func canonicalItemID(_ id: String) async -> String
+    /// Missing keys keep their original item ID.
+    func canonicalItemIDs(_ ids: [String]) async -> [String: String]
 
     func watchStateAliases(for itemIDs: [String]) async -> [String: String]
 
@@ -74,6 +76,12 @@ public protocol ShareCatalogReading: Sendable {
 extension ShareCatalogStore: ShareCatalogReading {}
 
 public extension ShareCatalogReading {
+    func canonicalItemIDs(_ ids: [String]) async -> [String: String] {
+        var result: [String: String] = [:]
+        for id in ids { result[id] = await canonicalItemID(id) }
+        return result
+    }
+
     func populatedLibraries() async -> Set<CatalogLibrary> {
         let counts = await libraryCounts()
         var result = Set<CatalogLibrary>()

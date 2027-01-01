@@ -65,9 +65,7 @@ struct ShareWatchStateService: Sendable {
     }
 
     private func record(for itemID: String) async -> ShareWatchStore.Record? {
-        let records = await records(for: [itemID])
-        let canonicalID = await watchItemID(for: itemID)
-        return records[canonicalID]
+        await records(for: [itemID])[itemID]
     }
 
     func stamp(_ items: [MediaItem]) async -> [MediaItem] {
@@ -79,26 +77,12 @@ struct ShareWatchStateService: Sendable {
             }
         }
         let records = await records(for: playableIDs)
-        let catalog: (any ShareCatalogReading)?
-        if usesCatalogClassification {
-            catalog = await self.catalog()
-        } else {
-            catalog = nil
-        }
-        var stamped: [MediaItem] = []
-        stamped.reserveCapacity(items.count)
-        for item in items {
+        let stamped = items.map { item in
             switch item.kind {
             case .folder, .collection, .series, .season:
-                stamped.append(item)
+                return item
             default:
-                let canonical: String
-                if let catalog {
-                    canonical = await watchItemID(for: item.id, catalog: catalog)
-                } else {
-                    canonical = item.id
-                }
-                stamped.append(Self.stamped(item, with: records[canonical]))
+                return Self.stamped(item, with: records[item.id])
             }
         }
         let result = await stampContainers(stamped)
@@ -266,7 +250,9 @@ struct ShareWatchStateService: Sendable {
     }
 
     private func canonicalRecords(_ snapshot: [String: ShareWatchStore.Record]) async -> [String: ShareWatchStore.Record] {
+        guard !snapshot.isEmpty else { return [:] }
         let catalog = await self.catalog()
+        let canonicalIDs = usesCatalogClassification ? await catalog.canonicalItemIDs(Array(snapshot.keys)) : [:]
         var result: [String: ShareWatchStore.Record] = [:]
         for (id, record) in snapshot {
             if usesCatalogClassification,
@@ -275,7 +261,7 @@ struct ShareWatchStateService: Sendable {
             }
             let canonical: String
             if usesCatalogClassification {
-                canonical = await catalog.canonicalItemID(id)
+                canonical = canonicalIDs[id] ?? id
             } else if let key = ShareCatalogID.movieKey(forMovieID: id),
                       let relPath = await catalog.defaultMovieRelPath(forKey: key) {
                 canonical = ShareCatalogID.file(relPath)
@@ -321,7 +307,9 @@ struct ShareWatchStateService: Sendable {
             if let existing = result[canonicalID], existing.updatedAt >= record.updatedAt { continue }
             result[canonicalID] = record
         }
-        return result
+        var requested: [String: ShareWatchStore.Record] = [:]
+        for id in itemIDs { requested[id] = result[aliases[id] ?? id] }
+        return requested
     }
 
     // MARK: Writes
@@ -390,15 +378,7 @@ struct ShareWatchStateService: Sendable {
 
     private func watchItemID(for itemID: String) async -> String {
         guard usesCatalogClassification else { return itemID }
-        let catalog = await self.catalog()
-        return await watchItemID(for: itemID, catalog: catalog)
-    }
-
-    private func watchItemID(
-        for itemID: String,
-        catalog: any ShareCatalogReading
-    ) async -> String {
         if ShareExtraDiscoveryPolicy.isRecognizedExtraItemID(itemID) { return itemID }
-        return await catalog.canonicalItemID(itemID)
+        return await catalog().canonicalItemID(itemID)
     }
 }

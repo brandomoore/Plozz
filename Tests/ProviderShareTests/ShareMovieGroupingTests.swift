@@ -281,6 +281,12 @@ final class ShareMovieGroupingTests: XCTestCase {
         XCTAssertEqual(Set(aliases.values), [heat.id])
         XCTAssertTrue(aliases.keys.contains { $0.contains("Heat (1995) 2160p") })
         XCTAssertFalse(aliases.keys.contains { $0.contains("Dune") })
+        let oldFile = ShareCatalogID.file("Movies/Heat (1995)/Heat (1995) 1080p.mkv")
+        let missing = (0..<1_001).map { "f:Unknown-\($0).mkv" }
+        let resolved = await store.canonicalItemIDs(missing + [oldFile, heat.id, oldFile])
+        XCTAssertEqual(resolved[oldFile], heat.id)
+        XCTAssertEqual(resolved[heat.id], heat.id)
+        XCTAssertTrue(missing.allSatisfy { resolved[$0] == nil || resolved[$0] == $0 })
     }
 
     /// A stale identity index can still refer to a movie by its `f:<path>` file ID.

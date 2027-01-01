@@ -2717,6 +2717,10 @@ actor ShareCatalogStore {
         await withCatalogRead(unavailable: id) { readQueries.canonicalItemID(id) }
     }
 
+    func canonicalItemIDs(_ ids: [String]) async -> [String: String] {
+        await withCatalogRead(unavailable: [:]) { readQueries.canonicalItemIDs(ids) }
+    }
+
     func watchStateAliases(for itemIDs: [String]) async -> [String: String] {
         await withCatalogRead(unavailable: [:]) {
             readQueries.watchStateAliases(for: itemIDs)
