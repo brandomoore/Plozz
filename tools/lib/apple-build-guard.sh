@@ -291,6 +291,7 @@ validate_cache_container() {
     "/"|"$BUILD_GUARD_HOME"|"$BUILD_GUARD_HOME/Library"|"$BUILD_GUARD_HOME/Library/Caches"|\
     "$BUILD_GUARD_HOME/Library/Developer"|"$BUILD_GUARD_HOME/Library/Developer/Xcode"|\
     "$BUILD_GUARD_HOME/Library/Developer/XcodeBuildMCP"|"$BUILD_GUARD_HOME/Development"|\
+    "$BUILD_GUARD_HOME/.t3"|"$BUILD_GUARD_HOME/.t3/worktrees"|\
     "$BUILD_GUARD_HOME/Library/Caches/org.swift.swiftpm"|"$BUILD_GUARD_HOME/Library/Caches/org.swift.swiftpm/"*)
       build_guard_log "Refusing unsafe cache container: $path"
       return 1
@@ -327,6 +328,7 @@ guard_cache_path_for_delete() {
     "$BUILD_GUARD_HOME/Library/Developer/XcodeBuildMCP"|\
     "$BUILD_GUARD_HOME/Library/Developer/XcodeBuildMCP/workspaces"|\
     "$BUILD_GUARD_HOME/Development"|\
+    "$BUILD_GUARD_HOME/.t3"|"$BUILD_GUARD_HOME/.t3/worktrees"|\
     "$BUILD_GUARD_HOME/Library/Caches/org.swift.swiftpm"|"$BUILD_GUARD_HOME/Library/Caches/org.swift.swiftpm/"*)
       build_guard_log "Refusing unsafe cache deletion target: $path"
       return 1

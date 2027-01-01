@@ -164,6 +164,7 @@ public struct LiveChannelPlayerView: View {
     @State private var touchBackgroundTapRevision = 0
     @State private var liveSubtitleViewport = VideoSubtitleViewport()
     @State private var tracksArePresented = false
+    @State private var routePickerPresented = false
     @State private var autoHideRevision = 0
     @State private var hudInactivity = PlaybackControlsInactivity()
     @State private var focusRevision = 0
@@ -693,6 +694,10 @@ public struct LiveChannelPlayerView: View {
         .animation(isMultiview && !reduceMotion ? MultiviewMotion.animation : nil, value: model == nil)
         #if os(iOS)
         .observePlayerTabletop($tabletop)
+        .onPreferenceChange(PlayerRoutePickerPresented.self) { presented in
+            routePickerPresented = presented
+            if !presented { noteControlNavigation() }
+        }
         .onPreferenceChange(PlayerTabletopLevelActive.self) { active in
             touchGestures.isAdjustingTabletopLevel = active
             if !active { noteControlNavigation() }
@@ -1346,7 +1351,7 @@ public struct LiveChannelPlayerView: View {
     }
 
     private var allowsAutoHide: Bool {
-        guard !autoHideVoiceOver, !switchControl, !tracksArePresented, !guidePresented,
+        guard !autoHideVoiceOver, !switchControl, !tracksArePresented, !routePickerPresented, !guidePresented,
               !touchScrubbing, !touchGestures.isActive, !diagnosticsEnabled,
               let phase = model?.phase, phase == .playing || phase == .paused else { return false }
         let mode = playbackSettingsModel?.settings.controlsAutoHide ?? displayTransitionSettings().controlsAutoHide

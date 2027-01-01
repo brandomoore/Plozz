@@ -107,7 +107,7 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
     public func makeUIView(context: Context) -> UIButton {
         let button = PlayerOptionsMenuControl(type: .system)
         button.setImage(UIImage(systemName: kind.symbol,
-                                withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3)), for: .normal)
+                                withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3, scale: .medium)), for: .normal)
         button.tintColor = context.environment.playerControlTint
         button.overrideUserInterfaceStyle = .dark
         button.showsMenuAsPrimaryAction = true
@@ -204,7 +204,8 @@ final class PlayerOptionsMenuControl: UIButton {
 
     override var intrinsicContentSize: CGSize {
         let size = super.intrinsicContentSize
-        return CGSize(width: max(44, size.width), height: max(44, size.height))
+        let minimum = PlayerTouchLayout.utilityDiameter
+        return CGSize(width: max(minimum, size.width), height: max(minimum, size.height))
     }
 
     let presentationOwner = UUID()

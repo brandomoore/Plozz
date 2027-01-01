@@ -167,7 +167,7 @@ private struct PlayerUtilityTile: ViewModifier {
             content.frame(width: 64, height: 54)
                 .tabletopSurface(nativeGlass: nativeGlass)
         } else {
-            content.frame(width: 44, height: 44)
+            content.frame(width: PlayerTouchLayout.utilityDiameter, height: PlayerTouchLayout.utilityDiameter)
         }
     }
 }

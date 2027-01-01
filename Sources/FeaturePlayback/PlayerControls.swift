@@ -87,11 +87,11 @@ private struct CinemaTransportButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(PlayerTouchLayout.actionFont)
             .foregroundStyle(foreground)
             .fixedSize()
             .padding(.horizontal, 10)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: PlayerTouchLayout.utilityDiameter, minHeight: PlayerTouchLayout.utilityDiameter)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.6 : 1)
     }

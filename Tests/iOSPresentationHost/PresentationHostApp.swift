@@ -156,6 +156,7 @@ struct PresentationHostApp: App {
             ? DownloadsInteractionFixture() : nil
         if ProcessInfo.processInfo.arguments.contains("--rotation-player-fixture")
             || ProcessInfo.processInfo.arguments.contains("--live-presentation-row")
+            || ProcessInfo.processInfo.arguments.contains("--airplay")
             || ProcessInfo.processInfo.arguments.contains("--playback-settings-fixture") {
             let delay = ProcessInfo.processInfo.environment["PLOZZ_TEST_CONTROLS_DELAY"].flatMap(Double.init)
             UserDefaults.standard.set(delay, forKey: PlaybackControlsDelay.storageKey)

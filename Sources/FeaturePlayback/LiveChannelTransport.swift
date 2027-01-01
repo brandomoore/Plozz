@@ -374,9 +374,8 @@ struct LiveChannelOverlay: View {
             Button(action: onClose) {
                 Label("Close", systemImage: "xmark")
                     .labelStyle(.iconOnly)
-                    .font(.body.weight(.semibold))
             }
-            .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
+            .playerUtilityButton()
             .accessibilityIdentifier("live-channel-close")
             .focused($focus, equals: .close)
             .reportSubtitleControlsFrame(
@@ -518,8 +517,7 @@ struct LiveChannelOverlay: View {
         if isCompactWidth || tabletop {
             button
                 .labelStyle(.iconOnly)
-                .font(.headline)
-                .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
+                .playerUtilityButton()
         } else {
             button
                 .lineLimit(1)
@@ -1698,9 +1696,8 @@ extension LiveChannelOverlay {
         Button(action: action) {
             Label { Text(title) } icon: { Image(systemName: systemImage) }
                 .labelStyle(.iconOnly)
-                .font(.title3)
         }
-        .buttonStyle(PlayerGlassCircleButtonStyle(diameter: 44))
+        .playerUtilityButton()
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
