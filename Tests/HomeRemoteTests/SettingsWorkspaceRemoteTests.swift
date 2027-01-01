@@ -3,6 +3,36 @@ import Vision
 
 @MainActor
 final class SettingsWorkspaceRemoteTests: XCTestCase {
+    func testSonosIndicatorsAreSeparateOptIns() throws {
+        #if targetEnvironment(simulator)
+        let app = try launchSettings(syncEnabled: false)
+        defer { app.terminate() }
+        let category = section("experimental", in: app)
+        try focus(category, in: app)
+        XCUIRemote.shared.press(.select)
+        let volume = app.switches["sonos-volume"]
+        let format = app.switches["sonos-format"]
+        XCTAssertTrue(volume.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(volume.value as? String, "0")
+        XCTAssertEqual(format.value as? String, "0")
+        capture("sonos-defaults", in: app)
+        try focus(volume, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertEqual(volume.value as? String, "1")
+        XCTAssertEqual(format.value as? String, "0")
+        XCUIRemote.shared.press(.select)
+        try focus(format, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertEqual(volume.value as? String, "0")
+        XCTAssertEqual(format.value as? String, "1")
+        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
+        waitForCategoryFocus("experimental", in: app)
+        #else
+        throw XCTSkip("Simulator-only Settings review.")
+        #endif
+    }
+
     func testSettingsFirstEntryPrefersContentAndBackRestoresSource() throws {
         #if targetEnvironment(simulator)
         for style in ["tabBar", "rail", "sidebar"] {
@@ -3777,7 +3807,10 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if !syncEnabled { app.launchArguments += ["-com.plozz.syncSetup.enabled", "NO"] }
         app.launch()
-        let declineDiagnostics = app.buttons["diagnostics-consent-decline"]
+        let declineDiagnostics = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ OR (identifier == %@ AND label == %@)",
+            "diagnostics-consent-decline", "diagnostics-consent-card", "No Thanks"
+        )).firstMatch
         if declineDiagnostics.waitForExistence(timeout: 2) {
             try focus(declineDiagnostics, in: app)
             XCUIRemote.shared.press(.select)

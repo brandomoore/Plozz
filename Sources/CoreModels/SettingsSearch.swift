@@ -62,7 +62,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
     case downloads, profiles, sync, metadata, diagnostics, trackers, liveTVSources
     case playerTabs, playbackAdvanced, streamingAdvanced, metadataDiagnostics, detailRatingSources
     case liveTVGuide, liveTVVisibility, profileAppearance, profileSettings, accountLibraries, seerr
-    case releaseNotes, publicMetaDB
+    case releaseNotes, publicMetaDB, experimental
     case trakt, simkl, wetrakr, anilist, myanimelist, lastfm
     case mdbList = "mdblist"
 
@@ -141,6 +141,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .liveSubtitleStyle: ["Subtitles", "Live TV", "Customize subtitle style"]
         case .musicPlayer: ["Screens & Navigation", "Music player"]
         case .topShelf: ["Top Shelf"]
+        case .experimental: ["Experimental"]
         case .downloads: ["Downloads"]
         case .profiles: ["Profiles"]
         case .sync: ["iCloud Sync"]
@@ -187,12 +188,13 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .trackers, .publicMetaDB, .trakt, .simkl, .wetrakr, .mdbList, .anilist, .myanimelist, .lastfm: "link"
         case .seerr: "sparkles.tv"
         case .releaseNotes: "doc.text"
+        case .experimental: "flask"
         }
     }
 
     public var requiresAdultProfile: Bool {
         switch self {
-        case .downloads, .profiles, .sync, .metadata, .metadataDiagnostics, .topShelf, .seerr, .searchScreen, .mdbList: true
+        case .downloads, .profiles, .sync, .metadata, .metadataDiagnostics, .topShelf, .seerr, .searchScreen, .mdbList, .experimental: true
         default: false
         }
     }
@@ -204,7 +206,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
     public var platform: SettingsSearchEntry.Platform? {
         switch self {
         case .downloads, .streamingAdvanced, .detailRatingSources: .mobile
-        case .topShelf, .lastfm: .television
+        case .topShelf, .lastfm, .experimental: .television
         default: nil
         }
     }

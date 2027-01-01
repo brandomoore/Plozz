@@ -68,6 +68,7 @@ public enum SettingsRoute: Hashable {
     case parentalPINSetup
     case parentalPIN
     case topShelf
+    case experimental
     case servers
     case myLibraries
     case appearance
@@ -126,7 +127,7 @@ extension SettingsRoute {
             guard let entry = SettingsSearchCatalog.entry(id: id) else { return .allowed }
             if entry.requiresAdultProfile { return .adultProfile }
             return entry.page.requiresParentalAuthorization && isParentalSealed ? .parentalPIN : .allowed
-        case .profile, .servers, .server, .parentalPIN, .topShelf, .searchScreen,
+        case .profile, .servers, .server, .parentalPIN, .topShelf, .experimental, .searchScreen,
              .metadata, .metadataDiagnostics, .seerr, .seerUserPicker,
              .syncSetup, .syncTroubleshooting:
             return .adultProfile

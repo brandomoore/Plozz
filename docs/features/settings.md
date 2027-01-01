@@ -10,6 +10,7 @@ your own [profile](profiles.md), everyone’s settings or just this device.
 - `settings-profile` Personalize Home, navigation, appearance and playback.
 - `settings-connections` Manage sources, trackers and Seerr for the current profile.
 - `settings-household` Manage profiles, [parental controls](profiles.md#kids-and-parental-controls) and shared preferences.
+- `settings-sonos` Choose which speaker indicators appear on this Apple TV.
 
 ## How to get to it (user POV)
 
@@ -21,6 +22,13 @@ your own [profile](profiles.md), everyone’s settings or just this device.
 Use **Search settings** to find an option. Open a result to reveal the
 control or see what you need to set up first. Go back to try another result
 without typing the search again.
+
+### Sonos
+
+On an adult profile, open **Experimental → Sonos**, enter the soundbar’s
+local IPv4 address and choose **Connect**. **Show volume and mute** and
+**Show audio format** are independent and off by default. They apply to
+adult profiles on this Apple TV only. **Remove speaker** resets both.
 
 ### Language
 
@@ -44,6 +52,10 @@ rule. Its category should expand and reveal the control without editing it.
 For **Language**, change the app language. Reopen Settings and check
 the translated controls. Audio and subtitle choices should be unchanged.
 Restore the previous language.
+
+With a Sonos soundbar connected, play a movie with both switches off.
+Changing the volume should show no Plozz indicator. Enable just one
+switch and repeat, then try the other. Check [what appears](video-player.md#sonos).
 
 ## Gotchas
 

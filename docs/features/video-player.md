@@ -116,6 +116,14 @@ In **Settings → Playback**, choose when to skip automatically, show
 **Up Next** or autoplay episodes and playlist items. Playlist order takes
 priority over episode order. Hiding a tab doesn't change playback.
 
+### Sonos
+
+With [Sonos indicators](settings.md#sonos) enabled, start an on-demand
+video in Plozz on Apple TV. The audio format shows what the speaker
+receives, not the selected track. An unknown signal stays hidden.
+Change the volume, mute and unmute. Volume zero and **Muted** are
+different. Plozz reads the speaker without changing its settings.
+
 ## Driving it with Plozz
 
 Preconditions: Use a muted [test profile](README.md#live-test-setup), a

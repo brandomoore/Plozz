@@ -2760,6 +2760,7 @@ public final class AppState {
             return false
         }
         profileFlow.clearSetupAfterReset(for: resetProfileIDs)
+        SonosIndicatorSettings.shared.indicators = SonosIndicators()
         resetLiveTVPortableSync()
         appAdmission.resetForDebugging()
         var recents = lastServerStore

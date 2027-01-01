@@ -1460,6 +1460,13 @@
         "library-covers"
       ]
     },
+    "Sources/FeatureSettings/ExperimentalSettingsView.swift|ExperimentalSettingsView|body|Button|\"Connect\"": {
+      "count": 1,
+      "reason": "Connect verifies the address entered on the speaker setup row.",
+      "covered_by": [
+        "sonos-speaker"
+      ]
+    },
     "Sources/FeatureSettings/LibraryPresentationSettingsView.swift|LibraryDisplaySettingsView|rowEditor|Button|\"Reset\"": {
       "count": 1,
       "reason": "Reset applies to the selected library’s Recommended rows.",

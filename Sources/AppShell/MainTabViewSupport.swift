@@ -657,6 +657,7 @@ extension View {
         }) { request in
             PlayerPresentation(
                 request: request,
+                adultProfileID: isKids ? nil : subtitleProfileID,
                 playPreviews: { session, prepared, isCurrent in
                     let settings = playbackSettingsModel.settings
                     guard settings.cinemaPreviews.isEnabled else { return }

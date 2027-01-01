@@ -11,6 +11,9 @@ See the [Settings journey](../../docs/features/settings.md),
 [copy and placement](../../docs/swiftui-guidelines.md#settings-copy-and-placement)
 and [TV workspace checks](../../.github/skills/plozz-verification/tv.md#settings).
 
+Experimental [Sonos indicators](../../docs/features/settings.md#sonos) are
+local to the Apple TV. Connecting a speaker does not enable either indicator.
+
 ### Libraries
 
 Resolve the authorized server user before showing cached library names.

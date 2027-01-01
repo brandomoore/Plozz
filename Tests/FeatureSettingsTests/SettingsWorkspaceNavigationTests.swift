@@ -282,7 +282,8 @@ final class SettingsWorkspaceNavigationTests: XCTestCase {
 
     func testHouseholdRoutesRemainUnavailableToKidsEvenAfterUnlock() {
         let routes: [SettingsRoute] = [
-            .servers, .server(key: "server"), .profile, .parentalPIN, .topShelf,
+            .servers, .server(key: "server"), .profile, .parentalPIN, .topShelf, .experimental,
+            .searchResult("sonos-volume"), .searchResult("sonos-format"),
             .metadata, .metadataDiagnostics, .seerr, .seerUserPicker(profileID: "child"),
             .syncSetup, .syncTroubleshooting, .profileSettings(profileID: "adult"),
             .profileAppearance(profileID: "adult"), .profileLockSetup(profileID: "adult")

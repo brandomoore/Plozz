@@ -36,6 +36,7 @@ struct PlayerPresentation: View {
     let prepareVersion: (PlaybackVersionChoiceModel, MediaItem) async throws -> MediaItem
     let versionAuthorizationScope: [String]
     let playbackSettings: PlaybackSettings
+    let adultProfileID: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.externalPlaybackContext) private var externalContext
     @State private var versionChoice = PlaybackVersionChoiceModel()
@@ -53,6 +54,7 @@ struct PlayerPresentation: View {
 
     init(
         request: PlayRequest,
+        adultProfileID: String? = nil,
         playPreviews: PlayPreviews? = nil,
         make: @escaping (PlayRequest, PlayerViewModel.PrefetchedPlayback?, PlaybackContinuation?) throws -> PlayerViewModel,
         makeFailover: @escaping (_ failedItem: MediaItem, _ tried: Set<String>) -> MediaItem?,
@@ -63,6 +65,7 @@ struct PlayerPresentation: View {
         versionAuthorizationScope: [String],
         playbackSettings: PlaybackSettings = .default
     ) {
+        self.adultProfileID = adultProfileID
         self.playPreviews = playPreviews
         self.make = make
         self.makeFailover = makeFailover
@@ -89,6 +92,18 @@ struct PlayerPresentation: View {
                     themePalette: themePalette,
                     showsLoadingOverlay: false
                 )
+                #if os(tvOS)
+                .overlay {
+                    let settings = SonosIndicatorSettings.shared.indicators
+                    if settings.monitoredSpeaker != nil, viewModel.phase == .ready,
+                       let adultProfileID, let context = externalContext?(),
+                       context.isAuthorized, context.profileID == adultProfileID {
+                        SonosIndicatorsOverlay(settings: settings)
+                            .id(settings)
+                            .id(context.identity)
+                    }
+                }
+                #endif
                 .id(activeRequest.traceID)
             }
         }
