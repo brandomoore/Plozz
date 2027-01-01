@@ -122,7 +122,7 @@ struct PlayerPresentationBackFixture: View {
             if state.provider.nextEpisode != nil {
                 marker("player-back-selected-version", state.selectedVersion ?? "none")
             }
-            if state.provider.marker != nil, let player = state.player {
+            if let player = state.player, state.provider.marker != nil || state.provider.nextEpisode != nil {
                 marker("player-marker-playhead", String(Int(player.controls.currentSeconds)))
                 marker("player-marker-focus", NSCoder.string(for: nativeFocusFrame))
                 marker("player-marker-deadline", player.controls.autoSkipAtSeconds.map { String(Int(ceil($0))) } ?? "none")

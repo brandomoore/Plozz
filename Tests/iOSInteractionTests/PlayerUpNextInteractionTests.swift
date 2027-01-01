@@ -117,15 +117,17 @@ final class PlayerUpNextInteractionTests: XCTestCase {
     }
 
     func testCancellingUpNextVersionChoiceReturnsToTheSamePausedEpisode() {
-        openPausedPlayer(arguments: ["--version-choice-fixture", "--nested-player-presentation"])
+        openPausedPlayer(arguments: ["--version-choice-fixture", "--nested-player-presentation", "--up-next-with-preview"])
+        let window = app.windows.firstMatch
+        let playerSize = window.frame.size
         app.buttons["player-up-next"].tap()
         let cancel = app.buttons["version-choice-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        let window = app.windows.firstMatch
         XCTAssertEqual(window.frame.width > window.frame.height, UIDevice.current.userInterfaceIdiom == .pad)
         cancel.tap()
         XCTAssertTrue(card.waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(window.frame.width, window.frame.height)
+        XCTAssertTrue(window.wait(for: \.frame.size, toEqual: playerSize, timeout: 5))
+        XCTAssertFalse(app.buttons["Skip Credits"].exists)
         XCTAssertEqual(app.staticTexts["gesture-rate"].label, "0.0")
         app.buttons["player-up-next"].tap()
         XCTAssertTrue(app.buttons["version-choice-next-1080"].waitForExistence(timeout: 5))

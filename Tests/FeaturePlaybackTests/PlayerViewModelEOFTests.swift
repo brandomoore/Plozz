@@ -614,6 +614,38 @@ final class PlayerViewModelEOFTests: XCTestCase {
         }
     }
 
+    func testFinalCreditsWaitForAnEnabledNeighborLookupButNotAnEmptyResult() async {
+        for enabled in [true, false] {
+            let item = MediaItem(id: "episode", title: "Episode", kind: .episode, runtime: 300)
+            let provider = RecordingPlaybackProvider(
+                request: .init(item: item, streamURL: URL(string: "https://fixture.invalid/video.mp4")!),
+                segments: [.init(kind: .credits, start: 200, end: 250)]
+            )
+            let gate = NeighborResolverGate(next: nil)
+            let engine = SpyVideoEngine()
+            engine.duration = 300
+            let model = PlayerViewModel(
+                provider: provider, itemID: item.id, episodeItem: item,
+                playbackSettings: .init(useCommunityMarkers: false, showUpNextCard: enabled),
+                engineFactory: .init(makeNative: { _ in engine }),
+                neighborResolver: { await gate.resolve() }
+            )
+            await model.load()
+            await gate.waitUntilEntered()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while model.controls.skipSegments.segments.isEmpty, ContinuousClock.now < deadline { await Task.yield() }
+            model.controls.currentSeconds = 200
+            XCTAssertNotNil(model.controls.activeCreditsSegment)
+            XCTAssertEqual(model.controls.skipButtonVisible, !enabled)
+            XCTAssertFalse(model.controls.upNextActive)
+            await gate.release()
+            while !model.controls.skipButtonVisible, ContinuousClock.now < deadline { await Task.yield() }
+            XCTAssertTrue(model.controls.skipButtonVisible)
+            XCTAssertFalse(model.controls.upNextActive)
+            await model.stop()
+        }
+    }
+
     func testPostCreditsTailPreservesOrdinaryEOFAutoplayAcrossProviders() async throws {
         for kind in [ProviderKind.jellyfin, .plex] {
             for autoplay in [true, false] {
@@ -1665,6 +1697,35 @@ final class PlayerViewModelEOFTests: XCTestCase {
         XCTAssertFalse(model.shouldDismiss)
         XCTAssertFalse(model.restoreUpNextAfterCancelledChoice())
         XCTAssertEqual(model.pendingPlaylistSelection?.index, 1)
+        await model.stop()
+    }
+
+    func testFailedPlaylistCardReleasesSkipCredits() async {
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 300)
+        let provider = RecordingPlaybackProvider(
+            request: .init(item: movie, streamURL: URL(string: "https://fixture.invalid/movie.mp4")!),
+            segments: [.init(kind: .credits, start: 200, end: 260)]
+        )
+        await provider.setPlaylistMemberError(.serverUnreachable)
+        let context = VideoPlaylistPlaybackContext(
+            origin: .init(playlistID: "playlist", accountID: "account", index: 0, totalCount: 2,
+                          item: movie.taggingSource("account")), provider: provider
+        )
+        let engine = SpyVideoEngine()
+        engine.duration = 300
+        let model = PlayerViewModel(
+            provider: provider, itemID: movie.id, playbackSettings: .init(useCommunityMarkers: false),
+            engineFactory: .init(makeNative: { _ in engine }), playlistContext: context
+        )
+        await model.load()
+        model.controls.currentSeconds = 200
+        let deadline = ContinuousClock.now + .seconds(3)
+        while (context.loadError == nil || !model.controls.skipButtonVisible), ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        XCTAssertEqual(context.loadError, .serverUnreachable)
+        XCTAssertTrue(model.controls.skipButtonVisible)
+        XCTAssertFalse(model.controls.upNextActive)
         await model.stop()
     }
 
@@ -4397,12 +4458,12 @@ private actor RangeProbeGate {
 }
 
 private actor NeighborResolverGate {
-    private let next: MediaItem
+    private let next: MediaItem?
     private var didEnter = false
     private var continuation:
         CheckedContinuation<(previous: MediaItem?, next: MediaItem?), Never>?
 
-    init(next: MediaItem) {
+    init(next: MediaItem?) {
         self.next = next
     }
 

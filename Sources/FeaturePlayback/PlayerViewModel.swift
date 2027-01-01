@@ -814,6 +814,7 @@ public final class PlayerViewModel {
         }
         if streamingOptions != nil || isCinemaPreview { streamingInitialLoad = prefetchTask }
         if neighborResolver != nil {
+            if playbackSettings.showUpNextCard, playlistContext == nil { controls.upNextCard.lookup = .pending }
             Task { @MainActor [weak self] in await self?.resolveNeighbors() }
         }
     }
@@ -1044,6 +1045,7 @@ public final class PlayerViewModel {
         if request?.usesUnidentifiedDiscTimeline == true {
             controls.infoCard.hasPreviousEpisode = false
             controls.infoCard.hasNextEpisode = false
+            controls.upNextCard.info = nil
             return
         }
         if playlistContext == nil { nextEpisodeCoordinator.updateUpNextCard(for: nextEpisode) }
@@ -2189,17 +2191,21 @@ public final class PlayerViewModel {
         guard playbackSettings.showUpNextCard, let playlistContext else { return }
         let index = playlistContext.currentIndex + 1
         playlistCardTask?.cancel()
+        controls.upNextCard.lookup = .pending
         playlistCardTask = Task { @MainActor [weak self] in
+            let next: MediaItem?
             do {
-                let next = try await playlistContext.item(at: index)
-                guard let self, !Task.isCancelled, !didStop, request?.usesUnidentifiedDiscTimeline == false,
-                      index == playlistContext.currentIndex + 1 else { return }
-                nextEpisodeCoordinator.updateUpNextCard(for: next, playlistIndex: index)
-            } catch is CancellationError {
-                return
+                next = try await playlistContext.item(at: index)
             } catch {
-                PlozzLog.playback.error("Unable to load the next playlist item for Up Next.")
+                guard !Task.isCancelled else { return }
+                if !(error is CancellationError) {
+                    PlozzLog.playback.error("Unable to load the next playlist item for Up Next.")
+                }
+                next = nil
             }
+            guard let self, !Task.isCancelled, !didStop, request?.usesUnidentifiedDiscTimeline == false,
+                  index == playlistContext.currentIndex + 1 else { return }
+            nextEpisodeCoordinator.updateUpNextCard(for: next, playlistIndex: index)
         }
     }
 

@@ -681,7 +681,12 @@ final class MacHomeBrowseTests: XCTestCase {
         player.volume = 0
         player.category = .tvShow
         player.permitsPlaybackReport = { false }
-        player.upNext = { MacNextVideo(label: "Next Episode") { XCTFail("Dismiss must not advance") } }
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        player.upNext = {
+            for await _ in gate.stream { break }
+            return MacNextVideo(label: "Next Episode") { XCTFail("Dismiss must not advance") }
+        }
         let window = offscreenWindow(size: .init(width: 960, height: 540))
         let host = NSHostingView(rootView: MacPlayerView(player: player, close: {})
             .environment(\.accessibilityEnabled, true).environment(\.locale, Locale(identifier: "en_US")))
@@ -694,7 +699,11 @@ final class MacHomeBrowseTests: XCTestCase {
         func nextButton() -> AnyObject? {
             playerControl(in: host) { $0.accessibilityIdentifier?() == "play-up-next" }
         }
-        try await wait { player.engine.currentTime >= 20.5 && nextButton() != nil }
+        try await wait { player.engine.currentTime >= 20.5 }
+        XCTAssertNil(button("Skip Credits", in: host))
+        XCTAssertNil(nextButton())
+        gate.continuation.yield()
+        try await wait { nextButton() != nil }
         XCTAssertNil(button("Skip Credits", in: host))
         XCTAssertTrue(button("Dismiss", in: host)?.accessibilityPerformPress?() == true)
         try await wait { button("Skip Credits", in: host) != nil }

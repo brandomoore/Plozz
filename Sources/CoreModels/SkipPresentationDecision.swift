@@ -1,5 +1,38 @@
 import Foundation
 
+package enum UpNextLookup<Item> {
+    case pending
+    case resolved(Item?)
+
+    package var item: Item? {
+        guard case let .resolved(item) = self else { return nil }
+        return item
+    }
+
+    package var reservesPrompt: Bool {
+        if case .resolved(nil) = self { return false }
+        return true
+    }
+}
+
+package enum UpNextWindow {
+    case outside, preparing, offering
+
+    package init(position: TimeInterval, duration: TimeInterval, creditsStart: TimeInterval?, lead: TimeInterval) {
+        let end = duration.isFinite && duration > 0 ? duration : .infinity
+        guard position > 0, position < end else {
+            self = .outside
+            return
+        }
+        let start = min(creditsStart ?? end, end - lead)
+        if position >= start {
+            self = .offering
+        } else {
+            self = position >= start - lead ? .preparing : .outside
+        }
+    }
+}
+
 package enum SkipPresentationDecision {
     package enum Action: Equatable {
         case tearDownIfPresenting

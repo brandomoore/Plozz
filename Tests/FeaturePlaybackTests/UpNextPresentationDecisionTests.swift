@@ -29,7 +29,7 @@ final class UpNextPresentationDecisionTests: XCTestCase {
         XCTAssertTrue(model.skipButtonVisible)
         model.currentSeconds = 200
         XCTAssertTrue(model.upNextActive)
-        XCTAssertTrue(model.skipButtonVisible)
+        XCTAssertFalse(model.skipButtonVisible, "Do not show Skip even before the next presentation tick")
         XCTAssertFalse(model.isInTerminalCredits)
         model.currentSeconds = 245
         XCTAssertTrue(model.upNextActive)
@@ -37,6 +37,20 @@ final class UpNextPresentationDecisionTests: XCTestCase {
         model.upNextCard.dismissed = true
         model.currentSeconds = 280
         XCTAssertFalse(model.upNextActive)
+    }
+
+    func testKnownCreditsDoNotWaitForTheEngineDurationOrFlashSkipDuringSelection() {
+        let model = controls([.init(kind: .credits, start: 200, end: 240)])
+        model.skipModes = .init(base: .on)
+        model.duration = 0
+        model.currentSeconds = 199
+        XCTAssertFalse(model.upNextActive)
+        model.currentSeconds = 200
+        XCTAssertTrue(model.upNextActive)
+        XCTAssertFalse(model.skipButtonVisible)
+        model.upNextCard.disposition = .advancing
+        XCTAssertFalse(model.upNextActive)
+        XCTAssertFalse(model.skipButtonVisible)
     }
 
     func testFiveSecondAndMissingCreditsBothUseTheConfiguredLeadTime() {

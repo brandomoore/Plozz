@@ -116,7 +116,10 @@ In **Settings → Playback**, choose when to skip automatically, show
 **Up Next** or autoplay episodes and playlist items. Playlist order takes
 priority over episode order. Hiding a tab doesn't change playback.
 
-**Up Next** replaces **Skip Credits**, even if the next episode loads late.
+**Up Next** appears at the start of final credits or at the configured
+minimum lead time, whichever comes first. While the player checks for a
+next item, it keeps **Skip Credits** hidden. If there's no next item or
+**Up Next** is off, **Skip Credits** works as usual.
 On Apple TV, Select plays the next item or opens its version choices.
 Dismiss **Up Next** to skip to a post-credits scene instead. Automatic
 skips still follow your settings.
@@ -134,7 +137,8 @@ video with chapters and text subtitles, and another without chapters.
    but **Chapters** should be gone. Turn it back on. The tab should return
    for the first video but stay absent for the second.
 4. Enable manual **Skip Credits** and **Up Next**. Let an episode reach
-   its final credits. Check that only **Up Next** appears and has remote
+   its final credits. Delay the next item and check that **Skip Credits**
+   never flashes. Only **Up Next** should appear and take remote
    focus on Apple TV. Dismiss it while credits are still playing and use
    **Skip Credits**. With no next item, only the skip should appear.
 

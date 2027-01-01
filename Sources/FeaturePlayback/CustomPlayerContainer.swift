@@ -735,6 +735,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             if presentingUpNext { exitUpNext() }
             return
         }
+        if model.skipSegments.isPresentingButton, model.upNextHasPriority { hideSkipButton() }
         if model.upNextActive {
             presentUpNextIfNeeded()
         } else if presentingUpNext {
@@ -759,17 +760,17 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         case .tearDownIfPresenting:
             exitSkipButton()
         case let .presentManual(stealFocus):
-            if !presentingUpNext { enterSkipButton(stealFocus: stealFocus) }
+            enterSkipButton(stealFocus: stealFocus)
         case .autoInstant:
             actions.autoSkipSegment()
         case .beginAutoDelay:
             trackedSkipSegmentID = segment.id
             model.autoSkipAtSeconds = model.currentSeconds + model.automaticSkipDelay
-            if !presentingUpNext { enterSkipButton() }
+            enterSkipButton()
         case .fireAutoDelay:
             autoSkipFromDelay()
         case .none:
-            if trackedSkipSegmentID != nil, !presentingUpNext, !model.skipSegments.isPresentingButton,
+            if trackedSkipSegmentID != nil, !model.skipSegments.isPresentingButton,
                focusContext == .surface, !model.isScrubbing {
                 enterSkipButton(stealFocus: !model.activeSkipWasSeekEntered)
             }
@@ -777,6 +778,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func enterSkipButton(stealFocus: Bool = true) {
+        guard model.skipButtonVisible else { return }
         trackedSkipSegmentID = model.activeSkipSegment?.id
         model.skipSegments.presentation = stealFocus && skipButtonHost != nil ? .focused : .passive
         guard stealFocus, skipButtonHost != nil else {
@@ -840,8 +842,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private func presentUpNextIfNeeded() {
         guard !presentingUpNext, !model.isScrubbing,
               focusContext == .surface || focusContext == .skipButton else { return }
-        // A late next episode replaces Skip without resetting an automatic skip deadline.
-        if model.skipSegments.isPresentingButton { hideSkipButton() }
         enterUpNext(stealFocus: !model.shouldPresentUpNextPassively)
     }
 

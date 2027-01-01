@@ -240,17 +240,19 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         XCTAssertFalse(card.exists)
     }
 
-    func testLateUpNextReplacesFocusedSkipCreditsAndSelectOpensVersions() {
+    func testLateUpNextNeverFlashesSkipCreditsAndSelectOpensVersions() {
         let signal = "com.thatcube.Plozz.up-next.neighbor.\(UUID().uuidString)"
         let app = launch(extra: ["--player-up-next-versions", "--up-next-with-preview"],
                          environment: ["PLOZZ_UP_NEXT_NEIGHBOR_NOTIFICATION": signal])
         defer { app.terminate() }
         let card = app.buttons["player-up-next"]
         let skip = app.buttons["Skip Credits"]
-        waitUntil("Skip is available while the next episode is unknown") { skip.exists && skip.hasFocus }
+        let deadline = app.staticTexts["player-marker-deadline"]
+        waitUntil("The player has processed the credits marker") { deadline.exists && deadline.label != "none" }
+        XCTAssertFalse(skip.exists)
         XCTAssertFalse(card.exists)
         XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
-        waitUntil("Up Next must replace Skip without a directional press") { card.exists && card.hasFocus && !skip.exists }
+        waitUntil("Up Next must receive focus without a directional press") { card.exists && card.hasFocus && !skip.exists }
         XCUIRemote.shared.press(.select)
         let version = app.buttons["version-choice-high"]
         waitUntil("Select must open the next episode's versions") { version.exists && version.hasFocus }

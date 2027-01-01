@@ -157,16 +157,21 @@ final class RemotePlayPauseInputTests: XCTestCase {
         }
     }
 
-    func testLateUpNextTakesOverWithoutRestartingTheAutomaticSkipDelay() {
+    func testPendingUpNextKeepsSkipHiddenWithoutRestartingTheAutomaticSkipDelay() {
         let (controller, model, _) = makeInput()
         defer { controller.viewDidDisappear(false) }
         model.currentSeconds = 7180
         model.skipSegments.segments = [.init(id: "credits", kind: .credits, start: 7180, end: 7195)]
         model.skipModes = .init(base: .autoDelay, automaticDelay: 5)
+        model.upNextCard.lookup = .pending
         controller.evaluateSkipPresentation()
-        XCTAssertEqual(model.skipSegments.presentation, .focused)
+        XCTAssertFalse(model.skipButtonVisible)
+        XCTAssertFalse(model.skipSegments.isPresentingButton)
+        XCTAssertFalse(model.upNextCard.isPresenting)
         XCTAssertEqual(model.autoSkipAtSeconds, 7185)
         model.currentSeconds += 2
+        controller.evaluateSkipPresentation()
+        XCTAssertFalse(model.skipSegments.isPresentingButton)
         model.upNextCard.info = .init(item: .init(id: "next", title: "Next", kind: .episode),
                                       showName: Text(verbatim: "Show"), metaLine: nil,
                                       thumbnailURLs: [], blurThumbnail: false)
@@ -189,6 +194,10 @@ final class RemotePlayPauseInputTests: XCTestCase {
         model.skipSegments.segments = [.init(id: "credits", kind: .credits, start: 7180, end: 7200)]
         model.skipModes = .init(base: .autoDelay)
         model.skipSegments.seekLanding = .init(segmentID: "credits", isWithinGrace: true)
+        model.upNextCard.lookup = .pending
+        controller.evaluateSkipPresentation()
+        XCTAssertFalse(model.skipSegments.isPresentingButton)
+        XCTAssertFalse(model.skipButtonVisible)
         model.upNextCard.info = .init(item: .init(id: "next", title: "Next", kind: .episode),
                                       showName: Text(verbatim: "Show"), metaLine: nil,
                                       thumbnailURLs: [], blurThumbnail: false)
