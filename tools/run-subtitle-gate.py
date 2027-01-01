@@ -155,27 +155,32 @@ def capture(device, server, url, case, link, log, delay):
                 proc.terminate()
 
 
-def witness(url, log):
+def witness(url, log, codec):
     env = dict(os.environ, PLOZZ_SYNC_STREAM=url, PLOZZ_SYNC_COUNT="24", PLOZZ_SYNC_FIRST_MS="5000",
                PLOZZ_SYNC_INTERVAL_MS="1300", PLOZZ_SYNC_RATE="1", PLOZZ_SYNC_HDR="0", PLOZZ_PHYSICAL_HOME_LOCKED="1")
     with log.open("x") as output:
         subprocess.run(["bash", "tools/run-physical-home-rows-first.sh", "--capture-subtitles"], cwd=ROOT,
                        env=env, stdout=output, stderr=subprocess.STDOUT, check=True)
-    folder = Path(next(line[11:] for line in log.read_text().splitlines() if line.startswith("Artifacts: "))) / "frames"
+    lines = log.read_text().splitlines()
+    routes = [line.removeprefix("PLZREMOTE_SUBTITLE route=") for line in lines
+              if line.startswith("PLZREMOTE_SUBTITLE route=")]
+    if len(routes) != 1 or routes[0] not in ("localHLS", "software"):
+        raise ValueError(f"Expected a single verified video route; check the installed probe and runner: {log}")
+    folder = Path(next(line[11:] for line in lines if line.startswith("Artifacts: "))) / "frames"
     if len(list(folder.glob("*.png"))) != 24:
         raise ValueError("Incomplete screen evidence")
     with (log.parent / "screens.txt").open("x") as report, contextlib.redirect_stdout(report):
-        failed = PROBE["check_witness"](folder, minimum_positions=8)
-    return {"screens": str(folder), "errors": ["screen marker mismatch"] if failed else []}
+        failed = PROBE["check_witness"](folder, text=codec in ("subrip", "webvtt"), minimum_positions=8)
+    return {"screens": str(folder), "route": routes[0], "errors": ["screen marker mismatch"] if failed else []}
 
 
-def witness_runs(url, output):
+def witness_runs(url, output, codec):
     runs = []
     for index in range(3):
         folder = output / f"launch-{index + 1}"
         folder.mkdir()
-        runs.append(witness(url, folder / "capture.log"))
-    return {"screens": [run["screens"] for run in runs],
+        runs.append(witness(url, folder / "capture.log", codec))
+    return {"screens": [run["screens"] for run in runs], "routes": [run["route"] for run in runs],
             "errors": [f"launch {i}: {error}" for i, run in enumerate(runs, 1) for error in run["errors"]]}
 
 
@@ -194,9 +199,11 @@ def validate_clip(clip, case):
     tracks = [stream for stream in info if stream["codec_type"] == "subtitle"]
     if len(tracks) != 1 or tracks[0]["disposition"]["forced"]:
         raise ValueError("Use a single non-forced subtitle track")
+    codec = tracks[0]["codec_name"]
     if case in ("animation", "witness"):
-        if (video["width"], video["height"]) != (1920, 1080) or tracks[0]["codec_name"] != "ass":
-            raise ValueError("Use a 1080p ASS fixture")
+        allowed = ("ass",) if case == "animation" else ("ass", "hdmv_pgs_subtitle", "subrip", "webvtt")
+        if (video["width"], video["height"]) != (1920, 1080) or codec not in allowed:
+            raise ValueError(f"Use a 1080p fixture with one of: {', '.join(allowed)}")
     elif video["width"] < 3800 or video.get("color_transfer") != "smpte2084":
         raise ValueError("Use a UHD PQ source for the film and bitmap controls")
     pts = sorted(float(row["pts_time"]) for row in packets(clip, "v:0"))
@@ -204,9 +211,9 @@ def validate_clip(clip, case):
             or any(abs(b - a - STEP) > 0.002 for a, b in zip(pts, pts[1:]) if b >= 1 and a <= WINDOW)):
         raise ValueError("Use a 42–75 second 23.976 fps clip")
     if case in ("off", "animation", "witness"):
-        return []
+        return codec, []
     subs = packets(clip.with_suffix(".srt") if case == "sidecar" else clip, "s:0")
-    return [(float(row["pts_time"]), float(row["pts_time"]) + float(row["duration_time"])) for row in subs]
+    return codec, [(float(row["pts_time"]), float(row["pts_time"]) + float(row["duration_time"])) for row in subs]
 
 
 def evaluate(log, case, link, cues, *, bytes_sent, clip_bytes, delay=0):
@@ -305,7 +312,7 @@ def main():
         parser.error("Use the private address of the target TV")
     device = os.environ["PLOZZ_HOME_DEVICE_ID"]
     clip = args.clip.resolve(strict=True)
-    cues = validate_clip(clip, args.case)
+    codec, cues = validate_clip(clip, args.case)
     folder = ROOT / ".build/subtitle-runs"
     folder.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(dir=folder))
@@ -322,7 +329,7 @@ def main():
             parser.error("Requires physical AppleTV6,2")
         with serve(str(tv), clip, args.case, args.link) as (server, url):
             if args.case == "witness":
-                result = witness_runs(url, output)
+                result = witness_runs(url, output, codec)
             else:
                 capture(device, server, url, args.case, args.link, log, args.delay)
                 if args.delay:
@@ -331,7 +338,7 @@ def main():
                     cues = [(start + args.delay, end + args.delay) for start, end in cues]
                 result = evaluate(log, args.case, args.link, cues, bytes_sent=server.sent,
                                   clip_bytes=clip.stat().st_size, delay=args.delay)
-    result.update(case=args.case, link=args.link, model=hw["productType"], os=info["deviceProperties"]["osVersionNumber"],
+    result.update(case=args.case, embedded_codec=codec, link=args.link, model=hw["productType"], os=info["deviceProperties"]["osVersionNumber"],
                   delay=args.delay, requests=server.requests, bytes_sent=server.sent, clip_bytes=clip.stat().st_size)
     print(json.dumps(result))
     (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")

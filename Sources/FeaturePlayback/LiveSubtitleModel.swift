@@ -299,8 +299,7 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
         let pictures = engine.decodedSubtitlePictures(from: now, through: now + 0.2)
         guard !pictures.isEmpty, let changes = model.decodedChanges(for: pictures, frameDuration: engine.dialogueFrameDuration),
               let first = changes.first else { return stopDecoded() }
-        if layout.style.positionReference != .screen || !layout.controls.isEmpty,
-           changes.contains(where: { $0.cues.first?.text != nil }) {
+        if layout.style.positionReference != .screen, changes.contains(where: { $0.cues.first?.text != nil }) {
             return stopDecoded()
         }
         if decoded.isEmpty, changes.count == 1, first.cues.isEmpty { return false }
@@ -316,11 +315,12 @@ final class ScheduledASSArtworkView: UIView, ScheduledASSArtworkSink {
         }
         for change in changes.dropFirst(decoded.count) {
             if case .text(let text)? = change.cues.first?.body {
-                guard let line = SubtitleOverlayView.dialogueImage(text, style: layout.style, in: bounds,
-                                                                   scale: traitCollection.displayScale) else {
+                guard let (image, rect) = SubtitleOverlayView.dialogueImage(text, style: layout.style, in: bounds,
+                                                                            scale: traitCollection.displayScale) else {
                     return stopDecoded()
                 }
-                display([], at: change.start, clock: clock, line: line)
+                let lift = SubtitleOverlayGeometry.upwardOffset(for: rect, avoiding: layout.controls, in: bounds)
+                display([], at: change.start, clock: clock, line: (image, rect.offsetBy(dx: 0, dy: lift)))
             } else {
                 display(change.cues, at: change.start, clock: clock)
             }

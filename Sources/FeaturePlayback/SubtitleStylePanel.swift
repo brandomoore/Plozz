@@ -4,7 +4,7 @@ import CoreUI
 import CoreModels
 
 struct SubtitleStylePanel: View {
-    static let panelWidth = PlayerOptionsPanel.standardWidth
+    static let panelWidth: CGFloat = 560
 
     let screen: PlayerControls.SubtitleScreen
     let model: PlayerControlsModel
@@ -121,9 +121,10 @@ struct SubtitleStylePanel: View {
     }
 
     @ViewBuilder private func styleRow(_ row: StyleRowSpec) -> some View {
+        let wrap = if case .toggle = row.kind { true } else { screen == .style && row.slot == 0 }
         let content = PlayerOptionsRow(
             row: row, palette: palette, focus: $focus,
-            titleLineLimit: screen == .style && row.slot == 0 ? 2 : 1
+            titleLineLimit: wrap ? nil : 1
         )
         if let id = row.searchAnchor {
             content.settingsSearchAnchor(id, fallbackFor: row.searchFallbacks, focusAction: { focus = .row(row.slot) })

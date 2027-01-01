@@ -251,7 +251,9 @@ for link in clean remote; do
   gate "$BITMAP" --case bitmap --link "$link"
   gate "$MARKED" --case animation --link "$link"
 done
-gate "$WITNESS" --case witness --link remote
+for clip in "$WITNESS" "$PGS_WITNESS" "$SRT_WITNESS" "$VTT_WITNESS"; do
+  gate "$clip" --case witness --link remote
+done
 gate "$FILM" --case dialogue --link clean --delay 1
 gate "$FILM" --case dialogue --link clean --delay -1
 test "$failed" = 0
@@ -270,7 +272,8 @@ look for brief clears, missing ink and stuck lines outside a 150 ms boundary
 margin. Animation checks require real artwork and ordered marker changes.
 Readback can lead the compositor: only `witness` compares the two markers
 on screen. All three launches must independently match 24 screenshots across
-at least eight positions. Keep `.build/subtitle-runs` evidence, including failures.
+at least eight positions. Check each launch's video route in `result.json`.
+Keep `.build/subtitle-runs` evidence, including failures.
 
 ## Apple TV grid
 

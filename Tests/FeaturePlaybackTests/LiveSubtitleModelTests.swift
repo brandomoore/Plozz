@@ -185,6 +185,39 @@ final class LiveSubtitleModelTests: XCTestCase {
         XCTAssertTrue(model.primary.isEmpty)
     }
 
+    func testUpNextLiftsAndRestoresDialogueWithoutLeavingThePictureClock() throws {
+        var clock: CMTimebase?
+        XCTAssertEqual(CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault,
+                                                       sourceClock: CMClockGetHostTimeClock(),
+                                                       timebaseOut: &clock), noErr)
+        let engine = LiveEngineSpy()
+        engine.decodedSubtitleClock = .software(try XCTUnwrap(clock))
+        engine.subtitlePictures = [.init(source: 2, presentation: 0), .init(source: 2.04, presentation: 0.04)]
+        let model = LiveSubtitleModel()
+        model.beginLiveFeed()
+        model.updateLiveCues([.init(id: 1, start: 1, end: 3, body: .text(.init("Dialogue")))])
+        let view = ScheduledASSArtworkView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        view.bitmapLayout = .init(style: .default, videoRect: view.bounds, activePictureRect: nil,
+                                  sourceAspectRatio: nil, controls: [])
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        let surface = try XCTUnwrap(view.layer.sublayers?.first)
+        func bottom() throws -> CGFloat {
+            let slot = try XCTUnwrap(surface.sublayers?.first)
+            let position = try XCTUnwrap((slot.animation(forKey: "position") as? CAKeyframeAnimation)?.values?.first as? NSValue)
+            let size = try XCTUnwrap((slot.animation(forKey: "bounds") as? CAKeyframeAnimation)?.values?.first as? NSValue)
+            return position.cgPointValue.y + size.cgRectValue.height
+        }
+        let resting = try bottom()
+        let card = CGRect(x: 0, y: 460, width: 800, height: 120)
+        view.bitmapLayout?.controls = [card]
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        XCTAssertTrue(view.layer.sublayers?.first === surface)
+        XCTAssertEqual(try bottom(), card.minY - SubtitleOverlayGeometry.controlsClearance, accuracy: 1)
+        view.bitmapLayout?.controls = []
+        XCTAssertTrue(view.scheduleDecoded(model, engine: engine))
+        XCTAssertEqual(try bottom(), resting, accuracy: 1)
+    }
+
     func testReplacingQueuedArtworkOnTheSameClockKeepsTheSurfaceUntilOff() throws {
         var clock: CMTimebase?
         XCTAssertEqual(CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault,

@@ -105,6 +105,18 @@ final class SubtitleStyleHelpHostedTests: XCTestCase {
         let center = CGPoint(x: font.boundingBox.midX * window.bounds.width,
                              y: (1 - font.boundingBox.midY) * window.bounds.height)
         XCTAssertTrue(try XCTUnwrap(focusFrame(in: window)).contains(center))
+
+        let labels = observations.compactMap { $0.topCandidates(1).first?.string }
+        XCTAssertTrue(labels.contains { $0.contains("Auto-Move Away from Controls") }, labels.joined(separator: "\n"))
+
+        model.controls.secondarySubtitleImagePrimaryFormat = "PGS"
+        window.rootViewController = UIHostingController(rootView: SubtitleHelpFocusFixture(model: model)
+            .environment(\.locale, Locale(identifier: "es")))
+        try await waitUntil { self.focusFrame(in: window) != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        let translated = try recognize(window).compactMap { $0.topCandidates(1).first?.string }
+        XCTAssertTrue(translated.contains { $0.contains("Alejar") } && translated.contains { $0.contains("controles") },
+                      translated.joined(separator: "\n"))
     }
 
     private func recognize(_ window: UIWindow) throws -> [VNRecognizedTextObservation] {

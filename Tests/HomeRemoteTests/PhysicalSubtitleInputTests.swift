@@ -22,6 +22,8 @@ final class PhysicalSubtitleInputTests: XCTestCase {
         guard playing.waitForExistence(timeout: 40) else {
             return XCTFail("No advancing subtitle probe video in the foreground")
         }
+        let route = try XCTUnwrap(playing.value as? String)
+        print("PLZREMOTE_SUBTITLE route=\(route)")
         let first = Int(env["PLOZZ_SYNC_FIRST_MS"] ?? "") ?? 3000
         let interval = Int(env["PLOZZ_SYNC_INTERVAL_MS"] ?? "") ?? 1000
         let count = Int(env["PLOZZ_SYNC_COUNT"] ?? "") ?? 18

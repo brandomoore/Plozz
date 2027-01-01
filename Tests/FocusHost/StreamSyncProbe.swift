@@ -141,6 +141,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     if captureScreens, !announcedPlayback, engine.currentTime > 0.1,
                        await engine.hasRenderedVideoFrame() {
                         player.view.accessibilityIdentifier = "subtitle-probe-playing"
+                        player.view.accessibilityValue = engine.diagnosticRoute?.rawValue
                         player.view.isAccessibilityElement = true
                         announcedPlayback = true
                     }
