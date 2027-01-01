@@ -532,6 +532,15 @@ SCENARIOS = {
         "description": "Fresh local SQLite import of 10,000 generated records per sample.",
         "counters": ["records"],
     },
+    "catalog-refresh-reads": {
+        "suite": "network", "target": "ProviderIPTVTests",
+        "test": "IPTVPerformanceProbeTests/testPerformanceCatalogRefreshReads",
+        "file": "Tests/ProviderIPTVTests/IPTVPerformanceProbeTests.swift",
+        "description": "50,000-channel import, unchanged refresh and one-percent refresh while channel lookups continue; synthetic in-process HTTP.",
+        "counters": ["channels", "reads", "longestReadMicroseconds", "coldImportMicroseconds", "coldCommitMicroseconds",
+                     "unchangedRefreshMicroseconds", "unchangedCommitMicroseconds",
+                     "changedRefreshMicroseconds", "changedCommitMicroseconds"],
+    },
     "catalog-cached-refresh": {
         "suite": "network", "target": "ProviderIPTVTests",
         "test": "IPTVPerformanceProbeTests/testPerformanceCachedPlaylistRefresh",
