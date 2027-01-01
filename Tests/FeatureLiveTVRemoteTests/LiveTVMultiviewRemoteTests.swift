@@ -4,39 +4,64 @@ import Vision
 
 final class LiveTVMultiviewRemoteTests: XCTestCase {
     @MainActor
-    func testOneBackFromWatchingRestoresProgramAndLeftReachesCategories() {
-        checkPlaybackReturn(rtl: false)
-    }
-
-    @MainActor
-    func testOneBackFromWatchingRestoresProgramAndRightReachesRTLCategories() {
-        checkPlaybackReturn(rtl: true)
-    }
-
-    @MainActor
-    private func checkPlaybackReturn(rtl: Bool) {
+    func testLiveRootHeadingDownFocusesFirstVisiblePlateThenNextRow() {
         continueAfterFailure = false
         let app = fixtureApplication()
-        app.launchArguments = ["--live-root-fixture", "--multiview-native-sidebar", "--long-airing-program"]
-        if rtl { app.launchArguments.append("--multiview-rtl") }
+        app.launchArguments = ["--live-root-fixture", "--visual-focus-fixture", "--live-root-pinned-guide"]
         app.launch()
         defer { app.terminate() }
-        let program = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@", "live-tv-program-channels-1-"
-        )).firstMatch
-        let categories = app.buttons["live-tv-sidebar-category-all"]
-        select(categories, in: app, activate: false)
-        XCUIRemote.shared.press(rtl ? .left : .right)
-        select(program, in: app)
-        let surface = app.buttons["live-channel-reveal-surface"]
-        XCTAssertTrue(surface.waitForExistence(timeout: 15))
-        assertNativeFocus(surface, in: app)
+
+        let heading = app.buttons["live-tv-heading"]
+        let first = app.buttons["live-tv-channel-channels-1"]
+        let second = app.buttons["live-tv-channel-channels-2"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertTrue(heading.label.hasPrefix("My Channels"), heading.label)
+        if !heading.hasFocus {
+            select(first, in: app, activate: false)
+            assertNativeFocus(first, in: app)
+            XCUIRemote.shared.press(.left)
+        }
+        assertNativeFocus(heading, in: app)
+        XCUIRemote.shared.press(.down)
+        assertNativeFocus(first, in: app)
+        XCUIRemote.shared.press(.down)
+        let onNextRow = NSPredicate { _, _ in
+            guard second.exists else { return false }
+            if second.hasFocus { return true }
+            let focused = self.focusedElement(in: app)
+            guard focused.exists else { return false }
+            return abs(focused.frame.midY - second.frame.midY) < second.frame.height / 2
+                && (focused.identifier.hasPrefix("live-tv-") || focused.label == "Championship final")
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: onNextRow, object: nil)], timeout: 5),
+                       .completed, "Second Down did not reach row 2. \(nativeFocus(in: app)). \(app.debugDescription)")
+    }
+
+    @MainActor
+    func testRemoteExitRestoresRetainedProgrammeWithDisplayFadeEnabled() {
+        continueAfterFailure = false
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--instant-guide-escape-fixture"]
+        app.launch()
+        defer { app.terminate() }
+
+        let title = "Sports 2 Championship final"
+        let programme = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(programme.waitForExistence(timeout: 10), app.debugDescription)
+        select(programme, in: app, activate: false)
+        assertNativeFocus(programme, in: app)
+        capture("instant-guide-before-watch", in: app)
+        XCUIRemote.shared.press(.select)
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
+        assertVideoFrame(1, equals: app.frame, in: app)
+        capture("instant-guide-before-exit", in: app)
+
         XCUIRemote.shared.press(.menu)
-        assertNativeFocus(program, in: app)
-        XCUIRemote.shared.press(rtl ? .right : .left)
-        assertNativeFocus(app.buttons["live-tv-channel-channels-1"], in: app)
-        XCUIRemote.shared.press(rtl ? .right : .left)
-        assertNativeFocus(categories, in: app)
+        XCTAssertTrue(app.buttons["live-tv-search"].waitForExistence(timeout: 5))
+        capture("instant-guide-after-exit", in: app)
+        assertNativeFocus(programme, in: app)
+        // Back never stops the video: the channel keeps playing behind the guide.
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
     }
 
     @MainActor
@@ -763,139 +788,6 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
     }
 
     @MainActor
-    func testBehindGuideSlidesBothWaysWhileKeepingThePlayingPictureFullscreen() throws {
-        continueAfterFailure = false
-        let app = fixtureApplication()
-        app.launchArguments = ["--live-root-fixture", "--playing-guide-preview", "--multiview-native-sidebar",
-                               "--visual-focus-fixture", "--motion-fixture", "--long-airing-program"]
-        app.launch()
-        defer { app.terminate() }
-        let program = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@", "live-tv-program-channels-1-")).firstMatch
-        select(program, in: app, activate: false)
-        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
-        let previous = guideFrames(in: app)
-        let resting = try XCTUnwrap(previous.last)
-        XCTAssertGreaterThan(resting[4], 0.99)
-        let picture = try XCTUnwrap(pictureMotion(in: app).first)
-        XCTAssertGreaterThan(try XCTUnwrap(picture.last?.last), 0.99)
-        let continuity = app.staticTexts["guide-preview-continuity"]
-        let previewReading = try XCTUnwrap(continuity.value as? String)
-        XCTAssertTrue(previewReading.hasPrefix("guide:"))
-        let misses = try XCTUnwrap(previewReading.split(separator: ":").last)
-        XCUIRemote.shared.press(.select)
-        let uninterrupted = NSPredicate(format: "value == %@", "native:\(misses)")
-        XCTAssertEqual(XCTWaiter.wait(for: [
-            XCTNSPredicateExpectation(predicate: uninterrupted, object: continuity)
-        ], timeout: 8), .completed, "The renderer must remain visible on every sampled frame until the native cover owns it: \(String(describing: continuity.value))")
-        XCTAssertTrue(app.buttons["live-channel-reveal-surface"].waitForExistence(timeout: 8))
-        let samples = guideFrames(in: app).dropFirst(previous.count)
-        let evidence = XCTAttachment(string: "\(resting)\n\(Array(samples))\n\(pictureMotion(in: app))")
-        evidence.name = "Guide and renderer presentation frames"
-        evidence.lifetime = .keepAlways
-        add(evidence)
-        try assertVisibleSlide(samples, enteringGuide: false, height: app.frame.height)
-        XCTAssertLessThan(try XCTUnwrap(samples.last?[4]), 0.01)
-        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
-        for sample in try XCTUnwrap(pictureMotion(in: app).first).dropFirst(max(0, picture.count - 1)) {
-            XCTAssertEqual(sample[2], app.frame.width, accuracy: 1)
-            XCTAssertEqual(sample[3], app.frame.height, accuracy: 1)
-            XCTAssertGreaterThan(sample[4], 0.99)
-        }
-        let beforeReturn = guideFrames(in: app).count
-        XCUIRemote.shared.press(.menu)
-        assertNativeFocus(program, in: app)
-        let returned = guideFrames(in: app).dropFirst(beforeReturn)
-        let returnEvidence = XCTAttachment(string: "\(Array(returned))")
-        returnEvidence.name = "Guide return presentation frames"
-        returnEvidence.lifetime = .keepAlways
-        add(returnEvidence)
-        try assertVisibleSlide(returned, enteringGuide: true, height: app.frame.height)
-        XCTAssertGreaterThan(try XCTUnwrap(returned.last?[4]), 0.99)
-        XCTAssertEqual(continuity.value as? String, "guide:\(misses)", continuity.label)
-        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
-    }
-
-    @MainActor
-    func testBehindGuideSlidesBothWaysWhileTheChannelIsStillLoading() throws {
-        try checkLoadingGuideSlide()
-    }
-
-    @MainActor
-    func testCornerPreviewUsesTheSameGuideSlide() throws {
-        try checkLoadingGuideSlide(corner: true)
-    }
-
-    @MainActor
-    func testReduceMotionOpensAndReturnsWithoutSlidingTheGuide() throws {
-        try checkLoadingGuideSlide(reduceMotion: true)
-    }
-
-    @MainActor
-    func testColdChannelLoadsBeforeTheGuideFinishesSliding() throws {
-        try checkLoadingGuideSlide(previewing: false)
-    }
-
-    @MainActor
-    private func checkLoadingGuideSlide(previewing: Bool = true, corner: Bool = false, reduceMotion: Bool = false) throws {
-        continueAfterFailure = false
-        let app = fixtureApplication()
-        app.launchArguments = ["--live-root-fixture", "--loading-guide-preview", "--visual-focus-fixture",
-                               "--motion-fixture", "--long-airing-program", "--multiview-native-sidebar"]
-        if previewing { app.launchArguments.append("--playing-guide-preview") }
-        if corner { app.launchArguments.append("--corner-guide-preview") }
-        if reduceMotion { app.launchArguments.append("--guide-reduce-motion") }
-        app.launch()
-        defer { app.terminate() }
-        let program = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@", "live-tv-program-channels-1-")).firstMatch
-        select(program, in: app, activate: false)
-        assertMetrics(previewing ? "Engines 1 loads 1 stops 0 audible 1" : "Engines 0 loads 0 stops 0 audible 0", in: app)
-        for _ in 0..<(previewing && !corner && !reduceMotion ? 2 : 1) {
-            let previous = guideFrames(in: app)
-            XCUIRemote.shared.press(.select)
-            let native = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH 'native:'"),
-                                                   object: app.staticTexts["guide-preview-continuity"])
-            XCTAssertEqual(XCTWaiter.wait(for: [native], timeout: 8), .completed)
-            let hidden = guideFrames(in: app)
-            let outgoing = hidden.dropFirst(previous.count)
-            if !reduceMotion { try assertVisibleSlide(outgoing, enteringGuide: false, height: app.frame.height) }
-            if !previewing {
-                let load = try XCTUnwrap((app.staticTexts["guide-first-load"].value as? String).flatMap(Double.init))
-                let midSlide = try XCTUnwrap(outgoing.first { $0[4] < 0.5 })
-                XCTAssertLessThan(load, midSlide[5], "Channel loading must not wait for fullscreen presentation.")
-            }
-            XCUIRemote.shared.press(.menu)
-            assertNativeFocus(program, in: app)
-            let returned = guideFrames(in: app).dropFirst(hidden.count)
-            if reduceMotion {
-                for frames in [outgoing, returned] {
-                    XCTAssertFalse(frames.contains { (0.02...0.98).contains($0[4]) })
-                    let ys = frames.map { $0[1] }
-                    XCTAssertLessThan(try XCTUnwrap(ys.max()) - XCTUnwrap(ys.min()), app.frame.height * 0.1)
-                }
-            } else {
-                try assertVisibleSlide(returned, enteringGuide: true, height: app.frame.height)
-            }
-            XCTAssertGreaterThan(try XCTUnwrap(returned.last?[4]), 0.99)
-        }
-    }
-
-    @MainActor
-    private func guideFrames(in app: XCUIApplication) -> [[Double]] {
-        (app.staticTexts["multiview-fixture-guide-motion"].value as? String ?? "")
-            .split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }
-    }
-
-    private func assertVisibleSlide(_ samples: ArraySlice<[Double]>, enteringGuide: Bool, height: CGFloat) throws {
-        let intermediate = samples.filter { (0.02...0.98).contains($0[4]) && $0[6] == 0 }
-        let first = try XCTUnwrap(intermediate.first), last = try XCTUnwrap(intermediate.last)
-        XCTAssertGreaterThan(last[5] - first[5], 0.25, "The slide must be visible before the native cover takes over.")
-        XCTAssertGreaterThan(enteringGuide ? first[1] - last[1] : last[1] - first[1], height * 0.3)
-        XCTAssertGreaterThan(enteringGuide ? last[4] - first[4] : first[4] - last[4], 0.55)
-    }
-
-    @MainActor
     func testGuideDismissalDoesNotFadeAcrossMultiviewPictures() throws {
         continueAfterFailure = false
         let app = fixtureApplication()
@@ -904,20 +796,24 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
         defer { app.terminate() }
         startProductionChannel(in: app)
         openMultiviewPicker(in: app)
+        func samples() -> [[Double]] {
+            let value = app.staticTexts["multiview-fixture-guide-motion"].value as? String ?? ""
+            return value.split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }
+        }
         for count in 2...4 {
             if count > 2 { select(app.buttons["live-multiview-add"], in: app) }
             XCTAssertTrue(app.staticTexts["live-multiview-guide-selection"].waitForExistence(timeout: 5))
-            let before = guideFrames(in: app)
-            XCTAssertGreaterThan(try XCTUnwrap(before.last?[4]), 0.99)
+            let before = samples()
+            XCTAssertGreaterThan(try XCTUnwrap(before.last?.last), 0.99)
             chooseGuideChannel(count, in: app)
             _ = settledVideoFrame(1, in: app)
-            let after = guideFrames(in: app).dropFirst(before.count)
+            let after = samples().dropFirst(before.count)
             let evidence = XCTAttachment(string: after.map { "\($0)" }.joined(separator: "\n"))
             evidence.name = "Guide dismissal adding picture \(count)"
             evidence.lifetime = .keepAlways
             add(evidence)
             XCTAssertFalse(after.isEmpty)
-            XCTAssertLessThan(try XCTUnwrap(after.last?[4]), 0.01)
+            XCTAssertLessThan(try XCTUnwrap(after.last?.last), 0.01)
             XCTAssertFalse(after.contains { $0[4] > 0.01 && $0[4] < 0.99 },
                            "The guide must leave atomically, not fade across moving pictures.")
         }
@@ -2641,5 +2537,209 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
             XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: matches, object: nil)], timeout: 5),
             .completed, app.debugDescription, file: file, line: line
         )
+    }
+}
+
+extension LiveTVMultiviewRemoteTests {
+    @MainActor
+    func testFourWayGuideNavigationLatency() throws {
+        try replayGuideNavigation(loops: false)
+    }
+
+    @MainActor
+    func testRepeatedVerticalNavigationOnFullWidthLoops() throws {
+        try replayGuideNavigation(loops: true)
+    }
+
+    @MainActor
+    private func replayGuideNavigation(loops: Bool) throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["PLOZZ_GUIDE_PROFILE_DIR"] else {
+            throw XCTSkip("Set PLOZZ_GUIDE_PROFILE_DIR to an empty capture directory to run this diagnostic")
+        }
+        continueAfterFailure = true
+        let dir = URL(fileURLWithPath: path, isDirectory: true)
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--visual-focus-fixture"]
+        if loops { app.launchArguments += ["--live-root-pinned-guide", "--live-root-loop-run"] }
+        app.launchEnvironment["PLOZZ_GUIDE_PROFILE_DIR"] = path
+        app.launchEnvironment["PLOZZ_GUIDE_PROFILE_TRACE"] = env["PLOZZ_GUIDE_PROFILE_TRACE"] ?? "0"
+        app.launch()
+        defer { app.terminate() }
+        let remote = XCUIRemote.shared
+        var part = 0
+        var runner = "step\tphase\tdirection\tstart\tend\texpected\n"
+        defer { try? runner.write(to: dir.appendingPathComponent("runner.tsv"), atomically: true, encoding: .utf8) }
+        var step = 0
+        func checkpoint() throws -> String {
+            part += 1
+            try String(part).write(to: dir.appendingPathComponent("checkpoint-request"), atomically: true, encoding: .utf8)
+            let url = dir.appendingPathComponent("app-\(part).tsv")
+            let deadline = CACurrentMediaTime() + 7
+            repeat {
+                if let data = try? String(contentsOf: url, encoding: .utf8) { return data }
+                Thread.sleep(forTimeInterval: 0.025)
+            } while CACurrentMediaTime() < deadline
+            throw NSError(domain: "Guide profile checkpoint \(part) missing", code: 1)
+        }
+        func destination(_ samples: String) -> String? {
+            for line in samples.split(separator: "\n").reversed() {
+                let fields = line.split(separator: "\t")
+                if fields.count >= 11 && fields[0] == "frame" { return String(fields[6]) }
+            }
+            return nil
+        }
+        func issue(_ button: XCUIRemote.Button, _ phase: String, _ expected: String, hold: TimeInterval? = nil) {
+            step += 1
+            let start = CACurrentMediaTime()
+            if let hold { remote.press(button, forDuration: hold) }
+            else { remote.press(button) }
+            let direction: String
+            switch button {
+            case .up: direction = "up"
+            case .down: direction = "down"
+            case .left: direction = "left"
+            case .right: direction = "right"
+            default: direction = String(describing: button)
+            }
+            runner += "\(step)\t\(phase)\t\(direction)\t\(start)\t\(CACurrentMediaTime())\t\(expected)\n"
+        }
+        func single(_ button: XCUIRemote.Button, _ phase: String, _ expected: String) throws {
+            issue(button, phase, expected)
+            let samples = try checkpoint()
+            XCTAssertTrue(destination(samples).map { expected.hasSuffix(":") ? $0.hasPrefix(expected) : $0 == expected } == true,
+                          "step \(step) \(phase) \(button): expected \(expected), got \(destination(samples) ?? "missing")")
+        }
+        let start = app.buttons["live-tv-channel-channels-1"]
+        try XCTUnwrap(start.waitForExistence(timeout: 15) ? start : nil)
+        let startDestination = loops ? "row-1:loop" : "row-1:0"
+        var initial = destination(try checkpoint())
+        if !loops, initial != startDestination, app.buttons["live-tv-heading"].hasFocus {
+            issue(.select, "entry-menu", "observe")
+            let all = app.buttons["My Channels"].firstMatch
+            if all.waitForExistence(timeout: 3), all.hasFocus { issue(.select, "entry-my-channels", "observe") }
+            initial = destination(try checkpoint())
+        }
+        if initial != startDestination {
+            issue(.down, "entry-down", "observe")
+            initial = destination(try checkpoint())
+        }
+        if initial == "row-1:station" || initial == "other" {
+            issue(.right, "entry-right", "observe")
+            initial = destination(try checkpoint())
+        }
+        guard initial == startDestination else {
+            XCTFail("No valid start focus: \(initial ?? "missing")")
+            return
+        }
+        if env["PLOZZ_GUIDE_PROFILE_TRACE"] == "1" {
+            let gate = dir.appendingPathComponent("go").path
+            let deadline = CACurrentMediaTime() + 45
+            while !FileManager.default.fileExists(atPath: gate) && CACurrentMediaTime() < deadline {
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            XCTAssertTrue(FileManager.default.fileExists(atPath: gate), "Time Profiler gate timed out")
+        }
+        if loops {
+            for row in 2...32 { try single(.down, "loop-traverse", "row-\(row):loop") }
+            for row in (1..<32).reversed() { try single(.up, "loop-traverse", "row-\(row):loop") }
+            return
+        }
+        for _ in 0..<6 {
+            try single(.down, "vertical-single", "row-2:")
+            try single(.up, "vertical-single", "row-1:")
+        }
+        for row in 2...32 { try single(.down, "vertical-traverse", "row-\(row):") }
+        try single(.down, "bottom-boundary", "row-32:")
+        for row in (1..<32).reversed() { try single(.up, "vertical-traverse", "row-\(row):") }
+        for _ in 0..<6 {
+            try single(.right, "horizontal-single", "row-1:1")
+            try single(.left, "horizontal-single", "row-1:0")
+        }
+        for slot in 1...9 { try single(.right, "horizontal-traverse", "row-1:\(slot)") }
+        for slot in (0..<9).reversed() { try single(.left, "horizontal-traverse", "row-1:\(slot)") }
+        for _ in 0..<6 {
+            issue(.down, "vertical-reversal", "row-2:")
+            issue(.up, "vertical-reversal", "row-1:")
+        }
+        XCTAssertEqual(destination(try checkpoint())?.split(separator: ":").first, "row-1")
+        for _ in 0..<6 {
+            issue(.right, "horizontal-reversal", "row-1:1")
+            issue(.left, "horizontal-reversal", "row-1:0")
+        }
+        XCTAssertEqual(destination(try checkpoint()), "row-1:0")
+        for row in 2...10 { issue(.down, "vertical-repeat", "row-\(row):") }
+        for row in (1..<10).reversed() { issue(.up, "vertical-repeat", "row-\(row):") }
+        XCTAssertEqual(destination(try checkpoint())?.split(separator: ":").first, "row-1")
+        for slot in 1...7 { issue(.right, "horizontal-repeat", "row-1:\(slot)") }
+        for slot in (0..<7).reversed() { issue(.left, "horizontal-repeat", "row-1:\(slot)") }
+        XCTAssertEqual(destination(try checkpoint()), "row-1:0")
+        try single(.left, "leading-station", "row-1:station")
+        try single(.left, "leading-sidebar", "other")
+        try single(.right, "sidebar-return", "row-1:")
+        issue(.down, "held-repeat", "observe", hold: 0.8)
+        _ = try checkpoint()
+    }
+}
+
+extension LiveTVMultiviewRemoteTests {
+    /// The production `LiveTVView` wiring (not the fixture's) for the Phase A remote map rows G4, R1, R2, R3, R4, R5, R6, R7,
+    /// G8 and G10: Up from the guide's first row enters the heading, Right crosses from the heading to Watch and on to Info, Back and Down return to the
+    /// guide, Left opens the sidebar, and Play/Pause is the Watch action.
+    @MainActor
+    func testLiveRootMenuRowEntryWalkBackAndPlayPauseUseTheProductionWiring() {
+        continueAfterFailure = false
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--visual-focus-fixture", "--live-root-pinned-guide"]
+        app.launch()
+        defer { app.terminate() }
+
+        let heading = app.buttons["live-tv-heading"]
+        let first = app.buttons["live-tv-channel-channels-1"]
+        let watch = app.buttons["live-tv-info-watch"]
+        let sidebar = app.buttons["navigation-rail-liveTV"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
+        select(first, in: app, activate: false)
+        assertNativeFocus(first, in: app)
+
+        func press(_ button: XCUIRemote.Button, expecting target: XCUIElement, _ note: String) {
+            XCUIRemote.shared.press(button)
+            assertNativeFocus(target, in: app)
+            print("LIVE_TV_PRODUCTION_NAV \(note) -> \(target.identifier)")
+        }
+        press(.up, expecting: heading, "G4 Up from the first row enters the heading")
+        press(.up, expecting: heading, "R5 Up on the heading stays")
+        // R3/R2: Right crosses to Watch, then walks the hero buttons (Multiview, Favourite, Info) to Info, where it stays.
+        let info = app.buttons["live-tv-menu-info"]
+        press(.right, expecting: watch, "R3 Right from the heading crosses to Watch")
+        press(.up, expecting: watch, "R5 Up on Watch stays")
+        var steps = 0
+        while !info.hasFocus, steps < 4 {
+            XCUIRemote.shared.press(.right)
+            steps += 1
+            Thread.sleep(forTimeInterval: 0.65)
+            XCTAssertTrue(focusedElement(in: app).identifier.hasPrefix("live-tv-menu-"), "R2 \(nativeFocus(in: app))")
+        }
+        assertNativeFocus(info, in: app)
+        press(.right, expecting: info, "R2 Right on Info stays")
+        press(.up, expecting: info, "R5 Up on Info stays")
+        press(.left, expecting: app.buttons["live-tv-menu-favourite"], "R2 Left from Info")
+        while !watch.hasFocus, steps < 8 {
+            XCUIRemote.shared.press(.left)
+            steps += 1
+            Thread.sleep(forTimeInterval: 0.65)
+        }
+        assertNativeFocus(watch, in: app)
+        press(.left, expecting: heading, "R3 Left from Watch is the heading")
+        press(.right, expecting: watch, "R3")
+        press(.menu, expecting: first, "R6 Back from Watch returns to the guide, not the sidebar")
+        press(.up, expecting: heading, "G4")
+        press(.down, expecting: first, "R4 Down returns to the plate focus came from")
+        press(.left, expecting: heading, "G2 Left from a plate goes to the heading")
+        press(.left, expecting: sidebar, "R1 Left from the heading opens the sidebar")
+        press(.right, expecting: heading, "Right from the sidebar returns to the heading")
+        XCUIRemote.shared.press(.playPause)
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
+        print("LIVE_TV_PRODUCTION_NAV R7 Play/Pause on the heading watched the channel")
     }
 }

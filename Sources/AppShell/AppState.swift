@@ -11,6 +11,7 @@ import FeatureAuth
 import FeatureDiscovery
 import FeatureDiscoveryCore
 import FeatureMusic
+import FeatureLiveTV
 import FeatureLiveTVCore
 import FeatureProfiles
 import FeatureSyncSetup
@@ -55,6 +56,10 @@ public final class AppState {
         return self.accountsProviders.liveTVProviderResolver()(id)
     }
     @ObservationIgnored public lazy var liveTVAlternateAddresses = accountsProviders.makeLiveTVAlternateAddressesModel()
+
+    @ObservationIgnored public lazy var extraGuides = accountsProviders.makeExtraGuidesModel { [weak self] id in
+        self?.guidePreparation.start(accountID: id, refresh: true)
+    }
 
     private static func seerrAccountConnectionStore() -> SeerAccountConnectionStore {
         SeerAccountConnectionStore(secureStore: KeychainStore(service: "com.plozz.app.household"))
@@ -1164,6 +1169,7 @@ public final class AppState {
             validator: { token in await tmdbKeyMediaShare.validateTMDBUserKey(token) },
             onCredentialSuperseded: { token in await tmdbKeyMediaShare.invalidateTMDBCredential(forToken: token) }
         )
+        LiveTVChannelLogoRuntime.configure()
         self.systemBridge = systemBridge ?? Self.makeDefaultSystemBridge()
 
         let syncAccounts = self.accountsProviders
@@ -1360,7 +1366,9 @@ public final class AppState {
         siloCredentials: (any RotatingCredentialStoring)?
     ) -> ProviderRegistry {
         let registry = ProviderRegistry()
-        ManagedProviderRegistry.registerIPTV(into: registry, durableStore: durableLocalStateStore)
+        ManagedProviderRegistry.registerIPTV(
+            into: registry, durableStore: durableLocalStateStore
+        )
         registry.register(.silo) { context in
             guard let siloCredentials else { throw AppError.unauthorized }
             return try SiloProvider(context: context, credentials: siloCredentials)
@@ -1444,6 +1452,9 @@ public final class AppState {
         deferredBootstrapTasks.forEach { $0.cancel() }
         deferredBootstrapTasks.removeAll()
         startupBackgroundWorkGate.armFallbackTimerIfNeeded()
+        accountsProviders.applyLaunchExtraGuide(model: extraGuides) { [weak self] in
+            self?.guidePreparation.start(accountID: $0, refresh: true)
+        }
         deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self] in
             guard let self else { return }
             do { try await self.startupBackgroundWorkGate.waitForLaunchWindow() }
@@ -1587,7 +1598,11 @@ public final class AppState {
 
     public func handle(url: URL) {
         if ExternalPlaybackRuntime.shared.receive(url) { return }
+        #if DEBUG
+        if LiveTVDebugRemote.shared.handle(url: url) { return }
+        #endif
         if screenshotDirector.handle(url: url) { return }
+        if LiveTVLinkRouter.shared.handle(url: url) { return }
         if let link = MediaDeepLink.parse(url) {
             pendingPlay.enqueue(link, scope: mediaLinkScope)
             return

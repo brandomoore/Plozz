@@ -93,19 +93,54 @@ struct LiveTVGuideAddressEditor: View {
 
 struct LiveTVGuideFields: View {
     @Binding var guides: [LiveTVPlaylistEditorModel.GuideAddress]
+    #if os(tvOS)
+    @FocusState private var focusedAction: RowAction?
+
+    private enum RowAction: Hashable {
+        case moveUp(UUID), moveDown(UUID)
+    }
+    #endif
 
     var body: some View {
         SettingsSectionGroup("Program guide") {
             ForEach($guides) { $guide in
-                LiveTVGuideAddressEditor(address: $guide.address) {
-                    let id = guide.id
-                    guides.removeAll { $0.id == id }
-                }
-                .contextMenu {
-                    Button("Move guide earlier") { move(guide.id, by: -1) }
-                        .disabled(guides.first?.id == guide.id)
-                    Button("Move guide later") { move(guide.id, by: 1) }
-                        .disabled(guides.last?.id == guide.id)
+                let id = guide.id
+                let index = guides.firstIndex(where: { $0.id == id }) ?? 0
+                VStack(alignment: .leading, spacing: 8) {
+                    LiveTVGuideAddressEditor(address: $guide.address) {
+                        guides.removeAll { $0.id == id }
+                    }
+                    if guides.count > 1 {
+                        HStack(spacing: actionSpacing) {
+                            Button {
+                                move(id, by: -1)
+                            } label: {
+                                LiveTVSetupActionLabel(title: "Move up", symbol: "arrow.up")
+                            }
+                            .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                            .disabled(index == 0)
+                            .opacity(index == 0 ? 0.45 : 1)
+                            #if os(tvOS)
+                            .focused($focusedAction, equals: .moveUp(id))
+                            #endif
+                            .accessibilityIdentifier("live-tv-move-guide-up-\(index)")
+                            .accessibilityLabel(Text("Move guide \(index + 1) up"))
+
+                            Button {
+                                move(id, by: 1)
+                            } label: {
+                                LiveTVSetupActionLabel(title: "Move down", symbol: "arrow.down")
+                            }
+                            .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                            .disabled(index == guides.count - 1)
+                            .opacity(index == guides.count - 1 ? 0.45 : 1)
+                            #if os(tvOS)
+                            .focused($focusedAction, equals: .moveDown(id))
+                            #endif
+                            .accessibilityIdentifier("live-tv-move-guide-down-\(index)")
+                            .accessibilityLabel(Text("Move guide \(index + 1) down"))
+                        }
+                    }
                 }
             }
             Button { guides.append(.init()) } label: {
@@ -121,10 +156,26 @@ struct LiveTVGuideFields: View {
         }
     }
 
+    private var actionSpacing: CGFloat {
+        #if os(tvOS)
+        16
+        #else
+        12
+        #endif
+    }
+
     private func move(_ id: UUID, by offset: Int) {
         guard let index = guides.firstIndex(where: { $0.id == id }),
               guides.indices.contains(index + offset) else { return }
-        guides.swapAt(index, index + offset)
+        let target = index + offset
+        guides.swapAt(index, target)
+        #if os(tvOS)
+        if offset < 0 {
+            focusedAction = target == 0 ? .moveDown(id) : .moveUp(id)
+        } else {
+            focusedAction = target == guides.count - 1 ? .moveUp(id) : .moveDown(id)
+        }
+        #endif
     }
 }
 

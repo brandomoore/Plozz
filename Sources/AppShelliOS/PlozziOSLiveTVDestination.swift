@@ -124,6 +124,7 @@ struct PlozziOSLiveTVDestination: View {
             sourceApprovalContext: { [profiles, profileID] in
                 Self.sourceApprovalContext(profiles: profiles, profileID: profileID)
             },
+            adultAccess: { [profiles] in LiveTVAdultAccess(profiles: profiles) },
             homeModel: HomeLiveTVRuntime.model(profileID: profileID),
             homeAuthorizationID: HomeLiveTVRuntime.authorizationID(profileID: profileID, accounts: accountsProviders),
             onOpenTitle: navigateToItem.map { navigator in { navigator($0) } },
@@ -133,13 +134,16 @@ struct PlozziOSLiveTVDestination: View {
                 channelID: playback.channel.id,
                 title: playback.channel.name,
                 input: playback.input,
-                logoURL: playback.channel.logoURL,
+                logoURL: playback.channel.displayedLogoURL ?? playback.channel.logoURL,
                 plozzChannelMood: playback.channel.plozzChannelMood,
                 makeEngine: {
                     runtime.makeEngine(
                         engine: try PlozzigenVideoEngine(
                             authenticatedHTTPResolver: playback.authenticatedHTTPResolver,
                             liveBufferPreference: { LivePlaybackBufferStore().load() },
+                            liveAdaptiveCushion: { [liveOutputGroup, paneID = playback.paneID] in
+                                liveOutputGroup.adaptiveCushionSeconds(for: paneID)
+                            },
                             videoUpscalingPreference: { [preferencesNamespace] in
                                 PlaybackSettingsStore(namespace: preferencesNamespace).load().videoUpscaling
                             },
@@ -180,12 +184,18 @@ struct PlozziOSLiveTVDestination: View {
                 onPlaybackUpdate: playback.playbackUpdate,
                 onPlaybackFailed: playback.playbackFailed,
                 onVideoAspectRatioChange: playback.videoAspectRatioChanged,
+                onMeasuredResolution: { sampledChannelID, height in
+                    guard sampledChannelID == playback.channel.id else { return }
+                    let key = playback.channel.qualityKey
+                    LiveChannelMeasuredQualityStore.shared.record(height: height, sourceID: key.sourceID, channelID: sampledChannelID)
+                },
                 onMultiview: playback.canOpenMultiview ? playback.openMultiview : nil,
                 outputGroup: liveOutputGroup,
                 outputID: playback.paneID,
                 isAudible: playback.isAudible,
                 countsAsWatching: playback.countsAsWatching,
                 isMultiview: playback.isMultiview,
+                bufferAdaptation: playback.isMultiview ? nil : playback.channel.bufferAdaptationScope(namespace: preferencesNamespace),
                 trackPreferences: runtime.trackPreferences,
                 displayTransitionSettings: {
                     PlaybackSettingsStore(namespace: preferencesNamespace).load()
@@ -374,9 +384,7 @@ private struct PlozziOSLiveTVSourcesContent: View {
             LiveTVSourcesScanView(runtime: runtime) {
                 LiveTVScanSourcesView(
                     coordinator: runtime.scanBinding.coordinator,
-                    sourceNames: Dictionary(uniqueKeysWithValues: runtime.catalog.imports.configuration.playlists.map {
-                        ($0.id, $0.name)
-                    })
+                    sourceNames: LiveTVScanSourcesView.sourceNames(for: runtime.catalog.imports.configuration)
                 )
             }
         }

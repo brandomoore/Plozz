@@ -34,6 +34,8 @@ struct TopBarNavigation: View {
     var onOpenProfileSwitcher: (() -> Void)?
     var chrome: NavigationChromeModel?
     var pinsSettings = true
+    var preloadsLiveTV = false
+    var waitForLiveTVPreload: @MainActor () async throws -> Void = {}
     @State private var fallbackChrome = NavigationChromeModel()
     @Environment(\.navigationStartupFocusAllowed) private var startupFocusAllowed
 
@@ -52,6 +54,8 @@ struct TopBarNavigation: View {
                     chrome: chrome, safeAreaInsets: geometry.safeAreaInsets,
                     maximumBarWidth: geometry.size.width * TopBarNavigationMetrics.maximumWidthFraction,
                     pinsSettings: pinsSettings,
+                    preloadsLiveTV: preloadsLiveTV,
+                    waitForLiveTVPreload: waitForLiveTVPreload,
                     startupFocusAllowed: startupFocusAllowed,
                     onNavigationFocusChanged: { [weak owner] in owner?.isNavigationFocused = $0 }
                 )
@@ -75,6 +79,8 @@ private struct TopBarNavigationContent: View {
     let safeAreaInsets: EdgeInsets
     let maximumBarWidth: CGFloat
     let pinsSettings: Bool
+    let preloadsLiveTV: Bool
+    let waitForLiveTVPreload: @MainActor () async throws -> Void
     let startupFocusAllowed: Bool
     let onNavigationFocusChanged: (Bool) -> Void
 
@@ -253,7 +259,11 @@ private struct TopBarNavigationContent: View {
                     .id(current)
                     .transition(.identity)
             }
-            RetainedLiveTVDestination(isActive: current == .liveTV) {
+            RetainedLiveTVDestination(
+                isActive: current == .liveTV,
+                preloads: preloadsLiveTV,
+                waitForPreload: waitForLiveTVPreload
+            ) {
                 content(.liveTV, selection == .liveTV)
             }
             .opacity(current == .liveTV ? 1 : 0)

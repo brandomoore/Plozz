@@ -605,7 +605,7 @@ let package = Package(
         ),
         .target(
             name: "FeatureLiveTV",
-            dependencies: ["CoreModels", "CoreUI", "FeatureLiveTVCore"]
+            dependencies: ["CoreModels", "CoreNetworking", "CoreUI", "FeatureLiveTVCore", "MetadataKit"]
         ),
         .target(
             name: "TrackerSettingsUI",
@@ -618,7 +618,7 @@ let package = Package(
         ),
         .target(
             name: "FeatureSettings",
-            dependencies: ["SharedRendering", "CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "MDBListService", "PublicMetaDBService", "SeerService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
+            dependencies: ["SharedRendering", "CoreModels", "CoreUI", "CoreNetworking", "CrashReporting", "FeatureProfiles", "TraktService", "WetrakrService", "MDBListService", "PublicMetaDBService", "SeerService", "SchedulesDirectService", "SimklService", "AniListService", "MALService", "LastFmService", "OpenSubtitlesService", "TrackerSettingsUI"]
         ),
         .target(
             name: "FeatureProfiles",
@@ -1068,6 +1068,7 @@ let package = Package(
                 "RatingsService",
                 "TraktService",
                 "SeerService",
+                "SchedulesDirectService",
                 "SimklService",
                 "WetrakrService",
                 "MDBListService",
@@ -1129,6 +1130,7 @@ let package = Package(
                 "ProviderShare",
                 "RatingsService",
                 "SeerService",
+                "SchedulesDirectService",
                 "TraktService",
                 "SimklService",
                 "WetrakrService",
@@ -1196,7 +1198,7 @@ let package = Package(
             name: "AppRuntimeTests",
             dependencies: [
                 "CloudSyncRuntime", "SeerService",
-                "AppRuntime", "TrackerRuntime", "CoreModels", "MetadataKit", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore",
+                "AppRuntime", "TrackerRuntime", "CoreModels", "MetadataKit", "FeatureAuthCore", "CrashReporting", "FeatureHomeCore", "FeatureSearchCore", "HomeBrowseKit",
                 .target(name: "FeatureHome", condition: .when(platforms: [.tvOS])),
                 "FeatureSyncCloud", "MediaTransportCore", "ProviderShare", "TestSupportPerformance", "TestSupportNetworking"
             ]
@@ -1321,7 +1323,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeatureLiveTVTests",
-            dependencies: ["FeatureLiveTV", "FeatureLiveTVCore"]
+            dependencies: ["FeatureLiveTV", "FeatureLiveTVCore", "CoreModels", "CoreUI", "MetadataKit"]
         ),
         .testTarget(
             name: "FeatureProfilesTests",
@@ -1349,7 +1351,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FeatureSettingsTests",
-            dependencies: ["FeatureSettings", "CoreModels", "CoreTrackerAuth", "MDBListService", "PublicMetaDBService", "TestSupportNetworking"]
+            dependencies: ["FeatureSettings", "CoreModels", "CoreTrackerAuth", "MDBListService", "PublicMetaDBService", "SchedulesDirectService", "TestSupportNetworking"]
         ),
         .testTarget(
             name: "MediaTransportCoreTests",

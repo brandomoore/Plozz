@@ -715,7 +715,7 @@ final class MediaRowEpisodeEntryHostedTests: XCTestCase {
             system.updateFocusIfNeeded()
             await waitUntil { model.events.contains("episode-0") }
             XCTAssertFalse(host.heroIsFocused)
-            XCTAssertNotNil(system.focusedItem)
+            let episode = try XCTUnwrap(system.focusedItem)
             let rowFrame = host.row.view.convert(host.row.view.bounds, to: window)
             let insetEdge = rowFrame.minX + host.row.view.safeAreaInsets.left
             let y = Int(rowFrame.minY + EpisodeColumnCard.artworkSize.height / 2)

@@ -1,3 +1,4 @@
+#if os(iOS)
 #if canImport(UIKit)
 import CoreUI
 import FeatureLiveTVCore
@@ -697,4 +698,5 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
         delegate?.rowCellDidScrollTimeline(self, to: logical, isUserDragging: isUserDraggingTimeline)
     }
 }
+#endif
 #endif

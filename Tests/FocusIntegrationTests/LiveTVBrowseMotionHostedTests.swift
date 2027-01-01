@@ -15,12 +15,13 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        typealias Guide = LiveTVNativeGuideList<Int, Button<Text>>
+        typealias Guide = LiveTVNativeGuideList<Int, Button<Text>, Text>
         let controller = Guide.Controller()
         controller.parentView = Guide(
             rows: [.init(channelID: "channel")], scrollController: LiveTVGuideScrollController(),
-            scrolled: { _, _ in }, revision: { _ in 0 }, leadingExit: {}
-        ) { _ in Button("Channel") {} }
+            scrolled: { _, _ in }, revision: { _ in 0 }, leadingExit: {}, timelineWidth: 5_000, pinnedWidth: 140,
+            stationaryContent: { _ in Button("Channel") {} }, scrollingContent: { _ in Text("Programme") }
+        )
         controller.swiftUIEnvironment = EnvironmentValues()
         window.rootViewController = controller
         window.makeKeyAndVisible()
@@ -579,7 +580,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         try await assertMixedGuideMotion(disablesAnimations: true)
     }
 
-    func testRecentAndChannelsHeadingsShareAReadableLeadingEdge() async throws {
+    func testGlassProgrammeTitlesShareAReadableLeadingEdge() async throws {
         let scene = try await foregroundScene()
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
@@ -592,9 +593,32 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         model.collapsed = false
         model.guide.tune("mixed-1")
         XCTAssertTrue(model.guide.recordWatched("mixed-1"))
-        func labels(in view: UIView) -> [UILabel] {
-            guard !view.isHidden else { return [] }
-            return (view as? UILabel).map { [$0] } ?? view.subviews.flatMap { labels(in: $0) }
+        func visibleLabels(in view: UIView, clippedTo clip: CGRect) -> [UILabel] {
+            guard !view.isHidden, view.alpha > 0 else { return [] }
+            let frame = view.convert(view.bounds, to: window)
+            if let label = view as? UILabel { return clip.intersects(frame) ? [label] : [] }
+            let visible = view.clipsToBounds ? clip.intersection(frame) : clip
+            guard !visible.isEmpty else { return [] }
+            return view.subviews.flatMap { visibleLabels(in: $0, clippedTo: visible) }
+        }
+        // Only the direct title belongs to the cell; the focus overlay has a second copy.
+        func title(_ row: Int, in labels: [UILabel]) -> UILabel? {
+            labels.first {
+                $0.superview is PrototypeGuideGlassCell &&
+                    $0.superview?.accessibilityIdentifier == "live-tv-programme-programme-\(row)" &&
+                    $0.text == "MMMMMMMM"
+            }
+        }
+        func clockLabel(in labels: [UILabel]) -> UILabel? {
+            labels.first { label in
+                guard label.text?.contains(":") == true else { return false }
+                var ancestor = label.superview
+                while let view = ancestor {
+                    if view is PrototypeGuideRulerView { return true }
+                    ancestor = view.superview
+                }
+                return false
+            }
         }
         for direction in [LayoutDirection.leftToRight, .rightToLeft] {
             window.rootViewController = UIHostingController(rootView: MixedGuidePage(model: model)
@@ -603,25 +627,34 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                 .environment(\.layoutDirection, direction))
             window.makeKeyAndVisible()
             let deadline = ContinuousClock.now + .seconds(5)
-            while !labels(in: window).contains(where: { $0.text == "Channels" }), ContinuousClock.now < deadline {
+            var visible = visibleLabels(in: window, clippedTo: window.bounds)
+            while (title(0, in: visible) == nil || title(2, in: visible) == nil ||
+                   clockLabel(in: visible) == nil), ContinuousClock.now < deadline {
                 window.layoutIfNeeded()
                 try await Task.sleep(for: .milliseconds(20))
+                visible = visibleLabels(in: window, clippedTo: window.bounds)
             }
-            let visible = labels(in: window)
-            let recent = try XCTUnwrap(visible.first { $0.text == "Recently watched" })
-            let channels = try XCTUnwrap(visible.first { $0.text == "Channels" })
-            let a = recent.convert(recent.bounds, to: window)
-            let b = channels.convert(channels.bounds, to: window)
+            let first = try XCTUnwrap(title(0, in: visible))
+            let third = try XCTUnwrap(title(2, in: visible))
+            let a = first.convert(first.bounds, to: window)
+            let b = third.convert(third.bounds, to: window)
+            XCTAssertLessThan(a.maxY, b.minY)
             XCTAssertEqual(direction == .leftToRight ? a.minX : a.maxX,
                            direction == .leftToRight ? b.minX : b.maxX, accuracy: 1)
-            XCTAssertEqual(recent.font, channels.font)
-            XCTAssertEqual(recent.textAlignment, direction == .leftToRight ? .left : .right)
-            XCTAssertEqual(channels.textAlignment, recent.textAlignment)
-            XCTAssertGreaterThanOrEqual(a.width, recent.intrinsicContentSize.width)
-            let clock = try XCTUnwrap(visible.first { $0.text?.contains(":") == true })
-            XCTAssertFalse(a.intersects(clock.convert(clock.bounds, to: window)))
+            XCTAssertEqual(first.font, third.font)
+            XCTAssertEqual(first.textAlignment, direction == .leftToRight ? .left : .right)
+            XCTAssertEqual(third.textAlignment, first.textAlignment)
+            let clock = try XCTUnwrap(clockLabel(in: visible))
+            for label in [first, third] {
+                let frame = label.convert(label.bounds, to: window)
+                XCTAssertGreaterThanOrEqual(frame.width, label.intrinsicContentSize.width)
+                XCTAssertFalse(frame.intersects(clock.convert(clock.bounds, to: window)))
+            }
         }
     }
+
+    // Opening the 384-point sidebar also inserts the gap between it and the guide.
+    private var expectedGuideTravel: CGFloat { 384 + LiveTVLayout.sectionGap }
 
     private func assertMixedGuideMotion(
         direction: LayoutDirection = .leftToRight, disablesAnimations: Bool = false,
@@ -665,12 +698,12 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             let end = try XCTUnwrap(history.last)
             let travel = end[1] - start[1]
             if !rapidReversal {
-                XCTAssertEqual(abs(travel), 384, accuracy: 2)
+                XCTAssertEqual(abs(travel), expectedGuideTravel, accuracy: 2)
             }
             var movingSamples = 0
             for edges in history {
                 let distance = edges[1] - start[1]
-                if abs(distance) > 5, abs(distance) < 384 - 5 {
+                if abs(distance) > 5, abs(distance) < expectedGuideTravel - 5 {
                     movingSamples += 1
                 }
                 for row in [0, 2] {
@@ -689,7 +722,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(movingSamples, 2)
             } else if !collapsed {
                 XCTAssertGreaterThan(abs(travel), 0)
-                XCTAssertLessThan(abs(travel), 384)
+                XCTAssertLessThan(abs(travel), expectedGuideTravel)
             }
         }
         for (edge, original) in zip(try mixedGuideTextEdges(in: window), reference) {
@@ -818,9 +851,9 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let closed = try fixture.guideX()
 
         fixture.model.collapsed = false
-        let opening = try await fixture.sample(until: closed + 384)
+        let opening = try await fixture.sample(until: closed + expectedGuideTravel)
         let opened = try XCTUnwrap(opening.last)
-        XCTAssertEqual(opened - closed, 384, accuracy: 1)
+        XCTAssertEqual(opened - closed, expectedGuideTravel, accuracy: 1)
         XCTAssertTrue(opening.contains { $0 > closed + 12 && $0 < opened - 12 },
                       "Opening must animate, not jump between final layouts: \(opening)")
 
@@ -849,25 +882,24 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         fixture.model.collapsed = false
         let samples = try await fixture.sample()
         let opened = try fixture.guideX()
-        XCTAssertEqual(opened - closed, 384, accuracy: 1)
+        XCTAssertEqual(opened - closed, expectedGuideTravel, accuracy: 1)
         XCTAssertFalse(samples.contains { $0 > closed + 1 && $0 < opened - 1 })
     }
 
-    func testMovingSidebarIsClippedAtTheStationaryGlassEdge() async throws {
+    func testMovingSidebarIsClippedAtTheStationaryViewportEdge() async throws {
         for direction in [LayoutDirection.leftToRight, .rightToLeft] {
             let fixture = try await makeFixture(edgeProbe: true, direction: direction)
             defer { fixture.close() }
-            func panel(in view: UIView) -> UIView? {
-                if view.accessibilityIdentifier == "live-tv-guide-panel" { return view }
-                return view.subviews.lazy.compactMap { panel(in: $0) }.first
-            }
             let window = fixture.window
-            let glass = try XCTUnwrap(panel(in: window))
-            let bounds = glass.convert(glass.bounds, to: window)
+            // Page top-centres the content. The rectangular viewport includes shadow room
+            // on both sides and stays put while the sidebar inside it moves.
+            let layout = fixture.model.layout(edgeProbe: true)
+            let halfWidth = layout.contentFrame.width / 2 + LiveTVLayout.inset
             let left = direction == .leftToRight
-            let crop = CGRect(x: left ? bounds.minX - 16 : bounds.maxX - 48, y: bounds.minY,
+            let edge = window.bounds.midX + (left ? -halfWidth : halfWidth)
+            let crop = CGRect(x: left ? edge - 16 : edge - 48, y: window.bounds.minY,
                               width: 64, height: 96).integral
-            XCTAssertTrue(window.bounds.contains(crop), "Native panel \(bounds), sample \(crop), window \(window.bounds)")
+            XCTAssertTrue(window.bounds.contains(crop), "Viewport edge \(edge), sample \(crop), window \(window.bounds)")
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let renderer = UIGraphicsImageRenderer(size: crop.size, format: format)
@@ -897,16 +929,16 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                         return Int(rgba[index]) - Int(rgba[index + 1])
                     }
                     lastInside = red(18, 80)
-                    if (0..<15).contains(where: { red($0, 80) > 10 }) || red(17, 1) > 10 {
+                    if (0..<15).contains(where: { red($0, 80) > 10 || red($0, 1) > 10 }) {
                         let attachment = XCTAttachment(image: frame)
-                        attachment.name = "Sidebar at native glass edge"
+                        attachment.name = "Sidebar at stationary viewport edge"
                         add(attachment)
-                        return XCTFail("The moving sidebar painted outside the native panel or across its top corner.")
+                        return XCTFail("The moving sidebar painted outside the stationary viewport.")
                     }
                     try await Task.sleep(for: .milliseconds(16))
                 } while ContinuousClock.now < deadline
                 if !collapsed {
-                    XCTAssertGreaterThan(lastInside, 180, "Resting content reaches the glass edge without a feather.")
+                    XCTAssertGreaterThan(lastInside, 180, "Resting content reaches the viewport edge without a feather.")
                 }
             }
         }
@@ -1023,6 +1055,12 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         var sidebarActive = false
         let sidebar = LiveTVModel(now: Date(), scenario: .noGuide, channels: [])
         @ObservationIgnored weak var guide: UIView?
+
+        @MainActor func layout(edgeProbe: Bool) -> LiveTVPreviewLayout {
+            LiveTVPreviewLayout(
+                size: CGSize(width: edgeProbe ? 1792 : 1920, height: 1080), hidesSidebar: collapsed
+            )
+        }
     }
 
     private struct Page: View {
@@ -1031,9 +1069,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let edgeProbe: Bool
 
         var body: some View {
-            let layout = LiveTVPreviewLayout(
-                size: CGSize(width: edgeProbe ? 1792 : 1920, height: 1080), hidesSidebar: model.collapsed
-            )
+            let layout = model.layout(edgeProbe: edgeProbe)
             LiveTVBrowseLayout(layout: layout) {
                 Color.blue.frame(height: layout.heroHeight)
             } sidebar: {
@@ -1096,10 +1132,8 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
 
     private struct MixedGuidePage: View {
         let model: MixedGuideModel
-        @State private var selectedID: String?
-        @State private var selectedRowID: LiveTVGuideRowID?
+        @State private var selection = LiveTVGuideHeroSelection()
         @State private var railActive = false
-        @State private var focusedProgram: LiveTVProgram?
         @State private var hasFocus = false
         @State private var guideOffset: TimeInterval = 0
         @State private var timelineOffset: CGFloat = 0
@@ -1114,8 +1148,8 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                 Color.red
             } guide: {
                 LiveTVBrowser(
-                    model: model.guide, imports: model.imports, selectedID: $selectedID,
-                    selectedRowID: $selectedRowID, railActive: $railActive, focusedProgram: $focusedProgram,
+                    model: model.guide, imports: model.imports, selection: selection,
+                    railActive: $railActive,
                     hasFocus: $hasFocus, topRequest: 0, nowRequest: 0, guideOffset: $guideOffset,
                     timeAnchor: .constant(model.guide.now), timelineOffset: $timelineOffset,
                     restoreFocusRequest: 0, isPresented: true, isRestoringFocus: false,

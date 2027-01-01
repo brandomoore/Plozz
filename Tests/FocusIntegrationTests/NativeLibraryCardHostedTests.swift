@@ -1425,10 +1425,17 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         }
     }
 
+    /// Where a lifted poster ends up, once its animation has settled.
+    private func raisedFrame(_ lift: PosterLiftView, in window: UIWindow) -> CGRect {
+        lift.raised.convert(lift.raised.bounds, to: window)
+    }
+
     private func assertCountPadding(
-        _ artwork: UIImageView, in window: UIWindow, direction: LayoutDirection = .leftToRight, label: String
+        _ artwork: UIView, frame: CGRect? = nil, in window: UIWindow, direction: LayoutDirection = .leftToRight, label: String
     ) throws {
-        let nativeFrame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: artwork, in: window))
+        let nativeFrame = try XCTUnwrap(
+            frame ?? (artwork as? UIImageView).flatMap { NativeFocusProjection.artworkFrame(of: $0, in: window) }
+        )
         let rendered = snapshot(window)
         let bitmap = try XCTUnwrap(rendered.cgImage)
         let bytes = try rgba(bitmap)
@@ -1854,30 +1861,30 @@ final class NativeLibraryCardHostedTests: XCTestCase {
                 spoilerSettings: .default, environment: environment
             )
             window.layoutIfNeeded()
-            let artwork = try XCTUnwrap(cell.subviews.compactMap { $0 as? NativePosterImageView }.first)
+            let artwork = try XCTUnwrap(cell.subviews.compactMap { $0 as? PosterLiftView }.first)
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             system.requestFocusUpdate(to: controller)
             system.updateFocusIfNeeded()
             try await Task.sleep(for: .milliseconds(600))
-            let image = artwork.image
-            let foreground = artwork.indicatorView.image
-            let restingTransform = artwork.indicatorView.transform
-            try assertCountPadding(artwork, in: window, direction: direction, label: "browse-rest-\(direction)")
+            let image = artwork.picture.image
+            let foreground = artwork.marks.image
+            try assertCountPadding(artwork, frame: raisedFrame(artwork, in: window), in: window, direction: direction, label: "browse-rest-\(direction)")
             controller.target = cell
             system.requestFocusUpdate(to: controller)
             system.updateFocusIfNeeded()
             XCTAssertTrue(system.focusedItem === cell)
             try await Task.sleep(for: .milliseconds(600))
-            try assertCountPadding(artwork, in: window, direction: direction, label: "browse-focus-\(direction)")
+            try assertCountPadding(artwork, frame: raisedFrame(artwork, in: window), in: window, direction: direction, label: "browse-focus-\(direction)")
             controller.target = other
             system.requestFocusUpdate(to: controller)
             system.updateFocusIfNeeded()
             XCTAssertTrue(system.focusedItem === other)
-            XCTAssertEqual(artwork.indicatorView.transform, restingTransform, "The destination must update at defocus, not after it.")
-            XCTAssertTrue(artwork.image === image)
-            XCTAssertTrue(artwork.indicatorView.image === foreground)
+            XCTAssertFalse(artwork.isLifted, "The destination must update at defocus, not after it.")
+            XCTAssertEqual(raisedFrame(artwork, in: window).width, artwork.bounds.width, accuracy: 0.01)
+            XCTAssertTrue(artwork.picture.image === image)
+            XCTAssertTrue(artwork.marks.image === foreground)
             try await Task.sleep(for: .milliseconds(600))
-            try assertCountPadding(artwork, in: window, direction: direction, label: "browse-return-\(direction)")
+            try assertCountPadding(artwork, frame: raisedFrame(artwork, in: window), in: window, direction: direction, label: "browse-return-\(direction)")
         }
     }
 
@@ -1946,7 +1953,8 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             window.layoutIfNeeded()
         }
         update()
-        let imageView = try XCTUnwrap(cell.subviews.compactMap { $0 as? NativePosterImageView }.first)
+        var lift = try XCTUnwrap(cell.subviews.compactMap { $0 as? PosterLiftView }.first)
+        var imageView = lift.picture
         func hasCompositedMarkers(_ image: UIImage) throws -> Bool {
             guard image.size == imageView.bounds.size else { return false }
             return try isRed(image, at: CGPoint(x: image.size.width * image.scale * 0.15,
@@ -1959,8 +1967,7 @@ final class NativeLibraryCardHostedTests: XCTestCase {
             before = try XCTUnwrap(imageView.image)
         }
         XCTAssertTrue(try hasCompositedMarkers(before))
-        let beforeForeground = try XCTUnwrap(imageView.indicatorView.image)
-        XCTAssertEqual(imageView.masksFocusEffectToContents, LegacyTVFocusShape.needsExplicitCorners)
+        let beforeForeground = try XCTUnwrap(lift.marks.image)
         XCTAssertEqual(try rgba(XCTUnwrap(before.cgImage))[3], LegacyTVFocusShape.needsExplicitCorners ? 0 : 255)
         XCTAssertEqual(before.size, imageView.bounds.size)
         if let displayScale { XCTAssertEqual(before.scale, displayScale) }
@@ -1970,9 +1977,8 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertTrue(system.focusedItem === cell)
         try assertCompositedArtworkGeometry(
-            imageView, in: window,
-            cornerBackground: cardStyle == .framed ? UIColor(environment.themePalette.raised.fill) : .black,
-            maximumInternalScale: 1.02
+            imageView, frame: raisedFrame(lift, in: window), in: window, expectedScale: PosterLiftView.growth,
+            cornerBackground: cardStyle == .framed ? UIColor(environment.themePalette.raised.fill) : .black
         )
         let renderCount = NativeLibraryPosterBitmap.renderCount
         for _ in 0..<3 {
@@ -1984,14 +1990,14 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         item.unwatchedEpisodeCount = 11
         update()
         XCTAssertTrue(system.focusedItem === cell)
-        XCTAssertNotEqual(beforeForeground.pngData(), imageView.indicatorView.image?.pngData())
+        XCTAssertNotEqual(beforeForeground.pngData(), lift.marks.image?.pngData())
         let painted = try XCTUnwrap(imageView.image)
         item.posterURL = secondURL
         update()
         try await Task.sleep(for: .milliseconds(300))
         window.layoutIfNeeded()
         XCTAssertTrue(system.focusedItem === cell, "Async artwork must update without replacing the focused cell.")
-        XCTAssertTrue(imageView.superview === cell)
+        XCTAssertTrue(lift.superview === cell)
         XCTAssertLessThan(
             try pixel(XCTUnwrap(imageView.image), at: CGPoint(x: 100, y: 180))[2], 150,
             "A late candidate must not replace painted artwork on the focused cell."
@@ -2018,25 +2024,26 @@ final class NativeLibraryCardHostedTests: XCTestCase {
         let nativeArtwork = try XCTUnwrap(descendant(TVMediaItemContentView.self, in: cell))
         XCTAssertTrue(nativeArtwork.superview === cell)
         XCTAssertFalse(nativeArtwork.isHidden)
-        XCTAssertNil(imageView.superview)
+        XCTAssertNil(lift.superview)
         XCTAssertTrue(system.focusedItem === cell)
         environment.compositedLibraryPosters = true
         update()
-        XCTAssertTrue(nativeArtwork.isHidden)
-        XCTAssertNil((nativeArtwork.configuration as? TVMediaItemContentConfiguration)?.image)
-        XCTAssertTrue(imageView.superview === cell)
+        XCTAssertNil(nativeArtwork.superview, "A composited cell must not keep a second artwork view.")
+        lift = try XCTUnwrap(cell.subviews.compactMap { $0 as? PosterLiftView }.first)
+        imageView = lift.picture
+        XCTAssertTrue(lift.isLifted, "A new poster view on the focused cell must rise like the one it replaced.")
         XCTAssertTrue(system.focusedItem === cell)
         cell.prepareForReuse()
         XCTAssertNil(imageView.image, "Reusable cells must release their composed pixels.")
-        XCTAssertNil(imageView.indicatorView.image, "Reusable cells must release their indicator foreground.")
+        XCTAssertNil(lift.marks.image, "Reusable cells must release their indicator foreground.")
     }
 
     private func assertCompositedArtworkGeometry(
-        _ imageView: UIImageView, in window: UIWindow, expectedScale: CGFloat? = 1.1,
+        _ imageView: UIImageView, frame: CGRect? = nil, in window: UIWindow, expectedScale: CGFloat? = 1.1,
         cornerBackground: UIColor = .black, landmarkTolerance: CGFloat = 3, maximumInternalScale: CGFloat = 1
     ) throws {
         let source = try XCTUnwrap(imageView.image)
-        let frame = try XCTUnwrap(NativeFocusProjection.artworkFrame(of: imageView, in: window))
+        let frame = try XCTUnwrap(frame ?? NativeFocusProjection.artworkFrame(of: imageView, in: window))
         let rendered = snapshot(window)
         if let expectedScale {
             XCTAssertEqual(frame.width, imageView.bounds.width * expectedScale, accuracy: 3)

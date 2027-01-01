@@ -114,8 +114,10 @@ struct PlayerPresentation: View {
                         + "item=\(activeRequest.item.id) "
                         + "tapToPresentation=\(HandoffDiagnostics.ms(activeRequest.requestedAt))"
                 )
+                let created: PlayerViewModel
                 do {
-                    activeRequest = try await preparedRequest(activeRequest)
+                    let prepared = try await preparedRequest(activeRequest)
+                    activeRequest = prepared
                     try checkPresentationAuthorization()
                     if await openExternalPlayer() { return }
                     try checkPresentationAuthorization()
@@ -127,7 +129,8 @@ struct PlayerPresentation: View {
                         }
                         try checkPresentationAuthorization()
                     }
-                    viewModel = try make(activeRequest, nil, nil)
+                    created = try make(activeRequest, nil, nil)
+                    viewModel = created
                 } catch is CancellationError {
                     if isPresented { dismiss() }
                     return
@@ -144,7 +147,9 @@ struct PlayerPresentation: View {
                 )
             }
         }
-        .onAppear { isPresented = true }
+        .onAppear {
+            isPresented = true
+        }
         .onDisappear {
             isPresented = false
             cinema.cancel()
@@ -327,9 +332,9 @@ struct PlayerPresentation: View {
         let previousCancellation = versionChoice.lastPromptCancelledByViewer
         handoffTask = Task { @MainActor in
             let handoffStart = Date()
-            let request: PlayRequest
+            let preparedReq: PlayRequest
             do {
-                request = preparesEpisodeHandoff || preparesContinueWatching || playlistIndex != nil
+                preparedReq = preparesEpisodeHandoff || preparesContinueWatching || playlistIndex != nil
                     ? try await preparedRequest(incomingRequest) : incomingRequest
             } catch is CancellationError {
                 handoffTask = nil
@@ -348,6 +353,7 @@ struct PlayerPresentation: View {
                 showVersionChoiceFailure(error)
                 return
             }
+            let request = preparedReq
             let versionDone = Date()
             let prepared = preparesEpisodeHandoff
                 ? await outgoing.prepareEpisodeHandoff(to: request.item) : nil

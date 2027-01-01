@@ -1,3 +1,4 @@
+#if os(iOS)
 #if canImport(UIKit)
 import CoreModels
 import CoreUI
@@ -807,4 +808,5 @@ struct LiveTVUIKitGuide: UIViewControllerRepresentable {
         controller.teardown()
     }
 }
+#endif
 #endif

@@ -1,3 +1,4 @@
+#if os(iOS)
 #if canImport(UIKit)
 import CoreUI
 import FeatureLiveTVCore
@@ -39,30 +40,28 @@ final class UIKitGuideTimeRulerView: UIView {
     private var metrics: UIKitGuideMetrics?
     private var environment: UIKitGuideEnvironment?
 
-    private var timeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        return formatter
-    }()
+    private func formatTime(_ date: Date, environment: UIKitGuideEnvironment) -> String {
+        let style = Date.FormatStyle(
+            date: .omitted, time: .shortened,
+            locale: environment.locale, calendar: environment.calendar, timeZone: environment.timeZone)
+        return date.formatted(style)
+    }
 
-    private var midnightFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("E j:mm")
-        return formatter
-    }()
+    private func formatMidnight(_ date: Date, environment: UIKitGuideEnvironment) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated).hour().minute()
+        style.locale = environment.locale
+        style.calendar = environment.calendar
+        style.timeZone = environment.timeZone
+        return date.formatted(style)
+    }
 
-    private var weekdayWideFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("EEEE")
-        return formatter
-    }()
-
-    private var weekdayShortFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("EEE")
-        return formatter
-    }()
+    private func formatWeekday(_ date: Date, wide: Bool, environment: UIKitGuideEnvironment) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(wide ? .wide : .abbreviated)
+        style.locale = environment.locale
+        style.calendar = environment.calendar
+        style.timeZone = environment.timeZone
+        return date.formatted(style)
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -132,14 +131,6 @@ final class UIKitGuideTimeRulerView: UIView {
         self.showsNowMarker = showsNowMarker
         self.metrics = metrics
         self.environment = environment
-
-        if formattersChanged {
-            for formatter in [timeFormatter, midnightFormatter, weekdayWideFormatter, weekdayShortFormatter] {
-                formatter.locale = environment.locale
-                formatter.calendar = environment.calendar
-                formatter.timeZone = environment.timeZone
-            }
-        }
 
         applyThemeAndSection()
         if contentChanged {
@@ -293,7 +284,9 @@ final class UIKitGuideTimeRulerView: UIView {
                 label.tag = tick
                 let time = start.addingTimeInterval(TimeInterval(tick * 1_800))
                 let isMidnight = environment.calendar.startOfDay(for: time) == time
-                label.text = (isMidnight ? midnightFormatter : timeFormatter).string(from: time)
+                label.text = isMidnight
+                    ? formatMidnight(time, environment: environment)
+                    : formatTime(time, environment: environment)
             }
             let rawX = CGFloat(tick) * tickWidth - timelineOffset
             let x = isRTL ? timelineW - rawX - tickWidth : rawX
@@ -336,8 +329,7 @@ final class UIKitGuideTimeRulerView: UIView {
         let seconds = pxPerSecond > 0 ? timelineOffset / pxPerSecond : 0
         let leadingDate = start.addingTimeInterval(seconds.isFinite ? TimeInterval(seconds) : 0)
         if !environment.calendar.isDate(leadingDate, inSameDayAs: now) {
-            let formatter = metrics.isCompact ? weekdayShortFormatter : weekdayWideFormatter
-            let text = formatter.string(from: leadingDate)
+            let text = formatWeekday(leadingDate, wide: !metrics.isCompact, environment: environment)
             if dayPillLabel.text != text {
                 dayPillLabel.text = text
             }
@@ -378,4 +370,5 @@ final class UIKitGuideTimeRulerView: UIView {
         }
     }
 }
+#endif
 #endif

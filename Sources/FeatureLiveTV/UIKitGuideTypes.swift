@@ -1,3 +1,4 @@
+#if os(iOS)
 #if canImport(UIKit)
 import CoreModels
 import CoreUI
@@ -426,4 +427,5 @@ final class UIKitEdgeFadeMask {
         ]
     }
 }
+#endif
 #endif

@@ -47,7 +47,7 @@ public struct ProfileSourcesView: View {
     }
 
     public var body: some View {
-        let accounts = scope.accounts.filter { scope.isAccountIncludedInActiveProfile($0.id) }
+        let accounts = Self.listedAccounts(scope.accounts.filter { scope.isAccountIncludedInActiveProfile($0.id) })
         let formatScope = FormatSearchScope(
             profileID: scope.activeProfile.id,
             accounts: accounts.filter { $0.server.provider == .iptv },
@@ -147,6 +147,14 @@ public struct ProfileSourcesView: View {
                 enrolledNames.removeAll()
             }
         }
+    }
+
+    static func listedAccounts(_ accounts: [Account]) -> [Account] {
+        #if os(tvOS)
+        accounts.filter { $0.server.provider != .iptv }
+        #else
+        accounts
+        #endif
     }
 
     private func resolveFormatSearch(_ requestScope: FormatSearchScope) {
@@ -392,13 +400,14 @@ public struct ProfileSourceDetail<LiveControls: View>: View {
                 } label: { Label("Live stream format", systemImage: "bolt.horizontal") }
             }
             .menuStyle(.button)
+            .settingsSearchAnchor("source-live-stream-format")
             #else
             SettingsControlMenu("Live stream format", value: Text(verbatim: selected.label), icon: "bolt.horizontal") {
                 options
             }
+            .settingsSearchAnchor("source-live-stream-format")
             #endif
         }
-        .settingsSearchAnchor("source-live-stream-format")
         .accessibilityLabel(Text("Live stream format"))
         .accessibilityValue(Text(verbatim: selected.label))
         .accessibilityIdentifier("source-live-stream-format")

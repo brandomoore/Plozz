@@ -1,8 +1,10 @@
 import CoreModels
 import CoreNetworking
 import CoreSecureStore
+import FeatureAuthCore
 import FeaturePlayback
 import Foundation
+import SeerService
 
 enum ScreenshotSeed {
     @MainActor
@@ -16,6 +18,7 @@ enum ScreenshotSeed {
 
         let environment = ProcessInfo.processInfo.environment
         #if targetEnvironment(simulator)
+        connectSeerrIfRequested(appState, environment: environment)
         if environment["PLOZZ_SHOTS_SETTINGS"] == "1" {
             FeatureIntroductionStore().markCompleted(.homeLayout)
             if !appState.profilesModel.firstRunProfileSetupComplete {
@@ -76,6 +79,7 @@ enum ScreenshotSeed {
             appState.profileSettings.navigationStyleModel.style = navigationStyle
             return
         }
+        if signInJellyfinIfRequested(appState, environment: environment) { return }
         #endif
         guard let host = environment["PLOZZ_SHOTS_NFS_HOST"],
               let export = environment["PLOZZ_SHOTS_NFS_EXPORT"],
@@ -118,17 +122,17 @@ enum ScreenshotSeed {
     @MainActor
     private static func freeze(_ viewModel: PlayerViewModel, at target: TimeInterval?) async {
         for _ in 0..<120 {
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await LiveTVTimer.sleep(for: .milliseconds(250))
             guard !viewModel.showBringUpSpinner else { continue }
-            try? await Task.sleep(for: .seconds(2))
+            try? await LiveTVTimer.sleep(for: .seconds(2))
             break
         }
         if let target { await viewModel.seek(to: target) }
         for _ in 0..<80 {
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await LiveTVTimer.sleep(for: .milliseconds(250))
             if !viewModel.showBringUpSpinner { break }
         }
-        try? await Task.sleep(for: .milliseconds(750))
+        try? await LiveTVTimer.sleep(for: .milliseconds(750))
         if !viewModel.controls.isPaused { viewModel.togglePlayPause() }
     }
 
@@ -156,9 +160,54 @@ enum ScreenshotSeed {
         Task { @MainActor in
             for _ in 0..<240 {
                 viewModel.controls.controlsVisible = true
-                try? await Task.sleep(for: .milliseconds(250))
+                try? await LiveTVTimer.sleep(for: .milliseconds(250))
             }
         }
+        #endif
+    }
+
+    @MainActor
+    static func connectSeerrIfRequested(_ appState: AppState, environment: [String: String]) {
+        #if DEBUG && targetEnvironment(simulator)
+        guard let address = environment["PLOZZ_SHOTS_SEERR_URL"], let baseURL = URL(string: address),
+              let key = environment["PLOZZ_SHOTS_SEERR_KEY"], !key.isEmpty
+        else { return }
+        let seer = appState.seerService
+        Task { @MainActor in
+            try? await LiveTVTimer.sleep(for: .seconds(1))
+            guard !seer.isConfigured else { return }
+            await seer.connect(baseURL: baseURL, apiKey: key)
+        }
+        #endif
+    }
+
+    @MainActor
+    static func signInJellyfinIfRequested(_ appState: AppState, environment: [String: String]) -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        guard let address = environment["PLOZZ_SHOTS_JELLYFIN_URL"], let baseURL = URL(string: address),
+              let user = environment["PLOZZ_SHOTS_JELLYFIN_USER"],
+              let password = environment["PLOZZ_SHOTS_JELLYFIN_PASSWORD"], !password.isEmpty
+        else { return false }
+        guard appState.accountsProviders.accounts.isEmpty else { return true }
+        let server = MediaServer(id: address, name: "Jellyfin", baseURL: baseURL, provider: .jellyfin)
+        let service = PasswordSignInService(server: server, deviceID: appState.accountsProviders.deviceID)
+        Task { @MainActor in
+            do {
+                let session = try await service.signIn(username: user, password: password)
+                guard appState.didAuthenticate(session) else { return }
+                appState.confirmLibrarySelection()
+                appState.confirmFirstRunProfile()
+                appState.completeFirstRunSeerrSetup()
+                appState.finishThemeSelection()
+                FeatureIntroductionStore().markCompleted(.navigationStyles)
+                appState.finishNavigationSelection()
+            } catch {
+                PlozzLog.boot("Jellyfin capture sign-in failed")
+            }
+        }
+        return true
+        #else
+        return false
         #endif
     }
 }

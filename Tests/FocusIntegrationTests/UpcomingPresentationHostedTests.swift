@@ -315,7 +315,7 @@ final class UpcomingPresentationHostedTests: XCTestCase {
         }
         try await waitUntil { cards().count == 2 }
         let buttons = cards()
-        let date = today.formatted(.dateTime.month(.abbreviated).day().year())
+        let date = today.formatted(.dateTime.month(.abbreviated).day().year().locale(Locale(identifier: "en_US")))
         XCTAssertEqual(Set(buttons.compactMap(\.accessibilityValue)), [
             "Season 2 · Episode 1 · \(date)", "Season 3 · Episode 1 · \(date)"
         ])
@@ -427,7 +427,26 @@ final class UpcomingPresentationHostedTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let model = UpcomingFeedModel(defaults: defaults)
         let today = Calendar.current.startOfDay(for: Date())
-        let item = MediaItem(id: "first", title: "First upcoming movie", kind: .movie)
+        // The projection probe below measures the bitmap, excluding the overlay.
+        let url = try XCTUnwrap(URL(string: "https://upcoming-preview.invalid/\(UUID()).png"))
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let size = CGSize(width: 240, height: 360)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.gray.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let response = try XCTUnwrap(HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: nil,
+            headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
+        ))
+        cache.storeCachedResponse(
+            CachedURLResponse(response: response, data: try XCTUnwrap(image.pngData())), for: URLRequest(url: url)
+        )
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+        let item = MediaItem(id: "first", title: "First upcoming movie", kind: .movie,
+                             posterURL: url, allowsTitleBasedMetadataMatching: false)
         await model.refresh(scope: UUID().uuidString, namespace: nil, isCurrent: { true }) {
             UpcomingFeedSnapshot(releases: [
                 UpcomingRelease(id: "first", titleKey: UpcomingRelease.titleKey(for: item), item: item,

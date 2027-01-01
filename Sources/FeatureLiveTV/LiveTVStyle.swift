@@ -1,3 +1,4 @@
+#if os(tvOS)
 import CoreUI
 import CoreModels
 import FeatureLiveTVCore
@@ -7,27 +8,23 @@ enum LiveTVLayout {
     static let sidebarAnimation = Animation.easeInOut(duration: 0.28)
     static let gap = PlozzTheme.Spacing.medium
     static let smallGap = PlozzTheme.Spacing.xSmall
+    static let guideVisibleRows = 9
+    static var guideLead: CGFloat { min(smallGap, rowGap) }
     static let radius = PlozzTheme.Metrics.cornerRadius
     static let sectionGap = PlozzTheme.Spacing.large
-    static let cellGap = PlozzTheme.Spacing.xSmall
-    static let columnGap = cellGap
-    #if os(iOS)
-    static let rowGap = cellGap
-    #else
-    static let rowGap = PlozzTheme.Spacing.medium
-    #endif
+    static var cellGap: CGFloat { LiveTVGlassLayout.active.cellGap }
+    static var rowGap: CGFloat { LiveTVGlassLayout.active.rowGap }
+    static var columnGap: CGFloat { LiveTVGlassLayout.active.cellGap }
     static let rowInset = PlozzTheme.Spacing.medium
     static let logoRadius = PlozzTheme.Metrics.Radius.content
     static var rowRadius: CGFloat {
-        #if os(iOS)
-        UIDevice.current.userInterfaceIdiom == .phone ? 14 : logoRadius + rowInset
-        #else
-        PlozzTheme.Metrics.Radius.content
-        #endif
+        LiveTVGlassLayout.active.cellRadius
     }
     static let programInset: CGFloat = 0
+    static let minimumCellWidth: CGFloat = 64
     static var programRadius: CGFloat { rowRadius - programInset }
-    static let horizontalFade = PlozzTheme.Spacing.large
+    static let horizontalFade = PrototypeGuideEdgeFade.rampWidth
+    static let timelineShiftAnimation = Animation.timingCurve(0, 0, 0.58, 1, duration: 0.1)
     static let verticalFade = PlozzTheme.Spacing.xLarge
     static let minimumGuideOpacity = 0.05
     static let guideInset = PlozzTheme.Metrics.Radius.inset
@@ -37,39 +34,24 @@ enum LiveTVLayout {
     static let controlRadius = PlozzTheme.Metrics.Radius.control
     static let controlInset = PlozzTheme.Spacing.xSmall
     static let controlGroupRadius = controlRadius + controlInset
-    #if os(tvOS)
     static let inset = PlozzTheme.Spacing.xLarge
     static let stationSize: CGFloat = 96
     static let controlHeight: CGFloat = 56
-    static let guideFontSize: CGFloat = 26
+    static var guideFontSize: CGFloat { LiveTVGlassLayout.active.cellFontSize }
     static let sectionFontSize: CGFloat = 22
     static let rowTextVerticalInset: CGFloat = 20
-    static let rowHeight = ceil(UIFont.systemFont(ofSize: guideFontSize).lineHeight) + rowTextVerticalInset * 2
-    #else
-    static let inset = PlozzTheme.Spacing.medium
-    static let stationSize: CGFloat = 80
-    static let controlHeight: CGFloat = 44
-    static let guideFontSize: CGFloat = 16
-    static let sectionFontSize: CGFloat = 14
-    static let rowHeight = stationSize + rowInset * 2
-    #endif
-    #if os(tvOS)
-    static let stationColumnWidth: CGFloat = 140
+    static var rowHeight: CGFloat { LiveTVGlassLayout.active.rowHeight }
+    static var stationColumnWidth: CGFloat { LiveTVGlassLayout.active.plateWidth }
+    static var plateLeadingInset: CGFloat { LiveTVGlassLayout.active.plateLeadingInset }
+    static var plateLogoTrailingInset: CGFloat { LiveTVGlassLayout.active.plateLogoTrailingInset }
+    static let cellInset: CGFloat = 24
+    static var rulerFontSize: CGFloat { LiveTVGlassLayout.active.rulerFontSize }
+    static let rulerLabelInset: CGFloat = 6
     static let guideStationArtworkInset: CGFloat = 4
     static let guideStationHorizontalArtworkInset: CGFloat? = 20
-    #else
-    static let stationColumnWidth = stationSize * 1.75 + rowInset * 2
-    static let guideStationArtworkInset = stationArtworkInset
-    static let guideStationHorizontalArtworkInset: CGFloat? = nil
-    #endif
     static var guideShape: UnevenRoundedRectangle {
-        #if os(tvOS)
         let bottom: CGFloat = 0
         let trailing: CGFloat = 0
-        #else
-        let bottom: CGFloat = 0
-        let trailing = guideRadius
-        #endif
         return UnevenRoundedRectangle(
             topLeadingRadius: guideRadius, bottomLeadingRadius: bottom,
             bottomTrailingRadius: bottom, topTrailingRadius: trailing
@@ -78,52 +60,48 @@ enum LiveTVLayout {
 
     static let compactWidth: CGFloat = 650
 
-    #if os(iOS)
-    static let sectionLabelHeight: CGFloat = 22
-    static let rulerHeight: CGFloat = 28
-    static let sectionLabelGap: CGFloat = 2
-    static let toolbarGuideGap: CGFloat = 4
-    static let rulerGap: CGFloat = 4
-    #else
     static let sectionLabelHeight: CGFloat = 44
-    static let rulerHeight: CGFloat = 44
     static let sectionLabelGap: CGFloat = rowGap
     static let toolbarGuideGap: CGFloat = sectionGap
-    static let rulerGap: CGFloat = gap
-    #endif
+    static var rulerHeight: CGFloat { LiveTVGlassLayout.active.rulerHeight }
+    static var rulerGap: CGFloat { LiveTVGlassLayout.active.rulerRowGap - guideLead }
     static let compactStationWidth: CGFloat = 88
-    static let compactRowHeight: CGFloat = 64
+    static let compactRowHeight: CGFloat = 57
 
     static func isCompact(_ width: CGFloat) -> Bool { width < compactWidth }
 
     static func usesCompactRows(_ width: CGFloat) -> Bool {
-        #if os(iOS)
-        isCompact(width) || UIDevice.current.userInterfaceIdiom == .phone
-        #else
         isCompact(width)
-        #endif
     }
 
     static func stationWidth(for width: CGFloat) -> CGFloat {
         usesCompactRows(width) ? compactStationWidth : stationColumnWidth
     }
 
-    static func rowHeight(for width: CGFloat, scaledHeight: CGFloat) -> CGFloat {
-        usesCompactRows(width) ? scaledHeight * compactRowHeight / rowHeight : scaledHeight
+    static func baseRowHeight(for width: CGFloat) -> CGFloat {
+        usesCompactRows(width) ? compactRowHeight : rowHeight
     }
 
-    #if os(tvOS)
+    static func rowHeight(for width: CGFloat, scaledHeight: CGFloat) -> CGFloat {
+        scaledHeight * baseRowHeight(for: width) / rowHeight
+    }
+
+
+    static func pixelAligned(_ value: CGFloat, scale: CGFloat) -> CGFloat {
+        scale > 0 && value.isFinite ? (value * scale).rounded() / scale : value
+    }
+
     static func guideSectionLabelHeight(fontSize: CGFloat) -> CGFloat {
         max(sectionLabelHeight, ceil(UIFont.systemFont(ofSize: fontSize, weight: .medium).lineHeight))
     }
-    #endif
 
     static func timelineWidth(for width: CGFloat) -> CGFloat {
         max(1, width - stationWidth(for: width) - columnGap)
     }
 
     static func viewportSeconds(for width: CGFloat) -> TimeInterval {
-        isCompact(width) ? 3_600 : 7_200
+        if isCompact(width) { return 3_600 }
+        return LiveTVGlassLayout.active.windowSeconds
     }
 
     static let timelineSpanSeconds: TimeInterval = 21_600
@@ -216,12 +194,17 @@ extension LiveTVSort {
 
 struct LiveTVStationMark: View {
     let channel: LiveTVChannel
+    @Environment(LiveTVModel.self) private var logoModel: LiveTVModel?
     var size: CGFloat = LiveTVLayout.stationSize
     var plateSize: CGSize? = nil
     var cornerRadius: CGFloat = LiveTVLayout.logoRadius
     var contentInset: CGFloat? = nil
     var horizontalContentInset: CGFloat? = nil
     var usesControlBackground = false
+    var usesBareLogo = false
+    var qualityBadge: String?
+    var usesSyncedMarks = false
+    @Environment(\.liveTVGuideStationMarks) private var stationMarks
 
     private var dimensions: CGSize {
         plateSize ?? CGSize(width: size * 1.75, height: size)
@@ -232,14 +215,112 @@ struct LiveTVStationMark: View {
     }
 
     var body: some View {
+        let synced = usesSyncedMarks ? stationMarks.read(channel) : .unsynced
+        if synced != .unsynced {
+            syncedMark(synced)
+        } else {
+            modelMark
+        }
+    }
+
+    @ViewBuilder
+    private func syncedMark(_ read: LiveTVGuideStationMarkRead) -> some View {
+        switch read {
+        case .glyph(let symbol):
+            PrototypeSportsGlyph(symbol: symbol, size: dimensions, cornerRadius: cornerRadius, bare: usesBareLogo)
+        case .logo(let identity, let regionLabel):
+            ChannelLogoArtwork(
+                name: channel.name, logoURL: identity.url, size: dimensions,
+                cornerRadius: cornerRadius, artworkInset: artworkInset,
+                style: usesBareLogo ? .bare(qualityBadge: qualityBadge) : .plate,
+                logoNeedsDarkBackground: identity.providerRequestsDarkBackground,
+                regionLabel: usesBareLogo && qualityBadge == nil ? regionLabel : nil,
+                preparedArtworkCache: stationMarks.cache
+            )
+        case .name, .unsynced:
+            Text(verbatim: channel.name)
+                .font(PlozzTypography.font(size: max(10, dimensions.height * 0.23), weight: .semibold))
+                .foregroundStyle(.white.opacity(0.88))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 6)
+                .frame(width: dimensions.width, height: dimensions.height)
+        }
+    }
+
+    @ViewBuilder
+    private var modelMark: some View {
+        switch logoModel?.sportsComposition(for: channel) {
+        case .twoCrests?, .oneCrest?:
+            artwork
+        case .broadcaster(_, let glyph)?:
+            artwork.overlay(alignment: .bottomTrailing) {
+                if let glyph { PrototypeSportsGlyphChip(symbol: glyph.symbolName, plateHeight: dimensions.height) }
+            }
+        case .leagueBadge?, .glyph?:
+            if let symbol = logoModel?.sportsGlyphSymbol(for: channel) {
+                PrototypeSportsGlyph(symbol: symbol, size: dimensions, cornerRadius: cornerRadius, bare: usesBareLogo)
+            } else {
+                artwork
+            }
+        case .text?, nil:
+            artwork
+        }
+    }
+
+    private var artwork: some View {
         ChannelLogoArtwork(
-            name: channel.name, logoURL: channel.logoURL, size: dimensions,
+            name: channel.name,
+            logoURL: logoModel.map { $0.effectiveLogoURL(for: channel) } ?? channel.displayedLogoURL, size: dimensions,
             cornerRadius: cornerRadius, artworkInset: artworkInset,
             horizontalArtworkInset: horizontalContentInset,
             plozzChannelID: channel.source == .plozz ? channel.id : nil,
             plozzChannelMood: channel.plozzChannelMood,
-            usesControlBackground: usesControlBackground
+            usesControlBackground: usesControlBackground,
+            style: usesBareLogo ? .bare(qualityBadge: qualityBadge) : .plate,
+            logoNeedsDarkBackground: channel.logoNeedsDarkBackground,
+            placeholderScreeningKey: logoModel?.placeholderScreeningKey(for: channel),
+            regionLabel: usesBareLogo && qualityBadge == nil ? logoModel?.regionLabel(for: channel) : nil
         )
+    }
+}
+
+struct PrototypeSportsGlyph: View {
+    let symbol: String
+    let size: CGSize
+    let cornerRadius: CGFloat
+    let bare: Bool
+
+    var body: some View {
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.white)
+            .padding(min(size.width, size.height) * 0.18)
+            .frame(width: size.width, height: size.height)
+            .background {
+                if !bare {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(.white.opacity(0.12))
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+struct PrototypeSportsGlyphChip: View {
+    let symbol: String
+    let plateHeight: CGFloat
+
+    var body: some View {
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.white)
+            .padding(plateHeight * 0.06)
+            .frame(width: plateHeight * 0.36, height: plateHeight * 0.36)
+            .background(Circle().fill(.black.opacity(0.55)))
+            .accessibilityHidden(true)
     }
 }
 
@@ -279,7 +360,6 @@ struct LiveTVGuideButtonStyle: PrimitiveButtonStyle {
 
     @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        #if os(tvOS)
         if focusStyle.usesSystemEffect {
             LiveTVNativeGuideButton(
                 configuration: configuration, surface: surface, focusChanged: focusChanged
@@ -287,9 +367,6 @@ struct LiveTVGuideButtonStyle: PrimitiveButtonStyle {
         } else {
             fallback(configuration)
         }
-        #else
-        fallback(configuration)
-        #endif
     }
 
     private func fallback(_ configuration: Configuration) -> some View {
@@ -303,7 +380,6 @@ struct LiveTVGuideButtonStyle: PrimitiveButtonStyle {
     }
 }
 
-#if os(tvOS)
 private struct LiveTVNativeGuideButton: View {
     let configuration: PrimitiveButtonStyleConfiguration
     let surface: LiveTVButtonSurface
@@ -343,7 +419,6 @@ struct LiveTVNativeGuideLabel<Content: View>: View {
             .onChange(of: focused, initial: true) { _, value in focusChanged?(value) }
     }
 }
-#endif
 
 struct LiveTVGuideStationStyle: ViewModifier {
     let focusChanged: ((Bool) -> Void)?
@@ -351,15 +426,11 @@ struct LiveTVGuideStationStyle: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        #if os(tvOS)
         if focusStyle.usesSystemEffect {
             content.buttonStyle(.plain).focusEffectDisabled()
         } else {
             content.buttonStyle(LiveTVGuideButtonStyle(surface: .station, focusChanged: focusChanged))
         }
-        #else
-        content.buttonStyle(LiveTVGuideButtonStyle(surface: .station, focusChanged: focusChanged))
-        #endif
     }
 }
 
@@ -405,11 +476,7 @@ private struct LiveTVButtonBody: View {
     }
 
     private var showsTouchSelection: Bool {
-        #if os(iOS)
-        selected && (surface == .program || surface == .guide)
-        #else
         false
-        #endif
     }
 
     var body: some View {
@@ -438,16 +505,11 @@ private struct LiveTVButtonBody: View {
             .opacity(configuration.isPressed ? 0.75 : 1)
             .transaction { $0.animation = nil }
             .onChange(of: focused, initial: true) { _, value in
-                #if os(iOS)
-                if value { focusChanged?(value) }
-                #else
                 focusChanged?(value)
-                #endif
             }
     }
 }
 
-#if os(tvOS)
 struct LiveTVGuidePanel: UIViewRepresentable {
     static let radius = LiveTVLayout.rowRadius + LiveTVLayout.sectionGap
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
@@ -480,7 +542,6 @@ struct LiveTVGuidePanel: UIViewRepresentable {
         }
     }
 }
-#endif
 
 struct LiveTVGuideSurface: View {
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
@@ -488,12 +549,16 @@ struct LiveTVGuideSurface: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
 
+    private static var isFlat: Bool {
+        true
+    }
+
     var body: some View {
         Group {
             if reduceTransparency || contrast == .increased {
                 Color.clear.plozzSurface(.raised, cornerRadius: 0)
                     .clipShape(LiveTVLayout.guideShape)
-            } else if gradientEnabled {
+            } else if gradientEnabled || Self.isFlat {
                 Color.clear
             } else {
                 LiveTVLayout.guideShape
@@ -533,10 +598,39 @@ struct LiveTVControlSurface: View {
     }
 }
 
+private struct RenameChannelKey: EnvironmentKey {
+    static let defaultValue: ((LiveTVChannel) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var renameGuideChannel: ((LiveTVChannel) -> Void)? {
+        get { self[RenameChannelKey.self] }
+        set { self[RenameChannelKey.self] = newValue }
+    }
+}
+
+private struct ChangeChannelLogoKey: EnvironmentKey {
+    static let defaultValue: ((LiveTVChannel) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var changeChannelLogo: ((LiveTVChannel) -> Void)? {
+        get { self[ChangeChannelLogoKey.self] }
+        set { self[ChangeChannelLogoKey.self] = newValue }
+    }
+}
+
 enum LiveTVSheet: Identifiable {
     case filters, sources, guideTime, addSource, addPlaylist, serverSetup, multiviewFavorites, organization
     case program(LiveTVProgram)
     case diagnostics(PlaybackDiagnosticReport)
+    case renameChannel(String)
+    case changeLogo(LiveTVChannel)
+    case smartGuides
+    case smartGuideEditor(String?)
+    case myChannelsLineup
+    case channelInfo(String)
+    case reminderSetup(LiveTVProgram)
 
     var id: String {
         switch self {
@@ -550,6 +644,32 @@ enum LiveTVSheet: Identifiable {
         case .multiviewFavorites: "multiview-favorites"
         case .program(let program): program.id
         case .diagnostics: "diagnostics"
+        case .renameChannel(let id): "rename-channel-\(id)"
+        case .changeLogo(let channel): "change-logo-\(channel.id)"
+        case .smartGuides: "smart-guides"
+        case .smartGuideEditor(let id): "smart-guide-editor-\(id ?? "new")"
+        case .myChannelsLineup: "my-channels-lineup"
+        case .channelInfo(let id): "channel-info-\(id)"
+        case .reminderSetup(let program): "reminder-setup-\(program.id)"
         }
     }
 }
+
+
+extension EnvironmentValues {
+    @Entry var showGuideChannelDetails: ((LiveTVChannel) -> Void)?
+    @Entry var addGuideChannelToMultiview: (() -> Void)?
+    @Entry var liveTVGuideDensity: LiveTVGuideDensity = .dense
+    @Entry var liveTVRulerShowsLeadingTime = false
+    @Entry var liveTVGuideHeadingTitle: String?
+    @Entry var liveTVGuideMotion: LiveTVGuideMotionGate?
+}
+
+extension LiveTVGuideDensity {
+    static let denseFontScale: CGFloat = 0.86
+
+    func cellFontSize(_ base: CGFloat) -> CGFloat { self == .dense ? (base * Self.denseFontScale).rounded() : base }
+
+    var titleLines: Int { self == .dense ? 2 : 1 }
+}
+#endif

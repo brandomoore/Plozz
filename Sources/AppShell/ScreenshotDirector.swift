@@ -67,6 +67,7 @@ public final class ScreenshotDirector {
         let environment = ProcessInfo.processInfo.environment
         #if DEBUG && targetEnvironment(simulator)
         if environment["PLOZZ_SHOTS_SETTINGS"] == "1" { return true }
+        if environment["PLOZZ_SHOTS_SEERR_URL"] != nil { return true }
         #endif
         return environment["PLOZZ_SHOTS_NFS_HOST"] != nil
     }
@@ -74,6 +75,7 @@ public final class ScreenshotDirector {
     public enum Request: Equatable, Sendable {
         case home
         case detail(title: String)
+        case seerr(title: String)
         case person(title: String, person: String)
         case library(name: String?, sort: String?)
         case probe(title: String)
@@ -103,6 +105,9 @@ public final class ScreenshotDirector {
         case "detail":
             guard let title = query("title") else { return false }
             request = .detail(title: title)
+        case "seerr":
+            guard let title = query("title") else { return false }
+            request = .seerr(title: title)
         case "person":
             guard let title = query("title"), let person = query("person") else { return false }
             request = .person(title: title, person: person)

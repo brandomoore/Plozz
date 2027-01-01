@@ -86,7 +86,9 @@ final class NativeLibraryHeaderController: UIViewController {
     }
 
     private func positionHeader() {
-        host.view.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY - scrollOffset)
+        let offset = min(scrollOffset, HomeHeroLayout.screenHeight)
+        let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY - offset)
+        if host.view.center != center { host.view.center = center }
     }
 }
 
@@ -334,9 +336,20 @@ final class NativeLibraryGridController: UIViewController {
         }
     }
 
+    static func jumpStart(from offset: CGFloat, screen: CGFloat, to end: CGFloat?) -> CGFloat? {
+        guard let end, screen > 0, abs(end - offset) > screen * 1.5 else { return nil }
+        return end > offset ? end - screen : end + screen
+    }
+
     func scroll(to index: Int, focusesItem: Bool = false) {
         guard index >= 0, index < total else { return }
         let path = IndexPath(item: index, section: 0)
+        if !focusesItem, let start = Self.jumpStart(
+            from: collection.contentOffset.y, screen: collection.bounds.height,
+            to: (collection.layoutAttributesForItem(at: path)?.frame.minY).map { $0 - collection.adjustedContentInset.top }
+        ) {
+            collection.contentOffset.y = start
+        }
         collection.scrollToItem(at: path, at: .top, animated: !focusesItem)
         guard focusesItem else { return }
         collection.layoutIfNeeded()
@@ -402,7 +415,7 @@ final class NativeLibraryGridController: UIViewController {
     }
 
     func stopObserving() {
-        collection.bindNavigation(nil)
+        collection.stop()
         viewportReport?.cancel()
         viewportReport = nil
         for binding in bindings.values {

@@ -34,7 +34,7 @@ struct LiveTVChannelOrganizationView: View {
                     LiveTVHiddenChannelManagementView(model: model, canMutate: canMutate)
                 } label: {
                     SettingsDisclosureLabel {
-                        Label("Hidden channels", systemImage: "eye.slash")
+                        Label("Hidden Channels", systemImage: "eye.slash")
                     } value: {
                         Text(model.hiddenChannelEntries.count, format: .number)
                     }
@@ -283,10 +283,11 @@ struct LiveTVHiddenChannelManagementView: View {
     let model: LiveTVModel
     var canMutate: () -> Bool = { true }
     @State private var query = ""
+    @State private var listed = LiveTVLongSettingsList.step
     @FocusState private var focusedControl: LiveTVHiddenChannelControl?
 
     var body: some View {
-        LiveTVSettingsPage(title: "Hidden channels") {
+        LiveTVSettingsPage(title: "Hidden Channels") {
             LiveTVOrganizationFailure(model: model)
             SettingsSectionGroup {
                 TextField("Find a hidden channel", text: $query).autocorrectionDisabled()
@@ -311,14 +312,18 @@ struct LiveTVHiddenChannelManagementView: View {
             .focusSection()
             #endif
             if model.hiddenChannelEntries.isEmpty {
-                ContentUnavailableView("No hidden channels", systemImage: "eye")
+                ContentUnavailableView("No Hidden Channels", systemImage: "eye")
             }
+            let shown = model.hiddenChannelEntries.filter {
+                query.isEmpty || $0.name.localizedStandardContains(query)
+            }.prefix(listed)
             LazyVStack(spacing: 12) {
-                ForEach(model.hiddenChannelEntries.filter {
-                    query.isEmpty || $0.name.localizedStandardContains(query)
-                }) { channel in
+                ForEach(shown) { channel in
                     LiveTVHiddenChannelRow(channel: channel, focus: $focusedControl) {
                         show(channel.id)
+                    }
+                    .task(id: channel.id == shown.last?.id) {
+                        if channel.id == shown.last?.id { listed += LiveTVLongSettingsList.step }
                     }
                 }
             }
@@ -342,6 +347,10 @@ struct LiveTVHiddenChannelManagementView: View {
             focusedControl = next.map(LiveTVHiddenChannelControl.channel) ?? .reset
         }
     }
+}
+
+enum LiveTVLongSettingsList {
+    static let step = 200
 }
 
 private enum LiveTVHiddenChannelControl: Hashable {

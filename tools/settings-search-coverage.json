@@ -34,6 +34,9 @@
     "HeroSettingsScreen",
     "HeroTitleControls",
     "HeroTitleSources",
+    "LiveTVExtraGuidesPage",
+    "LiveTVGuideSourcesLink",
+    "LiveTVLineupSettingsLink",
     "TrailersAndMusicSettingsView",
     "HomeFilteringSettingsView",
     "HomeHeroSettingsView",
@@ -157,6 +160,8 @@
     "Sources/CoreModels/SubtitlePolicy.swift",
     "Sources/CoreUI/CollectionCoverLayoutPicker.swift",
     "Sources/CoreUI/DetailHeaderMetadataRow.swift",
+    "Sources/FeatureLiveTV/LiveTVExtraGuidesPage.swift",
+    "Sources/FeatureLiveTV/LiveTVLineupSettingsPage.swift",
     "Sources/SharedRendering/PlaybackVersionPreferencePicker.swift",
     "Sources/SharedRendering/ProfileSettingsCategory.swift",
     "Sources/FeatureAuth/PlexMobileLinkView.swift",
@@ -735,7 +740,9 @@
       "controls": {
         "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVGuideDaysPicker|body|Menu|Text(\"\\(selection) days\")": 1,
         "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVGuideDaysPicker|body|Picker|Text(title)": 1,
-        "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVGuideDaysPicker|body|SettingsOptionPicker|<dynamic>": 1
+        "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVGuideDaysPicker|body|Menu|Text(\"\\(selection) days\")": 1,
+        "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVGuideDaysPicker|body|Picker|Text(title)": 1,
+        "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVGuideDaysPicker|body|SettingsOptionPicker|<dynamic>": 1
       }
     },
     "MobileSubtitleSliderRow": {
@@ -1287,6 +1294,143 @@
       "reason": "Category navigation; search opens the individual setting rather than a category button.",
       "covered_by": []
     },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultRow|body|Button|<dynamic>": {
+      "count": 2,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultsView|body|Button|\"Restore Hidden Channels\"": {
+      "count": 1,
+      "reason": "Transient scan-result filter and explicit repair actions.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultsView|body|Button|\"Resume scan\"": {
+      "count": 1,
+      "reason": "Transient scan-result filter and explicit repair actions.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultsView|body|Button|checkedCount > 0 && uncheckedCount > 0 ? \"Rescan all\" : \"Rescan channels\"": {
+      "count": 1,
+      "reason": "Transient scan-result filter and explicit repair actions.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultsView|body|Picker|\"Show\"": {
+      "count": 1,
+      "reason": "Transient scan-result filter and explicit repair actions.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanSourceActions|body|Button|\"Rescan all\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanSourceActions|body|Button|\"Resume scan\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanSourceActions|body|SettingsPageLink|SettingsRowLabel( icon: \"checklist\", title: \"Scan results\", trailing: { if hiddenCount > 0 { Text( \"\\(liveCount) live · \\(hiddenCount) offline\", comment: \"Compact Live TV scan summary. The first count is reachable channels; the second is unavailable channels hidden by the scan. The counts vary independently.\" ) .settingsRowSecondary() } else if !rows.isEmpty { Text(\"\\(rows.count) checked\", comment: \"Number of Live TV channels already checked by a scan.\") .settingsRowSecondary() } } )": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanSourceActions|body|SettingsPageLink|SettingsRowLabel(icon: \"eye.slash\", title: \"Show Hidden Channels\")": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVExtraGuidesPage.swift|LiveTVExtraGuidesPage|body|Button|\"Add guide\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVExtraGuidesPage.swift|LiveTVExtraGuidesPage|body|Button|\"Move down\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVExtraGuidesPage.swift|LiveTVExtraGuidesPage|body|Button|\"Move up\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVExtraGuidesPage.swift|LiveTVExtraGuidesPage|body|Button|\"Remove guide\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVSettingsPage.swift|LiveTVGuideFields|body|Button|\"Move down\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVSettingsPage.swift|LiveTVGuideFields|body|Button|\"Move up\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVGuideSourcesLink|body|SettingsPageLink|SettingsRowLabel(icon: \"calendar.badge.clock\", title: \"Schedules Direct\", trailing: { LiveTVSourceChevron() })": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVGuideSourcesLink|body|SettingsPageLink|SettingsRowLabel(icon: \"calendar.badge.plus\", title: \"XMLTV guide\", secondary: { if xmltvSources.count > 1 { Text(verbatim: source.name) } }, trailing: { Text(\"\\(extraGuides.entries(accountID: source.accountID)?.count ?? 0)\").settingsRowSecondary() LiveTVSourceChevron() })": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVGuideSourcesLink|body|SettingsPageLink|SettingsRowLabel(icon: \"checkmark.circle\", title: \"Guide coverage\", trailing: { LiveTVSourceChevron() })": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistGuideSettings|body|SettingsPageLink|SettingsRowLabel( icon: \"person.crop.rectangle.badge.questionmark\", title: \"Review channel identities\", trailing: { Text(reviews.count, format: .number).settingsRowSecondary() } )": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistGuideSettings|body|SettingsPageLink|SettingsRowLabel(icon: \"link\", title: \"Correct guide mapping\", trailing: { LiveTVSourceChevron() })": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistSourceDetails|body.confirmationDialog|Button|\"Remove source\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistSourceDetails|body|Button|\"Connect as IPTV account\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistSourceDetails|body|Button|\"Remove source\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistSourceDetails|body|SettingsPageLink|SettingsRowLabel(icon: \"calendar\", title: \"Guide options\", trailing: { LiveTVSourceChevron() })": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistSourceDetails|body|SettingsPageLink|SettingsRowLabel(icon: \"checkmark.circle\", title: \"Check channel availability\", trailing: { LiveTVSourceChevron() })": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistSourceDetails|body|SettingsPageLink|SettingsRowLabel(icon: \"info.circle\", title: \"Source details\", trailing: { LiveTVSourceChevron() })": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
+    "Sources/FeatureLiveTV/UpstreamiOS/LiveTVSourcesView+iOS.swift|LiveTVPlaylistSourceDetails|body|SettingsPageLink|SettingsRowLabel(icon: \"list.bullet.rectangle\", title: \"Playlist and guides\", trailing: { LiveTVSourceChevron() })": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
     "Sources/FeatureSettings/CollectionSectionSettingsView.swift|CollectionSectionSettingsView|body|Button|Text(\"Sources\") / \"Sources\" / \"\\(draft.sources.count) selected\"": {
       "count": 1,
       "reason": "Sources, daily rotation, preview and visibility depend on the selected custom row and its draft.",
@@ -1488,6 +1632,60 @@
         "library-tab-layout"
       ]
     },
+    "Sources/FeatureSettings/LiveTVSettingsSources.swift|XtreamLiveFormatRow|body|Picker|\"Live stream format\"": {
+      "count": 1,
+      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
+      "covered_by": [
+        "live-stream-format"
+      ]
+    },
+    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVBrowsingSettingsSections|channelFilterStyle|Picker|\"Filter channels by\"": {
+      "count": 1,
+      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
+      "covered_by": [
+        "channel-filter-style"
+      ]
+    },
+    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVBrowsingSettingsSections|channelOrder|Picker|\"Channel order\"": {
+      "count": 1,
+      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
+      "covered_by": [
+        "channel-order"
+      ]
+    },
+    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVBrowsingSettingsSections|guideDensity|Picker|\"Guide density\"": {
+      "count": 1,
+      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
+      "covered_by": [
+        "guide-density"
+      ]
+    },
+    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVBrowsingSettingsSections|guideDisplay|Picker|\"Show channels as\"": {
+      "count": 1,
+      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
+      "covered_by": [
+        "guide-display"
+      ]
+    },
+    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVBrowsingSettingsSections|guideWallpaper|Picker|\"Wallpaper when nothing is playing\"": {
+      "count": 1,
+      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
+      "covered_by": [
+        "guide-wallpaper"
+      ]
+    },
+    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVGuideRefreshRows|body|Picker|\"Refresh while open\"": {
+      "count": 1,
+      "reason": "The contextual interval Picker edits the indexed Refresh while open row; live-guide-update owns search reveal and selection.",
+      "covered_by": [
+        "live-guide-update"
+      ]
+    },
+    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVHiddenChannelsLink|body|SettingsPageLink|HiddenChannelsNavigationLabel(count: hiddenChannels.hiddenChannels.count)": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": []
+    },
     "Sources/FeatureSettings/MDBListSettingsContent.swift|MDBListAccountSettings|body.confirmationDialog|Button|\"Cancel\"": {
       "count": 2,
       "reason": "Account authorization, recovery and disconnect actions depend on the current grant.",
@@ -1626,6 +1824,97 @@
       "count": 1,
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectAddLineupView|body|Button|\"Search\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectAddLineupView|body|Button|lineup.name": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectAddLineupView|body|Picker|\"Country\"": {
+      "count": 1,
+      "reason": "Transient lineup search filter within Schedules Direct account setup.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectAddLineupView|body|SettingsMenuRow|\"Country\"": {
+      "count": 1,
+      "reason": "Transient lineup search filter within Schedules Direct account setup.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectAddLineupView|body|TextField|\"Postal code\"": {
+      "count": 1,
+      "reason": "Transient lineup search input within Schedules Direct account setup.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectSettingsView|signedIn|Button|\"Reconnect\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectSettingsView|signedIn|Button|\"Remove\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectSettingsView|signedIn|Button|\"Sign Out\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectSettingsView|signedIn|Button|\"Sync Now\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectSettingsView|signedIn|SettingsPageLink|SettingsDisclosureLabel { Label(\"Add Lineup…\", systemImage: \"plus\") }": {
+      "count": 1,
+      "reason": "Navigation to an existing editor; its controls are independently discovered.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectSettingsView|signedOut|Button|\"Sign In\"": {
+      "count": 1,
+      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectSettingsView|signedOut|SecureField|\"Password\"": {
+      "count": 1,
+      "reason": "Account sign-in credential input within Schedules Direct settings.",
+      "covered_by": [
+        "schedules-direct"
+      ]
+    },
+    "Sources/FeatureSettings/SchedulesDirectSettingsView.swift|SchedulesDirectSettingsView|signedOut|TextField|\"Username\"": {
+      "count": 1,
+      "reason": "Account sign-in credential input within Schedules Direct settings.",
+      "covered_by": [
+        "schedules-direct"
+      ]
     },
     "Sources/FeatureSettings/SendDiagnosticsCard.swift|MobileDiagnosticsSubmissionSection|body|TextField|<dynamic>": {
       "count": 1,
@@ -2279,39 +2568,9 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultRow|body|Button|\"Restore channel\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultsView|body|Toggle|\"Show hidden only\"": {
-      "count": 1,
-      "reason": "Transient scan-result filter and explicit repair actions.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultsView|body|Button|\"Restore hidden channels\"": {
-      "count": 1,
-      "reason": "Transient scan-result filter and explicit repair actions.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanResultsView|body|Button|\"Rescan channels\"": {
-      "count": 1,
-      "reason": "Transient scan-result filter and explicit repair actions.",
-      "covered_by": []
-    },
     "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanSourceActions|body|Button|\"Rescan channels\" / \"Scan channels\"": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanSourceActions|body|SettingsPageLink|SettingsRowLabel(icon: \"checklist\", title: \"Scan results\")": {
-      "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVChannelScanViews.swift|LiveTVScanSourceActions|body|SettingsPageLink|SettingsRowLabel(icon: \"eye.slash\", title: \"Show hidden\")": {
-      "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
     },
     "Sources/FeatureLiveTV/LiveTVGuideMappingView.swift|LiveTVChannelGuideMappingView|body|Button|\"Use automatic matching\"": {
@@ -2365,16 +2624,6 @@
       "covered_by": []
     },
     "Sources/FeatureLiveTV/LiveTVSettingsPage.swift|LiveTVGuideAddressEditor|removeButton|Button|<dynamic>": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVSettingsPage.swift|LiveTVGuideFields|body|Button|\"Move guide earlier\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVSettingsPage.swift|LiveTVGuideFields|body|Button|\"Move guide later\"": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
@@ -3222,26 +3471,6 @@
         "channel-order"
       ]
     },
-    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVBrowsingSettingsSections|body|Picker|\"Channel order\"": {
-      "count": 1,
-      "reason": "Configured renderer or contextual choice for the indexed control family; the containing editor owns reveal and selection.",
-      "covered_by": [
-        "live-start",
-        "channel-order"
-      ]
-    },
-    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVChannelVisibilitySettings|body|SettingsPageLink|HiddenChannelsNavigationLabel(count: hiddenChannels.hiddenChannels.count)": {
-      "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
-      "covered_by": []
-    },
-    "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVGuidePreferences|body|Picker|\"Refresh while open\"": {
-      "count": 1,
-      "reason": "The contextual interval Picker edits the indexed Refresh while open row; live-guide-update owns search reveal and selection.",
-      "covered_by": [
-        "live-guide-update"
-      ]
-    },
     "Sources/FeatureSettings/LiveTVSettingsView.swift|LiveTVHiddenChannelsListContent|body|Button|\"Retry\"": {
       "count": 1,
       "reason": "Explicit navigation, confirmation, reset, connection or diagnostic action; not a preference input.",
@@ -3514,17 +3743,23 @@
     "Sources/FeatureSettings/VideoUpscalingControl.swift|DolbyVisionProfile7Control|body|SettingsMenuRow|\"Dolby Vision Profile 7\"": {
       "count": 1,
       "reason": "The playback picture row owns the search anchor.",
-      "covered_by": ["dolby-vision-profile7"]
+      "covered_by": [
+        "dolby-vision-profile7"
+      ]
     },
     "Sources/FeatureSettings/VideoUpscalingControl.swift|DolbyVisionProfile7Control|picker|Picker|\"Dolby Vision Profile 7\"": {
       "count": 1,
       "reason": "The playback picture row owns the search anchor.",
-      "covered_by": ["dolby-vision-profile7"]
+      "covered_by": [
+        "dolby-vision-profile7"
+      ]
     },
     "Sources/FeatureSettings/VideoUpscalingControl.swift|HDR10PlusConversionControl|body|Toggle|\"Convert HDR10+ to Dolby Vision\"": {
       "count": 1,
       "reason": "The playback picture row owns the search anchor.",
-      "covered_by": ["hdr10-plus-conversion"]
+      "covered_by": [
+        "hdr10-plus-conversion"
+      ]
     },
     "Sources/FeatureSettings/PreferenceDetailViews.swift|PlaybackDetailView|playerControlsRows.rows|Picker|\"Auto-hide controls\"": {
       "count": 1,

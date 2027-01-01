@@ -1,7 +1,16 @@
+#if os(tvOS)
 import CoreModels
 import CoreUI
 import FeatureLiveTVCore
 import SwiftUI
+
+enum LiveTVSourcesRefresh {
+    @MainActor
+    static func run(sources: () -> Void, guides: (any SavedGuideRefreshControlling)?) {
+        sources()
+        if let guides, guides.isAvailable { guides.requestManualRefresh() }
+    }
+}
 
 public struct LiveTVSourcesView: View {
     public enum Presentation: Equatable {
@@ -222,14 +231,7 @@ public struct LiveTVSourcesView: View {
         Group {
             if shouldPresent { gatedContent }
         }
-        #if os(tvOS)
         .toggleStyle(SettingsSwitchToggleStyle(flushLeading: false))
-        #elseif os(iOS)
-        .toggleStyle(SettingsSwitchToggleStyle())
-        .listRowBackground(Color.clear)
-        .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
-        #endif
         .task(id: catalogReloadRevision) {
             model.reload()
             if model.hasLoaded {
@@ -341,15 +343,17 @@ public struct LiveTVSourcesView: View {
                 .accessibilityElement(children: .contain)
             }
             .accessibilityIdentifier("live-tv-page-error")
-        } else if catalog?.isLoading == true, retryingSourceIDs.isEmpty {
+        } else if catalog?.isRefreshing == true, retryingSourceIDs.isEmpty {
             ProgressView("Loading channels and guide")
         }
     }
 }
 
 private struct LiveTVSourcesContent: View {
+    @Environment(\.savedGuideRefresh) private var guideRefresh
     @Environment(\.managedProviderSetupRouter) private var providerSetupRouter
     @Environment(ProfilesModel.self) private var profiles: ProfilesModel?
+    @Environment(LiveTVExtraGuidesModel.self) private var extraGuides: LiveTVExtraGuidesModel?
     let model: LiveTVSourceManagementModel
     let presentation: LiveTVSourcesView.Presentation
     let catalog: LiveTVSourcesCatalog?
@@ -439,10 +443,24 @@ private struct LiveTVSourcesContent: View {
                 setupActions
             } else {
                 if settingsPreferences != nil {
+                    if let settingsPreferences, !presentation.isProfileSection {
+                        settingsPreferences.environment(\.liveTVGuideSourcesRow, AnyView(
+                            LiveTVGuideSourcesLink(
+                                sources: guideSourceAccounts, extraGuides: extraGuides,
+                                imports: imports, canManage: canManage
+                            )
+                        ))
+                    }
                     LiveTVSettingsSourceList(sources: configuredSources) { source in
                         sourceRow(source)
                     } setup: {
                         LiveTVSettingsPage(title: SettingsCopy.addTVSource) { setupActions }
+                    }
+                    if !presentation.isProfileSection, let automaticChannels, let createChannel {
+                        LiveTVAutomaticChannelsOverview(
+                            state: automaticChannels, customChannelCount: customChannelCount,
+                            canManage: canManage, manage: createChannel
+                        )
                     }
                 } else {
                     if !configuredSources.isEmpty {
@@ -451,25 +469,22 @@ private struct LiveTVSourcesContent: View {
                     setupActions
                 }
             }
-            if let settingsPreferences, !isAddingSource, !presentation.isProfileSection {
-                if let automaticChannels, let createChannel {
-                    LiveTVAutomaticChannelsOverview(
-                        state: automaticChannels, customChannelCount: customChannelCount,
-                        canManage: canManage, manage: createChannel
-                    )
-                }
-                settingsPreferences
-                    .environment(\.liveTVChannelNamePreviewSamples, imports?.channelNamePreviewSamples ?? [])
-            }
             if model.hasLoaded, !isAddingSource, !presentation.isProfileSection {
+                let hasScannableSource = !model.configuration.playlists.isEmpty
+                    || !(scanCoordinator?.sourceIDs.isEmpty ?? true)
+                    || model.configuration.servers.contains { server in
+                        serverProviderResolver?(server.accountID)?.provider.supportsLiveTVChannelScanning == true
+                    }
                 if browseSource != nil || (settingsPreferences == nil && createChannel != nil)
                     || (refresh != nil && !configuredSources.isEmpty)
-                    || (scanChannels != nil && !model.configuration.playlists.isEmpty)
-                    || (imports?.retainedProgramCount ?? 0) > 0
+                    || (scanChannels != nil && hasScannableSource)
+                    || showsCoverageInTools
                 {
                     SettingsSectionGroup(settingsPreferences == nil ? nil : "Tools") {
                         if let refresh, !configuredSources.isEmpty {
-                            Button(action: refresh) {
+                            Button {
+                                LiveTVSourcesRefresh.run(sources: refresh, guides: guideRefresh)
+                            } label: {
                                 LiveTVSetupActionLabel(title: "Refresh sources", symbol: "arrow.clockwise")
                             }
                             .buttonStyle(SettingsFocusButtonStyle(size: .contained))
@@ -490,7 +505,7 @@ private struct LiveTVSourcesContent: View {
                             .accessibilityHint("Manage your automatic lineup and optional custom channels.")
                             .accessibilityIdentifier("live-tv-manage-library-channels")
                         }
-                        if let scanChannels, !model.configuration.playlists.isEmpty {
+                        if let scanChannels, hasScannableSource {
                             Button(action: scanChannels) {
                                 SettingsRowLabel(
                                     icon: "checkmark.circle", title: "Check channel availability",
@@ -519,7 +534,7 @@ private struct LiveTVSourcesContent: View {
                             }
                             .buttonStyle(SettingsFocusButtonStyle(size: .contained))
                         }
-                        if let imports, imports.retainedProgramCount > 0 {
+                        if let imports, showsCoverageInTools {
                             SettingsPageLink {
                                 LiveTVSettingsPage(title: "Guide coverage") {
                                     LiveTVGuideOverview(imports: imports)
@@ -541,6 +556,16 @@ private struct LiveTVSourcesContent: View {
 
     private var sourceRows: some View {
         ForEach(configuredSources) { source in sourceRow(source) }
+    }
+
+    private var showsCoverageInTools: Bool {
+        if settingsPreferences != nil { return false }
+        return (imports?.retainedProgramCount ?? 0) > 0
+    }
+
+    private var guideSourceAccounts: [LiveTVServerSource] {
+        model.configuration.presented(for: serverChoices, names: profiles?.activeProfile.sourceNames).servers
+            .filter { $0.isEnabled && extraGuides?.entries(accountID: $0.accountID) != nil }
     }
 
     private var configuredSources: [LiveTVConfiguredSourceItem] {
@@ -577,9 +602,7 @@ private struct LiveTVSourcesContent: View {
     }
 
     private struct LiveTVConfiguredSourceRow: View {
-        #if os(tvOS)
         @Environment(LiveTVGuidePreparationModel.self) private var guidePreparation: LiveTVGuidePreparationModel?
-        #endif
         let source: LiveTVConfiguredSourceItem
         let model: LiveTVSourceManagementModel
         let imports: LiveTVImportModel?
@@ -669,13 +692,11 @@ private struct LiveTVSourcesContent: View {
                     .buttonStyle(SettingsFocusButtonStyle(size: .contained))
                     .disabled(profileSourceDestination == nil)
                     .accessibilityIdentifier("live-tv-source-details-\(source.id)")
-                    #if os(tvOS)
                     if source.isEnabled, let preparation = guidePreparation?.statuses[source.accountID] {
                         LiveTVGuidePreparationStatus(status: preparation)
                             .font(SettingsRowMetrics.descriptionFont)
                             .padding(.horizontal, SettingsRowMetrics.horizontalPadding)
                     }
-                    #endif
                     if source.isEnabled, let imports {
                         LiveTVSourceErrors(imports: imports, sourceID: source.id, retry: retrySource)
                     }
@@ -714,32 +735,6 @@ private struct LiveTVSourcesContent: View {
                 .buttonStyle(SettingsFocusButtonStyle(size: .contained))
                 .accessibilityIdentifier("live-tv-add-playlist")
             }
-            #if os(iOS)
-            if connectIPTV != nil || providerSetupRouter != nil {
-                Button {
-                    if let connectIPTV { connectIPTV(nil, .file) }
-                    else { providerSetupRouter?.connectIPTV(mode: .file) }
-                } label: {
-                    LiveTVSetupActionLabel(title: "Playlist file (M3U)", symbol: "doc.badge.plus")
-                }
-                .buttonStyle(SettingsFocusButtonStyle(size: .contained))
-                .accessibilityIdentifier("live-tv-import-playlist")
-            } else if let imports, imports.supportsDurableCatalog {
-                SettingsPageLink {
-                    LiveTVImportedPlaylistEditor(
-                        sources: model, imports: imports, didConfigurePlaylist: didConfigurePlaylist,
-                        didImportPlaylist: didImportPlaylist
-                    )
-                } label: {
-                    LiveTVSetupActionLabel(
-                        title: "Playlist file (M3U)", symbol: "doc.badge.plus"
-                    )
-                }
-                .buttonStyle(SettingsFocusButtonStyle(size: .contained))
-                .accessibilityHint("Choose a saved playlist from Files.")
-                .accessibilityIdentifier("live-tv-import-playlist")
-            }
-            #endif
             SettingsPageLink {
                 LiveTVServerSetupView(
                     sources: model, choices: serverChoices,
@@ -803,6 +798,80 @@ private struct LiveTVSourceFilterList: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct LiveTVGuideSourcesLink: View {
+    let sources: [LiveTVServerSource]
+    let extraGuides: LiveTVExtraGuidesModel?
+    let imports: LiveTVImportModel?
+    let canManage: @MainActor () -> Bool
+    @Environment(\.liveTVSchedulesDirectPage) private var schedulesDirectPage
+
+    var body: some View {
+        if !sources.isEmpty || (imports?.retainedProgramCount ?? 0) > 0 || schedulesDirectPage != nil {
+            let schedulesDirectPage = schedulesDirectPage
+            SettingsPageLink {
+                LiveTVSettingsPage(title: "Guide sources") {
+                    let xmltvSources = extraGuides == nil ? [] : sources
+                    if !xmltvSources.isEmpty || schedulesDirectPage != nil {
+                        SettingsSectionGroup("Add a guide") {
+                            if let extraGuides {
+                                ForEach(xmltvSources) { source in
+                                    SettingsPageLink {
+                                        if canManage() {
+                                            LiveTVExtraGuidesPage(
+                                                model: extraGuides, accountID: source.accountID,
+                                                sourceName: source.name, canManage: canManage
+                                            )
+                                        } else {
+                                            ContentUnavailableView("Source unavailable", systemImage: "lock")
+                                        }
+                                    } label: {
+                                        SettingsRowLabel(icon: "calendar.badge.plus", title: "XMLTV guide", secondary: {
+                                            if xmltvSources.count > 1 { Text(verbatim: source.name) }
+                                        }, trailing: {
+                                            Text("\(extraGuides.entries(accountID: source.accountID)?.count ?? 0)").settingsRowSecondary()
+                                            LiveTVSourceChevron()
+                                        })
+                                    }
+                                    .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                                    .accessibilityIdentifier("live-tv-guide-sources-extra-\(source.id)")
+                                }
+                            }
+                            if let schedulesDirectPage {
+                                SettingsPageLink {
+                                    schedulesDirectPage
+                                } label: {
+                                    SettingsRowLabel(icon: "calendar.badge.clock", title: "Schedules Direct", trailing: {
+                                        LiveTVSourceChevron()
+                                    })
+                                }
+                                .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                                .accessibilityIdentifier("live-tv-schedules-direct")
+                            }
+                        }
+                        .sectionDescription(Text("Listings for channels your provider's guide misses."))
+                    }
+                    if let imports, imports.retainedProgramCount > 0 {
+                        SettingsSectionGroup("Guide Data") {
+                            SettingsPageLink {
+                                LiveTVSettingsPage(title: "Guide coverage") { LiveTVGuideOverview(imports: imports) }
+                            } label: {
+                                SettingsRowLabel(icon: "checkmark.circle", title: "Guide coverage", trailing: { LiveTVSourceChevron() })
+                            }
+                            .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                            .accessibilityIdentifier("live-tv-guide-coverage")
+                        }
+                    }
+                }
+            } label: {
+                SettingsRowLabel(icon: "calendar.badge.plus", title: "Guide sources", trailing: { LiveTVSourceChevron() })
+            }
+            .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+            .accessibilityIdentifier("live-tv-guide-sources")
+            .settingsSearchAnchor(schedulesDirectPage != nil ? "schedules-direct" : "live-tv-guide-sources")
         }
     }
 }
@@ -1048,7 +1117,6 @@ private struct LiveTVGuideDaysPicker: View {
     let identifier: String
 
     var body: some View {
-        #if os(tvOS)
         HStack(spacing: 24) {
             Label { Text(title) } icon: { Image(systemName: symbol) }
             Spacer(minLength: 16)
@@ -1067,12 +1135,6 @@ private struct LiveTVGuideDaysPicker: View {
             .buttonStyle(.bordered)
             .accessibilityIdentifier(identifier)
         }
-        #else
-        VStack(alignment: .leading, spacing: 12) {
-            Label { Text(title) } icon: { Image(systemName: symbol) }
-            SettingsOptionPicker(options: options, selection: $selection) { value in "\(value) days" }
-        }
-        #endif
     }
 }
 
@@ -1112,9 +1174,11 @@ struct LiveTVProfileAccountControls: View {
     @Environment(LiveTVAlternateAddressesModel.self) private var alternateAddresses: LiveTVAlternateAddressesModel?
     @State private var refreshing = false
     @State private var refreshFailed = false
+    @Environment(LiveTVExtraGuidesModel.self) private var extraGuides: LiveTVExtraGuidesModel?
 
     var body: some View {
-        SettingsSectionGroup("Live TV") {
+        Group {
+        SettingsSectionGroup {
             Toggle(isOn: Binding(
                 get: { source.isEnabled },
                 set: { enabled in
@@ -1125,17 +1189,21 @@ struct LiveTVProfileAccountControls: View {
                     }
                 }
             )) {
-                Label("Show in guide", systemImage: "antenna.radiowaves.left.and.right")
+                Label("Use this source", systemImage: "antenna.radiowaves.left.and.right")
             }
             .accessibilityIdentifier("live-tv-source-enabled-\(source.id)").settingsSearchAnchor("live-source-enabled")
-            if source.isEnabled {
+        } footer: {
+            Text("Off removes its channels from Live TV. Your sign-in and settings are kept.")
+        }
+        if source.isEnabled {
+            SettingsSectionGroup {
                 if let catalog {
                     SettingsPageLink {
                         LiveTVAccountChannels(
                             catalog: catalog, accountID: source.accountID, sourceID: source.id, canManage: canManage
                         )
                     } label: {
-                        SettingsDisclosureLabel { Label("Manage channels", systemImage: "slider.horizontal.3") }
+                        SettingsDisclosureLabel { Label("Channel list", systemImage: "list.bullet") }
                     }
                     .settingsActionRow()
                     .accessibilityIdentifier("live-tv-manage-channels-\(source.id)")
@@ -1161,6 +1229,28 @@ struct LiveTVProfileAccountControls: View {
                     }
                     .settingsActionRow()
                     .accessibilityIdentifier("live-tv-alternate-addresses-\(source.id)")
+                }
+                if let extraGuides, let guides = extraGuides.entries(accountID: source.accountID) {
+                    SettingsPageLink {
+                        if canManage() {
+                            LiveTVExtraGuidesPage(
+                                model: extraGuides, accountID: source.accountID,
+                                sourceName: source.name, canManage: canManage
+                            )
+                        } else {
+                            ContentUnavailableView("Source unavailable", systemImage: "lock")
+                        }
+                    } label: {
+                        SettingsDisclosureLabel {
+                            HStack(spacing: 8) {
+                                Label("Extra Guides", systemImage: "calendar.badge.plus")
+                                Spacer(minLength: 8)
+                                Text("\(guides.count)").settingsRowSecondary()
+                            }
+                        }
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("live-tv-extra-guides-\(source.id)")
                 }
                 if let imports {
                     LiveTVSourceErrors(imports: imports, sourceID: source.id, retry: retry)
@@ -1191,6 +1281,7 @@ struct LiveTVProfileAccountControls: View {
                     .accessibilityIdentifier("live-tv-refresh-guide-\(source.id)")
                 }
             }
+        }
         }
         .task(id: refreshing) {
             guard refreshing else { return }
@@ -1312,7 +1403,7 @@ private struct LiveTVSourceErrors: View {
     }
 }
 
-private struct LiveTVSourceChevron: View {
+struct LiveTVSourceChevron: View {
     var body: some View {
         Image(systemName: "chevron.forward")
             .font(.caption.weight(.semibold))
@@ -1460,13 +1551,7 @@ struct LiveTVServerSourceSummary: View {
                         Image(systemName: "checkmark.circle")
                     }
                 } else if let preparation {
-                    #if os(tvOS)
                     LiveTVGuidePreparationStatus(status: preparation)
-                    #else
-                    if preparation.phase != .loading {
-                        LiveTVGuidePreparationStatus(status: preparation)
-                    }
-                    #endif
                     refreshed?.settingsHelperText()
                 }
             }
@@ -1476,11 +1561,7 @@ struct LiveTVServerSourceSummary: View {
 }
 
 private var liveTVSourceRowInsets: EdgeInsets {
-    #if os(tvOS)
     let horizontal = SettingsRowMetrics.horizontalPadding
-    #else
-    let horizontal: CGFloat = 0
-    #endif
     return .init(top: 8, leading: horizontal, bottom: 8, trailing: horizontal)
 }
 
@@ -1499,13 +1580,11 @@ private struct LiveTVPlaylistSourceRow: View {
             title: Text(verbatim: source.name),
             contentInsets: liveTVSourceRowInsets,
             icon: {
-                LiveTVPlaylistSourceIcon(source: source, size: iconSize)
-                    #if os(tvOS)
-                    .font(.body)
-                    #else
-                    .font(.system(size: 22))
-                    #endif
-                    .settingsRowIcon()
+                ProviderSiteIcon(url: source.playlistURL, size: iconSize) {
+                    Image(systemName: source.importedPlaylistID == nil ? "antenna.radiowaves.left.and.right" : "doc")
+                        .font(.body)
+                        .settingsRowIcon()
+                }
             },
             secondary: {
                 HStack(spacing: 6) {
@@ -1527,10 +1606,7 @@ private struct LiveTVPlaylistSourceRow: View {
     }
 
     private var iconSize: CGFloat {
-        #if os(tvOS)
         40
-        #else
-        SettingsRowMetrics.iconColumnWidth
-        #endif
     }
 }
+#endif

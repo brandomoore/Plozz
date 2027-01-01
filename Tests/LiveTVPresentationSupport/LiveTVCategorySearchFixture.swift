@@ -100,6 +100,15 @@ private struct CategoryPreviewPlayer: View {
         _playbackEngine = State(initialValue: LibraryLiveChannelEngine(engine: engine))
     }
 
+    /// Only the tvOS guide waits for the first frame.
+    private var presentedFrameChanged: @MainActor (Bool) -> Void {
+        #if os(tvOS)
+        playback.presentedFrameChanged
+        #else
+        { _ in }
+        #endif
+    }
+
     var body: some View {
         LiveChannelPlayerView(
             channelID: playback.channel.id, title: playback.channel.name,
@@ -116,6 +125,7 @@ private struct CategoryPreviewPlayer: View {
             previewTrailingReflectionWidth: playback.previewTrailingReflectionWidth,
             isActive: playback.isPlaybackActive, onReturnToGuide: playback.returnToGuide,
             onPlaybackStarted: playback.playbackStarted, reportingID: playback.reportingID,
+            onPresentedFrameChange: presentedFrameChanged,
             countsAsWatching: playback.countsAsWatching, program: playback.program
         )
         .background {
@@ -290,7 +300,12 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
             """)
         }
         if ProcessInfo.processInfo.arguments.contains("--guide-travel") {
-            let entries = (1...240).map { index in
+            // `--guide-travel-rows N`: a larger lineup, so the touch probe's scrolls meet rows not drawn before.
+            let arguments = ProcessInfo.processInfo.arguments
+            let rows = arguments.firstIndex(of: "--guide-travel-rows").flatMap {
+                arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil
+            } ?? 240
+            let entries = (1...max(240, rows)).map { index in
                 """
                 #EXTINF:-1 tvg-id="travel-\(index)" group-title="Channels",Channel \(String(format: "%03d", index))
                 https://fixture.invalid/travel-\(index).m3u8
@@ -368,7 +383,7 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
         return .init(
             programs: programs, matchedChannelCount: scheduled.count,
             guideChannelCount: scheduled.count, programCount: programs.count,
-            coverageStart: programs.map(\.start).min() ?? start,
+            coverageStart: programs.map { $0.start }.min() ?? start,
             coverageEnd: start.addingTimeInterval(Double(slots) * 1_800)
         )
     }

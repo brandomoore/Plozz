@@ -276,6 +276,14 @@ private struct IPTVAddressField: View {
 
 private struct IPTVAdvancedFields: View {
     @Bindable var model: IPTVAuthViewModel
+    #if os(tvOS)
+    @FocusState private var focusedGuideAction: GuideAction?
+
+    private enum GuideAction: Hashable {
+        case moveUp(UUID), moveDown(UUID)
+    }
+    #endif
+
     var body: some View {
         if model.mode != .file {
             SettingsSectionGroup("Alternate server addresses") {
@@ -299,7 +307,40 @@ private struct IPTVAdvancedFields: View {
         }
         SettingsSectionGroup("Program guides") {
             ForEach($model.additionalGuides) { $guide in
+                let id = guide.id
+                let index = model.additionalGuides.firstIndex(where: { $0.id == id }) ?? 0
                 IPTVAddressField(title: "Additional guide URL", value: $guide.address)
+                if model.additionalGuides.count > 1 {
+                    HStack(spacing: 12) {
+                        Button {
+                            moveAdditionalGuide(id, by: -1)
+                        } label: {
+                            Label("Move up", systemImage: "arrow.up").frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(SettingsFormButtonStyle())
+                        .disabled(index == 0)
+                        .opacity(index == 0 ? 0.45 : 1)
+                        #if os(tvOS)
+                        .focused($focusedGuideAction, equals: .moveUp(id))
+                        #endif
+                        .accessibilityIdentifier("iptv-move-guide-up-\(index)")
+                        .accessibilityLabel(Text("Move guide \(index + 1) up"))
+
+                        Button {
+                            moveAdditionalGuide(id, by: 1)
+                        } label: {
+                            Label("Move down", systemImage: "arrow.down").frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(SettingsFormButtonStyle())
+                        .disabled(index == model.additionalGuides.count - 1)
+                        .opacity(index == model.additionalGuides.count - 1 ? 0.45 : 1)
+                        #if os(tvOS)
+                        .focused($focusedGuideAction, equals: .moveDown(id))
+                        #endif
+                        .accessibilityIdentifier("iptv-move-guide-down-\(index)")
+                        .accessibilityLabel(Text("Move guide \(index + 1) down"))
+                    }
+                }
                 Button(role: .destructive) { [id = guide.id] in
                     model.additionalGuides.removeAll { $0.id == id }
                 } label: {
@@ -323,6 +364,20 @@ private struct IPTVAdvancedFields: View {
         } footer: {
             Text("These headers apply only to the server in the first guide URL. Leave them empty when the guide uses your playlist credentials.")
         }
+    }
+
+    private func moveAdditionalGuide(_ id: UUID, by offset: Int) {
+        guard let index = model.additionalGuides.firstIndex(where: { $0.id == id }),
+              model.additionalGuides.indices.contains(index + offset) else { return }
+        let target = index + offset
+        model.additionalGuides.swapAt(index, target)
+        #if os(tvOS)
+        if offset < 0 {
+            focusedGuideAction = target == 0 ? .moveDown(id) : .moveUp(id)
+        } else {
+            focusedGuideAction = target == model.additionalGuides.count - 1 ? .moveUp(id) : .moveDown(id)
+        }
+        #endif
     }
 }
 

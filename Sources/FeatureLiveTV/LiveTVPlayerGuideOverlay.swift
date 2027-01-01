@@ -1,3 +1,4 @@
+#if os(tvOS)
 import CoreModels
 import CoreUI
 import FeatureLiveTVCore
@@ -14,19 +15,13 @@ struct LiveTVPlayerGuideOverlay: View {
     let isPlayingArchive: Bool
     let replay: ((LiveTVProgram) -> Void)?
 
-    @State private var selectedID: String?
-    @State private var rowID: LiveTVGuideRowID?
+    @State private var selection = LiveTVGuideHeroSelection()
     @State private var railActive = false
-    @State private var focusedProgram: LiveTVProgram?
     @State private var hasFocus = false
     @State private var guideOffset: TimeInterval = 0
-    @State private var timeAnchor = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 1_800) * 1_800)
+    @State private var timeAnchor = LiveTVGuideClock.windowStart(for: Date())
     @State private var timelineOffset: CGFloat = 0
     @State private var restoring: Bool
-    #if os(iOS)
-    @Environment(\.playerUsesNativeGlass) private var nativeGlass
-    @Environment(\.themePalette) private var palette
-    #endif
 
     init(
         model: LiveTVModel, imports: LiveTVImportModel, playingChannelID: String,
@@ -50,39 +45,32 @@ struct LiveTVPlayerGuideOverlay: View {
     var body: some View {
         LiveTVBrowser(
             model: model, imports: imports,
-            selectedID: $selectedID, selectedRowID: $rowID,
-            railActive: $railActive, focusedProgram: $focusedProgram, hasFocus: $hasFocus,
+            selection: selection,
+            railActive: $railActive, hasFocus: $hasFocus,
             topRequest: 0, nowRequest: 0, guideOffset: $guideOffset,
             timeAnchor: $timeAnchor, timelineOffset: $timelineOffset,
             restoreFocusRequest: 1, isPresented: true, isRestoringFocus: restoring,
             restoresPlaybackFocus: true, watchOrigin: model.guideRow(for: playingChannelID),
             focusRestored: { _ in restoring = false },
             tune: { choose($0.channelID) },
+            replay: replay.map { action in { program in embedding.didTune(); action(program) } },
             details: { choose($0.channelID) },
-            replay: replay.map { action in
-                { program in
-                    embedding.didTune()
-                    action(program)
-                }
-            },
             openControls: {}, openSources: {}, openGuideTime: {},
             openToolbar: { embedding.back() },
             isLoading: false, loadFailed: false, reload: {},
             libraryCatalog: libraryCatalog, loadLibraryGuide: loadLibraryGuide,
             isEmbeddedInPlayer: true
         )
-        #if os(iOS)
-        .environment(\.themePalette, nativeGlass ? .dark : palette)
-        #endif
         .onAppear {
-            rowID = model.guideRow(for: playingChannelID)
-            selectedID = playingChannelID
+            selection.setRow(model.guideRow(for: playingChannelID))
+            selection.setChannel(playingChannelID)
         }
         .accessibilityIdentifier("live-channel-guide-overlay")
     }
 
     private func choose(_ channelID: String) {
         embedding.didTune()
-        if isPlayingArchive || channelID != playingChannelID { tune(channelID) }
+        if channelID != playingChannelID || isPlayingArchive { tune(channelID) }
     }
 }
+#endif

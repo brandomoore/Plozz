@@ -31,7 +31,7 @@ struct LiveTVNativeSearch<Results: View>: UIViewControllerRepresentable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var searchPlaceholder: String {
-        String(localized: "Search channels", locale: locale) // l10n:content — UIKit String boundary, recomputed from the live SwiftUI locale
+        String(localized: "Channels and programs", locale: locale) // l10n:content — UIKit String boundary, recomputed from the live SwiftUI locale
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -129,6 +129,7 @@ struct LiveTVNativeSearch<Results: View>: UIViewControllerRepresentable {
         func requestClose() {
             guard parent.isPresented, !isClosing, !isDismantled, let search else { return }
             isClosing = true
+            TVBackConsumption.consume()
             search.fadeOut { [weak self] in
                 guard let self, !self.isDismantled, let navigation = self.navigation, let base = self.base else { return }
                 // The search container owns presentation. Setting `isActive` only
@@ -200,7 +201,7 @@ final class LiveTVSearchController: UISearchController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        UIView.animate(withDuration: fadeDuration, delay: fadeDuration, options: [.curveEaseInOut, .beginFromCurrentState]) {
+        UIView.animate(withDuration: fadeDuration, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
             self.view.alpha = 1
         }
     }
@@ -213,7 +214,7 @@ final class LiveTVSearchController: UISearchController {
 
     @objc func closeFromRemote() {
         guard viewIfLoaded?.window != nil, !isBeingDismissed else { return }
-        close?()
+        TVBackConsumption.closePanel("search") { close?() }
     }
 
     override var preferredFocusEnvironments: [any UIFocusEnvironment] {

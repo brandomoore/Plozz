@@ -76,7 +76,6 @@ public struct LibraryBrowseView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var railFocusedLetter: String?
     @State private var railHasRevealed = false
-    @FocusState private var focusedGridIndex: Int?
     #if os(tvOS)
     @State private var nativeScrollTarget = NativeLibraryScrollTarget()
     @Environment(LibraryPresentationSettingsModel.self) private var profilePresentation: LibraryPresentationSettingsModel?
@@ -488,6 +487,12 @@ public struct LibraryBrowseView: View {
 
     #if os(tvOS)
     private func mediaList(total: Int, generation: Int) -> some View {
+        LibraryGridFocus { focusedIndex in
+            mediaList(total: total, generation: generation, focusedIndex: focusedIndex)
+        }
+    }
+
+    private func mediaList(total: Int, generation: Int, focusedIndex: FocusState<Int?>.Binding) -> some View {
         ScrollViewReader { proxy in
             TVMediaList(
                 item: viewModel.slot(at: previewIndex < total ? previewIndex : 0)?.item,
@@ -499,10 +504,10 @@ public struct LibraryBrowseView: View {
                     VStack {
                         if let item = viewModel.slot(at: index)?.item {
                             TVMediaListRow(item: item, spoilers: spoilerSettings) { select(item, at: index) }
-                                .focused($focusedGridIndex, equals: index)
+                                .focused(focusedIndex, equals: index)
                                 .onAppear {
                                     if let target = viewModel.alphabet.destination, target.focusesItem, target.index == index {
-                                        focusedGridIndex = index
+                                        focusedIndex.wrappedValue = index
                                     }
                                 }
                         } else {
@@ -520,7 +525,7 @@ public struct LibraryBrowseView: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                 nativeScrollTarget.moveHeader(with: offset)
             }
-            .onChange(of: focusedGridIndex) { _, index in
+            .onChange(of: focusedIndex.wrappedValue) { _, index in
                 guard let index else { return }
                 previewIndex = index
                 if let target = viewModel.alphabet.destination, target.index == index {
@@ -531,7 +536,7 @@ public struct LibraryBrowseView: View {
                 guard let target else { return }
                 proxy.scrollTo(target.index, anchor: .top)
                 previewIndex = target.index
-                if target.focusesItem { focusedGridIndex = target.index }
+                if target.focusesItem { focusedIndex.wrappedValue = target.index }
             }
         }
         .id(viewModel.contentMode)
@@ -589,6 +594,14 @@ public struct LibraryBrowseView: View {
     }
 
     private func swiftUIGrid(total: Int, generation: Int, columns: [GridItem]) -> some View {
+        LibraryGridFocus { focusedIndex in
+            swiftUIGrid(total: total, generation: generation, columns: columns, focusedIndex: focusedIndex)
+        }
+    }
+
+    private func swiftUIGrid(
+        total: Int, generation: Int, columns: [GridItem], focusedIndex: FocusState<Int?>.Binding
+    ) -> some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
@@ -614,7 +627,7 @@ public struct LibraryBrowseView: View {
                                 onDisappear: { viewModel.itemDisappeared(at: $0, generation: generation) }
                             )
                             .id(index)
-                            .focused($focusedGridIndex, equals: index)
+                            .focused(focusedIndex, equals: index)
                             .navigationEntryFocus(.content)
                         }
 
@@ -670,7 +683,7 @@ public struct LibraryBrowseView: View {
                 if let destination {
                     proxy.scrollTo(destination.index, anchor: .top)
                     if destination.focusesItem, viewModel.item(at: destination.index)?.kind == .folder {
-                        focusedGridIndex = destination.index
+                        focusedIndex.wrappedValue = destination.index
                     }
                 }
             }
@@ -958,6 +971,12 @@ final class ArtworkPrefetchTracker {
     }
 }
 
+private struct LibraryGridFocus<Content: View>: View {
+    @ViewBuilder let content: (FocusState<Int?>.Binding) -> Content
+    @FocusState private var index: Int?
+
+    var body: some View { content($index) }
+}
 private struct LibraryRailLayer: View {
     let viewModel: LibraryBrowseViewModel
     @Binding var railFocusedLetter: String?
@@ -974,17 +993,32 @@ private struct LibraryRailLayer: View {
     var body: some View {
         ZStack(alignment: .trailing) {
             if isRailVisible {
-                LibraryLetterRail(
-                    entries: viewModel.letterEntries,
-                    currentLetter: currentLetter,
-                    layoutLetter: currentLetter ?? viewModel.alphabet.lastKnownPositionLetter,
-                    isLoading: viewModel.alphabet.isPositionLoading || viewModel.alphabet.jumpingTo != nil,
-                    focusedLetter: $railFocusedLetter,
-                    onScrollToLetter: { entry in
-                        viewModel.beginLetterJump(entry.letter, focusesItem: false)
-                    }
-                )
-                .equatable()
+                Group {
+                    #if os(tvOS)
+                    LibraryLetterRailView(
+                        entries: viewModel.letterEntries,
+                        currentLetter: currentLetter,
+                        layoutLetter: currentLetter ?? viewModel.alphabet.lastKnownPositionLetter,
+                        isLoading: viewModel.alphabet.isPositionLoading || viewModel.alphabet.jumpingTo != nil,
+                        focusedLetter: $railFocusedLetter,
+                        onScrollToLetter: { entry in
+                            viewModel.beginLetterJump(entry.letter, focusesItem: false)
+                        }
+                    )
+                    #else
+                    LibraryLetterRail(
+                        entries: viewModel.letterEntries,
+                        currentLetter: currentLetter,
+                        layoutLetter: currentLetter ?? viewModel.alphabet.lastKnownPositionLetter,
+                        isLoading: viewModel.alphabet.isPositionLoading || viewModel.alphabet.jumpingTo != nil,
+                        focusedLetter: $railFocusedLetter,
+                        onScrollToLetter: { entry in
+                            viewModel.beginLetterJump(entry.letter, focusesItem: false)
+                        }
+                    )
+                    .equatable()
+                    #endif
+                }
                 .offset(x: 54, y: -40)
             }
         }
@@ -999,6 +1033,7 @@ private struct LibraryRailLayer: View {
     }
 }
 
+#if !os(tvOS)
 private struct LibraryLetterRail: View, Equatable {
     let entries: [LibraryLetterIndexEntry]
     let currentLetter: String?
@@ -1166,6 +1201,7 @@ private struct LetterRailBubble: View {
         }
     }
 }
+#endif
 
 private struct LetterJumpBubble: View {
     let letter: String

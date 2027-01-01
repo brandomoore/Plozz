@@ -6,6 +6,7 @@ import ProviderJellyfin
 import XCTest
 
 @testable import AppRuntime
+@testable import HomeBrowseKit
 
 @MainActor
 final class UpcomingFeedTests: XCTestCase {
@@ -17,6 +18,21 @@ final class UpcomingFeedTests: XCTestCase {
             seriesIdentity: .external(source: "tvmaze", value: "42"),
             seasonNumber: 2, episodeNumber: 1, airDate: day,
             datePrecision: .dateOnly, source: .tvmaze, refreshedAt: day
+        )
+    }
+
+    func testScopeDescriptionMatchesTheReflectedIdentityTextUsedByExistingCacheKeys() throws {
+        let servers = try ["https://seer.example.com", "http://192.168.1.4:5055/base/", "https://Example.COM/a%20b"]
+            .map { try XCTUnwrap(SeerServerIdentity(baseURL: XCTUnwrap(URL(string: $0)))) }
+        let identities: [SeerRequestIdentity] = [.admin, .user(id: 7, server: nil), .user(id: -1, server: nil)]
+            + servers.map { .user(id: 42, server: $0) }
+        for identity in identities {
+            XCTAssertEqual(UpcomingFeedLoader.scopeDescription(identity), String(describing: identity))
+        }
+        XCTAssertEqual(UpcomingFeedLoader.scopeDescription(.admin), "admin")
+        XCTAssertEqual(
+            UpcomingFeedLoader.scopeDescription(.user(id: 42, server: servers[0])),
+            "user(id: 42, server: Optional(CoreModels.SeerServerIdentity(canonicalURL: \"\(servers[0].canonicalURL)\")))"
         )
     }
 

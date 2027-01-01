@@ -73,6 +73,7 @@ targets:
     platform: tvOS
     sources:
       - LiveTVSearchRemoteTests.swift
+      - LiveTVSearchResultsRemoteTests.swift
       - LiveTVSourceNavigationSmokeTests.swift
       - NavigationRailRemoteTests.swift
       - LiveTVMultiviewRemoteTests.swift

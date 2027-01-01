@@ -8,11 +8,11 @@ import XCTest
 @MainActor
 final class ShimmerPerformanceTests: XCTestCase {
     func testPerformanceLoadingCards() async throws {
-        try await measure(disableAnimations: false, scenario: "skeletons-idle")
+        try await measure(stillCards: false, scenario: "skeletons-idle")
     }
 
     func testPerformanceStaticCards() async throws {
-        try await measure(disableAnimations: true, scenario: "skeletons-static")
+        try await measure(stillCards: true, scenario: "skeletons-static")
     }
 
     func testInactiveShimmerRemainsStatic() async throws {
@@ -96,6 +96,50 @@ final class ShimmerPerformanceTests: XCTestCase {
         XCTAssertEqual(try fixture.snapshot(), paused)
     }
 
+    /// A placeholder replaced in the update right after it appears (Live TV's storage opening as its skeleton shows) must
+    /// leave: a sweep started by a repeating animation as it appeared kept it alive off screen, redrawn every frame.
+    func testPlaceholderReplacedAsItAppearsIsRemoved() async throws {
+        let state = RemovalState()
+        let fixture = try await Fixture(content: ReplacedPlaceholder(state: state))
+        defer { fixture.close() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !state.disappeared, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(state.appeared)
+        XCTAssertFalse(state.showsPlaceholder)
+        XCTAssertTrue(state.disappeared, "the replaced placeholder left the hierarchy")
+    }
+
+    @MainActor @Observable
+    fileprivate final class RemovalState {
+        var showsPlaceholder = true
+        var appeared = false
+        var disappeared = false
+    }
+
+    private struct ReplacedPlaceholder: View {
+        let state: RemovalState
+
+        var body: some View {
+            Group {
+                if state.showsPlaceholder {
+                    RoundedRectangle(cornerRadius: 18)
+                        .fill(Color.gray)
+                        .frame(width: 200, height: 300)
+                        .shimmering()
+                        .onAppear { state.appeared = true }
+                        .onDisappear { state.disappeared = true }
+                } else {
+                    Color.clear
+                }
+            }
+            .environment(\.plozzShimmerEnabled, true)
+            // As `LiveTVCatalogStorageView`: the content is ready as soon as the placeholder's task runs.
+            .task { state.showsPlaceholder = false }
+        }
+    }
+
     @MainActor @Observable
     fileprivate final class ShimmerState {
         var pageVisible = true
@@ -121,12 +165,14 @@ final class ShimmerPerformanceTests: XCTestCase {
         }
     }
 
-    private func measure(disableAnimations: Bool, scenario: String) async throws {
+    /// `stillCards`: the control, the same cards with the sweep switched off (the sweep follows the clock, so a transaction
+    /// that disables animations no longer stills it).
+    private func measure(stillCards: Bool, scenario: String) async throws {
         try PerformanceProbe.requireEnabled()
         let probe = Probe()
         let fixture = try await Fixture(
             content: Cards(probe: probe)
-                .transaction { $0.disablesAnimations = disableAnimations }
+                .environment(\.shimmerAnimationsEnabled, !stillCards)
         )
         defer { fixture.close() }
         XCTAssertEqual(probe.appeared.count, 24)
@@ -137,7 +183,7 @@ final class ShimmerPerformanceTests: XCTestCase {
             let next = try fixture.snapshot(attachment: index == 2 ? "\(scenario)-mid" : nil)
             changed = changed || first != next
         }
-        XCTAssertEqual(changed, !disableAnimations, "Visible motion must survive optimization; the static control must stay still.")
+        XCTAssertEqual(changed, !stillCards, "Visible motion must survive optimization; the static control must stay still.")
         try await PerformanceProbe.measure(self, scenario: scenario) {
             XCTAssertNotNil(fixture.window.rootViewController?.view.window)
             try await Task.sleep(for: .milliseconds(2300))

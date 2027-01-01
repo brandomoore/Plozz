@@ -97,7 +97,7 @@ final class IPTVOrganizationInteractionTests: XCTestCase {
         XCTAssertTrue(cinema.exists)
         XCTAssertTrue(app.buttons["live-tv-show-events"].exists)
         activate(app.buttons["live-tv-reset-visibility"])
-        XCTAssertTrue(app.staticTexts["No hidden channels"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["No Hidden Channels"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
     func testRegionNavigationAndSelection() {
@@ -132,7 +132,7 @@ final class IPTVOrganizationInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["live-tv-show-cinema"].hasFocus, app.debugDescription)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.buttons["live-tv-reset-visibility"].hasFocus, app.debugDescription)
-        XCTAssertTrue(app.staticTexts["No hidden channels"].exists)
+        XCTAssertTrue(app.staticTexts["No Hidden Channels"].exists)
     }
     #endif
 

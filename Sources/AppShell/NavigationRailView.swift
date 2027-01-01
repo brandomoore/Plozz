@@ -73,7 +73,7 @@ struct NavigationRailView: View {
     let profile: Profile
     let entries: [NavigationRailLibraryEntry]
     let destinations: [NavigationRailDestination]
-    @Binding var selection: NavigationRailDestination
+    let selection: NavigationRailDestination
     @Binding var isExpandedOutward: Bool
     let onOpenProfileSwitcher: () -> Void
     let onSelectDestination: (NavigationRailDestination) -> Void
@@ -87,6 +87,7 @@ struct NavigationRailView: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.liveTVGlassLayout) private var glassLayout
     @Namespace private var railFocusScope
     @FocusState private var focusedTarget: RailFocusTarget?
     @State private var pendingFocusRequest: Int?
@@ -162,6 +163,19 @@ struct NavigationRailView: View {
         )
         .frame(width: animatedRailWidth, alignment: .leading)
         .frame(maxHeight: .infinity, alignment: .top)
+        .overlay(alignment: .bottomLeading) {
+            if selection == .liveTV {
+                let placement = NavigationRailClock.Placement(layout: glassLayout, isExpanded: isExpanded)
+                Group {
+                    if isExpanded { NavigationRailExpandedClock() } else { NavigationRailClock() }
+                }
+                .frame(width: placement.width, height: placement.height)
+                .offset(
+                    x: placement.centerX - placement.width / 2,
+                    y: -(placement.centerFromBottom - placement.height / 2 - physicalVerticalInset)
+                )
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { proxy in
             max(proxy.frame(in: .global).minY, 0)
         } action: { inset in
@@ -398,12 +412,12 @@ struct NavigationRailView: View {
         } label: {
             HStack(spacing: 0) {
                 Image(systemName: symbol)
-                    .font(.system(size: NavigationRailMetrics.itemIconSize, weight: .semibold))
+                    .font(PlozzTypography.font(size: NavigationRailMetrics.itemIconSize, weight: .semibold))
                     .frame(width: NavigationRailMetrics.iconColumnWidth)
                     .overlay(alignment: .bottomTrailing) {
                         if isOffline {
                             Image(systemName: "wifi.slash")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(PlozzTypography.font(size: 12, weight: .bold))
                                 .foregroundStyle(colorScheme == .dark ? Color.white : Color.black)
                                 .padding(3)
                                 .background(colorScheme == .dark ? Color.black : Color.white, in: Circle())
@@ -426,7 +440,7 @@ struct NavigationRailView: View {
                     )
                     if isOffline {
                         Text("Offline")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(PlozzTypography.font(size: 12, weight: .semibold))
                             .foregroundStyle(foregroundColor(
                                 for: .destination(destination),
                                 isSelected: selection == destination
@@ -450,12 +464,14 @@ struct NavigationRailView: View {
             NavigationRailItemStyle(
                 expansionProgress: expansionProgress,
                 isSelected: selection == destination,
-                accent: palette.accent
+                accent: palette.accent,
+                usesNeutralSelection: destination == .liveTV
             )
         )
         .padding(.vertical, NavigationRailMetrics.itemVerticalPadding)
         .offset(x: animatedContentOffset)
         .accessibilityLabel(label)
+        .accessibilityIdentifier("navigation-rail-\(destination.storageValue)")
         .accessibilityValue(isOffline ? Text("Offline") : Text(verbatim: ""))
         .accessibilityAddTraits(selection == destination ? [.isSelected] : [])
     }
@@ -482,6 +498,7 @@ struct NavigationRailView: View {
         if focused {
             return colorScheme == .dark ? .black : .white
         }
+        if isSelected, case .destination(.liveTV) = target { return .primary }
         return isSelected ? palette.accent : .primary
     }
 
@@ -577,6 +594,7 @@ struct NavigationRailItemStyle: ButtonStyle {
     let expansionProgress: CGFloat
     let isSelected: Bool
     let accent: Color
+    var usesNeutralSelection = false
     var horizontalPadding: CGFloat = NavigationRailMetrics.rowHorizontalPadding
     var verticalPadding: CGFloat = NavigationRailMetrics.rowInnerPadding
     @Environment(\.isFocused) private var isFocused
@@ -587,12 +605,12 @@ struct NavigationRailItemStyle: ButtonStyle {
         let invertedText: Color = colorScheme == .dark ? .black : .white
         let foreground: AnyShapeStyle = isFocused
             ? AnyShapeStyle(invertedText)
-            : AnyShapeStyle(isSelected ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
+            : AnyShapeStyle(isSelected && !usesNeutralSelection ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
         let fill: AnyShapeStyle = isFocused
             ? AnyShapeStyle(invertedFill)
             : AnyShapeStyle(
                 isSelected
-                    ? accent.opacity(0.20)
+                    ? (usesNeutralSelection ? invertedFill.opacity(0.20) : accent.opacity(0.20))
                     : Color.clear
             )
         return configuration.label
@@ -608,6 +626,142 @@ struct NavigationRailItemStyle: ButtonStyle {
                             * expansionProgress
                     )
             )
+    }
+}
+
+struct NavigationRailClock: View {
+    static let size: CGFloat = 84
+    static let width: CGFloat = 132
+    static let timeFontSize: CGFloat = 31
+    static let periodFontSize: CGFloat = 20
+    static let centerX: CGFloat = 60
+    static let centerFromBottom: CGFloat = 81
+
+    struct Metrics: Equatable {
+        let size, width, timeFontSize, periodFontSize, centerX, centerFromBottom: CGFloat
+
+        init(layout: LiveTVGlassLayout) {
+            size = layout.ui(NavigationRailClock.size)
+            width = layout.ui(NavigationRailClock.width)
+            timeFontSize = layout.ui(NavigationRailClock.timeFontSize)
+            periodFontSize = layout.ui(NavigationRailClock.periodFontSize)
+            centerX = layout.ui(NavigationRailClock.centerX)
+            centerFromBottom = layout.ui(NavigationRailClock.centerFromBottom)
+        }
+    }
+
+    struct Placement: Equatable {
+        let centerX, width, height, centerFromBottom: CGFloat
+
+        init(layout: LiveTVGlassLayout, isExpanded: Bool) {
+            let metrics = Metrics(layout: layout)
+            height = metrics.size
+            centerFromBottom = metrics.centerFromBottom
+            if isExpanded {
+                width = NavigationRailMetrics.expandedWidth - 2 * NavigationRailMetrics.expandedPanelLayoutInset
+                centerX = NavigationRailMetrics.expandedWidth / 2
+            } else {
+                width = metrics.width
+                centerX = metrics.centerX
+            }
+        }
+    }
+
+    @Environment(\.locale) private var locale
+    @Environment(\.liveTVGlassLayout) private var layout
+
+    var body: some View {
+        let metrics = Metrics(layout: layout)
+        TimelineView(.everyMinute) { context in
+            let parts = Self.parts(for: context.date, locale: locale)
+            VStack(spacing: -3.8 * layout.uiScale) {
+                Text(verbatim: parts.time)
+                    .font(PlozzTypography.font(size: metrics.timeFontSize, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(height: metrics.timeFontSize * 1.05)
+                if let period = parts.period {
+                    Text(verbatim: period)
+                        .font(PlozzTypography.font(size: metrics.periodFontSize, weight: .semibold))
+                        .tracking(0.8 * layout.uiScale)
+                        .opacity(0.62)
+                        .frame(height: metrics.periodFontSize * 1.05)
+                }
+            }
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.9))
+            .shadow(color: .black.opacity(0.45), radius: 6 * layout.uiScale, y: 1)
+            .frame(width: metrics.width, height: metrics.size)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    static func parts(for date: Date, locale: Locale) -> (time: String, period: String?) {
+        let pattern = DateFormatter.dateFormat(fromTemplate: "j:mm", options: 0, locale: locale) ?? "h:mm a"
+        let uses12Hour = pattern.contains("a")
+        var calendar = Calendar.current
+        calendar.locale = locale
+        let components = calendar.dateComponents([.hour, .minute], from: date)
+        let hour = components.hour ?? 0, minute = components.minute ?? 0
+        let minuteText = String(format: "%02d", minute)
+        guard uses12Hour else { return ("\(hour):\(minuteText)", nil) }
+        let display = hour % 12 == 0 ? 12 : hour % 12
+        let period = hour < 12 ? calendar.amSymbol : calendar.pmSymbol
+        return ("\(display):\(minuteText)", period)
+    }
+}
+struct NavigationRailExpandedClock: View {
+    static let timeFontSize: CGFloat = 34
+    static let periodFontSize: CGFloat = 24
+    static let dateFontSize: CGFloat = 22
+    static let lineGap: CGFloat = 4
+
+    struct Metrics: Equatable {
+        let timeFontSize, periodFontSize, dateFontSize, lineGap: CGFloat
+
+        init(layout: LiveTVGlassLayout) {
+            timeFontSize = layout.ui(NavigationRailExpandedClock.timeFontSize)
+            periodFontSize = layout.ui(NavigationRailExpandedClock.periodFontSize)
+            dateFontSize = layout.ui(NavigationRailExpandedClock.dateFontSize)
+            lineGap = layout.ui(NavigationRailExpandedClock.lineGap)
+        }
+    }
+
+    @Environment(\.locale) private var locale
+    @Environment(\.liveTVGlassLayout) private var layout
+
+    var body: some View {
+        let metrics = Metrics(layout: layout)
+        TimelineView(.everyMinute) { context in
+            let parts = NavigationRailClock.parts(for: context.date, locale: locale)
+            VStack(spacing: metrics.lineGap) {
+                HStack(alignment: .firstTextBaseline, spacing: metrics.timeFontSize * 0.25) {
+                    Text(verbatim: parts.time)
+                        .font(PlozzTypography.font(size: metrics.timeFontSize, weight: .semibold))
+                    if let period = parts.period {
+                        Text(verbatim: period)
+                            .font(PlozzTypography.font(size: metrics.periodFontSize, weight: .semibold))
+                            .tracking(0.48 * layout.uiScale)
+                            .opacity(0.72)
+                    }
+                }
+                .lineLimit(1)
+                Text(verbatim: Self.dateText(for: context.date, locale: locale))
+                    .font(PlozzTypography.font(size: metrics.dateFontSize, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.9))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    static func dateText(for date: Date, locale: Locale) -> String {
+        date.formatted(.dateTime.weekday(.wide).month(.wide).day().locale(locale))
     }
 }
 #endif

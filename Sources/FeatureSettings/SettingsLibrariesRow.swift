@@ -13,7 +13,7 @@ struct SettingsLibrariesRow: View {
         SettingsSectionButton(
             title: Text(SettingsCopy.sources), icon: icon,
             subtitleContent: AnyView(SettingsLibrarySourcesSummary(
-                accounts: accounts, isAccountIncluded: isAccountIncluded
+                accounts: ProfileSourcesView.listedAccounts(accounts), isAccountIncluded: isAccountIncluded
             )), route: .myLibraries
         )
     }

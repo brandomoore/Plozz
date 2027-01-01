@@ -36,6 +36,7 @@ private struct LiveTVSettingsSourcesScope<Content: View>: View {
     init(
         content: Content,
         profileID: String,
+        sourceNames: @escaping @MainActor () -> [String: String]?,
         preferencesNamespace: String?,
         accountsProviders: AccountsProvidersModel,
         isPresented: @escaping @MainActor () -> Bool,
@@ -44,7 +45,11 @@ private struct LiveTVSettingsSourcesScope<Content: View>: View {
         didConfigurePlaylist: @escaping () -> Void
     ) {
         self.content = content
-        _sources = State(initialValue: LiveTVSettingsSources { preferences in
+        _sources = State(initialValue: LiveTVSettingsSources(xtreamSources: {
+            LiveTVXtreamSource.sources(
+                in: accountsProviders.accounts, names: sourceNames(), mode: accountsProviders.connectedIPTVMode(accountID:)
+            )
+        }) { preferences in
             AnyView(LiveTVShellSourcesDestination(
                 profileID: profileID,
                 preferencesNamespace: preferencesNamespace,
@@ -299,7 +304,7 @@ struct MainTabView: View {
     let mediaItemActionHandler: any MediaItemActionHandling
     let enqueueWatchMutation: (WatchMutation) -> Void
     let completeLibraryChannelPlayback: @MainActor @Sendable (MediaItem, UUID) throws -> Void
-    let isLiveTVProfileAuthorized: @MainActor () -> Bool
+    let isLiveTVProfileAuthorized: @MainActor @Sendable () -> Bool
     let watchBridge: WatchOutboxBridge
     let pendingWatchMutations: @Sendable () async -> [WatchMutation]
     let appliedWatchRecency: @Sendable () async -> [String: AppliedResumeRecord]
@@ -327,6 +332,7 @@ struct MainTabView: View {
     let onRemoveAccountEverywhere: (Account) -> Void
     var offersRemoveEverywhere: Bool = false
     let onRescanShare: (String) -> Void
+    var onRebuildLibraryIndex: (String) -> Void = { _ in }
     let onPollShares: () -> Void
     let onSignOutAll: () -> Void
     let onSwitchProfile: () -> Void
@@ -385,7 +391,7 @@ struct MainTabView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.transientStatusPresenter) private var cinemaStatus
+    @Environment(\.transientStatusPresenter) private var transientStatusPresenter
 
     @SceneStorage("mainTab.selection") private var selectedTabRaw = MainTab.home.rawValue
     @SceneStorage("navigationRail.selection")
@@ -864,6 +870,7 @@ struct MainTabView: View {
         LiveTVSettingsSourcesScope(
             content: settingsViewContent,
             profileID: activeProfile.id,
+            sourceNames: { [sourceProfiles] in sourceProfiles?.activeProfile.sourceNames },
             preferencesNamespace: liveTVPreferencesNamespace,
             accountsProviders: accountsProviders,
             isPresented: { isActiveTab(.settings) },
@@ -978,6 +985,7 @@ struct MainTabView: View {
                 onRemoveAccountEverywhere: onRemoveAccountEverywhere,
                 offersRemoveEverywhere: offersRemoveEverywhere,
                 onRescanShare: onRescanShare,
+                onRebuildLibraryIndex: onRebuildLibraryIndex,
                 onSignOutAll: onSignOutAll,
                 onResetToFirstRun: debugActions.resetToFirstRun,
                 onReviewSyncErasure: debugActions.reviewSyncErasure,
@@ -1192,7 +1200,8 @@ struct MainTabView: View {
         _ destination: NavigationRailDestination,
         isActive: Bool,
         libraryEntry: NavigationRailLibraryEntry?,
-        libraries: [AggregatedLibrary]
+        libraries: [AggregatedLibrary],
+        preloadsLiveTV: Bool = false
     ) -> AnyView {
         switch destination {
         case .home:
@@ -1210,6 +1219,7 @@ struct MainTabView: View {
         case .liveTV:
             return AnyView(LiveTVShellDestination(
                 isActive: isActive,
+                preloadsCatalog: preloadsLiveTV,
                 profileID: activeProfile.id,
                 preferencesNamespace: liveTVPreferencesNamespace,
                 accountsProviders: accountsProviders,
@@ -1282,6 +1292,7 @@ struct MainTabView: View {
             uniqueKeysWithValues: entries.map { ($0.destination, $0) }
         )
         let browsableLibraries = NavigationRailPlan.browsableLibraries(libraries)
+        let preloadsLiveTV = topBarDestinations.contains(.liveTV) && isLiveTVProfileAuthorized()
         return TopBarNavigation(
             destinations: topBarDestinations,
             selection: selectedTab,
@@ -1290,7 +1301,8 @@ struct MainTabView: View {
                 nativeDestinationContent(
                     destination, isActive: isActive,
                     libraryEntry: entriesByDestination[destination],
-                    libraries: browsableLibraries
+                    libraries: browsableLibraries,
+                    preloadsLiveTV: preloadsLiveTV
                 )
             },
             label: { destination in
@@ -1301,7 +1313,11 @@ struct MainTabView: View {
             profile: activeProfile,
             onOpenProfileSwitcher: openProfileSwitcher,
             chrome: navigationChrome,
-            pinsSettings: navigationStyleModel.libraryLayout.pinsSettingsInTopBar
+            pinsSettings: navigationStyleModel.libraryLayout.pinsSettingsInTopBar,
+            preloadsLiveTV: preloadsLiveTV,
+            waitForLiveTVPreload: { [homeRuntime] in
+                if HardwarePerformanceTier.resolve().isLegacy { try await homeRuntime.waitForBackgroundWork() }
+            }
         )
     }
 
@@ -1427,31 +1443,32 @@ struct MainTabView: View {
         }
     }
 
-    private var railDestination: AnyView {
+    @ViewBuilder
+    private var railDestination: some View {
         switch activeLibraryNavigationDestination {
         case .home, .watchlist:
-            return AnyView(homeBackedRailDestination)
+            homeBackedRailDestination
         case .upcoming:
-            return AnyView(homeTabContent(
+            homeTabContent(
                 root: .upcoming, id: "\(homeScopeKey)|upcoming", isActive: true
-            ))
+            )
         case .search:
-            return AnyView(searchTabContent())
+            searchTabContent()
         case .liveTV:
-            return AnyView(Color.clear)
+            Color.clear
         case .music:
-            return AnyView(musicTabContent)
+            musicTabContent
         case .settings:
-            return AnyView(settingsTabContent)
+            settingsTabContent
         case .allLibraries, .library:
             if let entry = railEntries.first(where: {
                 $0.destination == activeLibraryNavigationDestination
             }) {
-                return AnyView(libraryDestination(
+                libraryDestination(
                     entry, isActive: true, libraries: browsableRailLibraries
-                ))
+                )
             } else {
-                return AnyView(homeTabContent())
+                homeTabContent()
             }
         }
     }
@@ -1549,7 +1566,7 @@ struct MainTabView: View {
         libraryNavigationEntryOverride = nil
     }
 
-    private var routedShell: some View {
+    private var routedShellBase: some View {
         contentAwareShell
         .homeLiveTVScope(
             profileID: activeProfile.id, namespace: liveTVPreferencesNamespace,
@@ -1604,6 +1621,10 @@ struct MainTabView: View {
             if let id { openDictatedSearch(id) }
         }
         #endif
+    }
+
+    private var routedShell: some View {
+        routedShellBase
         .background {
             ScreenshotTabRouter(
                 director: homeRuntime.screenshotDirector,
@@ -1617,6 +1638,34 @@ struct MainTabView: View {
                 }
             )
         }
+        .background {
+            LiveTVLinkOpenRouter {
+                guard activeNavigationDestinations.contains(.liveTV), isLiveTVProfileAuthorized() else { return false }
+                playRequest = nil
+                resumePrompt = nil
+                pendingPlaylistOrigin = nil
+                showNowPlaying = false
+                if navigationStyle == .tabBar {
+                    selectedTab.wrappedValue = .liveTV
+                } else {
+                    libraryNavigationSelection.wrappedValue = .liveTV
+                }
+                return true
+            }
+        }
+        #if DEBUG
+        .background {
+            LiveTVDebugRemoteOpenRouter {
+                guard activeNavigationDestinations.contains(.liveTV), isLiveTVProfileAuthorized() else { return false }
+                if navigationStyle == .tabBar {
+                    selectedTab.wrappedValue = .liveTV
+                } else {
+                    libraryNavigationSelection.wrappedValue = .liveTV
+                }
+                return true
+            }
+        }
+        #endif
         .background {
             HomeRequestDestinationRouter(
                 pendingPlay: homeRuntime.pendingPlay,
@@ -1717,13 +1766,13 @@ struct MainTabView: View {
             onSubtitleStyleChanged: { subtitleStyleModel.style = $0 },
             onOpenPerson: openPersonFromPlayer,
             onOpenTitle: openTitleFromPlayer,
-            seer: seer,
             cinemaActions: CinemaPreviewActionBar.factory(
                 profileID: activeProfile.id, profiles: sourceProfiles, accounts: accountsProviders,
                 isAuthorized: isLiveTVProfileAuthorized, identitySources: identitySources,
-                handler: mediaItemActionHandler, seer: seer, status: cinemaStatus
+                handler: mediaItemActionHandler, seer: seer, status: transientStatusPresenter
             ),
-            continueWatching: { [homeRuntime] in homeRuntime.continueWatchingRow }
+            continueWatching: { [homeRuntime] in homeRuntime.continueWatchingRow },
+            seer: seer
         )
     }
 
@@ -1851,7 +1900,10 @@ struct MainTabView: View {
             authorizationID: accountsProviders.liveTVAuthorizationID,
             isAuthorized: activeNavigationDestinations.contains(.liveTV) && isLiveTVProfileAuthorized(),
             namespace: liveTVPreferencesNamespace,
-            resolver: accountsProviders.liveTVProviderResolver()
+            resolver: accountsProviders.liveTVProviderResolver(),
+            sources: LiveTVChannelLogoRuntime.serverSourcesLoader(
+                profileID: activeProfile.id, namespace: liveTVPreferencesNamespace
+            )
         )
     }
 

@@ -1,3 +1,4 @@
+#if os(tvOS)
 import CoreModels
 import CoreUI
 import FeatureLiveTVCore
@@ -6,7 +7,6 @@ import SwiftUI
 struct LiveTVPreviewLayout {
     let bounds: CGRect
     let contentFrame: CGRect
-    let browseFrame: CGRect
     let heroHeight: CGFloat
     let videoFrame: CGRect
     let fadeEnd: CGFloat
@@ -14,16 +14,18 @@ struct LiveTVPreviewLayout {
     let compact: Bool
     let short: Bool
     let hidesSidebar: Bool
+    let sidebarLeadingFadeWidth: CGFloat
     let guideSideBleed: CGFloat
+    let guideLeadingInset: CGFloat
+    let guideTrailingInset: CGFloat
+    let heroLeadingShift: CGFloat
+    let guideIsScreenAligned: Bool
     private let isSearching: Bool
+    let glass: LiveTVGlassLayout
+    let heroGlass: LiveTVGlassLayout
 
     var videoReflectionHeight: CGFloat {
-        #if os(iOS)
-        guard heroHeight > 0 else { return 0 }
-        return min(videoFrame.height, (bounds.maxY - videoFrame.maxY) * 0.65)
-        #else
         return 0
-        #endif
     }
 
     var videoTopReflectionHeight: CGFloat {
@@ -48,172 +50,107 @@ struct LiveTVPreviewLayout {
         return CGSize(width: (height * 16 / 9).rounded(), height: height.rounded())
     }
 
-    #if os(tvOS)
-    var cornerWidthLimit: CGFloat { contentFrame.width * 0.4 }
-
-    var guideMediaFrame: CGRect {
-        let width = min(heroArtworkSize.width, cornerWidthLimit)
-        return CGRect(x: contentFrame.maxX - width, y: contentFrame.minY, width: width, height: width * 9 / 16)
+    var guideScreenTop: CGFloat { glass.guideTop }
+    var guideScreenLeading: CGFloat { glass.leadingInset }
+    var guideScreenTrailingInset: CGFloat { glass.trailingInset }
+    var cornerVideoFrame: CGRect {
+        let top = glass.panelMargin, height = max(0, glass.heroBlockBottom - top), width = height * 16 / 9
+        return CGRect(x: bounds.maxX - glass.leadingInset - width, y: bounds.minY + top, width: width, height: height)
     }
-
-    func cornerPreviewFrame(in screen: CGRect, aspectRatio: CGFloat?, headerHeight: CGFloat?) -> CGRect {
-        let inset = bounds.maxX - contentFrame.maxX
-        let guideTop = contentFrame.minY + (headerHeight ?? heroHeight) + sectionGap
-        let top = screen.minY + inset
-        let slot = CGRect(x: screen.maxX - inset - cornerWidthLimit, y: top,
-                          width: cornerWidthLimit, height: max(0, guideTop - inset - top))
-        let picture = LiveTVMultiviewGeometry.contentFrame(in: slot, aspectRatio: aspectRatio)
-        return picture.offsetBy(dx: slot.maxX - picture.maxX, dy: 0)
-    }
-    #endif
 
     var heroAlignment: Alignment {
-        #if os(tvOS)
         .topLeading
-        #else
-        .bottomLeading
-        #endif
     }
 
     var availableSidebarWidth: CGFloat {
-        #if os(tvOS)
         guard contentFrame.width >= 960,
               contentFrame.height - heroHeight - LiveTVLayout.sectionGap >= 420 else { return 0 }
         let preferred: CGFloat = contentFrame.width >= 1_400 ? 384 : 320
         return min(preferred, contentFrame.width - LiveTVLayout.sectionGap
             - LiveTVLayout.guideInset * 2 - LiveTVLayout.compactWidth)
-        #else
-        return Self.categorySidebarWidth(contentFrame.size)
-        #endif
     }
 
-    #if os(iOS)
-    private static func hasRoomForCategorySidebar(_ size: CGSize) -> Bool {
-        size.width >= 700 && size.height >= 500
-    }
-
-    private static func categorySidebarWidth(_ size: CGSize) -> CGFloat {
-        guard hasRoomForCategorySidebar(size) else { return 0 }
-        return size.width >= 1_400 ? 272 : (size.width >= 960 ? 224 : 200)
-    }
-    #endif
 
     var sidebarWidth: CGFloat { hidesSidebar ? 0 : availableSidebarWidth }
 
-    var columnGap: CGFloat {
-        guard sidebarWidth > 0 else { return 0 }
-        #if os(tvOS)
-        if !isSearching { return 0 }
-        #endif
-        return LiveTVLayout.sectionGap
-    }
-
     var guideWidth: CGFloat {
-        contentFrame.width - sidebarWidth - columnGap
+        contentFrame.width - (sidebarWidth > 0 ? sidebarWidth + LiveTVLayout.sectionGap : 0)
     }
 
     var heroWidth: CGFloat {
-        contentFrame.width
+        guideWidth
+    }
+
+    var guideBottomExtension: CGFloat {
+        max(0, bounds.maxY - contentFrame.maxY)
     }
 
     var guideTrailingExtension: CGFloat {
-        #if os(tvOS)
-        0
-        #else
-        guideSideBleed
-        #endif
+        guideIsScreenAligned ? 0 : max(0, bounds.maxX - contentFrame.maxX)
     }
 
     var guideLeadingExtension: CGFloat {
-        #if os(tvOS)
         0
-        #else
-        guideSideBleed
-        #endif
     }
+
+    static let tabletSheetMarginFraction: CGFloat = 0.0375
 
     init(
         size: CGSize, safeAreaInsets: EdgeInsets = EdgeInsets(),
         navigationInset: CGFloat = 0, nativeNavigation: Bool = false,
         topNavigationInsets: EdgeInsets = EdgeInsets(),
         largeText: Bool = false, isSearching: Bool = false,
-        hidesSidebar: Bool = false, showsCategories: Bool = false,
+        hidesSidebar: Bool = false, insetsGuide: Bool = false,
         showsVideoPreview: Bool = false, toolbarControlsBottom: CGFloat? = nil,
-        viewportBottom: CGFloat? = nil
+        heroShowsDetails: Bool = true,
+        glass: LiveTVGlassLayout = .active
     ) {
-        #if os(tvOS)
+        self.glass = glass
+        heroGlass = glass
         self.hidesSidebar = hidesSidebar
-        #else
-        self.hidesSidebar = isSearching
-        #endif
+        sidebarLeadingFadeWidth = navigationInset > 0 ? LiveTVLayout.inset : 0
         bounds = CGRect(
             x: -safeAreaInsets.leading, y: -safeAreaInsets.top,
             width: size.width + safeAreaInsets.leading + safeAreaInsets.trailing,
             height: size.height + safeAreaInsets.top + safeAreaInsets.bottom
         )
         compact = bounds.width < 650
-        #if os(tvOS)
-        let side: CGFloat = topNavigationInsets.top > 0 ? topNavigationInsets.trailing : 32
-        let leading = (topNavigationInsets.top > 0 ? topNavigationInsets.leading : 32)
-            + (navigationInset > 0 ? LiveTVLayout.inset : 0)
-        let nativeTop = nativeNavigation && topNavigationInsets.top == 0
-            ? max(120, safeAreaInsets.top) : safeAreaInsets.top
-        let top = max(32, topNavigationInsets.top > 0 ? topNavigationInsets.top : nativeTop)
+        let alignsToScreen = topNavigationInsets.top == 0 && navigationInset > 0
+        guideIsScreenAligned = alignsToScreen
+        let side: CGFloat = topNavigationInsets.top > 0 ? topNavigationInsets.trailing
+            : (alignsToScreen ? glass.trailingInset : 32)
+        let leading = topNavigationInsets.top > 0 ? topNavigationInsets.leading
+            : (alignsToScreen ? glass.leadingInset - navigationInset : 32)
+        let top = max(32, topNavigationInsets.top > 0 ? topNavigationInsets.top : safeAreaInsets.top)
             + (nativeNavigation || topNavigationInsets.top > 0 ? 16 : 0)
-        let bottom = max(0, side - max(0, (viewportBottom ?? bounds.maxY) - bounds.maxY))
+        let bottom: CGFloat = 20
         guideSideBleed = 0
-        #else
-        let side = max(16, safeAreaInsets.trailing)
-        let leading = max(16, safeAreaInsets.leading)
-        guideSideBleed = side == 16 && leading == 16 && navigationInset == 0 ? 14 : 0
-        let top = max(12, safeAreaInsets.top)
-        let bottom = max(12, safeAreaInsets.bottom)
-        #endif
+        guideLeadingInset = 0
+        guideTrailingInset = 0
+        heroLeadingShift = 0
         contentFrame = CGRect(
             x: bounds.minX + leading + navigationInset, y: bounds.minY + top,
             width: max(1, bounds.width - leading - side - navigationInset),
             height: max(1, bounds.height - top - bottom)
         )
-        #if os(tvOS)
-        browseFrame = CGRect(x: contentFrame.minX, y: contentFrame.minY, width: contentFrame.width,
-                             height: max(1, (viewportBottom ?? bounds.maxY) - contentFrame.minY))
         short = false
         self.isSearching = isSearching
-        #else
-        browseFrame = contentFrame
-        short = !compact && !largeText && contentFrame.height < 500
-        self.isSearching = isSearching || (showsCategories && !Self.hasRoomForCategorySidebar(contentFrame.size))
-        #endif
         let browsingHeroHeight = short ? 100 : min(
             contentFrame.height * (largeText ? 0.48 : 0.30),
             largeText ? 440 : (compact ? 184 : 236)
         )
-        #if os(tvOS)
         let videoLeading = bounds.minX
         let videoWidth = bounds.width
-        let caption = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight)
-        let title = ceil(UIFont.preferredFont(forTextStyle: .title3).lineHeight)
-        let detailsHeight = title + 4 * (caption + LiveTVLayout.smallGap)
-        heroHeight = min(browsingHeroHeight, largeText ? 330 : (isSearching ? 150 : detailsHeight))
-        #else
-        let categoryWidth = Self.categorySidebarWidth(contentFrame.size)
-        let videoLeading = categoryWidth > 0
-            ? contentFrame.minX + categoryWidth + LiveTVLayout.sectionGap - guideSideBleed
-            : bounds.minX + safeAreaInsets.leading
-        let videoWidth = max(1, bounds.maxX - safeAreaInsets.trailing - videoLeading)
-        let previewTop = (toolbarControlsBottom ?? contentFrame.minY) + 8
-        let previewHeight = min(videoWidth * 9 / 16, max(0, bounds.maxY - previewTop) * 0.48)
-        heroHeight = self.isSearching || !showsVideoPreview
-            ? 0 : max(0, previewTop + previewHeight - contentFrame.minY)
-        #endif
+        let hero = min(
+            max(0, glass.guideTop - LiveTVLayout.sectionGap - (contentFrame.minY - bounds.minY)),
+            contentFrame.height * 0.45
+        )
+        heroHeight = isSearching
+            ? min(browsingHeroHeight, largeText ? 230 : (compact ? 140 : 180))
+            : hero
         metadataWidth = compact || largeText ? contentFrame.width : contentFrame.width * 0.56
-        #if os(iOS)
-        let videoHeight = previewHeight
-        let videoTop = previewTop
-        #else
         let videoHeight = videoWidth * 9 / 16
         let videoTop = bounds.minY
-        #endif
         videoFrame = CGRect(
             x: videoLeading,
             y: videoTop,
@@ -275,22 +212,6 @@ struct LiveTVVideoClip: Shape {
     }
 }
 
-struct LiveTVGuideHitRegion: Shape {
-    var top: CGFloat
-    var sidebarWidth: CGFloat = 0
-    var sidebarOnTrailing = false
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path(CGRect(x: rect.minX, y: rect.minY + top, width: rect.width,
-                               height: max(0, rect.height - top)))
-        if sidebarWidth > 0 {
-            path.addRect(CGRect(x: sidebarOnTrailing ? rect.maxX - sidebarWidth : rect.minX,
-                                y: rect.minY, width: sidebarWidth, height: max(0, top)))
-        }
-        return path
-    }
-}
-
 struct LiveTVBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
     let layout: LiveTVPreviewLayout
     var extendsGuideToEdges = true
@@ -301,64 +222,34 @@ struct LiveTVBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        #if os(tvOS)
-        VStack(alignment: .leading, spacing: layout.sectionGap) {
-            header()
-            HStack(alignment: .top, spacing: layout.columnGap) {
-                sidebarSlot
-                guideSlot
-                    .frame(width: layout.guideWidth)
-            }
-            .padding(.bottom, LiveTVGuidePanel.radius)
-            .clipShape(.rect(cornerRadius: LiveTVGuidePanel.radius))
-            .background {
-                LiveTVGuidePanel()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .padding(.bottom, -LiveTVGuidePanel.radius)
-            .animation(reduceMotion ? nil : LiveTVLayout.sidebarAnimation, value: layout.hidesSidebar)
-        }
-        #else
-        HStack(alignment: .top, spacing: layout.columnGap) {
+        HStack(alignment: .top, spacing: layout.sidebarWidth > 0 ? LiveTVLayout.sectionGap : 0) {
             sidebarSlot
-            VStack(spacing: LiveTVLayout.smallGap) {
+            VStack(spacing: layout.sectionGap) {
                 header()
-                    .zIndex(1)
                 guideSlot
             }
             .frame(width: layout.guideWidth)
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: layout.heroHeight)
-        #endif
+        .animation(reduceMotion ? nil : LiveTVLayout.sidebarAnimation, value: layout.hidesSidebar)
     }
 
     @ViewBuilder private var sidebarSlot: some View {
         if layout.availableSidebarWidth > 0 {
             ZStack(alignment: .topLeading) {
-                #if os(tvOS)
                 sidebar()
-                    .padding([.leading, .top], LiveTVLayout.sectionGap)
                     .frame(width: layout.availableSidebarWidth)
                     .geometryGroup()
                     .offset(x: layout.hidesSidebar
                         ? layout.availableSidebarWidth * (layoutDirection == .rightToLeft ? 1 : -1) : 0)
                     .opacity(layout.hidesSidebar ? 0 : 1)
                     .allowsHitTesting(!layout.hidesSidebar)
-                #else
-                if layout.sidebarWidth > 0 {
-                    sidebar()
-                        .frame(width: layout.availableSidebarWidth)
-                }
-                #endif
+                    .accessibilityHidden(layout.hidesSidebar)
             }
             .frame(width: layout.sidebarWidth, alignment: .leading)
-            #if os(tvOS)
-            .accessibilityElement(children: .contain)
-            .accessibilityHidden(layout.hidesSidebar)
-            #else
-            .clipped()
-            #endif
+            .modifier(PrototypeSidebarViewport(
+                sidebarWidth: layout.availableSidebarWidth,
+                fadeWidth: layout.sidebarLeadingFadeWidth
+            ))
         }
     }
 
@@ -367,56 +258,35 @@ struct LiveTVBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
             .frame(width: layout.guideWidth + leadingExtension + trailingExtension)
             .padding(.leading, -leadingExtension)
             .padding(.trailing, -trailingExtension)
+            .padding(.bottom, -layout.guideBottomExtension)
     }
 
     private var leadingExtension: CGFloat { extendsGuideToEdges ? layout.guideLeadingExtension : 0 }
     private var trailingExtension: CGFloat { extendsGuideToEdges ? layout.guideTrailingExtension : 0 }
 }
 
-#if os(iOS)
-private struct LiveTVScrollTopBoundaryKey: EnvironmentKey {
-    static let defaultValue: CGFloat? = nil
-}
-
-extension EnvironmentValues {
-    var liveTVScrollTopBoundary: CGFloat? {
-        get { self[LiveTVScrollTopBoundaryKey.self] }
-        set { self[LiveTVScrollTopBoundaryKey.self] = newValue }
-    }
-}
-
-struct LiveTVScrollUnderlap: ViewModifier {
-    @Environment(\.liveTVScrollTopBoundary) private var topBoundary
-    @State private var topInset: CGFloat = 0
+struct PrototypeSidebarViewport: ViewModifier {
+    let sidebarWidth: CGFloat
+    let fadeWidth: CGFloat
 
     func body(content: Content) -> some View {
-        Group {
-            if #available(iOS 26.0, *) {
-                content
-                    .safeAreaBar(edge: .top, spacing: 0) {
-                        Color.clear.frame(height: topInset)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    .scrollEdgeEffectStyle(.soft, for: .top)
-            } else {
-                content
+        let shadowRoom = LiveTVLayout.inset
+        let leadingRoom = fadeWidth > 0 ? fadeWidth : shadowRoom
+        content
+            .padding(.leading, leadingRoom)
+            .padding(.trailing, shadowRoom)
+            .padding(.vertical, shadowRoom)
+            .clipped()
+            .mask(alignment: .leading) {
+                LeadingEdgeFadeMask(fadeWidth: fadeWidth)
+                    .frame(width: sidebarWidth + leadingRoom + shadowRoom)
             }
-        }
-        .padding(.top, -topInset)
-        .onGeometryChange(for: CGFloat.self) { geometry in
-            if #available(iOS 26.0, *) {
-                topBoundary.map { max(0, geometry.frame(in: .global).minY - $0) } ?? 0
-            } else {
-                0
-            }
-        } action: {
-            topInset = $0
-        }
+            .padding(.vertical, -shadowRoom)
+            .padding(.trailing, -shadowRoom)
+            .padding(.leading, -leadingRoom)
     }
 }
 
-#endif
 
 struct LiveTVGuidePlacement<Content: View>: View {
     let frame: CGRect
@@ -427,14 +297,56 @@ struct LiveTVGuidePlacement<Content: View>: View {
     var body: some View {
         content()
             .frame(width: frame.width, height: frame.height)
-            #if os(tvOS)
-            .position(x: frame.midX, y: frame.midY)
-            #else
             .position(
                 x: layoutDirection == .rightToLeft ? canvasWidth - frame.midX : frame.midX,
                 y: frame.midY
             )
-            #endif
+    }
+}
+
+struct PrototypePreviewScrim: View {
+    let layout: LiveTVPreviewLayout
+    let reduceTransparency: Bool
+    @Environment(\.themePalette) private var palette
+    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            HeroLegibilityScrim(
+                tone: palette.backgroundBase, edgePeak: 0.96, wash: 0.08,
+                edges: [.leading], bottomFadeTop: 0.3
+            )
+            if gradientEnabled {
+                AppBackground(palette: palette)
+                    .mask {
+                        VStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: .bottom)
+                                .frame(height: layout.fadeEnd)
+                            Color.white
+                        }
+                    }
+            } else {
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        stops: (0 ... 24).map { step in
+                            let t = Double(step) / 24
+                            return .init(color: palette.backgroundBase.opacity(t * t * (3 - 2 * t)), location: t)
+                        },
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: layout.fadeEnd)
+                    palette.backgroundBase
+                }
+            }
+            if reduceTransparency {
+                palette.backgroundBase
+                    .frame(width: layout.metadataWidth + 48, height: layout.heroHeight)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, layout.contentFrame.minY - layout.bounds.minY)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -446,10 +358,7 @@ struct LiveTVPreviewHero: View {
     var watchTitle: LocalizedStringResource?
     var isLoading = false
     var activityLabel: LocalizedStringResource?
-    var showsProgrammeArtwork = true
-    var reservesPhysicalRightCorner = false
-    @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var glass: PrototypeGlassHeroInputs?
     @Environment(\.themePalette) private var palette
     @Environment(\.locale) private var locale
 
@@ -457,13 +366,25 @@ struct LiveTVPreviewHero: View {
         Group {
             if isLoading {
                 LiveTVPreviewHeroSkeleton(layout: layout)
+            } else if let glass {
+                PrototypeGlassHero(
+                    channel: channel, program: program, layout: layout, inputs: glass,
+                    watch: watch, watchTitle: watchTitle)
+            } else {
+                legacyBody
+            }
+        }
+        .frame(width: layout.heroWidth, height: layout.heroHeight, alignment: layout.heroAlignment)
+        #if DEBUG
+        .modifier(LiveTVHeroLayoutObservation(phase: isLoading ? "loading" : "content"))
+        #endif
+    }
+
+    @ViewBuilder private var legacyBody: some View {
+        Group {
+            if isLoading {
+                LiveTVPreviewHeroSkeleton(layout: layout)
             } else if let channel {
-                #if os(tvOS)
-                details(channel)
-                    .frame(maxWidth: min(layout.metadataWidth, max(0, layout.heroWidth
-                        - (reservesPhysicalRightCorner ? layout.cornerWidthLimit : layout.guideMediaFrame.width)
-                        - LiveTVLayout.sectionGap)), alignment: .topLeading)
-                #else
                 if layout.compact {
                     compactBar(channel)
                 } else if layout.short {
@@ -478,12 +399,8 @@ struct LiveTVPreviewHero: View {
                         }
                         .frame(height: artSize.height, alignment: .top)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        #if os(iOS)
-                        watchButton
-                        #endif
                     }
                 }
-                #endif
             } else {
                 VStack(alignment: .leading, spacing: LiveTVLayout.rowGap) {
                     Text("Find your next channel")
@@ -494,34 +411,6 @@ struct LiveTVPreviewHero: View {
                 .frame(width: layout.metadataWidth, alignment: .leading)
             }
         }
-        #if os(tvOS)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: layout.heroWidth, alignment: reservesPhysicalRightCorner && layoutDirection == .rightToLeft ? .trailing : .leading)
-        .frame(minHeight: layout.heroHeight, alignment: channel != nil && !isLoading ? .bottomLeading : .topLeading)
-        .overlay(alignment: reservesPhysicalRightCorner && layoutDirection == .rightToLeft ? .topLeading : .topTrailing) {
-            let url = showsProgrammeArtwork && !isLoading ? program?.details?.artworkURL : nil
-            ZStack {
-                if let url, url != channel?.logoURL {
-                    FallbackAsyncImage(references: [.remote(url)], variant: .heroPreview) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: { Color.clear }
-                    .id(url)
-                    .transition(.opacity)
-                }
-            }
-            .frame(width: layout.guideMediaFrame.width, height: layout.guideMediaFrame.height)
-            .clipShape(.rect(cornerRadius: LiveTVLayout.logoRadius))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: url)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
-        #else
-        .frame(width: layout.heroWidth, height: layout.heroHeight, alignment: layout.heroAlignment)
-        .clipped()
-        #endif
-        #if DEBUG
-        .modifier(LiveTVHeroLayoutObservation(phase: isLoading ? "loading" : "content"))
-        #endif
     }
 
     private func shortBar(_ channel: LiveTVChannel) -> some View {
@@ -530,10 +419,6 @@ struct LiveTVPreviewHero: View {
             details(channel)
                 .frame(maxWidth: layout.metadataWidth, maxHeight: artSize.height, alignment: .leading)
                 .clipped()
-            #if os(iOS)
-            watchButton
-                .fixedSize()
-            #endif
             Spacer(minLength: 0)
         }
         .frame(height: layout.heroHeight, alignment: .center)
@@ -551,12 +436,8 @@ struct LiveTVPreviewHero: View {
                 Image(systemName: watchTitle == nil ? "play.fill" : "rectangle.split.2x2")
             }
         }
-        #if os(iOS)
-        .plozzActionButton(role: .secondary)
-        #else
         .font(.subheadline.weight(.semibold))
         .plozzGlassPillButton()
-        #endif
         .accessibilityIdentifier("live-tv-info-watch")
     }
 
@@ -625,7 +506,6 @@ struct LiveTVPreviewHero: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(palette.secondaryText)
                 .lineLimit(1)
-                #if os(tvOS)
                 .padding(.trailing, 44)
                 .overlay(alignment: .trailing) {
                     if let activityLabel {
@@ -634,7 +514,6 @@ struct LiveTVPreviewHero: View {
                             .allowsHitTesting(false)
                     }
                 }
-                #endif
             Text(program?.title ?? channel.name)
                 .font((layout.compact ? Font.headline : Font.title3).weight(.semibold))
                 .lineLimit(1)
@@ -644,11 +523,7 @@ struct LiveTVPreviewHero: View {
                     Text(summary)
                         .font(.caption)
                         .foregroundStyle(palette.secondaryText)
-                        #if os(tvOS)
-                        .lineLimit(2)
-                        #else
                         .lineLimit(layout.compact || layout.short ? 2 : 3)
-                        #endif
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -696,3 +571,4 @@ struct LiveTVSearchSummary: View {
         .lineLimit(1)
     }
 }
+#endif

@@ -39,6 +39,7 @@ struct SettingsContext {
     let onRemoveAccountEverywhere: (Account) -> Void
     let offersRemoveEverywhere: Bool
     let onRescanShare: (String) -> Void
+    var onRebuildLibraryIndex: (String) -> Void = { _ in }
     let onSignOutAll: () -> Void
     let plexHomeUsersFetcher: (String) async -> [PlexHomeUser]
     let onSelectPlexHomeUser: (String, PlexHomeUser?) -> Void

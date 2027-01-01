@@ -1,3 +1,4 @@
+#if os(tvOS)
 import CoreModels
 import CoreUI
 import FeatureLiveTVCore
@@ -8,25 +9,30 @@ public struct LiveTVLoadingSkeleton: View {
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @Environment(\.plozzTopNavigationContentInsets) private var topNavigationInsets
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.liveTVGlassLayout) private var glassLayout
 
-    private let nativeNavigation: Bool
+    public init() {}
 
-    public init(nativeNavigation: Bool = false) { self.nativeNavigation = nativeNavigation }
+    private static var insetsGuide: Bool {
+        false
+    }
+
+    private static var hidesSidebar: Bool {
+        true
+    }
 
     public var body: some View {
         GeometryReader { geometry in
             let layout = LiveTVPreviewLayout(
                 size: geometry.size, safeAreaInsets: geometry.safeAreaInsets,
-                navigationInset: navigationInset, nativeNavigation: nativeNavigation, topNavigationInsets: topNavigationInsets,
-                largeText: typeSize.isAccessibilitySize
+                navigationInset: navigationInset, topNavigationInsets: topNavigationInsets,
+                largeText: typeSize.isAccessibilitySize,
+                hidesSidebar: Self.hidesSidebar, insetsGuide: Self.insetsGuide, glass: glassLayout
             )
             ZStack {
                 AppBackground(palette: palette)
-                LiveTVGuidePlacement(frame: layout.browseFrame, canvasWidth: geometry.size.width) {
+                LiveTVGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
                     LiveTVBrowseLayout(layout: layout) {
-                        #if os(iOS)
-                        LiveTVLoadingToolbar().frame(height: 44)
-                        #endif
                         LiveTVPreviewHeroSkeleton(layout: layout)
                             .frame(height: layout.heroHeight, alignment: layout.heroAlignment)
                             #if DEBUG
@@ -36,12 +42,10 @@ public struct LiveTVLoadingSkeleton: View {
                         LiveTVLoadingSidebar()
                     } guide: {
                         VStack(spacing: LiveTVLayout.toolbarGuideGap) {
-                            #if os(tvOS)
                                 if layout.sidebarWidth == 0 {
                                     LiveTVLoadingToolbar().frame(
                                         height: LiveTVLayout.controlHeight + 2 * LiveTVLayout.controlInset)
                                 }
-                            #endif
                             LiveTVGuideSkeleton()
                         }
                     }
@@ -56,50 +60,20 @@ public struct LiveTVLoadingSkeleton: View {
 
 struct LiveTVPreviewHeroSkeleton: View {
     let layout: LiveTVPreviewLayout
+    @Environment(\.liveTVGlassLayout) private var glass
 
     var body: some View {
         Group {
-            if layout.compact {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: LiveTVLayout.gap) {
-                        LiveTVSkeletonArtwork(size: layout.heroArtworkSize)
-                        VStack(alignment: .leading, spacing: LiveTVLayout.smallGap) {
-                            LiveTVSkeletonText(font: .caption.weight(.medium), fraction: 0.7)
-                            LiveTVSkeletonWatchButton()
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    LiveTVSkeletonText(font: .headline, fraction: 0.72)
-                    LiveTVSkeletonText(font: .caption, fraction: 0.8)
-                    LiveTVSkeletonText(font: .caption, fraction: 0.95)
-                    LiveTVSkeletonText(font: .caption, fraction: 0.62)
-                }
-            } else if layout.short {
-                HStack(spacing: LiveTVLayout.gap) {
-                    LiveTVSkeletonArtwork(size: layout.heroArtworkSize)
-                    LiveTVSkeletonHeroDetails()
-                        .frame(maxWidth: layout.metadataWidth, maxHeight: layout.heroArtworkSize.height, alignment: .leading)
-                    #if os(iOS)
-                    LiveTVSkeletonWatchButton().fixedSize()
-                    #endif
-                    Spacer(minLength: 0)
-                }
-                .frame(height: layout.heroHeight)
-            } else {
-                VStack(alignment: .leading, spacing: LiveTVLayout.smallGap) {
-                    HStack(alignment: .top, spacing: LiveTVLayout.sectionGap) {
-                        #if !os(tvOS)
-                        LiveTVSkeletonArtwork(size: layout.heroArtworkSize)
-                        #endif
-                        LiveTVSkeletonHeroDetails()
-                            .frame(maxWidth: .infinity, maxHeight: layout.heroArtworkSize.height, alignment: .topLeading)
-                    }
-                    .frame(height: layout.heroArtworkSize.height)
-                    #if os(iOS)
-                    LiveTVSkeletonWatchButton()
-                    #endif
-                }
+            VStack(alignment: .leading, spacing: glass.ui(12)) {
+                LiveTVSkeletonText(font: .system(size: glass.ui(52), weight: .bold), fraction: 0.6)
+                LiveTVSkeletonText(font: .system(size: glass.ui(25)), fraction: 0.45)
+                LiveTVSkeletonText(font: .system(size: glass.ui(25)), fraction: 0.9)
+                Color.clear.frame(height: glass.ui(60 + 14))
             }
+            .frame(width: glass.ui(PrototypeGlassHero.columnWidth))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(.leading, PrototypeGlassHero.columnLeadingInset(layout, glass: glass))
+            .padding(.bottom, PrototypeGlassHero.bottomInset(glass))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
@@ -232,14 +206,10 @@ struct LiveTVGuideSkeleton: View {
                 LiveTVGuideSkeletonRows(width: geometry.size.width)
             }
         }
-        #if os(tvOS)
-        .padding([.horizontal, .top], LiveTVLayout.sectionGap)
-        #else
         .padding([.leading, .top], LiveTVLayout.guideInset)
         .padding(.trailing, LiveTVLayout.guideTrailingInset)
         .background { LiveTVGuideSurface() }
         .clipShape(LiveTVLayout.guideShape)
-        #endif
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -249,10 +219,28 @@ struct LiveTVGuideSkeletonRows: View {
     let width: CGFloat
     @ScaledMetric(relativeTo: .subheadline) private var scaledHeight = LiveTVLayout.rowHeight
     @Environment(\.themePalette) private var palette
+    @Environment(\.displayScale) private var displayScale
+
+    static func rowHeight(
+        width: CGFloat, scaledHeight: CGFloat, room: CGFloat, scale: CGFloat, isTablet: Bool
+    ) -> CGFloat {
+        let scaled = LiveTVLayout.rowHeight(for: width, scaledHeight: scaledHeight)
+        return scaled
+    }
+
+    private var isTablet: Bool {
+        false
+    }
+
+    private var topInset: CGFloat {
+        LiveTVLayout.smallGap
+    }
 
     var body: some View {
         GeometryReader { geometry in
-            let height = LiveTVLayout.rowHeight(for: width, scaledHeight: scaledHeight)
+            let height = Self.rowHeight(
+                width: width, scaledHeight: scaledHeight, room: geometry.size.height,
+                scale: displayScale, isTablet: isTablet)
             let count = max(1, Int(ceil(geometry.size.height / (height + LiveTVLayout.rowGap))))
             let slots = Int(LiveTVLayout.viewportSeconds(for: width) / 1800)
             let slotWidth = LiveTVLayout.timelineWidth(for: width) / CGFloat(slots)
@@ -279,11 +267,7 @@ struct LiveTVGuideSkeletonRows: View {
                     .frame(height: height)
                 }
             }
-            #if os(tvOS)
-            .padding(.top, LiveTVLayout.smallGap)
-            #else
-            .padding(.top, LiveTVLayout.sectionLabelGap)
-            #endif
+            .padding(.top, topInset)
             .frame(width: width, alignment: .topLeading)
         }
         .clipped()
@@ -295,3 +279,4 @@ struct LiveTVGuideSkeletonRows: View {
     }
 
 }
+#endif

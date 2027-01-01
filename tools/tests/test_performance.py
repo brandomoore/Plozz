@@ -252,9 +252,30 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(phase=phase), self.assertRaises(performance.Failure):
                 performance.validate_report(incomplete, performance.SCENARIOS[name])
 
+    def test_private_xtream_benchmark_is_explicit_only(self):
+        name = "xtream-private-live"
+        self.assertEqual(performance.select(None, [name]), [name])
+        for suite in (None, "core", "all"):
+            self.assertNotIn(name, performance.select(suite, None))
+        reports = performance.expected_reports([name])
+        self.assertEqual(set(reports), {"xtream-live-json", "xtream-live-import", "xtream-live-cached"})
+        for spec in reports.values():
+            self.assertEqual(spec["counters"], ["channels", "records", "requests", "bytes"])
+
+    def test_public_playlist_benchmark_requires_both_complete_parser_reports(self):
+        name = "m3u-public-playlists"
+        self.assertEqual(performance.select(None, [name]), [name])
+        reports = performance.expected_reports([name])
+        self.assertEqual(set(reports), {"m3u-public-data", "m3u-public-catalog"})
+        for spec in reports.values():
+            self.assertEqual(spec["target"], "ProviderIPTVTests")
+            self.assertEqual(spec["test"], "IPTVPublicPlaylistTests/testPerformanceFrozenPublicPlaylistParsing")
+            self.assertEqual(spec["counters"], ["records", "bytes", "playlists"])
+
     def test_selection_is_explicit_and_narrow_by_default(self):
         self.assertEqual(set(performance.select(None, None)), {
             "sync-unchanged", "library-unchanged", "multi-share-scanning", "catalog-import", "watchlist-artwork-rehydration",
+            "m3u-public-playlists", "series-cached-watch-update",
             "live-tv-schedule-capture", "live-tv-schedule-sync", "poster-preview-admission",
             "seek-generated-80ms", "seek-generated-180ms", "identity-unchanged-servers",
             "series-cached-watch-update", "home-single-collection-row", "home-multi-source-row", "home-overlapping-source-browse",

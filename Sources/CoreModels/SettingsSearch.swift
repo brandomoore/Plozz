@@ -273,6 +273,7 @@ public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
     ) -> Bool {
         osVersion >= minimumOSVersion && !(isKids && requiresAdultProfile)
             && (id != "offline-mode" || featureFlags.isEnabled(.offlineMode))
+            && (id != "schedules-direct" || featureFlags.isEnabled(.schedulesDirect))
             && (page != .musicPlayer || platform == .television || releaseChannel.isBeta)
             && (self.platform == nil || self.platform == platform
                 || (self.platform == .mobile && platform != .television))
@@ -609,15 +610,34 @@ public enum SettingsSearchCatalog {
         .init("detail-seasons", page: .detail, title: "Season picker",
               keywords: "tv shows series seasons episodes tabs buttons dropdown menu adaptive layout", platform: .mobile),
         .init("live-start", page: .liveTV, title: "Live TV opens to",
-              keywords: "start live channel guide categories default screen"),
+              keywords: "start live channel guide categories default screen", platform: .mobile),
         .init("channel-order", page: .liveTV, title: "Channel order",
               keywords: "sort channels alphabetically name number order"),
+        .init("channel-filter-style", page: .liveTV, title: "Filter channels by",
+              keywords: "smart guides favourite favorite filters provider groups categories playlist group-title", platform: .television),
+        .init("live-tv-my-channels", page: .liveTV, title: "My Channels",
+              keywords: "live tv lineup countries languages categories channels", platform: .television,
+              preferredQueries: ["my channels", "set up my channels"]),
+        .init("guide-display", page: .liveTV, title: "Show channels as",
+              keywords: "channel list grid guide epg no guide layout view display", platform: .television),
+        .init("combine-duplicates", page: .liveTV, title: "Combine duplicate channels",
+              keywords: "duplicate channels merge dedupe providers playlists combine backup quality", platform: .television),
+        .init("live-auto-preview", page: .liveTV, title: "Live previews",
+              keywords: "auto preview behind guide top right corner off browsing channels", platform: .television),
+        .init("live-stream-format", page: .liveTV, title: "Live stream format",
+              keywords: "live television IPTV Xtream HLS MPEG TS stream format", platform: .television),
+        .init("guide-density", page: .liveTV, title: "Guide density",
+              keywords: "dense compact smaller text two lines programme program titles", platform: .television),
+        .init("guide-wallpaper", page: .liveTV, title: "Guide wallpaper",
+              keywords: "background backdrop picture color colour rotate aurora idle nothing playing", platform: .television),
+        .init("schedules-direct", page: .liveTV, title: .verbatim("Schedules Direct"),
+              keywords: "live television guide data EPG XMLTV lineup sync", platform: .television),
         .init("live-clean-channel-names", page: .liveTV, title: "Clean channel names",
-              keywords: "iptv names cleanup decorations spacing region quality labels"),
+              keywords: "iptv names cleanup decorations spacing region quality labels", platform: .mobile),
         .init("guide-preferences", page: .liveTV, title: "Guide preferences",
-              keywords: "channel preview keep watching browsing recently watched guide"),
+              keywords: "channel preview recently watched guide", platform: .mobile),
         .init("channel-visibility", page: .liveTV, title: "Channel visibility",
-              keywords: "hide channels favorites only guide listings filters"),
+              keywords: "hide channels hidden", platform: .mobile),
         .init("language", page: .language, title: "Language",
               keywords: "app interface translation language change menus")
     ] + homeEntries + additionalEntries + familyEntries
