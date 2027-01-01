@@ -370,6 +370,22 @@ final class PlaybackVersionChoiceTests: XCTestCase {
         }
     }
 
+    func testManualPlexFileStaysPinnedWhenOnlyOneIndexedCopyRemains() async throws {
+        let original = item()
+        let id = original.versions[1].id
+        var manual = try XCTUnwrap(PlayerVersionSelection.selecting(id, in: original))
+        manual.sources = [.init(accountID: "server", itemID: original.id, kind: .movie, versions: original.versions)]
+        var fresh = original
+        fresh.versions = []
+        let provider = FakeMediaProvider(allItems: [fresh], kind: .plex)
+        for mode in [PlaybackVersionSelectionMode.serverOrder, .automatic] {
+            settings.settings.versionSelectionMode = mode
+            let selected = try await start(manual, provider: provider).value
+            XCTAssertEqual(selected.selectedVersionID, id)
+            XCTAssertTrue(selected.explicitVersionSelection)
+        }
+    }
+
     func testMissingManualPlexFileCannotBeReplacedByRemainingVersions() async throws {
         var original = item()
         original.versions.append(.init(id: "gone"))
