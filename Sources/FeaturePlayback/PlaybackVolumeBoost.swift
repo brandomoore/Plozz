@@ -192,6 +192,9 @@ public final class NativePlaybackGainSession {
                         guard self.item === item, player.currentItem === item else { return }
                         let output = try await reader(player, item, isHLS, track)
                         guard !Task.isCancelled, self.item === item, player.currentItem === item else { return }
+                        // A seek can briefly leave no readable audio track. An output attached after
+                        // it may never receive samples, so keep the original for the next tracks change.
+                        if output == nil, self.suspended != nil { return }
                         if let suspended = self.suspended, let output, suspended.adoptSelection(from: output) {
                             self.output = suspended
                         } else {

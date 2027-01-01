@@ -704,6 +704,41 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testHLSBoostOutputSurvivesAnUnreadableTrackDuringASeek() async throws {
+        let server = try gainHLSServer()
+        addTeardownBlock { await server.stop() }
+        let player = AVPlayer(url: try await server.start().appendingPathComponent("main.m3u8"))
+        player.isMuted = true
+        let item = try XCTUnwrap(player.currentItem)
+        try await waitForAudio { item.status == .readyToPlay && !item.tracks.isEmpty }
+        let trackID = try XCTUnwrap(item.tracks.compactMap(\.assetTrack).first { $0.mediaType == .audio }).trackID
+        let original = GainOutputStub(trackID: Int(trackID)), replacement = GainOutputStub(trackID: Int(trackID))
+        var next: GainOutputStub? = original
+        var unreadable = 0
+        let session = NativePlaybackGainSession()
+        defer { session.stop() }
+        session.bind(player: player, item: item, isHLS: true, reader: { _, _, _, _ in
+            if next == nil { unreadable += 1 }
+            return next
+        }) {}
+        try await waitForAudio { session.route == .ordinary }
+        XCTAssertTrue(session.set(.double, spatial: false))
+
+        next = nil
+        NotificationCenter.default.post(name: AVPlayerItem.mediaSelectionDidChangeNotification, object: item)
+        try await waitForAudio { unreadable > 0 }
+        XCTAssertEqual(session.route, .unavailable)
+
+        next = replacement
+        NotificationCenter.default.post(name: AVPlayerItem.mediaSelectionDidChangeNotification, object: item)
+        try await waitForAudio { session.route == .ordinary }
+        XCTAssertFalse(original.stopped, "The attached output must wait for the track to come back")
+        XCTAssertTrue(session.set(.double, spatial: false))
+        XCTAssertEqual(original.appliedAmplitude, PlayerVolumeBoost.double.amplitude)
+        XCTAssertNil(replacement.appliedAmplitude)
+    }
+
+    @MainActor
     func testNativeHLSRadioBoostKeepsTheNowPlayingItem() async throws {
         let server = try gainHLSServer()
         addTeardownBlock { await server.stop() }
@@ -2111,4 +2146,20 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertTrue(menu[2].isDTSX)
         XCTAssertTrue(menu[3].isDTSX)
     }
+}
+
+@MainActor
+private final class GainOutputStub: NativePlaybackGainOutput {
+    let trackID: Int
+    let requiresSpatialChoice = false
+    let refused = false
+    private(set) var appliedAmplitude: Float?
+    private(set) var stopped = false
+    var onChange: (@MainActor () -> Void)?
+
+    init(trackID: Int) { self.trackID = trackID }
+    func set(_ level: Float, replacingSpatialAudio: Bool) -> Bool { appliedAmplitude = level; return true }
+    func suspendForSelection() -> Bool { true }
+    func adoptSelection(from next: any NativePlaybackGainOutput) -> Bool { !stopped }
+    func stop() { stopped = true; appliedAmplitude = nil }
 }
