@@ -1920,8 +1920,8 @@ private final class LiveChannelPlayerPlaybackState {
     var phase: LiveChannelPlaybackPhase = .loading
     var output: Output = .none
     var videoAspectRatio: Double?
-    var seekableWindow: LiveSeekableWindow?
-    var seekablePicturePosition: TimeInterval = 0
+    @ObservationIgnored private var latestWindow: (range: LiveSeekableWindow?, picture: TimeInterval) = (nil, 0)
+    private var publishedWindow: (range: LiveSeekableWindow?, picture: TimeInterval) = (nil, 0)
     var isAtLiveEdge = true
     var behindLiveSeconds: TimeInterval = 0
     var localRewind = false
@@ -1935,6 +1935,30 @@ private final class LiveChannelPlayerPlaybackState {
     var isLoading = false
     var userPaused = false
     var isRecoveringProgramme = false
+
+    var seekableWindow: LiveSeekableWindow? {
+        _ = publishedWindow
+        return latestWindow.range
+    }
+
+    var seekablePicturePosition: TimeInterval {
+        _ = publishedWindow
+        return latestWindow.picture
+    }
+
+    func setSeekableWindow(_ range: LiveSeekableWindow?, picture: TimeInterval) {
+        latestWindow = (range, picture)
+        if windowNeedsPublishing { publishedWindow = latestWindow }
+    }
+
+    private var windowNeedsPublishing: Bool {
+        guard let old = publishedWindow.range, let new = latestWindow.range else {
+            return publishedWindow.range != latestWindow.range
+        }
+        return new.upperBound < old.upperBound || new.duration < old.duration - 0.1
+            || new.upperBound - old.upperBound >= 1 || abs(new.lowerBound - old.lowerBound) >= 1
+            || abs(latestWindow.picture - publishedWindow.picture) >= 1
+    }
 }
 
 @MainActor
@@ -2081,7 +2105,7 @@ final class LiveChannelPlayerModel {
     private(set) var seekableWindow: LiveSeekableWindow? {
         get { playbackState.seekableWindow }
         set {
-            playbackState.seekableWindow = newValue
+            playbackState.setSeekableWindow(newValue, picture: playbackState.seekablePicturePosition)
             if newValue == nil { playbackState.behindLiveSeconds = 0 }
         }
     }
@@ -3234,11 +3258,12 @@ final class LiveChannelPlayerModel {
     }
 
     private func refreshLiveWindow(_ snapshot: LiveChannelEngineSnapshot) {
-        seekableWindow = snapshot.seekableRange.flatMap {
+        if let window = snapshot.seekableRange.flatMap({
             LiveSeekableWindow(ranges: [(start: $0.lowerBound, duration: $0.upperBound - $0.lowerBound)])
-        }
-        if let window = seekableWindow {
-            playbackState.seekablePicturePosition = min(max(window.lowerBound, lastPosition), window.upperBound)
+        }) {
+            playbackState.setSeekableWindow(window, picture: min(max(window.lowerBound, lastPosition), window.upperBound))
+        } else {
+            seekableWindow = nil
         }
         guard pendingSeekTarget == nil else { return }
         if let window = seekableWindow, let rewindClock, snapshot.position.isFinite {
