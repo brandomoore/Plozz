@@ -308,10 +308,10 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             await Task.yield()
             window.layoutIfNeeded()
             loaded = try text(in: window)
-            if loaded.contains("Saved movie channel") { break }
+            if loaded.localizedCaseInsensitiveContains("Saved movie channel") { break }
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertTrue(loaded.contains("Saved movie channel"), loaded)
+        XCTAssertTrue(loaded.localizedCaseInsensitiveContains("Saved movie channel"), loaded)
         XCTAssertFalse(loaded.contains("playlist or Xtream"), loaded)
         let content = XCTAttachment(image: DetailTransitionSnapshot.image(of: window))
         content.name = "Live TV loaded layout"

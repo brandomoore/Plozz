@@ -32,7 +32,8 @@ fi
 if [[ $# -ne 1 || ( "$MODE" != "--capture-subtitles" && "$MODE" != "--build-runner" && "$MODE" != "--build-grid-fixture" && "$MODE" != "--check-grid" && "$MODE" != "--measure-grid" && "$MODE" != "--wake" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-showcase" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
   echo "Usage: bash tools/run-physical-home-rows-first.sh --build-runner"
   echo "Isolated subtitle screenshots: --capture-subtitles with a private PLOZZ_SYNC_STREAM relay."
-  echo "Isolated FocusHost: --build-grid-fixture, verify and install it, then --check-grid or --measure-grid with PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k|showcase."
+  echo "Isolated FocusHost: --build-grid-fixture, verify and install it, then --check-grid or --measure-grid with PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k|showcase|idle|scan|scan-control."
+  echo "Use --check-grid with PLOZZ_GRID_ARM=boundary-idle|boundary-scan for matched simulator transitions."
   echo "For an approved wake only: PLOZZ_APPROVED_WAKE_DEVICE=$DEVICE bash tools/run-physical-home-rows-first.sh --wake"
   echo "Then: PLOZZ_HOME_ROWS_FIRST=$DEVICE PLOZZ_HOME_RELEASE_APP_INSTALLED=1 bash tools/run-physical-home-rows-first.sh --run-hero-off"
   echo "--run is also a hero-off alias."
@@ -98,6 +99,13 @@ COMMON=(
 )
 echo "Artifacts: $OUT"
 
+SIGNING_ARGS=()
+if [[ "$MODE" == "--build-runner" ]]; then SIGNING_ARGS=(-allowProvisioningUpdates); fi
+if [[ ( "$MODE" == "--build-grid-fixture" || "$MODE" == "--build-runner" ) && -n "${ASC_KEY_PATH:-}" ]]; then
+  SIGNING_ARGS=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH"
+    -authenticationKeyID "${ASC_KEY_ID:?}" -authenticationKeyIssuerID "${ASC_ISSUER_ID:?}")
+fi
+
 if [[ "$MODE" == "--build-grid-fixture" ]]; then
   source tools/lib/local-build.sh
   configure_plozz_build_concurrency
@@ -105,7 +113,7 @@ if [[ "$MODE" == "--build-grid-fixture" ]]; then
   plozz_run_in_host_build_slot python3 tools/run-bounded.py 1800 "physical grid fixture build" -- \
     xcodebuild build -project Plozz.xcodeproj -scheme PlozzHomeFixtureTests -configuration Debug \
     -destination "$BUILD_DESTINATION" -destination-timeout 30 -derivedDataPath "$DERIVED_DATA" \
-    "${PACKAGE_RESOLUTION_ARGS[@]}" ${PLOZZ_XCODE_JOBS_ARGS[@]+"${PLOZZ_XCODE_JOBS_ARGS[@]}"} \
+    "${PACKAGE_RESOLUTION_ARGS[@]}" "${SIGNING_ARGS[@]+"${SIGNING_ARGS[@]}"}" ${PLOZZ_XCODE_JOBS_ARGS[@]+"${PLOZZ_XCODE_JOBS_ARGS[@]}"} \
     ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"} \
     SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=s COMPILER_INDEX_STORE_ENABLE=NO \
     DEBUG_INFORMATION_FORMAT=dwarf ONLY_ACTIVE_ARCH=YES 2>&1 | tee "$OUT/fixture-build.log"
@@ -116,8 +124,6 @@ if [[ "$MODE" == "--build-runner" || "$MODE" == "--wake" ]]; then
   if [[ ! -f Plozz.xcodeproj/xcshareddata/xcschemes/PlozzPhysicalHomeRowsTests.xcscheme ]]; then
     tools/generate-project.sh
   fi
-  SIGNING_ARGS=()
-  if [[ "$MODE" == "--build-runner" ]]; then SIGNING_ARGS=(-allowProvisioningUpdates); fi
   python3 tools/run-bounded.py 900 "physical remote XCTest runner build" -- \
     xcodebuild build-for-testing "${COMMON[@]}" "${SIGNING_ARGS[@]+"${SIGNING_ARGS[@]}"}" \
     2>&1 | tee "$OUT/runner-build.log"
@@ -232,7 +238,12 @@ if [[ "$MODE" == "--measure-grid" || "$MODE" == "--check-grid" ]]; then
     exit 2
   fi
   SELECTOR=PlozzHomeRemoteTests/LibraryHeldScrollTests
-  if [[ -n "${PLOZZ_SHOWCASE_ROUTE:-}" && "$MODE" == "--check-grid" ]]; then
+  SCAN_ARM=""
+  if [[ "$MODE" == "--check-grid" && ( "${PLOZZ_GRID_ARM:-}" == boundary-idle || "${PLOZZ_GRID_ARM:-}" == boundary-scan ) ]]; then
+    SCAN_ARM="${PLOZZ_GRID_ARM#boundary-}"
+    export TEST_RUNNER_PLOZZ_GRID_ARM="$PLOZZ_GRID_ARM"
+    GRID_TESTS=("-only-testing:$SELECTOR/testScanBoundaryCalibration")
+  elif [[ -n "${PLOZZ_SHOWCASE_ROUTE:-}" && "$MODE" == "--check-grid" ]]; then
     export TEST_RUNNER_PLOZZ_SHOWCASE_ROUTE="$PLOZZ_SHOWCASE_ROUTE"
     export TEST_RUNNER_PLOZZ_SHOWCASE_RUN="${PLOZZ_SHOWCASE_RUN:?}"
     export TEST_RUNNER_PLOZZ_SHOWCASE_NOT_BEFORE="${PLOZZ_SHOWCASE_NOT_BEFORE:-}"
@@ -242,7 +253,11 @@ if [[ "$MODE" == "--measure-grid" || "$MODE" == "--check-grid" ]]; then
       control|swiftui|native) GRID_TESTS=("-only-testing:$SELECTOR/testSeeAllGridHitches") ;;
       hold500|hold500k) GRID_TESTS=("-only-testing:$SELECTOR/testPagedLibraryHeldDownHitches") ;;
       showcase) GRID_TESTS=("-only-testing:PlozzHomeRemoteTests/ShowcaseNavigationTests/testHeldVerticalNavigationAcrossStagedShelvesWithPendingArtwork") ;;
-      *) echo "Specify PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k|showcase." >&2; exit 2 ;;
+      idle|scan|scan-control)
+        GRID_TESTS=("-only-testing:$SELECTOR/testHomeScanNavigation")
+        SCAN_ARM="${PLOZZ_GRID_ARM#scan-}"
+        PLOZZ_GRID_ARM="$SCAN_ARM" ;;
+      *) echo "Specify PLOZZ_GRID_ARM=control|swiftui|native|hold500|hold500k|showcase|idle|scan|scan-control." >&2; exit 2 ;;
     esac
     export TEST_RUNNER_PLOZZ_GRID_ARM="$PLOZZ_GRID_ARM"
     if [[ "$PLOZZ_GRID_ARM" == control ]]; then EXPECT_HITCHES=1; fi
@@ -270,6 +285,16 @@ if [[ "$MODE" == "--measure-grid" || "$MODE" == "--check-grid" ]]; then
     exit 1
   fi
   if [[ "$MODE" == "--measure-grid" || "${PLOZZ_SHOWCASE_ROUTE:-probe}" != probe* ]]; then export_hitch_metrics "$OUT/Grid.xcresult"; fi
+  if [[ -n "$SCAN_ARM" ]]; then
+    xcrun devicectl device copy from --device "$DEVICE" --timeout 30 \
+      --domain-type appDataContainer --domain-identifier "$APP_ID" \
+      --source "Library/Caches/navigation-$SCAN_ARM.txt" --destination "$OUT/navigation.txt"
+    if [[ "$SCAN_ARM" == scan ]]; then
+      python3 tools/scan-navigation.py --scanning "$OUT/navigation.txt"
+    else
+      python3 tools/scan-navigation.py "$OUT/navigation.txt"
+    fi
+  fi
   exit 0
 fi
 

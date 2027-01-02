@@ -192,7 +192,6 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
 
     public func libraries() async throws -> [MediaLibrary] {
         let catalog = await self.catalog
-        let counts = await catalog.libraryCounts()
         var result: [MediaLibrary] = []
         switch libraryConfiguration?.contentType {
         case .movies:
@@ -206,14 +205,15 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
                 kind: .series
             ))
         case .automatic, .anime, nil:
-            if counts.movies > 0 {
+            let populated = await catalog.populatedLibraries()
+            if populated.contains(.movies) {
                 result.append(catalogMovieLibrary)
             }
-            if counts.tvSeries > 0 {
+            if populated.contains(.tv) {
                 result.append(MediaLibrary(id: ShareCatalogID.tvLibrary, title: "TV Shows", kind: .series,
                                            synthesizedName: .tvShows))
             }
-            if counts.animeSeries > 0 {
+            if populated.contains(.anime) {
                 result.append(MediaLibrary(id: ShareCatalogID.animeLibrary, title: "Anime", kind: .series,
                                            synthesizedName: .anime))
             }

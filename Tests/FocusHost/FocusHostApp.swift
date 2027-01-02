@@ -248,6 +248,7 @@ struct FocusHostApp: App {
                 NativeSidebarDetailFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--production-home-fixture") {
                 ProductionHomeFixture()
+                    .task { await ScanNavigationProbe.shared.run() }
             } else if ProcessInfo.processInfo.arguments.contains("--native-artwork-focus-comparison") {
                 NativeArtworkFocusComparisonScreen()
             } else if ProcessInfo.processInfo.arguments.contains("--native-media-cell-comparison") {

@@ -17,6 +17,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
         var animeSeriesCount = 0
         var indexedItem: [String: MediaItem] = [:]
         var canonicalMap: [String: String] = [:]
+        var singleLookups = 0
         var aliasMap: [String: String] = [:]
         var defaultMoviePaths: [String: String] = [:]
         var browseInputs: [[String]] = []
@@ -91,7 +92,13 @@ final class ShareProviderCapabilityTests: XCTestCase {
         func defaultMovieRelPath(forKey key: String) async -> String? {
             defaultMoviePaths[key]
         }
-        func canonicalItemID(_ id: String) async -> String { canonicalMap[id] ?? id }
+        func canonicalItemID(_ id: String) async -> String {
+            singleLookups += 1
+            return canonicalMap[id] ?? id
+        }
+        func canonicalItemIDs(_ ids: [String]) async -> [String: String] {
+            canonicalMap.filter { ids.contains($0.key) }
+        }
         func watchStateAliases(for itemIDs: [String]) async -> [String: String] {
             var result: [String: String] = [:]
             for id in itemIDs { result[id] = aliasMap[id] ?? id }
@@ -1138,6 +1145,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
         let latest = try await provider.latest(limit: 10)
 
         XCTAssertEqual(latest.map(\.title), ["Alpha", "Beta"])
+        XCTAssertEqual(reader.singleLookups, 0, "Latest already resolved the page's aliases")
         XCTAssertFalse(coordinator.catalogReaderRequests.isEmpty)
         XCTAssertTrue(coordinator.catalogReaderRequests.allSatisfy { $0 == "share:nas.local/Media" })
     }
@@ -1393,6 +1401,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
 
         XCTAssertEqual(folded.count, 1)
         XCTAssertEqual(folded["movie:x"]?.position, 300)
+        XCTAssertEqual(reader.singleLookups, 0, "Resolve saved history in batches, not once per record")
     }
 
     func testPersonalVideoWatchStateKeepsRawFileIdentity() async {

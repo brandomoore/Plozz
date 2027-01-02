@@ -363,12 +363,22 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
             }
         }
         let contentRegions = regions.filter { $0.preference == .content }
+        // The native sidebar can overlap the page inside the same hosting controller.
+        func matches(_ item: any UIFocusItem, in region: NavigationEntryFocusRegionView) -> Bool {
+            guard NativeFocusRegion.contains(item, in: region) else { return false }
+            var ancestor = region.superview
+            while let view = ancestor {
+                if let scroll = view as? UIScrollView { return scroll.contains(item) }
+                ancestor = view.superview
+            }
+            return true
+        }
         if !contentRegions.isEmpty, contentRegions.allSatisfy({ $0.nativeFocusItem != nil }) {
             let direct = contentRegions.compactMap { region -> (item: UIView, frame: CGRect)? in
                 guard let item = region.nativeFocusItem,
                       let frame = eligibleFrame(of: item, relativeTo: marker),
                       isDirectTargetVisible(item, in: window),
-                      NativeFocusRegion.contains(item, in: region),
+                      matches(item, in: region),
                       !isInNavigation(item, frame: frame) else { return nil }
                 return (item, frame)
             }
@@ -408,7 +418,7 @@ struct NavigationContentFocusRequester: UIViewRepresentable {
         for preference in [NavigationEntryFocusPreference.content, .fallback] {
             let preferred = candidates.filter { candidate in
                 regions.contains { region in
-                    region.preference == preference && NativeFocusRegion.contains(candidate.item, in: region)
+                    region.preference == preference && matches(candidate.item, in: region)
                 }
             }
             if !preferred.isEmpty {

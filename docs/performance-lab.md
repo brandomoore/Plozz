@@ -1,23 +1,18 @@
 # Performance lab
 
-Use an Apple TV for [IPTV playback and guide travel](live-checks.md#apple-tv-benchmark)
-or [physical profiling](performance-debugging.md). On simulators use `run`,
-`profile` and `compare` to measure workloads and compare completed runs.
+Use an Apple TV for [IPTV guide travel](live-checks.md#apple-tv-benchmark) or [physical profiling](performance-debugging.md).
 
 ## Capture a baseline and candidate
 
-Work from the checkout root. Set `PLOZZ_SIM_ID` to a simulator UUID you own.
-Use `tvOS` for Apple TV and `iOS` for either iPhone or iPad. Measure each
-device type separately. The runner uses optimized Debug (`-O`), not Release.
+Run from the checkout root with your own `PLOZZ_SIM_ID`. Compare each device
+type separately. The runner uses optimized Debug (`-O`), not Release.
 
 ```sh
 export GIT_CONFIG_PARAMETERS="'safe.bareRepository=all'"
 python3 tools/performance.py list
 ```
 
-Pick the smallest workload that reproduces the symptom. `list` prints JSON
-with the fixture, description, counters and selection restrictions. Without a
-`platforms` restriction a scenario runs on both platforms.
+Pick the smallest reproducer from `list`. Scenarios without `platforms` run on both.
 
 Run **before editing**. For example, to measure unchanged sync and Share work:
 
@@ -150,12 +145,17 @@ Require all 100 scroll positions and the 12 expected items, accounts, titles
 and posters. `firstRowMicroseconds` and `fullRowMicroseconds` time observation
 of published entries, not image completion or first pixels.
 
-### Many-share scan pressure
+### Share relaunch and scan pressure
+
+`share-home-relaunch` checks resume and 20 Latest cards across 10,000 movies.
+It times provider work, not app launch.
 
 Use `--scenario multi-share-scanning`. Compare `peakListings` and worst cached
 read and main-actor delays against whole-scan time. Lower concurrency can cost
 throughput. Require 20 completed scans, 500 listings and 3,840 assets. The
 listing delay is synthetic, not a measurement of a particular file server.
+
+Run `tools/with-sim.py tvos -- python3 tools/scan-navigation.py` for [Home scan calibration](performance-debugging.md#home-scan-calibration).
 
 ### Jellyfin Home recommendation reuse
 
