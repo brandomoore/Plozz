@@ -235,8 +235,8 @@ actor ShareCatalogStore {
         while isSuspended {
             guard !Task.isCancelled else { return false }
             let id = UUID()
-            let resumed = await withTaskCancellationHandler {
-                await withCheckedContinuation { continuation in
+            let resumed = await withTaskCancellationHandler(operation: {
+                await withCheckedContinuation(isolation: self) { continuation in
                     if Task.isCancelled {
                         continuation.resume(returning: false)
                     } else if !isSuspended {
@@ -245,9 +245,9 @@ actor ShareCatalogStore {
                         suspendedReadWaiters[id] = continuation
                     }
                 }
-            } onCancel: {
+            }, onCancel: {
                 Task { await self.cancelSuspendedReadWaiter(id) }
-            }
+            }, isolation: self)
             guard resumed else { return false }
         }
         return !Task.isCancelled

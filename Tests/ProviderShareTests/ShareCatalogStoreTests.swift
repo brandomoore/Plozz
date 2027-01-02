@@ -402,6 +402,32 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertEqual(cancelledWriteCount, 0)
     }
 
+    func testColdForegroundReadersShareOneCatalogOpen() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = ShareCatalogStore(accountKey: "cold", directory: directory)
+        await seed.upsert([movie("Film.mkv", title: "Film", year: 2026)], scanID: 1)
+        let closed = await seed.prepareForSuspension(revision: 1)
+        XCTAssertTrue(closed)
+
+        let store = ShareCatalogStore(accountKey: "cold", directory: directory)
+        let suspended = await store.prepareForSuspension(revision: 1)
+        XCTAssertTrue(suspended)
+        let readers = (0..<16).map { index in
+            Task { index.isMultiple(of: 2) ? await store.movieCount() : await store.latest(limit: 1).count }
+        }
+        let parked = await waitForSuspendedReadWaiters(readers.count, in: store)
+        XCTAssertTrue(parked)
+        let resumed = await store.resumeAfterSuspension(revision: 2)
+        XCTAssertTrue(resumed)
+        for reader in readers {
+            let count = await reader.value
+            XCTAssertEqual(count, 1)
+        }
+        let attempts = await store.schemaMigrationAttemptCountForTesting()
+        XCTAssertEqual(attempts, 1)
+    }
+
     func testSuspensionClosesCatalogAndStaleResumeCannotReopenIt() async throws {
         let directory = tempDir()
         defer { try? FileManager.default.removeItem(at: directory) }

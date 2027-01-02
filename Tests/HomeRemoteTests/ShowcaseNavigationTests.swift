@@ -779,6 +779,10 @@ final class ShowcaseNavigationTests: XCTestCase {
         try checkColdResumeEntry(navigation: "--top-bar-home", showcase: false)
     }
 
+    func testNativeSidebarCarouselKeepsResumeFocusWhenFeaturedArrives() throws {
+        try checkColdResumeEntry(navigation: "--native-sidebar-home", showcase: false)
+    }
+
     func testColdShowcaseIdleEntryReachesLoadedHero() throws {
         try checkColdResumeEntry(navigation: "--native-sidebar-home", movesToRow: false)
     }
