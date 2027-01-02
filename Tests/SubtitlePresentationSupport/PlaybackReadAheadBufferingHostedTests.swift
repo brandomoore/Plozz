@@ -342,14 +342,27 @@ final class HostedPlaybackFrameProbe {
     }
 
     func fingerprint() -> UInt64? {
-        let pixel: CVPixelBuffer?
         if let player, let output {
-            pixel = output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil)
-        } else {
-            pixel = sampleLayer?.sampleBufferRenderer.displayedPixelBuffer()
+            return Self.fingerprint(output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil))
         }
-        guard let pixel else { return nil }
-        CVPixelBufferLockBaseAddress(pixel, .readOnly)
+        return Self.fingerprint(sampleLayer?.sampleBufferRenderer.displayedPixelBuffer())
+    }
+
+    func frameReader() throws -> @Sendable () -> UInt64? {
+        if let output {
+            return {
+                let time = output.itemTime(forHostTime: CACurrentMediaTime())
+                guard time.isNumeric else { return nil }
+                return Self.fingerprint(output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil))
+            }
+        }
+        // Resolve the layer on main. Only the serialized renderer read crosses to the sampler.
+        let renderer = OSAllocatedUnfairLock(uncheckedState: try XCTUnwrap(sampleLayer).sampleBufferRenderer)
+        return { renderer.withLockUnchecked { Self.fingerprint($0.displayedPixelBuffer()) } }
+    }
+
+    nonisolated private static func fingerprint(_ pixel: CVPixelBuffer?) -> UInt64? {
+        guard let pixel, CVPixelBufferLockBaseAddress(pixel, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
         let planar = CVPixelBufferIsPlanar(pixel)
         let address = planar ? CVPixelBufferGetBaseAddressOfPlane(pixel, 0) : CVPixelBufferGetBaseAddress(pixel)

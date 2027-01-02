@@ -33,33 +33,34 @@ final class SubtitleStyleHelpHostedTests: XCTestCase {
             previous?.makeKeyAndVisible()
         }
         try await waitUntil { self.focusFrame(in: window) != nil }
-        try await Task.sleep(for: .milliseconds(300))
-        func labels() throws -> [String] {
-            window.layoutIfNeeded()
-            return try recognize(window).compactMap { $0.topCandidates(1).first?.string }
+        func checkMenu(_ expected: String, excluding hidden: String? = nil,
+                       file: StaticString = #filePath, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            var labels: [String]
+            repeat {
+                try await Task.sleep(for: .milliseconds(50))
+                window.layoutIfNeeded()
+                labels = try recognize(window).compactMap { $0.topCandidates(1).first?.string }
+            } while !labels.contains(expected) && ContinuousClock.now < deadline
+            XCTAssertTrue(labels.contains(expected), "\(labels)", file: file, line: line)
+            if let hidden { XCTAssertFalse(labels.contains(hidden), "\(labels)", file: file, line: line) }
         }
-        let text = try labels()
-        XCTAssertTrue(text.contains("Dual Subtitles"), "\(text)")
-        XCTAssertFalse(text.contains("Style"), "\(text)")
+        try await checkMenu("Dual Subtitles", excluding: "Style")
 
         model.screen = .styleDual
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertTrue(try labels().contains("Second Track"))
+        try await checkMenu("Second Track")
         model.setSecondary(true)
         model.screen = .tracks
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertTrue(try labels().contains("Style"))
+        try await checkMenu("Style")
 
         model.screen = .styleFont
         try await Task.sleep(for: .milliseconds(100))
         model.setSecondary(false)
         try await waitUntil { model.screen == .tracks }
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertFalse(try labels().contains("Style"))
+        try await checkMenu("Dual Subtitles", excluding: "Style")
 
         model.controls.primarySubtitleIsBurnedIn = false
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertTrue(try labels().contains("Style"))
+        try await checkMenu("Style")
     }
 
     func testSystemStyleLabelExplainsTheDeviceWithoutAChangingHelperRow() async throws {

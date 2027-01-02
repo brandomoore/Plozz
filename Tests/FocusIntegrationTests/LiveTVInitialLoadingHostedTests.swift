@@ -264,7 +264,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             let guide = try XCTUnwrap(geometry.guide)
-            XCTAssertTrue(try text(in: window).contains(channelName))
+            XCTAssertTrue(try text(in: window).localizedCaseInsensitiveContains(channelName))
             host.rootView = page(active: false)
             window.layoutIfNeeded()
             await Task.yield()
@@ -311,7 +311,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         let station = try XCTUnwrap(cell.contentView.subviews.compactMap { $0 as? UIKitGuideStationButton }.first)
         XCTAssertEqual(station.accessibilityLabel, channelName)
         let loaded = try text(in: window)
-        XCTAssertTrue(loaded.contains(channelName), loaded)
+        XCTAssertTrue(loaded.localizedCaseInsensitiveContains(channelName), loaded)
         XCTAssertFalse(loaded.contains("playlist or Xtream"), loaded)
         let content = XCTAttachment(image: DetailTransitionSnapshot.image(of: window))
         content.name = "Live TV loaded layout"

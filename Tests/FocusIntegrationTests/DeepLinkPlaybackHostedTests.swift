@@ -315,8 +315,9 @@ final class DeepLinkPlaybackHostedTests: XCTestCase {
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
+        // Routing needs moving pictures, not AVFoundation's cold audio metadata lookup.
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(
-            forResource: "live-continuity", withExtension: "mp4", subdirectory: "Fixtures"
+            forResource: "live-continuity-dim", withExtension: "mp4", subdirectory: "Fixtures"
         ))
         let probe = DeepLinkPlaybackProbe(url: fixture, kind: kind, usePlozzigen: usePlozzigen)
         probe.accountsReady = accountsReady

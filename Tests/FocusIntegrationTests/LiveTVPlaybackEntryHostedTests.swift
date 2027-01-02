@@ -95,39 +95,36 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
                || output.fingerprint() == nil),
               ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(engine.liveSnapshot.phase, .playing)
-        var lastFrame = ContinuousClock.now
-        var previousImage: UInt64?
+        let readFrame = try output.frameReader()
+        var last = FrameSample()
         func showsSpinner(_ view: UIView) -> Bool {
             guard !view.isHidden, view.alpha > 0 else { return false }
             if let activity = view as? UIActivityIndicatorView, activity.isAnimating { return true }
             return view.subviews.contains { showsSpinner($0) }
         }
-        func sample(for duration: Duration, fullscreen: Bool) async throws -> (frames: Int, gap: Duration, pollGap: Duration) {
+        func sample(fullscreen: Bool, transition: () -> Void = {}) async throws -> FrameSample {
             let start = ContinuousClock.now
-            var lastPoll = start, pollGap = Duration.zero
-            var gap = Duration.zero, frames = 0, loading = false
-            while ContinuousClock.now < start + duration {
+            let end = start + .seconds(2)
+            let previous = last
+            async let video = Self.sampleFrames(readFrame, after: previous, until: end)
+            transition()
+            var lastPoll = start, pollGap = Duration.zero, loading = false
+            repeat {
                 let poll = ContinuousClock.now
                 pollGap = max(pollGap, lastPoll.duration(to: poll))
                 lastPoll = poll
-                if let image = output.fingerprint(), image != previousImage {
-                    previousImage = image
-                    let now = ContinuousClock.now
-                    gap = max(gap, lastFrame.duration(to: now))
-                    lastFrame = now
-                    frames += 1
-                }
                 loading = loading || engine.liveSnapshot.phase != .playing
                     || (fullscreen && host.presentedViewController?.viewIfLoaded.map(showsSpinner) == true)
                 try await Task.sleep(for: .milliseconds(20))
-            }
+            } while ContinuousClock.now < end
+            last = try await video
+            print("GUIDE_SAMPLE fullscreen=\(fullscreen) frames=\(last.frames) gap=\(last.gap) ui_poll_gap=\(pollGap)")
             XCTAssertFalse(loading, "Unexpected playback activity \(fullscreen ? "after Select" : "before Select").")
-            return (frames, max(gap, lastFrame.duration(to: .now)), max(pollGap, lastPoll.duration(to: .now)))
+            return last
         }
-        let before = try await sample(for: .seconds(2), fullscreen: false)
+        let before = try await sample(fullscreen: false)
         XCTAssertGreaterThan(before.frames, 10)
-        preview.tuneChannel(preview.channel.id)
-        let after = try await sample(for: .seconds(2), fullscreen: true)
+        let after = try await sample(fullscreen: true) { preview.tuneChannel(preview.channel.id) }
         XCTAssertTrue(probe.input?.isExpanded == true)
         XCTAssertNotNil(host.presentedViewController)
         XCTAssertEqual(probe.input?.reportingID, preview.reportingID)
@@ -136,11 +133,9 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertEqual(source.counts.opens, 1)
         if renditionDelay != nil { XCTAssertEqual(source.renditionReadsAtFirstMedia, 1) }
         XCTAssertGreaterThan(after.frames, 10)
-        print("GUIDE_SELECT preview_gap=\(before.gap) fullscreen_gap=\(after.gap) frames=\(after.frames) poll_gap=\(after.pollGap)")
         XCTAssertLessThan(after.gap, min(.milliseconds(300), before.gap + .milliseconds(150)))
         let watching = try XCTUnwrap(probe.input)
-        watching.returnToGuide()
-        let back = try await sample(for: .seconds(2), fullscreen: false)
+        let back = try await sample(fullscreen: false) { watching.returnToGuide() }
         let returned = ContinuousClock.now + .seconds(5)
         while (probe.playingID != preview.reportingID || probe.input?.isExpanded != false),
               ContinuousClock.now < returned { try await Task.sleep(for: .milliseconds(25)) }
@@ -152,6 +147,31 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertEqual(source.counts.opens, 1)
         XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item)
         if settings.localLiveRewind { XCTAssertNil(engine.liveSnapshot.seekableRange) }
+    }
+
+    private struct FrameSample: Sendable {
+        var image: UInt64?
+        var time = ContinuousClock.now
+        var frames = 0
+        var gap = Duration.zero
+    }
+
+    nonisolated private static func sampleFrames(
+        _ read: @Sendable () -> UInt64?, after previous: FrameSample, until end: ContinuousClock.Instant
+    ) async throws -> FrameSample {
+        var sample = FrameSample(image: previous.image, time: previous.time)
+        while ContinuousClock.now < end {
+            if let image = read(), image != sample.image {
+                let now = ContinuousClock.now
+                sample.gap = max(sample.gap, sample.time.duration(to: now))
+                sample.time = now
+                sample.image = image
+                sample.frames += 1
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        sample.gap = max(sample.gap, sample.time.duration(to: end))
+        return sample
     }
 
     func testPlayingSDRPromotionOnlyCoversAnObservedDisplaySwitch() {
