@@ -156,24 +156,28 @@ def stamp(seconds):
     return f"0:{minutes:02}:{cs // 100:02}.{cs % 100:02}"
 
 
-def edges(times):
+def edges(times, *, on_picture=False):
+    if on_picture:
+        if any(t != round(t, 3) for t in times):
+            raise ValueError("Exact Matroska cue boundaries require millisecond picture timestamps")
+        return [*times, times[-1] + 0.04]
     return [0] + [(a + b) / 2 for a, b in zip(times, times[1:])] + [times[-1] + 0.04]
 
 
-def mark_text(times):
+def mark_text(times, *, on_picture=False):
     def timestamp(t):
         m, ms = divmod(round(t * 1000), 60000)
         return f"00:{m:02}:{ms // 1000:02},{ms % 1000:03}"
 
-    boundaries = edges(times)
+    boundaries = edges(times, on_picture=on_picture)
     for i, (start, end) in enumerate(zip(boundaries, boundaries[1:])):
         print(i + 1, f"{timestamp(start)} --> {timestamp(end)}", "MMMMMMMM" if i % 2 else "I", "", sep="\n")
 
 
-def bitmap_markers(times):
+def bitmap_markers(times, *, on_picture=False):
     """Independent 1080p PGS display sets using a one-color, run-length encoded rectangle."""
     pixels = struct.pack(">HH", 48, 40) + bytes([0, 0x80 | 48, 1, 0, 0]) * 40
-    for i, start in enumerate(edges(times)[:-1]):
+    for i, start in enumerate(edges(times, on_picture=on_picture)[:-1]):
         pts = round(start * 90_000)
         x = marker(i) * 8
         composition = struct.pack(">HHBHBBBBHBBHH", 1920, 1080, 0x10, i, 0x80, 0, 0, 1, 0, 0, 0, x, 16)
@@ -318,11 +322,14 @@ if __name__ == "__main__":
     mode.add_argument("--witness-recording", action="store_true", help="Check every captured refresh of a 16:9 ASS or PGS witness")
     mode.add_argument("--mark-text", action="store_true", help="Write alternating one-picture SubRip cues")
     mode.add_argument("--mark-pgs", action="store_true", help="Write a binary 1080p PGS marker stream")
+    parser.add_argument("--on-picture", action="store_true", help="Start each text or PGS cue at the picture PTS instead of halfway between pictures")
     parser.add_argument("--text", action="store_true", help="Use the text variant of the witness filter or screenshot check")
     parser.add_argument("--item-shift", type=float, default=0)
     args = parser.parse_args()
     if args.text and not (args.witness_filter or args.witness_screens):
         parser.error("--text requires --witness-filter or --witness-screens")
+    if args.on_picture and not (args.mark_pgs or args.mark_text):
+        parser.error("--on-picture requires --mark-pgs or --mark-text")
     if args.witness_screens:
         raise SystemExit(check_witness(args.input, args.text))
     if args.witness_recording:
@@ -335,9 +342,9 @@ if __name__ == "__main__":
     elif args.mark_pgs:
         if sys.stdout.isatty():
             parser.error("Redirect PGS output to a .sup file")
-        sys.stdout.buffer.writelines(bitmap_markers(frames))
+        sys.stdout.buffer.writelines(bitmap_markers(frames, on_picture=args.on_picture))
     elif args.mark_text:
-        mark_text(frames)
+        mark_text(frames, on_picture=args.on_picture)
     elif args.mark:
         mark(frames, args.mark)
     elif args.screens:

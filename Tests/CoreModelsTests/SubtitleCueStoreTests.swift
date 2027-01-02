@@ -53,6 +53,35 @@ final class SubtitleCueStoreTests: XCTestCase {
         XCTAssertEqual(store.active(at: 1.999).map(\.id), [1])
     }
 
+    func testPacketAndPictureTimebasesAgreeAtOnePictureCueBoundaries() {
+        let milliseconds = [959, 1001, 1043, 1084, 1126, 1168, 1210, 1251, 1293]
+        let cues = zip(milliseconds, milliseconds.dropFirst()).map { start, end in
+            let pts = Double(start) * 0.001
+            return textCue(start, pts, pts + Double(end - start) / 1000)
+        }
+        let store = SubtitleCueStore(cues: cues)
+        for delay in [0, 250, -250] {
+            let offset = Double(delay) / 1000
+            for (index, ms) in milliseconds.enumerated() {
+                let picture = Double(ms + delay) / 1000
+                let expected = index < cues.count ? [ms] : []
+                let before = index > 0 ? [milliseconds[index - 1]] : []
+                for (time, active) in [(picture, expected), (picture - 1 / 90_000.0, before)] {
+                    XCTAssertEqual(store.active(at: time, offset: offset).map(\.id), active)
+                    XCTAssertEqual(cues.active(at: time, offset: offset).map(\.id), active)
+                }
+            }
+        }
+    }
+
+    func testDelayAndPacketDurationDoNotHoldTheOutgoingLineForAnExtraPicture() {
+        let start = Double(30_906) * 0.001
+        let cue = textCue(1, start, start + 0.042)
+        let timeline = SubtitleCueStore(cues: [cue])
+        XCTAssertEqual(timeline.active(at: 31.047, offset: 0.1), [cue])
+        XCTAssertTrue(timeline.active(at: 31.048, offset: 0.1).isEmpty)
+    }
+
     func testBeforeFirstAndAfterLastAreEmpty() {
         let store = SubtitleCueStore(cues: [textCue(1, 5.0, 6.0), textCue(2, 7.0, 8.0)])
         XCTAssertTrue(store.active(at: 0.0).isEmpty)

@@ -29,7 +29,7 @@ public struct SubtitleCueStore: Sendable {
 
     public func active(at time: Double, offset: Double = 0, dialogueFrameDuration: Double = 0) -> [SubtitleCue] {
         guard !cues.isEmpty else { return [] }
-        let t = time - offset
+        let t = SubtitleCue.lookupTime(time, offset: offset)
         let hi = upperBound(of: t)                       // first cue with start > t
         guard hi > 0 else { return [] }
         let lo = lowerBound(of: t - maxDuration)         // first cue that could still be active

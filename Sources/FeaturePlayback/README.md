@@ -138,7 +138,9 @@ already supplies the packets; bitmap seek recovery remains available.
 For on-demand playback, Plozzigen uses the source PTS of the current video
 picture when available. ASS, decoded bitmaps and single, unpositioned
 dialogue lines use the picture's paired deadline on AVPlayer or the software
-renderer. For millisecond software video, keep the original timestamp for
+renderer. Use the same cue lookup time for scheduling and overlay updates:
+packet and picture timestamps can round differently at the same boundary.
+For millisecond software video, keep the original timestamp for
 cue selection but follow the renderer's even frame spacing for presentation.
 Limit scheduling to known pictures when the queue runs short.
 When a late or revised ASS packet overlaps prepared pictures, replay from

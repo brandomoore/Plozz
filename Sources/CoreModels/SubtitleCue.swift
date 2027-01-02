@@ -197,11 +197,18 @@ public struct SubtitleCueLayout: Sendable, Equatable {
     }
 }
 
-// MARK: - Active-cue selection (pure, testable)
+extension SubtitleCue {
+    package static func lookupTime(_ time: Double, offset: Double) -> Double {
+        let relative = time - offset
+        // Packet ticks multiplied by a timebase and picture ticks divided by a timescale
+        // can differ by two floating-point steps after adding a duration or applying a delay.
+        return relative + 2 * max(time.ulp, offset.ulp, relative.ulp)
+    }
+}
 
 public extension Sequence where Element == SubtitleCue {
     func active(at time: Double, offset: Double = 0) -> [SubtitleCue] {
-        let t = time - offset
+        let t = SubtitleCue.lookupTime(time, offset: offset)
         return filter { t >= $0.start && t < $0.end }
     }
 }

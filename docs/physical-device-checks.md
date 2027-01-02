@@ -217,10 +217,10 @@ ffmpeg -copyts -i witness.mkv -i marker.sup -map 0:v:0 -map 0:a:0 -map 1:s -c co
   -avoid_negative_ts disabled -max_interleave_delta 0 bitmap.mkv
 ```
 
-For one-picture text transitions use a default TV style and a separate SDR
-copy. Alternate narrow and wide lines against the video marker. This detects
-an odd-frame displacement, not a two-frame shift. Repeat with `-c:s webvtt`
-instead of `-c:s copy` for embedded WebVTT.
+Repeat `--mark-pgs` and `--mark-text` with `--on-picture` on millisecond MKVs
+to test exact cue boundaries. Verify the muxed cue and video PTS agree.
+Use default TV styling on SDR. Alternating widths detect odd-frame shifts
+only. Repeat with `-c:s webvtt` instead of `-c:s copy` for embedded WebVTT.
 
 ```sh
 python3 "$ROOT/tools/subtitle-frame-probe.py" clip.mkv --mark-text > marker.srt

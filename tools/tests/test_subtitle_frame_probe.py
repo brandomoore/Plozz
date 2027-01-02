@@ -206,6 +206,16 @@ class SubtitleFrameProbeTests(unittest.TestCase):
             PROBE.mark_text(times)
         self.assertIn("00:00:00,021 --> 00:00:00,082\nMMMMMMMM\n", output.getvalue())
 
+    def test_on_picture_witnesses_preserve_exact_packet_boundaries(self):
+        times = [0, 0.959, 1.001, 1.043]
+        pictures = [s for s in PROBE.bitmap_markers(times, on_picture=True) if s[10] == 0x16]
+        self.assertEqual([struct.unpack_from(">I", p, 2)[0] for p in pictures], [0, 86310, 90090, 93870])
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            PROBE.mark_text(times, on_picture=True)
+        self.assertIn("00:00:01,001 --> 00:00:01,043\nI\n", output.getvalue())
+        with self.assertRaisesRegex(ValueError, "millisecond"):
+            list(PROBE.bitmap_markers([0, 0.041708], on_picture=True))
+
     def test_video_marker_requires_one_complete_box_not_a_highlight_or_adjacent_frames(self):
         self.assertEqual(PROBE.box_index([12, 13, *range(128, 176), 830]), 2)
         self.assertEqual(PROBE.box_index(range(1793, 1839)), 28)

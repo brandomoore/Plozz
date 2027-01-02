@@ -2628,10 +2628,10 @@ private struct MacCaptions: View {
 
     private func updateTimes(source: Double, elapsed: Double) {
         func changed(_ cues: [CoreModels.SubtitleCue], from old: Double, to new: Double) -> Bool {
-            cues.contains { cue in
-                let wasVisible = cue.start <= old - delay && old - delay < cue.end
-                let visible = cue.start <= new - delay && new - delay < cue.end
-                return wasVisible != visible
+            let before = CoreModels.SubtitleCue.lookupTime(old, offset: delay)
+            let after = CoreModels.SubtitleCue.lookupTime(new, offset: delay)
+            return cues.contains { cue in
+                (cue.start <= before && before < cue.end) != (cue.start <= after && after < cue.end)
             }
         }
         let first = captionTime(engine.activeSubtitleTrackIndex, source: source, elapsed: elapsed)
