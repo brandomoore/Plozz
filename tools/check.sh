@@ -33,7 +33,8 @@ if [[ "${1:-}" == --ci ]]; then
   run focus-shards python3 tools/ci-shards.py focus --count 2 --verify
   run tooling python3 -m unittest tools/tests/test_{feature_map_guard,prose_guards,run_test_bundles,ui_state_guard,device_timing_diff,subtitle_frame_probe}.py \
     tools/tests/test_{l10n_*,validation_scopes,release_notes*,package_storage,unsigned_ipa,fastlane_pipeline}.py \
-    tools/tests/test_{ci_simulator,ci_pipeline,prune_merged_branches,xcresult_summary,main_landing}.py
+    tools/tests/test_{ci_simulator,ci_pipeline,prune_merged_branches,xcresult_summary,main_landing}.py \
+    tools/tests/test_iptv_{lab,media,compare}.py
 fi
 
 failed=0

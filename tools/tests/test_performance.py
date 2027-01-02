@@ -256,6 +256,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(set(performance.select(None, None)), {
             "sync-unchanged", "library-unchanged", "multi-share-scanning", "catalog-import", "watchlist-artwork-rehydration",
             "live-tv-schedule-capture", "live-tv-schedule-sync", "poster-preview-admission",
+            "live-tv-channel-scan", "live-tv-large-lineup",
             "seek-generated-80ms", "seek-generated-180ms", "identity-unchanged-servers",
             "series-cached-watch-update", "home-single-collection-row", "home-multi-source-row", "home-overlapping-source-browse",
         })

@@ -162,6 +162,7 @@ public struct M3UPlaylistParser: Sendable {
         private var defaultGroups: String?
         private var headerCatchupCorrection: String?
         private var entryCount = 0
+        private var onDemandCount = 0
         private var skippedEntryCount = 0
         private var fallbackNumber = 0
         private var importedIndexes: [String: Int] = [:]
@@ -216,9 +217,11 @@ public struct M3UPlaylistParser: Sendable {
             if lineByteCount > 0 { try consumeBufferedLine() }
             if isHLS { throw LiveTVSourceImportError.streamManifest }
             if pending != nil { skippedEntryCount += 1; pending = nil }
-            guard hasPlaylistStart else { throw LiveTVSourceImportError.emptyPlaylist }
+            guard hasPlaylistStart, onDemandCount == 0 || !channels.isEmpty else {
+                throw LiveTVSourceImportError.emptyPlaylist
+            }
             return M3UPlaylistImport(
-                channels: channels, entryCount: entryCount, skippedEntryCount: skippedEntryCount,
+                channels: channels, entryCount: entryCount - onDemandCount, skippedEntryCount: skippedEntryCount,
                 declaredGuideURLs: declaredGuideURLs, originURL: parser.baseURL
             )
         }
@@ -349,6 +352,10 @@ public struct M3UPlaylistParser: Sendable {
                 skippedEntryCount += 1
                 return
             }
+            if !indexesCatalog, entry.isOnDemand(streamURL) {
+                onDemandCount += 1
+                return
+            }
             if let pipe {
                 for header in parser.parsePipeHeaders(line[line.index(after: pipe)...]) {
                     entry.headers[header.name] = header.value
@@ -435,6 +442,25 @@ public struct M3UPlaylistParser: Sendable {
         var attributes: [String: String]
         let duration: TimeInterval?
         var headers: [String: String] = [:]
+
+        func isOnDemand(_ url: URL) -> Bool {
+            for key in ["tvg-type", "type"] {
+                switch attributes[key]?.trimmingCharacters(in: .whitespaces).lowercased() {
+                case "live", "channel", "radio": return false
+                case "movie", "movies", "vod", "series", "episode": return true
+                default: continue
+                }
+            }
+            let path = url.path.lowercased()
+            guard !path.contains("/live/") else { return false }
+            let file = ["mkv", "mp4", "avi", "m4v", "mov", "wmv", "mpg", "mpeg", "flv", "webm"]
+                .contains(url.pathExtension.lowercased())
+            if path.contains("/movie/") || path.contains("/series/") {
+                let stem = url.deletingPathExtension().lastPathComponent
+                return file || (!stem.isEmpty && stem.allSatisfy(\.isNumber))
+            }
+            return duration != nil && file
+        }
     }
 
     private func directive(in line: String) -> String {

@@ -6,6 +6,50 @@ import os
 import XCTest
 
 final class IPTVPlaybackRedirectTests: XCTestCase {
+    func testFileSeeksReuseDeliveryAndRenewOnceOnExpiry() async throws {
+        let edge = try IPTVTestHTTPServer { request in
+            XCTAssertFalse(request.lowercased().contains("authorization:"))
+            if request.lowercased().contains("range: bytes=60-") { return .init(status: 403) }
+            if request.hasPrefix("GET /1.mp4 "), request.lowercased().contains("range: bytes=32-") {
+                return .init(status: 403)
+            }
+            return .init(data: Data(repeating: 7, count: 64), headers: ["Content-Type": "video/mp4"])
+        }
+        let base = try await edge.start()
+        addTeardownBlock { await edge.stop() }
+        let opens = OSAllocatedUnfairLock(initialState: 0)
+        let panel = try IPTVTestHTTPServer { _ in
+            let id = opens.withLock { $0 += 1; return $0 }
+            return .init(status: 302, headers: ["Location": base.appendingPathComponent("\(id).mp4").absoluteString])
+        }
+        let origin = try await panel.start().appendingPathComponent("movie/10.mp4")
+        addTeardownBlock { await panel.stop() }
+        let proxy = try IPTVPlaybackProxy(
+            origin: origin, headers: ["Authorization": "fixture"],
+            alternateOrigins: [.init(portal: base, url: base.appendingPathComponent("backup/10.mp4"))],
+            content: .onDemand
+        )
+        addTeardownBlock { await proxy.stop() }
+        let url = try await proxy.start()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        for (offset, expected) in [(0, 1), (16, 1), (32, 2), (48, 2)] {
+            var request = URLRequest(url: url)
+            request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+            let (data, response) = try await session.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            XCTAssertEqual(data, Data(repeating: 7, count: 64))
+            XCTAssertEqual(opens.withLock { $0 }, expected)
+        }
+        let requests = await edge.requestCount
+        XCTAssertEqual(requests, 5)
+        var denied = URLRequest(url: url)
+        denied.setValue("bytes=60-", forHTTPHeaderField: "Range")
+        let (_, response) = try await session.data(for: denied)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 403)
+        XCTAssertEqual(opens.withLock { $0 }, 3)
+    }
+
     func testLiveRefreshesKeepTheRedirectedSessionWithoutForwardingAccountHeaders() async throws {
         let delivery = try IPTVTestHTTPServer { request in
             for name in ["authorization:", "cookie:", "x-provider-key:"] {

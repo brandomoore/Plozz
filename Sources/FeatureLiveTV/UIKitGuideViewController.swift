@@ -579,7 +579,7 @@ final class UIKitGuideViewController: UIViewController,
             preconditionFailure("Expected UIKitGuideRowCell")
         }
         cell.delegate = self
-        configure(cell, at: indexPath.item)
+        if let metrics { configure(cell, at: indexPath.item, metrics: metrics) }
         return cell
     }
 
@@ -646,15 +646,14 @@ final class UIKitGuideViewController: UIViewController,
 
     // MARK: - Helpers
 
-    private func configure(_ cell: UIKitGuideRowCell, at index: Int) {
+    private func configure(_ cell: UIKitGuideRowCell, at index: Int, metrics: UIKitGuideMetrics) {
         guard rowIDs.indices.contains(index),
               let environment,
               let actions,
-              let currentMetrics = metrics,
               let snapshot = snapshotProvider?(rowIDs[index]) else { return }
         cell.configure(
             snapshot: snapshot,
-            metrics: currentMetrics,
+            metrics: metrics,
             environment: environment,
             actions: actions,
             timelineOffset: timelineOffset,
@@ -666,7 +665,7 @@ final class UIKitGuideViewController: UIViewController,
     private func reconfigureVisibleCells(metrics: UIKitGuideMetrics) {
         for case let cell as UIKitGuideRowCell in collectionView.visibleCells {
             guard let path = collectionView.indexPath(for: cell), rowIDs.indices.contains(path.item) else { continue }
-            configure(cell, at: path.item)
+            configure(cell, at: path.item, metrics: metrics)
         }
     }
 

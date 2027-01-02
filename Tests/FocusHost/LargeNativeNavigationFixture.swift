@@ -8,33 +8,44 @@ import SwiftUI
 import UIKit
 @testable import AppShell
 
+struct LargeNativeNavigationScene: View {
+    @SceneStorage("large-navigation.selection") private var storedSelection = "home"
+
+    var body: some View {
+        LargeNativeNavigationFixture(storedSelection: $storedSelection)
+    }
+}
+
 struct LargeNativeNavigationFixture: View {
     @State private var selection = NavigationRailDestination.home
-    @SceneStorage("large-navigation.selection") private var storedSelection = "home"
+    private let storedSelection: Binding<String>?
     @State private var showsProfilePicker = false
     @State private var transitions = NativeNavigationTransitionJournal()
     @State private var chrome = NavigationChromeModel()
     @State private var showsDetail = false
 
     private let libraries: [AggregatedLibrary]
+    private let lab: LiveTVCategorySearchFixture.LabPreview?
     private let destinations: [NavigationRailDestination]
     private let profile = Profile(id: "navigation-viewer", name: "Alex", colorIndex: 2)
     private var isSidebar: Bool { ProcessInfo.processInfo.arguments.contains("--native-vertical-navigation") }
     private var realLibraries: Bool { ProcessInfo.processInfo.arguments.contains("--real-library-pages") }
     private var tracesTransitions: Bool { ProcessInfo.processInfo.arguments.contains("--trace-tab-transitions") }
     private var selectionBinding: Binding<NavigationRailDestination> {
-        if ProcessInfo.processInfo.arguments.contains("--scene-stored-navigation") {
+        if let storedSelection, ProcessInfo.processInfo.arguments.contains("--scene-stored-navigation") {
             Binding(
-                get: { NavigationRailDestination(storageValue: storedSelection) ?? .home },
-                set: { storedSelection = $0.storageValue }
+                get: { NavigationRailDestination(storageValue: storedSelection.wrappedValue) ?? .home },
+                set: { storedSelection.wrappedValue = $0.storageValue }
             )
         } else {
             $selection
         }
     }
 
-    init() {
-        if ProcessInfo.processInfo.arguments.contains("--guide-travel") {
+    init(storedSelection: Binding<String>? = nil, lab: LiveTVCategorySearchFixture.LabPreview? = nil) {
+        self.storedSelection = storedSelection
+        self.lab = lab
+        if lab != nil || ProcessInfo.processInfo.arguments.contains("--guide-travel") {
             _selection = State(initialValue: .liveTV)
         } else if ProcessInfo.processInfo.arguments.contains("--initial-last-library") {
             _selection = State(initialValue: .library("plex:20"))
@@ -160,11 +171,11 @@ struct LargeNativeNavigationFixture: View {
 
     private func page(_ destination: NavigationRailDestination, isActive: Bool = true) -> some View {
         NavigationStack {
-            if destination == .liveTV, ProcessInfo.processInfo.arguments.contains("--guide-travel") {
-                LiveTVCategorySearchFixture(isActive: isActive)
+            if destination == .liveTV, lab != nil || ProcessInfo.processInfo.arguments.contains("--guide-travel") {
+                LiveTVCategorySearchFixture(isActive: isActive, lab: lab)
                     .task {
-                        guard !ProcessInfo.processInfo.arguments.contains("--guide-remote-arrival") else { return }
-                        await GuideTravelProbe().run(tabCount: NavigationDestinationDefaults.topBar(destinations: destinations).count)
+                        guard lab == nil, !ProcessInfo.processInfo.arguments.contains("--guide-remote-arrival") else { return }
+                        _ = await measureGuideTravel()
                     }
             } else if destination == .settings {
                 VStack {
@@ -337,14 +348,21 @@ struct LargeNativeNavigationFixture: View {
         }
     }
 
+    func measureGuideTravel() async -> Bool {
+        let probe = GuideTravelProbe()
+        await probe.run(tabCount: NavigationDestinationDefaults.topBar(destinations: destinations).count, lab: lab)
+        return probe.passed
+    }
+
     @MainActor
     private final class GuideTravelProbe: NSObject {
+        private(set) var passed = false
         private var stamps = [Double]()
 
         @objc private func tick(_ link: CADisplayLink) { stamps.append(link.timestamp) }
 
         private func report(_ message: String) {
-            FileHandle.standardOutput.write(Data("GUIDE_TRAVEL \(message)\n".utf8))
+            FileHandle.standardOutput.write(Data("\nGUIDE_TRAVEL \(message)\n".utf8))
         }
 
         private func cpuSeconds() -> Double {
@@ -394,7 +412,7 @@ struct LargeNativeNavigationFixture: View {
             return nil
         }
 
-        func run(tabCount: Int) async {
+        func run(tabCount: Int, lab: LiveTVCategorySearchFixture.LabPreview?) async {
             do {
                 try await Task.sleep(for: .seconds(3))
                 guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
@@ -419,15 +437,24 @@ struct LargeNativeNavigationFixture: View {
                     report("FAIL entry visible=\(collection.indexPathsForVisibleItems) focus=\(String(describing: system.focusedItem))"); return
                 }
                 var layer: AVPlayerLayer?
-                for _ in 0..<100 {
+                for _ in 0..<(lab == nil ? 100 : 300) {
                     try await Task.sleep(for: .milliseconds(100))
                     layer = video(window.layer)
-                    if layer != nil { break }
+                    if layer != nil, lab?.engine.hasPresentedVideoFrame != false { break }
                 }
-                guard let layer, let player = layer.player, let item = player.currentItem,
-                      let url = (item.asset as? AVURLAsset)?.url, url.isFileURL,
-                      url.lastPathComponent == "live-continuity.mp4" else {
-                    report("FAIL local video"); return
+                guard let layer, let player = layer.player, let item = player.currentItem else {
+                    report("FAIL no playing video"); return
+                }
+                if let lab {
+                    guard lab.engine.nowPlayingPlayer === player, lab.engine.hasPresentedVideoFrame else {
+                        report("FAIL lab player"); return
+                    }
+                    report("source=iptv route=\(lab.engine.liveSnapshot.route)")
+                } else {
+                    guard let url = (item.asset as? AVURLAsset)?.url, url.isFileURL,
+                          url.lastPathComponent == "live-continuity.mp4" else {
+                        report("FAIL local video"); return
+                    }
                 }
                 let route = Array(1...12) + Array((0..<12).reversed())
                 let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
@@ -465,6 +492,7 @@ struct LargeNativeNavigationFixture: View {
                     let gaps = zip(stamps, stamps.dropFirst()).map { Int((($1 - $0) * 1_000_000).rounded()) }
                     report("rep=\(rep) elapsed=\(elapsed) cpu=\(cpu) lookup=\(lookupSeconds) media=\(advance) route=\(landed) gapsUs=\(gaps)")
                 }
+                passed = true
                 report("PASS")
             } catch { report("FAIL \(error)") }
         }

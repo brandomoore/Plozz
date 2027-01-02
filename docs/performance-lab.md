@@ -1,6 +1,6 @@
-# Simulator performance lab
+# Performance lab
 
-Use [physical profiling](performance-debugging.md) for frame pacing, decoders and memory pressure.
+Use an Apple TV for [IPTV guide travel](live-checks.md#apple-tv-benchmark) or [physical profiling](performance-debugging.md).
 
 ## Capture a baseline and candidate
 
@@ -253,7 +253,7 @@ host=com.thatcube.Plozz.FocusHost
 data=$(xcrun simctl get_app_container "$PLOZZ_SIM_ID" "$host" data)
 ```
 
-For rapid guide travel, set `RUN` to a fresh absolute output directory:
+For guide travel with local video, set `RUN` to a fresh absolute directory:
 
 ```sh
 xcrun simctl launch --stdout="$RUN/travel.out" --stderr="$RUN/travel.err" \
