@@ -5,6 +5,10 @@ import Foundation
 import ProviderJellyfin
 import UIKit
 import XCTest
+#if os(tvOS)
+import SwiftUI
+@testable import PlozzFocusHost
+#endif
 @testable import AppRuntime
 @testable import FeaturePlayback
 @testable import ProviderIPTV
@@ -679,12 +683,23 @@ final class LiveTuneTimingHostedTests: XCTestCase {
 
         let usePublic = env["PLOZZ_IPTV_LAB_PUBLIC"] == "1"
         let playlist = base.appendingPathComponent(usePublic ? "public.m3u" : "playlist.m3u")
+        let credential = try IPTVCredential(mode: .playlist, address: playlist)
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        addTeardownBlock { try FileManager.default.removeItem(at: cache) }
+        addTeardownBlock {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while true {
+                let catalogs = try IPTVCatalogStorage.catalogs(in: cache)
+                if catalogs.isEmpty { break }
+                try IPTVCatalogStorage.removeUnreferenced(catalogs, retaining: [], removed: [credential.identity],
+                                                        retryAfterClose: {})
+                guard ContinuousClock.now < deadline else { return XCTFail("IPTV lab catalogue still open") }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try FileManager.default.removeItem(at: cache)
+        }
         var stage = "sign-in"
         do {
-            let credential = try IPTVCredential(mode: .playlist, address: playlist)
             let session = try await IPTVProvider.signIn(credential: credential, name: "Lab", deviceID: "fixture",
                                                         cacheDirectory: cache)
             let provider = try IPTVProvider(
@@ -692,7 +707,20 @@ final class LiveTuneTimingHostedTests: XCTestCase {
                                localMediaContext: .init(accountID: "fixture", profileID: "fixture", profileNamespace: nil)),
                 cacheDirectory: cache, guideLoader: ManagedProviderRegistry.iptvGuideLoader
             )
-            addTeardownBlock { await provider.teardown() }
+            do {
+                try await exerciseLab(provider)
+            } catch {
+                await provider.teardown()
+                throw error
+            }
+            await provider.teardown()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            XCTFail("IPTV lab failed during \(stage): \(type(of: error))")
+        }
+
+        func exerciseLab(_ provider: IPTVProvider) async throws {
             stage = "lineup"
             let lineup = try await provider.liveTVChannels()
             let channels = lineup.prefix(usePublic ? 3 : 2)
@@ -720,11 +748,32 @@ final class LiveTuneTimingHostedTests: XCTestCase {
                     }
                 }
             }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            XCTFail("IPTV lab failed during \(stage): \(type(of: error))")
+            stage = "guide travel"
+            let hls = try XCTUnwrap(usePublic ? channels.first : channels.last)
+            let (lease, stream) = try await Self.openIPTV(provider, channelID: hls.id)
+            try await measureGuideTravel(stream)
+            await lease.close()
         }
+    }
+
+    private func measureGuideTravel(_ stream: URL) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let engine = LibraryLiveChannelEngine(engine: try PlozzigenVideoEngine(liveBufferPreference: { .automatic }))
+        let fixture = LargeNativeNavigationFixture(lab: .init(url: stream, engine: engine))
+        window.rootViewController = UIHostingController(rootView: fixture.environment(\.scenePhase, .active))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let passed = await fixture.measureGuideTravel()
+        engine.stop()
+        await engine.drainTransport()
+        XCTAssertTrue(passed, "Guide focus and live playback must continue together")
     }
     #endif
 

@@ -1,7 +1,8 @@
-# Simulator performance lab
+# Performance lab
 
-Use `run` to measure a bounded workload, `profile` to find where tvOS
-navigation spends time, and `compare` to check two completed `run` results.
+Only [IPTV playback and guide travel](live-checks.md#apple-tv-benchmark) uses
+an Apple TV. On simulators use `run` to measure a workload, `profile` for tvOS
+navigation and `compare` to check two completed runs.
 For device frame pacing, decoder behavior or memory pressure, use the
 [physical profiling guide](performance-debugging.md).
 
@@ -251,8 +252,8 @@ host=com.thatcube.Plozz.FocusHost
 data=$(xcrun simctl get_app_container "$PLOZZ_SIM_ID" "$host" data)
 ```
 
-For rapid guide travel, including [IPTV playback comparisons](live-checks.md#apple-tv-benchmark),
-set `RUN` to a fresh absolute output directory:
+For standalone rapid guide travel with local video, set `RUN` to a fresh
+absolute output directory. This is not a substitute for the IPTV lane:
 
 ```sh
 xcrun simctl launch --stdout="$RUN/travel.out" --stderr="$RUN/travel.err" \

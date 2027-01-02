@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Device-free Plozz performance lab: list, run, profile, report, compare. No hardware installs."""
+"""Plozz performance lab. Only the explicit iptv command can run on hardware."""
 from __future__ import annotations
 
 import argparse
@@ -1791,6 +1791,16 @@ def summarize(data):
             "evidenceKind": "simulator", "scenarios": rows}
 
 
+def timing_budget(av, bv, tolerance):
+    """Milliseconds. Compare medians, retaining noisy samples as inconclusive."""
+    am, bm = statistics.median(av), statistics.median(bv)
+    mad = max(statistics.median(abs(v - m) for v in values) for values, m in ((av, am), (bv, bm)))
+    allowance = max(abs(am) * tolerance / 100, 3 * mad, 1.0)
+    noisy = mad > max(abs(am) * 0.20, 1.0)
+    verdict = "inconclusive" if noisy else "regression" if bm - am > allowance else "within-budget"
+    return am, bm, allowance, verdict
+
+
 def compare(before, after, tolerance):
     if not math.isfinite(tolerance) or not 0 <= tolerance <= 100:
         raise Failure("Regression tolerance must be between 0 and 100 percent.")
@@ -1802,14 +1812,11 @@ def compare(before, after, tolerance):
         a, b = before["reports"][name]["samples"], after["reports"][name]["samples"]
         for metric in METRICS:
             av, bv = ([s[metric] for s in samples] for samples in (a, b))
-            am, bm = statistics.median(av), statistics.median(bv)
-            mad = max(statistics.median(abs(v - m) for v in values) for values, m in ((av, am), (bv, bm)))
+            am, bm, allowance, verdict = timing_budget(av, bv, tolerance)
             gated = metric in spec.get("timing", ["wallMilliseconds", "cpuMilliseconds"])
-            allowance = max(abs(am) * tolerance / 100, 3 * mad, 1.0)
-            noisy = gated and mad > max(abs(am) * 0.20, 1.0)
-            verdict = ("inconclusive" if noisy else "regression" if bm - am > allowance else "within-budget") if gated else "informational"
             rows.append({"scenario": name, "metric": metric, "baselineMedian": am, "candidateMedian": bm,
-                         "delta": bm - am, "allowance": allowance if gated else None, "verdict": verdict})
+                         "delta": bm - am, "allowance": allowance if gated else None,
+                         "verdict": verdict if gated else "informational"})
         for counter in spec["counters"]:
             am, bm = (statistics.median(s["counters"][counter] for s in samples) for samples in (a, b))
             rows.append({"scenario": name, "metric": counter, "baselineMedian": am, "candidateMedian": bm,
@@ -1825,8 +1832,12 @@ def interrupted(signum, _frame):
 
 
 def main(argv=None):
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments[:1] == ["iptv"]:
+        return load_module(ROOT / "tools/iptv-lab.py").main(arguments[1:], benchmark_only=True)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="operation", required=True)
+    commands.add_parser("iptv", help="Build and benchmark live playback and guide travel on an explicit Apple TV.")
     commands.add_parser("list", help="Print the machine-readable scenario inventory.")
     report_command = commands.add_parser("report", help="Print compact metric/counter summaries without source-file manifests.")
     report_command.add_argument("run", type=Path)

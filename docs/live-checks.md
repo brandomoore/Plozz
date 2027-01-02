@@ -103,25 +103,23 @@ results with controlled runs. Neither mode contacts a subscription service.
 
 ### Apple TV benchmark
 
-Build the `PlozzFocusTests` device plan for each revision under the
-[build lease](apple-maintenance-windows.md). Use the same test probe on both.
-Set `plan` to the device `.xctestrun` file under `Build/Products`,
-`tv` to the approved hardware UDID, and `lan` to the Mac's address.
+Set `tv` to the approved hardware UDID and `lan` to the Mac's private IPv4
+address. Run the first command on the baseline, then the second on the
+candidate with `baseline` set to the printed evidence path. Use identical
+probes, device, OS, network and options. Alternate order for repeat trials.
 
 ```sh
-mkdir -p .build/iptv-lab
-python3 tools/iptv-lab.py --bind "$lan" --port 0 --device "$tv" \
-  --xctestrun "$plan" --profile steady --pairs 5 --seconds 30 \
-  > .build/iptv-lab/base.log
+python3 tools/performance.py iptv --device "$tv" --bind "$lan"
+python3 tools/performance.py iptv --device "$tv" --bind "$lan" --baseline "$baseline"
 ```
 
-The runner takes the device lock, uses a disposable plan copy and stops the
-server on exit. Without a lab URL `testIPTVLab` skips. It imports the lineup,
-checks the first ten guide mappings locally, then tunes the first raw and HLS
-channels through the IPTV provider, muted. `--preview` tests preview playback
-instead of fullscreen. Replace `--profile steady` with `--public` to tune all
-three external feeds. A pair is one pass through the lineup subset, not a
-remote-driven switch. Use 1–30 passes and 12–3600 seconds per tune.
+The runner builds the optimized test host, starts a temporary server, takes the
+device lock, runs muted and saves a private log. `--xctestrun` reuses a built
+device plan on unchanged code. Ordinary tests skip the device workload.
+Each of five passes tunes raw TS then HLS for 12 seconds each. `--preview`
+changes the tune mode. `--public` uses the three external feeds instead.
+Use `--pairs 1` for a smoke check, at least three for comparisons. Prefer
+bounded runs: a lost device connection invalidates the entire capture.
 
 `IPTV_GUIDE` times the first guide query, not rendering. `LIVE_TUNE` includes
 post-picture stall and rebuffer phase entries, frame changes, and the engine's
@@ -129,22 +127,21 @@ final distance from its live edge (not glass-to-glass latency). Static scenes
 can look like frame gaps. Inspect both phase and frame evidence. A completed
 run with stalls is not proof of smooth playback.
 
-Repeat into `candidate.log` on the same device, alternating order between
-runs. Separately collect [rapid guide travel](performance-lab.md#standalone-tvos-observations)
-on the same simulator for each revision. This checks navigation during local
-video, not the LAN workload. Save the two `travel.out` files as below.
+After tuning, the same host moves focus in a 240-row fixture while the
+IPTV provider plays HLS (first broadcaster in public mode). All 24 moves in
+each of six passes must land and the same player item must advance. This tests
+browsing during playback, not remote channel switching or rendering the full
+imported lineup. Discard the warmup pass for guide metrics.
 
-```sh
-cd .build/iptv-lab
-python3 ../../tools/iptv-compare.py base.log candidate.log \
-  --base-guide base.out --candidate-guide candidate.out
-```
-
-Exit 2 means missing, failed or incompatible evidence. Exit 1 flags any
-increase in median per-pass p95 frame gap or CPU after warmup; repeat noisy
-results before attributing a cause. Exit 0 passes the guide check only.
-Review tune medians, tails, failures and stalls separately. With fewer than
-20 samples nearest-rank p95 is the maximum.
+Compare saved logs with `python3 tools/iptv-compare.py "$baseline" "$candidate"`.
+Exit 0 means within budget, 1 a regression, 2 incomplete or inconclusive.
+Guide p95 display-link gap and CPU use a 5% median budget; tune timings use
+10%. Both use the performance runner's 1 ms floor and three median absolute
+deviations (MAD); excessive scatter is inconclusive. Tune p95 also gates at
+the larger of 100 ms or the median allowance. Below 20 passes p95 is the
+maximum. Steady, backlog and limited streams must have no post-picture stalls,
+rebuffers or gaps of a second or longer. Other profiles compare event totals.
+Investigate flagged runs before attributing them to a code change.
 
 ## Home and history
 

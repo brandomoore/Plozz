@@ -139,7 +139,7 @@ struct FocusHostApp: App {
             } else if ProcessInfo.processInfo.arguments.contains("--profile-pin-transition-fixture") {
                 ProfilePINTransitionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--large-native-navigation-fixture") {
-                LargeNativeNavigationFixture()
+                LargeNativeNavigationScene()
             } else if ProcessInfo.processInfo.arguments.contains("--reorder-input-fixture") {
                 ReorderInputFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--home-section-warning-fixture") {
