@@ -199,8 +199,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     @MainActor package var viewerScope: String? {
-        _ = revision
-        return enabled ? sessionID.uuidString : nil
+        let authority = authorityRevision
+        return enabled ? "\(sessionID.uuidString):\(authority)" : nil
     }
 
     @MainActor public func setEnabled(_ enabled: Bool) {
@@ -278,8 +278,8 @@ public final class TrackerWatchHistory: @unchecked Sendable {
     }
 
     package struct Index: Sendable {
-        let observations: [TrackerHistoryObservation]
-        let displayRecords: [TrackerHistoryObservation]
+        private(set) var observations: [TrackerHistoryObservation]
+        private(set) var displayRecords: [TrackerHistoryObservation]
         let feedEvidence: TrackerFeedEvidence
         private let byIdentity: [MediaIdentity: [Int]]
         private let episodeParents: [[MediaIdentity]]
@@ -296,7 +296,16 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             self.init(reads: snapshots.map(Read.complete), animeAliases: animeAliases, animeRanges: animeRanges)
         }
 
-        package init(reads: [Read], animeAliases: [AnimeAlias] = [], animeRanges: [AnimeRange] = []) {
+        package init(reads: [Read], animeAliases: [AnimeAlias] = [], animeRanges: [AnimeRange] = [],
+                     reusing history: TrackerWatchHistory? = nil) {
+            if reads.count == 1, let read = reads.first, read.trackerID == "trakt",
+               animeAliases.isEmpty, animeRanges.isEmpty, let history,
+               let prior = history.lock.withLock({ history.index }), prior.canReuseForTraktPauses(read) {
+                self = prior
+                observations = read.observations
+                displayRecords = observations
+                return
+            }
             partialTrakt = reads.contains { $0.snapshot == nil }
             var records: [TrackerHistoryObservation] = []
             var numbered = IndexSet()
@@ -361,6 +370,20 @@ public final class TrackerWatchHistory: @unchecked Sendable {
             feedEvidence = evidence
             byIdentity = lookup
             seriesCounts = counts
+        }
+
+        private func canReuseForTraktPauses(_ read: Read) -> Bool {
+            let rows = read.observations
+            guard partialTrakt == (read.snapshot == nil), rows.count == observations.count,
+                  trackerRanges["trakt"] == rows.indices, animeRanges.isEmpty else { return false }
+            // Progress and timestamps don't participate in the lookup or feed membership.
+            for (old, new) in zip(observations, rows) where old != new {
+                guard case .pausedPercentage = old.fact, case .pausedPercentage = new.fact,
+                      old.kind == new.kind, old.season == new.season, old.episode == new.episode,
+                      old.identities == new.identities,
+                      old.verifiedEpisodeIdentities == new.verifiedEpisodeIdentities else { return false }
+            }
+            return true
         }
 
         func episodeProgress(for series: MediaItem) -> EpisodeProgress? {

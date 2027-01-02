@@ -168,7 +168,7 @@ package final class TrackerWatchHistoryLoader {
                 // ordinary watches for the initial download.
                 let local = inputs.anime ? await mappingStore.cachedMappings() : nil
                 guard !Task.isCancelled, current()?.0 == next else { return }
-                let index = await Self.index(Array(fresh.values), mappings: local)
+                let index = await Self.index(Array(fresh.values), mappings: local, reusing: reuse ? history : nil)
                 guard !Task.isCancelled, current()?.0 == next else { return }
                 cache = fresh
                 needsMappings = inputs.anime
@@ -292,7 +292,7 @@ package final class TrackerWatchHistoryLoader {
     }
 
     private static func index(
-        _ snapshots: [TrackerWatchHistory.Read], mappings: AnimeEpisodeMappings?
+        _ snapshots: [TrackerWatchHistory.Read], mappings: AnimeEpisodeMappings?, reusing history: TrackerWatchHistory? = nil
     ) async -> TrackerWatchHistory.Index {
         await Task.detached(priority: Task.currentPriority) {
             do {
@@ -300,7 +300,7 @@ package final class TrackerWatchHistoryLoader {
                 let aliases = try mappings.map { try anime.compactMap($0.alias(for:)) } ?? []
                 let ordered = snapshots.sorted { $0.trackerID < $1.trackerID }
                 let ranges = try mappings.map { try ordered.compactMap(\.snapshot).flatMap($0.listRanges(for:)) } ?? []
-                return TrackerWatchHistory.Index(reads: snapshots, animeAliases: aliases, animeRanges: ranges)
+                return TrackerWatchHistory.Index(reads: snapshots, animeAliases: aliases, animeRanges: ranges, reusing: history)
             } catch {
                 PlozzLog.app.error("Could not index anime episode mappings")
                 return TrackerWatchHistory.Index(reads: snapshots)

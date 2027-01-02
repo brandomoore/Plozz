@@ -160,6 +160,9 @@ tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
   doesn't undrop a show.
 - If a source fails, other dates or the same viewer's last results may
   remain. Use **Retry** and compare with a successful empty refresh.
+  On iPhone, iPad or Apple TV, refresh tracker history with a populated
+  Home row. Dates should stay visible while that viewer's schedule
+  updates, but not carry over to a different viewer.
   On mobile Home, dismissing **No upcoming releases** affects that row's
   message, not the schedule.
 - [Search → Discover](search.md) can show upcoming titles you don't

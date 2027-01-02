@@ -293,6 +293,51 @@ final class HomeRowBrowseTests: XCTestCase {
         }
     }
 
+    func testTrackerPauseMovesWithoutWaitingForReloadOrClearingUpcoming() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let movies = ["12", "13"].map {
+            MediaItem(id: $0, title: $0, kind: .movie, runtime: 1000, providerIDs: ["Tmdb": $0])
+        }
+        func install(_ updated: Bool) throws {
+            let records = try movies.map { item in
+                let moved = updated && item.id == "12"
+                return try TrackerHistoryObservation(recordID: "resume/\(item.id)", kind: .movie,
+                    identities: [.external(source: "tmdb", value: item.id)],
+                    fact: .pausedProgress(moved ? 70 : 30, at: Date(timeIntervalSince1970: moved ? 14 : item.id == "12" ? 12 : 13)))
+            }
+            history.install(.init(reads: [.partialTrakt(connectionID: "viewer", observations: records)]))
+        }
+        try install(false)
+        let provider = BrowseFactoryProvider(movies, trackerWatchHistory: history)
+        let account = ResolvedAccount(account: Account(id: "one", from: provider.session), provider: provider)
+        var allowed = true
+        let home = HomeViewModel(accounts: [account], layoutStore: InMemoryHomeLayoutStore(), isLoadingAllowed: { allowed })
+        defer { home.invalidate() }
+        await home.load()
+        XCTAssertEqual(home.state.value?.continueWatching.map(\.id), ["13", "12"])
+        let release = UpcomingRelease(id: "release", titleKey: "12", item: movies[0], date: .distantFuture,
+                                      datePrecision: .dateOnly, kind: .digital, interests: [.watching])
+        await home.upcoming.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) {
+            .init(releases: [release])
+        }
+        allowed = false
+        let revision = home.upcoming.refreshRevision
+        let viewer = try XCTUnwrap(history.viewerScope)
+        try install(true)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while home.upcoming.refreshRevision == revision && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(home.state.value?.continueWatching.map(\.id), ["12", "13"])
+        XCTAssertEqual(home.state.value?.continueWatching.map(\.resumePosition), [700, 300])
+        XCTAssertEqual(home.upcoming.releases.map(\.id), ["release"])
+        XCTAssertEqual(history.viewerScope, viewer)
+        XCTAssertNil(home.upcoming.confirmedReleases)
+        await home.upcoming.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init() }
+        XCTAssertEqual(home.upcoming.confirmedReleases, [])
+        history.install(.init([]), replacingAuthority: true)
+        XCTAssertNotEqual(history.viewerScope, viewer)
+        XCTAssertNil(home.state.value)
+    }
+
     func testTrackerDismissalRetainsOtherHomeCardsUntilReloadAndClearsOnDisconnect() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let key = UUID().uuidString

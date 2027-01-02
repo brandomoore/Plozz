@@ -334,7 +334,7 @@ struct TraktClient: Sendable {
         let checkCurrency: @Sendable () async throws -> Bool = {
             try await self.historyActivity(accessToken: accessToken, validateScope: validateScope).sameHistory(as: before)
         }
-        var reusedWatches: [TrackerHistoryObservation]?
+        var retained: [TraktHistoryGroup: [TrackerHistoryObservation]]?
         var priorPauseIDs = Set<String>()
         var updates: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
         var unsupported = 0
@@ -355,24 +355,34 @@ struct TraktClient: Sendable {
         }
         if reusePartial, let cache, let cacheScope, let generation,
            let previous = try await cache.displayObservations(
-               scope: cacheScope, connection: connectionID, admission: admission, activity: before, generation: generation
+               scope: cacheScope, connection: connectionID, admission: admission, generation: generation
            ) {
             try await validateScope()
-            if previous.pausesCurrent, policy == .automatic {
+            if previous.activity.sameHistory(as: before), policy == .automatic {
                 report(.cachedPartial)
                 return .partialTrakt(connectionID: connectionID, observations: previous.observations)
             }
-            var watches: [TrackerHistoryObservation] = []
-            watches.reserveCapacity(previous.observations.count)
-            for observation in previous.observations {
-                if case .watched = observation.fact { watches.append(observation) }
-                else if policy == .reconcilePauses { priorPauseIDs.insert(observation.recordID) }
+            let groups = Dictionary(grouping: previous.observations, by: TraktHistoryGroup.init)
+            if policy == .automatic {
+                do {
+                    if let delta = try await displayDelta(groups, from: previous.activity, to: before,
+                                                          token: accessToken, validate: validateScope) {
+                        retained = delta.retained
+                        updates = delta.updates
+                    }
+                } catch is TraktFilteredPaginationChanged {
+                    HandoffDiagnostics.emit("TRAKT_HISTORY retry=unfiltered display")
+                }
+            } else if previous.activity.sameWatches(as: before) {
+                retained = groups.filter { !$0.key.playback }
+                for (group, pauses) in groups where group.playback {
+                    priorPauseIDs.formUnion(pauses.map(\.recordID))
+                }
             }
-            reusedWatches = watches
-            entries.removeAll()
+            if retained != nil { entries.removeAll() }
         }
         let readOrder = priorPauseIDs.isEmpty ? [false, true] : [true, false]
-        for playback in readOrder where playback || reusedWatches == nil {
+        for playback in readOrder where retained == nil || (policy == .reconcilePauses && playback) {
             let groups = TraktHistoryGroup.allCases.filter { $0.playback == playback }
             let changed = groups.filter { entries[$0]?.stamp != $0.stamp(before) }
             if changed.isEmpty { continue }
@@ -426,7 +436,7 @@ struct TraktClient: Sendable {
             unsupported += unclassified
             if playback, !priorPauseIDs.isEmpty {
                 for entry in updates.values { priorPauseIDs.subtract(entry.observations.map(\.recordID)) }
-                if !priorPauseIDs.isEmpty { reusedWatches = nil }
+                if !priorPauseIDs.isEmpty { retained = nil }
             }
         }
         if !updates.isEmpty {
@@ -434,10 +444,14 @@ struct TraktClient: Sendable {
             guard before.sameHistory(as: after) else { throw TraktHistoryDiagnostics.incomplete("activity", "changed-during-read") }
             entries.merge(updates) { _, new in new }
         }
-        var observations = reusedWatches ?? []
-        observations.reserveCapacity(observations.count + entries.values.reduce(0) { $0 + $1.observations.count })
+        var observations: [TrackerHistoryObservation] = []
+        let retainedCount = retained?.values.reduce(0) { $0 + $1.count } ?? 0
+        observations.reserveCapacity(retainedCount + entries.values.reduce(0) { $0 + $1.observations.count })
+        var watches = 0
         for group in TraktHistoryGroup.allCases {
+            if let prior = retained?[group] { observations.append(contentsOf: prior) }
             if let entry = entries[group] { observations.append(contentsOf: entry.observations) }
+            if !group.playback { watches = observations.count }
         }
         let invalid = updates.mapValues(\.invalidCount)
         if unsupported > 0 || invalid.values.contains(where: { $0 > 0 }) {
@@ -447,21 +461,21 @@ struct TraktClient: Sendable {
             ))
             displayOnly = true
         }
-        if displayOnly || reusedWatches != nil {
+        if displayOnly || retained != nil {
             guard !observations.isEmpty else { throw TrackerHistoryError.invalidObservation }
             guard Set(observations.map(\.recordID)).count == observations.count else {
                 throw TraktHistoryDiagnostics.incomplete("watches", "duplicate-record")
             }
             try await validateScope()
             if let cache, let cacheScope, let generation {
-                try await cache.rememberDisplay(observations, scope: cacheScope, connection: connectionID, admission: admission,
-                                                activity: before, generation: generation, reusedWatches: reusedWatches != nil)
-            }
-            let watches = reusedWatches?.count ?? TraktHistoryGroup.allCases.filter { !$0.playback }.reduce(0) {
-                $0 + (entries[$1]?.observations.count ?? 0)
+                try await cache.rememberDisplay(
+                    observations, watchCount: watches, scope: cacheScope, connection: connectionID,
+                    admission: admission, activity: before, generation: generation, reusedWatches: retained != nil
+                )
             }
             LibraryDiagnosticJournal.shared.recordHistory(.traktDisplayOnly(watches: watches, pauses: observations.count - watches))
-            report(reusedWatches == nil ? .partial : .refreshedPauses)
+            if retained == nil { report(.partial) }
+            else { report(updates.keys.allSatisfy(\.playback) ? .refreshedPauses : .refreshedTitles) }
             return .partialTrakt(connectionID: connectionID, observations: observations)
         }
         let snapshot = try TrackerHistorySnapshot(

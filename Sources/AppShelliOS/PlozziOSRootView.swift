@@ -1413,13 +1413,15 @@ struct PlozziOSTabShell: View {
             accounts: appModel.upcomingAccounts,
             requestIdentity: appModel.seerService.requestIdentity,
             connectionRevision: appModel.seerService.connectionRevision,
-            language: locale.identifier, regionCode: Locale.current.region?.identifier
+            language: locale.identifier, regionCode: Locale.current.region?.identifier,
+            observesHistoryInPlace: true
         )
     }
 
     private func refreshUpcoming() async {
         let scope = upcomingScopeKey
         let accounts = appModel.upcomingAccounts
+        let historyScopes = accounts.map { $0.provider.trackerWatchHistory?.exportScope }
         let saved = appModel.resolvedUniversalWatchlistItems(candidates: [])
         let aliases = appModel.mediaAliasLedger.activeSnapshot
         let region = Locale.current.region?.identifier
@@ -1433,6 +1435,7 @@ struct PlozziOSTabShell: View {
         )
         let isCurrent: @MainActor @Sendable () -> Bool = {
             appModel.isLiveTVProfileAuthorized && upcomingScopeKey == scope
+                && accounts.map { $0.provider.trackerWatchHistory?.exportScope } == historyScopes
         }
         await sharedHomeViewModel.upcoming.refresh(
             scope: scope, namespace: appModel.profiles.activeNamespace,

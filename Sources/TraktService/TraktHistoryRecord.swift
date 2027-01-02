@@ -371,6 +371,10 @@ struct TraktHistoryActivity: Codable, Equatable, Sendable {
         movies == other.movies && episodes == other.episodes
     }
 
+    func sameWatches(as other: Self) -> Bool {
+        movies.watchedAt == other.movies.watchedAt && episodes.watchedAt == other.episodes.watchedAt
+    }
+
     func validate() throws {
         guard [all, movies.watchedAt, movies.pausedAt, episodes.watchedAt, episodes.pausedAt]
             .allSatisfy({ TraktClient.parseTimestamp($0) != nil }) else {

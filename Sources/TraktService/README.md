@@ -64,13 +64,18 @@ separately, never replace a complete read with them, and require a
 complete snapshot for sync, unwatch and remote pause removal.
 
 For 15 minutes, even across relaunches, automatic Home reads can reuse
-display-only watches for the same activation after checking both live
-watch activity stamps. A pause change reloads playback, not the watch
-pages. Explicit Retry, a new grant and the first and final
+display-only observations for the same activation after checking live
+activity. A pause change fetches only the affected playback category
+and saves pauses separately from watches. Read the files together only
+when their original save time and watch stamps agree. When watches
+change, compare title summaries and replace changed titles, falling
+back to a wider read when the delta can't be established. Recheck
+activity after fetching changes. The result remains display-only.
+Explicit Retry, a new grant and the first and final
 post-write checks bypass this reuse. Intermediate post-write checks
 refresh pauses even if activity is delayed. If a pause disappears,
 read watches in the same check so a completion isn't missed. Playback
-updates do not extend the watch deadline.
+and title updates do not extend the watch deadline.
 
 Trakt stores dropped shows in `/users/hidden/dropped`, not the watchlist.
 

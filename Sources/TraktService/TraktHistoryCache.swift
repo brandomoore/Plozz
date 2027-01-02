@@ -9,6 +9,14 @@ enum TraktHistoryGroup: String, CaseIterable, Codable, Sendable {
     var movies: Bool { self == .movieWatches || self == .moviePauses }
     var type: String { movies ? "movie" : "episode" }
 
+    init(_ observation: TrackerHistoryObservation) {
+        if case .watched = observation.fact {
+            self = observation.kind == .movie ? .movieWatches : .episodeWatches
+        } else {
+            self = observation.kind == .movie ? .moviePauses : .episodePauses
+        }
+    }
+
     func stamp(_ activity: TraktHistoryActivity) -> String {
         let media = movies ? activity.movies : activity.episodes
         return playback ? media.pausedAt : media.watchedAt
@@ -64,7 +72,7 @@ actor TraktHistoryCache {
         let expires: ContinuousClock.Instant
     }
     private struct DisplayRevision: Codable {
-        let activity: TraktHistoryActivity
+        let stamps: TraktHistoryActivity
         let savedAt: Date
     }
     private static let displayLifetime: TimeInterval = 15 * 60
@@ -119,9 +127,13 @@ actor TraktHistoryCache {
         return complete.snapshot
     }
 
-    private func baseline(_ scope: String, admission: String?) -> TrackerHistoryBaseline? {
-        TrackerHistoryBaseline(directory: directory?.appendingPathComponent(scope).appendingPathComponent("display"),
-                               tracker: "trakt", namespace: nil, grant: scope, admission: admission)
+    private func baselines(_ scope: String, admission: String?) -> (watches: TrackerHistoryBaseline, pauses: TrackerHistoryBaseline)? {
+        let folder = directory?.appendingPathComponent(scope).appendingPathComponent("display")
+        guard let watches = TrackerHistoryBaseline(directory: folder, tracker: "trakt", namespace: "watches",
+                                                  grant: scope, admission: admission),
+              let pauses = TrackerHistoryBaseline(directory: folder, tracker: "trakt", namespace: "pauses",
+                                                 grant: scope, admission: admission) else { return nil }
+        return (watches, pauses)
     }
 
     private func removeDisplay(_ scope: String) {
@@ -132,30 +144,32 @@ actor TraktHistoryCache {
     }
 
     func displayObservations(
-        scope: String, connection: String, admission: String?, activity: TraktHistoryActivity, generation: UInt64
-    ) async throws -> (observations: [TrackerHistoryObservation], pausesCurrent: Bool)? {
+        scope: String, connection: String, admission: String?, generation: UInt64
+    ) async throws -> (observations: [TrackerHistoryObservation], activity: TraktHistoryActivity)? {
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
         guard memoryScope == scope else { throw TrackerHistoryError.scopeChanged }
-        if display == nil, let baseline = baseline(scope, admission: admission) {
-            let saved = await baseline.load(DisplayRevision.self)
+        if display == nil, let baselines = baselines(scope, admission: admission) {
+            async let watchRead = baselines.watches.load(DisplayRevision.self)
+            async let pauseRead = baselines.pauses.load(DisplayRevision.self)
+            let (watches, pauses) = await (watchRead, pauseRead)
             try Task.checkCancellation()
             guard generation == self.generation, memoryScope == scope else { throw TrackerHistoryError.stalePreview }
-            if display == nil, let saved, !saved.observations.isEmpty {
-                let age = now().timeIntervalSince(saved.activity.savedAt)
+            if display == nil, let watches, let pauses, watches.activity.savedAt == pauses.activity.savedAt,
+               watches.activity.stamps.sameWatches(as: pauses.activity.stamps),
+               !watches.observations.isEmpty || !pauses.observations.isEmpty {
+                let age = now().timeIntervalSince(watches.activity.savedAt)
                 guard (0..<Self.displayLifetime).contains(age) else { return nil }
-                display = Display(connection: connection, admission: admission, activity: saved.activity.activity,
-                                  observations: saved.observations, savedAt: saved.activity.savedAt,
+                display = Display(connection: connection, admission: admission, activity: pauses.activity.stamps,
+                                  observations: watches.observations + pauses.observations, savedAt: watches.activity.savedAt,
                                   expires: .now + .seconds(Self.displayLifetime - age))
             }
         }
-        guard let display, display.connection == connection, display.admission == admission, display.expires > .now,
-              display.activity.movies.watchedAt == activity.movies.watchedAt,
-              display.activity.episodes.watchedAt == activity.episodes.watchedAt else { return nil }
-        return (display.observations, display.activity.sameHistory(as: activity))
+        guard let display, display.connection == connection, display.admission == admission, display.expires > .now else { return nil }
+        return (display.observations, display.activity)
     }
 
     func rememberDisplay(
-        _ observations: [TrackerHistoryObservation], scope: String, connection: String, admission: String?,
+        _ observations: [TrackerHistoryObservation], watchCount: Int, scope: String, connection: String, admission: String?,
         activity: TraktHistoryActivity, generation: UInt64, reusedWatches: Bool
     ) throws {
         guard generation == self.generation else { throw TrackerHistoryError.stalePreview }
@@ -168,9 +182,15 @@ actor TraktHistoryCache {
         let savedAt = previous?.savedAt ?? now()
         display = Display(connection: connection, admission: admission, activity: activity, observations: observations,
                           savedAt: savedAt, expires: previous?.expires ?? .now + .seconds(Self.displayLifetime))
-        if let baseline = baseline(scope, admission: admission) {
-            removeDisplay(scope)
-            baseline.save(DisplayRevision(activity: activity, savedAt: savedAt), observations: observations)
+        if let baselines = baselines(scope, admission: admission) {
+            let revision = DisplayRevision(stamps: activity, savedAt: savedAt)
+            if previous?.activity.sameWatches(as: activity) != true {
+                removeDisplay(scope)
+                baselines.watches.save(revision, observations: Array(observations.prefix(watchCount)))
+            } else {
+                baselines.pauses.remove()
+            }
+            baselines.pauses.save(revision, observations: Array(observations.dropFirst(watchCount)))
         }
     }
 

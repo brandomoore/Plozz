@@ -58,8 +58,10 @@ With tracker-only history, pause a title found in two libraries or on two
 servers. Refresh with one source slow. Verified cards can appear early;
 an older card shouldn't jump ahead of a newer one still loading.
 Check the final order, one card for the shared item, and the
-saved position after relaunch. Switch profiles and check it disappears
-for a viewer with no history.
+saved position after relaunch. On iPhone, iPad or Apple TV, change the
+pause on a visible card from another client and refresh. The progress
+bar should move before a slow library finishes loading. Switch profiles
+and check the card disappears for a viewer with no history.
 
 ## Gotchas
 

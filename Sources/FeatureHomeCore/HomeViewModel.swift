@@ -508,7 +508,18 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isInvalidated else { return }
-                let retained = self.state.value
+                let sameViewer = self.historyVersion.authority == trackerWatchHistory.authorityRevision
+                var retained = self.state.value
+                if sameViewer, self.hasReceivedLiveContent, !self.isShowingTrackerPreview,
+                   let cards = retained?.continueWatching, !cards.isEmpty {
+                    let updated = cards.map { card in
+                        let projected = trackerWatchHistory.project(card)
+                        guard let date = projected.lastPlayedAt, date >= (card.lastPlayedAt ?? .distantPast),
+                              (projected.resumePosition ?? 0) > 0, self.policy.keeps(projected) else { return card }
+                        return projected
+                    }
+                    retained?.continueWatching = HomeAggregator.sortedByRecency(updated)
+                }
                 let needsReload = self.loadPendingHistoryChange || self.isLoading || self.hasCompletedHomeLoad
                     || self.isShowingCachedSnapshot || retained != nil
                 self.cancelPendingLoad()
@@ -519,8 +530,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 self.mutationsDuringLoad = []
                 self.historyVersion = (trackerWatchHistory.authorityRevision, trackerWatchHistory.revision)
                 self.state = retained.map { .loaded($0) } ?? .idle
-                self.upcoming.invalidate()
-                self.upcoming.refreshRevision += 1
+                self.upcoming.historyDidChange(sameViewer: sameViewer)
                 self.detailResumeByAccount = [:]
                 self.lastSourceHistory = [:]
                 self.liveHistoryPreviews = [:]

@@ -3,6 +3,28 @@ import XCTest
 
 @MainActor
 final class TrackerWatchHistoryTests: XCTestCase {
+    func testRefreshingTraktProgressReindexesChangedTargetsAndKeepsPriorReadersIsolated() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let first = MediaItem(id: "a", title: "A", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "12"])
+        let second = MediaItem(id: "b", title: "B", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "13"])
+        func update(_ id: String, percent: Double) throws -> TrackerWatchHistory.Index {
+            let pause = try TrackerHistoryObservation(recordID: "resume/1", kind: .movie,
+                identities: [.external(source: "tmdb", value: id)], fact: .pausedProgress(percent, at: .now))
+            let index = TrackerWatchHistory.Index(
+                reads: [.partialTrakt(connectionID: "viewer", observations: [pause])], reusing: history
+            )
+            history.install(index)
+            return index
+        }
+        let original = try update("12", percent: 20)
+        _ = try update("12", percent: 60)
+        XCTAssertEqual(original.project(first).resumePosition, 200)
+        XCTAssertEqual(history.project(first).resumePosition, 600)
+        _ = try update("13", percent: 80)
+        XCTAssertNil(history.project(first).resumePosition)
+        XCTAssertEqual(history.project(second).resumePosition, 800)
+    }
+
     func testDismissalTargetsOnlyTraktPauseAndHidesSuccessorUntilNewPlayback() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let key = UUID().uuidString

@@ -26,11 +26,12 @@ final class TraktHistorySnapshotTests: XCTestCase {
         ]
     }
 
-    private func activity(_ stamp: String? = nil, movieWatch: String? = nil, moviePause: String? = nil) -> String {
+    private func activity(_ stamp: String? = nil, movieWatch: String? = nil, moviePause: String? = nil,
+                          episodeWatch: String? = nil) -> String {
         let stamp = stamp ?? date
         return """
         {"all":"\(stamp)","movies":{"watched_at":"\(movieWatch ?? stamp)","paused_at":"\(moviePause ?? stamp)"},
-         "episodes":{"watched_at":"\(stamp)","paused_at":"\(stamp)"}}
+         "episodes":{"watched_at":"\(episodeWatch ?? stamp)","paused_at":"\(stamp)"}}
         """
     }
 
@@ -584,7 +585,7 @@ final class TraktHistorySnapshotTests: XCTestCase {
         let moved = "2026-10-25T12:00:00Z"
         let paused = RecordingHTTPClient()
         paused.stub(pathSuffix: "/sync/last_activities", json: activity(moviePause: moved))
-        paused.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
+        paused.stub(pathSuffix: "/sync/playback/movies", json: "[]", headers: headers())
         let cleared = try await TraktClient(config: .init(clientID: "fixture"), http: paused).readHistory(
             accessToken: "fixture", connectionID: "test", cache: cache, cacheScope: "grant",
             policy: .automatic, validateScope: {}
@@ -594,8 +595,8 @@ final class TraktHistorySnapshotTests: XCTestCase {
         let pauses = try lastRead()
         XCTAssertEqual(pauses["mode"] as? String, "refreshedPauses")
         XCTAssertEqual(pauses["watchGroupsRead"] as? Int, 0)
-        XCTAssertEqual(pauses["pauseGroupsRead"] as? Int, 2)
-        XCTAssertEqual(paused.sentPaths, ["/sync/last_activities", "/sync/playback", "/sync/last_activities"])
+        XCTAssertEqual(pauses["pauseGroupsRead"] as? Int, 1)
+        XCTAssertEqual(paused.sentPaths, ["/sync/last_activities", "/sync/playback/movies", "/sync/last_activities"])
 
         let updated = RecordingHTTPClient()
         updated.stub(pathSuffix: "/sync/last_activities", json: activity(movieWatch: moved))
@@ -948,7 +949,7 @@ final class TraktHistorySnapshotTests: XCTestCase {
         XCTAssertEqual(initial.observations.map(\.recordID), ["resume/1"])
         let cleared = RecordingHTTPClient()
         cleared.stub(pathSuffix: "/sync/last_activities", json: activity(moviePause: "2026-10-25T12:00:00Z"))
-        cleared.stub(pathSuffix: "/sync/playback", json: "[]", headers: headers())
+        cleared.stub(pathSuffix: "/sync/playback/movies", json: "[]", headers: headers())
         do {
             _ = try await read(cleared)
             XCTFail("There are no remaining usable observations")
@@ -1121,6 +1122,59 @@ final class TraktHistorySnapshotTests: XCTestCase {
                 catch { XCTAssertEqual(error as? TrackerHistoryError, .incompleteSnapshot) }
             }
         }
+    }
+
+    func testPartialRelaunchRefreshesOnlyChangedShowAndCannotPromoteTheResult() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let start = Date()
+        func read(_ http: RecordingHTTPClient, age: TimeInterval) async throws -> TrackerWatchHistory.Read {
+            try await TraktClient(config: .init(clientID: "fixture"), http: http).readHistory(
+                accessToken: "fixture", connectionID: "viewer",
+                cache: .init(directory: directory, now: { start.addingTimeInterval(age) }), cacheScope: "grant",
+                policy: .automatic, admission: "activated", validateScope: {}
+            )
+        }
+        func episode(_ id: Int, _ show: Int) -> String {
+            watch(id, media: #""type":"episode","episode":{"season":1,"number":2,"ids":{"trakt":42}},"show":{"ids":{"trakt":\#(show)}}"#)
+        }
+        let invalid = watch(5, media: #""type":"unknown""#)
+        let pause = #"{"id":7,"progress":30,"paused_at":"\#(date)","type":"movie","movie":{"ids":{"tmdb":77}}}"#
+        let seed = http(history: "[\(episode(1, 10)),\(episode(2, 20)),\(episode(3, 30)),\(invalid)]",
+                        historyCount: 4, resume: "[\(pause)]", resumeCount: 1)
+        let initial = try await read(seed, age: 0)
+        XCTAssertNil(initial.snapshot)
+        let newer = "2026-10-25T12:00:00Z"
+        let changed = activity(episodeWatch: newer)
+        let summary = """
+        [{"show":{"ids":{"trakt":10}},"plays":1,"last_updated_at":"2026-10-01T12:00:00Z"},
+         {"show":{"ids":{"trakt":20}},"plays":1,"last_updated_at":"\(newer)"}]
+        """
+        for stable in [false, true] {
+            let transport = RecordingHTTPClient()
+            transport.stub(pathSuffix: "/sync/last_activities", json: changed)
+            if !stable { transport.stub(pathSuffix: "/sync/last_activities", json: activity()) }
+            transport.stub(pathSuffix: "/users/me/watched/shows", json: summary)
+            transport.stub(pathSuffix: "/users/me/history/shows/20", json: "[\(episode(4, 20))]", headers: headers(count: 1))
+            do {
+                let result = try await read(transport, age: 898)
+                XCTAssertTrue(stable)
+                XCTAssertNil(result.snapshot)
+                XCTAssertEqual(Set(result.observations.map(\.recordID)), ["watched/1", "watched/4", "resume/7"])
+            } catch TrackerHistoryError.incompleteSnapshot {
+                XCTAssertFalse(stable)
+            }
+            XCTAssertEqual(transport.sentPaths, ["/sync/last_activities", "/users/me/watched/shows",
+                                                  "/users/me/history/shows/20", "/sync/last_activities"])
+        }
+        let repeatRead = RecordingHTTPClient()
+        repeatRead.stub(pathSuffix: "/sync/last_activities", json: changed)
+        let reopened = try await read(repeatRead, age: 899)
+        XCTAssertNil(reopened.snapshot)
+        XCTAssertEqual(reopened.observations.map(\.recordID), ["watched/1", "watched/4", "resume/7"])
+        XCTAssertEqual(repeatRead.sentPaths, ["/sync/last_activities"])
+        let expired = try await read(http(), age: 900)
+        XCTAssertNotNil(expired.snapshot)
     }
 
     func testNewEpisodeInAnotherShowDoesNotPageThroughUnchangedEpisodeHistory() async throws {

@@ -240,6 +240,16 @@ public final class UpcomingFeedModel {
         cancelRefresh()
     }
 
+    package func historyDidChange(sameViewer: Bool) {
+        if sameViewer {
+            cancelRefresh()
+            isLoading = true
+        } else {
+            invalidate()
+        }
+        refreshRevision += 1
+    }
+
     public func invalidate() {
         cancelRefresh()
         lastHistoryPlan = nil
