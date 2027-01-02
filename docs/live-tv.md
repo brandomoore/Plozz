@@ -13,6 +13,11 @@ current authorization, enrollment and suppression again before saving. A
 viewer may have removed, disabled or renamed the source during the request.
 Never replace an unreadable source document with an empty one.
 
+An explicit `false` suppression record means the profile enrolled the
+account. No record means no decision. Use that distinction for automatic
+mobile tab visibility and restoring tuners in Settings. A synced server
+descriptor alone neither enrolls a tuner nor grants access.
+
 A visible row is not permission to tune. Recheck the profile, source approval
 and effective server user after asynchronous work. Release any stream opened
 under an authorization that no longer applies.

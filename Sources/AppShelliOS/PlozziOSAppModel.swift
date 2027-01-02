@@ -907,6 +907,7 @@ final class PlozziOSAppModel {
         accountsProviders.onActiveAccountsChanged = { [weak self] _, _ in
             self?.plexHomeUsers.activeAccountsDidChange()
             self?.refreshOfflineProviders()
+            self?.refreshLiveTVNavigation()
             self?.restoreHomeLayout()
         }
         accountsProviders.credentialRevision = { [weak self] account in
@@ -1938,6 +1939,24 @@ final class PlozziOSAppModel {
         }
         refreshActiveProfileConfiguration(deferPlexIdentity: onboarding != nil && lock?.matchesPlexPIN != true)
         onboarding?.onActivated()
+    }
+
+    func refreshLiveTVNavigation() {
+        let navigation = settings.navigation
+        let choices = accountsProviders.liveTVServerChoices
+        guard !choices.isEmpty, settings.namespace == profiles.activeNamespace else {
+            navigation.hasEnrolledLiveTVServer = false
+            return
+        }
+        do {
+            let enrolled = try LiveTVServerEnrollmentSuppressionStore(
+                profileID: profiles.activeProfileID, namespace: profiles.activeNamespace
+            ).enrolledAccountIDs()
+            navigation.hasEnrolledLiveTVServer = choices.contains { enrolled.contains($0.id) }
+        } catch {
+            navigation.hasEnrolledLiveTVServer = false
+            PlozzLog.app.error("Live TV enrollment could not be read for navigation")
+        }
     }
 
     private func restoreHomeLayout() {

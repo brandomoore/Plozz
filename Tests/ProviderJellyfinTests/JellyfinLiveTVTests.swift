@@ -368,6 +368,42 @@ final class JellyfinLiveTVTests: XCTestCase {
         await lease.close()
     }
 
+    func testJellyfinLiveHTTPTranscodeUsesTheOpenedChannelNotTheUpstreamContainer() async throws {
+        let id = "00112233445566778899aabbccddeeff"
+        let http = LiveTVFixtureHTTP([
+            "/Items/\(id)/PlaybackInfo": [.init(json: opening)],
+            "/LiveStreams/Open": [.init(json: """
+            {"MediaSource":{"Id":"source-fixture","LiveStreamId":"live-fixture","Container":"hls",
+             "TranscodingUrl":"/videos/00112233-4455-6677-8899-aabbccddeeff/stream?ApiKey=wire&LiveStreamId=live-fixture&PlaySessionId=play-fixture",
+             "TranscodingSubProtocol":"http"}}
+            """)]
+        ])
+        let lease = try await provider(http).openLiveTVChannel(id: id)
+        await lease.close()
+        guard case .authenticatedHTTP(let locator) = lease.playbackSource else {
+            return XCTFail("Expected an authenticated stream")
+        }
+        XCTAssertEqual(locator.formatHint.container, "ts")
+        XCTAssertFalse(locator.deliveryMode.isManifest)
+        XCTAssertEqual(locator.resource.queryItems.map(\.name), ["LiveStreamId"])
+        let requests = await http.requests
+        XCTAssertEqual(requests.filter { $0.path == "/LiveStreams/Close" }.count, 1)
+    }
+
+    func testLiveHTTPTranscodeCannotSelectAnotherChannel() async throws {
+        let http = playbackHTTP(openResponse: """
+        {"MediaSource":{"Id":"source-fixture","LiveStreamId":"live-fixture",
+         "TranscodingUrl":"/videos/456/stream","TranscodingSubProtocol":"http"}}
+        """)
+        do {
+            let lease = try await provider(http).openLiveTVChannel(id: channelID)
+            await lease.close()
+            XCTFail("Expected the wrong channel to be rejected")
+        } catch {
+            XCTAssertEqual(error as? ServerLiveTVError, .unsupportedPlaybackMode)
+        }
+    }
+
     func testAlreadyOpenedSourceDoesNotTuneAgain() async throws {
         let http = LiveTVFixtureHTTP([
             "/Items/123/PlaybackInfo": [.init(json: """

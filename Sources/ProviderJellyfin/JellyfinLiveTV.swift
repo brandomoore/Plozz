@@ -17,7 +17,7 @@ extension JellyfinProvider: ServerLiveTVProviding {
                 return .init(.init(status: .notConfigured))
             }
             if let users = info.EnabledUsers, !users.contains(where: {
-                Self.liveTVUserIdentity($0) == Self.liveTVUserIdentity(session.userID)
+                Self.liveTVIdentity($0) == Self.liveTVIdentity(session.userID)
             }) {
                 return .init(.init(status: .permissionDenied))
             }
@@ -74,7 +74,7 @@ extension JellyfinProvider: ServerLiveTVProviding {
         }
     }
 
-    private static func liveTVUserIdentity(_ value: String) -> String {
+    private static func liveTVIdentity(_ value: String) -> String {
         let compact = value.replacingOccurrences(of: "-", with: "").lowercased()
         guard compact.utf8.count == 32, compact.utf8.allSatisfy({
             (48...57).contains($0) || (97...102).contains($0)
@@ -327,12 +327,20 @@ extension JellyfinProvider: ServerLiveTVProviding {
             resource = try liveTVTranscodingResource(
                 path, liveStreamID: liveStreamID, playSessionID: playSessionID
             )
-            guard source.TranscodingSubProtocol?.lowercased() == "hls"
-                    || resource.path.lowercased().hasSuffix(".m3u8") else {
-                throw ServerLiveTVError.unsupportedPlaybackMode
+            let transport = source.TranscodingSubProtocol?.lowercased()
+            if transport == "hls" || resource.path.lowercased().hasSuffix(".m3u8") {
+                delivery = .hls
+                container = "m3u8"
+            } else {
+                // Jellyfin's live HTTP endpoint emits MPEG-TS even for an upstream HLS tuner.
+                let path = resource.path.split(separator: "/").suffix(3)
+                guard kind == .jellyfin, transport == "http", path.count == 3,
+                      path.first?.lowercased() == "videos", path.last == "stream",
+                      Self.liveTVIdentity(String(path[path.startIndex + 1])) == Self.liveTVIdentity(itemID)
+                else { throw ServerLiveTVError.unsupportedPlaybackMode }
+                delivery = .directFile
+                container = "ts"
             }
-            delivery = .hls
-            container = "m3u8"
         } else {
             if manifestContainer { throw ServerLiveTVError.unsupportedPlaybackMode }
             throw ServerLiveTVError.noCompatibleStream

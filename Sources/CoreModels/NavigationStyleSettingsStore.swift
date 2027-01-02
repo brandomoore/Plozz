@@ -72,6 +72,7 @@ public final class NavigationStyleSettingsModel {
     public var automaticallyHiddenKeys: Set<String> = []
     public var hasWatchlistItems = false
     public var hasWatchlistTitles = false
+    package var hasEnrolledLiveTVServer = false
     public private(set) var contentLibraries: [AggregatedLibrary]
     public private(set) var discoveredAccountIDs: Set<String>
     public private(set) var offlineAccountIDs: Set<String> = []
@@ -96,6 +97,7 @@ public final class NavigationStyleSettingsModel {
     package func retainAvailability(from previous: NavigationStyleSettingsModel) {
         hasWatchlistItems = previous.hasWatchlistItems
         hasWatchlistTitles = previous.hasWatchlistTitles
+        hasEnrolledLiveTVServer = previous.hasEnrolledLiveTVServer
         automaticallyHiddenKeys = previous.automaticallyHiddenKeys
     }
 
@@ -105,6 +107,7 @@ public final class NavigationStyleSettingsModel {
 
     private func resolvedHiddenKeys(_ additional: Set<String>) -> Set<String> {
         var hidden = automaticallyHiddenKeys.union(additional)
+        if hasEnrolledLiveTVServer { hidden.remove(NavigationLibraryLayout.liveTVKey) }
         hidden.remove(NavigationLibraryLayout.discoverKey)
         return hidden
     }

@@ -23,9 +23,15 @@ or in **Settings → Sources → Add Source** for an M3U playlist or Xtream
 account. XMLTV supplies guide listings, not playable channels.
 
 With [iCloud Sync](sync-and-recovery.md) on, eligible sources and channel
-preferences follow the same profile across device types. A server may
-still need sign-in. Syncing automatically generated schedules is a separate
-device preference in **Settings → Sync & Transfer**.
+preferences follow the same profile across device types. Once a Plex,
+Jellyfin or Emby sign-in and its Live TV selection arrive, open **Live TV**
+to load channels and listings from the server. You don't need to add a
+playlist. On iPhone and iPad, the tab appears unless you hid it in
+[App navigation](navigation.md#app-navigation).
+
+The server must be reachable and allow that user to watch Live TV.
+An expired or unshared sign-in still needs reconnecting. Syncing automatically
+generated schedules is a separate choice in **Settings → Sync & Transfer**.
 
 ### Plozz Channels
 

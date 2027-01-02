@@ -135,9 +135,6 @@ struct LiveTVSourcesRuntimeHost<Content: View>: View {
         .task {
             guard runtime == nil else { return }
             let expectedLock = profiles.activeProfile.effectiveLockRevision
-            let enrollmentSuppression = LiveTVServerEnrollmentSuppressionStore(
-                profileID: profileID, namespace: namespace
-            )
             let instance = LiveTVSourcesRuntime(
                 profileID: profileID,
                 store: LiveTVSourceStorage.approvalAwareStore(profileID: profileID, namespace: namespace),
@@ -162,8 +159,7 @@ struct LiveTVSourcesRuntimeHost<Content: View>: View {
                 },
                 accountAuthorizationID: { [accounts] in accounts.liveTVAuthorizationID },
                 serverProviderResolver: { [accounts] id in accounts.liveTVProviderResolver()(id) },
-                serverChoices: { [accounts] in accounts.liveTVServerChoices },
-                suppressedAccountIDs: { try enrollmentSuppression.suppressedAccountIDs() }
+                serverChoices: { [accounts] in accounts.liveTVServerChoices }
             )
             if isPresented, scenePhase == .active { instance.activate() }
             runtime = instance

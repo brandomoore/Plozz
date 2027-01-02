@@ -40,6 +40,10 @@ public final class LiveTVServerEnrollmentSuppressionStore: @unchecked Sendable {
         Set(try records().filter(\.value).keys)
     }
 
+    package func enrolledAccountIDs() throws -> Set<String> {
+        Set(try records().compactMap { $0.value ? nil : $0.key })
+    }
+
     public func wasAppliedFromSync(accountID: String) throws -> Bool {
         Self.lock.lock()
         defer { Self.lock.unlock() }

@@ -126,6 +126,9 @@ public final class LiveTVSourceApprovalStore: @unchecked Sendable {
     fileprivate let defaults: UserDefaults
     fileprivate let profileID: String
     fileprivate let namespace: String?
+    package var serverEnrollment: LiveTVServerEnrollmentSuppressionStore {
+        .init(defaults: defaults, profileID: profileID, namespace: namespace)
+    }
     private let key: String
     private static let lock = NSLock()
 
@@ -297,9 +300,7 @@ public final class LiveTVApprovalAwareSourcesStore: LiveTVPortableSourcesStoring
     public init(underlying: any LiveTVSourcesStoring, approvals: LiveTVSourceApprovalStore) {
         self.underlying = underlying
         self.approvals = approvals
-        suppression = LiveTVServerEnrollmentSuppressionStore(
-            defaults: approvals.defaults, profileID: approvals.profileID, namespace: approvals.namespace
-        )
+        suppression = approvals.serverEnrollment
     }
 
     public func load() throws -> LiveTVSourcesConfiguration {

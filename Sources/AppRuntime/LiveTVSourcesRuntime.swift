@@ -32,8 +32,7 @@ public final class LiveTVSourcesRuntime {
         context: @escaping @MainActor () -> LiveTVSourceApprovalContext?,
         accountAuthorizationID: @escaping @MainActor () -> String,
         serverProviderResolver: @escaping LiveTVServerProviderResolver = { _ in nil },
-        serverChoices: @escaping @MainActor () -> [LiveTVServerChoice] = { [] },
-        suppressedAccountIDs: @escaping @MainActor () throws -> Set<String> = { [] }
+        serverChoices: @escaping @MainActor () -> [LiveTVServerChoice] = { [] }
     ) {
         self.store = store
         let admission = LiveTVSourcesRuntimeAdmission(
@@ -42,6 +41,7 @@ public final class LiveTVSourcesRuntime {
         )
         self.admission = admission
         let enrollment = LiveTVServerEnrollmentCoordinator()
+        let decisions = approvals.serverEnrollment
         self.enrollment = enrollment
         let catalog = LiveTVSourcesCatalog(
             profileID: profileID, cache: cache, loader: loader,
@@ -55,16 +55,19 @@ public final class LiveTVSourcesRuntime {
                 guard admission.isCurrent else { return .accountUnavailable }
                 do {
                     let configured = Set(try store.load().servers.map(\.accountID))
-                    let choices = serverChoices().filter { $0.kind == .iptv && !configured.contains($0.id) }
+                    let missing = serverChoices().filter { !configured.contains($0.id) }
+                    guard !missing.isEmpty else { return nil }
+                    let enrolled = try decisions.enrolledAccountIDs()
+                    let choices = missing.filter { $0.kind == .iptv || enrolled.contains($0.id) }
                     guard !choices.isEmpty else { return nil }
                     await enrollment.refresh(
                         choices: choices, resolver: serverProviderResolver, store: store,
-                        suppressedAccountIDs: suppressedAccountIDs,
+                        suppressedAccountIDs: { try decisions.suppressedAccountIDs() },
                         isAuthorized: { admission.isCurrent }, diagnosticProfileID: profileID
                     )
                     return enrollment.statuses.compactMap(\.failure).first
                 } catch {
-                    PlozzLog.app.error("IPTV sources could not be prepared for Settings")
+                    PlozzLog.app.error("Live TV sources could not be prepared for Settings")
                     return .configurationNotSaved
                 }
             }

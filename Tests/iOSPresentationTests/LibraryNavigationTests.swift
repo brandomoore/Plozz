@@ -479,6 +479,30 @@ final class LibraryNavigationTests: XCTestCase {
         await fixture.resumeAll()
     }
 
+    func testRestoredTunerRevealsLiveTVOnlyForActiveMembershipAndRespectsHide() throws {
+        let app = try makeApp()
+        let profile = app.profiles.activeProfileID
+        let enrollment = LiveTVServerEnrollmentSuppressionStore(profileID: profile, namespace: app.profiles.activeNamespace)
+        defer {
+            for key in UserDefaults.standard.dictionaryRepresentation().keys where key.contains(profile) {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        let original = app.settings.navigation.libraryLayout
+        func hasTab() -> Bool { PlozziOSTabShell.configuredDestinations(appModel: app).contains(.liveTV) }
+        app.profiles.setActiveAccountIDs(["plex"], for: profile)
+        try enrollment.setSuppressed(false, accountID: "jellyfin", fromSync: true)
+        app.accountsProviders.reloadAccounts()
+        XCTAssertFalse(hasTab())
+        app.profiles.setActiveAccountIDs(["plex", "jellyfin"], for: profile)
+        app.accountsProviders.reloadAccounts()
+        XCTAssertTrue(hasTab())
+        XCTAssertEqual(app.settings.navigation.libraryLayout, original)
+        app.settings.navigation.showsLiveTV = false
+        app.accountsProviders.reloadAccounts()
+        XCTAssertFalse(hasTab())
+    }
+
     func testSuccessfulLiveTVSetupRevealsTabOnlyForCurrentProfile() throws {
         let app = try makeApp()
         let originalProfile = app.profiles.activeProfileID

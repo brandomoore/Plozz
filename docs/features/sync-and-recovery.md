@@ -66,10 +66,16 @@ second profile's color and both display sizes should stay unchanged.
 Restore the original color from the second device and check that it
 returns automatically on the first. Restore both display sizes.
 
-With an eligible [Live TV](live-tv.md) source on Apple TV, check that the
-same profile on iPad receives the source without manual transfer. Favorite
-a channel on iPad and check the TV guide updates. Check another profile
-doesn't inherit the favorite, then undo it and remove the test source.
+On Apple TV, open [Live TV](live-tv.md) with a Plex, Jellyfin or Emby
+account that has channels and current listings. Allow sign-in sync. On
+iPhone or iPad with the same profile, open Live TV without adding the
+server, signing in again or transferring setup. Match the channels and
+current listings, then tune one and check for moving video. A server name
+alone isn't a pass. A profile without that source must not get its channels.
+
+Favorite a channel on mobile and check the TV guide updates. Undo the
+favorite and verify its removal on TV. Check that a deliberately hidden
+mobile tab stays hidden and a removed source stays out of the guide.
 
 For navigation, use two devices of the same family and one of another.
 Move, rename and hide a shortcut. On Apple TV, also change the navigation

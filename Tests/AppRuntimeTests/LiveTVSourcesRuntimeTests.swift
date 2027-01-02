@@ -172,6 +172,28 @@ final class LiveTVSourcesRuntimeTests: XCTestCase {
         XCTAssertEqual(refreshes, 3)
     }
 
+    func testSettingsRestoresOnlyPreviouslyEnrolledTunersForTheActiveViewer() async throws {
+        for kind in [LiveTVSource.jellyfin, .emby, .plex] {
+            let fixture = try SourcesRuntimeFixture()
+            defer { fixture.removeOwnedFiles() }
+            try fixture.store.save(.empty)
+            try fixture.enrollment.setSuppressed(false, accountID: "tuner", fromSync: true)
+            try fixture.enrollment.setSuppressed(true, accountID: "removed", fromSync: true)
+            fixture.choices = ["removed", "library"].map { .init(id: $0, name: $0, userName: "Viewer", kind: kind) }
+            let runtime = fixture.runtime()
+            await runtime.restore()
+            XCTAssertTrue(try fixture.store.load().servers.isEmpty)
+
+            fixture.choices.append(.init(id: "tuner", name: "Tuner", userName: "Viewer", kind: kind))
+            fixture.accountIdentity = "restored"
+            await runtime.restore()
+            await runtime.restore()
+            XCTAssertEqual(try fixture.store.load().servers.map(\.id), [LiveTVServerEnrollmentCoordinator.sourceID(accountID: "tuner")])
+            let checks = await fixture.provider.checks
+            XCTAssertEqual(checks, 1)
+        }
+    }
+
     func testSettingsRegistersIPTVWithoutFirstOpeningLiveTVOrRefreshingTheGuide() async throws {
         let fixture = try SourcesRuntimeFixture()
         defer { fixture.removeOwnedFiles() }
@@ -242,12 +264,12 @@ final class LiveTVSourcesRuntimeTests: XCTestCase {
         let fixture = try SourcesRuntimeFixture()
         defer { fixture.removeOwnedFiles() }
         try fixture.addIPTVChoice()
-        fixture.suppressed = ["iptv"]
+        try fixture.enrollment.setSuppressed(true, accountID: "iptv")
         let runtime = fixture.runtime()
 
         await runtime.restore()
         XCTAssertTrue(try fixture.store.load().servers.isEmpty)
-        fixture.suppressed = []
+        try fixture.enrollment.setSuppressed(false, accountID: "iptv")
         let disabled = LiveTVServerSource(
             id: "disabled", name: "Disabled playlist", accountID: "iptv", isEnabled: false
         )
@@ -343,7 +365,7 @@ final class LiveTVSourcesRuntimeTests: XCTestCase {
         let restore = Task { await runtime.restore() }
         await gate.waitUntilStarted()
 
-        fixture.suppressed = ["iptv"]
+        try fixture.enrollment.setSuppressed(true, accountID: "iptv")
         await gate.release()
         await restore.value
 
@@ -594,7 +616,9 @@ private final class SourcesRuntimeFixture {
     var accountIdentity = "account-generation"
     var parentalPIN: ParentalPIN?
     var choices: [LiveTVServerChoice] = []
-    var suppressed: Set<String> = []
+    var enrollment: LiveTVServerEnrollmentSuppressionStore {
+        .init(defaults: defaults, profileID: profile.id, namespace: nil)
+    }
 
     init(gate: SourcesRuntimeLoadGate? = nil, providerGate: SourcesRuntimeLoadGate? = nil) throws {
         loader = SourcesRuntimeLoader(gate: gate)
@@ -636,13 +660,12 @@ private final class SourcesRuntimeFixture {
             },
             accountAuthorizationID: { [weak self] in self?.accountIdentity ?? "" },
             serverProviderResolver: { [weak self] id in
-                guard let self, self.hasAccess, self.choices.contains(where: { $0.id == id }) else { return nil }
+                guard let self, self.hasAccess, let choice = self.choices.first(where: { $0.id == id }) else { return nil }
                 return .init(
-                    accountID: id, authorizationID: self.accountIdentity, kind: .iptv, provider: self.provider
+                    accountID: id, authorizationID: self.accountIdentity, kind: choice.kind, provider: self.provider
                 )
             },
-            serverChoices: { [weak self] in self?.choices ?? [] },
-            suppressedAccountIDs: { [weak self] in self?.suppressed ?? [] }
+            serverChoices: { [weak self] in self?.choices ?? [] }
         )
     }
 

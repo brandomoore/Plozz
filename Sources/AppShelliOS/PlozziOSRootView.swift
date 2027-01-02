@@ -2002,7 +2002,15 @@ struct PlozziOSTabShell: View {
         }
         .environment(\.hasVisibleSettingsNavigationEntry,
                      hasVisibleSettingsNavigationEntry || (usesOpaqueBottomBar && tabDestinations.contains(.settings)))
-        .onAppear { refreshWatchlistNavigation() }
+        .onAppear {
+            refreshWatchlistNavigation()
+            appModel.refreshLiveTVNavigation()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .plozzLiveTVPortableStateDidChange)
+            .receive(on: DispatchQueue.main)) { notification in
+            guard notification.object as? String == appModel.profiles.activeProfileID else { return }
+            appModel.refreshLiveTVNavigation()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .universalWatchlistDidChange)) { _ in
             refreshWatchlistNavigation()
         }
