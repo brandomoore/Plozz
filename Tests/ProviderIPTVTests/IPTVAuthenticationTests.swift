@@ -840,6 +840,14 @@ final class IPTVAuthenticationTests: XCTestCase {
     }
 
     func testStaleBackgroundAuthFailureAfterSuspensionDoesNotOverwriteReplacementAuth() async throws {
+        try await checkStaleAuthFailure(suspend: true)
+    }
+
+    func testBackgroundFailureCannotUndoNewerForegroundSignIn() async throws {
+        try await checkStaleAuthFailure(suspend: false)
+    }
+
+    private func checkStaleAuthFailure(suspend: Bool) async throws {
         let directory = temporaryDirectory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let authCountLock = NSLock()
@@ -896,18 +904,28 @@ final class IPTVAuthenticationTests: XCTestCase {
         await fulfillment(of: [authErrorParked], timeout: 5)
         await client.setBeforeBackgroundAuthFailureCommitForTesting(nil)
 
-        await lifecycle.setApplicationActive(false, revision: 1)
-        await lifecycle.setApplicationActive(true, revision: 2)
-        _ = try await client.delivery(for: record)
-        await client.awaitBackgroundAuthenticationForTesting()
-        await releaseAuthError.releaseAll()
-        try await Task.sleep(for: .milliseconds(50))
+        func replaceAuth(revision: UInt64, gate: IPTVAuthReleaseGate) async throws {
+            if suspend {
+                await lifecycle.setApplicationActive(false, revision: revision)
+                await lifecycle.setApplicationActive(true, revision: revision + 1)
+                _ = try await client.delivery(for: record)
+                await client.awaitBackgroundAuthenticationForTesting()
+                await gate.releaseAll()
+                try await Task.sleep(for: .milliseconds(50))
+            } else {
+                try await client.authenticate()
+                await gate.releaseAll()
+                await client.awaitBackgroundAuthenticationForTesting()
+            }
+        }
+        try await replaceAuth(revision: 1, gate: releaseAuthError)
 
         let authenticatedAfterStale401 = await client.isAuthenticatedForTesting
         XCTAssertTrue(
             authenticatedAfterStale401,
-            "Stale pre-suspension 401 must not clear authenticatedAt after replacement auth succeeded."
+            "A stale 401 must not clear a newer sign-in."
         )
+        guard authenticatedAfterStale401 else { return }
 
         let transientErrorParked = expectation(description: "stale 500 parked before committing backoff")
         let releaseTransientError = IPTVAuthReleaseGate()
@@ -922,12 +940,7 @@ final class IPTVAuthenticationTests: XCTestCase {
         await fulfillment(of: [transientErrorParked], timeout: 5)
         await client.setBeforeBackgroundAuthFailureCommitForTesting(nil)
 
-        await lifecycle.setApplicationActive(false, revision: 3)
-        await lifecycle.setApplicationActive(true, revision: 4)
-        _ = try await client.delivery(for: record)
-        await client.awaitBackgroundAuthenticationForTesting()
-        await releaseTransientError.releaseAll()
-        try await Task.sleep(for: .milliseconds(50))
+        try await replaceAuth(revision: 3, gate: releaseTransientError)
 
         let hasRetryAfterStale500 = await client.hasBackgroundAuthRetryAfterForTesting
         XCTAssertFalse(

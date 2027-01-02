@@ -944,6 +944,7 @@ public struct HomeAggregator: Sendable {
             if let receive = plan.onLeadingTrackerItems {
                 switch result {
                 case .success(let payload): await receive(index, payload.items, nil)
+                case .failure(.rateLimited): await receive(index, [], nil)
                 case .failure: await receive(index, nil, nil)
                 }
             }
@@ -1306,18 +1307,15 @@ public struct HomeAggregator: Sendable {
     /// Use each card's own recency, never a neighboring show's. Keep ties stable and
     /// untimestamped suggestions last in incoming order.
     public static func sortedByRecency(_ items: [MediaItem]) -> [MediaItem] {
-        items.enumerated().sorted { lhs, rhs in
-            switch (lhs.element.lastPlayedAt, rhs.element.lastPlayedAt) {
-            case let (l?, r?):
-                return l == r ? lhs.offset < rhs.offset : l > r
-            case (.some, nil):
-                return true
-            case (nil, .some):
-                return false
-            case (nil, nil):
-                return lhs.offset < rhs.offset
-            }
-        }.map(\.element)
+        func newer(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
+            guard let left = lhs.lastPlayedAt else { return false }
+            guard let right = rhs.lastPlayedAt else { return true }
+            return left > right
+        }
+        for i in items.indices.dropFirst() where newer(items[i], items[i - 1]) {
+            return items.sorted(by: newer)
+        }
+        return items
     }
 
     // MARK: - Merge

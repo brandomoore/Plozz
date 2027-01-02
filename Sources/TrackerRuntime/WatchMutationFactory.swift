@@ -15,6 +15,13 @@ public enum WatchMutationFactory {
               let seriesID = item.kind == .series ? item.id : item.seriesID, !seriesID.isEmpty,
               destination.scope.accounts.contains(where: { $0.accountID == accountID }),
               let history = provider.trackerWatchHistory, history.enabled else { throw AppError.accessRestricted }
+        func requireHistory() throws {
+            try validate()
+            guard history.enabled, !history.preparingSnapshot, !history.isRecentPreview else {
+                throw TrackerHistoryError.incompleteSnapshot
+            }
+        }
+        try requireHistory()
         func belongs(_ row: MediaItem) -> Bool {
             (row.sourceAccountID == nil || row.sourceAccountID == accountID) &&
                 (row.libraryID == nil || item.libraryID == nil || row.libraryID == item.libraryID) &&
@@ -56,6 +63,7 @@ public enum WatchMutationFactory {
             try validate()
             episodes += rows.filter { belongs($0) && ($0.seasonID == nil || $0.seasonID == season) }
         }
+        try requireHistory()
         var seen = Set<String>()
         var eligible: [MediaItem] = []
         var rejected = false
@@ -72,7 +80,7 @@ public enum WatchMutationFactory {
                   var mutation = playedToggle(item: episode, played: true, primaryAccountID: accountID,
                                               crossServerSync: false, capturedAt: capturedAt),
                   seen.insert(mutation.coalesceKey).inserted else { continue }
-            try validate()
+            try requireHistory()
             mutation.discardSourceDelivery()
             mutation.trackerEdits = trackerEdits(episode, true, capturedAt)
             if !(await destination.outbox.enqueue(mutation.bindingServerScope(destination.scope))) { rejected = true }

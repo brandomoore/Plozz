@@ -13,6 +13,12 @@ import Observation
 import UIKit
 
 struct LiveTVCategorySearchFixture: View {
+    struct LabPreview {
+        let url: URL
+        let engine: LibraryLiveChannelEngine
+    }
+
+    let lab: LabPreview?
     let isActive: Bool
     @State private var profiles: ProfilesModel
     @State private var showsProfile = false
@@ -23,8 +29,9 @@ struct LiveTVCategorySearchFixture: View {
         ProcessInfo.processInfo.arguments.contains("--category-preview-light") ? .light : .dark
     }
 
-    init(isActive: Bool = true) {
+    init(isActive: Bool = true, lab: LabPreview? = nil) {
         self.isActive = isActive
+        self.lab = lab
         let defaults = UserDefaults(suiteName: "CategorySearchProfiles.\(UUID().uuidString)")!
         _profiles = State(initialValue: ProfilesModel(store: ProfileStore(defaults: defaults)))
     }
@@ -34,11 +41,11 @@ struct LiveTVCategorySearchFixture: View {
             LiveTVView(
                 isActive: isActive,
                 preferencesStore: CategorySearchPreferences(),
-                viewSettingsStore: CategorySearchSettings(),
+                viewSettingsStore: CategorySearchSettings(lab: lab != nil),
                 sourceStore: CategorySearchSources(),
                 onExpandedChange: { isExpanded = $0 },
                 allowsPlayback: !ProcessInfo.processInfo.arguments.contains("--category-playback-unavailable"),
-                sourceLoader: CategorySearchLoader(),
+                sourceLoader: CategorySearchLoader(guideTravel: lab != nil || ProcessInfo.processInfo.arguments.contains("--guide-travel")),
                 preferencesNamespace: namespace,
                 sourceApprovalContext: { [profiles] in LiveTVSourceApprovalContext(profiles: profiles) },
                 onShowSettings: { showsProfile = true }
@@ -46,7 +53,19 @@ struct LiveTVCategorySearchFixture: View {
                 #if os(iOS)
                 CategoryPreviewPlayer(playback: playback)
                 #else
-                if ProcessInfo.processInfo.arguments.contains("--category-live-preview") {
+                if let lab {
+                    LiveChannelPlayerView(
+                        channelID: playback.channel.id, title: playback.channel.name,
+                        input: .stream(url: lab.url, httpHeaders: [:]), logoURL: nil, makeEngine: { lab.engine },
+                        onPreviousChannel: playback.previousChannel, onNextChannel: playback.nextChannel,
+                        isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
+                        isExpanded: playback.isExpanded, isPreviewVisible: playback.isPreviewVisible,
+                        isActive: playback.isPlaybackActive, onReturnToGuide: playback.returnToGuide,
+                        onPlaybackStarted: playback.playbackStarted, reportingID: playback.reportingID,
+                        onPlaybackUpdate: playback.playbackUpdate, onPlaybackFailed: playback.playbackFailed,
+                        isAudible: false
+                    )
+                } else if ProcessInfo.processInfo.arguments.contains("--category-live-preview") {
                     CategoryPreviewPlayer(playback: playback)
                 } else {
                     Color.black
@@ -237,10 +256,12 @@ private final class CategorySearchPreferences: LiveTVPreferencesStoring, @unchec
 }
 
 private struct CategorySearchSettings: LiveTVViewSettingsStoring {
+    let lab: Bool
+
     func load() -> LiveTVViewSettings {
-        .init(autoPreview: ProcessInfo.processInfo.arguments.contains("--category-live-preview"),
+        .init(autoPreview: lab || ProcessInfo.processInfo.arguments.contains("--category-live-preview"),
               hasChosenAutoPreview: true,
-              startsWithCategories: !ProcessInfo.processInfo.arguments.contains("--category-search-guide-first"))
+              startsWithCategories: !lab && !ProcessInfo.processInfo.arguments.contains("--category-search-guide-first"))
     }
     func save(_ settings: LiveTVViewSettings) {}
 }
@@ -276,6 +297,8 @@ private struct CategorySearchSources: LiveTVSourcesStoring {
 }
 
 private struct CategorySearchLoader: LiveTVSourceLoading {
+    let guideTravel: Bool
+
     func loadPlaylist(from url: URL) async throws -> LiveTVPlaylistImport {
         if ProcessInfo.processInfo.arguments.contains("--category-search-failure") {
             throw URLError(.cannotConnectToHost)
@@ -289,7 +312,7 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
             https://fixture.invalid/local-music.m3u8
             """)
         }
-        if ProcessInfo.processInfo.arguments.contains("--guide-travel") {
+        if guideTravel {
             let entries = (1...240).map { index in
                 """
                 #EXTINF:-1 tvg-id="travel-\(index)" group-title="Channels",Channel \(String(format: "%03d", index))
@@ -328,7 +351,7 @@ private struct CategorySearchLoader: LiveTVSourceLoading {
         let start = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970 / 1_800) * 1_800)
         let historyStart = start.addingTimeInterval(-7_200)
         let titles = ["Matchday Live", "Championship Highlights", "World Sports", "The Sports Review", "News Today"]
-        let slots = ProcessInfo.processInfo.arguments.contains("--guide-travel") ? 48 : 4
+        let slots = guideTravel ? 48 : 4
         let scheduled = channels.enumerated().filter {
             !ProcessInfo.processInfo.arguments.contains("--guide-remote-arrival") || $0.offset.isMultiple(of: 2)
         }

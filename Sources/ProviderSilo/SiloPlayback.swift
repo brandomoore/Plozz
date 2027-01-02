@@ -87,6 +87,7 @@ actor SiloPlaybackSessions {
         var downloadedTracks: [String: MediaTrack] = [:]
         var sequence: Int64 = 0
         var stopID: String?
+        var remoteResults: [String: Bool] = [:]
     }
     private var sessions: [String: Session] = [:]
     private var libraryStarts: [String: PendingLibraryStart] = [:]
@@ -180,6 +181,15 @@ actor SiloPlaybackSessions {
         if stopping, session.stopID == nil { session.stopID = UUID().uuidString.lowercased() }
         sessions[id] = session
         return (session.installationID, session.sequence, session.stopID)
+    }
+
+    func installationID(_ id: String) -> String? {
+        sessions[id].flatMap { $0.stopID == nil ? $0.installationID : nil }
+    }
+
+    func remoteResult(_ commandID: String, session id: String) -> Bool? { sessions[id]?.remoteResults[commandID] }
+    func recordRemoteResult(_ succeeded: Bool, commandID: String, session id: String) {
+        sessions[id]?.remoteResults[commandID] = succeeded
     }
 
     func remove(_ id: String) {

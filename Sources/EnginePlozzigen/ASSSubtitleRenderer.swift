@@ -95,7 +95,7 @@ actor ASSSubtitleRasterizer {
     }
 
     func render(document: ASSSubtitleDocument, events incoming: [ASSSubtitleEvent], time: Double,
-                snapshotRevision revision: Int? = nil, needsBoundary: Bool = true) throws -> Frame {
+                snapshotRevision revision: Int? = nil, needsBoundary: Bool = true, forceOutput: Bool = false) throws -> Frame {
         let started = ProcessInfo.processInfo.systemUptime
         guard time.isFinite, abs(time) < Double(Int64.max) / 2_000 else { throw ASSSubtitleRenderError.invalidCanvas }
         if identity != document.identity {
@@ -115,7 +115,11 @@ actor ASSSubtitleRasterizer {
         guard let context else { throw ASSSubtitleRenderError.initialization }
         let rewound = lastTime.map { time < $0 } ?? false
         let movedBackward = lastTime.map { time < $0 - 0.1 } ?? false
-        if movedBackward {
+        let changedSnapshot = revision == nil || revision != snapshotRevision
+        let appended = changedSnapshot && incoming.count >= snapshot.count
+            && incoming.prefix(snapshot.count).elementsEqual(snapshot)
+        let replaced = changedSnapshot && !appended && events.subtracting(incoming).contains { $0.end > time }
+        if movedBackward || replaced {
             ass_flush_events(context.track)
             context.regionLayout = .init()
             events.removeAll(keepingCapacity: true)
@@ -131,10 +135,7 @@ actor ASSSubtitleRasterizer {
             lastPruneTime = time
         }
         lastTime = time
-        let changedSnapshot = revision == nil || revision != snapshotRevision
         let extendedWindow = time + 2 >= admittedThrough + 1
-        let appended = changedSnapshot && incoming.count >= snapshot.count
-            && incoming.prefix(snapshot.count).elementsEqual(snapshot)
         let candidates: ArraySlice<ASSSubtitleEvent>
         if movedBackward || extendedWindow || (changedSnapshot && !appended) {
             candidates = incoming[...]
@@ -172,8 +173,9 @@ actor ASSSubtitleRasterizer {
         let timestamp = Self.timestamp(time)
         var changed: Int32 = 0
         var composited: [SubtitleImage] = []
-        if rewound || addedEvents > 0 || timestamp >= staticUntil {
+        if forceOutput || replaced || rewound || addedEvents > 0 || timestamp >= staticUntil {
             let images = ass_render_frame(context.renderer, context.track, timestamp, &changed)
+            if forceOutput { changed = 1 }
             if changed != 0 { composited = try context.composite(images) }
             staticUntil = plozz_ass_static_until(context.track, timestamp)
         }
@@ -452,18 +454,32 @@ final class ASSSubtitleRenderer {
     private(set) var sampledTime: Double?
     enum Timing {
         case immediate, scheduled, softwarePicture
-        case picture(SubtitlePictureClock, SubtitlePictureClock.Frame, offset: Double)
+        case picture(SubtitlePictureClock, SubtitlePictureClock.Frame, playingAt: Double, offset: Double)
     }
     private var timing = Timing.immediate
     private var lastPicture: Double?
+    private var replacePreparedFrames = false
     private(set) var sampledDeadline: Double?
 
     func update(document: ASSSubtitleDocument, events: [ASSSubtitleEvent]) {
         if self.document?.identity != document.identity || self.document?.size != document.size || events.isEmpty { clear() }
+        let previous = self.events
         self.document = document
         self.events = events
         eventSnapshotRevision &+= 1
         lastTime = nil
+
+        guard case .picture(let clock, _, let now, let offset) = timing,
+              let lastPicture, now <= lastPicture, let current = clock.frame(at: now),
+              let prepared = clock.frame(at: lastPicture) else { return }
+        let start = current.source - offset
+        let preparedThrough = prepared.source - offset
+        func overlaps(_ event: ASSSubtitleEvent) -> Bool { event.start <= preparedThrough && event.end > start }
+        guard !events.lazy.filter(overlaps).elementsEqual(previous.lazy.filter(overlaps)) else { return }
+        pending?.cancel()
+        pending = nil
+        self.lastPicture = nil
+        replacePreparedFrames = true
     }
 
     func tick(_ time: Double, frameRate: Double? = nil, timing: Timing = .immediate) {
@@ -480,8 +496,8 @@ final class ASSSubtitleRenderer {
         let renderTime: Double
         let deadline: Double?
         switch timing {
-        case .picture(let clock, let target, let offset):
-            guard let frame = clock.frame(at: target.presentation, after: lastPicture) else { return }
+        case .picture(let clock, let target, let now, let offset):
+            guard let frame = clock.nextPicture(after: lastPicture, playingAt: now, through: target) else { return }
             renderTime = frame.source - offset
             deadline = frame.presentation
             if frame.presentation == target.presentation || frame.presentation == lastPicture { requestedTime = nil }
@@ -509,11 +525,14 @@ final class ASSSubtitleRenderer {
         }
         lastTime = requestedTime == nil ? time : renderTime
         let revision = revision, events = events, eventSnapshotRevision = eventSnapshotRevision, rasterizer = rasterizer
+        let forceOutput = replacePreparedFrames
+        replacePreparedFrames = false
         let started = ProcessInfo.processInfo.systemUptime
         pending = Task(priority: .userInitiated) { [weak self] in
             do {
                 let frame = try await rasterizer.render(document: document, events: events, time: renderTime,
-                                                        snapshotRevision: eventSnapshotRevision, needsBoundary: deadline == nil)
+                                                        snapshotRevision: eventSnapshotRevision, needsBoundary: deadline == nil,
+                                                        forceOutput: forceOutput)
                 guard let self, !Task.isCancelled, self.revision == revision else { return }
                 pending = nil
                 renderLead.complete(elapsed: ProcessInfo.processInfo.systemUptime - started)
@@ -547,6 +566,7 @@ final class ASSSubtitleRenderer {
         requestedTime = nil
         timing = .immediate
         lastPicture = nil
+        replacePreparedFrames = false
         document = nil
         events = []
         lastTime = nil

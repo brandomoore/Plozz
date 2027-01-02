@@ -94,8 +94,13 @@ invalid file versions are skipped while in the bounded rejection cache.
 ## Device-wide scan budget
 
 The app's catalog coordinator admits at most two directory scans at once across
-all registered shares. Each admitted scan retains its existing four-connection
-pool: adding more accounts no longer multiplies active scan I/O without a bound.
+all registered shares. Each starts with four readers. For 256 or more folders
+at one level, one scan can try an extra reader once all four have each
+listed a folder at that level. After the extra reader succeeds, the scan
+can add one reader per completed listing, up to one extra per 32 folders
+(28 extra at most). Browsing or a listing error stops expansion and retires
+extra readers. A regular reader retries any folder an extra reader couldn't
+list, so a server's connection limit doesn't make that folder disappear.
 The permit covers traversal, catalog reconciliation, and connection teardown.
 Cancellation cannot free capacity while the old scan is still draining.
 

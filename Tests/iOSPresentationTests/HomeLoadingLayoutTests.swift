@@ -2054,7 +2054,8 @@ final class HomeLoadingLayoutTests: XCTestCase {
         let fixture = try Fixture()
         defer { fixture.close() }
         let state = Rows()
-        fixture.mount(LoadingRows(app: fixture.app, items: fixture.items, state: state))
+        fixture.mount(LoadingRows(app: fixture.app, items: fixture.items, state: state)
+            .environment(\.scenePhase, .active))
         try await fixture.settle()
         let scroll = try XCTUnwrap(fixture.scrollViews().first { $0.contentSize.height > $0.bounds.height })
         let height = scroll.contentSize.height

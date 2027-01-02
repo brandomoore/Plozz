@@ -91,15 +91,22 @@ final class SubtitlePictureClock: Sendable {
         }
     }
 
-    func frame(at time: Double, lookahead: Double = 0, after previous: Double? = nil) -> Frame? {
+    func frame(at time: Double, lookahead: Double = 0) -> Frame? {
         guard time.isFinite, lookahead.isFinite, lookahead >= 0 else { return nil }
         return window.withLock { state in
             let end = state.upperBound(time + lookahead)
             guard end > 0, time - state.frames[end - 1].presentation < 0.25 else { return nil }
-            if let previous, previous < time, time - previous <= 0.35 {
-                return state.frames[min(end - 1, state.upperBound(previous))]
-            }
             return state.frames[end - 1]
+        }
+    }
+
+    func nextPicture(after previous: Double?, playingAt now: Double, through target: Frame) -> Frame? {
+        window.withLock { state in
+            let end = state.upperBound(target.presentation)
+            guard end > 0, state.frames[end - 1] == target else { return nil }
+            let current = max(0, state.upperBound(now) - 1)
+            let next = previous.map(state.upperBound) ?? current
+            return state.frames[min(end - 1, max(current, next))]
         }
     }
 

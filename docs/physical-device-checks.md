@@ -175,10 +175,9 @@ python3 tools/subtitle-frame-probe.py "$CLIP" --screens "$RUN/frames"
 ```
 
 Use the marked file as `CLIP` and the printed artifacts directory as `RUN`.
-This comparison needs Pillow and NumPy. It identifies each picture by its
-center, independently of the top marker. Repeated or indistinguishable
-pictures are inconclusive. Inspect unmarked playback against a reference
-player too. Screenshots sample the whole screen, not every refresh or the HDMI signal.
+Pillow and NumPy match horizontal and vertical edges independently of the
+marker. Disagreement or repeated pictures are inconclusive. Compare unmarked
+playback too. Screenshots sample the screen, not every refresh or HDMI.
 
 Screenshot runs leave the per-refresh readback off. For a short occlusion,
 set `PLOZZ_SYNC_RATE=0.25`, `PLOZZ_SYNC_FIRST_MS=29000`,
@@ -209,13 +208,13 @@ before launch. `python3 tools/subtitle-frame-probe.py capture.mov --witness-reco
 uses FFmpeg and NumPy to flag missing or mismatched markers and video jumps
 on every captured refresh, including preroll. A recording gap cannot prove a decoder stall.
 
-To test the bitmap decoder, replace the ASS track in the witness with
-one PGS display set per picture. Run the same two-box check.
+Replace the track with one PGS set per picture. Use the two-box check on
+`witness.mkv`, or `--screens` on original UHD video with up to 200 ms preroll.
 
 ```sh
 python3 "$ROOT/tools/subtitle-frame-probe.py" witness.mkv --mark-pgs > marker.sup
-ffmpeg -i witness.mkv -i marker.sup -map 0:v:0 -map 0:a:0 -map 1:s -c copy \
-  -max_interleave_delta 0 bitmap.mkv
+ffmpeg -copyts -i witness.mkv -i marker.sup -map 0:v:0 -map 0:a:0 -map 1:s -c copy \
+  -avoid_negative_ts disabled -max_interleave_delta 0 bitmap.mkv
 ```
 
 For one-picture text transitions use a default TV style and a separate SDR
@@ -272,7 +271,8 @@ look for brief clears, missing ink and stuck lines outside a 150 ms boundary
 margin. Animation checks require real artwork and ordered marker changes.
 Readback can lead the compositor: only `witness` compares the two markers
 on screen. All three launches must independently match 24 screenshots across
-at least eight positions. Check each launch's video route in `result.json`.
+at least eight positions. For these rapid SDR markers, `paired` must stay
+on for local HLS and off for software. Check routes in `result.json`.
 Keep `.build/subtitle-runs` evidence, including failures.
 
 ## Apple TV grid

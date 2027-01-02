@@ -503,21 +503,25 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     private func observeHistoryAuthority() {
         guard let trackerWatchHistory, !isInvalidated else { return }
+        let previousScope = trackerWatchHistory.upcomingReadScope
         withObservationTracking {
             _ = trackerWatchHistory.revision
+            _ = trackerWatchHistory.upcomingReadScope
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isInvalidated else { return }
                 let sameViewer = self.historyVersion.authority == trackerWatchHistory.authorityRevision
+                if !sameViewer || previousScope != trackerWatchHistory.upcomingReadScope {
+                    self.upcoming.historyDidChange(sameViewer: sameViewer)
+                }
+                guard !self.isHistoryCurrent else {
+                    self.observeHistoryAuthority()
+                    return
+                }
                 var retained = self.state.value
                 if sameViewer, self.hasReceivedLiveContent, !self.isShowingTrackerPreview,
                    let cards = retained?.continueWatching, !cards.isEmpty {
-                    let updated = cards.map { card in
-                        let projected = trackerWatchHistory.project(card)
-                        guard let date = projected.lastPlayedAt, date >= (card.lastPlayedAt ?? .distantPast),
-                              (projected.resumePosition ?? 0) > 0, self.policy.keeps(projected) else { return card }
-                        return projected
-                    }
+                    let updated = trackerWatchHistory.updatingResumes(in: cards, policy: self.policy)
                     retained?.continueWatching = HomeAggregator.sortedByRecency(updated)
                 }
                 let needsReload = self.loadPendingHistoryChange || self.isLoading || self.hasCompletedHomeLoad
@@ -530,7 +534,6 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 self.mutationsDuringLoad = []
                 self.historyVersion = (trackerWatchHistory.authorityRevision, trackerWatchHistory.revision)
                 self.state = retained.map { .loaded($0) } ?? .idle
-                self.upcoming.historyDidChange(sameViewer: sameViewer)
                 self.detailResumeByAccount = [:]
                 self.lastSourceHistory = [:]
                 self.liveHistoryPreviews = [:]
@@ -1171,7 +1174,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     public var confirmedContinueWatchingForExport: [MediaItem]? {
-        guard hasCompletedHomeLoad, !isInvalidated, isSnapshotAccessAllowed() else { return nil }
+        guard hasCompletedHomeLoad, !isInvalidated, isSnapshotAccessAllowed(), isHistoryCurrent,
+              trackerWatchHistory?.isRecentPreview != true else { return nil }
         switch state {
         case .loaded(let content):
             let dropped = droppedShows?.hasDroppedShows == true ? droppedShows : nil
@@ -1183,10 +1187,15 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
     }
 
+    public func confirmedUpcomingForExport(visibility: HomeLibraryVisibility) -> [UpcomingRelease]? {
+        guard !isInvalidated, isSnapshotAccessAllowed(), isHistoryCurrent else { return nil }
+        return upcoming.confirmedHomeReleases(visibility: visibility, continuing: state.value?.continueWatching ?? [])
+    }
+
     public func publishCurrentContent() {
         // Launch snapshots are profile-scoped, not server-viewer-scoped. Never use them as
         // authorization for a system Home Screen export.
-        guard hasCompletedHomeLoad, canLoadContent else { return }
+        guard hasCompletedHomeLoad, canLoadContent, trackerWatchHistory?.isRecentPreview != true else { return }
         let content: Content
         switch state {
         case .loaded(let loaded): content = loaded
@@ -1216,7 +1225,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     private func settleTrackerRows() {
-        if let history = trackerWatchHistory, !history.observations.isEmpty {
+        if let history = trackerWatchHistory, !history.isRecentPreview, !history.observations.isEmpty {
             liveFeeds.matchedTrackerAuthority = history.authorityRevision
         }
     }

@@ -251,8 +251,8 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
         }
     }
 
-    private func loadLibraries() async throws -> [MediaLibrary] {
-        var libraries = try await client.userViews(userID: session.userID).map { dto in
+    package func trackerLibraries() async throws -> [MediaLibrary] {
+        try await client.userViews(userID: session.userID).map { dto in
             MediaLibrary(
                 id: dto.Id,
                 title: dto.Name ?? "Library",
@@ -262,6 +262,10 @@ public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBa
                 isMusic: dto.CollectionType == "music"
             )
         }
+    }
+
+    private func loadLibraries() async throws -> [MediaLibrary] {
+        var libraries = try await trackerLibraries()
         if !libraries.contains(where: { $0.kind == .collection }),
            libraries.contains(where: { $0.kind == .movie || $0.kind == .series }) {
             libraries.append(MediaLibrary(

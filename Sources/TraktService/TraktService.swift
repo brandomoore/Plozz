@@ -120,7 +120,9 @@ public final class TraktService: TrackerHistorySyncReading {
     }
 
     package func readHistory(
-        expectedConnectionID: String, policy: TraktHistoryReadPolicy
+        expectedConnectionID: String, policy: TraktHistoryReadPolicy,
+        onRecent: (@Sendable (TrackerWatchHistory.Read, Date) async -> Void)? = nil,
+        upcoming: TrackerWatchHistory.UpcomingPreview? = nil
     ) async throws -> TrackerWatchHistory.Read {
         let activation = historyActivationID
         let current: @MainActor @Sendable () throws -> Void = { [weak self] in
@@ -140,7 +142,8 @@ public final class TraktService: TrackerHistorySyncReading {
         defer { attempt.reportSnapshotRequests() }
         let snapshot = try await TraktClient(config: config, http: http, historyRead: attempt).readHistory(
             accessToken: access, connectionID: expectedConnectionID, cache: historyCache, cacheScope: cacheScope,
-            policy: policy, admission: activation, validateScope: { try await current() }
+            policy: policy, admission: activation, onRecent: onRecent, upcoming: upcoming,
+            validateScope: { try await current() }
         )
         try current()
         return snapshot

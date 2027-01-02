@@ -25,6 +25,7 @@ final class CatalogConnection {
 
     static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     static let searchMovieID = "COALESCE('movie:' || COALESCE(movie_group_key, movie_key), 'f:' || rel_path)"
+    static let filenameProjection = "filename_provider_ids_v1"
 
     init(url: URL) {
         self.url = url
@@ -84,6 +85,18 @@ final class CatalogConnection {
             func apply(_ sql: String) {
                 if !exec(sql) { migrationSucceeded = false }
             }
+            // Bump this key for schema changes; SQLite's cookie detects external edits.
+            let schemaKey = "catalog_schema_v4_1"
+            var current = false
+            query("""
+            SELECT 1 FROM meta
+            WHERE key='\(schemaKey)' AND value=CAST((SELECT schema_version FROM pragma_schema_version) AS TEXT)
+              AND (SELECT user_version FROM pragma_user_version)=4
+              AND EXISTS(SELECT 1 FROM meta WHERE key='leading_sort_apostrophes_v1')
+              AND EXISTS(SELECT 1 FROM meta WHERE key='enrichment_attempts_repaired_v1');
+            """) { _ in current = true }
+            if current { return legacyMetadataMigration(self) }
+
             apply("""
         CREATE TABLE IF NOT EXISTS assets(
             rel_path    TEXT PRIMARY KEY,
@@ -163,6 +176,10 @@ final class CatalogConnection {
         """)
         apply("CREATE INDEX IF NOT EXISTS idx_metadata_values_item ON metadata_values(item_id);")
         apply("""
+        CREATE INDEX IF NOT EXISTS idx_local_nfo_revisions ON metadata_values(item_id, source_revision)
+        WHERE source='localNFO';
+        """)
+        apply("""
         CREATE INDEX IF NOT EXISTS idx_movie_studio_candidates ON metadata_values(item_id)
         WHERE field='studios' AND source IN ('localNFO','filename');
         """)
@@ -221,6 +238,12 @@ final class CatalogConnection {
         );
         """)
         apply("""
+        CREATE INDEX IF NOT EXISTS idx_assets_recent_movies ON assets(
+          CAST(first_seen_at / \(CatalogReadQueries.discoveryBucketSeconds) AS INTEGER) DESC,
+          modified_at DESC, \(Self.searchMovieID)
+        ) WHERE library='movies' AND kind='movie';
+        """)
+        apply("""
         CREATE INDEX IF NOT EXISTS idx_assets_search_movies
         ON assets(library, title COLLATE NOCASE, \(Self.searchMovieID), year)
         WHERE library='movies' AND kind='movie';
@@ -275,6 +298,18 @@ final class CatalogConnection {
         apply("CREATE INDEX IF NOT EXISTS idx_assets_metadata_root ON assets(metadata_root);")
         if !hasColumn(table: "assets", column: "explicit_ids_json") {
             apply("ALTER TABLE assets ADD COLUMN explicit_ids_json TEXT;")
+        }
+        for (name, event) in [
+            ("insert", "INSERT"),
+            ("delete", "DELETE"),
+            ("update", "UPDATE OF rel_path,kind,library,movie_key,movie_group_key,series_key,explicit_ids_json")
+        ] {
+            apply("""
+            CREATE TRIGGER IF NOT EXISTS invalidate_filename_ids_\(name) AFTER \(event) ON assets
+            BEGIN
+              DELETE FROM meta WHERE key='\(Self.filenameProjection)';
+            END;
+            """)
         }
         // MARK: Step 4 — local artwork inventory / associations (v3)
         apply("""
@@ -401,6 +436,10 @@ final class CatalogConnection {
             VALUES('enrichment_attempts_repaired_v1', '1');
             """)
         }
+        apply("""
+        INSERT OR REPLACE INTO meta(key, value)
+        SELECT '\(schemaKey)', CAST(schema_version AS TEXT) FROM pragma_schema_version;
+        """)
         return migrationSucceeded
         }
     }

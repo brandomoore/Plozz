@@ -115,6 +115,10 @@ final class UIKitGuideTimeRulerView: UIView {
         metrics: UIKitGuideMetrics,
         environment: UIKitGuideEnvironment
     ) {
+        if self.start == start, self.now == now, self.span == span, self.section == section,
+           self.showsNowMarker == showsNowMarker, self.metrics == metrics, self.environment == environment {
+            return
+        }
         let formattersChanged = self.environment?.locale != environment.locale
             || self.environment?.calendar != environment.calendar
             || self.environment?.timeZone != environment.timeZone

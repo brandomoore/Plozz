@@ -251,20 +251,20 @@ struct HeroRecomputeKey: Equatable {
     }
 
     // An unrelated shelf finishing must not cancel work on the opening slide.
-    struct DiscoveryOpening: Equatable {
-        let configuration: HeroConfigurationKey
-        let disabledLibraryKeys: Set<String>
+    struct Opening: Equatable {
+        let lineup: Lineup
         let seeds: [HeroDiscoveryRequest.SeedIdentity]
         let identityIndexRevision: Int
         let externalRefreshRevision: Int
         let requestContextID: String
     }
 
-    var discoveryOpening: DiscoveryOpening? {
-        guard availableOpener == .featured else { return nil }
-        return DiscoveryOpening(configuration: configuration, disabledLibraryKeys: disabledLibraryKeys,
-                                seeds: discoverySeeds, identityIndexRevision: identityIndexRevision,
-                                externalRefreshRevision: externalRefreshRevision, requestContextID: requestContextID)
+    var opening: Opening? {
+        guard let source = availableOpener,
+              source == .featured || (source == .continueWatching && sources.count > 1) else { return nil }
+        return Opening(lineup: lineup(for: source), seeds: source == .featured ? discoverySeeds : [],
+                       identityIndexRevision: identityIndexRevision,
+                       externalRefreshRevision: externalRefreshRevision, requestContextID: requestContextID)
     }
 
     func matchesIgnoringExternalRefresh(_ other: HeroRecomputeKey) -> Bool {

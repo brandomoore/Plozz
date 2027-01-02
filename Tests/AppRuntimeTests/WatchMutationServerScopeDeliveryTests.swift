@@ -58,6 +58,20 @@ final class WatchMutationServerScopeDeliveryTests: XCTestCase {
             trackerWatchHistory: TrackerWatchHistory(enabled: true), series: show,
             rows: ["show": seasons, "s1": [episode(1, 1), episode(1, 1)], "s2": siblings])
         let through = MediaItemActionContext(orderedSiblings: siblings, precedingContainerIDs: ["s1"])
+        let history = try XCTUnwrap(provider.trackerWatchHistory)
+        history.install(.init([]), recentPreviewAfter: .distantPast)
+        let blocked = EpisodeTrackerRecorder(scope: scope)
+        let outbox = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: blocked)
+        do {
+            try await WatchMutationFactory.markTrackerEpisodes(
+                item: show, context: .none, accountID: "plex", provider: provider,
+                destination: (scope, outbox), trackerEdits: { _, _, _ in XCTFail("Provisional write"); return [] }, validate: {}
+            )
+            XCTFail("An incomplete preview cannot identify unwatched episodes")
+        } catch TrackerHistoryError.incompleteSnapshot {}
+        let writes = await blocked.recorded
+        XCTAssertTrue(writes.isEmpty)
+        history.replace(snapshots: [])
         for (item, context, expected) in [(show, .none, ["1-1", "2-1", "2-2"]),
                                          (seasons[1], .none, ["2-1", "2-2"]), (siblings[0], through, ["1-1", "2-1"])] {
             let applier = EpisodeTrackerRecorder(scope: scope)

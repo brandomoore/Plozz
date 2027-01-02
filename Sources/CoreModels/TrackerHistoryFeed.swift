@@ -53,13 +53,28 @@ package actor TrackerWindowHints {
 }
 
 package protocol TrackerLibraryTitlesProviding: MediaProvider {
+    func trackerLibraries() async throws -> [MediaLibrary]
     func trackerTitles(ids: [String], in libraryID: String) async throws -> [MediaItem]
+}
+
+extension MediaProvider {
+    package var historyTitlePageSize: Int {
+        self is any TrackerLibraryTitlesProviding ? 500 : 200
+    }
+
+    package func historyLibraries() async throws -> [MediaLibrary] {
+        if let scoped = self as? any TrackerLibraryTitlesProviding {
+            return try await scoped.trackerLibraries()
+        }
+        return try await libraries()
+    }
 }
 
 struct TrackerFeedEvidence: Sendable {
     var count = 0
     var movies = Set<[MediaIdentity]>()
     var shows = Set<[MediaIdentity]>()
+    var pausedEpisodes = Set<EpisodePresenceIndex.SeasonEpisode>()
     var parentIDs = Set<MediaIdentity>()
     var upcomingIDs = Set<MediaIdentity>()
     private var upcomingShows = Set<[MediaIdentity]>()
@@ -86,13 +101,18 @@ struct TrackerFeedEvidence: Sendable {
             ids = show.memberAfterInsert
         }
         let parents = record.kind == .episode ? ids : []
-        let contributes: Bool = switch record.fact {
-        case .watched: record.kind == .episode
-        case .resume, .pausedPercentage, .resumePercentage: record.kind != .series
-        case .animeList(let progress): record.kind == .series && (progress.episodesWatched ?? 0) > 0
-        default: false
+        switch record.fact {
+        case .watched:
+            guard record.kind == .episode else { return parents }
+        case .resume, .pausedPercentage, .resumePercentage:
+            guard record.kind != .series else { return parents }
+            if let season = record.season, let episode = record.episode {
+                pausedEpisodes.insert(.init(season: season, episode: episode))
+            }
+        case .animeList(let progress):
+            guard record.kind == .series, (progress.episodesWatched ?? 0) > 0 else { return parents }
+        default: return parents
         }
-        guard contributes else { return parents }
         count += 1
         if record.kind == .movie {
             movies.insert(ids)
@@ -439,7 +459,7 @@ public actor TrackerHistoryFeed {
         guard let history else { return nil }
         let facts = history.feedEvidence
         guard facts.hasEpisodeOnly || !facts.parentIDs.isEmpty else { return nil }
-        let fresh = try await provider.libraries()
+        let fresh = try await provider.historyLibraries()
         try await check()
         for library in fresh where library.supportsUpcomingReleases && library.kind != .movie
             && library.synthesizedName != .browseFiles && !library.id.isEmpty
@@ -501,7 +521,7 @@ public actor TrackerHistoryFeed {
         if libraries == nil {
             if let stopped = failures.stopped { throw stopped }
             do {
-                let fresh = try await provider.libraries()
+                let fresh = try await provider.historyLibraries()
                 try await check()
                 libraries = fresh
             } catch let error as AppError {
@@ -660,7 +680,7 @@ public actor TrackerHistoryFeed {
             // Episode-only IDs lack indexed series keys. A bounded scan can find the
             // parent but cannot prove which episode comes next.
             do {
-                try await walk(.episode, in: library, maxPages: 5) { item in
+                try await walk(.episode, in: library, coldScan: true) { item in
                     guard let id = item.seriesID, !id.isEmpty else { return }
                     let projected = history.project(item)
                     if Self.resumes(projected) || projected.isPlayed { candidates.insert(id) }
@@ -722,8 +742,9 @@ public actor TrackerHistoryFeed {
         }
         let rosterWidth = (provider as? any TrackerSeriesRosterProviding)?.trackerRosterConcurrency ?? 1
         let width = max(1, progress.count == candidates.count ? windowWidth ?? rosterWidth : rosterWidth)
-        let leadingCount = candidates.count - progress.count + width * 2
-        let split = preview && candidates.count > leadingCount
+        let unranked = candidates.count - progress.count
+        let leadingCount = unranked + (preview ? width * 2 : 0)
+        let split = (preview || (windowWidth ?? rosterWidth) > width) && progress.count > width * 2
         let ordered = candidates.sorted { lhs, rhs in
             if split {
                 let a = progress[lhs]?.latestActivity
@@ -734,7 +755,12 @@ public actor TrackerHistoryFeed {
             return lhs < rhs
         }
         var rosters = Rosters(library: library, parents: parents, progress: progress, width: width)
-        let first = split ? leadingCount : ordered.count
+        var first = split ? leadingCount : ordered.count
+        if split, let bound = progress[ordered[first]]?.latestActivity {
+            while first > unranked, progress[ordered[first - 1]]?.latestActivity == bound {
+                first -= 1
+            }
+        }
         try await resolve(ordered[..<first], in: rosters, history: history, into: &result, failures: &failures)
         guard split else { return nil }
         guard let bound = progress[ordered[first]]?.latestActivity else { throw AppError.invalidResponse }
@@ -997,7 +1023,7 @@ public actor TrackerHistoryFeed {
         do {
             guard let indexed = indexedIDs?[kind], indexed[library.id] != nil || indexed[""] != nil else {
                 failures.scans += 1
-                return try await walk(kind, in: library, maxPages: 5, visit: visit)
+                return try await walk(kind, in: library, coldScan: true, visit: visit)
             }
             failures.indexedLookups += 1
             let hints = (indexed[library.id] ?? []).union(indexed[""] ?? [])
@@ -1100,7 +1126,7 @@ public actor TrackerHistoryFeed {
 
     private func walk(
         _ kind: MediaItemKind, in library: MediaLibrary, series: String? = nil,
-        using roster: (any TrackerSeriesRosterProviding)? = nil, maxPages: Int = .max, maxTotal: Int = .max,
+        using roster: (any TrackerSeriesRosterProviding)? = nil, coldScan: Bool = false, maxTotal: Int = .max,
         until done: () -> Bool = { false }, visit: (MediaItem) -> Void
     ) async throws {
         var start = 0
@@ -1108,9 +1134,12 @@ public actor TrackerHistoryFeed {
         var total: Int?
         var pageCount = 0
         var prefetched: [Int: Result<MediaPage, Error>] = [:]
+        let coldTitles = coldScan && kind != .episode
+        let pageSize = coldTitles ? provider.historyTitlePageSize : 200
+        let budget = coldScan ? 1_000 : Int.max
         repeat {
             try await check()
-            let request = PageRequest(startIndex: start, limit: 200)
+            let request = PageRequest(startIndex: start, limit: min(pageSize, budget - start))
             let page: MediaPage
             if let roster, let series {
                 page = try await roster.trackerEpisodes(seriesID: series, page: request)
@@ -1139,15 +1168,16 @@ public actor TrackerHistoryFeed {
             }
             start = page.endIndex
             pageCount += 1
-            if page.hasMore, pageCount == maxPages {
+            let exhausted = coldScan && (pageCount == 5 || start == budget)
+            if page.hasMore, exhausted {
                 LibraryDiagnosticJournal.shared.recordContinuing(.scanLimit(read: start, total: page.totalCount),
                                                                  account: accountID, refresh: refresh)
             }
-            if !page.hasMore || done() || pageCount == maxPages { return }
-            if pageCount == 1, maxPages == 5, kind != .episode, page.items.count == request.limit,
+            if !page.hasMore || done() || exhausted { return }
+            if pageCount == 1, coldTitles, page.items.count == request.limit,
                let catalog = provider as? any MediaLibraryQueryProviding,
                (provider as? any TrackerEpisodeWindowProviding)?.trackerWindowConcurrency != nil {
-                let offsets = Array(stride(from: start, to: min(page.totalCount, maxPages * request.limit), by: request.limit))
+                let offsets = Array(stride(from: start, to: min(page.totalCount, budget), by: request.limit))
                 try await readBatches(offsets) { offset in
                     try await catalog.libraryQueryInventory(in: library.id, kind: kind,
                                                             page: .init(startIndex: offset, limit: request.limit))

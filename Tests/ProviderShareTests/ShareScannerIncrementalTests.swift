@@ -518,6 +518,26 @@ final class ShareScannerIncrementalTests: XCTestCase {
         XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets;"), 2)
     }
 
+    func testInventoryFailureRollsBackMovieAndAllowsRetry() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let store = fixture.makeStore()
+        let tree = ["": [try video("Movie (2000).mkv"), try video("sample.mkv")]]
+        _ = await store.movieCount()
+        try fixture.execute("""
+        CREATE TRIGGER blocked BEFORE INSERT ON playable_inventory BEGIN SELECT RAISE(ABORT, 'blocked'); END;
+        """)
+        let blocked = await scanner(store, tree: tree).scan()
+        XCTAssertEqual(blocked, .completedPartial)
+        XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets;"), 0)
+        XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM dir_state;"), 0)
+        try fixture.execute("DROP TRIGGER blocked;")
+        let retried = await scanner(store, tree: tree).scan(deep: false)
+        XCTAssertEqual(retried, .completedClean)
+        XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM assets;"), 1)
+        XCTAssertEqual(try fixture.integer("SELECT COUNT(*) FROM playable_inventory;"), 2)
+    }
+
     func testFailedSkipStampCannotPrunePlayableInventoryOrClaimCompletion() async throws {
         let fixture = ShareCatalogSQLiteFixture()
         defer { fixture.cleanup() }

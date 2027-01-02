@@ -402,6 +402,32 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertEqual(cancelledWriteCount, 0)
     }
 
+    func testColdForegroundReadersShareOneCatalogOpen() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = ShareCatalogStore(accountKey: "cold", directory: directory)
+        await seed.upsert([movie("Film.mkv", title: "Film", year: 2026)], scanID: 1)
+        let closed = await seed.prepareForSuspension(revision: 1)
+        XCTAssertTrue(closed)
+
+        let store = ShareCatalogStore(accountKey: "cold", directory: directory)
+        let suspended = await store.prepareForSuspension(revision: 1)
+        XCTAssertTrue(suspended)
+        let readers = (0..<16).map { index in
+            Task { index.isMultiple(of: 2) ? await store.movieCount() : await store.latest(limit: 1).count }
+        }
+        let parked = await waitForSuspendedReadWaiters(readers.count, in: store)
+        XCTAssertTrue(parked)
+        let resumed = await store.resumeAfterSuspension(revision: 2)
+        XCTAssertTrue(resumed)
+        for reader in readers {
+            let count = await reader.value
+            XCTAssertEqual(count, 1)
+        }
+        let attempts = await store.schemaMigrationAttemptCountForTesting()
+        XCTAssertEqual(attempts, 1)
+    }
+
     func testSuspensionClosesCatalogAndStaleResumeCannotReopenIt() async throws {
         let directory = tempDir()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -1526,6 +1552,36 @@ final class ShareCatalogStoreTests: XCTestCase {
         await store.pruneNotSeen(inScan: 2)
         let movies = await store.movies(offset: 0, limit: 10)
         XCTAssertEqual(movies.map(\.title), ["Keep"])
+    }
+
+    func testRelaunchReusesFilenameIDsButRepairsInterruptedScanChanges() async throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = catalogURL(accountKey: "tags", in: dir)
+        let stamp = "SELECT refreshed_at FROM metadata_values WHERE source='filename';"
+        var film = movie("Film.mkv", title: "Film", year: 2020)
+        film.explicitProviderIDs = ["tmdb": "11"]
+        let seed = ShareCatalogStore(accountKey: "tags", directory: dir)
+        await seed.upsert([film], scanID: 1)
+        await seed.materializeFilenameProviderIDs()
+        let original = try XCTUnwrap(sqliteText(at: url, stamp))
+
+        let reopened = ShareCatalogStore(accountKey: "tags", directory: dir)
+        let latest = await reopened.latest(limit: 1)
+        XCTAssertEqual(latest.first?.providerIDs["Tmdb"], "11")
+        XCTAssertEqual(try sqliteText(at: url, stamp), original)
+
+        film.explicitProviderIDs = ["tmdb": "22"]
+        await reopened.upsert([film], scanID: 2)
+        let interrupted = ShareCatalogStore(accountKey: "tags", directory: dir)
+        let changed = await interrupted.latest(limit: 1)
+        XCTAssertEqual(changed.first?.providerIDs["Tmdb"], "22")
+
+        await interrupted.pruneNotSeen(inScan: 3)
+        let pruned = ShareCatalogStore(accountKey: "tags", directory: dir)
+        let remaining = await pruned.latest(limit: 1)
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertNil(try sqliteText(at: url, stamp))
     }
 
     func testCatalogSurvivesRelaunch() async {

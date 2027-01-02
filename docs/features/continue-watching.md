@@ -63,6 +63,11 @@ pause on a visible card from another client and refresh. The progress
 bar should move before a slow library finishes loading. Switch profiles
 and check the card disappears for a viewer with no history.
 
+With only Trakt connected and a long uncached history, check a recent
+pause while older pages are loading. A recent rewatch alone must not
+suggest an episode you already finished. Switch viewers before the read
+finishes; neither the early card nor the finished row should follow you.
+
 ## Gotchas
 
 - With server history, two copies can have different positions. Resume

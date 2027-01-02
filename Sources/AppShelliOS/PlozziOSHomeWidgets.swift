@@ -49,6 +49,16 @@ struct PlozziOSWidgetPublication: View {
     let home: HomeViewModel
     let upcomingScope: String
     @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var unconfirmedScope: String? {
+        let model = home.upcoming
+        guard scenePhase == .active, model.scopeKey == upcomingScope, model.refreshRevision == 0,
+              !model.isLoading, model.confirmedReleases == nil, model.failedSourceCount == 0,
+              appModel.settings.homeVisibility.visibility.isGlobalRowEnabled(.upcoming),
+              let scope = appModel.homeWidgetScope, scope == appModel.homeWidgets.scope else { return nil }
+        return scope
+    }
 
     var body: some View {
         @Bindable var publisher = appModel.homeWidgets
@@ -56,6 +66,14 @@ struct PlozziOSWidgetPublication: View {
         Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
             .task(id: value, priority: .utility) {
                 if let value { await appModel.homeWidgets.publish(value, appModel: appModel) }
+            }
+            .task(id: unconfirmedScope, priority: .utility) {
+                guard let scope = unconfirmedScope, await publisher.hasUpcomingWidget(),
+                      !Task.isCancelled, unconfirmedScope == scope else { return }
+                home.upcoming.refreshRevision += 1
+            }
+            .onChange(of: publisher.selection?.id, initial: true) { _, id in
+                if id != nil, home.upcoming.confirmedReleases == nil { home.upcoming.refreshRevision += 1 }
             }
             .plozzFullScreenCover(item: $publisher.selection) { selection in
                 NavigationStack {
@@ -67,6 +85,9 @@ struct PlozziOSWidgetPublication: View {
                             } else {
                                 ContentUnavailableView("Title unavailable", systemImage: "calendar")
                             }
+                        } else if home.upcoming.scopeKey == upcomingScope, !home.upcoming.isLoading,
+                                  home.upcoming.failedSourceCount > 0 {
+                            ContentUnavailableView("Title unavailable", systemImage: "calendar")
                         } else { ProgressView() }
                     }
                     .plozziOSItemNavigation(appModel: appModel)
@@ -84,9 +105,8 @@ struct PlozziOSWidgetPublication: View {
         guard let scope = appModel.homeWidgets.scope, scope == appModel.homeWidgetScope else { return nil }
         let visibility = appModel.settings.homeVisibility.visibility
         var upcoming: [UpcomingRelease]?
-        if visibility.isGlobalRowEnabled(.upcoming), home.upcoming.scopeKey == upcomingScope, !home.upcoming.isLoading {
-            upcoming = home.homeReleases(for: home.state.value, visibility: visibility)
-                .releases(including: visibility.upcomingCategories(for: .global(.upcoming)))
+        if home.upcoming.scopeKey == upcomingScope {
+            upcoming = home.confirmedUpcomingForExport(visibility: visibility)
         }
         return .init(scope: scope, watching: home.confirmedContinueWatchingForExport, upcoming: upcoming,
                      language: locale.identifier, visibility: visibility)

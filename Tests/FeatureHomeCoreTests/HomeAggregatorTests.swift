@@ -68,6 +68,17 @@ final class HomeAggregatorTests: XCTestCase {
         XCTAssertEqual(HomeAggregator.interleave([[], ["x"], []]), ["x"])
     }
 
+    func testRecencyKeepsTiesAndUndatedSuggestionsInSourceOrder() {
+        var first = item("first"), second = item("second"), latest = item("latest")
+        first.lastPlayedAt = .distantPast
+        second.lastPlayedAt = first.lastPlayedAt
+        latest.lastPlayedAt = .now
+        let cards = [item("undated"), first, item("other"), latest, second]
+        let ranked = HomeAggregator.sortedByRecency(cards)
+        XCTAssertEqual(ranked.map(\.id), ["latest", "first", "second", "undated", "other"])
+        XCTAssertEqual(HomeAggregator.sortedByRecency(ranked), ranked)
+    }
+
     func testPlaybackOriginControlsMembershipAndProgressAcrossRefreshes() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

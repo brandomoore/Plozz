@@ -15,9 +15,12 @@ final class ASSSubtitleRendererTests: XCTestCase {
         }
         XCTAssertEqual(clock.frame(at: 2.0419)?.source, 0)
         XCTAssertEqual(clock.frame(at: 2.042)?.source, 0.042)
-        XCTAssertEqual(clock.frame(at: 2.13, after: 2.042), .init(source: 0.083, presentation: 2.083))
+        let target = SubtitlePictureClock.Frame(source: 0.125, presentation: 2.125)
+        XCTAssertEqual(clock.nextPicture(after: 2.042, playingAt: 2.05, through: target), .init(source: 0.083, presentation: 2.083))
+        XCTAssertEqual(clock.nextPicture(after: 2, playingAt: 2.13, through: target), target)
         XCTAssertEqual(clock.pictures(from: 2.078, through: 2.125).map(\.source), [0.042, 0.083, 0.125])
         clock.record(source: 81, presentation: 2, generation: 11)
+        XCTAssertNil(clock.nextPicture(after: 2, playingAt: 2, through: target))
         clock.record(source: 0.16, presentation: 2.16, generation: 10)
         XCTAssertEqual(clock.frame(at: 2.16)?.source, 81)
         XCTAssertEqual(clock.pictures(from: 2.16, through: 2.36).map(\.source), [81])
@@ -358,6 +361,69 @@ final class ASSSubtitleRendererTests: XCTestCase {
     }
 
     @MainActor
+    func testLatePacketStillRendersItsOnePictureInsideReadAhead() async throws {
+        let clock = SubtitlePictureClock()
+        for i in 0...12 {
+            clock.record(source: Double(i) / 25, presentation: 2 + Double(i) / 25, generation: 1)
+        }
+        let renderer = ASSSubtitleRenderer()
+        var changes: [(Double, Bool)] = []
+        renderer.onFrame = { [weak renderer] cues in
+            if let time = renderer?.sampledDeadline { changes.append((time, !cues.isEmpty)) }
+        }
+        let first = ASSSubtitleEvent(packet: "0,0,Default,,0,0,0,,Opening", start: 0, end: 0.02)
+        let future = ASSSubtitleEvent(packet: "2,0,Default,,0,0,0,,Next", start: 0.28, end: 0.31)
+        renderer.update(document: document(), events: [first, future])
+        func advance(to time: Double, playingAt now: Double = 2) throws {
+            let target = try XCTUnwrap(clock.frame(at: time))
+            renderer.tick(target.source, timing: .picture(clock, target, playingAt: now, offset: 0))
+        }
+        try advance(to: 2)
+        try advance(to: 2.32)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while renderer.sampledDeadline != 2.32 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(renderer.sampledDeadline, 2.32)
+        changes.removeAll()
+        let sign = ASSSubtitleEvent(packet: "1,0,Default,,0,0,0,,Sign", start: 0.07, end: 0.10)
+        renderer.update(document: document(), events: [first, sign, future])
+        try advance(to: 2.40, playingAt: 2.06)
+        while renderer.sampledDeadline != 2.32 || changes.isEmpty {
+            guard ContinuousClock.now < deadline else { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(changes.map(\.0), [2.04, 2.08, 2.12, 2 + 0.28, 2.32])
+        XCTAssertEqual(changes.map(\.1), [false, true, false, true, false])
+    }
+
+    @MainActor
+    func testCorrectionOfAPreparedSignClearsTheOldPixelsAtTheShorterEnd() async throws {
+        let renderer = ASSSubtitleRenderer()
+        let clock = SubtitlePictureClock()
+        for time in [3.0, 3.04, 3.08] { clock.record(source: time, presentation: time, generation: 1) }
+        let packet = "0,0,Default,,0,0,0,,Sign"
+        renderer.update(document: document(), events: [.init(packet: packet, start: 3, end: 4)])
+        let target = try XCTUnwrap(clock.frame(at: 3.08))
+        var clear: Double?
+        renderer.onFrame = { [weak renderer] cues in
+            if cues.isEmpty { clear = renderer?.sampledDeadline }
+        }
+        renderer.tick(3.08, timing: .picture(clock, target, playingAt: 3, offset: 0))
+        let deadline = ContinuousClock.now + .seconds(2)
+        while renderer.sampledDeadline == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(renderer.sampledDeadline, 3)
+        renderer.update(document: document(), events: [.init(packet: packet, start: 3, end: 3.03)])
+        renderer.tick(3.08, timing: .picture(clock, target, playingAt: 3, offset: 0))
+        while clear == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(clear, 3.04)
+    }
+
+    @MainActor
     func testPictureLockedASSDoesNotFlashBetweenFramesAndKeepsMuxedDeadlines() async throws {
         let renderer = ASSSubtitleRenderer()
         var frames: [Double] = []
@@ -372,8 +438,8 @@ final class ASSSubtitleRendererTests: XCTestCase {
         for time in [0.0, 0.042, 0.083] {
             clock.record(source: time, presentation: time + 2, generation: 1)
         }
-        renderer.tick(0, timing: .picture(clock, try XCTUnwrap(clock.frame(at: 2)), offset: 0))
-        renderer.tick(0.083, timing: .picture(clock, try XCTUnwrap(clock.frame(at: 2.083)), offset: 0))
+        renderer.tick(0, timing: .picture(clock, try XCTUnwrap(clock.frame(at: 2)), playingAt: 2, offset: 0))
+        renderer.tick(0.083, timing: .picture(clock, try XCTUnwrap(clock.frame(at: 2.083)), playingAt: 2, offset: 0))
         let end = ContinuousClock.now + .seconds(3)
         while !frames.contains(2.083), ContinuousClock.now < end {
             try await Task.sleep(for: .milliseconds(5))

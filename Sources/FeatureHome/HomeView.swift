@@ -820,10 +820,10 @@ public struct HomeView: View {
             && heroRuntime.cachedDisabledLibraryKeys == key.disabledLibraryKeys
         if heroRuntime.items.isEmpty || heroRuntime.completedKey?.canRetainLineup(for: key) == false,
            !seedMatchesConfiguration || heroRuntime.cachedItems.isEmpty,
-           key.awaitingLiveHome || configured.sources.contains(where: {
+           key.openingSource != nil || key.awaitingLiveHome || configured.sources.contains(where: {
                $0 == .randomFromLibrary || $0 == .featured || $0 == .collection
            }),
-           let source = key.availableOpener, source != .featured || key.openingSource == .featured {
+           let source = key.availableOpener, key.opening == nil || key.openingSource == source {
             let opening = HomeHeroLaunchPolicy.openingSettings(configured, source: source)
             await curateHero(content: content, randomLibraries: randomLibraries, settings: opening,
                              key: key.openingKey(for: source), seedMatchesConfiguration: seedMatchesConfiguration)
@@ -1795,18 +1795,18 @@ private struct HomeHeroRefresh: View {
     let statusKey: () -> HeroStatusRefreshKey
     let refreshStatus: () async -> Void
     let refresh: (HeroRecomputeKey) async -> Void
-    @State private var attemptedDiscovery: HeroRecomputeKey.DiscoveryOpening?
+    @State private var attemptedOpening: HeroRecomputeKey.Opening?
 
     var body: some View {
         let input = preparing ? nil : key.withFreshness(clock.revision)
-        let opening = input?.discoveryOpening
-        let full = opening == attemptedDiscovery || opening == nil ? input : nil
+        let opening = input?.opening
+        let full = opening == attemptedOpening || opening == nil ? input : nil
         let status = statusKey()
         Color.clear.frame(width: 0, height: 0)
             .task(id: opening) {
-                guard let opening, opening != attemptedDiscovery, let input else { return }
-                await refresh(input.openingKey(for: .featured))
-                if !Task.isCancelled { attemptedDiscovery = opening }
+                guard let opening, opening != attemptedOpening, let input, let source = input.availableOpener else { return }
+                await refresh(input.openingKey(for: source))
+                if !Task.isCancelled { attemptedOpening = opening }
             }
             .task(id: full) {
                 if let full { await refresh(full) }

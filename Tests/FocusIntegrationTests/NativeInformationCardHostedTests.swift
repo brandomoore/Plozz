@@ -1053,7 +1053,8 @@ final class NativeInformationCardHostedTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         let model = NativeInformationRefreshModel()
-        window.rootViewController = UIHostingController(rootView: NativeInformationShimmerFixture(model: model))
+        window.rootViewController = UIHostingController(rootView: NativeInformationShimmerFixture(model: model)
+            .environment(\.scenePhase, .active))
         window.makeKeyAndVisible()
         defer {
             window.isHidden = true

@@ -86,6 +86,9 @@ package final class MacPlayer {
     package typealias PlaybackReport = @MainActor (MacPlaybackRequest, PlaybackProgress, PlaybackEvent) -> Void
     @ObservationIgnored package var onPlaybackReport: PlaybackReport?
     @ObservationIgnored package var permitsPlaybackReport: @MainActor () -> Bool = { true }
+    @ObservationIgnored package var onRemoteCommand: (@MainActor (RemotePlaybackCommand) -> Bool)?
+    @ObservationIgnored private let remotePlayback = RemotePlaybackListener()
+    @ObservationIgnored private var lastSent: (at: ContinuousClock.Instant, progress: PlaybackProgress)?
     @ObservationIgnored private var audioDiscovery: AnyCancellable?
     var panelSettings: PlaybackSettings { preferences?.settings ?? settings }
     enum Panel { case title, song, volume }
@@ -747,6 +750,39 @@ package final class MacPlayer {
             catch { if !Task.isCancelled { PlozzLog.playback.error("Mac streaming session update failed.") } }
         }
         if state == .playing && started && !stopped { report(.progress) }
+        checkInWhilePaused()
+    }
+
+    private func checkInWhilePaused() {
+        guard state == .paused, started, !stopped, !isMusic, permitsPlaybackReport(),
+              preferences?.settings.trackerOnlyWatchHistory != true, let provider, let lastSent,
+              lastSent.at.duration(to: .now) >= .seconds(60) else { return }
+        var progress = lastSent.progress
+        if engine.currentTime.isFinite { progress.positionSeconds = engine.currentTime }
+        progress.isPaused = true
+        self.lastSent?.at = .now
+        let previous = lastReport
+        lastReport = Task { [weak self] in
+            await previous?.value
+            guard self?.state == .paused, self?.stopped == false else { return }
+            do {
+                if try await provider.checkInWhilePaused(
+                    progress, lastReported: lastSent.progress.positionSeconds) == .delivered {
+                    self?.lastSent?.progress = progress
+                }
+            } catch {
+                PlozzLog.playback.debug("Paused Mac check-in failed.")
+            }
+        }
+    }
+
+    private func listenForRemoteCommands() {
+        guard case .video(let video) = request, !video.suppressOrdinaryWatchReporting,
+              !panelSettings.trackerOnlyWatchHistory, let provider else { return }
+        remotePlayback.start(RemotePlayback(sessionID: video.playSessionID) { [weak self] in
+            guard let self, !stopped else { return false }
+            return onRemoteCommand?($0) ?? false
+        }, provider: provider)
     }
 
     func onDemandLoadOptions() -> LoadOptions {
@@ -914,6 +950,7 @@ package final class MacPlayer {
                    !panelSettings.trackerOnlyWatchHistory { onVideoStart?(video.item) }
                 onVideoStart = nil
                 report(.start)
+                listenForRemoteCommands()
             } else if !wasPlaying { report(.unpause) }
         case .paused:
             endActivity()
@@ -975,6 +1012,7 @@ package final class MacPlayer {
         var sourceProgress = measured
         sourceProgress.durationSeconds = reportDuration.knownDuration(itemRuntime: video?.item.runtime)
         let progress = sourceProgress
+        lastSent = (.now, progress)
         let previous = lastReport
         let music = isMusic
         let refreshHistory = event == .stop ? onMusicStopReport : nil
@@ -1057,8 +1095,9 @@ package final class MacPlayer {
         if let provider, let request {
             let previous = lastReport
             let reportedStop = started && request.reportingIdentity != nil
-            lastReport = Task {
+            lastReport = Task { [remotePlayback] in
                 await previous?.value
+                remotePlayback.stop()
                 await request.release(on: provider, reportedStop: reportedStop)
             }
         }
@@ -1117,7 +1156,7 @@ package final class MacPlayer {
             (state == .playing || state == .paused) && panelSettings.controlsAutoHide.allowsHiding(paused: state == .paused)
     }
 
-    private var canToggle: Bool {
+    package var canToggle: Bool {
         !stopped && previewTimeline?.interacting != true && (preparingDiscResume || state == .playing || state == .paused)
     }
 

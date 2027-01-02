@@ -68,10 +68,15 @@ including Upcoming scans, indexed title batches or cached episode-ID batches
 together. Consume them in request order. An access denial from any in-flight request overrides
 partial success and rate limits.
 
+Cold Continue Watching scans stop at 1,000 titles or five pages per kind.
+Jellyfin and Emby read 500 titles per page and skip Collections probes for
+tracker discovery. Upcoming scans the full series catalog and limits schedule
+requests and episode checks separately, so slow rosters don't hold up dates.
+
 Resolve movie pauses, shows without a reliable activity bound and two batches
 of the most recent numbered shows in each eligible library first. Publish
 only cards strictly newer than every unresolved show's activity across all
-libraries. Withhold ties. Finish the same traversal for the full row and
+libraries. Defer the entire group tied at the cutoff to the full row and
 scoped paging. Never cache a preview as a complete library.
 
 Index distinct tracker title keys once per history snapshot. Upcoming can

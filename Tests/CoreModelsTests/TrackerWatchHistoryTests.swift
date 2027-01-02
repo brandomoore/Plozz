@@ -3,6 +3,25 @@ import XCTest
 
 @MainActor
 final class TrackerWatchHistoryTests: XCTestCase {
+    func testQuickResumeRefreshRequiresTheRightShowAndDoesNotRegressLocalPlayback() throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let pause = try TrackerHistoryObservation(
+            recordID: "resume/7", kind: .episode, identities: [.external(source: "series-tvdb:s1e2", value: "100")],
+            season: 1, episode: 2, requiresExactEpisodeIdentity: true, fact: .pausedProgress(60, at: .now))
+        history.install(.init(reads: [.partialTrakt(connectionID: "viewer", observations: [pause])]))
+        let episode = MediaItem(id: "a", title: "A", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                                runtime: 1000, providerIDs: ["SeriesTvdb": "100"])
+        var other = episode
+        other.providerIDs = ["SeriesTvdb": "200"]
+        var newer = episode
+        newer.resumePosition = 800
+        newer.lastPlayedAt = .distantFuture
+        var next = episode
+        next.episodeNumber = 3
+        let cards = history.updatingResumes(in: [other, episode, newer, next], policy: .default)
+        XCTAssertEqual(cards.map(\.resumePosition), [nil, 600, 800, nil])
+    }
+
     func testRefreshingTraktProgressReindexesChangedTargetsAndKeepsPriorReadersIsolated() throws {
         let history = TrackerWatchHistory(enabled: true)
         let first = MediaItem(id: "a", title: "A", kind: .movie, runtime: 1000, providerIDs: ["Tmdb": "12"])

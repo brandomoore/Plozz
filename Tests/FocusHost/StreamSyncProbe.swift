@@ -125,9 +125,10 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             let frames = FrameClock()
             defer { frames.detach() }
             if captureFrames || captureScreens {
-                if captureFrames { frames.record(engine: engine, overlay: overlay, model: model) }
+                if captureFrames { frames.record(engine: engine, player: player, overlay: overlay, model: model) }
                 let deadline = ContinuousClock.now + .seconds(90)
                 var announcedPlayback = false
+                var samples = 0, paired = 0
                 while engine.currentTime < 75 && ContinuousClock.now < deadline {
                     try await Task.sleep(for: .milliseconds(250))
                     guard overlay.window?.windowScene?.activationState == .foregroundActive else {
@@ -144,6 +145,11 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                         player.view.accessibilityValue = engine.diagnosticRoute?.rawValue
                         player.view.isAccessibilityElement = true
                         announcedPlayback = true
+                    }
+                    if captureScreens, announcedPlayback, engine.currentTime >= 1 {
+                        samples += 1
+                        if player.isPresentingTimedPicture { paired += 1 }
+                        player.view.accessibilityLabel = "paired \(paired)/\(samples)"
                     }
                     if engine.duration > 0, engine.currentTime >= engine.duration - 0.05 { break }
                 }
@@ -277,12 +283,14 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         private let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
         private var link: CADisplayLink?
         private weak var engine: PlozzigenVideoEngine?
+        private weak var player: PlayerInputViewController?
         private weak var overlay: UIView?
         private weak var model: LiveSubtitleModel?
         private(set) var count = 0
 
-        func record(engine: PlozzigenVideoEngine, overlay: UIView, model: LiveSubtitleModel) {
+        func record(engine: PlozzigenVideoEngine, player: PlayerInputViewController, overlay: UIView, model: LiveSubtitleModel) {
             self.engine = engine
+            self.player = player
             self.overlay = overlay
             self.model = model
             let link = CADisplayLink(target: self, selector: #selector(refresh(_:)))
@@ -305,7 +313,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             let cue = model.primary.first
             print("SYNC refresh=\(link.timestamp) frame=\(pts ?? -1) source=\(engine.subtitlePresentationTime) pixels=\(pixels) marker=\(marker)"
                   + " elapsed=\(engine.currentTime) start=\(cue?.start ?? -1) end=\(cue?.end ?? -1) plane=\(model.primaryInVideoFrame)"
-                  + " peakAlpha=\(peakAlpha)")
+                  + " peakAlpha=\(peakAlpha) paired=\(player?.isPresentingTimedPicture == true)")
         }
 
         func detach() {

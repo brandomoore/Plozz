@@ -274,6 +274,39 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(reads, 3, "Only the scheduled successor, paused episode and its remaining watch-state check")
     }
 
+    func testBlockedTrackerRostersDoNotBlockRemainingScheduleRequestsOrPublishEarly() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let titles = (1...12).map { MediaItem(id: "\($0)", title: "Show \($0)", kind: .series, providerIDs: ["Tvdb": "\($0)"]) }
+        let watches = try titles.map { item in
+            try TrackerHistoryObservation(recordID: item.id, kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e1", value: item.id)],
+                season: 1, episode: 1, fact: .watched(at: Self.day))
+        }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: watches, expectedCount: watches.count)])
+        let gate = UpcomingTestGate()
+        let provider = UpcomingFixtureProvider(kind: .emby, items: titles, history: history)
+        await provider.holdChildren(until: gate)
+        let account = ResolvedAccount(account: Account(id: "one", from: provider.session), provider: provider)
+        let scheduled = expectation(description: "Every show scheduled while episode reads are blocked")
+        scheduled.expectedFulfillmentCount = titles.count
+        let episode = Self.episode()
+        var published = 0
+        let load = Task {
+            try await UpcomingFeedLoader.load(
+                accounts: [account], watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.start,
+                requestedTitles: { [] }, isCurrent: { true }, onProgress: { published += $0.count },
+                schedule: { _, _ in scheduled.fulfill(); return [episode] }
+            )
+        }
+        await fulfillment(of: [scheduled], timeout: 2)
+        XCTAssertEqual(published, 0)
+        await gate.open()
+        let result = try await load.value
+        XCTAssertEqual(result.releases.count, titles.count)
+        XCTAssertEqual(published, titles.count)
+    }
+
     func testDeferredTrackerDenialKeepsOnlyAuthorizedCopiesAndCancellationDoesNotPublish() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let observations = try ["1", "2"].map { id in
@@ -295,7 +328,8 @@ final class UpcomingFeedTests: XCTestCase {
             ]
             do {
                 let result = try await UpcomingFeedLoader.load(
-                    accounts: accounts, watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.start,
+                    accounts: accounts, watchlist: [titles[1].taggingSource("primary")],
+                    regionCode: nil, interval: Self.interval, now: Self.interval.start,
                     requestedTitles: { [] }, isCurrent: { true }, onProgress: { releases in
                         XCTAssertEqual(error, .accessRestricted)
                         XCTAssertEqual(releases.flatMap(\.item.allSourceAccountIDs), ["peer"])
@@ -320,6 +354,40 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(result.failedEpisodeStateTitles, Set(result.releases.map(\.titleKey)))
     }
 
+    func testCancelledRosterDoesNotMaskPeerDenialOrConfirmPartialDates() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let watches = try ["1", "2"].map { id in
+            try TrackerHistoryObservation(recordID: id, kind: .episode,
+                identities: [.external(source: "series-tvdb:s1e1", value: id)],
+                season: 1, episode: 1, fact: .watched(at: Self.day))
+        }
+        history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer",
+                                              observations: watches, expectedCount: watches.count)])
+        let accounts = [("1", AppError.accessRestricted), ("2", .cancelled)].map { id, error in
+            let show = MediaItem(id: id, title: "Show \(id)", kind: .series, providerIDs: ["Tvdb": id])
+            let provider = UpcomingFixtureProvider(kind: .emby, items: [show], failingChildID: id, childError: error, history: history)
+            return ResolvedAccount(account: Account(id: id, from: provider.session), provider: provider)
+        }
+        let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = UpcomingFeedCache(directory: directory)
+        let saved = ["1", "2"].map { Self.release($0, accountID: $0) }
+        await cache.save(releases: saved, failedSourceCount: 0, scope: "viewer", namespace: nil, savedAt: .now)
+        let model = UpcomingFeedModel(cache: cache)
+        model.trackerHistory = history
+        let episode = Self.episode()
+        await model.refresh(scope: "viewer", namespace: nil, cacheScope: "viewer", isCurrent: { true }) { progress in
+            try await UpcomingFeedLoader.load(
+                accounts: accounts, watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.start,
+                requestedTitles: { [] }, isCurrent: { true }, onProgress: progress, schedule: { _, _ in [episode] }
+            )
+        }
+        XCTAssertNil(model.confirmedReleases)
+        XCTAssertEqual(model.visibleReleases, [saved[1]])
+        let cached = await cache.load(scope: "viewer", namespace: nil)
+        XCTAssertEqual(cached?.releases, [saved[1]])
+    }
+
     func testTrackerOnlyUpcomingDoesNotScanSeriesWhileWaitingForHistory() async throws {
         let history = TrackerWatchHistory(enabled: true)
         let show = MediaItem(id: "returning", title: "Returning", kind: .series, providerIDs: ["Tvdb": "7"])
@@ -334,6 +402,12 @@ final class UpcomingFeedTests: XCTestCase {
         }
         let empty = try await load()
         XCTAssertTrue(empty.releases.isEmpty)
+        XCTAssertTrue(empty.failedAccountIDs.isEmpty)
+        history.refreshFailed = true
+        let unavailable = try await load()
+        XCTAssertEqual(unavailable.failedAccountIDs, ["account"])
+        XCTAssertEqual(unavailable.failedSourceCount, 1)
+        history.refreshFailed = false
         let pages = await provider.pages
         XCTAssertTrue(pages.isEmpty)
         history.replace(snapshots: [try .init(trackerID: "trakt", connectionID: "viewer", observations: [
@@ -1123,6 +1197,341 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertNil(otherProfile)
     }
 
+    func testTrackerCacheRestoresForSameAdmissionOnlyAndWaitsForFreshConfirmation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = UpcomingFeedCache(directory: directory)
+        let grant = UUID().uuidString
+        let session = UpcomingFixtureProvider(kind: .emby, items: []).session
+        let account = Account(id: "server", from: session)
+        func scope(_ history: TrackerWatchHistory) -> String {
+            let provider = UpcomingFixtureProvider(kind: .emby, items: [], history: history)
+            return UpcomingFeedLoader.scopeKey(profileID: "profile", accounts: [.init(account: account, provider: provider)],
+                requestIdentity: .admin, connectionRevision: nil, language: "en", regionCode: nil, forCache: true)
+        }
+        let first = TrackerWatchHistory(enabled: true)
+        first.configureDismissal(key: grant) { _ in }
+        let saved = Self.release("cached")
+        await cache.save(releases: [saved], failedSourceCount: 0, scope: scope(first), namespace: nil, savedAt: .now)
+        let next = TrackerWatchHistory(enabled: true)
+        next.configureDismissal(key: grant) { _ in }
+        next.preparingSnapshot = true
+        next.upcomingPreview = .init()
+        let model = UpcomingFeedModel(cache: cache)
+        model.trackerHistory = next
+        await model.refresh(scope: "launch", namespace: nil, cacheScope: scope(next), isCurrent: { true }) {
+            XCTFail("A restored row should not trigger a speculative catalog scan")
+            return .init()
+        }
+        XCTAssertEqual(model.releases.map(\.item.id), ["cached"])
+        XCTAssertTrue(model.isLoading)
+        XCTAssertNil(model.confirmedReleases)
+        next.upcomingPreview = nil
+        next.preparingSnapshot = false
+        model.historyDidChange(sameViewer: true)
+        await model.refresh(scope: "launch", namespace: nil, isCurrent: { true }) { .init() }
+        XCTAssertEqual(model.confirmedReleases, [])
+        next.configureDismissal(key: UUID().uuidString) { _ in }
+        let disconnected = await cache.load(scope: scope(next), namespace: nil)
+        XCTAssertNil(disconnected)
+        let retained = await cache.load(scope: scope(first), namespace: nil)
+        XCTAssertEqual(retained?.releases.map(\.item.id), ["cached"])
+        let reopened = UpcomingFeedModel(cache: cache)
+        reopened.trackerHistory = first
+        let live = Self.release("live")
+        await reopened.refresh(scope: "current", namespace: nil, cacheScope: scope(first), isCurrent: { true }) {
+            let displayed = await reopened.releases
+            XCTAssertEqual(displayed, [saved])
+            return .init(releases: [live])
+        }
+        XCTAssertEqual(reopened.confirmedReleases, [live])
+    }
+
+    func testSupersededRestoreRetriesForSameViewerBeforeHistorySettles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = UpcomingFeedCache(directory: directory)
+        let saved = Self.release("cached", accountID: "one")
+        await cache.save(releases: [saved], failedSourceCount: 0, scope: "grant", namespace: nil, savedAt: .now)
+        let model = UpcomingFeedModel(cache: cache)
+        let history = TrackerWatchHistory(enabled: true)
+        model.trackerHistory = history
+        history.preparingSnapshot = true
+        history.upcomingPreview = .init()
+        var current = true
+        await model.refresh(scope: "viewer", namespace: nil, cacheScope: "grant", isCurrent: {
+            defer { current = false }
+            return current
+        }) {
+            XCTFail("Superseded work cannot load the calendar")
+            return .init()
+        }
+        XCTAssertTrue(model.visibleReleases.isEmpty)
+        model.refreshRevision += 1
+        await model.refresh(scope: "viewer", namespace: nil, cacheScope: "grant", isCurrent: { true }) {
+            let visible = await model.visibleReleases
+            XCTAssertEqual(visible, [saved])
+            return .init()
+        }
+        XCTAssertEqual(model.visibleReleases, [saved])
+        XCTAssertNil(model.confirmedReleases)
+    }
+
+    func testPreviewReplaysChangedInterestsAndKeepsCalendarLoading() async {
+        let history = TrackerWatchHistory(enabled: true)
+        history.preparingSnapshot = true
+        let model = UpcomingFeedModel()
+        model.trackerHistory = history
+        let gate = UpcomingTestGate()
+        let started = expectation(description: "First Watchlist lookup started")
+        var old = Self.release("old")
+        old.interests = [.watchlist]
+        let removed = old
+        let original = Task {
+            await model.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { progress in
+                started.fulfill()
+                await gate.wait()
+                await progress([removed])
+                return .init(releases: [removed])
+            }
+        }
+        await fulfillment(of: [started], timeout: 2)
+        model.refreshRevision += 1
+        var new = Self.release("new")
+        new.interests = [.requested]
+        let requested = new
+        let replaced = expectation(description: "Current interests load without waiting for obsolete preview work")
+        let latest = Task {
+            await model.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) {
+                replaced.fulfill()
+                return .init(releases: [requested])
+            }
+        }
+        await fulfillment(of: [replaced], timeout: 2)
+        await gate.open()
+        await original.value
+        await latest.value
+        XCTAssertEqual(model.visibleReleases.map(\.item.id), ["new"])
+        XCTAssertNil(model.confirmedReleases)
+        XCTAssertTrue(model.isLoading)
+        history.preparingSnapshot = false
+        XCTAssertFalse(model.isLoading)
+    }
+
+    func testCancelledConfirmationWithdrawsProvisionalDates() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        history.preparingSnapshot = true
+        history.upcomingPreview = .init()
+        let model = UpcomingFeedModel()
+        model.trackerHistory = history
+        let provisional = Self.release("preview", accountID: "one")
+        await model.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { progress in
+            await progress([provisional])
+            return .init()
+        }
+        let watch = try TrackerHistoryObservation(recordID: "1", kind: .episode,
+            identities: [.external(source: "series-tvdb:s1e1", value: "1")],
+            season: 1, episode: 1, fact: .watched(at: Self.day))
+        history.install(.init(reads: [.partialTrakt(connectionID: "viewer", observations: [watch])]))
+        history.upcomingPreview = nil
+        history.preparingSnapshot = false
+        model.historyDidChange(sameViewer: true)
+        XCTAssertEqual(model.visibleReleases, [provisional])
+        await model.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) {
+            throw CancellationError()
+        }
+        XCTAssertFalse(model.isLoading)
+        XCTAssertTrue(model.visibleReleases.isEmpty)
+        XCTAssertTrue(model.homeReleases(now: Self.interval.start).upcoming.isEmpty)
+        XCTAssertNil(model.confirmedReleases)
+    }
+
+    func testHistoryPreviewArrivingDuringRefreshCannotConfirmOrPersistUpcoming() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = UpcomingFeedCache(directory: directory)
+        let model = UpcomingFeedModel(cache: cache)
+        let history = TrackerWatchHistory(enabled: true)
+        model.trackerHistory = history
+        let release = Self.release("unconfirmed")
+        await model.refresh(scope: "runtime", namespace: nil, cacheScope: "scope", isCurrent: { true }) { progress in
+            await history.install(.init([]), recentPreviewAfter: .distantPast)
+            await progress([release])
+            return .init(releases: [release])
+        }
+        XCTAssertTrue(model.releases.isEmpty)
+        XCTAssertNil(model.confirmedReleases)
+        let saved = await cache.load(scope: "scope", namespace: nil)
+        XCTAssertNil(saved)
+    }
+
+    func testPreviewLoadsIndependentDatesWithoutReadingOrConfirmingTrackerHistory() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let watch = try TrackerHistoryObservation(recordID: "1", kind: .episode,
+            identities: [.external(source: "series-tvdb:s1e1", value: "1")],
+            season: 1, episode: 1, fact: .watched(at: Self.day))
+        history.install(.init(reads: [.partialTrakt(connectionID: "viewer", observations: [watch])]),
+                        recentPreviewAfter: .distantPast)
+        let shows = (1...3).map { MediaItem(id: "\($0)", title: "Show \($0)", kind: .series, providerIDs: ["Tvdb": "\($0)"]) }
+        let provider = UpcomingFixtureProvider(kind: .emby, items: shows, history: history)
+        let account = ResolvedAccount(account: Account(id: "one", from: provider.session), provider: provider)
+        let model = UpcomingFeedModel()
+        model.trackerHistory = history
+        let episode = Self.episode()
+        await model.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { progress in
+            try await UpcomingFeedLoader.load(
+                accounts: [account], watchlist: [shows[1]], regionCode: nil, interval: Self.interval,
+                requestedTitles: { [shows[2]] }, isCurrent: { true }, onProgress: progress, schedule: { _, _ in [episode] }
+            )
+        }
+        XCTAssertEqual(Set(model.releases.map(\.item.id)), ["2", "3"])
+        XCTAssertNil(model.confirmedReleases)
+        let pages = await provider.pages
+        XCTAssertTrue(pages.isEmpty)
+    }
+
+    func testColdUpcomingRequiresVerifiedShowAndAuthorizedRosterWithoutConfirmingTheFeed() async throws {
+        enum Case: CaseIterable { case eligible, watched, conflicting, denied, cachedDenial, revoked, caughtUp, mismatch, incomplete }
+        for scenario in Case.allCases {
+            let history = TrackerWatchHistory(enabled: true)
+            history.preparingSnapshot = true
+            let preview = TrackerWatchHistory.UpcomingPreview()
+            history.upcomingPreview = preview
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let cache = UpcomingFeedCache(directory: directory)
+            let model = UpcomingFeedModel(cache: cache)
+            model.trackerHistory = history
+            if scenario == .denied || scenario == .cachedDenial {
+                let previous = Self.release("previous", accountID: "one")
+                if scenario == .cachedDenial {
+                    await cache.save(releases: [previous], failedSourceCount: 0, scope: "viewer", namespace: nil, savedAt: .now)
+                }
+                await model.refresh(scope: "viewer", namespace: nil, cacheScope: "viewer", isCurrent: { true }) { progress in
+                    await progress([previous])
+                    return .init()
+                }
+                XCTAssertEqual(model.visibleReleases.map(\.item.id), ["previous"])
+                model.refreshRevision += 1
+            }
+            let ids: [MediaIdentity] = [.external(source: "tvdb", value: "7"), .external(source: "tmdb", value: "5")]
+            let season = scenario == .watched ? 2 : 1
+            let watch = try TrackerHistoryObservation(recordID: "watch", kind: .episode,
+                identities: [.external(source: "tvdb:s\(season)e1", value: "123"),
+                             .external(source: "series-tvdb:s\(season)e1", value: "7"),
+                             .external(source: "series-tmdb:s\(season)e1", value: "5")],
+                season: season, episode: 1, requiresExactEpisodeIdentity: true, fact: .watched(at: Self.interval.start))
+            preview.publish(.init(shows: [ids]) { _ in
+                if scenario == .revoked { await MainActor.run { history.upcomingPreview = nil } }
+                return [watch]
+            })
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "/Views", json: #"{"Items":[{"Id":"tv","Name":"TV","CollectionType":"tvshows"}]}"#)
+            let tmdb = scenario == .conflicting ? "6" : "5"
+            http.stub(pathSuffix: "/Items", json: """
+                {"Items":[{"Id":"series","Type":"Series","Name":"Show","ProviderIds":{"Tvdb":"7","Tmdb":"\(tmdb)"}}],"TotalRecordCount":1}
+                """)
+            let roster: String
+            if [.caughtUp, .mismatch, .incomplete].contains(scenario) {
+                roster = """
+                    {"Items":[{"Id":"play","Type":"Episode","SeriesId":"series","ParentIndexNumber":1,"IndexNumber":1,
+                    "ProviderIds":{"Tvdb":"\(scenario == .mismatch ? "456" : "123")"}}],"TotalRecordCount":\(scenario == .incomplete ? 2 : 1)}
+                    """
+            } else {
+                roster = #"{"Items":[],"TotalRecordCount":0}"#
+            }
+            http.stub(pathSuffix: "/Items", json: roster, status: [.denied, .cachedDenial].contains(scenario) ? 403 : 200)
+            let session = UpcomingFixtureProvider(kind: .emby, items: []).session
+            let provider = JellyfinProvider(session: session, accountID: "one", trackerWatchHistory: history, http: http)
+            let account = ResolvedAccount(account: Account(id: "one", from: session), provider: provider)
+            let episode = Self.episode()
+            await model.refresh(scope: "viewer", namespace: nil, cacheScope: "viewer", isCurrent: { true }) { progress in
+                try await UpcomingFeedLoader.load(
+                    accounts: [account], watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.start,
+                    requestedTitles: { [] }, isCurrent: { true }, onProgress: progress, schedule: { _, _ in
+                        XCTAssertNotEqual(scenario, .conflicting)
+                        return [episode]
+                    }
+                )
+            }
+            let expected = scenario == .eligible || scenario == .caughtUp ? ["series"] : []
+            XCTAssertEqual(model.homeReleases(now: Self.interval.start).upcoming.map(\.item.id), expected, "\(scenario)")
+            XCTAssertTrue(model.isLoading)
+            XCTAssertNil(model.confirmedReleases)
+            XCTAssertTrue(model.releases.isEmpty)
+            let cached = await cache.load(scope: "viewer", namespace: nil)
+            XCTAssertTrue(cached?.releases.isEmpty ?? true)
+            model.invalidate()
+            XCTAssertTrue(model.visibleReleases.isEmpty)
+        }
+    }
+
+    func testUpcomingSkipsUnverifiedFirstMatchAndPublishesBeforeSlowSchedulesDrain() async throws {
+        let history = TrackerWatchHistory(enabled: true)
+        let preview = TrackerWatchHistory.UpcomingPreview()
+        history.upcomingPreview = preview
+        history.preparingSnapshot = true
+        let first = UpcomingTestGate()
+        let slow = UpcomingTestGate()
+        let started = UpcomingTestGate()
+        let published = expectation(description: "Verified release appears while another schedule is blocked")
+        let ids: [[MediaIdentity]] = ["1", "2", "3"].map { [.external(source: "tvdb", value: $0)] }
+        let watch = try TrackerHistoryObservation(
+            recordID: "watch", kind: .episode, identities: [.external(source: "series-tvdb:s1e1", value: "2")],
+            season: 1, episode: 1, fact: .watched(at: Self.interval.start)
+        )
+        preview.publish(.init(shows: ids) { show in
+            if show == ids[0] {
+                await first.open()
+                await slow.wait()
+                return []
+            }
+            XCTAssertEqual(show, ids[1])
+            return [watch]
+        })
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/Views", json: """
+            {"Items":[{"Id":"mixed","Name":"Mixed","CollectionType":"mixed","Type":"CollectionFolder"},
+                      {"Id":"tv","Name":"TV","CollectionType":"tvshows"}]}
+            """)
+        http.stub(pathSuffix: "/Items", json: """
+            {"Items":[{"Id":"a","Type":"Series","Name":"A","ProviderIds":{"Tvdb":"1"}},
+                      {"Id":"b","Type":"Series","Name":"B","ProviderIds":{"Tvdb":"2"}},
+                      {"Id":"c","Type":"Series","Name":"C","ProviderIds":{"Tvdb":"3"}}],"TotalRecordCount":3}
+            """)
+        http.stub(pathSuffix: "/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
+        let session = UpcomingFixtureProvider(kind: .emby, items: []).session
+        let provider = JellyfinProvider(session: session, accountID: "one", trackerWatchHistory: history, http: http)
+        let account = ResolvedAccount(account: Account(id: "one", from: session), provider: provider)
+        let episode = Self.episode()
+        let load = Task {
+            try await UpcomingFeedLoader.load(
+                accounts: [account], watchlist: [], regionCode: nil, interval: Self.interval, now: Self.interval.start,
+                requestedTitles: { [] }, isCurrent: { true }, onProgress: { releases in
+                    XCTAssertEqual(releases.map(\.item.id), ["b"])
+                    published.fulfill()
+                }, schedule: { item, _ in
+                    switch item.id {
+                    case "a": await started.wait()
+                    case "b": await first.wait()
+                    default:
+                        await started.open()
+                        await slow.wait()
+                        return []
+                    }
+                    return [episode]
+                }
+            )
+        }
+        await fulfillment(of: [published], timeout: 2)
+        await slow.open()
+        await first.open()
+        let snapshot = try await load.value
+        let catalog = try XCTUnwrap(http.sent.first { $0.path.hasSuffix("/Items") })
+        XCTAssertEqual(catalog.queryItems.first { $0.name == "ParentId" }?.value, "tv")
+        XCTAssertTrue(snapshot.releases.isEmpty)
+    }
+
     func testStaleCachePublishesBeforeRefreshAndSuccessfulEmptyReplacesIt() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -1210,6 +1619,8 @@ actor UpcomingFixtureProvider: LibraryItemBatchProviding, SeriesScheduleMetadata
     private(set) var libraryReads = 0
     private(set) var playbackReads = 0
     private(set) var historyReads = 0
+    private var childGate: UpcomingTestGate?
+    fileprivate func holdChildren(until gate: UpcomingTestGate) { childGate = gate }
 
     init(
         kind: ProviderKind, items: [MediaItem], continuing: [MediaItem] = [], failsContinuing: Bool = false,
@@ -1275,6 +1686,7 @@ actor UpcomingFixtureProvider: LibraryItemBatchProviding, SeriesScheduleMetadata
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func children(of itemID: String) async throws -> [MediaItem] {
         childReads += 1
+        await childGate?.wait()
         if itemID == failingChildID {
             if !skipFirstFailure { throw childError }
             skipFirstFailure = false

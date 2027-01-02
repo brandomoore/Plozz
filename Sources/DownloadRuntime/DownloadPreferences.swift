@@ -1,4 +1,5 @@
 #if os(iOS) || os(macOS)
+import CoreModels
 import CoreNetworking
 import Foundation
 import MediaDownloads
@@ -71,6 +72,30 @@ public struct DownloadPreferences: Codable, Sendable, Equatable {
                 notifiesOnBatchCompletion: false, notifiesOnFailure: false
             )
         }
+    }
+
+    public static func insights(
+        profileID: String, defaults: UserDefaults = .standard
+    ) -> [CommunityInsightsSetting] {
+        let preferences = load(key: "downloads.preferences.\(profileID)", defaults: defaults)
+        let policy = defaults.data(forKey: "downloads.policy.\(profileID)")
+            .flatMap { try? JSONDecoder().decode(DownloadNetworkPolicy.self, from: $0) } ?? .default
+        let devices: CommunityInsightsSetting.Devices = [.mobile, .mac]
+        let qualities: KeyValuePairs<String, DownloadQuality> = [
+            "original": .original, "hd1080": .hd1080, "hd720": .hd720, "sd480": .sd480,
+        ]
+        return [
+            .changed("downloads-cellular", policy.allowsExpensiveNetwork, on: devices),
+            .changed("downloads-low-data", !policy.pausesOnConstrainedNetwork, on: devices),
+            .changed("downloads-speed", policy.maximumBytesPerSecond != nil, on: devices),
+            .changed("downloads-background", policy.cappedBackgroundBehavior != .pause, on: .mobile),
+            .choice("downloads-quality", qualities.first { $0.value == policy.quality }?.key ?? "custom",
+                    of: qualities.map(\.key) + ["custom"], on: devices),
+            .changed("downloads-confirm", !preferences.asksBeforeDownloading, on: devices),
+            .changed("downloads-notify-one", !preferences.notifiesOnStandaloneCompletion, on: devices),
+            .changed("downloads-notify-batch", !preferences.notifiesOnBatchCompletion, on: devices),
+            .changed("downloads-notify-failure", preferences.notifiesOnFailure, on: devices),
+        ]
     }
 }
 #endif

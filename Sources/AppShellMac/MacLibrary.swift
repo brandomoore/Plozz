@@ -756,6 +756,7 @@ final class MacLibrary {
 
     struct HomeRequest: Equatable {
         let revision: UUID
+        let historyRevision: UInt64
         let history: Bool
         let recent: Bool
         let disabled: Set<String>
@@ -775,6 +776,7 @@ final class MacLibrary {
             .flatMap { $0.sources.compactMap(\.home) })
         return HomeRequest(
             revision: revision,
+            historyRevision: playback.trackerWatchHistory.revision,
             history: feeds.contains(.continueWatching) || home.isGlobalRowEnabled(.continueWatching)
                 || (settings.isActive && settings.isEnabled(.continueWatching)),
             recent: feeds.contains(.recentlyAdded) || home.isGlobalRowEnabled(.recentlyAdded)

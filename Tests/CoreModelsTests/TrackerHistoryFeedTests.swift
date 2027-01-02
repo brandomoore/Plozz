@@ -79,6 +79,8 @@ final class TrackerHistoryFeedTests: XCTestCase {
         let rows = try await TrackerHistoryFeed(provider: provider, accountID: "active").items(.combined) { items in
             let started = await requests.values
             XCTAssertTrue(started.contains("roster:series-d"))
+            XCTAssertFalse(started.contains("roster:a"), "No member of the tied group can affect the preview")
+            XCTAssertFalse(started.contains("roster:b"))
             XCTAssertFalse(started.contains("roster:c"))
             await previews.add(items.map(\.id).joined(separator: ","))
         }
@@ -156,7 +158,7 @@ final class TrackerHistoryFeedTests: XCTestCase {
         }
     }
 
-    func testTargetedReadsUseTheirOwnLimitOnlyWhenEveryShowHasNumberedProgress() async throws {
+    func testMixedReadsUseTheRosterLimitUntilOnlyNumberedProgressRemains() async throws {
         for mixed in [false, true] {
             var provider = try catalog(failures: [:])
             provider.trackerWindowConcurrency = 2
@@ -178,6 +180,27 @@ final class TrackerHistoryFeedTests: XCTestCase {
             XCTAssertEqual(pending.sorted(), mixed ? ["batch:a,b,c", "roster:a"] : ["batch:a,b,c", "roster:a", "roster:b"])
             XCTAssertEqual(rows.map(\.id), mixed ? ["a-next", "b-next"] : ["a-next", "b-next", "c-next"])
         }
+    }
+
+    func testFullRowResumesConcurrentWindowsAfterAnAlternateOrderRoster() async throws {
+        var provider = try catalog(failures: [:], shows: ["a", "b", "c", "series-d", "series-e"])
+        provider.trackerWindowConcurrency = 2
+        provider.alternateOrder = "c"
+        let started = expectation(description: "Both remaining windows start before either finishes")
+        started.expectedFulfillmentCount = 2
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        let barrier = Task { for await _ in gate {} }
+        provider.beforeRoster = { id in
+            guard id == "series-d" || id == "series-e" else { return }
+            started.fulfill()
+            await barrier.value
+        }
+        let feed = TrackerHistoryFeed(provider: provider, accountID: "active")
+        let load = Task { try await feed.items(.nextUp, inLibraries: ["shows"]) }
+        await fulfillment(of: [started], timeout: 2)
+        release.finish()
+        let rows = try await load.value
+        XCTAssertEqual(rows.map(\.id), ["a-next", "b-next", "series-d-next", "series-e-next"])
     }
 
     func testOverlappingRostersKeepCompleteShowsAndDropFailedPages() async throws {

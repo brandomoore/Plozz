@@ -25,7 +25,7 @@ extension MacLibrary {
         let key = UpcomingFeedLoader.scopeKey(
             profileID: profileID, accounts: releaseAccounts, requestIdentity: requests?.identity ?? .admin,
             connectionRevision: forCache ? nil : requests?.revision, language: (viewer.appLanguage.locale ?? .current).identifier,
-            regionCode: Locale.current.region?.identifier, requestServerURL: requests?.serverURL
+            regionCode: Locale.current.region?.identifier, requestServerURL: requests?.serverURL, forCache: forCache
         )
         return (hero.allowsDiscovery ? "adult:" : "restricted:") + key
     }

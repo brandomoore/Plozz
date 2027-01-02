@@ -304,7 +304,7 @@ final class IPTVGuideRefreshTests: XCTestCase {
                 item: .init(id: "live:saved", title: "Saved channel", kind: .video, libraryID: "live"),
                 streamURL: URL(string: "https://provider.test/stream"), streamID: "7", isLive: true
             ))
-            try saved.setState(mode == .xtream ? "live" : "playlist-v5", String(Date().timeIntervalSince1970))
+            try saved.setState(mode == .xtream ? IPTVClient.liveCatalogScope : "playlist-v5", String(Date().timeIntervalSince1970))
         }
         let configuration = URLSessionConfiguration.ephemeral
         if !usesPublicNetwork { configuration.protocolClasses = [GuideRefreshTransport.self] }

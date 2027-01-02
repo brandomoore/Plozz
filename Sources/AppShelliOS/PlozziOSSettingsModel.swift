@@ -5,7 +5,7 @@ import Foundation
 
 @MainActor
 final class PlozziOSSettingsModel {
-    private let namespace: String?
+    let namespace: String?
     let appLanguage: AppLanguageSettingsModel
     let theme: ThemeSettingsModel
     let contentRatings: ContentRatingSettingsModel

@@ -267,6 +267,9 @@ public struct RootView: View {
 
     private func reconcileCrashReporting() {
         crashReporting.setScreen(CrashReportScreen(context: MainThreadStallProbe.context))
+        CommunityInsights.shared.observeSettings { [weak appState] in
+            appState.map { .init(defaults: .standard, namespace: $0.profileSettings.namespace) }
+        }
         crashReporting.apply(
             enabled: appState.crashReportingModel.isEnabled,
             context: makeCrashContext()

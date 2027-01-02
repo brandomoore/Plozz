@@ -40,12 +40,21 @@ public final class UpcomingFeedModel {
     public private(set) var releases: [UpcomingRelease] = [] {
         didSet { updateHomeRow() }
     }
-    public private(set) var isLoading = false
+    private var refreshing = false
+    public var isLoading: Bool {
+        refreshing || trackerHistory?.preparingSnapshot == true || trackerHistory?.isRecentPreview == true
+    }
     @ObservationIgnored private var fallback: HomePresentationRow.Fallbacks.Upcoming = .loading {
         didSet { updateHomeRow() }
     }
-    package private(set) var homeRowFallback: HomePresentationRow.Fallbacks.Upcoming = .loading
+    private var publishedFallback: HomePresentationRow.Fallbacks.Upcoming = .loading
+    package var homeRowFallback: HomePresentationRow.Fallbacks.Upcoming {
+        trackerHistory?.preparingSnapshot == true && publishedFallback == .empty ? .loading : publishedFallback
+    }
     private var homeRowReleases: [UpcomingRelease] = []
+    private var previewReleases: [UpcomingRelease] = [] {
+        didSet { updateHomeRow() }
+    }
     @ObservationIgnored private var resumeHomeUpdatesAt: ContinuousClock.Instant?
     @ObservationIgnored private nonisolated(unsafe) var homeUpdate: Task<Void, Never>?
     public private(set) var failedSourceCount = 0
@@ -59,6 +68,7 @@ public final class UpcomingFeedModel {
         didSet {
             refreshedAt = nil
             confirmedReleases = nil
+            if task != nil, trackerHistory?.preparingSnapshot == true { cancelRefresh() }
         }
     }
     @ObservationIgnored public var droppedShows: DroppedShowsModel?
@@ -66,6 +76,7 @@ public final class UpcomingFeedModel {
     @ObservationIgnored private var lastHistoryPlan: HistoryRowPlan?
     @ObservationIgnored private var hiddenKey: String?
     @ObservationIgnored private var refreshedAt: Date?
+    @ObservationIgnored private var restoredCacheScope: String?
     @ObservationIgnored private nonisolated(unsafe) var task: Task<Void, Never>?
     @ObservationIgnored private nonisolated(unsafe) var interestObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var generation = UUID()
@@ -107,6 +118,17 @@ public final class UpcomingFeedModel {
         )
         rows.counts.dropped = homeRowReleases.count - undropped.count
         return rows
+    }
+
+    package func confirmedHomeReleases(
+        visibility: HomeLibraryVisibility, continuing: [MediaItem]
+    ) -> [UpcomingRelease]? {
+        guard visibility.isGlobalRowEnabled(.upcoming), !isLoading,
+              let confirmedReleases else { return nil }
+        let episodes = visibility.isGlobalRowEnabled(.continueWatching) ? continuing : []
+        return UpcomingHomeReleases(excludingDroppedShows(confirmedReleases), hiddenTitles: hiddenTitles,
+                                    continuingEpisodes: episodes)
+            .releases(including: visibility.upcomingCategories(for: .global(.upcoming)))
     }
 
     package func recordPresentation(_ rows: [HomePresentationRow], releases: UpcomingHomeReleases) {
@@ -155,7 +177,11 @@ public final class UpcomingFeedModel {
         }
     }
 
-    private var undroppedReleases: [UpcomingRelease] { excludingDroppedShows(releases) }
+    private var displayedReleases: [UpcomingRelease] {
+        previewReleases.isEmpty ? releases : UpcomingReleaseBuilder.merging(releases + previewReleases)
+    }
+
+    private var undroppedReleases: [UpcomingRelease] { excludingDroppedShows(displayedReleases) }
 
     public func excludingDroppedShows(_ releases: [UpcomingRelease]) -> [UpcomingRelease] {
         guard let droppedShows, droppedShows.hasDroppedShows else { return releases }
@@ -178,8 +204,9 @@ public final class UpcomingFeedModel {
             }
             return
         }
-        if homeRowReleases != releases { homeRowReleases = releases }
-        if homeRowFallback != fallback { homeRowFallback = fallback }
+        let displayed = displayedReleases
+        if homeRowReleases != displayed { homeRowReleases = displayed }
+        if publishedFallback != fallback { publishedFallback = fallback }
     }
 
     public func hide(_ release: UpcomingRelease) {
@@ -233,6 +260,17 @@ public final class UpcomingFeedModel {
         resumeHomeUpdatesAt = nil
     }
 
+    @discardableResult
+    private func withdraw(_ loss: UpcomingAccessLoss, cacheScope: String?, namespace: String?) async -> UpcomingFeedCache.Snapshot? {
+        homeUpdate?.cancel()
+        homeUpdate = nil
+        resumeHomeUpdatesAt = nil
+        previewReleases = []
+        releases = loss.retaining(releases)
+        guard let cacheScope else { return nil }
+        return await cache?.removeDeniedReleases(loss, scope: cacheScope, namespace: namespace)
+    }
+
     /// SwiftUI can retire this model while building the replacement Home, so stop work without
     /// publishing empty rows to the outgoing view.
     package func retire() {
@@ -243,7 +281,8 @@ public final class UpcomingFeedModel {
     package func historyDidChange(sameViewer: Bool) {
         if sameViewer {
             cancelRefresh()
-            isLoading = true
+            if trackerHistory?.observations.isEmpty != false { previewReleases = [] }
+            refreshing = true
         } else {
             invalidate()
         }
@@ -256,9 +295,11 @@ public final class UpcomingFeedModel {
         fallback = .loading
         confirmedReleases = nil
         scopeKey = nil
+        restoredCacheScope = nil
+        previewReleases = []
         releases = []
         refreshedAt = nil
-        isLoading = false
+        refreshing = false
         failedSourceCount = 0
         filters = UpcomingFilters()
         hiddenTitles = []
@@ -294,7 +335,6 @@ public final class UpcomingFeedModel {
             ) async throws -> UpcomingFeedSnapshot
     ) async {
         guard !isRetired, !Task.isCancelled else { return }
-        let changedScope = scopeKey != scope
         if scopeKey != scope {
             invalidate()
             scopeKey = scope
@@ -311,10 +351,11 @@ public final class UpcomingFeedModel {
             invalidate()
             return
         }
+        let preview = trackerHistory?.isRecentPreview == true || trackerHistory?.preparingSnapshot == true
         if let task {
             await task.value
             guard !Task.isCancelled, scopeKey == scope, isCurrent() else { return }
-            if refreshedAt == nil {
+            if refreshedAt == nil, !preview {
                 await refresh(
                     scope: scope, namespace: namespace, force: force, cacheScope: cacheScope,
                     rehydrate: rehydrate, isCurrent: isCurrent, load: load
@@ -323,7 +364,7 @@ public final class UpcomingFeedModel {
             return
         }
         let refresh = trackerHistory?.enabled == true ? trackerHistory?.diagnosticRefresh : nil
-        if !force, !needsRefresh() {
+        if !preview, !force, !needsRefresh() {
             if let refresh {
                 LibraryDiagnosticJournal.shared.recordUpcoming(.published(
                     releases: releases.count, hidden: hiddenTitles.count, stale: false, cached: true
@@ -331,11 +372,16 @@ public final class UpcomingFeedModel {
             }
             return
         }
-        isLoading = true
-        if fallback == .hidden { fallback = .loading }
+        refreshing = true
+        if preview || fallback == .hidden { fallback = .loading }
         confirmedReleases = nil
         let generation = generation
         let revision = refreshRevision
+        let historyRevision = trackerHistory?.upcomingReadScope
+        let stillCurrent: @MainActor () -> Bool = { [weak self] in
+            guard let self, self.generation == generation, self.trackerHistory?.upcomingReadScope == historyRevision else { return false }
+            return isCurrent()
+        }
         let work = Task { [weak self] in
             let start = ContinuousClock.now
             var settled = false
@@ -347,18 +393,28 @@ public final class UpcomingFeedModel {
                     )
                 }
                 if let self, self.generation == generation {
-                    if self.refreshRevision == revision, self.fallback == .loading {
+                    if !preview, self.refreshRevision == revision, self.fallback == .loading {
                         self.fallback = .hidden
                     }
-                    self.isLoading = false
+                    self.refreshing = false
                     self.task = nil
                 }
             }
             do {
-                if changedScope, let self, let cacheScope, let cache = self.cache,
-                   let cached = await cache.load(scope: cacheScope, namespace: namespace) {
+                var restored: UpcomingFeedCache.Snapshot?
+                if let self {
+                    let needsRestore = self.restoredCacheScope != cacheScope
+                    if self.trackerHistory?.accessDenied == true {
+                        let retained = await self.withdraw(.tracker, cacheScope: cacheScope, namespace: namespace)
+                        if needsRestore { restored = retained }
+                    } else if needsRestore, let cacheScope {
+                        restored = await self.cache?.load(scope: cacheScope, namespace: namespace)
+                    }
                     try Task.checkCancellation()
-                    guard self.generation == generation, isCurrent() else { return }
+                    guard stillCurrent() else { return }
+                    self.restoredCacheScope = cacheScope
+                }
+                if let self, let cached = restored {
                     let items = rehydrate(cached.releases.map(\.item))
                     if items.count == cached.releases.count {
                         self.releases = zip(cached.releases, items).map { release, item in
@@ -367,7 +423,12 @@ public final class UpcomingFeedModel {
                             return release
                         }
                         self.failedSourceCount = cached.failedSourceCount
-                        if self.refreshRevision == revision, revision == 0, !force {
+                        if preview, revision == 0, self.refreshRevision == revision, !force,
+                           !self.releases.isEmpty, self.trackerHistory?.upcomingPreview != nil {
+                            settled = true
+                            return
+                        }
+                        if self.trackerHistory?.enabled != true, self.refreshRevision == revision, revision == 0, !force {
                             self.refreshedAt = cached.savedAt
                             if !self.needsRefresh() {
                                 LibraryDiagnosticJournal.shared.recordUpcoming(.published(
@@ -384,12 +445,32 @@ public final class UpcomingFeedModel {
                 }
                 let snapshot = try await LibraryDiagnosticJournal.$refreshID.withValue(refresh) {
                     try await load { [weak self] releases in
-                        guard let self, self.generation == generation, isCurrent() else { return }
-                        self.releases = UpcomingReleaseBuilder.merging(releases + self.releases)
+                        guard let self, stillCurrent(), !preview || self.refreshRevision == revision else { return }
+                        if preview, self.trackerHistory?.upcomingPreview != nil, self.releases.isEmpty,
+                           !releases.isEmpty, releases.allSatisfy({ $0.interests == [.watching] }) {
+                            self.previewReleases = releases
+                            return
+                        }
+                        let progress = preview ? releases.filter { !$0.interests.contains(.watching) } : releases
+                        guard !progress.isEmpty else { return }
+                        self.releases = UpcomingReleaseBuilder.merging(progress + self.releases)
                     }
                 }
                 try Task.checkCancellation()
-                guard let self, self.generation == generation, isCurrent() else { return }
+                guard let self, stillCurrent() else { return }
+                if !snapshot.deniedAccountIDs.isEmpty {
+                    await self.withdraw(.accounts(snapshot.deniedAccountIDs), cacheScope: cacheScope, namespace: namespace)
+                    try Task.checkCancellation()
+                    guard stillCurrent() else { return }
+                }
+                if preview {
+                    if self.refreshRevision == revision, snapshot.failedSourceCount == 0 {
+                        let independent = snapshot.releases.filter { !$0.interests.contains(.watching) }
+                        self.releases = UpcomingReleaseBuilder.merging(independent + self.releases.filter { $0.interests.contains(.watching) })
+                    }
+                    settled = true
+                    return
+                }
                 var refreshed = snapshot.releases
                 if !snapshot.failedEpisodeStateTitles.isEmpty {
                     let prior = Dictionary(self.releases.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -400,8 +481,6 @@ public final class UpcomingFeedModel {
                     }
                 }
                 for previous in self.releases {
-                    guard snapshot.deniedAccountIDs.isEmpty ||
-                        snapshot.deniedAccountIDs.isDisjoint(with: previous.item.allSourceAccountIDs) else { continue }
                     var retainedInterests = Set<UpcomingInterest>()
                     if previous.item.sourceAccountID.map(snapshot.failedAccountIDs.contains) == true,
                        previous.interests.contains(.watching) {
@@ -430,6 +509,7 @@ public final class UpcomingFeedModel {
                         refreshed.append(retained)
                     }
                 }
+                self.previewReleases = []
                 self.releases = UpcomingReleaseBuilder.merging(refreshed)
                 if self.refreshRevision == revision {
                     self.fallback = snapshot.failedSourceCount == 0 ? .empty : .failed
@@ -449,12 +529,19 @@ public final class UpcomingFeedModel {
                         scope: cacheScope, namespace: namespace, savedAt: Date()
                     )
                 }
+            } catch let loss as UpcomingAccessLoss {
+                guard let self, stillCurrent() else { return }
+                await self.withdraw(loss, cacheScope: cacheScope, namespace: namespace)
             } catch is CancellationError {
+                if let self, stillCurrent(), self.refreshRevision == revision {
+                    self.previewReleases = []
+                }
                 return
             } catch {
                 LibraryDiagnosticJournal.shared.recordUpcoming(.interrupted(reason: .init(error)), refresh: refresh, since: start)
                 settled = true
-                guard let self, self.generation == generation, isCurrent() else { return }
+                guard let self, stillCurrent(), !preview else { return }
+                self.previewReleases = []
                 PlozzLog.networking.error("Upcoming releases could not be refreshed")
                 self.failedSourceCount = max(1, self.failedSourceCount)
                 if self.refreshRevision == revision { self.fallback = .failed }

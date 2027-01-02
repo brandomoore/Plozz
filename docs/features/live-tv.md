@@ -59,7 +59,9 @@ audio and use the star to save the combination for later in **Multiviews**.
 ## Driving it with Plozz
 
 Preconditions: Use a [test source](README.md#live-test-setup) with two
-categories and current listings. Mute playback.
+categories and current listings. Mute playback. Without a subscription,
+use the [IPTV lab](../live-checks.md#iptv-lab-optional) for channels, listings
+and Apple TV guide travel during playback.
 
 On Apple TV, iPhone or iPad, note your category and place in the guide.
 Search for a channel in another category and a program from the selected source.
