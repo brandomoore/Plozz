@@ -17,6 +17,7 @@ package struct MacNextVideo {
 
 struct MacPlaybackActions: View {
     let player: MacPlayer
+    @Binding var upNextHeight: CGFloat
     @State private var marker: MediaSegment?
     @State private var deadline: TimeInterval?
     @State private var skipped: MediaSegment?
@@ -40,7 +41,10 @@ struct MacPlaybackActions: View {
                         .accessibilityIdentifier("play-up-next")
                     Button { dismissed = true } label: { Label("Dismiss", systemImage: "xmark") }
                         .labelStyle(.iconOnly)
-                }.disabled(!player.canChangeStream)
+                }
+                .disabled(!player.canChangeStream)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { upNextHeight = $0 }
+                .onDisappear { upNextHeight = 0 }
             }
         }
         .controlSize(.large)

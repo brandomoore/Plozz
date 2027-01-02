@@ -175,12 +175,59 @@ struct ShareArtworkAssociation: Sendable, Equatable {
     var rank: Int
 }
 
+struct ShareArtworkAssetIndex {
+    let byDirAndStem: [String: [String: [ShareArtworkCatalogAsset]]]
+    let moviesByDir: [String: Set<String>]
+    let seriesByMetadataRoot: [String: Set<String>]
+    let seasonsByDir: [String: Set<String>]
+    let seasonEntries: [Int: [(dir: String, seriesKey: String)]]
+
+    init(assets: [ShareArtworkCatalogAsset]) {
+        var byDirAndStem: [String: [String: [ShareArtworkCatalogAsset]]] = [:]
+        var moviesByDir: [String: Set<String>] = [:]
+        var seriesByMetadataRoot: [String: Set<String>] = [:]
+        var seasonsByDir: [String: Set<String>] = [:]
+        var seasonEntries: [Int: [(dir: String, seriesKey: String)]] = [:]
+
+        for asset in assets {
+            let nsPath = asset.relPath as NSString
+            let dir = nsPath.deletingLastPathComponent
+            let stem = ShareMediaParser.videoStem(nsPath.lastPathComponent).lowercased()
+            byDirAndStem[dir, default: [:]][stem, default: []].append(asset)
+
+            if asset.kind == .movie {
+                moviesByDir[dir, default: []].insert(asset.movieOwnerID ?? ShareCatalogID.file(asset.relPath))
+            }
+            if let root = asset.metadataRoot, let key = asset.seriesKey {
+                seriesByMetadataRoot[root, default: []].insert(key)
+            }
+            if let key = asset.seriesKey, let season = asset.season {
+                seasonsByDir[dir, default: []].insert(ShareCatalogID.season(key, season))
+                seasonEntries[season, default: []].append((dir: dir, seriesKey: key))
+            }
+        }
+
+        self.byDirAndStem = byDirAndStem
+        self.moviesByDir = moviesByDir
+        self.seriesByMetadataRoot = seriesByMetadataRoot
+        self.seasonsByDir = seasonsByDir
+        self.seasonEntries = seasonEntries
+    }
+}
+
 enum ShareArtworkAssociationPolicy {
     static func associations(
         candidate: LocalArtworkCandidate,
         assets: [ShareArtworkCatalogAsset]
     ) -> [ShareArtworkAssociation] {
-        let owner = owner(for: candidate, assets: assets)
+        associations(candidate: candidate, index: ShareArtworkAssetIndex(assets: assets))
+    }
+
+    static func associations(
+        candidate: LocalArtworkCandidate,
+        index: ShareArtworkAssetIndex
+    ) -> [ShareArtworkAssociation] {
+        let owner = owner(for: candidate, index: index)
         guard let owner else { return [] }
         return placements(role: candidate.facts.role, owner: owner).map {
             .init(
@@ -198,18 +245,16 @@ enum ShareArtworkAssociationPolicy {
         var isSeason: Bool
     }
 
-    private static func owner(for candidate: LocalArtworkCandidate, assets: [ShareArtworkCatalogAsset]) -> Owner? {
+    private static func owner(for candidate: LocalArtworkCandidate, index: ShareArtworkAssetIndex) -> Owner? {
         let directParent = candidate.isBackdropFolder
             ? (candidate.parentDir as NSString).deletingLastPathComponent
             : candidate.parentDir
-        if let number = candidate.facts.season {
-            let series = Set(assets.filter {
-                $0.season == number
-                    && isSameOrDescendant(
-                        ($0.relPath as NSString).deletingLastPathComponent,
-                        of: directParent
-                    )
-            }.compactMap(\.seriesKey))
+        if let number = candidate.facts.season, let entries = index.seasonEntries[number] {
+            var series: Set<String> = []
+            for entry in entries where isSameOrDescendant(entry.dir, of: directParent) {
+                series.insert(entry.seriesKey)
+                if series.count > 1 { break }
+            }
             if series.count == 1, let key = series.first {
                 return .init(id: ShareCatalogID.season(key, number), kind: nil, isSeason: true)
             }
@@ -218,12 +263,9 @@ enum ShareArtworkAssociationPolicy {
             let literal = ShareMediaParser.videoStem(candidate.basename).lowercased()
             let stems = candidate.facts.role == .exactStem && candidate.facts.language != nil
                 ? [literal, exact] : [exact]
+            let stemsInDir = index.byDirAndStem[directParent]
             for stem in stems {
-                let matching = assets.filter {
-                    ($0.relPath as NSString).deletingLastPathComponent == directParent
-                        && ShareMediaParser.videoStem(($0.relPath as NSString).lastPathComponent).lowercased() == stem
-                }
-                guard !matching.isEmpty else { continue }
+                guard let matching = stemsInDir?[stem], !matching.isEmpty else { continue }
                 guard matching.count == 1, let asset = matching.first else { return nil }
                 if asset.kind == .movie {
                     return .init(id: asset.movieOwnerID ?? ShareCatalogID.file(asset.relPath), kind: .movie, isSeason: false)
@@ -232,23 +274,13 @@ enum ShareArtworkAssociationPolicy {
             }
             guard candidate.isBackdropFolder else { return nil }
         }
-        let movies = Set(assets.filter {
-            $0.kind == .movie && ($0.relPath as NSString).deletingLastPathComponent == directParent
-        }.map { $0.movieOwnerID ?? ShareCatalogID.file($0.relPath) })
-        if movies.count == 1, let id = movies.first {
+        if let movies = index.moviesByDir[directParent], movies.count == 1, let id = movies.first {
             return .init(id: id, kind: .movie, isSeason: false)
         }
-        let roots = Set(assets.filter { $0.metadataRoot == directParent }.compactMap(\.seriesKey))
-        if roots.count == 1, let key = roots.first {
+        if let roots = index.seriesByMetadataRoot[directParent], roots.count == 1, let key = roots.first {
             return .init(id: ShareCatalogID.series(key), kind: nil, isSeason: false)
         }
-        let seasons = Set(assets.filter {
-            ($0.relPath as NSString).deletingLastPathComponent == directParent
-        }.compactMap { asset -> String? in
-            guard let key = asset.seriesKey, let season = asset.season else { return nil }
-            return ShareCatalogID.season(key, season)
-        })
-        if seasons.count == 1, let id = seasons.first {
+        if let seasons = index.seasonsByDir[directParent], seasons.count == 1, let id = seasons.first {
             return .init(id: id, kind: nil, isSeason: true)
         }
         return nil

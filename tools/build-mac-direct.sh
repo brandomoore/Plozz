@@ -247,4 +247,5 @@ echo "Signed update feed: $feed"
 echo "Direct disk image: $dmg"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     printf 'dmg=%s\n' "$dmg" >> "$GITHUB_OUTPUT"
+    printf 'feed=%s\n' "$feed" >> "$GITHUB_OUTPUT"
 fi

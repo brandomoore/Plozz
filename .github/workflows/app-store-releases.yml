@@ -1,6 +1,8 @@
 name: Sync App Store releases
 
 on:
+  release:
+    types: [published]
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
@@ -14,7 +16,7 @@ concurrency:
 
 jobs:
   sync:
-    if: github.repository == 'brandomoore/Plozz' && github.ref == 'refs/heads/main'
+    if: github.repository == 'brandomoore/Plozz' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -22,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -29,10 +32,19 @@ jobs:
           python-version: "3.12"
       - run: python3 -m pip install -r tools/testflight-discord-requirements.txt
       - run: python3 -m unittest discover -s tools/tests -p test_app_store_releases.py
+      - run: python3 -m unittest discover -s tools/tests -p test_sync_mac_updates.py
       - name: Reconcile verified public builds
+        if: github.event_name != 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           ASC_KEY_ID: ${{ secrets.TESTFLIGHT_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.TESTFLIGHT_ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.TESTFLIGHT_ASC_PRIVATE_KEY }}
         run: python3 tools/sync-app-store-releases.py --apply
+      - name: Promote verified Mac Direct update feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.TESTFLIGHT_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.TESTFLIGHT_ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.TESTFLIGHT_ASC_PRIVATE_KEY }}
+        run: python3 tools/sync-mac-updates.py --apply

@@ -5,7 +5,7 @@ import CoreModels
 @MainActor
 @Observable
 public final class ProfileSettingsModel {
-    @ObservationIgnored private var namespace: String?
+    @ObservationIgnored private(set) var namespace: String?
     public private(set) var subtitleBehaviorModel: SubtitleBehaviorModel
     public private(set) var subtitleStyleModel: SubtitleStyleModel
     public private(set) var spoilerModel: SpoilerSettingsModel
@@ -134,6 +134,7 @@ public final class ProfileSettingsModel {
     public func rebuild(namespace ns: String?) {
         guard !usesInjectedModels else { return }
         let models = Self.makeModels(namespace: ns, nightShiftModel: namespace == ns ? nightShiftModel : nil)
+        if namespace == ns { models.navigationStyleModel.retainAvailability(from: navigationStyleModel) }
         namespace = ns
         subtitleBehaviorModel = models.subtitleBehaviorModel
         subtitleStyleModel = models.subtitleStyleModel

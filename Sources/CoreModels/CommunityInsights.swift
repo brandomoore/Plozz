@@ -8,65 +8,59 @@ import AppKit
 
 @MainActor
 public final class CommunityInsights {
-    public enum Metric: String, CaseIterable, Sendable {
+    public enum Metric: String, CaseIterable, Codable, Sendable {
+        case open
         case video, music, downloads, live, trackers, dual, direct, transcode, hevc, h264
         case plex, jellyfin, emby, silo, subsonic, mediaShare, iptv
         case smb, webDAV, nfs, sftp, ftp
     }
 
-    struct Batch: Codable {
-        let week: Int
+    private struct Period: Codable {
+        var start: Int
+        var seen: Set<String> = []
+        var sent: Set<String> = []
+
+        var unsent: [String] { seen.subtracting(sent).sorted() }
+
+        mutating func roll(to current: Int) {
+            if start != current { self = Period(start: current) }
+        }
+
+        mutating func markSent(_ other: Period) {
+            if start == other.start { sent.formUnion(other.seen) }
+        }
+    }
+
+    private struct Ledger: Codable {
         let platform: String
-        var counts: [String: Int]
+        var week: Period
+        var month: Period
+    }
+
+    public struct Profile {
+        let defaults: UserDefaults
+        let namespace: String?
+        let downloads: [CommunityInsightsSetting]
+
+        public init(defaults: UserDefaults, namespace: String?, downloads: [CommunityInsightsSetting] = []) {
+            self.defaults = defaults
+            self.namespace = namespace
+            self.downloads = downloads
+        }
+    }
+
+    struct Report: Codable, Equatable {
+        let platform: String
+        let week: Int
+        let weekly: [String]
+        let month: Int
+        let monthly: [String]
     }
 
     enum DeliveryOutcome: Sendable {
         case succeeded
         case retryableFailure
         case uncertain
-    }
-
-    private struct Ledger: Codable {
-        let week: Int
-        let platform: String
-        var counts: [String: Int]
-        var sent: [String: Int]
-        var announced: Bool
-        var lastFlushedAt: TimeInterval?
-
-        init(
-            week: Int,
-            platform: String,
-            counts: [String: Int] = [:],
-            sent: [String: Int] = [:],
-            announced: Bool = false,
-            lastFlushedAt: TimeInterval? = nil
-        ) {
-            self.week = week
-            self.platform = platform
-            self.counts = counts
-            self.sent = sent
-            self.announced = announced
-            self.lastFlushedAt = lastFlushedAt
-        }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            week = try container.decode(Int.self, forKey: .week)
-            platform = try container.decode(String.self, forKey: .platform)
-            counts = try container.decode([String: Int].self, forKey: .counts)
-            sent = try container.decodeIfPresent([String: Int].self, forKey: .sent) ?? [:]
-            announced = try container.decodeIfPresent(Bool.self, forKey: .announced) ?? false
-            lastFlushedAt = try container.decodeIfPresent(TimeInterval.self, forKey: .lastFlushedAt)
-        }
-    }
-
-    private struct Delta: Codable {
-        let week: Int
-        let platform: String
-        let first: Bool
-        let adopted: [String]
-        let counts: [String: Int]
     }
 
     public static let shared = CommunityInsights(
@@ -78,19 +72,26 @@ public final class CommunityInsights {
     private let ready: Bool
     private let deliver: (Data, @escaping @MainActor (DeliveryOutcome) -> Void) -> URLSessionDataTask?
     private let observeLifecycle: Bool
-    private static let key = "community.weekly"
-    private static let minFlushInterval: TimeInterval = 12 * 3600
+    private static let key = "community.active"
+    private static let legacyKey = "community.weekly"
+    private var activeProfile: (() -> Profile?)?
     private var upload: URLSessionDataTask?
     private var inFlight = false
     private var observers: [NSObjectProtocol] = []
     private var active = false
 
     public func setActive(_ enabled: Bool) {
-        active = enabled
         if enabled {
-            if observeLifecycle && observers.isEmpty { installObservers() }
-            flush()
+            guard !active else { return }
+            active = true
+            if observeLifecycle {
+                installObservers()
+                enterForeground()
+            } else {
+                flush()
+            }
         } else {
+            active = false
             removeObservers()
             upload?.cancel()
             upload = nil
@@ -117,19 +118,31 @@ public final class CommunityInsights {
 
     private func installObservers() {
         let center = NotificationCenter.default
-        let names: [Notification.Name]
         #if canImport(UIKit)
-        names = [UIApplication.didEnterBackgroundNotification]
+        let foreground = UIApplication.didBecomeActiveNotification
+        let background = UIApplication.didEnterBackgroundNotification
         #elseif canImport(AppKit)
-        names = [NSApplication.willResignActiveNotification]
-        #else
-        names = []
+        let foreground = NSApplication.didBecomeActiveNotification
+        let background = NSApplication.willResignActiveNotification
         #endif
-        observers = names.map { name in
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.flush() }
-            }
-        }
+        #if canImport(UIKit) || canImport(AppKit)
+        observers = [
+            center.addObserver(forName: foreground, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.enterForeground() }
+            },
+            center.addObserver(forName: background, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.leave() }
+            },
+        ]
+        #endif
+    }
+
+    private func enterForeground() {
+        flush()
+        #if canImport(UIKit)
+        guard UIApplication.shared.applicationState != .background else { return }
+        #endif
+        if !inFlight { open() }
     }
 
     private func removeObservers() {
@@ -137,35 +150,67 @@ public final class CommunityInsights {
         observers.removeAll()
     }
 
-    private var platform: String {
+    static var device: CommunityInsightsSetting.Devices {
         #if os(macOS)
-        "mac"
+        .mac
         #elseif os(tvOS)
-        "tv"
+        .tv
         #elseif os(iOS)
-        UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+        UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone
         #else
-        "unsupported"
+        []
         #endif
     }
 
-    private var pending: Ledger? {
-        guard authorized, let data = defaults.data(forKey: Self.key),
-              let ledger = try? JSONDecoder().decode(Ledger.self, from: data),
-              ledger.platform == platform,
-              ledger.counts.allSatisfy({ Metric(rawValue: $0.key) != nil && (1...20).contains($0.value) }),
-              ledger.sent.allSatisfy({ Metric(rawValue: $0.key) != nil && (1...20).contains($0.value) })
-        else { return nil }
-        return ledger
+    private var platform: String {
+        switch Self.device {
+        case .mac: "mac"
+        case .tv: "tv"
+        case .tablet: "ipad"
+        case .phone: "iphone"
+        default: "unsupported"
+        }
+    }
+
+    private func stored(now: Date) -> Ledger? {
+        guard authorized else { return nil }
+        if let data = defaults.data(forKey: Self.key) {
+            guard let ledger = try? JSONDecoder().decode(Ledger.self, from: data),
+                  ledger.platform == platform else { return nil }
+            return ledger
+        }
+        return migratedFromUseCounts(now: now)
+    }
+
+    private func migratedFromUseCounts(now: Date) -> Ledger? {
+        struct Legacy: Decodable {
+            let week: Int
+            let platform: String
+            let counts: [String: Int]
+            let sent: [String: Int]?
+            let announced: Bool?
+        }
+        guard let data = defaults.data(forKey: Self.legacyKey),
+              let legacy = try? JSONDecoder().decode(Legacy.self, from: data),
+              legacy.platform == platform else { return nil }
+        var week = Period(start: legacy.week)
+        week.seen = Set(legacy.counts.keys).union([Metric.open.rawValue])
+        week.sent = Set((legacy.sent ?? [:]).keys)
+        if legacy.announced == true { week.sent.insert(Metric.open.rawValue) }
+        return Ledger(platform: platform, week: week, month: Period(start: Self.month(of: now)))
     }
 
     public var preview: String? {
-        guard let ledger = pending, !ledger.counts.isEmpty else { return nil }
-        let batch = Batch(week: ledger.week, platform: ledger.platform, counts: ledger.counts)
+        guard let ledger = stored(now: Date()) else { return nil }
+        let report = Report(
+            platform: ledger.platform,
+            week: ledger.week.start, weekly: ledger.week.seen.sorted(),
+            month: ledger.month.start, monthly: ledger.month.seen.sorted()
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
-            return String(decoding: try encoder.encode(batch), as: UTF8.self)
+            return String(decoding: try encoder.encode(report), as: UTF8.self)
         } catch {
             Logger().error("Community Insights preview encoding failed")
             return nil
@@ -174,80 +219,94 @@ public final class CommunityInsights {
 
     public func revoke() {
         setActive(false)
-        defaults.removeObject(forKey: Self.key)
+        Self.clear(defaults)
+    }
+
+    private static func clear(_ defaults: UserDefaults) {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: legacyKey)
     }
 
     static func revoke(in defaults: UserDefaults) {
         if defaults === UserDefaults.standard { shared.revoke() }
-        else { defaults.removeObject(forKey: key) }
+        else { clear(defaults) }
     }
 
-    private func weekNumber(for now: Date) -> Int {
-        Int(floor((now.timeIntervalSince1970 - 345600) / 604800))
+    private static func week(of date: Date) -> Int {
+        Int(floor((date.timeIntervalSince1970 - 345600) / 604800))
+    }
+
+    private static func month(of date: Date) -> Int {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let parts = calendar.dateComponents([.year, .month], from: date)
+        return (parts.year ?? 0) * 12 + (parts.month ?? 1) - 1
+    }
+
+    /// The active profile's settings are read on leaving Plozz, since opening it can show the profile picker.
+    public func observeSettings(of profile: @escaping () -> Profile?) {
+        activeProfile = profile
+    }
+
+    func open(now: Date = Date()) {
+        record(.open, now: now)
+    }
+
+    func leave(now: Date = Date()) {
+        record(.open, now: now)
+        if authorized, let profile = activeProfile?() {
+            let watchedLiveTV = stored(now: now)?.month.seen.contains(Metric.live.rawValue) == true
+            var iconName: String?
+            #if canImport(UIKit)
+            if observeLifecycle { iconName = UIApplication.shared.alternateIconName }
+            #endif
+            let settings = CommunityInsightsSetting.all(
+                defaults: profile.defaults, namespace: profile.namespace,
+                watchedLiveTV: watchedLiveTV, iconName: iconName
+            ) + profile.downloads
+            let names = settings.filter { $0.devices.contains(Self.device) }.compactMap(\.name)
+            record([], monthly: ["settings"] + names, now: now)
+        }
+        flush(now: now)
     }
 
     public func record(_ metric: Metric, now: Date = Date()) {
+        record([Metric.open.rawValue, metric.rawValue], now: now)
+    }
+
+    private func record(_ names: [String], monthly: [String] = [], now: Date) {
         guard authorized else { return }
-        let week = weekNumber(for: now)
-        var ledger = pending ?? Ledger(week: week, platform: platform)
-        guard ledger.week <= week else { return }
-        if ledger.week != week {
-            let previous = ledger
-            ledger = Ledger(week: week, platform: platform)
-            ledger.counts[metric.rawValue] = 1
-            save(ledger)
-            if previous.week == week - 1 && !inFlight {
-                sendDelta(from: previous, clearAfterSend: false, now: now)
-            }
-            return
-        }
-        ledger.counts[metric.rawValue] = min(20, ledger.counts[metric.rawValue, default: 0] + 1)
+        let week = Self.week(of: now)
+        let month = Self.month(of: now)
+        let previous = stored(now: now)
+        var ledger = previous
+            ?? Ledger(platform: platform, week: Period(start: week), month: Period(start: month))
+        guard ledger.week.start <= week, ledger.month.start <= month else { return }
+        ledger.week.roll(to: week)
+        ledger.month.roll(to: month)
+        ledger.week.seen.formUnion(names)
+        ledger.month.seen.formUnion(names + monthly)
         save(ledger)
+        if let previous, previous.week.start != week || previous.month.start != month {
+            send(previous, now: now)
+        }
     }
 
     public func flush(now: Date = Date()) {
-        guard authorized, !inFlight, let ledger = pending else { return }
-        let week = weekNumber(for: now)
-        if ledger.week < week - 1 {
-            defaults.removeObject(forKey: Self.key)
-            return
-        }
-        guard ledger.week == week || ledger.week == week - 1 else { return }
-        if ledger.week == week && ledger.announced,
-           let last = ledger.lastFlushedAt,
-           now.timeIntervalSince1970 - last < Self.minFlushInterval {
-            return
-        }
-        sendDelta(from: ledger, clearAfterSend: ledger.week == week - 1, now: now)
+        if let ledger = stored(now: now) { send(ledger, now: now) }
     }
 
-    private func sendDelta(from ledger: Ledger, clearAfterSend: Bool, now: Date) {
-        var delta: [String: Int] = [:]
-        var adopted: [String] = []
-        for (key, total) in ledger.counts {
-            let previous = ledger.sent[key, default: 0]
-            let diff = total - previous
-            guard diff > 0 else { continue }
-            delta[key] = diff
-            if previous == 0 { adopted.append(key) }
-        }
-        guard !delta.isEmpty, authorized else {
-            if clearAfterSend { defaults.removeObject(forKey: Self.key) }
-            return
-        }
-        adopted.sort()
-        let payload = Delta(
-            week: ledger.week,
-            platform: ledger.platform,
-            first: !ledger.announced,
-            adopted: adopted,
-            counts: delta
-        )
-        let sentSnapshot = ledger.counts
-        let flushedWeek = ledger.week
+    private func send(_ ledger: Ledger, now: Date) {
+        guard authorized, !inFlight else { return }
+        let weekly = ledger.week.start >= Self.week(of: now) - 1 ? ledger.week.unsent : []
+        let monthly = ledger.month.start >= Self.month(of: now) - 1 ? ledger.month.unsent : []
+        guard !weekly.isEmpty || !monthly.isEmpty else { return }
         let data: Data
         do {
-            data = try JSONEncoder().encode(payload)
+            data = try JSONEncoder().encode(Report(
+                platform: ledger.platform, week: ledger.week.start, weekly: weekly,
+                month: ledger.month.start, monthly: monthly
+            ))
         } catch {
             Logger().error("Community Insights encoding failed")
             return
@@ -257,17 +316,9 @@ public final class CommunityInsights {
             guard let self else { return }
             self.inFlight = false
             self.upload = nil
-            guard self.authorized, outcome != .retryableFailure else { return }
-            if clearAfterSend {
-                if self.pending?.week == flushedWeek { self.defaults.removeObject(forKey: Self.key) }
-                return
-            }
-            guard var current = self.pending, current.week == flushedWeek else { return }
-            for (key, value) in sentSnapshot {
-                current.sent[key] = max(current.sent[key, default: 0], value)
-            }
-            current.announced = true
-            current.lastFlushedAt = now.timeIntervalSince1970
+            guard outcome != .retryableFailure, var current = self.stored(now: now) else { return }
+            current.week.markSent(ledger.week)
+            current.month.markSent(ledger.month)
             self.save(current)
         }
     }
@@ -275,6 +326,7 @@ public final class CommunityInsights {
     private func save(_ ledger: Ledger) {
         do {
             defaults.set(try JSONEncoder().encode(ledger), forKey: Self.key)
+            defaults.removeObject(forKey: Self.legacyKey)
         } catch {
             Logger().error("Community Insights encoding failed")
         }
@@ -328,7 +380,7 @@ public final class CommunityInsights {
                 outcome = .uncertain
             }
             if outcome != .succeeded && (error as? URLError)?.code != .cancelled {
-                Logger().error("Community Insights weekly delivery failed")
+                Logger().error("Community Insights delivery failed")
             }
             Task { @MainActor in
                 completion(outcome)

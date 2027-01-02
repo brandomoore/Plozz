@@ -3,6 +3,7 @@ import AppKit
 import CoreModels
 import CoreNetworking
 import CrashReporting
+import DownloadRuntime
 import SharedRendering
 import SwiftUI
 
@@ -155,6 +156,12 @@ extension MacSession {
     func applyDiagnosticSharing() {
         let context = diagnosticContext
         let version = AppVersionIdentity.current
+        CommunityInsights.shared.observeSettings { [weak self] in
+            self?.viewer.map {
+                .init(defaults: $0.defaults, namespace: $0.namespace,
+                      downloads: DownloadPreferences.insights(profileID: $0.profileID, defaults: $0.defaults))
+            }
+        }
         crashReporter.apply(enabled: context.enabled, context: .make(
             bundleIdentifier: Bundle.main.bundleIdentifier ?? "com.thatcube.Plozz",
             version: version.marketingVersion, build: version.build, providers: context.providers,
@@ -247,7 +254,7 @@ private struct MacDiagnosticDetails: View {
         Text(SettingsCopy.automaticDiagnosticsExclusions)
         Text(SettingsCopy.manualDiagnostics)
         Text(SettingsCopy.publicInsights)
-        Text(SettingsCopy.weeklyCounts)
+        Text(SettingsCopy.activeCounts)
         if let preview = CommunityInsights.shared.preview {
             Text(verbatim: preview).font(.body.monospaced())
         } else {

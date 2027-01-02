@@ -73,6 +73,37 @@ final class VideoNowPlayingCoordinatorTests: XCTestCase {
     }
     #endif
 
+    func testServerCommandsReachThisPlayerWithoutSystemControls() {
+        let host = NowPlayingHostSpy()
+        host.nowPlayingReady = true
+        host.nowPlayingDuration = 120
+        host.canResumeFromRepeatedPause = true
+        let publisher = VideoNowPlayingPublisherSpy()
+        let sut = makeCoordinator(host, publisher)
+        XCTAssertFalse(sut.performRemote(.pause))
+        sut.begin(item: movie(), title: "Movie", subtitle: "", position: 0)
+        publisher.invalidate()
+
+        XCTAssertTrue(sut.performRemote(.pause))
+        XCTAssertTrue(sut.performRemote(.pause))
+        XCTAssertEqual(host.playPauseCommands, [true])
+        XCTAssertTrue(sut.performRemote(.togglePlayPause))
+        XCTAssertEqual(host.playPauseCommands, [true, false])
+        XCTAssertTrue(sut.performRemote(.seek(90)))
+        XCTAssertTrue(sut.performRemote(.skip(forward: false)))
+        XCTAssertEqual(host.seeks, [90, 80])
+        XCTAssertFalse(sut.performRemote(.next))
+        host.nowPlayingNext = movie()
+        XCTAssertTrue(sut.performRemote(.next))
+        XCTAssertEqual(host.episodes.count, 1)
+        host.nowPlayingReady = false
+        XCTAssertFalse(sut.performRemote(.seek(5)))
+        XCTAssertTrue(sut.performRemote(.stop))
+        XCTAssertEqual(host.stops, 1)
+        sut.end()
+        XCTAssertFalse(sut.performRemote(.play))
+    }
+
     func testUnknownDurationIsNeitherSeekableNorAssumedLive() {
         let host = NowPlayingHostSpy()
         host.nowPlayingReady = true

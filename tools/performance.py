@@ -200,6 +200,23 @@ SCENARIOS = {
              "Production detail model opens a seeded movie with 250-ms initial metadata and 350-ms cold recommendations while the native Related row scrolls."),
         )
     },
+    **{
+        f"subtitle-ass-{kind}": {
+            "suite": "ui",
+            "test": f"NativeSubtitlePresentationTests/testPerformanceASS{kind.title()}",
+            "file": "Tests/SubtitlePresentationSupport/NativeSubtitlePresentationTests.swift",
+            "description": f"Render 180 pictures with 256 {kind} ASS drawings into timed 4K subtitle samples, then clear. Excludes video decode and display.",
+            "counters": ["pictures", "drawings", "changes", "rasterPixels", "rasterP95Nanoseconds"],
+        }
+        for kind in ("static", "moving")
+    },
+    "subtitle-ass-long-text": {
+        "suite": "ui", "explicitOnly": True,
+        "test": "NativeSubtitlePresentationTests/testPerformanceASSLongText",
+        "file": "Tests/SubtitlePresentationSupport/NativeSubtitlePresentationTests.swift",
+        "description": "JASSUB long-text.ass, complete 5-second 1080p60 scroll and clear, including cold layout and timed samples.",
+        "counters": ["changes", "rasterPixels", "firstMicroseconds", "rasterP95Microseconds"],
+    },
     "disc-java-flush": {
         "suite": "ui",
         "test": "DiscGraphicsHostedTests/testPerformanceJavaRepeatedFlushes",
@@ -485,6 +502,20 @@ SCENARIOS = {
             ("throttled", "ThrottledServer", "One server rate limits the first title batch."),
             ("recovery", "PartialRecovery", "A delayed roster timeout and a late rate limit preserve verified matches."),
         )
+    },
+    "trakt-history-unchanged": {
+        "suite": "network", "target": "TraktServiceTests",
+        "test": "TraktHistorySnapshotTests/testPerformanceUnchangedCompleteHistory",
+        "file": "Tests/TraktServiceTests/TraktHistorySnapshotTests.swift",
+        "description": "Revalidate 100,000 complete Trakt watches in memory with one activity GET and no simulated network delay.",
+        "counters": ["observations", "requests", "refreshMicros"],
+    },
+    "trakt-history-recovery": {
+        "suite": "network", "target": "TraktServiceTests",
+        "test": "TraktHistorySnapshotTests/testPerformanceLargeHistoryRecovery",
+        "file": "Tests/TraktServiceTests/TraktHistorySnapshotTests.swift",
+        "description": "Trakt totals change across 10,070 watches. Recover a pause, then refresh unchanged history with 12 ms per request.",
+        "counters": ["coldRequests", "repeatRequests", "observations", "coldMicros", "repeatMicros"],
     },
     "tracker-upcoming-refresh": {
         "suite": "network", "target": "AppRuntimeTests",
@@ -1419,6 +1450,14 @@ class Lane:
         if hosted:
             source = project / "xcshareddata/xcschemes" / f"{target}.xcscheme"
             tree = configure_scheme(ET.parse(source))
+            if "subtitle-ass-long-text" in names:
+                fixture = self.root / ".build/ass-online/long-text.ass"
+                if not fixture.is_file() or hashlib.sha256(fixture.read_bytes()).hexdigest() != (
+                    "f571757b034631035f609cf06cb3d19540932447c014df279cd8e7d108931efb"
+                ):
+                    raise Failure("Missing or changed JASSUB long-text.ass; see docs/performance-lab.md.")
+                ET.SubElement(tree.getroot().find("TestAction/EnvironmentVariables"), "EnvironmentVariable",
+                              key="PLOZZ_ASS_LONG_TEXT", value=str(fixture), isEnabled="YES")
             scheme = source.with_name(scheme_name + ".xcscheme")
         else:
             targets = {SCENARIOS[name]["target"] for name in names}

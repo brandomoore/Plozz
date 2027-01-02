@@ -136,7 +136,9 @@ and `PLOZZ_SYNC_SIDECAR=1` (serve a sibling `.srt` with the same stem).
 Set `PLOZZ_SYNC_SYSTEM_STYLE=1` for the device caption style. Run
 `python3 tools/subtitle-frame-probe.py capture.log --continuity` on each
 normal-speed log. It flags interior blanks with zero or one new video
-picture, not leading or trailing silence. Check the reported range, frame
+picture, not leading or trailing silence. `min_peak_alpha` distinguishes a
+faint sample (1–32) from a clear (0) or older log (-1). Compare flagged
+fades against the authored track. Check the reported range, frame
 coverage and original cue times. A flag can be an authored gap or missing
 video samples; longer dropouts need separate inspection. `start` and `end`
 are model cue times, not the sample layer's display deadlines.
@@ -198,15 +200,14 @@ ffmpeg -i marked.mkv -map 0 -map_chapters -1 -vf "$filter" -c copy -c:v libx265 
   -preset ultrafast -crf 15 -fps_mode:v passthrough -max_interleave_delta 0 witness.mkv
 ```
 
-Serve `witness.mkv` and repeat the screenshot run. Check the new export:
+Serve `witness.mkv` and repeat the screenshot run. Check the requested count
+and run `python3 tools/subtitle-frame-probe.py "$RUN/frames" --witness-screens`.
+The marker repeats every 28 pictures; inspect the actual scene too.
 
-```sh
-python3 tools/subtitle-frame-probe.py "$RUN/frames" --witness-screens
-```
-
-Require both boxes in every frame, advancing video, matching positions and
-the requested screenshot count. The marker repeats every 28 frames; check
-the real scene as well to distinguish a whole-cycle offset.
+For 16:9 simulator captures, start `xcrun simctl io "$PLOZZ_SIM_ID" recordVideo capture.mov`
+before launch. `python3 tools/subtitle-frame-probe.py capture.mov --witness-recording`
+uses FFmpeg and NumPy to flag missing or mismatched markers and video jumps
+on every captured refresh, including preroll. A recording gap cannot prove a decoder stall.
 
 To test the bitmap decoder, replace the ASS track in the witness with
 one PGS display set per picture. Run the same two-box check.
@@ -250,7 +251,9 @@ for link in clean remote; do
   gate "$BITMAP" --case bitmap --link "$link"
   gate "$MARKED" --case animation --link "$link"
 done
-gate "$WITNESS" --case witness --link remote
+for clip in "$WITNESS" "$PGS_WITNESS" "$SRT_WITNESS" "$VTT_WITNESS"; do
+  gate "$clip" --case witness --link remote
+done
 gate "$FILM" --case dialogue --link clean --delay 1
 gate "$FILM" --case dialogue --link clean --delay -1
 test "$failed" = 0
@@ -268,8 +271,9 @@ and no unexpected stalls or sampling holes over 100 ms. Dialogue checks
 look for brief clears, missing ink and stuck lines outside a 150 ms boundary
 margin. Animation checks require real artwork and ordered marker changes.
 Readback can lead the compositor: only `witness` compares the two markers
-on screen, requiring all 24 screenshots to match across at least eight marker
-positions. Keep `.build/subtitle-runs` evidence, including failed attempts.
+on screen. All three launches must independently match 24 screenshots across
+at least eight positions. Check each launch's video route in `result.json`.
+Keep `.build/subtitle-runs` evidence, including failures.
 
 ## Apple TV grid
 

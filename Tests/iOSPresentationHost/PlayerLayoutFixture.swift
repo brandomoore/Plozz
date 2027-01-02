@@ -305,8 +305,11 @@ struct PlayerLayoutFixture: View {
                 makeEngine: { PlayerLayoutLiveEngine() }, onPreviousChannel: {}, onNextChannel: {},
                 isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
                 isExpanded: expanded, onExpandPreview: { expanded = true },
-                presentationControls: { _ in
-                    AnyView(Button { expanded.toggle() } label: {
+                presentationControls: { context in
+                    if ProcessInfo.processInfo.arguments.contains("--airplay") {
+                        return AnyView(PlozziOSAirPlayRouteButton().opacity(context.showsControls ? 1 : 0))
+                    }
+                    return AnyView(Button { expanded.toggle() } label: {
                         Rectangle().fill(.white).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)

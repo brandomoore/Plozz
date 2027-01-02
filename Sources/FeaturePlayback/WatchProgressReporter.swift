@@ -32,7 +32,8 @@ final class WatchProgressReporter {
     private var lastCheckpointPosition: TimeInterval = 0
 
     private var hasEnqueuedPlaybackStart = false
-    private var lastActivity: (date: Date, position: TimeInterval)?
+    private var lastActivity: (date: Date, progress: PlaybackProgress)?
+    private var pausedCheckIn: Task<Void, Never>?
     private(set) var wasPlayedElsewhere = false
     private var pendingPlaybackStateReport: Bool?
     private var isEndingSession = false
@@ -155,11 +156,11 @@ final class WatchProgressReporter {
             permitsSourceHistory: provider.trackerWatchHistory?.enabled != true
         )
         let idleSince = event == .stop && report.permitsSourceHistory && percent < PlaybackProgress.finishedThreshold
-            ? lastActivity.flatMap { abs($0.position - position) < 5 ? $0.date : nil } : nil
+            ? lastActivity.flatMap { abs($0.progress.positionSeconds - position) < 5 ? $0.date : nil } : nil
         let checksOtherDevices = idleSince.map {
             now().timeIntervalSince($0) >= type(of: provider).playedElsewhereAllowance
         } ?? false
-        if event != .stop { lastActivity = (now(), position) }
+        if event != .stop { lastActivity = (now(), progress) }
         if let finalSample, !checksOtherDevices, !wasPlayedElsewhere { onTrackerPlayback(finalSample) }
         if event == .progress, let pendingProgress {
             pendingProgress.entry.report = report
@@ -171,8 +172,7 @@ final class WatchProgressReporter {
         let provider = provider
         let scrobbler = scrobbler
         let onTrackerPlayback = onTrackerPlayback
-        // Capture the request and timing before waiting for the previous report, or an
-        // engine swap can attribute the event to a different request.
+        // Capture everything before waiting: an engine swap can change the request.
         let task = Task { [weak self] in
             await previous?.value
             let delivery: Report
@@ -300,8 +300,39 @@ final class WatchProgressReporter {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 if Task.isCancelled { return }
                 self?.emitCheckpoint()
+                self?.checkInWhilePaused()
             }
         }
+    }
+
+    @discardableResult
+    func checkInWhilePaused() -> Task<Void, Never>? {
+        guard let host, host.reporterEngineIsPaused, !isEndingSession, !wasPlayedElsewhere,
+              hasEnqueuedPlaybackStart, let lastActivity else { return nil }
+        var progress = lastActivity.progress
+        progress.positionSeconds = host.reporterResumePosition
+        progress.isPaused = true
+        let previous = reportTail
+        let provider = provider
+        let checkIn = Task { [weak self] in
+            await previous?.value
+            guard !Task.isCancelled, self?.host?.reporterEngineIsPaused == true else { return }
+            do {
+                let outcome = try await provider.checkInWhilePaused(
+                    progress, lastReported: lastActivity.progress.positionSeconds)
+                guard let self else { return }
+                switch outcome {
+                case .delivered: self.lastActivity = (now(), progress)
+                case .playedElsewhere: wasPlayedElsewhere = self.host?.reporterEngineIsPaused == true
+                case .skipped: break
+                }
+            } catch {
+                PlozzLog.playback.debug("Paused check-in failed.")
+            }
+        }
+        pausedCheckIn = checkIn
+        reportTail = checkIn
+        return checkIn
     }
 
     func emitCheckpoint(includingPaused: Bool = false) {
@@ -348,6 +379,7 @@ final class WatchProgressReporter {
         isEndingSession = true
         pendingPlaybackStateReport = nil
         discardPendingProgress()
+        pausedCheckIn?.cancel()
         checkpointTask?.cancel()
         checkpointTask = nil
     }

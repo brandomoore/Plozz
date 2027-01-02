@@ -342,12 +342,13 @@ actor IPTVClient: ApplicationStorageParticipant {
                     && catalog.state(Self.playlistCatalogScope) == nil
                 let ceiling: TimeInterval = scope == Self.liveCatalogScope ? Self.maximumSavedLiveLineupAge : 1_800
                 let refreshesWhenRead = Date().timeIntervalSince(committedAt) >= ceiling
-                if needsGuideDiscovery || refreshesWhenRead, refresh == nil,
+                if !isClosed, needsGuideDiscovery || refreshesWhenRead, refresh == nil,
                    refreshRetryAfter[scope].map({ $0 <= Date() }) != false {
                     startRefresh(library, scope: scope, background: true)
                 }
                 return
             }
+            guard !isClosed else { throw CancellationError() }
             if refresh != nil {
                 let sameScope = refreshScope == scope
                 try await waitForRefresh()
@@ -376,6 +377,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             if isLive { return (try catalogCommittedAt(scope) ?? Date()).addingTimeInterval(interval) }
         }
         try Task.checkCancellation()
+        guard !isClosed else { throw CancellationError() }
         if let retry = refreshRetryAfter[scope], retry > Date() { return retry }
         startRefresh("live", scope: scope, background: true)
         try await waitForRefresh()
@@ -1042,7 +1044,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             flags: [.committed: committed], deduplicate: true
         )
         guard committed else { return nil }
-        if credential.mode == .xtream, let savedAt = try catalogCommittedAt(scope),
+        if !isClosed, credential.mode == .xtream, let savedAt = try catalogCommittedAt(scope),
            Date().timeIntervalSince(savedAt) >= Self.maximumSavedLiveLineupAge, refresh == nil,
            refreshRetryAfter[scope].map({ $0 <= Date() }) != false {
             startRefresh("live", scope: scope, background: true)

@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreModels
+import IOSurface
 
 actor SubtitleSampleCanvas {
     enum Failure: Error {
@@ -7,8 +8,11 @@ actor SubtitleSampleCanvas {
     }
 
     private var pool: CVPixelBufferPool?
+    private var format: CMVideoFormatDescription?
     private var dimensions = CGSize.zero
-    private let previousInk = "PlozzSubtitleInk" as CFString
+    private let inkBySurface = NSMapTable<IOSurfaceRef, NSArray>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory
+    )
 
     func makeSample(images: [SubtitleImage], rects: [CGRect], size: CGSize, scale: CGFloat,
                     time: Double) throws -> sending CMSampleBuffer {
@@ -30,6 +34,7 @@ actor SubtitleSampleCanvas {
                 throw Failure.allocation
             }
             dimensions = pixels
+            format = nil
         }
         var pixelBuffer: CVPixelBuffer?
         let limit = [kCVPixelBufferPoolAllocationThresholdKey: 12] as CFDictionary
@@ -38,15 +43,19 @@ actor SubtitleSampleCanvas {
         if status == kCVReturnWouldExceedAllocationThreshold { throw Failure.busy }
         guard status == kCVReturnSuccess, let pixelBuffer else { throw Failure.allocation }
         try draw(images, in: rects, size: size, buffer: pixelBuffer)
-        var format: CMVideoFormatDescription?
-        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixelBuffer,
-                                                           formatDescriptionOut: &format) == noErr,
-              let format else { throw Failure.format }
+        if format == nil {
+            guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pixelBuffer,
+                                                               formatDescriptionOut: &format) == noErr else {
+                throw Failure.format
+            }
+        }
+        guard let format else { throw Failure.format }
         var sample: CMSampleBuffer?
-        // Common multiple of the 90 kHz media clock and 23.976, 29.97 and 59.94 fps grids.
-        let ticks = (time * 360_000).rounded()
+        // Common multiple of 90 kHz and half-frame steps through 59.94 fps, including 47.952.
+        let timescale: CMTimeScale = 1_440_000
+        let ticks = (time * Double(timescale)).rounded()
         guard let value = Int64(exactly: ticks) else { throw Failure.sample }
-        let pts = CMTime(value: value, timescale: 360_000)
+        let pts = CMTime(value: value, timescale: timescale)
         var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: pts, decodeTimeStamp: .invalid)
         guard CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: pixelBuffer,
             formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample) == noErr,
@@ -64,15 +73,9 @@ actor SubtitleSampleCanvas {
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue
                                         | CGImageAlphaInfo.premultipliedFirst.rawValue) else { throw Failure.drawing }
-        if let prior = CVBufferCopyAttachment(buffer, previousInk, nil) as? [NSValue] {
-            for rect in prior { context.clear(rect.cgRectValue) }
-        } else {
-            context.clear(CGRect(x: 0, y: 0, width: width, height: height))
-        }
         let scaleX = CGFloat(width) / size.width
         let scaleY = CGFloat(height) / size.height
-        var ink: [NSValue] = []
-        for (image, rect) in zip(images, rects) {
+        let targets = zip(images, rects).map { image, rect in
             var target = CGRect(x: rect.minX * scaleX, y: (size.height - rect.maxY) * scaleY,
                                 width: rect.width * scaleX, height: rect.height * scaleY)
             let native = CGSize(width: image.cgImage.width, height: image.cgImage.height)
@@ -80,9 +83,32 @@ actor SubtitleSampleCanvas {
                 target = CGRect(x: target.minX.rounded(), y: target.minY.rounded(),
                                 width: native.width, height: native.height)
             }
-            context.draw(image.cgImage, in: target)
-            ink.append(NSValue(cgRect: target.integral))
+            return target
         }
-        CVBufferSetAttachment(buffer, previousInk, ink as CFArray, .shouldNotPropagate)
+        let surface = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue()
+        let overwrite = targets.first.flatMap { $0 == $0.integral ? $0 : nil } ?? .null
+        if let surface, let prior = inkBySurface.object(forKey: surface) as? [NSValue] {
+            for value in prior {
+                let rect = value.cgRectValue
+                let overlap = rect.intersection(overwrite)
+                guard !overlap.isNull, overlap.height == rect.height else { context.clear(rect); continue }
+                if rect.minX < overlap.minX {
+                    context.clear(rect.divided(atDistance: overlap.minX - rect.minX, from: .minXEdge).slice)
+                }
+                if rect.maxX > overlap.maxX {
+                    context.clear(rect.divided(atDistance: rect.maxX - overlap.maxX, from: .maxXEdge).slice)
+                }
+            }
+        } else {
+            context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        if !overwrite.isNull { context.setBlendMode(.copy) }
+        for (index, image) in images.enumerated() {
+            if index == 1 { context.setBlendMode(.normal) }
+            context.draw(image.cgImage, in: targets[index])
+        }
+        if let surface {
+            inkBySurface.setObject(targets.map { NSValue(cgRect: $0.integral) } as NSArray, forKey: surface)
+        }
     }
 }

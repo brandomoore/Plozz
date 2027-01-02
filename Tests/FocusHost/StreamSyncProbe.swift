@@ -40,6 +40,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         }
         context.coordinator.task = Task {
             defer {
+                engine.onTracksChanged = nil
                 engine.onSubtitleCues = nil
                 engine.stop()
             }
@@ -56,6 +57,14 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
             }
             let sidecar = environment["PLOZZ_SYNC_SIDECAR"] == "1"
             let off = environment["PLOZZ_SYNC_OFF"] == "1"
+            if !off && !sidecar {
+                engine.onTracksChanged = { [weak engine] in
+                    guard let engine, let track = engine.subtitleTracks.first(where: { !$0.isForced }) else { return }
+                    engine.onTracksChanged = nil
+                    engine.selectSubtitleTrack(track)
+                    print("SYNC selected codec=\(track.codec ?? "unknown")")
+                }
+            }
             await engine.load(request: request, startPosition: captureFrames || captureScreens ? 0 : 600)
             let deadline = ContinuousClock.now + .seconds(40)
             while !engine.isPlaybackPositionReady || (!sidecar && engine.subtitleTracks.isEmpty) {
@@ -91,10 +100,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     print("SYNC failed sidecar request")
                     return
                 }
-            } else if let track = engine.subtitleTracks.first(where: { !$0.isForced }) {
-                engine.selectSubtitleTrack(track)
-                print("SYNC selected codec=\(track.codec ?? "unknown")")
-            } else {
+            } else if engine.onTracksChanged != nil {
                 print("SYNC failed no full track")
                 return
             }
@@ -115,6 +121,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 engine.setPlaybackSpeed(rate)
             }
             engine.play()
+            print("SYNC path=\(String(describing: engine.diagnosticRoute))")
             let frames = FrameClock()
             defer { frames.detach() }
             if captureFrames || captureScreens {
@@ -134,6 +141,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     if captureScreens, !announcedPlayback, engine.currentTime > 0.1,
                        await engine.hasRenderedVideoFrame() {
                         player.view.accessibilityIdentifier = "subtitle-probe-playing"
+                        player.view.accessibilityValue = engine.diagnosticRoute?.rawValue
                         player.view.isAccessibilityElement = true
                         announcedPlayback = true
                     }
@@ -172,7 +180,8 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 }
                 let ids = model.primary.map(\.id)
                 var marker = -1
-                guard let pixels = Self.inkCount(overlay, marker: &marker) else {
+                var peakAlpha: UInt8 = 0
+                guard let pixels = Self.inkCount(overlay, marker: &marker, peakAlpha: &peakAlpha) else {
                     print("SYNC failed overlay sample")
                     return
                 }
@@ -185,7 +194,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                     let position = engine.subtitlePresentationTime
                     let starts = model.primary.map(\.start)
                     let ends = model.primary.map(\.end)
-                    print("SYNC wall=\(elapsed) pts=\(position) ids=\(ids) starts=\(starts) ends=\(ends) pixels=\(pixels)")
+                    print("SYNC wall=\(elapsed) pts=\(position) ids=\(ids) starts=\(starts) ends=\(ends) pixels=\(pixels) peakAlpha=\(peakAlpha)")
                     previous = ids
                     ink = pixels
                 }
@@ -209,7 +218,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         return player
     }
 
-    private static func inkCount(_ view: UIView, marker: inout Int) -> Int? {
+    private static func inkCount(_ view: UIView, marker: inout Int, peakAlpha: inout UInt8) -> Int? {
         guard !view.bounds.isEmpty else { return nil }
         if let output = sampleLayer(in: view.layer) {
             guard let buffer = output.sampleBufferRenderer.displayedPixelBuffer() else { return 0 }
@@ -224,6 +233,7 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 let start = ((2 * y + 1) * height / 270) * row
                 for x in 0..<240 {
                     let i = start + ((2 * x + 1) * width / 480) * 4
+                    peakAlpha = max(peakAlpha, bytes[i + 3])
                     if bytes[i + 3] > 32 { ink += 1 }
                     if y == 4, marker == -1, bytes[i + 1] > 160, bytes[i] < 80, bytes[i + 2] < 80 {
                         marker = x
@@ -246,7 +256,10 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
                 let i = (4 * width + $0) * 4
                 return bytes[i + 1] > 160 && bytes[i] < 80 && bytes[i + 2] < 80
             } ?? -1
-            return stride(from: 3, to: bytes.count, by: 4).count { bytes[$0] > 32 }
+            return stride(from: 3, to: bytes.count, by: 4).count {
+                peakAlpha = max(peakAlpha, bytes[$0])
+                return bytes[$0] > 32
+            }
         }
     }
 
@@ -284,13 +297,15 @@ struct StreamSyncProbe: UIViewControllerRepresentable {
         @objc private func refresh(_ link: CADisplayLink) {
             guard let engine, let overlay, let model else { return }
             var marker = -1
-            guard let pixels = StreamSyncProbe.inkCount(overlay, marker: &marker) else { return }
+            var peakAlpha: UInt8 = 0
+            guard let pixels = StreamSyncProbe.inkCount(overlay, marker: &marker, peakAlpha: &peakAlpha) else { return }
             let current = engine.nowPlayingPlayer?.currentItem
             let pts = sample(current, hostTime: link.timestamp)
             count += 1
             let cue = model.primary.first
             print("SYNC refresh=\(link.timestamp) frame=\(pts ?? -1) source=\(engine.subtitlePresentationTime) pixels=\(pixels) marker=\(marker)"
-                  + " elapsed=\(engine.currentTime) start=\(cue?.start ?? -1) end=\(cue?.end ?? -1) plane=\(model.primaryInVideoFrame)")
+                  + " elapsed=\(engine.currentTime) start=\(cue?.start ?? -1) end=\(cue?.end ?? -1) plane=\(model.primaryInVideoFrame)"
+                  + " peakAlpha=\(peakAlpha)")
         }
 
         func detach() {

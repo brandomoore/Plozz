@@ -31,19 +31,15 @@ def summarize(reports, metric=None, weeks=1):
         for key in (metric,) if metric else METRICS:
             if key not in report["metrics"]:
                 continue
-            pair = report["metrics"][key]
-            if not isinstance(pair, list) or len(pair) != 2 or not all(
-                type(n) is int and 0 <= n <= 100 and n % 5 == 0 for n in pair
-            ):
-                raise ValueError(f"invalid published percentages for {key}")
-            values[key] = {"adoption_pct": pair[0]}
-            if key not in PLATFORMS:
-                values[key]["frequency_pct_of_20"] = pair[1]
+            percent = report["metrics"][key]
+            if type(percent) is not int or not 0 <= percent <= 100 or percent % 5:
+                raise ValueError(f"invalid published percentage for {key}")
+            values[key] = percent
         output.append({"week": monday.isoformat(), "metrics": values})
     selected = output[-weeks:]
     return {
         "source": URL,
-        "scope": "Opt-in reports, rounded to 5 points. Missing means unpublished, not zero.",
+        "scope": "Percent of opted-in active devices, rounded to 5 points. Missing means unpublished, not zero.",
         "metric": metric,
         "status": "published" if any(row["metrics"] for row in selected) else "unpublished",
         "weeks": selected,
@@ -54,7 +50,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Print public Plozz usage as JSON. Defaults to the newest closed week, not the last nonempty week.",
         epilog="Example: python3 tools/insights.py dual --weeks 13 (dual subtitles). "
-               "Adoption = share of reports. Frequency = average uses among adopters as a percentage of 20.",
+               "Each value is the percentage of active devices that used it that week.",
     )
     parser.add_argument("metric", nargs="?", choices=METRICS, help="Optional local selection, never sent to the server")
     parser.add_argument("--weeks", type=int, choices=range(1, 14), default=1, help="Number of consecutive closed weeks")

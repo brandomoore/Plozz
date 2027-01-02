@@ -6,6 +6,7 @@ to an episode. What opens depends on the action and the active [profile](profile
 ## Sub-features
 
 - `system-voice` Ask Siri or use Shortcuts to search, play, control playback or update your Watchlist.
+- `system-server-remote` Control a playing movie or episode from your server's dashboard or a remote app.
 - `system-links` Open details or play a particular movie, show, season, episode or library copy.
 - `system-widgets` Pick up a video or check release dates from a widget.
 - `system-top-shelf` Browse Continue Watching and Recently Added on the Apple TV Home Screen.
@@ -18,6 +19,9 @@ to an episode. What opens depends on the action and the active [profile](profile
   [music](music.md) or [Live TV](live-tv.md). In Shortcuts, look for
   Plozz actions to seek to a time in seconds, set volume by percentage
   or edit your [Watchlist](watchlist.md).
+- **Server remotes:** Start a movie or episode, then pause, seek or stop it
+  from your Jellyfin, Emby, Plex or Silo dashboard, or from an app that
+  controls those servers. There is nothing to turn on.
 - **Links:** Open a [Plozz link](../feature-home/library-browsing.md#open-a-title-with-a-link)
   from another app or automation. A TMDB or IMDb link in `plozz://`
   format opens details by default. Add `?play` to request playback.
@@ -42,8 +46,17 @@ Check the episode number and that playback hasn’t started. Open the same
 link with `?play`. The requested episode should play, not the suggested
 one. A link to a missing episode shouldn’t start another one.
 
+Start a movie from Jellyfin. Pause, resume, seek and stop it from the
+Jellyfin dashboard. The player should follow each command, and Stop should
+return to the page you came from with your place saved. Leave it paused for
+six minutes, then resume it from the dashboard.
+
 ## Gotchas
 
+- Server remotes can't start a title, and don't cover music, Live TV or
+  network shares. A phone that suspends Plozz in the background can't
+  respond. Mac can't change episodes this way. Nothing connects while
+  watch history goes only to trackers.
 - Music shortcuts on iPhone and iPad need a development or TestFlight build.
 - A link doesn’t grant library access. A saved shortcut can stop working
   after a profile switch.

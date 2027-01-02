@@ -749,9 +749,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         engine.setNativeVideoFrameTimeObserver { [nativePictures] frame in
             nativePictures.record(source: frame.source.seconds, presentation: frame.item.seconds, generation: frame.epoch)
         }
-        engine.setSoftwareVideoFrameTimeObserver { [softwarePictures] frame in
-            let time = frame.presentation.seconds
-            softwarePictures.record(source: time, presentation: time, generation: frame.generation)
+        engine.setSoftwareVideoFrameTimeObserver { [weak self, softwarePictures] frame in
+            guard softwarePictures.recordSoftware(frame.presentation, generation: frame.generation) else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.outputLoadGeneration == outputGeneration else { return }
+                self.backfillOpeningSubtitles()
+            }
         }
         networkFileOpening = nil
         networkFileFailure = nil
@@ -2392,6 +2395,17 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private weak var artworkSink: (any ScheduledASSArtworkSink)?
     private var scheduledClock: SubtitlePresentationClock?
     private var scheduledOffset = 0.0
+
+    private func backfillOpeningSubtitles() {
+        // A selection before demux can drain an empty store. The next periodic drain is 500 ms away.
+        guard engine.videoRoute == .software, !engine.isLive, !engine.isSeeking, !wantsNativeSubtitles,
+              !engine.isLoadingSubtitles, engine.sidecarASSHeader == nil,
+              engine.subtitleCues.isEmpty, let id = engine.activeSubtitleTrackIndex,
+              let track = engine.subtitleTracks.first(where: { $0.id == id }),
+              !track.isExternal, !track.isNativelyRenderedSubtitle, !track.isClosedCaption else { return }
+        engine.selectSubtitleTrack(index: id)
+    }
+
     #if PLOZZ_FRAME_ASS
     private var nextFrameSelection: (@MainActor ([MediaTrack]) -> Int?)?
     private var lastFrameOwner: Bool?
@@ -2467,9 +2481,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 assRenderer.update(document: document, events: assEvents)
             }
         }
-        let clock = canSchedule && artworkSink != nil && engine.hasFirstFrameReadyForDisplay && !engine.isSeeking
-            && (engine.softwarePresentationTimebase != nil && !engine.isLive
-                || engine.presentationAxisMap.itemSeconds(forSourceSeconds: presentationTime) != nil)
+        let software = engine.softwarePresentationTimebase != nil
+        let clock = canSchedule && artworkSink != nil && !engine.isSeeking
+            && (software && !engine.isLive || engine.hasFirstFrameReadyForDisplay
+                && engine.presentationAxisMap.itemSeconds(forSourceSeconds: presentationTime) != nil)
             ? pictureClock : nil
         let jumped = previousScheduledTime.map { presentationTime < $0 - 0.05 || presentationTime > $0 + 1 } ?? false
         if clock != scheduledClock || (clock != nil && (scheduledOffset != offset || jumped)) {
@@ -2481,8 +2496,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         previousScheduledTime = clock == nil ? nil : presentationTime
         let ahead = clock == nil ? 0 : min(ASSSubtitleRenderer.scheduleLookahead, max(0, presentationTime - scheduleStart))
         if let clock, !engine.isLive {
-            let pictures = engine.softwarePresentationTimebase == nil ? nativePictures : softwarePictures
-            if let frame = pictures.frame(at: clock.seconds + ahead) {
+            let pictures = software ? softwarePictures : nativePictures
+            let now = clock.seconds
+            // The software clock can run below zero while the renderer holds the opening picture.
+            if let frame = pictures.frame(at: now, lookahead: software ? max(ahead, -now) : ahead) {
                 assRenderer.tick(frame.source - offset, timing: .picture(pictures, frame, offset: offset))
                 return
             }
@@ -2697,6 +2714,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.restoreVolumeBoostIfReady()
+            }
+            .store(in: &cancellables)
+        engine.$sourceVideoFrameRate
+            .sink { [weak self] rate in
+                guard let self else { return }
+                softwarePictures.setSoftwareRate(engine.isLive || engine.sourceDVProfile == 7 ? nil : rate)
             }
             .store(in: &cancellables)
         engine.$hasFirstFrameReadyForDisplay

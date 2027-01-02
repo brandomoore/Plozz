@@ -2,6 +2,15 @@
 import CoreModels
 import SwiftUI
 
+#if os(iOS)
+package struct PlayerRoutePickerPresented: PreferenceKey {
+    package static let defaultValue = false
+    package static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = nextValue() || value
+    }
+}
+#endif
+
 @MainActor
 public struct LiveChannelPresentationContext {
     public let engine: any LiveChannelEngine

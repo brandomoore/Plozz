@@ -886,9 +886,15 @@ final class IPTVIntegrationTests: XCTestCase {
         catch { XCTAssertEqual(IPTVSetupDiagnostic.Failure.sanitized(error).reason, .cancelled) }
         let saved = try await client.liveChannels()
         XCTAssertEqual(saved.map(\.name), ["Saved"])
+        do {
+            try await client.ensureCatalog("live", force: true)
+            XCTFail("A closed client cannot restart a refresh")
+        } catch is CancellationError {}
         XCTAssertEqual(IPTVFixture.state.requests.count, 1)
         let snapshot = try XCTUnwrap(PerformanceDiagnostics.shared.snapshot())
-        let cancelled = try XCTUnwrap((snapshot.recent + snapshot.slow).first { $0.operation == .playlistImport })
+        let imports = (snapshot.recent + snapshot.slow).filter { $0.operation == .playlistImport }
+        XCTAssertEqual(imports.count, 1, "Reading saved channels after teardown must not launch another import")
+        let cancelled = try XCTUnwrap(imports.first)
         XCTAssertEqual(cancelled.outcome, .cancelled)
         XCTAssertEqual(cancelled.metrics.requests, 1)
         XCTAssertTrue(PerformanceDiagnostics.shared.snapshot()?.active.isEmpty == true)

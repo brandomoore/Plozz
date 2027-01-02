@@ -413,7 +413,7 @@ public struct PlayerGlassCircleButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         #if os(iOS)
-        if tabletop && diameter == 44 {
+        if tabletop && diameter == PlayerTouchLayout.utilityDiameter {
             configuration.label
                 .foregroundStyle(foreground)
                 .playerUtilityTile()

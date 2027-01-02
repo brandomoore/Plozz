@@ -42,6 +42,11 @@ Choose the other app for one play. Check that the movie actually plays
 there, not just that the app opens. Stop it, return to the same title and
 use ordinary **Play**. It should open in Plozz again.
 
+On iPhone and iPad, open **AirPlay** while playing a video or a supported
+live channel. Wait past the controls’ auto-hide delay. The picker and
+controls should stay open. Dismiss without switching outputs and check
+that the controls hide again after the usual delay.
+
 ## Gotchas
 
 - Only choose an app you trust. It may receive a link containing server

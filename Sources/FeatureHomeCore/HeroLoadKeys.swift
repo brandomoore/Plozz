@@ -41,6 +41,15 @@ public struct HeroPlaybackResolutionKey: Equatable, Sendable {
         self.scopeID = scopeID
         self.identityIndexRevision = identityIndexRevision
     }
+
+    public func sameScope(as other: HeroPlaybackResolutionKey) -> Bool {
+        id == other.id
+            && kind == other.kind
+            && scopeID == other.scopeID
+            && sourceAccountID == other.sourceAccountID
+            && selectedSourceAccountID == other.selectedSourceAccountID
+            && isDiscovery == other.isDiscovery
+    }
 }
 
 public struct HeroResolutionCacheEntry: Sendable {
@@ -54,6 +63,10 @@ public struct HeroResolutionCacheEntry: Sendable {
 
     public func value(for key: HeroPlaybackResolutionKey) -> MediaItem? {
         self.key == key ? item : nil
+    }
+
+    public func retainedValue(for key: HeroPlaybackResolutionKey) -> MediaItem? {
+        self.key.sameScope(as: key) ? item : nil
     }
 }
 
