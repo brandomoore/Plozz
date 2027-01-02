@@ -19,7 +19,7 @@ your TV and phone but choose a different card size on each.
 On a fresh installation, Plozz checks for an existing setup in the current
 Apple Account before uploading anything. If found, it restores automatically.
 With no setup to restore, choose a source. To keep setup local, open
-**Setup Options** at the end of the source list and turn off **iCloud Sync** first.
+**Setup Options** just below the source list and turn off **iCloud Sync** first.
 Plozz remembers that choice on this device. Changing sync later is in
 **Settings → Sync & Transfer**. Permission to sync supported sign-ins is separate.
 

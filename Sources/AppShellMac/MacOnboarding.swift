@@ -468,9 +468,13 @@ private struct MacSetupSourceList: View {
     @State private var hovered: SetupSourceChoice?
 
     var body: some View {
-        let rows = SetupSourceChoice.rows(
-            includeSubsonic: MacProviderChoices.providers.contains(.subsonic), includeOptions: includesOptions
-        )
+        VStack(spacing: compact ? 8 : 12) {
+            section(MacProviderChoices.providers.map(SetupSourceChoice.provider))
+            if includesOptions { section([.options]) }
+        }
+    }
+
+    private func section(_ rows: [SetupSourceChoice]) -> some View {
         VStack(spacing: 0) {
             ForEach(rows, id: \.self) { choice in
                 if choice != rows.first {
@@ -479,7 +483,7 @@ private struct MacSetupSourceList: View {
                 Button { select(choice) } label: {
                     MacSourceTileLabel(choice: choice, compact: compact, spacing: 12)
                         .padding(.horizontal, 16)
-                        .padding(.vertical, compact ? 3 : 6)
+                        .padding(.vertical, compact ? 2 : 6)
                         .background(palette.primaryText.opacity(hovered == choice ? 0.07 : 0))
                         .contentShape(.rect)
                 }

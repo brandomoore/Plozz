@@ -8,15 +8,23 @@ struct ServerProviderChoices: View {
     let onSelect: (ProviderKind) -> Void
 
     var body: some View {
-        let rows = SetupSourceChoice.rows(
-            includeSubsonic: AppReleaseChannel.current.isBeta && showOptions != nil,
-            includeOptions: showOptions != nil
-        )
-        SettingsSectionGroup {
-            ForEach(rows, id: \.self) { choice in row(choice) }
+        if showOptions != nil {
+            VStack(spacing: MobileSettingsMetrics.rowInset) {
+                providers
+                SettingsSectionGroup { row(.options) }
+            }
+        } else {
+            providers
+            if AppReleaseChannel.current.isBeta {
+                SettingsSectionGroup { row(.provider(.subsonic)) }
+            }
         }
-        if AppReleaseChannel.current.isBeta && showOptions == nil {
-            SettingsSectionGroup { row(.provider(.subsonic)) }
+    }
+
+    private var providers: some View {
+        let rows = SetupSourceChoice.providers(includeSubsonic: AppReleaseChannel.current.isBeta && showOptions != nil)
+        return SettingsSectionGroup {
+            ForEach(rows, id: \.self) { choice in row(choice) }
         }
     }
 

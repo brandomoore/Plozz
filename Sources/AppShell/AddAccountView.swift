@@ -381,7 +381,13 @@ private struct ProviderChoiceGroup: View {
     let onSelect: (SetupSourceChoice) -> Void
 
     var body: some View {
-        let rows = SetupSourceChoice.rows(includeSubsonic: AppReleaseChannel.current.isBeta, includeOptions: includesOptions)
+        VStack(spacing: SettingsRowMetrics.formSectionSpacing) {
+            section(SetupSourceChoice.providers(includeSubsonic: AppReleaseChannel.current.isBeta))
+            if includesOptions { section([.options]) }
+        }
+    }
+
+    private func section(_ rows: [SetupSourceChoice]) -> some View {
         VStack(spacing: 0) {
             ForEach(rows, id: \.self) { choice in
                 if choice != rows.first { Divider().padding(.horizontal, 1) }

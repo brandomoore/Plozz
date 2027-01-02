@@ -72,7 +72,8 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         XCTAssertTrue(music.isHittable)
         let options = app.buttons["setup-options"]
         XCTAssertTrue(options.exists)
-        XCTAssertGreaterThanOrEqual(options.frame.minY, music.frame.maxY)
+        let iptv = app.buttons["add-server-provider-iptv"]
+        XCTAssertGreaterThan(options.frame.minY - music.frame.maxY, music.frame.minY - iptv.frame.maxY)
         XCTAssertEqual(options.frame.width, music.frame.width, accuracy: 1)
         XCTAssertEqual(options.frame.height, music.frame.height, accuracy: 1)
         attach(app, name: "Subsonic-first-launch")

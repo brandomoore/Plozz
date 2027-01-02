@@ -12,10 +12,9 @@ package enum SetupSourceChoice: Hashable {
         }
     }
 
-    package static func rows(includeSubsonic: Bool, includeOptions: Bool) -> [Self] {
+    package static func providers(includeSubsonic: Bool) -> [Self] {
         var rows = [ProviderKind.jellyfin, .plex, .emby, .silo, .mediaShare, .iptv].map(Self.provider)
         if includeSubsonic { rows.append(.provider(.subsonic)) }
-        if includeOptions { rows.append(.options) }
         return rows
     }
 }
