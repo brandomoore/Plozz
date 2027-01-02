@@ -170,15 +170,14 @@ extension AppState {
     }
 
     public func syncCloudOnForeground() {
-        guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
-        if case .launching = state, HardwarePerformanceTier.resolve().isLegacy { return }
+        guard SyncSetupFeatureFlag().allowsAutomaticSync, !initialSetupRestoration.needsRestoration,
+              launchCloudTask == nil, !cloudSyncStatus.isRecovering else { return }
+        if case .launching = state { return }
         accountsProviders.reloadAccounts()
-        if launchCloudTask == nil {
-            let config = cloudSync
-            Task {
-                await config?.fetchNow()
-                providerCredentialSync.reconcile()
-            }
+        let config = cloudSync
+        Task {
+            await config?.fetchNow()
+            providerCredentialSync.reconcile()
         }
         heartbeatHouseholdPresence()
         checkForSyncSetupOffer()
@@ -223,19 +222,13 @@ extension AppState {
                 try? await Task.sleep(nanoseconds: 8_000_000_000)
                 guard !Task.isCancelled else { return }
                 tick += 1
-                let fetchConfig = tick % 4 == 0   // ~every 32s
-                let keepGoing = await MainActor.run { () -> Bool in
-                    guard let self, SyncSetupFeatureFlag().allowsAutomaticSync else { return self != nil }
-                    self.checkForSyncSetupOffer()
-                    if fetchConfig {
-                        let config = self.cloudSync
-                        Task {
-                            await config?.fetchNow()
-                        }
-                    }
-                    return true
+                guard let self else { return }
+                guard SyncSetupFeatureFlag().allowsAutomaticSync else { continue }
+                self.checkForSyncSetupOffer()
+                if tick % 4 == 0, self.launchCloudTask == nil, !self.initialSetupRestoration.needsRestoration,
+                   !self.cloudSyncStatus.isRecovering {
+                    await self.cloudSync?.fetchNow()
                 }
-                if !keepGoing { return }
             }
         }
     }
@@ -431,27 +424,32 @@ extension AppState {
             PlozzLog.sync.error("CloudSync: no writable state dir — sync unavailable")
             return
         }
-        if deferForHome {
-            launchCloudTask?.cancel()
-            let epoch = SyncSetupFeatureFlag().participationEpoch
-            launchCloudTask = Task(priority: .utility) { [weak self, startupBackgroundWorkGate] in
-                defer { if !Task.isCancelled { self?.launchCloudTask = nil } }
-                do { try await startupBackgroundWorkGate.waitForLaunchWindow() }
-                catch is CancellationError { return }
-                catch { PlozzLog.sync.error("CloudSync: launch scheduling failed"); return }
-                let flag = SyncSetupFeatureFlag()
-                guard self != nil, !Task.isCancelled, flag.allowsAutomaticSync, flag.participationEpoch == epoch else { return }
-                await config.activate()
-                guard !Task.isCancelled, flag.allowsAutomaticSync, flag.participationEpoch == epoch else { return }
-                self?.providerCredentialSync.reconcile()
-            }
-        } else {
-            Task { await config.activate() }
-        }
+        activateCloudSync(config, deferForHome: deferForHome)
         armCloudConfigObservation()
         heartbeatHouseholdPresence()
         checkForSyncSetupOffer()
         startSyncSetupOfferPolling()
+    }
+
+    private func activateCloudSync(
+        _ config: CloudConfigSyncService, deferForHome: Bool = false, refreshTrackers: Bool = false
+    ) {
+        launchCloudTask?.cancel()
+        let epoch = SyncSetupFeatureFlag().participationEpoch
+        launchCloudTask = Task(priority: deferForHome ? .utility : nil) { [weak self, startupBackgroundWorkGate] in
+            defer { if !Task.isCancelled { self?.launchCloudTask = nil } }
+            if deferForHome {
+                do { try await startupBackgroundWorkGate.waitForLaunchWindow() }
+                catch is CancellationError { return }
+                catch { PlozzLog.sync.error("CloudSync: launch scheduling failed"); return }
+            }
+            let flag = SyncSetupFeatureFlag()
+            guard self != nil, !Task.isCancelled, flag.allowsAutomaticSync, flag.participationEpoch == epoch else { return }
+            guard await config.activate(), !Task.isCancelled, flag.allowsAutomaticSync,
+                  flag.participationEpoch == epoch else { return }
+            self?.providerCredentialSync.reconcile()
+            if refreshTrackers { await self?.refreshSyncedTrackerSignIns() }
+        }
     }
 
     static var isRunningUnitTests: Bool {
@@ -460,35 +458,15 @@ extension AppState {
     }
 
     func armCloudConfigObservation() {
-        guard cloudSync != nil else { return }
-        withObservationTracking {
-            _ = profilesModel.profiles
-            _ = accountsProviders.accounts
-            _ = profileSettings.navigationStyleModel.libraryLayout
-            _ = profileSettings.navigationStyleModel.style
-            _ = profileSettings.homeLibraryVisibilityModel.visibility.homeRowName(for: .global(.watchlist))
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                self?.scheduleCloudPublish()
-                self?.armCloudConfigObservation()
-            }
+        guard cloudObservation == nil, let config = cloudSync else { return }
+        cloudObservation = HouseholdSyncObservation(profiles: profilesModel, accounts: accountsProviders) {
+            await config.publishLocalChanges()
         }
     }
 
     public func scheduleCloudPublish() {
-        guard SyncSetupFeatureFlag().allowsAutomaticSync,
-              cloudSync != nil else {
-            return
-        }
-        let config = cloudSync
-        cloudPublishTask?.cancel()
-        cloudPublishTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            guard !Task.isCancelled else { return }
-            PlozzLog.sync.info("CloudSync: local config changed — publishing")
-            await config?.publishLocalChanges()
-            _ = self
-        }
+        guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
+        cloudObservation?.schedule()
     }
 
     func setFirstRunSyncEnabled(_ enabled: Bool) {
@@ -523,7 +501,7 @@ extension AppState {
         initialSetupRestoration.setUpManually(pause: { [weak self] in
             guard let self else { return }
             providerCredentialSync.cancel()
-            cloudPublishTask?.cancel()
+            cloudObservation = nil
             syncSetupOfferPollTask?.cancel()
             syncSetupOfferPollTask = nil
             cloudSyncUI.pendingSyncSetupOffer = nil
@@ -570,24 +548,19 @@ extension AppState {
         if !on {
             launchCloudTask?.cancel()
             launchCloudTask = nil
+            cloudObservation = nil
             initialSetupRestoration.cancel()
         }
         let config = cloudSync
         guard let config else { return }
         if on {
-            if !isInitialSetup {
-                Task {
-                    await config.activate()
-                    await refreshSyncedTrackerSignIns()
-                }
-            }
+            if !isInitialSetup { activateCloudSync(config, refreshTrackers: true) }
             armCloudConfigObservation()
             scheduleCloudPublish()
             heartbeatHouseholdPresence()
             startSyncSetupOfferPolling()
         } else {
             providerCredentialSync.cancel()
-            cloudPublishTask?.cancel()
             HouseholdDevicesStore().remove(deviceID: accountsProviders.accountStore.deviceID())
             syncSetupOfferPollTask?.cancel()
             syncSetupOfferPollTask = nil

@@ -8,6 +8,7 @@ your TV and phone but choose a different card size on each.
 
 - `sync-first-run` Restore an existing setup automatically or start locally with iCloud Sync on by default. Opt out before connecting a source.
 - `sync-profiles` Keep profiles, selected sources, [Watchlist](watchlist.md) and personal settings like Home layout, theme and playback preferences in sync.
+- `sync-delivery` See an edit or undo on another open device and catch up after being offline.
 - `sync-navigation` Sync [app navigation](navigation.md#app-navigation) within each device family: Apple TV, iPhone, iPad or Mac.
 - `sync-local` Keep a different display size or season picker for the same profile on different devices.
 - `sync-connections` Restore supported sign-ins with permission and reconnect servers that still need a login.
@@ -22,6 +23,20 @@ With no setup to restore, choose a source. To keep setup local, open
 **Setup Options** just below the source list and turn off **iCloud Sync** first.
 Plozz remembers that choice on this device. Changing sync later is in
 **Settings → Sync & Transfer**. Permission to sync supported sign-ins is separate.
+
+### What follows the profile
+
+| Feature | What to expect on another device |
+| --- | --- |
+| [Profiles](profiles.md) and sources | The same selected accounts, not an unlocked session or a change to who's watching here. |
+| [Home](home.md), [Appearance](appearance.md) and [navigation](navigation.md#app-navigation) | Home rows and watch indicators follow the profile. App shortcuts and the Watchlist name follow the device family. Display Size and Circadian Mode stay local. |
+| [Libraries](libraries.md), [Search](search.md) and [Watchlist](watchlist.md) | Check saved library sorts and filters, Discover filters and the Watchlist view separately from the saved titles. Connected lists still need their own permissions. |
+| [Playback](video-player.md#versions-and-streaming-quality) and [subtitles](subtitles.md) | Check remembered formats and track choices against the next episode's available files and tracks. Custom subtitle styling follows the profile; the system caption style comes from the device. |
+| [Live TV](live-tv.md#tv-sources) | Eligible sources and favorites follow the profile. Each device loads the lineup from the authorized provider. Automatic schedules have a separate switch. |
+| [Music](music.md) and [downloads](downloads-and-offline.md) | Player appearance and track details can follow the profile. Downloaded files stay on the device. |
+| [Upcoming](upcoming.md#hide-a-title-or-drop-a-show) and [history](watch-history.md) | Dropping a show can sync. Hiding it from Upcoming is local. Check viewing progress with the selected server or tracker, not just iCloud. |
+
+### Transfer and recovery
 
 For a one-time copy, even with different Apple Accounts, choose **Receive Setup**
 in **Setup Options** or **Settings → Sync & Transfer**. On the sending device
@@ -57,6 +72,13 @@ theme and sync stays off. A failed sign-in must not import preferences.
 
 With iCloud Sync on, select the same Plozz profile on both devices and
 keep a second profile for comparison.
+
+For each feature, change **one** choice while both apps are open. Check
+the result where it's used, then undo it on the receiving device and
+check the original. Don't edit another setting to trigger a save. Repeat
+with the receiver offline during the edit, then reconnect. Record whether
+delivery was automatic, needed a foreground return or required recovery.
+Check again after relaunch for stale values.
 
 Set different [display sizes](appearance.md) on the two devices. Change
 the first profile's [subtitle color](subtitles.md) on one device. The

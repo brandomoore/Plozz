@@ -126,6 +126,25 @@ public struct SyncLedger: Codable, Hashable, Sendable {
         entries.values.contains { $0.syncedValue != nil }
     }
 
+    package func inventoryFetchCandidates(serverEdits: [SyncRecordID: Int64]) -> Set<SyncRecordID> {
+        Set(serverEdits.compactMap { name, editedAt in
+            needsInventoryUpdate(name, editedAt: editedAt) ? name : nil
+        })
+    }
+
+    package func inventoryUpdates(_ fetched: [SyncRemoteRecord], since baseline: SyncLedger) -> [SyncRemoteRecord] {
+        fetched.filter {
+            entries[$0.recordName]?.syncedEditedAt == baseline.entries[$0.recordName]?.syncedEditedAt
+                && needsInventoryUpdate($0.recordName, editedAt: $0.editedAt)
+        }
+    }
+
+    private func needsInventoryUpdate(_ name: SyncRecordID, editedAt: Int64) -> Bool {
+        guard !resyncing else { return false }
+        guard let local = entries[name] else { return true }
+        return !local.pendingDelete && !local.dirty && local.syncedValue != nil && editedAt > local.syncedEditedAt
+    }
+
     public func inventoryDeletionCandidates(
         serverNames: Set<SyncRecordID>
     ) -> [SyncRecordID: SyncLedgerEntry] {

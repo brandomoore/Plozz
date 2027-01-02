@@ -867,10 +867,10 @@ public final class AppState {
     var liveTVPortableSyncLifecycle: LiveTVPortableSyncLifecycle?
 
     @ObservationIgnored
-    var cloudPublishTask: Task<Void, Never>?
+    var launchCloudTask: Task<Void, Never>?
 
     @ObservationIgnored
-    var launchCloudTask: Task<Void, Never>?
+    var cloudObservation: HouseholdSyncObservation?
 
     @ObservationIgnored
     var isPresentingSyncSetup = false

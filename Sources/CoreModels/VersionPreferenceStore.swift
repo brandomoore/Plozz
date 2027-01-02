@@ -40,6 +40,8 @@ public extension VersionPreferenceStoring {
 }
 
 public final class VersionPreferenceStore: VersionPreferenceStoring, @unchecked Sendable {
+    static let versionsKey = "com.plozz.playback.preferredVersions"
+    static let descriptorsKey = "com.plozz.playback.preferredVersionShapes"
     /// All titles share one preferences dictionary. Lock across instances or concurrent
     /// read-modify-write operations can erase another title's choice.
     private static let lock = NSLock()
@@ -52,11 +54,8 @@ public final class VersionPreferenceStore: VersionPreferenceStoring, @unchecked 
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.playbackSettings = PlaybackSettingsStore(defaults: defaults, namespace: namespace)
-        self.baseKey = SettingsKey.scoped("com.plozz.playback.preferredVersions", namespace: namespace)
-        self.descriptorKey = SettingsKey.scoped(
-            "com.plozz.playback.preferredVersionShapes",
-            namespace: namespace
-        )
+        self.baseKey = SettingsKey.scoped(Self.versionsKey, namespace: namespace)
+        self.descriptorKey = SettingsKey.scoped(Self.descriptorsKey, namespace: namespace)
     }
 
     public var remembersSeriesVersions: Bool {
@@ -105,7 +104,7 @@ public final class VersionPreferenceStore: VersionPreferenceStoring, @unchecked 
         guard !titleID.isEmpty else { return }
         synchronized {
             var map = (defaults.dictionary(forKey: descriptorKey) as? [String: Data]) ?? [:]
-            if let descriptor, let data = try? JSONEncoder().encode(descriptor) {
+            if let descriptor, let data = CanonicalJSON.encode(descriptor) {
                 map[titleID] = data
             } else {
                 map.removeValue(forKey: titleID)

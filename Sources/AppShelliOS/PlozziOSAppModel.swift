@@ -341,7 +341,10 @@ final class PlozziOSAppModel {
     var liveTVPortableSyncLifecycle: LiveTVPortableSyncLifecycle?
 
     @ObservationIgnored
-    var cloudPublishTask: Task<Void, Never>?
+    var launchCloudTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    var cloudObservation: HouseholdSyncObservation?
 
     @ObservationIgnored
     lazy var portableCredentialPublisher = Self.makePortableCredentialPublisher()
@@ -1054,8 +1057,10 @@ final class PlozziOSAppModel {
         if enabled {
             trackerProfileGeneration &+= 1
             accountsProviders.localProviders = [:]
+            launchCloudTask?.cancel()
+            launchCloudTask = nil
+            cloudObservation = nil
             providerCredentialSync.cancel()
-            cloudPublishTask?.cancel()
             portableCredentialPublisher.cancelPendingPublication()
             await cloudSync?.deactivateAndCancel()
             await mediaShareWorkScope.synchronize()

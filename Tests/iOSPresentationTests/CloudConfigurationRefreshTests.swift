@@ -7,6 +7,48 @@ import XCTest
 
 @MainActor
 final class CloudConfigurationRefreshTests: XCTestCase {
+    func testStandalonePreferenceAndMembershipEditsScheduleCloudPublication() async throws {
+        try await withApp { app, other in
+            let namespace = app.profiles.activeNamespace
+            let indicator = WatchStatusIndicatorSettingsStore(namespace: namespace)
+            let original = indicator.loadEpisodeCountStyle()
+            let local = expectation(description: "Device-only settings do not publish")
+            local.isInverted = true
+            let preference = expectation(description: "A standalone profile preference publishes")
+            let membership = expectation(description: "A different profile's membership publishes")
+            var expected = local
+            let observer = HouseholdSyncObservation(profiles: app.profiles, accounts: app.accountsProviders) {
+                expected.fulfill()
+            }
+            defer { withExtendedLifetime(observer) {} }
+            UIDensitySettingsStore(namespace: namespace).save(.micro)
+            await fulfillment(of: [local], timeout: 1.5)
+            expected = preference
+            indicator.saveEpisodeCountStyle(original == .attached ? .floating : .attached)
+            await fulfillment(of: [preference], timeout: 2)
+            expected = membership
+            app.profiles.setActiveAccountIDs(["other-server"], for: other.id)
+            await fulfillment(of: [membership], timeout: 2)
+        }
+    }
+
+    func testFirstForegroundDoesNotInvalidateInFlightCloudAdmission() async throws {
+        try await withApp { app, _ in
+            let channel = app.providerCredentialSync.channel(stateFileURL: URL(fileURLWithPath: "/unused"))
+            let admission = channel.accountVerificationAuthority()
+            var invalidations = 0
+            app.accountsProviders.onAccountsInvalidated = { invalidations += 1 }
+            app.launchCloudTask = Task {}
+            XCTAssertFalse(app.prepareCloudForegroundRefresh())
+            XCTAssertEqual(channel.accountVerificationAuthority(), admission)
+            XCTAssertEqual(invalidations, 0)
+            app.launchCloudTask = nil
+            XCTAssertTrue(app.prepareCloudForegroundRefresh())
+            XCTAssertNotEqual(channel.accountVerificationAuthority(), admission)
+            XCTAssertEqual(invalidations, 1)
+        }
+    }
+
     func testAccountRemovalLocallyEverywhereAndViaSyncKeepsOtherSourcesDisabled() async throws {
         enum Removal: CaseIterable { case local, everywhere, synced }
         for removal in Removal.allCases {

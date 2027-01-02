@@ -1789,20 +1789,25 @@ public actor CloudConfigSyncService {
         }
         guard isCurrent() else { return false }
         let database = container.privateCloudDatabase
-        var serverNames: Set<SyncRecordID> = []
+        var serverEdits: [SyncRecordID: Int64] = [:]
         var token: CKServerChangeToken?
         do {
             while true {
                 let batch = try await database.recordZoneChanges(
-                    inZoneWith: channel.schema.zoneID, since: token, desiredKeys: []
+                    inZoneWith: channel.schema.zoneID, since: token, desiredKeys: [channel.schema.fieldEditedAt]
                 )
                 guard isCurrent() else { return false }
                 for (id, result) in batch.modificationResultsByID {
-                    _ = try result.get()
-                    if !Self.excludesFromLedger(id.recordName, schema: channel.schema) {
-                        serverNames.insert(id.recordName)
+                    guard !Self.excludesFromLedger(id.recordName, schema: channel.schema) else { continue }
+                    let record = try result.get().record
+                    guard channel.schema.matches(record),
+                          let edit = channel.schema.int64(record[channel.schema.fieldEditedAt]) else {
+                        setDiagnostic("Incomplete record metadata in \(channel.schema.zoneName); keeping local state.")
+                        return false
                     }
+                    serverEdits[id.recordName] = edit
                 }
+                for deletion in batch.deletions { serverEdits[deletion.recordID.recordName] = nil }
                 token = batch.changeToken
                 if !batch.moreComing { break }
             }
@@ -1811,26 +1816,29 @@ public actor CloudConfigSyncService {
             return false
         }
 
-        let localNames = Set(channel.ledger.entries.keys)
-        let missingLocally = serverNames.subtracting(localNames)
-        let onlyLocal = localNames.subtracting(serverNames)
+        let serverNames = Set(serverEdits.keys)
+        let baseline = channel.ledger
+        let requested = baseline.inventoryFetchCandidates(serverEdits: serverEdits)
 
         PlozzLog.sync.info(
-            "CloudSync[\(channel.schema.zoneName)]: inventory — server=\(serverNames.count) local=\(localNames.count) "
-                + "missingLocally=\(missingLocally.count) localOnly=\(onlyLocal.count)"
+            "CloudSync[\(channel.schema.zoneName)]: inventory — server=\(serverNames.count) local=\(channel.ledger.entries.count) "
+                + "missingOrNewer=\(requested.count)"
         )
-        let candidates = channel.ledger.inventoryDeletionCandidates(serverNames: serverNames)
+        let candidates = baseline.inventoryDeletionCandidates(serverNames: serverNames)
             .filter { !Self.excludesFromLedger($0.key, schema: channel.schema) }
-        let recovered = await fetchRecords(Array(missingLocally), schema: channel.schema)
+        let recovered = await fetchRecords(Array(requested), schema: channel.schema).filter {
+            guard let expected = serverEdits[$0.recordName] else { return false }
+            return $0.editedAt >= expected
+        }
         guard isCurrent() else { return false }
         let verdict = await verifyDeletionCandidates(Array(candidates.keys), schema: channel.schema)
         guard isCurrent() else { return false }
-        let incoming = recovered + verdict.stillPresent
-        guard accepts(incoming, for: channel) else { return false }
-        if !candidates.isEmpty {
+        if !candidates.isEmpty || !recovered.isEmpty {
             guard await publish(channel, engine: engine, bypassBaselineGate: false),
                   isCurrent() else { return false }
         }
+        let incoming = channel.ledger.inventoryUpdates(recovered + verdict.stillPresent, since: baseline)
+        guard accepts(incoming, for: channel) else { return false }
         let deletedCaptureDigests = channel.captureReceipts(for: Array(verdict.confirmedDeleted))
         var changes = channel.ledger.applyInventoryDeletions(
             confirmedDeleted: verdict.confirmedDeleted, candidates: candidates, now: nowMillis()
@@ -1845,7 +1853,7 @@ public actor CloudConfigSyncService {
             await apply(changes, to: channel, deletedCaptureDigests: deletedCaptureDigests)
         }
         guard isCurrent() else { return false }
-        let completed = verdict.completed && recovered.count == missingLocally.count
+        let completed = verdict.completed && recovered.count == requested.count
         PlozzLog.sync.info(
             "CloudSync[\(channel.schema.zoneName)]: inventory repaired — recovered \(recovered.count), confirmedDeleted=\(deletedCount), complete=\(completed)"
         )

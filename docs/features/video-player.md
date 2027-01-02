@@ -103,7 +103,9 @@ On Apple TV, iPhone and iPad, look for these in-player controls:
 **Version** chooses a file or edition. In **Settings → Playback →
 Version selection**, ask every time, let Plozz choose automatically or
 use the first version from the server. **Remember series version choices**
-can carry a matching preference to the next episode.
+can carry a matching preference to the next episode, including on another
+device using [iCloud Sync](sync-and-recovery.md). Plozz matches the format,
+not the previous episode's file ID.
 
 **Quality** changes how the server streams that file. On iPhone, iPad
 and Mac, set separate local and remote limits in **Settings → Playback**.
@@ -169,6 +171,12 @@ long filenames wrap without a sideways swipe and the current file is
 marked. Choose the other file and check its runtime or format.
 On a compatible server, lower **Quality** and check
 the delivered stream changes without switching editions or saved limits.
+
+With automatic selection and **Remember series version choices** on,
+choose a non-default format. Play the next episode on a different device
+with the same profile and server. Verify the matching file plays even
+though its ID differs. Clear the choice and check automatic selection
+returns on the original device.
 
 This Mac check covers playlist order and autoplay with the tab hidden:
 

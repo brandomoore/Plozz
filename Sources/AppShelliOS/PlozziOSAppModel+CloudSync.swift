@@ -307,49 +307,38 @@ extension PlozziOSAppModel {
         TraktSharedRefreshBootstrap.install(containerIdentifier: Self.cloudContainerIdentifier)
         guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
         guard !Self.isRunningUnitTests else { return }
-        let config = cloudSync
-        guard let config else { return }
-        Task {
-            guard !isOfflineMode else { return }
-            await config.activate()
-        }
+        guard let config = cloudSync else { return }
+        activateCloudSync(config)
         armCloudConfigObservation()
         heartbeatHouseholdPresence()          // register this device in the household
-        publishPortableCredentials()          // share this device's logins via iCloud Keychain
         autoConnectFromSyncedCredentials()    // pick up other devices' logins automatically
         refreshPendingSyncedServers()         // after auto-connect, so signed-in servers don't prompt
     }
 
+    private func activateCloudSync(_ config: CloudConfigSyncService, refreshTrackers: Bool = false) {
+        launchCloudTask?.cancel()
+        launchCloudTask = Task { [weak self] in
+            defer { if !Task.isCancelled { self?.launchCloudTask = nil } }
+            guard !Task.isCancelled, self?.isOfflineMode == false,
+                  await config.activate(), !Task.isCancelled else { return }
+            self?.providerCredentialSync.reconcile()
+            self?.publishPortableCredentials()
+            if refreshTrackers { await self?.refreshSyncedTrackerSignIns() }
+        }
+    }
+
     func armCloudConfigObservation() {
-        guard cloudSync != nil else { return }
-        withObservationTracking {
-            _ = profiles.profiles
-            _ = accountsProviders.accounts
-            _ = settings.navigation.libraryLayout
-            _ = settings.homeVisibility.visibility.homeRowName(for: .global(.watchlist))
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                self?.scheduleCloudPublish()
-                self?.armCloudConfigObservation()
-            }
+        guard cloudObservation == nil, let config = cloudSync else { return }
+        cloudObservation = HouseholdSyncObservation(profiles: profiles, accounts: accountsProviders) { [weak self] in
+            await config.publishLocalChanges()
+            guard !Task.isCancelled else { return }
+            self?.publishPortableCredentials()
         }
     }
 
     func scheduleCloudPublish() {
-        guard !isOfflineMode else { return }
-        guard SyncSetupFeatureFlag().allowsAutomaticSync,
-              cloudSync != nil else {
-            return
-        }
-        let config = cloudSync
-        cloudPublishTask?.cancel()
-        cloudPublishTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            guard !Task.isCancelled else { return }
-            await config?.publishLocalChanges()
-            guard !Task.isCancelled else { return }
-            await MainActor.run { self?.publishPortableCredentials() }
-        }
+        guard !isOfflineMode, SyncSetupFeatureFlag().allowsAutomaticSync else { return }
+        cloudObservation?.schedule()
     }
 
     func setFirstRunSyncEnabled(_ enabled: Bool) {
@@ -385,7 +374,7 @@ extension PlozziOSAppModel {
         initialSetupRestoration.setUpManually(pause: { [weak self] in
             guard let self else { return }
             providerCredentialSync.cancel()
-            cloudPublishTask?.cancel()
+            cloudObservation = nil
             portableCredentialPublisher.cancelPendingPublication()
             pendingSyncSetupOffer = nil
             await cloudSync?.deactivateAndCancel()
@@ -431,24 +420,19 @@ extension PlozziOSAppModel {
         if !on { initialSetupRestoration.cancel() }
         guard !isOfflineMode else { return }
         if !on {
+            launchCloudTask?.cancel()
+            launchCloudTask = nil
+            cloudObservation = nil
             providerCredentialSync.cancel()
-            cloudPublishTask?.cancel()
             portableCredentialPublisher.cancelPendingPublication()
         }
         let config = cloudSync
         guard let config else { return }
         if on {
-            if !isInitialSetup {
-                Task {
-                    guard !isOfflineMode else { return }
-                    await config.activate()
-                    await refreshSyncedTrackerSignIns()
-                }
-            }
+            if !isInitialSetup { activateCloudSync(config, refreshTrackers: true) }
             armCloudConfigObservation()
             scheduleCloudPublish()
             heartbeatHouseholdPresence()
-            publishPortableCredentials()
             autoConnectFromSyncedCredentials()
         } else {
             HouseholdDevicesStore().remove(deviceID: deviceID)
@@ -456,12 +440,18 @@ extension PlozziOSAppModel {
         }
     }
 
-    func syncCloudOnForeground() {
-        guard !isOfflineMode else { return }
-        guard SyncSetupFeatureFlag().allowsAutomaticSync else { return }
+    func prepareCloudForegroundRefresh() -> Bool {
+        guard launchCloudTask == nil, !initialSetupRestoration.needsRestoration,
+              !cloudSyncStatus.isRecovering else { return false }
         portableCredentialPublisher.cancelPendingPublication()
         providerCredentialSync.cancel()
         accountsProviders.reloadAccounts()
+        return true
+    }
+
+    func syncCloudOnForeground() {
+        guard !isOfflineMode, SyncSetupFeatureFlag().allowsAutomaticSync,
+              prepareCloudForegroundRefresh() else { return }
         let config = cloudSync
         Task {
             await config?.fetchNow()

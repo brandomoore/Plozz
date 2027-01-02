@@ -3,6 +3,39 @@ import CoreModels
 @testable import FeatureHomeCore
 
 final class DetailPlaybackSelectionTests: XCTestCase {
+    func testSyncedSeriesChoiceSelectsMatchingFormatOnAnotherDeviceAndClears() throws {
+        let suite = "SeriesChoiceSync.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sender = VersionPreferenceStore(defaults: defaults, namespace: "sender")
+        let receiver = VersionPreferenceStore(defaults: defaults, namespace: "receiver")
+        let episode = MediaItem(id: "next", title: "Episode", kind: .episode, seriesID: "series", sourceAccountID: "server")
+        let key = DetailPlaybackSelection.versionPreferenceKey(for: episode)
+        let versions = [
+            MediaVersion(id: "next-hd", height: 1080, isDefault: true, videoCodec: "h264"),
+            MediaVersion(id: "next-sd", height: 480, videoCodec: "h264")
+        ]
+        func transferAndSelect() throws -> String? {
+            var records: [SyncRecordID: Data] = [:]
+            ProfileSettingsTransfer.captureCloud(profileID: "viewer", namespace: "sender", defaults: defaults,
+                                                 device: .appleTV, fallback: [:], into: &records)
+            for (name, data) in records {
+                let record = try XCTUnwrap(SyncRecordKey.parse(name))
+                _ = ProfileSettingsTransfer.applyCloud(record, value: data, namespace: "receiver",
+                                                        defaults: defaults, device: .iPad)
+            }
+            return DetailPlaybackSelection.preferredVersionID(
+                for: episode, versions: versions, versionOverride: nil, preferences: receiver, capabilities: .default
+            )
+        }
+        XCTAssertEqual(try transferAndSelect(), "next-hd")
+        sender.rememberVersion(.init(id: "previous-sd", height: 480, videoCodec: "h264"), forTitle: key)
+        XCTAssertEqual(try transferAndSelect(), "next-sd")
+        sender.setPreferredVersionID(nil, forTitle: key)
+        sender.setPreferredVersionDescriptor(nil, forTitle: key)
+        XCTAssertEqual(try transferAndSelect(), "next-hd")
+    }
+
     func testAutomaticRecognizesNumberedTitleAndPrefersInspectedFileOverPackEstimate() {
         var item = MediaItem(id: "episode", title: "The Hero's Melancholy", kind: .episode,
                              parentTitle: "Show", seasonNumber: 1, episodeNumber: 9)

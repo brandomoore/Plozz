@@ -88,6 +88,10 @@ Toggle **Show progress bars**. Compare a partially watched movie and a
 series with unwatched episodes. The bar should change without changing
 the episode count. Reopen Cards to check the choice persisted, then restore it.
 
+With [iCloud Sync](sync-and-recovery.md) on, change just the unwatched
+episode badge style. Check the same series on another open device, then
+change it back there. Each device should keep its own **Display Size**.
+
 With **Unwatched** indicators and [tracker-only history](watch-history.md),
 compare an unstarted show with one where you've watched regular episodes.
 Only the unstarted show should have a corner flag, even when the tracker

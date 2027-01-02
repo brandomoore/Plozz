@@ -140,15 +140,24 @@ private final class FakeDevice {
         if let value { store[record] = value } else { store[record] = nil }
     }
 
-    func repairInventory() {
+    @discardableResult
+    func repairInventory() -> Set<String> {
         let inventory = server.fetchLive()
-        let candidates = ledger.inventoryDeletionCandidates(serverNames: Set(inventory.saved.map(\.recordName)))
+        let edits = Dictionary(uniqueKeysWithValues: inventory.saved.map { ($0.recordName, $0.editedAt) })
+        let baseline = ledger
+        let requested = baseline.inventoryFetchCandidates(serverEdits: edits)
+        let candidates = ledger.inventoryDeletionCandidates(serverNames: Set(edits.keys))
         let confirmed = Set(candidates.keys.filter { !server.exists($0) })
         _ = ledger.reconcileLocal(desired: capture(), now: advance())
         let changes = ledger.applyInventoryDeletions(
             confirmedDeleted: confirmed, candidates: candidates, now: advance()
         )
         for (name, value) in changes { applyLocal(name, value) }
+        let recovered = ledger.inventoryUpdates(inventory.saved.filter { requested.contains($0.recordName) }, since: baseline)
+        for (name, value) in ledger.applyFetched(saved: recovered, deleted: [], now: advance()) {
+            applyLocal(name, value)
+        }
+        return requested
     }
 
     func redownload(tombstoneless: Bool = true) {
@@ -225,6 +234,29 @@ final class SyncLedgerTests: XCTestCase {
         XCTAssertTrue(ledger.pendingUploads().isEmpty)
     }
 
+    func testInventoryRepairsMissedEditsAndUndoWithoutDownloadingUnchangedPayloads() {
+        let server = FakeCloudServer()
+        let pad = FakeDevice("iPad", server: server, startClock: 100)
+        let tv = FakeDevice("TV", server: server, startClock: 200)
+        let favorite = LiveTVPortableRecordKey(profileID: "viewer", kind: .channel, entityID: "channel").recordName
+        let badge = SyncRecordKey(kind: .setting, id: "viewer", subkey: "badge").recordName
+        pad.edit("profile:viewer", "Viewer")
+        pad.edit(badge, "attached")
+        drain([pad, tv])
+        for (value, style) in [("yes", "floating"), ("no", "attached")] {
+            pad.edit(favorite, value)
+            pad.edit(badge, style)
+            pad.sync()
+            tv.fetchToken = server.headToken
+            let revision = server.headToken
+            XCTAssertEqual(tv.repairInventory(), [badge, favorite])
+            assertConverged([pad, tv])
+            XCTAssertTrue(tv.repairInventory().isEmpty)
+            tv.sync()
+            XCTAssertEqual(server.headToken, revision)
+        }
+    }
+
     func testInventoryRepairsFiveMissedProfileDeletionsWithoutReseedingCloud() throws {
         let server = FakeCloudServer()
         let phone = FakeDevice("phone", server: server, startClock: 100)
@@ -250,6 +282,24 @@ final class SyncLedgerTests: XCTestCase {
         assertConverged([phone, tablet])
         XCTAssertEqual(tablet.store.count, 5)
         XCTAssertEqual(server.headToken, serverToken)
+    }
+
+    func testInventoryDoesNotReplaceAnEditOrRemovalWhileFetchingNewerRecords() {
+        var ledger = inventoryLedger()
+        let newer = ["profile:kept", "profile:deleted"].map {
+            SyncRemoteRecord(recordName: $0, value: Data("peer".utf8), editedAt: 10, systemFields: Data([3]))
+        }
+        let edits = Dictionary(uniqueKeysWithValues: newer.map { ($0.recordName, $0.editedAt) })
+        XCTAssertEqual(ledger.inventoryFetchCandidates(serverEdits: edits), Set(edits.keys))
+
+        let baseline = ledger
+        _ = ledger.reconcileLocal(desired: ["profile:kept": Data("mine".utf8)], now: 5)
+        XCTAssertTrue(ledger.inventoryUpdates(newer, since: baseline).isEmpty)
+        XCTAssertTrue(ledger.inventoryFetchCandidates(serverEdits: edits).isEmpty)
+        XCTAssertEqual(ledger.pendingUploads().map(\.recordName), ["profile:kept"])
+        XCTAssertEqual(ledger.pendingDeletes(), ["profile:deleted"])
+        ledger.applyDeleteSuccess("profile:deleted")
+        XCTAssertTrue(ledger.inventoryUpdates(newer, since: baseline).isEmpty, "An acknowledged removal must not be restored.")
     }
 
     func testInventoryAbsenceDoesNotDeleteAnExistingProfile() {

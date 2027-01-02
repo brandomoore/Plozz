@@ -10,6 +10,49 @@ final class ProfileSettingsTransferTests: XCTestCase {
         return d
     }
 
+    func testCloudProfilePreferencesRoundTripAcrossDeviceFamiliesWithoutLeakingLocalChoices() throws {
+        let viewer = "viewer"
+        let source = makeDefaults()
+        var style = SubtitleStyle.default
+        style.textColor = .cyan
+        SubtitleStyleStore(defaults: source, namespace: viewer).save(.init(base: style))
+        SeriesTrackPreferenceStore(defaults: source, namespace: viewer).setAudioLanguage("fr", forKey: "series")
+        VersionPreferenceStore(defaults: source, namespace: viewer).rememberVersion(
+            .init(id: "episode-file", height: 1080, videoCodec: "hevc"), forTitle: "series"
+        )
+        MusicPlayerSettingsStore(defaults: source, namespace: viewer).saveShowTrackDetails(true)
+        WatchlistBrowsePreferencesStore(namespace: viewer, defaults: source).save(.init(filter: .shows))
+        UIDensitySettingsStore(defaults: source, namespace: viewer).save(.micro)
+        let browse = LibraryBrowsePreferences(sort: .init(field: .releaseDate, direction: .descending))
+        LibraryBrowsePreferencesStore(namespace: viewer, defaults: source).save(browse, at: "movies")
+        func capture(_ defaults: UserDefaults, _ device: ClientDevice) -> [SyncRecordID: Data] {
+            var records: [SyncRecordID: Data] = [:]
+            ProfileSettingsTransfer.captureCloud(profileID: viewer, namespace: viewer, defaults: defaults,
+                                                 device: device, fallback: [:], into: &records)
+            return records
+        }
+        let original = capture(source, .appleTV)
+        for device in [ClientDevice.iPhone, .iPad, .mac, .appleTV] {
+            let peer = makeDefaults()
+            let density = UIDensitySettingsStore(defaults: peer, namespace: viewer)
+            density.save(.spacious)
+            for (name, bytes) in original {
+                let key = try XCTUnwrap(SyncRecordKey.parse(name))
+                XCTAssertTrue(ProfileSettingsTransfer.applyCloud(key, value: bytes, namespace: viewer,
+                                                                 defaults: peer, device: device))
+            }
+            XCTAssertEqual(SubtitleStyleStore(defaults: peer, namespace: viewer).load().base.textColor, .cyan)
+            XCTAssertEqual(SeriesTrackPreferenceStore(defaults: peer, namespace: viewer).preference(forKey: "series")?.audioLanguage, "fr")
+            XCTAssertEqual(VersionPreferenceStore(defaults: peer, namespace: viewer).preferredVersionDescriptor(forTitle: "series")?.height, 1080)
+            XCTAssertTrue(MusicPlayerSettingsStore(defaults: peer, namespace: viewer).loadShowTrackDetails())
+            XCTAssertEqual(WatchlistBrowsePreferencesStore(namespace: viewer, defaults: peer).load().filter, .shows)
+            XCTAssertEqual(LibraryBrowsePreferencesStore(namespace: viewer, defaults: peer).preferences(at: "movies"), browse)
+            XCTAssertEqual(density.load(), .spacious)
+            XCTAssertTrue(ProfileSettingsTransfer.capture(namespace: nil, defaults: peer).isEmpty)
+            XCTAssertEqual(capture(peer, device), original, "Receiving a preference must not manufacture a new edit")
+        }
+    }
+
     func testCloudNavigationAndWatchlistTitleFollowFamilyWhileOtherHomeRowsFollowProfile() throws {
         let phone = makeDefaults()
         let pad = makeDefaults()

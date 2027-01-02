@@ -26,7 +26,8 @@ public enum ProfileSettingsTransfer {
         WatchStatusIndicatorSettingsStore.episodeCountStyleStorageKey,
         WatchStatusIndicatorSettingsStore.colorStorageKey,
         "com.plozz.playbackSettings",
-        "com.plozz.playback.preferredVersions",
+        VersionPreferenceStore.versionsKey,
+        VersionPreferenceStore.descriptorsKey,
         "com.plozz.playback.speed",
         "com.plozz.subtitleBehavior",
         "com.plozz.subtitlePolicyOverrides",
@@ -164,6 +165,9 @@ extension ClientDevice {
 }
 
 extension ProfileSettingsTransfer {
+    package static let observedCloudKeys = transferableBaseKeys + [NavigationLibraryLayoutStore.storageKey]
+        + (ClientDevice.current == .appleTV ? [NavigationStyle.storageKey] : [])
+
     private static let homeKey = HomeLibraryVisibilityStore.storageKey
     private static let sharedKeys = transferableBaseKeys.filter { $0 != homeKey }
     private static let logger = Logger(subsystem: "com.plozz.app", category: "sync")
