@@ -77,12 +77,13 @@ final class PlaybackComparisonTests: XCTestCase {
             defer { load.cancel(); player.stop(); window.rootViewController = nil }
             let ready = { player.isPlaybackPositionReady && !player.isPaused }
             #endif
+            try await waitFor { engine.nativePlayerLayer?.player?.currentItem != nil || engine.softwarePresentationTimebase != nil }
+            // Loading installs the player's own observer, so attach this one afterwards.
             let software = SoftwareFrameTimes()
             engine.setSoftwareVideoFrameTimeObserver { frame in
                 software.record(frame.presentation.seconds, generation: frame.generation)
             }
             defer { engine.setSoftwareVideoFrameTimeObserver(nil) }
-            try await waitFor { engine.nativePlayerLayer?.player?.currentItem != nil || engine.softwarePresentationTimebase != nil }
             let surface = engine.nativePlayerLayer
             let item = surface?.player?.currentItem
             let timebase = engine.softwarePresentationTimebase
