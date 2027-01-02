@@ -141,6 +141,12 @@ final class ICloudOnboardingHostedTests: XCTestCase {
             }
         } else {
             labels = ["Setup Options", "iCloud Sync", "Receive Setup"]
+            #if os(iOS)
+            if typeSize.isAccessibilitySize {
+                XCTAssertTrue(text.contains("across your devices"), text)
+                XCTAssertTrue(text.contains("No iCloud required"), text)
+            }
+            #endif
         }
         for label in labels {
             XCTAssertTrue(text.contains(label), "Missing \(label): \(text)")

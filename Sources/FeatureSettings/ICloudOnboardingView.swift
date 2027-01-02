@@ -192,6 +192,7 @@ public struct SetupOptionsView: View {
                         .accessibilityIdentifier("setup-icloud-sync")
                     } footer: {
                         Text("Keep profiles and settings in sync across your devices.")
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     SettingsSectionGroup {
                         Button(action: receive) {
@@ -200,6 +201,7 @@ public struct SetupOptionsView: View {
                         .settingsActionRow()
                     } footer: {
                         Text("Copy a setup once from another device. No iCloud required.")
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: 960)
