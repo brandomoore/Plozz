@@ -91,7 +91,7 @@ final class PlayerAudioMenuPresentationTests: XCTestCase {
         XCTAssertEqual(PlayerOptionsMenuButton.Kind.audio.symbol, LiveChannelTrackMenuKind.audio.icon)
         let audioImage = try XCTUnwrap(button.image(for: .normal))
         let waveformImage = try XCTUnwrap(UIImage(
-            systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3)
+            systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3, scale: .medium)
         ))
         XCTAssertTrue(audioImage.isEqual(waveformImage))
         XCTAssertTrue(button.showsMenuAsPrimaryAction)
