@@ -17,16 +17,26 @@ extension TraktClient {
         }
         // Trakt exposes no playback deletion cursor, so a watch-date window cannot
         // establish removals or capture backdated plays.
-        guard !group.playback, let prior, !prior.records.isEmpty,
-              let watermark = Self.parseTimestamp(prior.stamp), let now = Self.parseTimestamp(revision), now > watermark else {
-            return try await category()
+        if !group.playback, let prior, let delta = try await watchDelta(
+            group, previous: prior.records, stamp: prior.stamp, revision: revision, token: token,
+            policy: policy, validate: validate, titleID: { group.movies ? $0.movie?.ids.trakt : $0.show?.ids.trakt }
+        ) {
+            return delta.retained + delta.replacements
         }
-        let byTitle = Dictionary(grouping: prior.records) { group.movies ? $0.movie?.ids.trakt : $0.show?.ids.trakt }
-        guard byTitle[nil] == nil else { return try await category() }
-        guard let rows = try await watchedTitles(movies: group.movies, token: token, validate: validate) else {
-            return try await category()
-        }
-        var result: [TraktHistoryRecord] = []
+        return try await category()
+    }
+
+    private func watchDelta<Row: Sendable>(
+        _ group: TraktHistoryGroup, previous: [Row], stamp: String, revision: String, token: String,
+        policy: TraktHistoryReadPolicy, validate: @escaping @Sendable () async throws -> Void,
+        titleID: (Row) -> Int?
+    ) async throws -> (retained: [Row], replacements: [TraktHistoryRecord])? {
+        guard !previous.isEmpty, let watermark = Self.parseTimestamp(stamp),
+              let now = Self.parseTimestamp(revision), now > watermark else { return nil }
+        let byTitle = Dictionary(grouping: previous, by: titleID)
+        guard byTitle[nil] == nil,
+              let rows = try await watchedTitles(movies: group.movies, token: token, validate: validate) else { return nil }
+        var retained: [Row] = []
         var changed: [(Int, Int)] = []
         var seen = Set<Int>()
         var total = 0
@@ -38,15 +48,16 @@ extension TraktClient {
             }
             total += row.plays
             if let previous = byTitle[id], previous.count == row.plays, updated < watermark {
-                result.append(contentsOf: previous)
+                retained.append(contentsOf: previous)
             } else {
                 changed.append((id, row.plays))
             }
         }
         let limit = historyRead == nil ? 100 : 250
         if changed.reduce(0, { $0 + ($1.1 + limit - 1) / limit }) > (total + limit - 1) / limit {
-            return try await category()
+            return nil
         }
+        var replacements: [TraktHistoryRecord] = []
         for (id, plays) in changed {
             let records: [TraktHistoryRecord] = try await paginatedGET(
                 path: "/users/me/history/\(group.movies ? "movies" : "shows")/\(id)", accessToken: token,
@@ -56,9 +67,42 @@ extension TraktClient {
             guard records.count == plays, records.allSatisfy({
                 $0.type == group.type && (group.movies ? $0.movie?.ids.trakt : $0.show?.ids.trakt) == id
             }) else { throw TraktHistoryDiagnostics.incomplete("watches", "title-membership") }
-            result.append(contentsOf: records)
+            replacements.append(contentsOf: records)
         }
-        return result
+        return (retained, replacements)
+    }
+
+    func displayDelta(
+        _ groups: [TraktHistoryGroup: [TrackerHistoryObservation]],
+        from activity: TraktHistoryActivity, to current: TraktHistoryActivity,
+        token: String, validate: @escaping @Sendable () async throws -> Void
+    ) async throws -> (retained: [TraktHistoryGroup: [TrackerHistoryObservation]], updates: [TraktHistoryGroup: TraktHistoryCache.Entry])? {
+        var retained = groups
+        var updates: [TraktHistoryGroup: TraktHistoryCache.Entry] = [:]
+        for group in TraktHistoryGroup.allCases {
+            let prior = groups[group] ?? []
+            let stamp = group.stamp(current)
+            guard stamp != group.stamp(activity) else { continue }
+            let records: [TraktHistoryRecord]
+            if group.playback {
+                retained[group] = nil
+                records = try await refreshedRecords(group, prior: nil, revision: stamp, token: token,
+                                                     policy: .automatic, validate: validate)
+            } else {
+                let delta = try await watchDelta(group, previous: prior, stamp: group.stamp(activity), revision: stamp,
+                                                 token: token, policy: .automatic, validate: validate) { row in
+                    for case let .external("trakt", value) in group.movies ? row.identities : row.seriesIdentities {
+                        return Int(value)
+                    }
+                    return nil
+                }
+                guard let delta else { return nil }
+                retained[group] = delta.retained
+                records = delta.replacements
+            }
+            updates[group] = try .init(group, stamp: stamp, records: records, allowPartial: true)
+        }
+        return (retained, updates)
     }
 
     private func watchedTitles(

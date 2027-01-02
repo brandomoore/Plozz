@@ -53,11 +53,13 @@ if [[ "${PIPE_STATUSES[1]}" -ne 0 ]]; then exit "${PIPE_STATUSES[1]}"; fi
 set -e
 release_plozz_project_lock
 FILTERS=()
+PLAYER=()
 PLAYBACK=()
 OTHER=()
 for argument in "$@"; do
   case "$argument" in
-    -only-testing:PlozzFocusTests/Playback*) PLAYBACK+=("$argument") ;;
+    -only-testing:PlozzFocusTests/Player*) PLAYER+=("$argument") ;;
+    -only-testing:PlozzFocusTests/Playback*|-only-testing:PlozzFocusTests/NativeSubtitlePresentationTests*) PLAYBACK+=("$argument") ;;
     -only-testing:PlozzFocusTests/*) OTHER+=("$argument") ;;
     -only-testing:*|-skip-testing:*) ;;
     *) continue ;;
@@ -95,12 +97,13 @@ run_host() {
   return "$status"
 }
 
-# Keep long playback and outage fixtures out of the process that owns native UI focus.
-if [[ "${GITHUB_ACTIONS:-}" == true ]] && (( ${#PLAYBACK[@]} && ${#OTHER[@]} &&
-    ${#PLAYBACK[@]} + ${#OTHER[@]} == ${#FILTERS[@]} )); then
+# Keep player focus, general UI and long-lived media sessions in separate processes.
+if [[ "${GITHUB_ACTIONS:-}" == true ]] && (( ${#FILTERS[@]} &&
+    ${#PLAYER[@]} + ${#PLAYBACK[@]} + ${#OTHER[@]} == ${#FILTERS[@]} )); then
   status=0
-  run_host "$RUN_DIR/ui" "${OTHER[@]}" || status=$?
-  run_host "$RUN_DIR/playback" "${PLAYBACK[@]}" || exit $?
+  if (( ${#PLAYER[@]} )); then run_host "$RUN_DIR/player" "${PLAYER[@]}" || status=$?; fi
+  if (( ${#OTHER[@]} )); then run_host "$RUN_DIR/ui" "${OTHER[@]}" || status=$?; fi
+  if (( ${#PLAYBACK[@]} )); then run_host "$RUN_DIR/playback" "${PLAYBACK[@]}" || status=$?; fi
   exit "$status"
 fi
 run_host "$RUN_DIR" ${FILTERS[@]+"${FILTERS[@]}"} || exit $?

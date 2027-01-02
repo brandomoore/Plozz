@@ -139,7 +139,7 @@ struct FocusHostApp: App {
             } else if ProcessInfo.processInfo.arguments.contains("--profile-pin-transition-fixture") {
                 ProfilePINTransitionFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--large-native-navigation-fixture") {
-                LargeNativeNavigationFixture()
+                LargeNativeNavigationScene()
             } else if ProcessInfo.processInfo.arguments.contains("--reorder-input-fixture") {
                 ReorderInputFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--home-section-warning-fixture") {
@@ -248,6 +248,7 @@ struct FocusHostApp: App {
                 NativeSidebarDetailFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--production-home-fixture") {
                 ProductionHomeFixture()
+                    .task { await ScanNavigationProbe.shared.run() }
             } else if ProcessInfo.processInfo.arguments.contains("--native-artwork-focus-comparison") {
                 NativeArtworkFocusComparisonScreen()
             } else if ProcessInfo.processInfo.arguments.contains("--native-media-cell-comparison") {

@@ -12,13 +12,13 @@ import subprocess
 import sys
 
 
-def timestamps(movie):
+def timestamps(movie, *, allow_preroll=False):
     result = subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_packets",
         "-show_entries", "packet=pts_time", "-of", "json", movie,
     ])
     times = sorted(float(packet["pts_time"]) for packet in json.loads(result)["packets"])
-    if not times or abs(times[0]) > 0.001 or times[-1] > 75:
+    if not times or not -0.001 <= times[0] <= (0.2 if allow_preroll else 0.001) or times[-1] > 75:
         raise ValueError("Use a zero-based clip of at most 75 seconds")
     if any(b - a < 0.01 for a, b in zip(times, times[1:])):
         raise ValueError("Each video picture must have a distinct ASS centisecond")
@@ -256,35 +256,49 @@ def continuity(log):
     return int(short > 0)
 
 
+def picture_matches(pictures, captures):
+    """HDR tone mapping changes brightness. Require both edge directions to identify the same frame."""
+    import numpy as np
+
+    def edges(batch, axis):
+        diff = np.diff(batch.astype(np.float32), axis=axis).reshape(len(batch), -1)
+        return diff / np.linalg.norm(diff, axis=1, keepdims=True).clip(min=0.001)
+
+    if len(pictures) < 2 or not len(captures):
+        raise ValueError("Need reference pictures and screenshot attachments")
+    winners = []
+    for axis in (1, 2):
+        query = edges(captures, axis).T
+        scores = np.concatenate([edges(pictures[i:i + 32], axis) @ query for i in range(0, len(pictures), 32)])
+        best = scores.argmax(axis=0)
+        second, first = np.partition(scores, -2, axis=0)[-2:]
+        winners.append((best, (first > 0.9) & (first - second > 0.001)))
+    (vertical, clear_y), (horizontal, clear_x) = winners
+    return zip(horizontal, clear_y & clear_x & (horizontal == vertical))
+
+
 def screens(movie, times, folder):
     """Match the picture independently of the marker, ignoring the top and bottom subtitle bands."""
     import numpy as np
     from PIL import Image
 
-    def normalize(pixels):
-        axes = (-1, -2)
-        return (pixels - pixels.mean(axis=axes, keepdims=True)) / pixels.std(axis=axes, keepdims=True).clip(min=0.001)
-
     raw = subprocess.check_output([
         "ffmpeg", "-v", "error", "-i", movie, "-map", "0:v:0", "-fps_mode", "passthrough",
-        "-vf", "scale=128:72,format=gray", "-f", "rawvideo", "-",
+        "-vf", "scale=320:180:flags=area,format=gray", "-f", "rawvideo", "-",
     ])
-    pictures = np.frombuffer(raw, dtype=np.uint8).reshape((-1, 72, 128))
+    pictures = np.frombuffer(raw, dtype=np.uint8).reshape((-1, 180, 320))
     if len(pictures) != len(times):
         raise ValueError("Decoded picture count differs from source PTS count")
-    reference = normalize(pictures[:, 12:60].astype(np.float32))
     files = sorted(folder.glob("*.png"))
-    if not files:
-        raise ValueError("No screenshot attachments")
-    failed = False
+    captures, markers = [], []
     for path in files:
         with Image.open(path) as image:
-            picture = normalize(np.asarray(image.convert("L").resize((128, 72)))[12:60])
+            captures.append(np.asarray(image.convert("L").resize((320, 180)))[25:155])
             rgb = image.convert("RGB").resize((1920, 1080))
-        error = ((reference - picture) ** 2).mean(axis=(1, 2))
-        first, second = error.argsort()[:2]
-        actual = (read_box(rgb, video=False) or 0) * 8
-        unambiguous = error[first] < 0.05 and error[second] > error[first] + 1e-5
+            markers.append((read_box(rgb, video=False) or 0) * 8)
+    failed = False
+    matches = picture_matches(pictures[:, 25:155], np.asarray(captures))
+    for path, actual, (first, unambiguous) in zip(files, markers, matches, strict=True):
         status = "ambiguous" if not unambiguous else "match" if actual == marker(first) else "mismatch"
         print(f"{path.name} frame={first} pts={times[first]} expected={marker(first)} observed={actual} {status}")
         failed |= status != "match"
@@ -315,7 +329,7 @@ if __name__ == "__main__":
         raise SystemExit(check_recording(recording_markers(args.input)))
     if args.continuity:
         raise SystemExit(continuity(args.input))
-    frames = timestamps(args.input)
+    frames = timestamps(args.input, allow_preroll=args.mark_pgs or args.screens is not None)
     if args.witness_filter:
         print(witness_filter(args.text))
     elif args.mark_pgs:

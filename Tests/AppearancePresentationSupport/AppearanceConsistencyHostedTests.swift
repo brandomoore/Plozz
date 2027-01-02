@@ -126,10 +126,8 @@ final class AppearanceConsistencyHostedTests: XCTestCase {
     }
 
     func testPolicySelectedPrefetchedLogoPaintsBeforeAnyViewHasLoadedIt() async throws {
-        let fixture = try await makeFixture()
-        defer { fixture.close() }
-        let library = try await servedLogo(color: .blue)
-        let online = try await servedLogo(color: .red)
+        let library = try seedLogo(monochrome: false, color: .blue)
+        let online = try seedLogo(monochrome: false, color: .red)
         let locale = Locale(identifier: "fr_CA")
         defer {
             for url in [library, online] {

@@ -611,16 +611,18 @@ class HostedRunnerTests(unittest.TestCase):
     def test_playback_is_isolated_from_all_focus_tests_and_failure_is_not_lost(self):
         player = "-only-testing:PlozzFocusTests/PlayerFixture"
         playback = "-only-testing:PlozzFocusTests/PlaybackReadAheadBufferingHostedTests"
-        result, calls = self.run_runner(player, playback, GITHUB_ACTIONS="true", UI_EXIT="65")
+        subtitles = "-only-testing:PlozzFocusTests/NativeSubtitlePresentationTests"
+        result, calls = self.run_runner(player, playback, subtitles, GITHUB_ACTIONS="true", UI_EXIT="65")
         self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
-        self.assertEqual([call[0] for call in calls], ["build-for-testing", "test-without-building", "test-without-building"])
-        build, first, second = calls
-        selectors = lambda call: [arg for arg in call if arg.startswith("-only-testing:")]
-        self.assertIn(player, selectors(first))
-        self.assertEqual(selectors(second), [playback])
-        self.assertCountEqual(selectors(first) + selectors(second), selectors(build))
-        self.assertEqual(first[first.index("-xctestrun") + 1], second[second.index("-xctestrun") + 1])
-        self.assertNotEqual(first[first.index("-resultBundlePath") + 1], second[second.index("-resultBundlePath") + 1])
+        self.assertEqual([call[0] for call in calls], ["build-for-testing"] + ["test-without-building"] * 3)
+        build, *runs = calls
+        def selectors(call):
+            return [arg for arg in call if arg.startswith("-only-testing:")]
+        self.assertEqual(selectors(runs[0]), [player])
+        self.assertEqual(selectors(runs[-1]), [playback, subtitles])
+        self.assertCountEqual([arg for call in runs for arg in selectors(call)], selectors(build))
+        self.assertEqual(len({call[call.index("-xctestrun") + 1] for call in runs}), 1)
+        self.assertEqual(len({call[call.index("-resultBundlePath") + 1] for call in runs}), 3)
 
     def test_skip_filters_keep_the_original_selection_in_one_host(self):
         skip = "-skip-testing:PlozzFocusTests/Fixture/testOmitted"

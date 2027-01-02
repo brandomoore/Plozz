@@ -45,6 +45,52 @@ extension ShareProviderWatchTests {
                                 snapshot: [MediaItem])
 
     @MainActor
+    func testPerformanceShareHomeRelaunch() async throws {
+        try PerformanceProbe.requireEnabled()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        let session = makeSession()
+        let durable = try makeDurableStore()
+        let account = session.server.id
+        let seed = ShareCatalogStore(accountKey: account, directory: directory)
+        let assets = (1...10_000).map { index in
+            let name = "Film \(index) [tmdb-\(index)].mkv"
+            return CatalogAsset(relPath: "Movies/\(name)", basename: name, size: 100,
+                modifiedAt: Date(timeIntervalSince1970: Double(index)), kind: .movie, library: .movies,
+                title: "Film \(index)", movieKey: "film\(index)", movieTitleKey: "film\(index)",
+                explicitProviderIDs: ["tmdb": String(index)])
+        }
+        let inserted = await seed.upsert(assets, scanID: 1)
+        XCTAssertTrue(inserted)
+        await seed.materializeFilenameProviderIDs()
+        let closed = await seed.prepareForSuspension(revision: .max)
+        XCTAssertTrue(closed)
+        let watch = ShareWatchStore(localMediaContext: .init(accountID: account,
+            profileID: ProfileStore.defaultProfileID, profileNamespace: nil), durableStore: durable)
+        await watch.setResume(180, itemID: "movie:film1", capturedAt: .now)
+
+        try await PerformanceProbe.measure(self, scenario: "share-home-relaunch") {
+            let start = ContinuousClock.now
+            let catalog = ShareCatalogStore(accountKey: account, directory: directory)
+            let provider = ShareProvider(session: session, durableLocalStateStore: durable, catalogStore: catalog)
+            let libraries = try await provider.libraries()
+            let librariesUs = microseconds(since: start)
+            let historyStart = ContinuousClock.now
+            let history = try await provider.homeContinueWatching(limit: 20, inLibraries: nil, separateNextUp: false)
+            let historyUs = microseconds(since: historyStart)
+            let latestStart = ContinuousClock.now
+            let latest = try await provider.latest(limit: 20)
+            let latestUs = microseconds(since: latestStart)
+            XCTAssertEqual(libraries.map(\.id), [ShareCatalogID.moviesLibrary, ShareLibraryStore.rootLibraryID])
+            XCTAssertEqual(history.map(\.id), ["movie:film1"])
+            XCTAssertEqual(history.first?.resumePosition, 180)
+            XCTAssertEqual(latest.map { $0.providerIDs["Tmdb"] }, (9981...10_000).reversed().map { String($0) })
+            return ["librariesUs": librariesUs, "continueWatchingUs": historyUs, "latestUs": latestUs,
+                    "cards": latest.count + history.count]
+        }
+    }
+
+    @MainActor
     func testPerformanceShareHomeRowFilters() async throws {
         try PerformanceProbe.requireEnabled()
         let fixture = try await makeFilterMatrix()

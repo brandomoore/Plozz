@@ -3,16 +3,13 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// UIKit decides when the spoiler-filtered card may render alongside Skip Credits. Select advances
-/// in place rather than seeking to the end.
 struct UpNextCardView: View {
     let model: PlayerControlsModel
     let palette: ThemePalette
     let onPlayNext: () -> Void
-    let onDismiss: (PlaybackOverlayDestination) -> Void
+    let onDismiss: () -> Void
     let onPlayPause: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Bool
     /// Match artwork to the Dynamic Type text height, with a nonzero first frame before
     /// measurement.
@@ -37,7 +34,7 @@ struct UpNextCardView: View {
                     .reportSubtitleControlsFrame(in: model.subtitleLayout, region: .card)
                     .padding(.trailing, 60)
                     .padding(.bottom, model.controlsVisible ? PlayerControls.overlayBottomInset(above: model.controlBar) : 60)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .identity))
             }
         }
         .ignoresSafeArea()
@@ -100,12 +97,10 @@ struct UpNextCardView: View {
         }
         #if os(tvOS)
         button
-            .onExitCommand { onDismiss(.surface) }
+            .onExitCommand(perform: onDismiss)
             .onPlayPauseCommand { onPlayPause() }
             .onMoveCommand { direction in
-                if direction == .up { onDismiss(.surface) }
-                if model.skipSegments.isPresentingButton,
-                   direction == (layoutDirection == .leftToRight ? .left : .right) { onDismiss(.otherOverlay) }
+                if direction == .up { onDismiss() }
             }
         #else
         button

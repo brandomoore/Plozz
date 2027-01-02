@@ -218,7 +218,7 @@ final class VideoSubtitleViewportView: UIView {
 struct ThemePaletteBox {
     let makeControls: (PlayerControlsModel, PlayerOptionsActions, @escaping () -> Void) -> AnyView
     let makeSkipButton: (PlayerControlsModel, @escaping () -> Void, @escaping (PlaybackOverlayDestination) -> Void, @escaping () -> Void) -> AnyView
-    let makeUpNextCard: (PlayerControlsModel, @escaping () -> Void, @escaping (PlaybackOverlayDestination) -> Void, @escaping () -> Void) -> AnyView
+    let makeUpNextCard: (PlayerControlsModel, @escaping () -> Void, @escaping () -> Void, @escaping () -> Void) -> AnyView
 }
 
 /// Keep controls beside this surface, not inside it. TVUIKit projects even disabled artwork when an
@@ -304,18 +304,21 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private var controlBarHost: UIHostingController<AnyView>?
 
     private var skipButtonHost: UIHostingController<AnyView>?
-    private var presentingSkipButton = false
+    private var trackedSkipSegmentID: String?
     private var upNextHost: UIHostingController<AnyView>?
     private var presentingUpNext = false
-    /// Playback seconds, not wall time, so pausing also freezes the countdown.
-    private var autoSkipAtSeconds: TimeInterval?
-    private var presentedSkipSegmentID: String?
 
     private var surfaceRecognizers: [UIGestureRecognizer] = []
 
     private var subtitleOverlayHost: UIHostingController<LiveSubtitleOverlay>?
     private var subtitleModel: LiveSubtitleModel?
     private let scheduledArtwork = ScheduledASSArtworkView()
+    #if os(tvOS)
+    private var timedPicture: TimedSubtitlePicture? {
+        willSet { timedPicture?.detach() }
+    }
+    var isPresentingTimedPicture: Bool { timedPicture?.isPresenting == true }
+    #endif
     private var hasArtworkSink = false
     /// Sample the engine clock every frame but publish only when the active cues change.
     private var subtitleClock: CADisplayLink?
@@ -534,6 +537,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     fileprivate func stopSubtitleClock() {
+        #if os(tvOS)
+        timedPicture = nil
+        #endif
         subtitleClock?.invalidate()
         subtitleClock = nil
         setArtworkSinkEnabled(false)
@@ -565,8 +571,33 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             engine.renderSubtitles(at: time, offset: subtitleModel.offset, style: subtitleModel.style)
         }
         scheduledArtwork.pruneElapsedFrames()
+        #if os(tvOS)
+        updateTimedPicture()
+        #endif
         subtitleModel?.tick(engine: engine)
     }
+
+    #if os(tvOS)
+    private func updateTimedPicture() {
+        guard let item = scheduledArtwork.animatedPlayerItem, let player = engine.nowPlayingPlayer,
+              player.currentItem === item, player.timeControlStatus == .playing, player.rate == 1,
+              engine.diagnosticRoute == .localHLS, engine.streamingOutputDynamicRange == .sdr,
+              engine.isPlaybackPositionReady, engine.croppedSurfaceAspectRatio == nil,
+              !model.isScrubbing, !model.isSeeking, !model.systemPresentationActive,
+              !model.externalDisplayActive, !player.isExternalPlaybackActive,
+              model.videoZoom.settings.mode == .fit, videoPresentation.window?.windowScene?.isInFront == true,
+              let rect = videoPresentation.videoRect, !rect.isEmpty, let timebase = item.timebase else {
+            timedPicture = nil
+            return
+        }
+        if timedPicture?.item !== item || timedPicture?.timebase !== timebase {
+            timedPicture = TimedSubtitlePicture(item: item, timebase: timebase, host: videoPresentation)
+        }
+        let now = item.currentTime().seconds
+        timedPicture?.present(engine.decodedSubtitlePictures(from: now, through: now + ScheduledASSArtworkView.sampleLead),
+                              in: rect)
+    }
+    #endif
 
     /// Keep the controls mounted but noninteractive outside the bar so they cannot intercept
     /// indirect touches or take focus.
@@ -658,18 +689,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         skipHost.didMove(toParent: self)
         skipButtonHost = skipHost
 
-        // Skip and Up Next can coexist. Only the focused host accepts input.
         let upNextCardHost = overlayHost(
             themePalette.makeUpNextCard(
                 model,
                 { [weak self] in self?.playUpNext() },
-                { [weak self] destination in
-                    if destination == .otherOverlay {
-                        if self?.presentingSkipButton == true { self?.enterSkipButton() }
-                    } else {
-                        self?.dismissUpNextCard()
-                    }
-                },
+                { [weak self] in self?.dismissUpNextCard() },
                 { [weak self] in self?.togglePlayPauseFromOverlay() }
             )
         )
@@ -741,10 +765,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
 
         guard view.isUserInteractionEnabled, model.upNextCard.disposition != .advancing else {
-            if presentingSkipButton { exitSkipButton() }
+            if trackedSkipSegmentID != nil { exitSkipButton() }
             if presentingUpNext { exitUpNext() }
             return
         }
+        if model.skipSegments.isPresentingButton, model.upNextHasPriority { hideSkipButton() }
         if model.upNextActive {
             presentUpNextIfNeeded()
         } else if presentingUpNext {
@@ -752,47 +777,48 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
 
         guard let segment = model.activeSkipSegment else {
-            if presentingSkipButton { exitSkipButton() }
+            if trackedSkipSegmentID != nil { exitSkipButton() }
             return
         }
-        if presentingSkipButton, presentedSkipSegmentID != segment.id { exitSkipButton() }
+        if let trackedSkipSegmentID, trackedSkipSegmentID != segment.id { exitSkipButton() }
 
-        let deadlineReached = autoSkipAtSeconds.map { model.currentSeconds >= $0 } ?? false
+        let deadlineReached = model.autoSkipAtSeconds.map { model.currentSeconds >= $0 } ?? false
         switch SkipPresentationDecision.action(
             skipMode: model.skipMode,
             wasSeekEntered: model.activeSkipWasSeekEntered,
-            presentingButton: presentingSkipButton,
+            presentingButton: trackedSkipSegmentID != nil,
             focusIsSurface: focusContext == .surface || focusContext == .upNext,
             isScrubbing: model.isScrubbing,
             autoDelayDeadlineReached: deadlineReached
         ) {
         case .tearDownIfPresenting:
-            if presentingSkipButton { exitSkipButton() }
+            exitSkipButton()
         case let .presentManual(stealFocus):
-            enterSkipButton(stealFocus: stealFocus && !presentingUpNext)
+            enterSkipButton(stealFocus: stealFocus)
         case .autoInstant:
             actions.autoSkipSegment()
         case .beginAutoDelay:
-            autoSkipAtSeconds = model.currentSeconds + model.automaticSkipDelay
-            model.autoSkipAtSeconds = autoSkipAtSeconds
-            enterSkipButton(stealFocus: !presentingUpNext)
+            trackedSkipSegmentID = segment.id
+            model.autoSkipAtSeconds = model.currentSeconds + model.automaticSkipDelay
+            enterSkipButton()
         case .fireAutoDelay:
             autoSkipFromDelay()
         case .none:
-            break
+            if trackedSkipSegmentID != nil, !model.skipSegments.isPresentingButton,
+               focusContext == .surface, !model.isScrubbing {
+                enterSkipButton(stealFocus: !model.activeSkipWasSeekEntered)
+            }
         }
     }
 
     private func enterSkipButton(stealFocus: Bool = true) {
-        presentedSkipSegmentID = model.activeSkipSegment?.id
-        presentingSkipButton = true
+        guard model.skipButtonVisible else { return }
+        trackedSkipSegmentID = model.activeSkipSegment?.id
         model.skipSegments.presentation = stealFocus && skipButtonHost != nil ? .focused : .passive
         guard stealFocus, skipButtonHost != nil else {
             return
         }
         focusContext = .skipButton
-        if presentingUpNext { model.upNextCard.presentation = .passive }
-        upNextHost?.view.isUserInteractionEnabled = false
         // Auto-hide needs surface focus, so hide the transport before the button takes
         // focus.
         hideControls()
@@ -804,11 +830,13 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     private func exitSkipButton() {
-        presentedSkipSegmentID = nil
-        presentingSkipButton = false
-        model.skipSegments.presentation = .hidden
-        autoSkipAtSeconds = nil
+        trackedSkipSegmentID = nil
         model.autoSkipAtSeconds = nil
+        hideSkipButton()
+    }
+
+    private func hideSkipButton() {
+        model.skipSegments.presentation = .hidden
         skipButtonHost?.view.isUserInteractionEnabled = false
         // The control bar may have taken focus while the button was visible.
         if focusContext == .skipButton {
@@ -838,10 +866,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     private func dismissSkipButton(to destination: PlaybackOverlayDestination) {
         guard focusContext == .skipButton else { return }
-        if destination == .otherOverlay {
-            if presentingUpNext { enterUpNext() }
-            return
-        }
         actions.dismissSkip()
         exitSkipButton()
         if destination == .info { handleDown() }
@@ -852,7 +876,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     private func presentUpNextIfNeeded() {
         guard !presentingUpNext, !model.isScrubbing,
               focusContext == .surface || focusContext == .skipButton else { return }
-        enterUpNext(stealFocus: focusContext == .surface && !model.shouldPresentUpNextPassively)
+        enterUpNext(stealFocus: !model.shouldPresentUpNextPassively)
     }
 
     private func enterUpNext(stealFocus: Bool = true) {
@@ -862,8 +886,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             return
         }
         focusContext = .upNext
-        if presentingSkipButton { model.skipSegments.presentation = .passive }
-        skipButtonHost?.view.isUserInteractionEnabled = false
         hideControls()
         setSurfaceRecognizers(enabled: false)
         upNextHost?.view.isUserInteractionEnabled = true
@@ -878,7 +900,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         guard view.isUserInteractionEnabled == suspended else { return }
         if suspended {
             if presentingUpNext { exitUpNext() }
-            if presentingSkipButton { exitSkipButton() }
+            if trackedSkipSegmentID != nil { exitSkipButton() }
         }
         view.isUserInteractionEnabled = !suspended
     }
@@ -1463,12 +1485,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// seek lands.
     @objc private func handleUp() {
         guard focusContext == .surface, !model.isScrubbing else { return }
-        if presentingSkipButton, model.activeSkipSegment != nil {
-            enterSkipButton(stealFocus: true)
-            return
-        }
         if presentingUpNext, model.upNextActive {
             enterUpNext(stealFocus: true)
+            return
+        }
+        if model.skipSegments.isPresentingButton, model.activeSkipSegment != nil {
+            enterSkipButton()
             return
         }
         enterControlBar(entry: .trackControls)
@@ -1621,7 +1643,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         // Remove passive offers while a menu is open. An unfocusable card can send Back to
         // the player instead of dismissing the card.
         if presentingUpNext { exitUpNext() }
-        if presentingSkipButton { exitSkipButton() }
+        if trackedSkipSegmentID != nil { exitSkipButton() }
         focusContext = .controlBar
         model.controlsVisible = true
         model.controlBar.entry = entry

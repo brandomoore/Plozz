@@ -124,6 +124,7 @@ final class PlozzLogRedactionTests: XCTestCase {
     func testAllProviderSensitiveHeadersRedacted() {
         let redacted = PlozzLog.redact(headers: [
             "authorization": "Bearer xyz",
+            "ToKeN": "fixture-value",
             "X-Emby-Authorization": "MediaBrowser Token=\"s\"",
             "X-Emby-Token": "server-key",
             "X-Connect-UserToken": "cloud-token",
@@ -132,6 +133,7 @@ final class PlozzLogRedactionTests: XCTestCase {
             "Accept-Language": "en"
         ])
         XCTAssertEqual(redacted["authorization"], "<redacted>")
+        XCTAssertEqual(redacted["ToKeN"], "<redacted>")
         XCTAssertEqual(redacted["X-Emby-Authorization"], "<redacted>")
         XCTAssertEqual(redacted["X-Emby-Token"], "<redacted>")
         XCTAssertEqual(redacted["X-Connect-UserToken"], "<redacted>")

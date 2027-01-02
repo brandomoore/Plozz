@@ -128,6 +128,11 @@ regional digital date.
 - **Find a release:** Open Upcoming from Home. Leave only **Watchlist**
   on, then only **Watching**. The show's release should appear once in
   either case. Open it, go back and check the date. Reset filters.
+- **Refresh tracker dates:** Connect Trakt with a long history and a
+  caught-up show. Check that Home can show a verified release while older
+  pages load, without first reporting an empty calendar. Relaunch with the
+  same viewer and check that saved dates stay visible during refresh.
+  Disconnect or change viewers; the old dates must not follow you.
 - **Compare actions:** On an unstarted saved show, check that the menu
   offers **Remove from Upcoming** but not **Drop Show**. Remove a started
   show from Upcoming. Its dates should disappear from
@@ -160,6 +165,11 @@ tools/xcbuild.sh ios -scheme PlozziOSInteractionTests test \
   doesn't undrop a show.
 - If a source fails, other dates or the same viewer's last results may
   remain. Use **Retry** and compare with a successful empty refresh.
+  On iPhone, iPad or Apple TV, refresh tracker history with a populated
+  Home row. Dates should stay visible while that viewer's schedule
+  updates, but not carry over to a different viewer. If a server denies
+  access, its copies disappear. If a tracker denies access, dates based
+  only on that history disappear; saved and requested titles can remain.
   On mobile Home, dismissing **No upcoming releases** affects that row's
   message, not the schedule.
 - [Search → Discover](search.md) can show upcoming titles you don't

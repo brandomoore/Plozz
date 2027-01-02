@@ -48,6 +48,7 @@ if [[ "${1:-}" == --ci ]]; then
   run xcresult python3 -m unittest tools/tests/test_xcresult_summary.py
   run pipeline python3 -m unittest tools/tests/test_{ci_simulator,ci_pipeline,prune_merged_branches,main_landing}.py
   run release python3 -m unittest tools/tests/test_{l10n_*,validation_scopes,release_notes*,package_storage,unsigned_ipa,fastlane_pipeline}.py
+  run iptv python3 -m unittest tools/tests/test_iptv_{lab,media,compare}.py
 fi
 
 failed=0

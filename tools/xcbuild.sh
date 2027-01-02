@@ -8,6 +8,7 @@ usage() {
   echo "Usage: tools/xcbuild.sh macos|ios|tvos [--regen] [-scheme NAME] [build|build-for-testing|test|test-without-building] [-only-testing:TARGET[/CLASS[/METHOD]] ...]" >&2
   echo "For iOS or tvOS tests, set PLOZZ_SIM_ID to your own simulator UUID (or wrap with tools/with-sim.py)." >&2
   echo "Internal: --probe RUN prepares a fixture for tools/ui-probe.py." >&2
+  echo "Use tvos --iptv-lab for the optimized physical TV benchmark host (build only)." >&2
 }
 
 platform="${1:-}"
@@ -20,12 +21,14 @@ case "$platform" in
 esac
 shift
 action=build
+iptv=0
 regen=0
 filters=()
 probe=""
 additional=()
 while (( $# )); do
   case "$1" in
+    --iptv-lab) iptv=1 ;;
     --regen) regen=1 ;;
     --probe)
       [[ $# -ge 2 && "$2" =~ ^run-[a-z0-9_]+$ ]] || { usage; exit 2; }
@@ -42,6 +45,15 @@ while (( $# )); do
   esac
   shift
 done
+device_args=()
+if (( iptv )); then
+  [[ "$platform:$scheme:$action:$probe" == "tvos:Plozz:build:" && ${#filters[@]} == 0 ]] || { usage; exit 2; }
+  scheme=PlozzFocusTests
+  action=build-for-testing
+  destination=generic/platform=tvOS
+  platform=tvos-iptv
+  device_args=(SWIFT_OPTIMIZATION_LEVEL=-O GCC_OPTIMIZATION_LEVEL=s DEVELOPMENT_TEAM=N8Z5T4AK3X)
+fi
 if [[ "$action" == build && ${#filters[@]} -gt 0 ]]; then usage; exit 2; fi
 if [[ -z "$scheme" ]]; then
   # The offscreen scheme has no app to build.
@@ -56,7 +68,7 @@ if [[ -n "$probe" ]]; then
     *) usage; exit 2 ;;
   esac
 fi
-if [[ "$platform" != macos ]]; then
+if [[ "$platform" != macos && "$platform" != tvos-iptv ]]; then
   if [[ -n "${PLOZZ_SIM_ID:-}" ]]; then
     destination="platform=$sdk,id=$PLOZZ_SIM_ID"
   elif [[ "$action" == test || "$action" == test-without-building ]]; then
@@ -102,6 +114,7 @@ if [[ -n "$probe" ]]; then
     tools/probe-client.c -o "$probe_dir/client"
 fi
 args=(-project Plozz.xcodeproj -scheme "$scheme" -configuration Debug
+      ${device_args[@]+"${device_args[@]}"}
       -destination "$destination" -derivedDataPath "$PLOZZ_DEBUG_ROOT"
       "${PACKAGE_RESOLUTION_ARGS[@]}"
       ${PLOZZ_SHARED_CACHE_ARGS[@]+"${PLOZZ_SHARED_CACHE_ARGS[@]}"}

@@ -185,10 +185,6 @@ struct PlozziOSPlayerControlsOverlay: View {
                                 }
                             }
                     }
-                    if showsUpNext && showsSegmentSkip {
-                        segmentSkipButton.frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.bottom, 8)
-                    }
                     PlozziOSPlayerTransport(
                         viewModel: viewModel,
                         showsTransport: controlsVisible || touchGestures.skip != nil,
@@ -268,7 +264,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 PlayerTouchGestureFeedbackView(state: touchGestures)
             }
 
-            if !showsUpNext && showsSegmentSkip && !(usesTiles && isCardOpen) {
+            if showsSegmentSkip && !(usesTiles && isCardOpen) {
                 segmentSkipButton
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(24)

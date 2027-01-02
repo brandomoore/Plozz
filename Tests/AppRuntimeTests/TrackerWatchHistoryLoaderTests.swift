@@ -20,6 +20,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         var trackerEnabled: Bool { historyActivationID != nil }
         var onHistorySyncDisconnect: (@MainActor () throws -> Void)?
         var fails = false
+        var denied = false
         var attempts = 0
         var episode: Int?
         var progress: Int?
@@ -48,6 +49,7 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
             attempts += 1
             await beforeRead?()
             if limited { throw AppError.rateLimited(retryAfter: 60) }
+            if denied { throw AppError.unauthorized }
             guard !fails else { throw TrackerHistoryError.incompleteSnapshot }
             if let watches {
                 return try .init(trackerID: historySyncTrackerID, connectionID: expectedConnectionID,
@@ -258,6 +260,27 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         XCTAssertFalse(history.project(item).isPlayed)
         XCTAssertEqual(trakt.removals, ["play"])
         XCTAssertEqual(trakt.attempts, 4)
+    }
+
+    func testReorderingTraktHistoryDoesNotConfirmADelayedWrite() async throws {
+        let trakt = Reader("trakt")
+        let plays = try ["1", "2"].map {
+            try TrackerHistoryObservation(recordID: $0, kind: .movie, identities: [.external(source: "tmdb", value: $0)],
+                                          fact: .watched(at: nil))
+        }
+        trakt.watches = plays
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [trakt]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { history.observations == plays }
+        trakt.beforeRead = { [weak trakt] in
+            guard let trakt else { return }
+            trakt.watches = trakt.attempts == 2 ? Array(plays.reversed()) : [plays[1]]
+        }
+        history.requestRefresh(afterWriting: ["trakt"])
+        try await wait { history.observations != plays }
+        XCTAssertEqual(history.observations, [plays[1]])
+        XCTAssertEqual(trakt.attempts, 3)
     }
 
     func testPeerWriteCannotCancelPendingTraktSettlement() async throws {
@@ -914,6 +937,64 @@ final class TrackerWatchHistoryLoaderTests: XCTestCase {
         reader.setTrackerEnabled(false)
         try await wait { history.observations.isEmpty }
         XCTAssertFalse(history.project(second).isPlayed)
+    }
+
+    #if SWIFT_PACKAGE
+    func testTraktDenialWithdrawsCachedWatchingButNotIndependentInterests() async throws {
+        for status in [401, 403] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "/users/settings", json: #"{"user":{"username":"fixture"}}"#)
+            http.stub(pathSuffix: "/sync/last_activities", json: "{}", status: status)
+            let service = TraktService(config: .init(clientID: "fixture"), http: http, tokenStore: InMemoryTraktTokenStore(
+                tokens: .init(accessToken: "fixture", refreshToken: "fixture", expiresAt: .distantFuture, accountIdentity: "fixture")
+            ), namespace: "denial-test")
+            await service.refreshStatus()
+            let history = TrackerWatchHistory(enabled: true)
+            let loader = TrackerWatchHistoryLoader(readers: [service]) { (history, "denial-test", true, true) }
+            defer { withExtendedLifetime(loader) {} }
+            try await wait { history.refreshFailed && !history.preparingSnapshot }
+            let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let cache = UpcomingFeedCache(directory: directory)
+            let scope = try XCTUnwrap(history.upcomingCacheScope)
+            let releases = ["watching", "saved"].map { id in
+                UpcomingRelease(id: id, titleKey: id, item: MediaItem(id: id, title: id, kind: .series).taggingSource("server"),
+                                date: .now, datePrecision: .dateOnly, kind: .episode,
+                                interests: id == "saved" ? [.watching, .watchlist] : [.watching], episodes: [])
+            }
+            await cache.save(releases: releases, failedSourceCount: 0, scope: scope, namespace: nil, savedAt: .now)
+            let model = UpcomingFeedModel(cache: cache)
+            model.trackerHistory = history
+            await model.refresh(scope: "viewer", namespace: nil, cacheScope: scope, isCurrent: { true }) {
+                let visible = await model.visibleReleases
+                XCTAssertEqual(visible.map(\.id), ["saved"])
+                XCTAssertEqual(visible.first?.interests, [.watchlist])
+                throw CancellationError()
+            }
+            let cached = await cache.load(scope: scope, namespace: nil)
+            XCTAssertEqual(cached?.releases.map(\.id), ["saved"])
+            XCTAssertEqual(cached?.releases.first?.interests, [.watchlist])
+            XCTAssertNil(model.confirmedReleases)
+        }
+    }
+    #endif
+
+    func testDeniedTrackerWithdrawsItsHistoryWithoutDroppingOtherTrackers() async throws {
+        let trakt = Reader("trakt"), peer = Reader("peer")
+        let history = TrackerWatchHistory(enabled: true)
+        let loader = TrackerWatchHistoryLoader(readers: [trakt, peer]) { (history, "p", true, true) }
+        defer { withExtendedLifetime(loader) {} }
+        try await wait { history.observations.count == 2 }
+        let viewer = history.viewerScope
+        trakt.denied = true
+        history.requestRefresh()
+        try await wait { history.refreshFailed }
+        XCTAssertEqual(history.observations.map(\.recordID), ["peer"])
+        XCTAssertNotEqual(history.viewerScope, viewer)
+        trakt.denied = false
+        history.requestRefresh()
+        try await wait { !history.refreshFailed }
+        XCTAssertEqual(Set(history.observations.map(\.recordID)), ["trakt", "peer"])
     }
 
     func testFailedRefreshKeepsOnlyStillAuthorizedConnections() async throws {

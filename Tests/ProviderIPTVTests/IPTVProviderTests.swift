@@ -54,6 +54,44 @@ final class IPTVProviderTests: XCTestCase {
         }
     }
 
+    func testXtreamChannelNumberMapsPositiveIntegersForLiveEntriesOnly() throws {
+        for (raw, expected) in [
+            (IPTVValue.number(4), 4),
+            (.text("42"), 42),
+            (.text(" 101 "), 101),
+            (.text("007"), 7),
+            (.number(0), nil),
+            (.text("0"), nil),
+            (.number(-3), nil),
+            (.text("-3"), nil),
+            (.number(4.5), nil),
+            (.text("4.5"), nil),
+            (.text("+4"), nil),
+            (.boolean(true), nil),
+            (.boolean(false), nil),
+            (.null, nil),
+            (.text(""), nil),
+            (.text("   "), nil),
+            (.text("abc"), nil),
+            (.number(1e30), nil)
+        ] as [(IPTVValue, Int?)] {
+            let live = try IPTVMapping.listEntry(
+                ["stream_id": .number(10), "name": .text("News"), "num": raw], library: "live"
+            )
+            XCTAssertEqual(live.channelNumber, expected)
+        }
+        let missing = try IPTVMapping.listEntry(["stream_id": .number(10), "name": .text("News")], library: "live")
+        XCTAssertNil(missing.channelNumber)
+        let movie = try IPTVMapping.listEntry(
+            ["stream_id": .number(20), "name": .text("Movie"), "num": .number(4)], library: "movies"
+        )
+        XCTAssertNil(movie.channelNumber)
+        let series = try IPTVMapping.listEntry(
+            ["series_id": .number(30), "name": .text("Series"), "num": .number(4)], library: "series"
+        )
+        XCTAssertNil(series.channelNumber)
+    }
+
     func testPlaylistDigestsPreserveLegacyIdentity() throws {
         for text in ["", "Leading zeros", "雪\u{1F}https://example.test/video", String(repeating: "x", count: 1_024)] {
             XCTAssertEqual(

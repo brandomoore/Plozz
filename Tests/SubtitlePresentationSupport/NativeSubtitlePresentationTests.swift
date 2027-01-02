@@ -11,6 +11,47 @@ import XCTest
 
 @MainActor
 final class NativeSubtitlePresentationTests: XCTestCase {
+    #if os(tvOS)
+    func testNativeAnimationFollowsDecodedPicturesAndReleasesThePlayerOnFallback() async throws {
+        let item = AVPlayerItem(url: try fixtureURL("glow-hd.mp4"))
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        let window = try await mount(NativeVideoEngine(startsMuted: true), subtitles: LiveSubtitleModel())
+        defer {
+            player.replaceCurrentItem(with: nil)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let host = UIView(frame: window.bounds)
+        window.addSubview(host)
+        let video = AVPlayerLayer(player: player)
+        video.frame = host.bounds
+        host.layer.addSublayer(video)
+        player.play()
+        try await waitUntil { video.isReadyForDisplay && player.rate == 1 && item.timebase != nil }
+        let presenter = TimedSubtitlePicture(item: item, timebase: try XCTUnwrap(item.timebase), host: host)
+        let output = try XCTUnwrap(item.outputs.compactMap { $0 as? AVPlayerItemVideoOutput }.first)
+        XCTAssertFalse(output.suppressesPlayerRendering)
+        func advance() {
+            let first = Int((item.currentTime().seconds * 30).rounded(.down))
+            let pictures = (first...first + 4).map {
+                SubtitlePicture(source: Double($0) / 30 + 2, presentation: Double($0) / 30)
+            }
+            presenter.present(pictures, in: host.bounds)
+        }
+        try await waitUntil { advance(); return presenter.isPresenting }
+        let layer = try XCTUnwrap(host.layer.sublayers?.last as? AVSampleBufferDisplayLayer)
+        XCTAssertTrue(layer.isReadyForDisplay)
+        XCTAssertTrue(layer.controlTimebase === item.timebase)
+        presenter.present([], in: host.bounds)
+        XCTAssertTrue(layer.isHidden, "Missing source pictures must expose the native player, not a frozen frame.")
+        presenter.detach()
+        XCTAssertNil(layer.superlayer)
+        XCTAssertFalse(item.outputs.contains(output))
+        XCTAssertTrue(video.player === player)
+    }
+    #endif
+
     func testScheduledArtworkFollowsPausedVideoThroughReplacementResizeAndClear() async throws {
         let item = AVPlayerItem(url: try fixtureURL("glow-hd.mp4"))
         let player = AVPlayer(playerItem: item)
@@ -60,7 +101,18 @@ final class NativeSubtitlePresentationTests: XCTestCase {
         surface.display([], at: 0, clock: .player(item))
         try await waitUntil { shows(false, false) }
         surface.display([sign(0.1)], at: 0, clock: .player(item))
+        #if os(tvOS)
+        surface.display([], at: 2, clock: .player(item))
+        surface.display([sign(0.7)], at: 3, clock: .player(item))
+        XCTAssertNil(surface.animatedPlayerItem, "Ordinary dialogue should not attach a video output.")
+        surface.display([sign(0.4)], at: 0.04, clock: .player(item))
+        surface.display([sign(0.7)], at: 0.08, clock: .player(item))
+        XCTAssertTrue(surface.animatedPlayerItem === item)
+        #endif
         surface.reset()
+        #if os(tvOS)
+        XCTAssertNil(surface.animatedPlayerItem)
+        #endif
         XCTAssertNil(layer.superlayer)
         XCTAssertTrue(surface.layer.sublayers?.isEmpty ?? true)
     }

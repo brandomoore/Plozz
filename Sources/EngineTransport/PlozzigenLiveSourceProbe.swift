@@ -37,6 +37,10 @@ package final class PlozzigenLiveSourceProbe: Sendable {
             options.readsContainerAttachmentsAtOpen = true
             options.dolbyVisionHandling = .profile7MELOnly
             options.liveFastJoin = allowsFastJoin && buffer == .automatic
+            // A shallow first playlist can leave AVPlayer on one frame until its next reload.
+            if self == .hls && localRewind && ingestHLS && options.liveFastJoin {
+                options.liveStartupGraceSeconds = 0.09
+            }
             return options
         }
     }

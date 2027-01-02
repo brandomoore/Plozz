@@ -1413,13 +1413,15 @@ struct PlozziOSTabShell: View {
             accounts: appModel.upcomingAccounts,
             requestIdentity: appModel.seerService.requestIdentity,
             connectionRevision: appModel.seerService.connectionRevision,
-            language: locale.identifier, regionCode: Locale.current.region?.identifier
+            language: locale.identifier, regionCode: Locale.current.region?.identifier,
+            observesHistoryInPlace: true
         )
     }
 
     private func refreshUpcoming() async {
         let scope = upcomingScopeKey
         let accounts = appModel.upcomingAccounts
+        let historyScopes = accounts.map { $0.provider.trackerWatchHistory?.upcomingReadScope }
         let saved = appModel.resolvedUniversalWatchlistItems(candidates: [])
         let aliases = appModel.mediaAliasLedger.activeSnapshot
         let region = Locale.current.region?.identifier
@@ -1429,12 +1431,14 @@ struct PlozziOSTabShell: View {
         let cacheScope = UpcomingFeedLoader.scopeKey(
             profileID: appModel.profiles.activeProfileID, accounts: accounts,
             requestIdentity: identity, connectionRevision: nil, language: language,
-            regionCode: region, requestServerURL: seer.savedBaseURLString
+            regionCode: region, requestServerURL: seer.savedBaseURLString, forCache: true
         )
         let isCurrent: @MainActor @Sendable () -> Bool = {
             appModel.isLiveTVProfileAuthorized && upcomingScopeKey == scope
+                && accounts.map { $0.provider.trackerWatchHistory?.upcomingReadScope } == historyScopes
         }
-        await sharedHomeViewModel.upcoming.refresh(
+        let model = sharedHomeViewModel.upcoming
+        await model.refresh(
             scope: scope, namespace: appModel.profiles.activeNamespace,
             cacheScope: upcomingFeedLoader == nil ? cacheScope : nil,
             rehydrate: appModel.mediaItemActionHandler.rehydratePersistedArtwork,

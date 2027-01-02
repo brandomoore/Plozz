@@ -26,6 +26,18 @@ public final class HomeWidgetPublisher {
 
     public init(store: HomeWidgetStore? = .shared) { self.store = store }
 
+    package func hasUpcomingWidget() async -> Bool {
+        guard store != nil else { return false }
+        if selection != nil { return true }
+        do {
+            let widgets = try await WidgetCenter.shared.currentConfigurations()
+            return widgets.contains { $0.kind == HomeWidgetStore.upcomingKind }
+        } catch {
+            Self.log.error("Could not check installed Upcoming widgets.")
+            return false
+        }
+    }
+
     public static func scope(identity: String, requestScope: String, visibility: HomeLibraryVisibility,
                              spoilers: SpoilerSettings, tracker: String?, hiddenTitles: Set<String> = []) -> String {
         let policy = [

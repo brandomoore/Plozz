@@ -6,6 +6,37 @@ import XCTest
 
 @MainActor
 final class IPTVLiveTVImportTests: XCTestCase {
+    func testSameFilenameChannelsKeepTheirOwnIDsAcrossReorderingAndTokenRotation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { IPTVFixture.state.reset(); try FileManager.default.removeItem(at: root) }
+        let credential = try IPTVCredential(mode: .playlist, address: XCTUnwrap(URL(string: "https://provider.test/list")))
+        let client = try IPTVClient(credential: credential, directory: root, configuration: IPTVFixture.configuration())
+        addTeardownBlock { await client.cancel() }
+        func importRows(_ paths: [String], token: String) async throws -> [String: String] {
+            let text = "#EXTM3U\n" + paths.map {
+                "#EXTINF:-1,News\nhttps://provider.test/\($0)/index.m3u8?token=\(token)\n"
+            }.joined()
+            IPTVFixture.state.handler = { _ in (200, [:], Data(text.utf8)) }
+            try await client.ensureCatalog("live", force: true)
+            var ids = [String: String]()
+            for channel in try await client.liveChannels() {
+                let record = try await client.record(channel.id)
+                ids[try XCTUnwrap(record.streamURL).deletingLastPathComponent().lastPathComponent] = channel.id
+            }
+            return ids
+        }
+        let original = try await importRows(["east"], token: "a")
+        let first = try await importRows(["west", "east"], token: "b")
+        let second = try await importRows(["east", "west"], token: "c")
+        XCTAssertEqual(first.count, 2)
+        XCTAssertEqual(first["east"], original["east"])
+        XCTAssertEqual(second, first)
+        let remaining = try await importRows(["west"], token: "d")
+        XCTAssertEqual(remaining["west"], first["west"])
+        let restored = try await importRows(["west", "east"], token: "e")
+        XCTAssertEqual(restored, first)
+    }
+
     func testLegacyDiscoveryUpdatesTheActiveGuideWithoutReloadAndRespectsFailuresAndAuthorization() async throws {
         for outcome in ["guide", "empty", "failed", "revoked", "cancelled"] {
             IPTVFixture.state.reset()
@@ -420,5 +451,67 @@ final class IPTVLiveTVImportTests: XCTestCase {
             throw error
         }
         await provider.teardown()
+    }
+
+    func testXtreamChannelNumbersSortByProviderNumberInsteadOfAlphabetically() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock {
+            IPTVFixture.state.reset()
+            try? FileManager.default.removeItem(at: root)
+        }
+        IPTVFixture.state.handler = { request in
+            let action = URLComponents(url: try XCTUnwrap(request.url), resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "action" }?.value
+            let payload: String
+            switch action {
+            case nil:
+                payload = #"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}"#
+            case "get_live_categories":
+                payload = #"[{"category_id":"1","category_name":"General"}]"#
+            case "get_live_streams":
+                payload = """
+                [{"stream_id":10,"num":200,"name":"Alpha News","category_id":"1"},
+                 {"stream_id":11,"num":5,"name":"Zeta Sports","category_id":"1"},
+                 {"stream_id":12,"num":"42","name":"Middle Channel","category_id":"1"}]
+                """
+            case "get_vod_categories", "get_vod_streams", "get_series_categories", "get_series":
+                payload = "[]"
+            default:
+                return (404, [:], Data())
+            }
+            return (200, ["Content-Type": "application/json"], Data(payload.utf8))
+        }
+        let credential = try IPTVCredential(
+            mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test")),
+            username: "fixture-user", password: "fixture-password"
+        )
+        let session = try await IPTVProvider.signIn(
+            credential: credential, name: "Xtream", deviceID: "fixture",
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+        let provider = try IPTVProvider(
+            context: .init(
+                session: session, accountID: "xtream-account", credentialRevision: .init(),
+                localMediaContext: .init(accountID: "xtream-account", profileID: "viewer", profileNamespace: nil)
+            ),
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+        addTeardownBlock { await provider.teardown() }
+        var configuration = LiveTVSourcesConfiguration()
+        configuration.servers = [.init(id: "xtream", name: "Xtream", accountID: "xtream-account")]
+        let imports = LiveTVImportModel(
+            configuration: configuration,
+            serverProviderResolver: { _ in
+                .init(accountID: "xtream-account", authorizationID: "fixture", kind: .iptv, provider: provider)
+            }
+        )
+        let model = LiveTVModel(channels: [])
+        model.sort = .channelNumber
+        await imports.reload(into: model)
+        XCTAssertEqual(imports.catalogPhase, .loaded)
+        XCTAssertEqual(model.visibleChannels.map(\.name), ["Zeta Sports", "Middle Channel", "Alpha News"])
+        XCTAssertEqual(model.visibleChannels.map(\.number), [5, 42, 200])
+        model.sort = .name
+        XCTAssertEqual(model.visibleChannels.map(\.name), ["Alpha News", "Middle Channel", "Zeta Sports"])
     }
 }

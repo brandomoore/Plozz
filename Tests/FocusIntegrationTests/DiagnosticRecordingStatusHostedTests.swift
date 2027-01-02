@@ -166,7 +166,10 @@ final class DiagnosticRecordingStatusHostedTests: XCTestCase {
             XCTAssertTrue(cover.isKeyWindow)
             XCTAssertNil(overlay.hitTest(overlay.bounds.origin, with: nil))
             XCTAssertEqual(controller.badge?.accessibilityLabel, String(localized: phase.text))
-            try await assertVisibleText(phase == .preparing ? "Preparing recording" : String(localized: phase.text), in: scene)
+            let badge = try XCTUnwrap(controller.badge)
+            let region = badge.convert(badge.bounds, to: scene.coordinateSpace)
+            try await assertVisibleText(phase == .preparing ? "Preparing recording" : String(localized: phase.text),
+                                        in: scene, region: region.insetBy(dx: -8, dy: -8))
         }
         controller.clearBadge()
         XCTAssertNil(controller.overlayWindow)
@@ -175,11 +178,12 @@ final class DiagnosticRecordingStatusHostedTests: XCTestCase {
 
     @discardableResult
     private func assertVisibleText(
-        _ expected: String, in scene: UIWindowScene, file: StaticString = #filePath, line: UInt = #line
+        _ expected: String, in scene: UIWindowScene, region: CGRect? = nil,
+        file: StaticString = #filePath, line: UInt = #line
     ) async throws -> UIImage {
         let deadline = ContinuousClock.now + .seconds(3)
         while true {
-            let image = compositedImage(in: scene)
+            let image = compositedImage(in: scene, region: region)
             let request = VNRecognizeTextRequest()
             request.recognitionLanguages = ["en-US"]
             request.minimumTextHeight = 0.008
@@ -197,8 +201,8 @@ final class DiagnosticRecordingStatusHostedTests: XCTestCase {
         }
     }
 
-    private func compositedImage(in scene: UIWindowScene) -> UIImage {
-        UIGraphicsImageRenderer(bounds: scene.coordinateSpace.bounds).image { _ in
+    private func compositedImage(in scene: UIWindowScene, region: CGRect?) -> UIImage {
+        UIGraphicsImageRenderer(bounds: region ?? scene.coordinateSpace.bounds).image { _ in
             for window in scene.windows.sorted(by: { $0.windowLevel < $1.windowLevel })
                 where !window.isHidden && window.alpha > 0 {
                 window.layoutIfNeeded()

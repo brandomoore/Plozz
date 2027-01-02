@@ -39,6 +39,8 @@ final class LibraryItemBatchTests: XCTestCase {
         }
         let cold = try await load()
         XCTAssertEqual(cold.map(\.id), ["b"])
+        XCTAssertEqual(http.sentPaths, ["/Users/viewer/Views", "/Users/viewer/Items", path],
+                       "Tracker matching should not wait for an unrelated Collections probe")
         http.stub(pathSuffix: "/Items", requiring: [.init(name: "Ids", value: "a,b")], json: #"{"Items":[]}"#)
         let replaced = try await load()
         XCTAssertEqual(replaced.map(\.id), ["c"])

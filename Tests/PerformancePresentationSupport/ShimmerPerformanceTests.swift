@@ -194,8 +194,8 @@ final class ShimmerPerformanceTests: XCTestCase {
                 rootView: content
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .background(Color.black)
-                    .environment(\.scenePhase, .active)
                     .environment(\.locale, Locale(identifier: "en"))
+                    .environment(\.scenePhase, .active)
             )
             window.makeKeyAndVisible()
             window.layoutIfNeeded()

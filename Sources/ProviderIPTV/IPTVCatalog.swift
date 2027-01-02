@@ -215,6 +215,48 @@ final class IPTVCatalog {
         if changesLive { try invalidateLineup() }
     }
 
+    func stagePlaylistChannel(_ record: IPTVRecord, secrets: Set<String>) throws {
+        guard let url = record.streamURL else { throw IPTVError.malformed }
+        let legacyID = record.item.id
+        func channelID(_ endpoint: URL) -> String {
+            legacyID + "-" + IPTVMapping.playlistEndpointID(endpoint, secrets: secrets).prefix(24)
+        }
+        var incoming = record
+        if try hasChannelVariants(legacyID) {
+            let endpointID = channelID(url)
+            if try contains(endpointID, in: .entries) {
+                incoming.item.id = endpointID
+            }
+        }
+        if incoming.item.id == legacyID, try contains(legacyID, in: .incoming) {
+            var previous = try self.record(legacyID, in: .incoming)
+            guard let previousURL = previous.streamURL else { throw IPTVError.malformed }
+            let previousID = channelID(previousURL)
+            let endpointID = channelID(url)
+            if previousID != endpointID {
+                let saved = try records(where: "id = ?", values: [legacyID], limit: 1).first?.streamURL.map(channelID)
+                if saved == endpointID || (saved == nil && endpointID < previousID) {
+                    previous.item.id = previousID
+                    try insert(previous, into: .incoming)
+                } else {
+                    incoming.item.id = endpointID
+                }
+            }
+        }
+        try insert(incoming, into: .incoming)
+    }
+
+    private func hasChannelVariants(_ id: String) throws -> Bool {
+        let statement = try writeStatement("SELECT 1 FROM entries WHERE id BETWEEN ? AND ? LIMIT 1")
+        defer { resetWriteStatement(statement) }
+        try bind([id + "-", id + "-\u{10FFFF}"], to: statement)
+        switch sqlite3_step(statement) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        default: throw Self.databaseError(sqlite3_extended_errcode(db))
+        }
+    }
+
     enum TransactionMode: String { case deferred = "DEFERRED", immediate = "IMMEDIATE" }
 
     func transaction<T>(_ mode: TransactionMode = .deferred, _ body: () throws -> T) throws -> T {
@@ -271,8 +313,8 @@ final class IPTVCatalog {
         try execute("DELETE FROM lineup")
     }
 
-    func record(_ id: String) throws -> IPTVRecord {
-        guard let result = try records(where: "id = ?", values: [id], limit: 1).first else {
+    func record(_ id: String, in table: Table = .entries) throws -> IPTVRecord {
+        guard let result = try records(where: "id = ?", values: [id], limit: 1, in: table).first else {
             throw AppError.notFound
         }
         return result
@@ -309,13 +351,13 @@ final class IPTVCatalog {
 
     func records(
         where predicate: String, values: [String], order: String = "title COLLATE NOCASE, id",
-        start: Int = 0, limit: Int = 200
+        start: Int = 0, limit: Int = 200, in table: Table = .entries
     ) throws -> [IPTVRecord] {
         guard start >= 0, limit > 0 else { throw AppError.invalidResponse }
         var records: [IPTVRecord] = []
         try forEachRecord(
             "WHERE \(predicate) ORDER BY \(order) LIMIT ? OFFSET ?",
-            values: values + [String(min(limit, 2_000)), String(start)]
+            values: values + [String(min(limit, 2_000)), String(start)], in: table
         ) { records.append($0) }
         return records
     }
@@ -326,8 +368,9 @@ final class IPTVCatalog {
         return entries
     }
 
-    private func forEachRecord(_ clause: String, values: [String] = [], _ body: (IPTVRecord) -> Void) throws {
-        let statement = try prepare("SELECT payload FROM entries \(clause)")
+    private func forEachRecord(_ clause: String, values: [String] = [], in table: Table = .entries,
+                               _ body: (IPTVRecord) -> Void) throws {
+        let statement = try prepare("SELECT payload FROM \(table.rawValue) \(clause)")
         defer { sqlite3_finalize(statement) }
         try bind(values, to: statement)
         while true {
@@ -484,7 +527,7 @@ final class IPTVCatalog {
             try storageLifecycle?.checkAccess()
             try setState(scope, String(Date().timeIntervalSince1970))
             // "live-revision" identifies the lineup, which only changes with its rows.
-            if scope != "live" { try setState("\(scope)-revision", UUID().uuidString) }
+            if library != "live" { try setState("\(scope)-revision", UUID().uuidString) }
             try execute("COMMIT")
             outcome = .succeeded
             reclaimJournal()

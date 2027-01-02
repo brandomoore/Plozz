@@ -60,7 +60,9 @@ private struct ShimmerSweep<Mask: View>: View {
                 endPoint: .trailing
             )
             .frame(width: width * 0.95)
+            #if !os(iOS)
             .drawingGroup()
+            #endif
             .offset(x: phase * width * 2.0)
             .animation(
                 phase == 1 ? .easeInOut(duration: duration).repeatForever(autoreverses: false) : nil,

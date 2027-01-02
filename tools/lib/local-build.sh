@@ -68,7 +68,7 @@ prepare_plozz_debug_project() {
 # dependencies. Test selectors, simulator UUIDs and task names are not cache keys.
 plozz_debug_storage() {
   case "$1" in
-    macos|ios|tvos) ;;
+    macos|ios|tvos|tvos-iptv) ;;
     *) echo "Unknown local build platform: $1" >&2; return 2 ;;
   esac
   PLOZZ_DEBUG_ROOT="$PWD/.build/xcbuild/$1-debug"
